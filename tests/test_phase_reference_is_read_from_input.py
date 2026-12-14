@@ -43,9 +43,9 @@ _SCHEMA = "experiment:channel:well:fov:timepoint"
 LOG = logging.getLogger("test_phase_reference")
 
 
-def _tif(arr) -> bytes:
+def _tif(arr, **kw) -> bytes:
     buf = io.BytesIO()
-    tifffile.imwrite(buf, np.asarray(arr))
+    tifffile.imwrite(buf, np.asarray(arr), **kw)
     return buf.getvalue()
 
 
@@ -327,7 +327,7 @@ def test_a_multi_page_input_frame_is_sampled_at_its_first_plane(tmp_path):
         z.unlink()
         with zipfile.ZipFile(z, "w") as zf:
             planes = np.stack([_graded(lab, 400), _graded(lab, 9000), _graded(lab, 9000)])
-            zf.writestr(f"exp_BF_{well}_f01_T01.tif", _tif(planes))
+            zf.writestr(f"exp_BF_{well}_f01_T01.tif", _tif(planes, photometric="minisblack"))
     assert _estimate(stack, input_dir=stack / "in", referenced_channels=["bf"])["bf"] == expected
 
 

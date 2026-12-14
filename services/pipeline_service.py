@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from util.background_defaults import LEGACY_BACKGROUND_METHOD
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE, PHASE_OUTPUT_CHOICES, TOPHAT_DTYPE_CHOICES,
 )
@@ -64,6 +65,35 @@ def _emit_tracking_flags(args: list[str], opts: dict) -> None:
         args += ["--track_interval_min", interval]
 
 
+def _emit_z_flags(args: list[str], opts: dict) -> None:
+    """Z stacks: ``--z_handling`` when the form chose a way to measure them, with the plane, the range and the stride
+    when each is set. The values are 0-based plane indices (the form converts from the plane numbers a person reads).
+    An absent or empty ``z_handling`` sends nothing, so an opts dict from before the card existed, and a run on an input
+    with no stacks, build the argv they always did."""
+    handling = str(opts.get("z_handling") or "").strip()
+    if not handling:
+        # The pixel size is not only a volume's: it scales robust_mesh's default background radius, so it is sent whenever it
+        # is set and the host settles the same radius the local run does.
+        _emit_num_flag(args, opts, "pixel_size_um", "--pixel_size_um", float)
+        return
+    args += ["--z_handling", handling]
+    plane = opts.get("z_plane_index")
+    if plane is not None and str(plane).strip() != "":
+        args += ["--z_plane_index", str(int(plane))]
+    span = str(opts.get("z_range_index") or "").strip()
+    if span:
+        args += ["--z_range_index", span]
+    step = opts.get("z_step_every")
+    if step is not None and str(step).strip() != "":
+        args += ["--z_step_every", str(int(step))]
+    for key in ("z_volume_method", "smfish_filter_z"):          # a whole-volume run's own choices, as they will run
+        value = str(opts.get(key) or "").strip()
+        if value:
+            args += [f"--{key}", value]
+    _emit_num_flag(args, opts, "z_step_um", "--z_step_um", float)
+    _emit_num_flag(args, opts, "pixel_size_um", "--pixel_size_um", float)
+
+
 def _emit_nanowell_flags(args: list[str], opts: dict) -> None:
     """Nanowell mode: ``--nanowell_format`` when the section is on, and each of its numeric fields that is filled;
     a custom format's diameter and pitch, the array geometry when it is inferred, the folder to reuse tile registration
@@ -89,6 +119,9 @@ def _emit_nanowell_flags(args: list[str], opts: dict) -> None:
     segment_on = str(opts.get("nanowell_segment_on") or "").strip()
     if segment_on:                                   # the same
         args += ["--nanowell_segment_on", segment_on]
+    scale = str(opts.get("nanowell_segment_scale") or "").strip()
+    if scale and scale != "levelled":                # the default sends nothing: no digest change
+        args += ["--nanowell_segment_scale", scale]
     scope = str(opts.get("nanowell_segment_scope") or "").strip()
     if scope:                                        # the same
         args += ["--nanowell_segment_scope", scope]
@@ -183,8 +216,9 @@ def _emit_correction_flags(args: list[str], opts: dict) -> None:
     if flatfield and flatfield != "none":
         args += ["--flatfield", flatfield]
     # Always pass the selected method explicitly so the run can never silently
-    # fall back to the CLI default — the GUI dropdown is the source of truth.
-    background = str(opts.get("background", "sliding_disk") or "sliding_disk")
+    # fall back to the CLI default — the GUI dropdown is the source of truth. A mapping that names none was written
+    # before the default moved to robust_mesh and keeps meaning what it meant (LEGACY_BACKGROUND_METHOD).
+    background = str(opts.get("background", LEGACY_BACKGROUND_METHOD) or LEGACY_BACKGROUND_METHOD)
     if background:
         args += ["--background", background]
     # The blank feeds both empty_well flat-field and empty_well background, and
@@ -242,6 +276,36 @@ def _emit_storage_flags(args: list[str], opts: dict) -> None:
             args += [flag, value]
 
 
+def _emit_focus_flags(args: list[str], opts: dict) -> None:
+    """Per-cell focus. On by default, so only the off case emits a flag, and an opts dict from before this control
+    existed means on -- the same shape the auto-threshold and completeness checkboxes take. The cut is recorded, never
+    acted on, with the Z setting it was typed for beside it."""
+    if not opts.get("measure_focus", True):
+        args.append("--no_focus_metric")
+        return
+    try:
+        fmin = float(opts.get("focus_min", 0) or 0)
+    except (TypeError, ValueError):
+        fmin = 0.0
+    if fmin > 0:
+        args += ["--focus_min", str(fmin)]
+        stamp = opts.get("focus_min_z_setting")
+        if stamp:
+            args += ["--focus_min_z_setting", str(stamp)]
+
+
+def _emit_classical_flags(args: list[str], opts: dict, segmentation_method: str) -> None:
+    """The classical segmenter's foreground method, seed rule and nucleus diameter, sent for that method alone (no other reads them, and sending
+    them would only re-key its run). A blank or missing value is the parser's default."""
+    if segmentation_method != "classical_threshold":
+        return
+    for flag, key in (("--classical_foreground", "classical_foreground"), ("--classical_seeds", "classical_seeds"),
+                      ("--expected_nucleus_um", "expected_nucleus_um")):
+        value = str(opts.get(key) or "").strip()
+        if value:
+            args += [flag, value]
+
+
 def build_pipeline_args(
     pipeline: Path,
     input_dir: Path,
@@ -294,6 +358,8 @@ def build_pipeline_args(
     if phase_token:
         args += ["--phase_token", phase_token]
     _emit_storage_flags(args, opts)
+    if opts.get("no_save_tophat"):                   # the remote runner de-duplicates it with the one it adds itself
+        args.append("--no_save_tophat")
     # The cell diameter belongs to both Cellpose methods: the label-free preset
     # runs the same model, and the diameter sets the scale both segment at (0 =
     # the model's own 30 px, no resize). Only a value above 0 is sent.
@@ -330,6 +396,7 @@ def build_pipeline_args(
         nuc = (opts.get("cellpose_nuclei_channel") or "").strip()
         if nuc:
             args += ["--cellpose_nuclei_channel", nuc]
+    _emit_classical_flags(args, opts, segmentation_method)
     _emit_num_flag(args, opts, "tophat_radius_nir", "--tophat_radius_nir", int)
     _emit_num_flag(args, opts, "tophat_radius_fluor", "--tophat_radius_fluor", int)
     _emit_num_flag(args, opts, "fft_small_nir", "--fft_small_nir", int)
@@ -401,20 +468,13 @@ def build_pipeline_args(
     # Per-cell focus. On by default, so only the off case emits a flag, and an
     # opts dict from before this control existed means on -- the same shape the
     # auto-threshold and completeness checkboxes take above.
-    if not opts.get("measure_focus", True):
-        args.append("--no_focus_metric")
-    else:
-        try:
-            fmin = float(opts.get("focus_min", 0) or 0)
-        except (TypeError, ValueError):
-            fmin = 0.0
-        if fmin > 0:
-            args += ["--focus_min", str(fmin)]
+    _emit_focus_flags(args, opts)
 
     _emit_execution_flags(args, opts)
     _emit_stardist_threshold_flags(args, opts)
     _emit_nanowell_flags(args, opts)
     _emit_tracking_flags(args, opts)
+    _emit_z_flags(args, opts)
 
     return args
 

@@ -28,12 +28,13 @@ import pytest
 from review.features.home import collect as hc
 
 
-def _ctx(*, qc=None, execution=None):
+def _ctx(*, qc=None, execution=None, background_radius=None):
     return types.SimpleNamespace(state=types.SimpleNamespace(
         dataset=types.SimpleNamespace(
             data_dir=Path("/data/plate7"),
             pipeline_info={"qc_options": dict(qc or {}),
-                           "execution_options": dict(execution or {})},
+                           "execution_options": dict(execution or {}),
+                           **({"background_radius": background_radius} if background_radius else {})},
             well_paths={"A01": "x"},
             well_labels={},
         ),
@@ -163,3 +164,106 @@ def test_debris_gating_stays_absent_for_a_run_that_did_not_use_it():
     rows = _rows(qc={"background": "none", "remove_debris": False,
                      "min_area": 50.0, "max_area": 5000.0})
     assert "Debris gating" not in rows
+
+
+# ── Measured on: how each Z stack became the image a field was measured on (row P5) ──────────────────────────────
+
+def _ctx_with(info: dict):
+    ctx = _ctx()
+    ctx.state.dataset.pipeline_info = info
+    return ctx
+
+
+def _measured_on(info: dict):
+    return {r["label"]: r for r in hc.run_parameters(_ctx_with(info))}.get("Measured on")
+
+
+def test_measured_on_reads_the_z_block_and_names_the_planes_used():
+    row = _measured_on({"z": {"handling": "best_focus", "planes_total": 11, "range_index": [2, 8], "step_every": 1}})
+    assert row == {"label": "Measured on", "value": "Best-focus plane · planes 3 to 9"}
+
+
+def test_measured_on_one_plane_names_the_plane_number_not_the_index():
+    row = _measured_on({"z": {"handling": "plane", "plane_index": 5, "planes_total": 11}})
+    assert row["value"] == "One plane (plane 6)"
+
+
+def test_measured_on_falls_back_to_the_execution_options_and_words_the_stride():
+    row = _measured_on({"execution_options": {"z_handling": "max", "z_range_index": "2:8", "z_step_every": 2}})
+    assert row["value"] == "Max projection · planes 3 to 9, every 2nd"
+    assert _measured_on({"execution_options": {"z_handling": "mean"}})["value"] == "Mean projection"
+
+
+def test_a_whole_stack_range_is_not_called_narrowed():
+    row = _measured_on({"z": {"handling": "max", "planes_total": 11, "range_index": [0, 10]}})
+    assert row["value"] == "Max projection"
+
+
+def test_no_row_for_a_plate_with_no_stacks_and_plane_1_for_one_that_had_them():
+    assert _measured_on({"execution_options": {"z_handling": None}}) is None
+    assert _measured_on({}) is None
+    assert _measured_on({"z": {"handling": None, "planes_total": 11}}) == {"label": "Measured on", "value": "Plane 1 (earlier version)"}
+
+
+def test_a_dataset_projected_at_import_reads_the_same_in_the_receipt_and_in_pipeline_info():
+    """Q93: Home's run summary and Pipeline info's row are one function's answer, the import-projected case included."""
+    from review.domain.z_view import pipeline_info_z_rows
+    from util.acquisition_record import new_record, new_timepoint
+
+    record = new_record()
+    record["timepoints"]["0h"] = {**new_timepoint(), "z_import": "max_projection", "z_planes": 11}
+    record["tiles"] = [{"well": "A01", "field": "F001", "timepoint": "0h", "mosaic_xy_px": [0, 0], "stage_xy_um": [0.0, 0.0]}]
+    receipt = hc._measured_on_row({}, {}, record)
+    assert receipt == {"label": "Measured on", "value": "max projection at import (11 planes)"}
+    assert dict(pipeline_info_z_rows(None, record))["Measured on"] == receipt["value"]
+    block = {"handling": "max", "planes_total": 11, "range_index": [2, 8], "step_every": 2}
+    assert dict(pipeline_info_z_rows(block, None))["Measured on"] == hc._measured_on_row({"z": block}, {})["value"] \
+        == "Max projection · planes 3 to 9, every 2nd"
+
+
+def test_the_receipt_reads_the_acquisition_record_beside_the_dataset(tmp_path):
+    """The wiring: ``run_parameters`` hands the dataset's own acquisition record (the copy ``DatasetState.begin_load`` read when the
+    dataset opened) to the row (a dataset the converter projected)."""
+    from review.core.dataset_state import DatasetState
+    from util.acquisition_record import new_record, new_timepoint, write_record
+
+    record = new_record()
+    record["timepoints"]["0h"] = {**new_timepoint(), "z_import": "max_projection", "z_planes": 11}
+    record["tiles"] = [{"well": "A01", "field": "F001", "timepoint": "0h", "mosaic_xy_px": [0, 0], "stage_xy_um": [0.0, 0.0]}]
+    (tmp_path / "in").mkdir()
+    write_record(tmp_path, record)
+    ctx = _ctx_with({})
+    dataset = DatasetState()
+    dataset.begin_load(tmp_path)
+    dataset.pipeline_info = {}
+    ctx.state.dataset = dataset
+    row = {r["label"]: r for r in hc.run_parameters(ctx)}.get("Measured on")
+    assert row == {"label": "Measured on", "value": "max projection at import (11 planes)"}
+
+
+def test_a_block_that_covers_every_well_with_results_reads_page_0_on_home_and_in_pipeline_info():
+    from review.domain.z_view import pipeline_info_z_rows
+
+    block = {"handling": "max", "planes_total": 3, "page0_wells": ["C01", "C02"]}
+    ctx = _ctx_with({"z": block})
+    ctx.state.dataset.well_paths = {"C01": "x", "C02": "y"}
+    receipt = {r["label"]: r for r in hc.run_parameters(ctx)}["Measured on"]["value"]
+    assert receipt == "Plane 1 (earlier version)"
+    assert dict(pipeline_info_z_rows(block, None, wells=["C01", "C02"]))["Measured on"] == receipt
+    # A well with results that was not kept at page 0: the handling stands on both pages.
+    ctx.state.dataset.well_paths = {"C01": "x", "C02": "y", "C03": "z"}
+    assert {r["label"]: r for r in hc.run_parameters(ctx)}["Measured on"]["value"] == "Max projection"
+
+
+def _block(source, um):
+    return {c: {"radius_px": 297, "source": source, "radius_um": um} for c in ("nir", "fluor")}
+
+
+def test_a_radius_the_run_scaled_says_so_and_a_typed_one_does_not():
+    execution = {"tophat_radius_nir": 297, "tophat_radius_fluor": 297}
+    rows = _rows(qc={"background": "robust_mesh"}, execution=execution, background_radius=_block("scaled", 60.0))
+    assert _row(rows, "Radius")["value"] == "297 px (60 µm, from the pixel size)"
+    rows = _rows(qc={"background": "robust_mesh"}, execution=execution, background_radius=_block("typed", None))
+    assert _row(rows, "Radius")["value"] == "297 px"
+    rows = _rows(qc={"background": "robust_mesh"}, execution=execution)        # a sidecar from before the block
+    assert _row(rows, "Radius")["value"] == "297 px"

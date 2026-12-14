@@ -45,7 +45,7 @@ from widgets import touch_glyph
 #: ``util.schema.SCHEMA_FIELDS``. ``strict=`` on the zips below turns a dropped
 #: label into an error rather than a field silently unreachable in the picker.
 FIELD_LABELS: tuple[str, ...] = (
-    "Experiment", "Channel", "Well", "FOV", "Timepoint", "— ignore —",
+    "Experiment", "Channel", "Well", "FOV", "Timepoint", "Z plane", "— ignore —",
 )
 LABEL_TO_FIELD: dict[str, str] = dict(zip(FIELD_LABELS, SCHEMA_FIELDS, strict=True))
 FIELD_TO_LABEL: dict[str, str] = dict(zip(SCHEMA_FIELDS, FIELD_LABELS, strict=True))

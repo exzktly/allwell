@@ -49,6 +49,10 @@ BINDING_SEAMS = {
     "as_completed": "tests/test_well_worker_pool.py, paired with the executor",
     "preflight_run_scratch": "tests/test_capacity.py stubs the scratch preflight",
     "prepare_models": "tests/test_only_wells_run.py wraps the model build",
+    "refuse_mixed_incremental": "tests/test_zstack_incremental_refusal.py spies on the refusal main calls, to show it "
+                                "compares with the settings key main hands the wells",
+    "record_well_completeness": "tests/test_zstack_page0_record.py makes one well die after its stacks were "
+                                "read, to prove the next well does not inherit its page-0 count",
     "plan_parallelism": "tests/test_acquisition_remote_transport.py stops main() "
                         "at the first step after the acquisition-record gate",
     "_write_processed_images": "four process_image_group tests skip the image writes "
@@ -65,6 +69,10 @@ BINDING_SEAMS = {
                           "tracking record existed at the moment it was sealed",
     "record_well_settings": "tests/test_track_launch.py wraps the settings write main() calls, for the same ordering "
                             "(the record exists before the settings are recorded)",
+    "_segment_stardist_nuclei": "tests/test_zstack_seeded3d.py and tests/test_zstack_volume.py stand a canned nucleus "
+                                "label in for the StarDist call process_image_group makes on a 2-D field",
+    "apply_smfish_log": "tests/test_zstack_smfish_filter.py counts the 2-D kernel the orchestrator's per-plane "
+                        "correction calls, to show a whole-volume run does not run it there",
     "finalize_run_report": "tests/test_nanowell_final_pass.py records which wells main() says it ran, "
                            "so a final pass drops no held well's coverage record",
 }

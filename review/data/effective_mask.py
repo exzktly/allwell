@@ -23,7 +23,6 @@ one-to-one within a well.
 
 from __future__ import annotations
 
-import io
 import logging
 import threading
 import zipfile
@@ -137,12 +136,39 @@ def frame_index(archive: Path, *, schema: object, sep: object) -> dict[tuple[str
     return found
 
 
-def read_label_frame(archive: Path, member: str) -> np.ndarray:
-    """One label image of the archive as a 2-D integer array. Raises ``ValueError`` for a member that is not 2-D."""
-    import tifffile
+def read_label_frame(archive: Path, member: str, *, plane: int | None = None) -> np.ndarray:
+    """One label image of the archive as a 2-D integer array.
+
+    A member of one page (a 2-D run's mask) is returned as it is when *plane* is ``None``. A member of several pages (a
+    whole-volume run's ``_labels``, a stack of its measured planes) raises ``ValueError`` saying it is a stack and how deep:
+    this view reads one plane, and a caller that does not know about planes (tracking) must not be handed one by accident.
+
+    *plane* is an **acquisition (original) plane index**, the number the plane had when it was acquired, which is what the
+    acquisition record and the Z index in a cell's CSV row use; the member's recorded plane indices
+    (``pipeline.zstack.read_plane_indices``) say which of its pages that is, so a Subset-cut dataset whose stored pages are
+    acquisition planes ``[0, 2, 4]`` answers plane 2 with page 1. A plane the member does not hold (a ``--z_range_index`` or
+    ``--z_step_every`` run did not measure it, or a cut removed it) raises ``ValueError`` naming the planes it holds.
+    A member with no record holds its pages as planes ``0 .. n-1``.
+    """
+    from pipeline.zstack import open_stack
 
     with zipfile.ZipFile(archive) as zf:
-        pixels = tifffile.imread(io.BytesIO(zf.read(member)))
+        data = zf.read(member)
+    with open_stack(data) as st:
+        if plane is None:
+            if st.depth != 1:
+                raise ValueError(f"{member} is a stack of {st.depth} planes; this view reads one plane.")
+            return _one_plane(st, 0, member)
+        held = st.plane_indices
+        held = list(range(st.depth)) if held is None else held
+        if plane not in held:
+            raise ValueError(f"{member} holds the plane(s) {held}; plane {plane} was not measured.")
+        return _one_plane(st, held.index(plane), member)
+
+
+def _one_plane(stack, page: int, member: str) -> np.ndarray:
+    """Page *page* of the opened *stack*, which must be a grey 2-D image: a colour page is no label image."""
+    pixels = stack.plane(page)
     if pixels.ndim != 2:
         raise ValueError(f"{member} is not a 2-D image")
     return pixels
@@ -185,8 +211,15 @@ def effective_frame(
     *,
     schema: object = None,
     sep: object = None,
+    plane_indices: tuple[int, ...] | None = None,
 ) -> EffectiveFrame:
     """*original*, the label image of ``(well, fov, timepoint)``, with the saved mask edits of that frame applied.
+
+    In a whole-volume dataset *original* is a ``ZYX`` stack (*plane_indices*: the acquisition plane of each page, ``range(depth)``
+    when ``None``): the edits are applied to the whole volume, each pixel edit to the page of its ``plane_index``, and judged
+    against the whole cell (a redraw may grow a cell onto a plane it was not on; an erase that would split it is refused). A plane
+    is shown by taking its page of the result, never by editing the page alone, which would drop the other planes the rules
+    depend on. A 2-D frame that is handed edits addressed to planes is returned untouched with a ``problem``: it is no volume.
 
     *out_dir* is the dataset's output folder (the one holding ``tracks/`` and ``<WELL>_out.zip``). *schema* and
     *sep* are the dataset's filename schema and separator (``pipeline_info["schema"]`` / ``["separator"]``); ``None``
@@ -219,7 +252,13 @@ def effective_frame(
                 original, None, f"{archive.name} cannot be read ({err}), so the mask corrections to {well} are not applied."
             )
         checksum = NO_SUCH_FRAME if entry is None else entry.checksum
-    edited, report = apply_mask_edits(original, mine, checksum)
+    if original.ndim == 2 and any(op.get("plane_index") is not None for op in mine):
+        return EffectiveFrame(
+            original, None,
+            f"The mask corrections for {well} are made on planes of a volume, and this frame is one image, "
+            "so they are not applied.",
+        )
+    edited, report = apply_mask_edits(original, mine, checksum, plane_indices=plane_indices)
     return EffectiveFrame(edited, report)
 
 
@@ -232,9 +271,11 @@ def effective_mask(
     *,
     schema: object = None,
     sep: object = None,
+    plane_indices: tuple[int, ...] | None = None,
 ) -> np.ndarray:
     """The label image alone: :func:`effective_frame`'s ``mask``. Read it, never write it."""
-    return effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep).mask
+    return effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep,
+                           plane_indices=plane_indices).mask
 
 
 def load_effective_mask(ctx, cache, well, tp, fov, decode_errors: set | None = None) -> np.ndarray | None:

@@ -60,6 +60,8 @@ class ConverterDashboard(PlateProgress):
                  object_name: str = "ConverterDashboard") -> None:
         self._wells: list[str] = []
         self._fraction: dict[str, float] = {}
+        # Progress for wells reported while the plate was still empty (see set_well_progress), replayed by set_wells.
+        self._early: dict[str, tuple[int, int]] = {}
         super().__init__("Conversion progress", parent)
         # A rim rather than a fill, because the same cells carry the run's
         # progress colours: a selection drawn as a fill would be repainted by
@@ -205,6 +207,7 @@ class ConverterDashboard(PlateProgress):
     def reset(self) -> None:
         """Back to idle, keeping no trace of the previous run's dials."""
         self._fraction = dict.fromkeys(self._wells, 0.0)
+        self._early = {}
         self.clear_outcome()
         self.clear_well_fractions()
         self._bar.setRange(0, 100)
@@ -258,6 +261,9 @@ class ConverterDashboard(PlateProgress):
         # The note quotes the well count, which has just changed.
         self._refresh_pick_note()
         self._refresh_rail()
+        early, self._early = self._early, {}
+        for well, (done, total) in early.items():
+            self.set_well_progress(well, done, total)
 
     def well_ids(self) -> list[str]:
         """The wells this plate is currently showing, sorted.
@@ -272,6 +278,12 @@ class ConverterDashboard(PlateProgress):
     def set_well_progress(self, well_id: str, done: int, total: int) -> None:
         """Fill *well_id*'s dial, and finish it when it reaches *total*."""
         well = canon_well(well_id)
+        if well and not self._wells:
+            # A job started from the Job Queue can report a well before the source scan has filled the plate (the scan
+            # runs on its own thread). Held, and replayed by ``set_wells``, so that well does not read "pending" after
+            # the run has converted it.
+            self._early[well] = (done, total)
+            return
         if not well or well not in self._fraction:
             return
         fraction = 0.0 if total <= 0 else max(0.0, min(1.0, done / total))

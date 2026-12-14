@@ -68,7 +68,7 @@ def test_array_passes_the_ref_and_the_greyscale_flag(monkeypatch):
 
     import review.data.image_discovery as discovery
     monkeypatch.setattr(discovery, "open_imgref_as_array",
-                        lambda ref, greyscale=False: calls.append((ref, greyscale)) or "arr")
+                        lambda ref, greyscale=False, z=None, cache=True: calls.append((ref, greyscale)) or "arr")
 
     ref = object()
     assert ImageRepository.array(ref, greyscale=True) == "arr"

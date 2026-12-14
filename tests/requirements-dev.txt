@@ -47,6 +47,9 @@ pillow>=9.0
 # Imported at module-load time by the pure-pipeline modules (process_microscopy
 # imports tifffile for its codec side effects; flatfield/QC use scipy + skimage).
 tifffile==2023.9.26
+# The end-to-end tests read Fluo-N3DH-CHO, which is LZW-compressed, and tifffile decodes LZW through this package.
+# The pin is the remote one (requirements-remote.txt), so the test stack decodes exactly what a run decodes.
+imagecodecs==2023.9.18
 scipy>=1.9,<1.14
 scikit-image>=0.20,<0.25
 imageio>=2.30

@@ -101,7 +101,11 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         # `resolve_detection` and `add_detected_channels` list the input's
         # names up to `run_detect._ENUMERATE_LIMIT` (500,000), every per-well
         # zip's member list included — about 0.2 s for 96 zips of 500 members
-        # on a local disk, and longer on a network share. It stays here because
+        # on a local disk, and longer on a network share. Detection also counts
+        # the pages of one well's first image (Z stacks); measured (§4 M1) that
+        # is ~1.08 s for a deflated 11-plane 2048² member and ~0.45 s stored,
+        # and it is skipped altogether when the job already carries a
+        # `z_handling`. It stays here because
         # every caller (Run, the queue, the resume card) needs its refusal
         # before the run starts; moving it to a worker means making start_run
         # asynchronous for all of them. Neither box ticked, nothing is read.

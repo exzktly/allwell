@@ -32,6 +32,7 @@ from review.core.ui_helpers import norm_timepoint
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
+from review.features.image_browser.review_image import volume_view
 import numpy as _np
 
 from core.safe import swallowed
@@ -144,7 +145,7 @@ def on_review_image_click(ctx, event, logger) -> None:
     tp = tp_cb.currentText().strip() if tp_cb is not None else ""
     if ctx.state.review_image.include_edit_mode:
         set_review_cell_included(ctx, fov, tp, str(nid), "0")
-        ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}.")
+        ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}." + volume_view.delete_note(ctx, fov, tp, nid))
         return
     from review.core.cell_focus import focus_cell
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
@@ -453,6 +454,10 @@ def on_review_image_move(ctx, event) -> None:
         on_review_image_hover(ctx, event)
 
 
+#: What the hover's cell values lead with while the view is a plane or a projection.
+MEASURED_PREFIX = "measured: "
+
+
 def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
     """Show an x/y/value tooltip for a QLabel carrying ``_raw_arr`` / ``_sz_w`` /
     ``_sz_h`` (and optionally ``_crop`` / ``_mask_arr``).
@@ -510,7 +515,10 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
         try:
             nid = int(_np.asarray(mask_arr)[int(img_y), int(img_x)])
             if nid > 0:
-                extra = f"  cell:{nid}"
+                # The cell's numbers were measured on the measured image: while a plane or a projection is shown the
+                # pixel value above is the shown pixel's, and these are not (§6.4 rule 3).
+                view = getattr(getattr(ctx.state, "image_view", None), "z_view", None)
+                extra = f"  {MEASURED_PREFIX if view is not None and volume_view.look_only(ctx, view) else ''}cell:{nid}"
                 mfi_by_nid = ctx.state.review_image.mfi_by_nid or {}
                 mfi = mfi_by_nid.get(nid)
                 if mfi is not None:

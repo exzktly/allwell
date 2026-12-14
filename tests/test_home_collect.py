@@ -13,6 +13,7 @@ end — it would be perverse for the page reporting that record to reintroduce i
 from __future__ import annotations
 
 import types
+from pathlib import Path
 
 import pytest
 
@@ -507,3 +508,73 @@ def test_the_timepoints_tile_counts_what_the_rail_counts():
     tile = next(t for t in hc.stat_tiles(ctx) if t.key == "timepoints")
     assert (tile.value, tile.sub) == (2, "0 h → 5 h")
     assert dataset_detail_text(ctx.state.dataset) == "3 wells · 2 timepoints"
+
+
+# ── the acquisition record is read once, when the dataset opens ─────────────
+
+def _opened_dataset(tmp_path):
+    """A real ``DatasetState`` opened on a folder whose acquisition record says a converter collapsed its stacks."""
+    from review.core.dataset_state import DatasetState
+    from util.acquisition_record import new_record, new_timepoint, write_record
+
+    record = new_record()
+    record["source_files"] = ["source.czi"]
+    timepoint = new_timepoint()
+    timepoint["z_import"], timepoint["z_planes"] = "max_projection", 11
+    record["timepoints"] = {"0h": timepoint}
+    record["tiles"] = [dict(well="A01", field="F001", timepoint="0h", mosaic_xy_px=[2, 3], stage_xy_um=None,
+                            source_file="source.czi")]
+    write_record(tmp_path, record)
+    state = DatasetState()
+    state.begin_load(tmp_path)
+    state.pipeline_info = {"z": {"handling": None}}
+    state.well_paths = dict.fromkeys(WELLS, "x")
+    return state
+
+
+def test_measured_on_comes_from_the_record_read_when_the_dataset_opened(tmp_path, monkeypatch):
+    """Home reads the record from the loaded state (``DatasetState.begin_load`` read it), not from the folder."""
+    state = _opened_dataset(tmp_path)
+    assert state.acquisition_record is not None
+    ctx = types.SimpleNamespace(state=types.SimpleNamespace(
+        dataset=state, selection=types.SimpleNamespace(selections=[], plot_groups=[], notes_text="")))
+
+    import builtins
+
+    def _no(*a, **kw):
+        raise AssertionError("Home must not read the dataset")
+
+    monkeypatch.setattr(builtins, "open", _no)
+    monkeypatch.setattr(Path, "open", _no)
+    rows = {row["label"]: row["value"] for row in hc.run_parameters(ctx)}
+    assert rows["Measured on"] == "max projection at import (11 planes)"
+    assert hc.acquisition_record(ctx) is state.acquisition_record
+
+
+def test_a_dataset_with_no_record_loads_none(tmp_path):
+    from review.core.dataset_state import DatasetState
+
+    state = DatasetState()
+    state.begin_load(tmp_path)
+    assert state.acquisition_record is None
+    assert state.acquisition_record_why == "there is no acquisition record"
+
+
+def test_the_plot_note_s_measured_on_line_reads_the_loaded_record_and_opens_no_file(tmp_path, monkeypatch):
+    """``z_note.measured_on_line`` (the Plotting note, the saved plot's note, the per-cell export header) takes the record from
+    the state ``begin_load`` filled; a wrong implementation that re-reads ``in/acquisition.json`` raises here."""
+    import builtins
+
+    from review.core.z_note import measured_on_line
+
+    state = _opened_dataset(tmp_path)
+    ctx = types.SimpleNamespace(state=types.SimpleNamespace(dataset=state))
+
+    def _no(*a, **kw):
+        raise AssertionError("the plot note must not read the dataset")
+
+    monkeypatch.setattr(builtins, "open", _no)
+    monkeypatch.setattr(Path, "open", _no)
+    assert measured_on_line(ctx) == "Measured on: max projection at import (11 planes)"
+    state.acquisition_record = None            # the loaded copy is what is read: with none, the line has nothing to say
+    assert measured_on_line(ctx) == ""

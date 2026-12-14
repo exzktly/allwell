@@ -181,7 +181,7 @@ def test_dashboard_reveals_on_a_valid_dataset_and_hides_without_one(qapp, tmp_pa
 def test_check_reports_clean_dataset(qapp, tmp_path):
     from datasets.validate.controller import ValidateController
 
-    build_dataset(tmp_path, wells=["A01", "B02"], timepoints=["0h", "24h"])
+    build_dataset(tmp_path, wells=["A01", "B02"], timepoints=["0h", "24h"], real_images=True)
     ctrl = ValidateController(on_open_in_analyze=lambda _p: None)
     page = ctrl.page
     page._dataset_field.set_path(str(tmp_path))
@@ -209,7 +209,7 @@ def test_headline_does_not_say_clean_when_a_warning_finding_exists(qapp, tmp_pat
 
     from datasets.validate.controller import ValidateController
 
-    build_dataset(tmp_path, wells=["A01", "B02"], timepoints=["0h"])
+    build_dataset(tmp_path, wells=["A01", "B02"], timepoints=["0h"], real_images=True)
     # B02: delete its CSV entirely but keep its out-zip images intact, so
     # csv_state == "missing" while (intent - done) stays empty via the
     # out-zip's own evidence -- exactly the "zero cells segmented" case.
@@ -515,7 +515,7 @@ def test_check_streams_per_well_progress_and_logs_its_result(qapp, tmp_path):
     Per-well lines land alongside it as each well is scanned."""
     from datasets.validate.controller import ValidateController
 
-    build_dataset(tmp_path, wells=["A01", "B02"], timepoints=["0h"])
+    build_dataset(tmp_path, wells=["A01", "B02"], timepoints=["0h"], real_images=True)
     ctrl = ValidateController()
     page = ctrl.page
     page.set_dataset_path(str(tmp_path))

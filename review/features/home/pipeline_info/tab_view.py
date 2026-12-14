@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
+from review.features.home.collect import acquisition_record
 from ui import theme as _theme
 from ui.text_roles import NOT_RECORDED, UNSET_INK
 
@@ -73,6 +74,23 @@ def _raw_pipeline_info(ctx) -> dict:
             except (OSError, json.JSONDecodeError):
                 pass
     return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
+
+
+def _grid_blocks(ctx):
+    """Each timepoint block of the run's nanowell grid records (``nanowells/<well>_grid.json``), one file at a time so a
+    reader that stops at the first match reads one file. Nothing when the folder or a file is absent or unreadable."""
+    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
+    if not data_dir:
+        return
+    from review.domain.viewer_state import resolve_pipeline_info_path
+    folder = resolve_pipeline_info_path(Path(data_dir)).parent / "nanowells"
+    for path in sorted(folder.glob("*_grid.json")):
+        try:
+            blocks = json.loads(path.read_text(encoding="utf-8")).get("timepoints")
+        except (OSError, ValueError, AttributeError):
+            continue          # an unreadable record is the Nanowells page's to report; this row is simply absent
+        if isinstance(blocks, dict):
+            yield from blocks.values()
 
 
 # A value the run's record does not hold says so in the design language's words for it, ``not recorded``, in the
@@ -159,11 +177,21 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
             node.setExpanded(expand)
             return node
 
-        section("Acquisition", [
+        acquisition_rows = [
             ("Schema version", info.get("schema_version")),
             ("Filename schema", info.get("schema") or info.get("schema_fields")),
             ("Separator", info.get("separator")),
-        ])
+        ]
+        # The Z rows join Acquisition (§6.3 names them "Pipeline info rows", not a section of their own).
+        from review.domain.z_view import pipeline_info_z_rows
+        z_block = info.get("z")
+        handling = z_block.get("handling") if isinstance(z_block, dict) else None
+        dataset = getattr(ctx.state, "dataset", None)
+        acquisition_rows.extend(pipeline_info_z_rows(
+            z_block, acquisition_record(ctx), _grid_blocks(ctx) if handling else None,
+            wells=dict(getattr(dataset, "well_paths", None) or {}),
+            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None))
+        section("Acquisition", acquisition_rows)
         section("Channels", [
             ("Nuclear", info.get("nuclear_token")),
             ("Fluorescent", info.get("fluor_tokens")),

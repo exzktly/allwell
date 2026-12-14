@@ -58,16 +58,15 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import tifffile                                      # noqa: F401  (side-effects)
 import numpy as np
-from scipy import ndimage as ndi
-from skimage.filters import threshold_otsu
-from skimage.segmentation import watershed
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantified_channel_tokens
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
     DEFAULT_SEGMENTATION_METHOD,
-    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
-    tracking_options_from_args,
+    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args, refuse_incomplete_options,
+    tracking_options_from_args, z_options_from_args,
 )
+from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
+from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, plate_kept, read_prior_z_block, run_z_spec
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
@@ -105,7 +104,7 @@ from util.zip_append import refuse_if_pending as _refuse_if_appending
 import pipeline.field_quality as _field_quality
 from pipeline.field_quality import FOCUS_COLUMN
 from pipeline.nanowell_parallel import release_cellpose_gpu_cache
-from pipeline.shape_features import BORDER_COLUMN, labels_touching_border
+from pipeline.shape_features import BORDER_COLUMN, labels_touching_border, qc_shape_keys
 import pipeline.stardist as _stardist
 import pipeline.suspend as _suspend
 from pipeline.parallelism import export_gpu_sharers, plan_parallelism
@@ -118,8 +117,8 @@ from pipeline.stardist import (
 # _worker_init. Cellpose is a *general* segmenter (any channel); the
 # 'cellpose_labelfree' preset is the only label-free method (it remaps the
 # nuclear slot onto the phase channel in main()). classical_threshold is also a
-# general routine (Otsu + watershed on the chosen channel).
-_STARDIST_METHODS = ("stardist_nuclei", "stardist_seeded_watershed_cell")
+# general routine (Li threshold + watershed on the chosen channel).
+_STARDIST_METHODS = STARDIST_METHODS
 _CELLPOSE_METHODS = ("cellpose", "cellpose_labelfree")
 _LABELFREE_METHODS = LABELFREE_METHODS              # one definition: util.channel_roles
 
@@ -176,17 +175,16 @@ from pipeline.fov_checkpoint import (
     prepare_staging_dir, release_staging, sweep_run_scratch, extract_dir_for,
 )
 from pipeline.settings_record import (
-    record_well_settings,
-    well_settings_allow_reuse,
-)
+    record_well_settings, refuse_mixed_incremental, well_settings_allow_reuse)
 from util.settings_digest import settings_key_for
 from pipeline.well_skip import (
     _canonical_force_wells, scope_to_only_wells,
     incremental_for_well as _incremental_for_well,
+    replaced_wells_of as _replaced_wells_of,
     finished_output,
 )
 from pipeline.run_report import (
-    clear_run_report, recorded_completeness,
+    begin_page0_reads, clear_run_report, recorded_completeness,
     finalize_run_report, read_run_report_block,
     record_well_completeness, seal_well_complete, withdraw_seal,
 )
@@ -457,7 +455,7 @@ def parse_filename(
             _warn_short_filename(stem, len(parts), len(schema), sep)
 
     for i, field in enumerate(schema):
-        if field == "ignore":
+        if field in ("ignore", "z"):
             continue
         token = parts[i] if i < len(parts) else ""
         if field == "timepoint":
@@ -480,11 +478,8 @@ def parse_filename(
 # Image helpers
 # ---------------------------------------------------------------------------
 
-# The one image reader lives beside the writers in ``pipeline.io``; the
-# Playground imports it from there too, so a preview reads a frame as a run does.
-from pipeline.io import (  # noqa: E402
-    load_2d_gray_with_ceiling,
-)
+# The one image reader lives beside the writers in ``pipeline.io`` (``load_2d_reduced``, used through
+# ``pipeline.zstack_load``); the Playground imports it from there too, so a preview reads a frame as a run does.
 
 # Empty-well (blank) sampling, the two model builders, the per-image lookup and
 # the guards live in the Qt-free ``pipeline.empty_well``; this module imports
@@ -507,6 +502,7 @@ from pipeline.empty_well import (  # noqa: E402
 # cohesive module); this module imports what it calls. See that module for the
 # implementations.
 from pipeline.background import (
+    DEFAULT_BACKGROUND_METHOD,
     combined_empty_well_correct,
     subtract_background,
 )
@@ -558,20 +554,6 @@ def correct_single_frame(image, *, flatfield_mode: str = "none",
         combined_ew=combined_ew, ff_field=ff_field)
 
 
-SMFISH_LOG_KERNEL = np.array([
-    [-4, -1, 0, -1, -4],
-    [-1, 2, 3, 2, -1],
-    [0, 3, 4, 3, 0],
-    [-1, 2, 3, 2, -1],
-    [-4, -1, 0, -1, -4],
-], dtype=np.float32)
-
-
-def apply_smfish_log(image: np.ndarray) -> np.ndarray:
-    from scipy.ndimage import convolve
-    return convolve(image.astype(np.float32), SMFISH_LOG_KERNEL)
-
-
 def compute_shape_features(
     labels: np.ndarray,
     selected_keys: list[str] | None,
@@ -593,28 +575,7 @@ def compute_shape_features(
     if not props or labels is None or not np.any(labels):
         return {}
     table = regionprops_table(labels, properties=("label",) + tuple(props))
-    label_ids = table["label"]
-    emit_keys = list(sfc.normalize_selection(selected_keys)) + list(sfc.ALWAYS_ON_KEYS)
-
-    out: dict[int, dict[str, float]] = {}
-    for i, lab in enumerate(label_ids):
-        rec: dict[str, float] = {}
-        for key in emit_keys:
-            feat = sfc.BY_KEY.get(key)
-            if feat is None:
-                continue
-            if key == "circularity":
-                area = float(table["area"][i])
-                per = float(table["perimeter"][i])
-                rec[feat.column] = float(4.0 * np.pi * area / (per * per)) if per > 0 else None  # no perimeter: no value, not 0.0
-            elif key == "centroid_row":
-                rec[feat.column] = float(table["centroid-0"][i])
-            elif key == "centroid_col":
-                rec[feat.column] = float(table["centroid-1"][i])
-            else:
-                rec[feat.column] = float(table[feat.regionprop][i])
-        out[int(lab)] = rec
-    return out
+    return sfc.records_from_table(table, selected_keys)
 
 
 # ── Quality control: flat-field correction + debris removal ──────────────────
@@ -628,105 +589,6 @@ from pipeline.flatfield import (
     apply_flatfield, apply_requested_flatfield,
     estimate_gaussian_flatfield,
 )
-
-
-def compute_region_areas(
-    image: np.ndarray,
-    labels: np.ndarray,
-    *,
-    close_radius: int = 2,
-) -> dict[int, float]:
-    """Per-label area (px) of the connected bright *region* each nucleus sits in.
-
-    StarDist mis-segments a bright debris blob into many small star-convex
-    labels, so per-cell size can't reject it (each fragment is small). This
-    reconstructs the image-level region the fragments belong to: the Otsu-bright
-    foreground **unioned with the label mask**, morphologically closed so the
-    densely-packed fragments (or a solid bright blob) re-merge into one connected
-    component. A normal isolated nucleus sits in a small component (≈ its own
-    size); every fragment of a debris blob shares the same *large* component.
-
-    Returns ``{label_id: region_area_px}`` so a post-run "max region area" gate
-    rejects the whole blob at once. Pure numpy / skimage — unit-tested without
-    the app. Returns all-zero (no gating) when the image is unusable.
-    """
-    lab = np.asarray(labels)
-    ids = np.unique(lab)
-    ids = ids[ids != 0]
-    out: dict[int, float] = {int(n): 0.0 for n in ids}
-    if not out:
-        return out
-    img = np.asarray(image, dtype=np.float32)
-    if img.shape != lab.shape or img.size == 0:
-        return out
-
-    from skimage.measure import label as _cc_label
-    fg = (lab > 0)
-    finite = img[np.isfinite(img)]
-    if finite.size and float(finite.max()) > float(finite.min()):
-        try:
-            from skimage.filters import threshold_otsu
-            fg = fg | (img > float(threshold_otsu(finite)))
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    if close_radius and close_radius > 0:
-        try:
-            from scipy.ndimage import binary_closing as _binary_closing
-            from skimage.morphology import disk
-            fg = _binary_closing(fg, structure=disk(int(close_radius)))
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    # closing can erode label pixels near the image border; re-union the labels
-    # so every nucleus always anchors a component at least its own size.
-    fg = np.asarray(fg, dtype=bool) | (lab > 0)
-
-    comp = _cc_label(fg)
-    comp_area = np.bincount(comp.ravel())  # area (px) of each connected component
-    # Dominant component per nucleus label (its pixels lie in one component).
-    sel = lab > 0
-    ncomp = int(comp.max()) + 1
-    keyed = lab[sel].astype(np.int64) * ncomp + comp[sel].astype(np.int64)
-    ukey, ucount = np.unique(keyed, return_counts=True)
-    best_count: dict[int, int] = {}
-    for k, cnt in zip(ukey.tolist(), ucount.tolist()):
-        l, c = divmod(k, ncomp)
-        if c == 0:
-            continue
-        if cnt > best_count.get(l, 0):
-            best_count[l] = cnt
-            out[int(l)] = float(comp_area[c])
-    return out
-
-
-def _segment_classical(image: np.ndarray) -> np.ndarray:
-    """Label-free segmentation by Otsu threshold + distance-transform watershed.
-
-    Splits touching objects without any deep-learning model: Otsu (via
-    ``threshold_otsu``) gives the foreground mask; the EDT peaks seed a
-    watershed (both already imported for the seeded-watershed mode). Reads the
-    designated phase channel. No new dependency.
-    """
-    from skimage.feature import peak_local_max
-    from skimage.measure import label as _label
-    img = np.asarray(image, dtype=np.float32)
-    try:
-        thresh = threshold_otsu(img)
-    except ValueError:
-        thresh = float(np.mean(img))
-    mask = img > thresh
-    if not np.any(mask):
-        return np.zeros(img.shape, dtype=np.int32)
-    distance = ndi.distance_transform_edt(mask)
-    # Seed one marker per local distance maximum (≈ one per object).
-    coords = peak_local_max(distance, min_distance=5, labels=mask)
-    markers = np.zeros(distance.shape, dtype=np.int32)
-    for i, (y, x) in enumerate(coords, start=1):
-        markers[y, x] = i
-    if markers.max() == 0:
-        # No peaks (e.g. a single blob) — fall back to connected components.
-        return _label(mask).astype(np.int32)
-    labels = watershed(-distance, markers=markers, mask=mask)
-    return np.asarray(labels, dtype=np.int32)
 
 
 # ---------------------------------------------------------------------------
@@ -751,7 +613,14 @@ from pipeline.auto_threshold_pass import (
     run_auto_threshold_pass,
 )
 from util.aw_safe import swallowed
+from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, segment_classical
+from pipeline.region_areas import compute_region_areas
+from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
+from pipeline.zstack_volume import (
+    VolumeSteps, block_arguments, derive_run_settings, fit_volume_workers, process_volume_group)
+from pipeline.smfish_filter import apply_smfish_log
 from pipeline.output_images import write_processed_images as _write_processed_images
+from pipeline.zstack_load import GroupLoader as _GroupLoader
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE, LEGACY_PHASE_OUTPUT,
     LEGACY_TOPHAT_DTYPE,
@@ -771,7 +640,8 @@ from pipeline.output_policy import (
 # the orchestrator reads as correct -> segment -> write -> quantify.
 
 
-def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None):
+def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, z_spec=None, *,
+                      nuclear_token="", phase_token=""):
     """Load the nuclear frame + every fluor channel; verify shape consistency.
 
     Returns ``(nir_raw, fluor_raws, acquisition, ceilings)``. *ceilings* is
@@ -821,23 +691,22 @@ def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None):
 
     _t = time.perf_counter()
     _open = open_image or (lambda p: p)
-    nir_raw, _ceiling = load_2d_gray_with_ceiling(_open(nuclear_path))
+    loader = _GroupLoader(z_spec, phase_token)
+    nuclear = loader.load(_open(nuclear_path), nuclear_token, segmentation=True)
+    nir_raw, _ceiling = nuclear.image, nuclear.ceiling
     log.info("  load nuclear: %.1f s  (shape %s)", time.perf_counter() - _t, nir_raw.shape)
 
     _t = time.perf_counter()
-    acquisition = {
-        "sat_frac": _field_quality.saturated_fraction(nir_raw,
-                                                      dtype_max=_ceiling),
-        "dyn_range": _field_quality.dynamic_range(nir_raw),
-    }
+    acquisition = loader.acquisition(nuclear)
     log.info("  field quality: %.1f s  (pre-correction)", time.perf_counter() - _t)
 
     # Load every fluorescent channel and verify shape consistency.
     fluor_raws: list[np.ndarray] = []
     ceilings: list[float | None] = [_ceiling]
-    for fp in fluor_paths:
+    for i, fp in enumerate(fluor_paths):
         _t = time.perf_counter()
-        img, fluor_ceiling = load_2d_gray_with_ceiling(_open(fp))
+        frame = loader.load(_open(fp), fluor_tokens[i] if i < len(fluor_tokens) else "")
+        img, fluor_ceiling = frame.image, frame.ceiling
         ceilings.append(fluor_ceiling)
         if img.shape != nir_raw.shape:
             raise ValueError(
@@ -846,6 +715,8 @@ def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None):
             )
         fluor_raws.append(img)
         log.info("  load fluor:  %.1f s  %s", time.perf_counter() - _t, fp.name)
+    acquisition.update(loader.planes_record())
+    _field_quality.note_end_plane(acquisition, loader.spec())
     return nir_raw, fluor_raws, acquisition, ceilings
 
 
@@ -854,7 +725,7 @@ def _correct_image_group(
     tophat_nir, tophat_radius_nir, tophat_fluor, tophat_radius_fluor,
     fft_small_nir, fft_small_fluor, flatfield_mode, flatfield_models,
     background_method, background_models, smfish_tokens, mesh_ratio, mesh_sigma,
-    schema, sep, phase_token="",
+    schema, sep, phase_token="", flatfield_override=None,
 ):
     """Flat-field + per-channel background correction (+ smFISH LoG).
 
@@ -870,6 +741,9 @@ def _correct_image_group(
     saves under the usual ``_tophat`` suffix. Background-correcting a
     phase-contrast image is meaningless (and, in label-free mode, feeds Cellpose
     a raw brightfield image, which is what its model expects).
+
+    *flatfield_override* (token -> field) is a field the caller already has, used in place of the one this would estimate
+    or look up for that token. Only a whole-volume run sets it (one field for every plane, ``pipeline.zstack_volume``).
     """
     _ph = str(phase_token or "").strip().lower()
 
@@ -895,6 +769,8 @@ def _correct_image_group(
         parse_filename(nuclear_path, schema=schema, sep=sep).get("timepoint", ""))
 
     def _flatfield_for(token: str, img: np.ndarray):
+        if flatfield_override is not None and token in flatfield_override:
+            return flatfield_override[token]
         if flatfield_mode == "gaussian":
             return estimate_gaussian_flatfield(img)
         return _empty_well_field(flatfield_models, token, _grp_tp)
@@ -977,7 +853,8 @@ def _correct_image_group(
 def _segment_image_group(
     *, segmentation_method, nir_corr, fluor_raws, fluor_tokens, cytoplasm_token,
     tophat_radius_fluor, min_nucleus_area_px, cellpose_model, cellpose_diameter,
-    cellpose_flow_threshold, cellpose_cellprob_threshold, cellpose_nuclei_channel,
+    cellpose_flow_threshold, cellpose_cellprob_threshold, cellpose_nuclei_channel, pixel_size_um=None,
+    classical_foreground=DEFAULT_FOREGROUND, classical_seeds=None, expected_nucleus_um=DEFAULT_NUCLEUS_UM,
 ):
     """Dispatch to the configured segmenter -> label image (+ watershed extras).
 
@@ -991,15 +868,7 @@ def _segment_image_group(
     cytoplasm_binary_mask: np.ndarray | None = None
     seed_nuclei: np.ndarray | None = None
     if segmentation_method == "stardist_seeded_watershed_cell":
-        if not cytoplasm_token:
-            raise ValueError(
-                "segmentation_method=stardist_seeded_watershed_cell requires --cytoplasm_token."
-            )
-        if cytoplasm_token not in fluor_tokens:
-            raise ValueError(
-                f"Cytoplasm token '{cytoplasm_token}' is missing from fluor token list: {fluor_tokens}"
-            )
-        cyto_idx = fluor_tokens.index(cytoplasm_token)
+        cyto_idx = _stardist.cytoplasm_index(segmentation_method, cytoplasm_token, fluor_tokens)
         labels, nuclear_points, cytoplasm_tophat, cytoplasm_binary_mask, seed_nuclei = (
             _segment_stardist_seeded_watershed_cell(
                 nir_corr=nir_corr,
@@ -1037,9 +906,9 @@ def _segment_image_group(
         log.info("  cellpose:    %.1f s  (%d cells detected; model=%s)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1, cellpose_model)
     elif segmentation_method == "classical_threshold":
-        labels = _segment_classical(nir_corr)
-        log.info("  classical:   %.1f s  (%d objects detected)",
-                 time.perf_counter() - _t, len(np.unique(labels)) - 1)
+        labels = segment_classical(nir_corr, pixel_size_um, classical_foreground, classical_seeds, expected_nucleus_um)
+        log.info("  classical:   %.1f s  (%d objects detected; foreground=%s, seeds=%s)",
+                 time.perf_counter() - _t, len(np.unique(labels)) - 1, classical_foreground, classical_seeds)
     else:
         labels = _segment_stardist_nuclei(nir_corr)
         log.info("  stardist:    %.1f s  (%d nuclei detected)",
@@ -1063,31 +932,9 @@ def _quantify_image_group(
     _t = time.perf_counter()
     records: list[dict] = []
     idx = np.asarray(nuc_ids, dtype=np.int32)
-    # ``scipy.ndimage``'s centered statistics (``standard_deviation`` /
-    # ``variance``) internally compute ``sums / counts`` over the *full* label
-    # histogram — every integer from 0 to ``labels.max()`` — before selecting our
-    # ``index`` entries (scipy _measurements.py:646). The seeded-watershed method
-    # routinely emits *non-contiguous* label ids (a marker whose basin lands
-    # entirely outside the cytoplasm mask leaves a gap), so those gap ids have a
-    # zero count and scipy hits 0/0 -> a stream of "invalid value encountered in
-    # divide" RuntimeWarnings. The per-cell results for the ids we actually pass
-    # in ``idx`` are unaffected (they always have count >= 1), so this is pure log
-    # noise; silence just the numpy FP flags around the measurement calls rather
-    # than relabelling (which would renumber every cell's nucleus_id).
-    area = ndi.sum(np.ones_like(labels, dtype=np.float32), labels=labels, index=idx)
-    fluor_stats: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]] = []
-    # Quantification is always computed from top-hat corrected fluorescence
-    # images. smFISH LoG outputs are only produced as optional intermediates.
-    with np.errstate(invalid="ignore", divide="ignore"):
-        for fc, tok in zip(fluor_tophat, fluor_tokens):
-            fluor_stats.append((
-                ndi.sum(fc, labels=labels, index=idx),
-                ndi.mean(fc, labels=labels, index=idx),
-                ndi.maximum(fc, labels=labels, index=idx),
-                ndi.minimum(fc, labels=labels, index=idx),
-                ndi.standard_deviation(fc, labels=labels, index=idx),
-                tok.lower(),
-            ))
+    # Quantification is always computed from top-hat corrected fluorescence images. smFISH LoG outputs are only
+    # produced as optional intermediates.
+    area, fluor_stats = cell_intensity_stats(labels, idx, fluor_tophat, fluor_tokens)
 
     # Per-cell morphology (selected shape features + always-on centroids), one
     # regionprops pass over the label image. Channel-independent → emitted with
@@ -1095,10 +942,7 @@ def _quantify_image_group(
     # ``solidity`` is always included (even if unselected) so the post-run QC
     # debris gate (review/features/qc) can be edited without re-segmenting;
     # area is already emitted as the base ``area_px`` column.
-    _qc_shape_keys = list(shape_features or [])
-    if "solidity" not in _qc_shape_keys:
-        _qc_shape_keys.append("solidity")
-    shape_by_id = compute_shape_features(labels, _qc_shape_keys)
+    shape_by_id = compute_shape_features(labels, qc_shape_keys(shape_features))
 
     # Per-cell bright-region area (always emitted) so the post-run QC gate can
     # reject debris that StarDist shattered into many small cells — a size gate
@@ -1126,12 +970,7 @@ def _quantify_image_group(
             "nucleus_id": int(nid),
             "area_px":    int(area[i]),
         }
-        for total, mean, maxv, minv, stdv, pfx in fluor_stats:
-            rec[f"{pfx}_total_intensity"] = float(total[i])
-            rec[f"{pfx}_mean_intensity"]  = float(mean[i])
-            rec[f"{pfx}_max_intensity"]   = float(maxv[i])
-            rec[f"{pfx}_min_intensity"]   = float(minv[i])
-            rec[f"{pfx}_std_intensity"]   = float(stdv[i])
+        add_intensity_columns(rec, i, fluor_stats)
         rec.update(shape_by_id.get(int(nid), {}))
         rec["qc_region_area"] = float(region_by_id.get(int(nid), 0.0))
         rec[BORDER_COLUMN] = int(int(nid) in border_ids)
@@ -1172,7 +1011,7 @@ def process_image_group(
     shape_features: list[str] | None = None,
     flatfield_mode: str = "none",
     flatfield_models: dict | None = None,
-    background_method: str = "sliding_disk",
+    background_method: str = DEFAULT_BACKGROUND_METHOD,
     background_models: dict | None = None,
     qc_remove_debris: bool = False,
     measure_focus: bool = True,
@@ -1185,6 +1024,12 @@ def process_image_group(
     phase_output: str = DEFAULT_PHASE_OUTPUT,
     tophat_dtype: str = DEFAULT_TOPHAT_DTYPE,
     open_image=None,
+    z_spec=None,
+    volume_plan=None,
+    pixel_size_um=None,
+    classical_foreground=DEFAULT_FOREGROUND,
+    classical_seeds=None,
+    expected_nucleus_um=DEFAULT_NUCLEUS_UM,
 ) -> tuple[list[dict], dict]:
     """
     Process one nuclear image together with an arbitrary number of fluorescent
@@ -1210,12 +1055,23 @@ def process_image_group(
                            integer type where that is lossless up to rounding.
     *open_image*         : path -> file to read; a zip-mode well reads its
                            members in place (``pipeline.zip_members``).
+    *pixel_size_um*      : the dataset's XY pixel size, which the classical segmenter converts its seed spacing and smoothing with
+                           (``None``: 5 pixels and no smoothing); a volume group takes its own from *volume_plan*.
+    *classical_foreground*: the classical segmenter's foreground method (``pipeline.classical_segment.FOREGROUND_METHODS``);
+                           *classical_seeds*: its seed rule (``SEED_METHODS``; ``None`` is the default for the pixel size);
+    *expected_nucleus_um*: the nucleus diameter the ``h_maxima`` seed depth scales with.
+    *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``); a
+                           ``volume`` handling hands the group to ``pipeline.zstack_volume`` with *volume_plan*.
 
     Output CSV columns for each fluor channel are prefixed with the lower-cased
     token, e.g. "gfp_total_intensity", "mcherry_mean_intensity".
     """
+    if z_spec is not None and z_spec.handling == "volume":
+        return process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename,
+                                                lambda path: _stardist.set_fov_label(path.name)), **locals())
     nir_raw, fluor_raws, acquisition, ceilings = _load_image_group(
-        nuclear_path, fluor_paths, fluor_tokens, open_image)
+        nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec,
+        nuclear_token=nuclear_token, phase_token=phase_token)
 
     nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr = _correct_image_group(
         nir_raw, fluor_raws, nuclear_path=nuclear_path, nuclear_token=nuclear_token,
@@ -1238,7 +1094,9 @@ def process_image_group(
             cellpose_diameter=cellpose_diameter,
             cellpose_flow_threshold=cellpose_flow_threshold,
             cellpose_cellprob_threshold=cellpose_cellprob_threshold,
-            cellpose_nuclei_channel=cellpose_nuclei_channel,
+            cellpose_nuclei_channel=cellpose_nuclei_channel, pixel_size_um=pixel_size_um,
+            classical_foreground=classical_foreground, classical_seeds=classical_seeds,
+            expected_nucleus_um=expected_nucleus_um,
         )
     )
 
@@ -1283,6 +1141,7 @@ def process_image_group(
                     if measure_focus else None),
         fov=parsed.get("fov", ""),
         timepoint=parsed.get("timepoint", ""),
+        seeds_outside_mask=_stardist.seeds_outside_mask(nuclear_points, cytoplasm_binary_mask),
     )
 
 
@@ -2006,6 +1865,7 @@ def process_well_zip_task(
         remove_directory(tmp_extract)
 
     prepare_staging_dir(tmp_images, well_label)
+    begin_page0_reads()
 
     try:
         try:
@@ -2349,6 +2209,7 @@ def process_well_zips(
     settings_key: str = "",
     reanchor_only: bool = False,
     prior_records: dict | None = None,
+    page0=None,
 ) -> list[str]:
     """
     Dispatch one worker process per well zip — none with *reanchor_only*, a batched nanowell run's final pass,
@@ -2396,7 +2257,8 @@ def process_well_zips(
         # File existence alone answered "already done" whatever the run was configured to compute, and whether or not
         # the well had finished: a changed segmenter kept the old numbers, a well wound down part way kept its partial
         # ones (`well_skip.finished_output`); a nanowell well read against another reference, its stale confluence.
-        output_exists=lambda well: (finished_output(output_dir, well, csv_prefix, settings_key, records=prior_records)
+        output_exists=lambda well: (finished_output(output_dir, well, csv_prefix, settings_key, records=prior_records,
+                                                    page0=page0)
                                     and confluence_reference_current(output_dir, well, shared_kwargs_template)),
         submit_task=_submit,
     )
@@ -2539,6 +2401,8 @@ def write_pipeline_info(
     phase_output: str = LEGACY_PHASE_OUTPUT,
     tophat_dtype: str = LEGACY_TOPHAT_DTYPE,
     tracking: dict | None = None,       # the C11 block, see pipeline.tracking_launch
+    classical_seeding: dict | None = None,   # ClassicalSeeding.record(): the classical segmenter's seed spacing and smoothing
+    background_radius: dict | None = None,   # resolve_background_radius(): the radii used and whether they were scaled
 ) -> Path:
     """Serialize the run metadata sidecar to ``<output_dir>/pipeline_info.json``."""
     if segmentation_method != "stardist_seeded_watershed_cell":
@@ -2575,6 +2439,10 @@ def write_pipeline_info(
         ),
         "execution_options": _pipeline_info_jsonable(dict(execution_options or {})),
     }
+    if classical_seeding is not None:
+        info["classical_seeding"] = classical_seeding
+    if background_radius is not None:
+        info["background_radius"] = background_radius
     output_dir.mkdir(parents=True, exist_ok=True)
     p = output_dir / PIPELINE_INFO_FILENAME
     preserve_existing_user_blocks(p, info, logger=log)
@@ -2618,8 +2486,7 @@ def main() -> None:
     schema_errors = validate_schema(schema)
     if schema_errors:
         parser.error("Invalid --filename_schema:\n" + "\n".join(f"  {e}" for e in schema_errors))
-    if args.min_nucleus_area_px <= 0:
-        parser.error("--min_nucleus_area_px must be a positive integer.")
+    refuse_incomplete_options(args, parser.error)
     # Both StarDist thresholds are probabilities. A value above 1 is rejected
     # rather than clamped: clamping would segment the plate with a parameter the
     # operator did not choose and never say so.
@@ -2666,6 +2533,9 @@ def main() -> None:
                 f"or use --segmentation_method=cellpose_labelfree."
             )
     nanowell = nanowell_options_from_args(args, parser.error)
+    z_options_from_args(args, parser.error)                        # before the tracking call: it reads the Z request
+    # before any settings key: the scale and the seeding are in it
+    volume_plan, pixel_size_um, seeding_record = derive_run_settings(args, input_dir, log)
     tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)
@@ -2677,12 +2547,14 @@ def main() -> None:
     # processing crashes partway through. That rewrite drops the field-quality
     # and run-report blocks; an incremental or --only_wells run adds to them
     # rather than replacing the plate's, so they are read first (see the end).
+    refuse_mixed_incremental(args, input_dir, output_dir, parser.error)    # before the sidecar below drops what it reads
     carry = bool(args.incremental or args.only_wells)
     prior_quality = (_field_quality.read_field_quality_block(
         output_dir / PIPELINE_INFO_FILENAME) if carry else None)
     prior_report = (read_run_report_block(output_dir / PIPELINE_INFO_FILENAME)
                     if args.only_wells else None)
     prior_records = recorded_completeness(output_dir)     # what the skip asks of an unsealed well's output
+    prior_z = read_prior_z_block(output_dir / PIPELINE_INFO_FILENAME)       # the rewrite below drops it
     try:
         info_path = write_pipeline_info(
             output_dir,
@@ -2702,6 +2574,8 @@ def main() -> None:
             tophat_dtype=args.tophat_dtype,
             execution_options=vars(args),
             tracking=tracking_block_from_options(tracking),
+            classical_seeding=seeding_record,
+            background_radius=getattr(args, "background_radius", None),
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run
@@ -2743,23 +2617,7 @@ def main() -> None:
     tophat_radius_fluor = [args.tophat_radius_fluor] * n_fluor
     fft_small_fluor     = [args.fft_small_fluor] * n_fluor
 
-    log.info("Segmentation method : %s", args.segmentation_method)
-    if args.segmentation_method in _STARDIST_METHODS:
-        # A nucleus count is only interpretable next to the thresholds that
-        # produced it, so the run states them even when they are the defaults.
-        _prob = _stardist.parse_threshold(args.stardist_prob_thresh)
-        _nms = _stardist.parse_threshold(args.stardist_nms_thresh)
-        log.info("StarDist thresholds : prob=%s, nms=%s",
-                 "model default" if _prob is None else f"{_prob:g}",
-                 "model default" if _nms is None else f"{_nms:g}")
-    if args.segmentation_method == "stardist_seeded_watershed_cell":
-        log.info("Cytoplasm token     : %s", args.cytoplasm_token)
-        log.info("Min nucleus area px : %d", args.min_nucleus_area_px)
-    log.info("Fluor channels : %s", ", ".join(fluor_tokens_for_quant))
-    log.info("Tophat fluor   : radius=%d, enabled=%s",
-             args.tophat_radius_fluor, not args.no_tophat_fluor)
-    log.info("Save tophat    : %s  (storage=%s, phase=%s)", not args.no_save_tophat,
-             args.tophat_dtype, args.phase_output)
+    log_segmentation_settings(args, fluor_tokens_for_quant, log)
 
     # kwargs forwarded to every process_image_group call.
     shared_kwargs = dict(
@@ -2801,6 +2659,11 @@ def main() -> None:
         cellpose_flow_threshold=args.cellpose_flow_threshold,
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
+        z_spec=run_z_spec(args, input_dir, parser.error),
+        classical_foreground=args.classical_foreground,
+        classical_seeds=args.classical_seeds,
+        expected_nucleus_um=args.expected_nucleus_um,
+        pixel_size_um=pixel_size_um,        # the classical segmenter's seed spacing and smoothing are set in micrometres
         _nanowell=nanowell,
         _track=tracking,         # private like _nanowell: read by process_well_zip_task only
         # Private (leading _) so it's filtered out of the process_image_group
@@ -2823,7 +2686,7 @@ def main() -> None:
     # decided from the plate's own well list alone. A run that cannot say what
     # corrects one of its wells should not first spend a model build per blank.
     well_zips = find_well_zips(input_dir)
-    refuse_non_zip_input(input_dir, well_zips)
+    refuse_non_zip_input(input_dir, well_zips, schema=schema, sep=sep)
     prepare_nanowell_run(nanowell, args, well_zips, parser.error, input_dir,
                          output_dir / PIPELINE_INFO_FILENAME)
     refuse_uncovered_wells(blank_groups, well_zips)
@@ -2831,6 +2694,8 @@ def main() -> None:
     well_zips = scope_to_only_wells(well_zips, args.only_wells, refuse=parser.error,
                                     log=log, absent_ok=args.only_wells_absent_ok)
     ran_wells = replaced_wells(nanowell, args, [w for w, _p in well_zips])
+    workers = fit_volume_workers(volume_plan, shared_kwargs, well_zips, workers, len(fluor_tokens_for_quant), log,
+                                 segmentation_method=args.segmentation_method, classical_seeds=args.classical_seeds)
 
     # Precompute per-channel flat-field models once (basic / empty_well); gaussian is per image, 'none' a no-op, and a
     # nanowell run builds neither model (``empty_well.corrections_built``).
@@ -2842,7 +2707,7 @@ def main() -> None:
             builder=partial(build_flatfield_models, mode=args.flatfield),
             source=bg_src, flat_key="flatfield_models",
             grouped_key=GROUPED_FLATFIELD_KEY, tokens=fluor_tokens_for_quant,
-            schema=schema, sep=sep)
+            schema=schema, sep=sep, z_spec=shared_kwargs["z_spec"], phase_token=phase_token)
 
     # Per-channel additive background fields, once (--background empty_well); top_hat / sliding_disk are per image.
     if background_mode == "empty_well":
@@ -2852,7 +2717,7 @@ def main() -> None:
             builder=build_background_models, source=bg_src,
             flat_key="background_models", grouped_key=GROUPED_BACKGROUND_KEY,
             tokens=[args.nuclear_token] + list(fluor_tokens_for_quant),
-            schema=schema, sep=sep)
+            schema=schema, sep=sep, z_spec=shared_kwargs["z_spec"], phase_token=phase_token)
 
     # ── Scratch preflight ───────────────────────────────────────────────────
     # Checked here, once both the well list and the channel count are known and
@@ -2902,6 +2767,7 @@ def main() -> None:
     # Derived from the parsed arguments rather than from the raw argv, so the
     # same plate computed locally and on a worker host produces the same key.
     settings_key = settings_key_for(vars(args))
+    page0 = Page0Reuse.for_run(vars(args))      # the key a build without Z handling recorded, for the whole-well skip
 
     failed_wells: list[str] = []
     log.info("Zip mode: %d well zip(s) detected.", len(well_zips))
@@ -2928,6 +2794,7 @@ def main() -> None:
         settings_key=settings_key,
         reanchor_only=reanchor_only_run(nanowell, args),     # a batched run's final pass processes no well
         prior_records=prior_records,
+        page0=page0,
     )
     nanowell_endgame(nanowell, output_dir, well_zips, shared_kwargs, args.nuclear_token,
                      fluor_tokens_for_quant, args.csv_prefix, schema, sep, settings_key,
@@ -2952,8 +2819,13 @@ def main() -> None:
         output_dir, output_dir / PIPELINE_INFO_FILENAME,
         atomic_writer=_safe_atomic_text_write, log=log, prior_block=prior_quality,
         incremental=bool(args.incremental),
-        replaced_wells=() if args.incremental else ran_wells,
+        replaced_wells=_replaced_wells_of(ran_wells, args.incremental, args.force_wells),
     )
+    # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
+    z_opts, z_extra = block_arguments(args, volume_plan, input_dir)
+    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, z_opts, prior_page0=prior_z.get("page0_wells"), prior_block=prior_z,
+                  measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
+                  planes_total=plate_depth(well_zips), plane_kept=plate_kept(well_zips, input_dir), **z_extra)
 
     # Auto-threshold: every well is processed and the output zips, per-well CSVs
     # and sidecar are on disk, so write the default ThreshFracOn cut per channel

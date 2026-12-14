@@ -11,11 +11,12 @@ This is that step for a remote run, asked once, before staging, with the pipelin
 * **the settings** are the key ``pipeline.cli_args.settings_key_from_argv`` derives from the run's argv plus the
   flags the host adds (``RemoteRunner._host_argv_extras``) — the key the host's pipeline records in
   ``.aw_settings/<well>.json``, which the Fetcher brings back — compared by ``well_settings_allow_reuse``, with and
-  without ``--no_auto_threshold`` (``_key_either_way``: it changes no well's own output, and a batched host, or one
+  without ``--no_auto_threshold`` (``settings_key_either_way``: it changes no well's own output, and a batched host, or one
   sent part of a plate, is always given it);
-* **the output** is the well's per-cell CSV, present and not empty. Not ``<well>_out.zip`` as the local check also
-  asks: a fetched well keeps that archive only in a zip-layout, full-output fetch (a folder layout extracts it, a
-  CSV-only fetch never brings it), so requiring it would recompute every such well on every re-run;
+* **the output** is what the pipeline's own skip asks (``pipeline.well_skip.output_exists_for_well``): the well's
+  per-cell CSV **and** its ``<well>_out.zip``, each present and not empty. Every run writes the archive (a volume well's
+  holds its masks as stacks, a nanowell's its montages), so a well kept here with a CSV and no archive — a plate
+  measured before whole-volume runs wrote one — is sent again and gains it;
 * **the well is whole** by its completeness record in the sidecar's ``run_report``, when there is one: a well wound
   down part way, or with failed groups, writes a CSV and a settings record too;
 * **a forced well is never finished**, nor is any well under ``--force``, and an incremental run decides per field
@@ -91,13 +92,26 @@ def untracked_finished_wells(output_dir: Path, finished: Iterable[str], pipeline
 
 
 def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterable[str], *,
-                  extras: Sequence[str] = (), keep: Iterable[str] = ()) -> list[str]:
+                  extras: Sequence[str] = (), keep: Iterable[str] = (),
+                  require_archive: bool = True) -> list[str]:
     """The *wells* (canonical labels, in the order given) finished in *output_dir* under the run *pipeline_argv*
-    (the local argv, launcher and all) describes, with the host's *extras* appended; *keep* are never finished."""
+    (the local argv, launcher and all) describes, with the host's *extras* appended; *keep* are never finished.
+
+    *require_archive* says whether a finished well must also hold its non-empty ``<well>_out.zip``. It is required
+    only where the run's fetch brings that archive back (the Fetcher's own rule: ``OutputFilter.FULL``, so callers
+    pass ``output_filter is OutputFilter.FULL``): a CSV-only run never fetches an archive, so demanding one called
+    every well it had finished unfinished and sent it to the host again. With ``False`` the output is the well's
+    non-empty CSV alone; the settings record, the completion seal, the coverage and Force are judged either way."""
     from pipeline.cli_args import build_parser
     from pipeline.settings_record import well_settings_allow_reuse
     from pipeline.well_skip import _canonical_force_wells
-    from util.csv_gz import existing_csv
+    from pipeline.well_skip import existing_csv_for_well, output_exists_for_well
+
+    def output_here(label: str) -> bool:
+        if require_archive:
+            return output_exists_for_well(output_dir, label, prefix)
+        csv_path = existing_csv_for_well(output_dir, label, prefix)
+        return csv_path.exists() and csv_path.stat().st_size > 0
 
     flags = _flags(pipeline_argv)
     try:
@@ -106,9 +120,10 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         return []
     if args.force or args.incremental:
         return []
-    key = _key_either_way([*flags, *(str(e) for e in extras)])
+    key = settings_key_either_way([*flags, *(str(e) for e in extras)])
     if not key:
         return []
+    page0_key = _page0_key_either_way(flags, extras) if args.z_handling else ""
     never = _canonical_force_wells(args.force_wells) | {canonical_well_label(w) or w for w in keep}
     if args.nanowell_format:
         # A well whose output was made under other anchors than the ones set now is not finished, whatever its
@@ -124,8 +139,9 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         label = canonical_well_label(well) or well
         if label in never or label in out:
             continue
-        csv = existing_csv(Path(output_dir) / f"{prefix}_{label}.csv")
-        if (csv is not None and csv.stat().st_size > 0 and well_settings_allow_reuse(output_dir, label, key)
+        if (output_here(label)
+                and (well_settings_allow_reuse(output_dir, label, key)
+                     or (page0_key and well_settings_allow_reuse(output_dir, label, page0_key)))
                 and _whole(records.get(label)) and covered(label)):
             out.append(label)
     return _read_against_the_reference(output_dir, args, wells, out) if args.nanowell_format else out
@@ -167,7 +183,7 @@ def _read_against_the_reference(output_dir: Path, args, wells: Iterable[str], fi
 _OUTPUT_NEUTRAL_FLAG = "--no_auto_threshold"
 
 
-def _key_either_way(flags: list[str]) -> str:
+def settings_key_either_way(flags: list[str]) -> str:
     """The settings key of *flags*, with the digests of the same run with and without ``--no_auto_threshold``
     joined as aliases (``util.settings_digest.KEY_ALIAS_SEP``), or ``""`` when either cannot be derived."""
     from pipeline.cli_args import settings_key_from_argv
@@ -176,6 +192,28 @@ def _key_either_way(flags: list[str]) -> str:
     plain = [f for f in flags if f != _OUTPUT_NEUTRAL_FLAG]
     keys = [settings_key_from_argv(plain), settings_key_from_argv([*plain, _OUTPUT_NEUTRAL_FLAG])]
     return KEY_ALIAS_SEP.join(keys) if all(keys) else ""
+
+
+def _page0_key_either_way(flags: list[str], extras: Sequence[str]) -> str:
+    """The key of the same run with its Z flags dropped: what a build without Z handling recorded.
+
+    A well measured then read page 0 of each stack and is kept until *Redo it* (``pipeline.well_skip.finished_output``
+    keeps it on the host); a client that uploaded it would send what the host will not run. Only the whole-well
+    decision takes it, as there — never the per-field coverage. ``""`` when the flags cannot be keyed.
+    """
+    from pipeline.zstack_record import Z_KEYS
+
+    names = {f"--{k}" for k in Z_KEYS}
+    kept: list[str] = []
+    skip = False
+    for flag in flags:
+        if skip:
+            skip = False
+        elif flag in names:
+            skip = True
+        elif flag.split("=", 1)[0] not in names:
+            kept.append(flag)
+    return settings_key_either_way([*kept, *(str(e) for e in extras)])
 
 
 def _completeness_records(output_dir: Path) -> dict:
@@ -339,16 +377,35 @@ def _wells_directory(input_dir: Path) -> Path:
     return input_dir / "in" if (input_dir / "in").is_dir() else input_dir
 
 
+def well_of_csv(name: str, csv_prefix: str = "measurements") -> str | None:
+    """The canonical well a per-cell CSV file name (``<csv_prefix>_<well>.csv`` or ``.csv.gz``) belongs to, or ``None``
+    for any other file: another prefix's CSV, a dot-file sidecar, a ``.part`` half, a name that parses to no well.
+
+    Built on ``util.csv_gz.is_csv_name`` / ``csv_stem``, the same two calls ``pipeline.completeness.wells_with_output``
+    uses for its CSV branch, with the same case rule: the prefix is matched exactly (``Measurements_A1.csv`` is not
+    ``measurements``'s), the ``.csv`` / ``.csv.gz`` suffix without regard to case (``measurements_A1.CSV`` is).
+
+    **The** definition of "this is the run's CSV for that well", for the listings and for the local checks that read
+    them: a ``*_<well>.csv*`` glob answered it for any prefix at all, so a run with a custom prefix counted (and pulled)
+    another run's files that happened to end in the same well."""
+    from util.csv_gz import csv_stem, is_csv_name
+
+    head = f"{csv_prefix}_"
+    if not name.startswith(head) or not is_csv_name(name):
+        return None
+    return canonical_well_label(csv_stem(name)[len(head):])
+
+
+def csv_prefix_from_argv(pipeline_argv: Sequence[str]) -> str:
+    """The ``--csv_prefix`` a run's argv names; the pipeline's default when it names none."""
+    from services.remote_run_id import _parse_argv_flags
+
+    return _parse_argv_flags(pipeline_argv, multi=set(), single={"--csv_prefix"}).get("--csv_prefix") or "measurements"
+
+
 def wells_with_csvs(output_dir: Path, csv_prefix: str = "measurements") -> list[str]:
     """Every well with a per-cell CSV (plain or gzipped) in *output_dir*, as canonical labels, sorted."""
-    head = f"{csv_prefix}_"
-    found = set()
-    for path in Path(output_dir).glob(f"{head}*.csv*"):
-        stem = path.name[len(head):].removesuffix(".gz").removesuffix(".csv")
-        label = canonical_well_label(stem)
-        if label is not None and path.name.endswith((".csv", ".csv.gz")):
-            found.add(label)
-    return sorted(found)
+    return sorted({w for path in Path(output_dir).glob(f"{csv_prefix}_*.csv*") if (w := well_of_csv(path.name, csv_prefix))})
 
 
 def drop_finished(zipped, finished: Iterable[str]):
@@ -364,9 +421,11 @@ def drop_finished(zipped, finished: Iterable[str]):
 
 def _flags(pipeline_argv: Sequence[str]) -> list[str]:
     """*pipeline_argv* from its first flag (the interpreter and script, or a bundle's sentinel, dropped), with the
-    two path flags the parser requires supplied when absent. Neither is in the settings key
-    (``util.settings_digest.NOT_KEYED_ON``), so a placeholder changes no answer; without it an argv that names them
-    elsewhere would parse to nothing and every well would quietly be sent again."""
+    two path flags the parser requires supplied when absent, so an argv that names them elsewhere still parses rather than
+    quietly sending every well again. Neither path is in the settings key (``util.settings_digest.NOT_KEYED_ON``), but the key is
+    derived from what ``--input_dir`` holds (its acquisition record, and for a volume run its first archive), so a placeholder
+    would read the working directory: every argv this module is given names ``--input_dir``, and the placeholder is a fallback
+    for parsing only."""
     flags: list[str] = []
     for n, arg in enumerate(pipeline_argv):
         if str(arg).startswith("--") and str(arg) != "--run-pipeline":

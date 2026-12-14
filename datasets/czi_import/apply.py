@@ -20,20 +20,22 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from datasets.core.containers import WellFraction
+from datasets.core.dataset_paths import named_in_problem
+from datasets.core.packed_form import per_well_progress
 from datasets.czi_import.czi_import_compute import (
     ConversionParams,
     CziImportError,
     clear_run_marker,
     destination_problem,
+    resolved_params,
     resume_state,
     source_files,
     strip_czi_suffix,
     write_done_marker,
     write_run_marker,
 )
-from pipeline.czi_explode import explode_czi
-from pipeline.explode_common import shortfall_summary
+from pipeline.czi_explode import czi_shortfall_summary, explode_czi, short_stack_summary
+from pipeline.czi_set import read_czi_set_safely
 from datasets.core.convert_marker import write_gap_record
 
 
@@ -65,6 +67,17 @@ def convert(
     resume, rather than presenting stale acquisition metadata as complete.
     """
     src, dest = Path(src), Path(dest)
+
+    # The source-independent refusal first: it must come before the source is even read.
+    named_in = named_in_problem(dest)
+    if named_in:
+        raise CziImportError(f"{dest}: {named_in}")
+    # The Z choice this run makes, resolved against the files' depth: the markers record what
+    # was done ("kept" for a stack nobody chose for), never the unset ``None``, and the
+    # destination and resume checks compare the same value the run writes. The set is read
+    # the way the run reads it, so a layout read here is a cache hit there.
+    params = resolved_params(params, read_czi_set_safely(
+        src, files=source_files(src, params), z_import=params.z_import))
 
     # Checked here rather than only in the page, because the page is one of two
     # ways in: a queued job reaches ``convert`` through ``start_from_queue``
@@ -98,18 +111,6 @@ def convert(
     resuming = resume_state(dest, src, params).resumable
     write_run_marker(dest, src, params)
 
-    dials: dict[str, Callable[[int, int], None]] = {}
-
-    def _well_progress(well: str, done: int, total: int) -> None:
-        # One WellFraction per well, created on that well's first plane. A
-        # single slice: unlike a copy tool there is only one pass over a well
-        # here, so nothing needs fusing — what is wanted is the dedup.
-        report = dials.get(well)
-        if report is None:
-            report = WellFraction(well_progress, well, 1).slice_progress()
-            dials[well] = report
-        report(done, total)
-
     result = explode_czi(
         src,
         dest / "in",
@@ -128,10 +129,13 @@ def convert(
         workers=params.workers,
         log_fn=log,
         progress_fn=progress,
-        well_progress_fn=None if well_progress is None else _well_progress,
+        well_progress_fn=per_well_progress(well_progress),
         status_fn=status,
         should_abort=is_cancelled,
         resume=resuming,
+        z_import=params.z_import,
+        z_plane_stride=params.z_plane_stride,
+        z_plane_indices=params.z_plane_indices,
     )
     # Record what built this folder before dropping the in-progress
     # marker, so a later run adding the wells this one skipped can tell
@@ -142,7 +146,8 @@ def convert(
     # decide whether this dataset may be topped up, so anything added to
     # it changes that answer. And a record of what is missing belongs
     # where somebody opening the folder will see it.
-    write_gap_record(dest, result.images_missing, result.wells)
+    write_gap_record(dest, result.images_missing, result.wells, result.gap_notes,
+                     unreadable=result.images_unreadable)
     clear_run_marker(dest)
     channels = ", ".join(result.channels) if result.channels else "?"
     kept = (f" ({len(result.wells_resumed)} kept from an interrupted run)"
@@ -156,5 +161,6 @@ def convert(
     # shows when the run ends: a closing summary that reported the total
     # written and nothing else would read exactly like a complete plate, which
     # is the silent substitution CLAUDE.md §7 is about.
-    shortfall = shortfall_summary(result.images_missing)
+    shortfall = " ".join(part for part in (czi_shortfall_summary(result),
+                                           short_stack_summary(result.z_short)) if part)
     return f"{summary} {shortfall}" if shortfall else summary

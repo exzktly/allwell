@@ -26,6 +26,10 @@ from pathlib import Path
 
 from pipeline.auto_threshold import estimate_thresholds_from_outputs, no_threshold_reason
 from pipeline.threshold_optimize import estimate_thresholds_from_controls
+from pipeline.zstack import ZSpec
+from pipeline.zstack_record import (
+    AUTO_THRESHOLD_KEY, Z_KEYS, estimated_on, is_auto_value, merge_threshold_estimates,
+    run_z_spec, setting_words, z_setting)
 from util.json_write import write_json_atomic
 
 
@@ -41,9 +45,17 @@ def _apply_thresholds_to_pipeline_info(
     output_dir: Path,
     thresholds: dict[str, float],
     log: logging.Logger,
+    z_handling: str | None = None,
+    z_options: dict | None = None,
 ) -> dict[str, float]:
     """Merge ``thresholds`` into ``output_dir/pipeline_info.json`` under
     ``cell_gating.thresh_frac_on``. User-set values are preserved.
+
+    Each value written is recorded in ``cell_gating.thresh_frac_on_auto`` with the whole Z setting it was estimated on
+    (``z_setting``: handling, plane, range, stride) built from *z_options* (the run's four Z
+    options). A value this pass wrote earlier (still equal to its record) on another setting is replaced, because it was
+    measured on other intensities; under the same setting it is kept, so it does not drift from run to run. A value
+    with no record, or one that no longer equals it, is the user's.
     """
     if not thresholds:
         return {}
@@ -64,16 +76,21 @@ def _apply_thresholds_to_pipeline_info(
         return {}
 
     cell_gating = dict(existing.get("cell_gating") or {})
-    tfo = dict(cell_gating.get("thresh_frac_on") or {})
-    written: dict[str, float] = {}
-    for ch, thr in thresholds.items():
-        if ch in tfo:  # never overwrite a user-set value
-            continue
-        tfo[ch] = float(thr)
-        written[ch] = float(thr)
-    if not written:
+    auto = {ch: dict(rec) for ch, rec in (cell_gating.get(AUTO_THRESHOLD_KEY) or {}).items() if isinstance(rec, dict)}
+    tfo = cell_gating.get("thresh_frac_on") or {}
+    now = z_setting(opts=z_options if z_options is not None else {"z_handling": z_handling})
+    cell_gating, written, replaced, recorded = merge_threshold_estimates(
+        cell_gating, {ch: (thr, now) for ch, thr in thresholds.items()})
+    if replaced:
+        log.info("Auto-threshold: estimated again on %s for %s.", setting_words(now),
+                 ", ".join(f"{ch.upper()} (estimated on {setting_words(was)})" for ch, was in replaced))
+    for ch, record in auto.items():
+        if (ch not in thresholds and ch in tfo and is_auto_value(tfo[ch], record)
+                and estimated_on(record) != now):
+            log.warning("Auto-threshold: %s keeps the value estimated on %s, because no new estimate was made on %s.",
+                        ch.upper(), setting_words(estimated_on(record)), setting_words(now))
+    if not recorded:
         return {}
-    cell_gating["thresh_frac_on"] = tfo
     existing["cell_gating"] = cell_gating
     try:
         write_json_atomic(info_path, existing)
@@ -113,13 +130,25 @@ def _referenced_channels(args) -> list[str]:
     return [phase] if phase else []
 
 
+def _run_spec(args) -> ZSpec:
+    """The run's ``ZSpec`` with the acquisition record's kept planes, as the run itself reads its members
+    (:func:`pipeline.zstack_record.run_z_spec`; the run has already refused a plane choice the record cannot honour, so the
+    refusal is not repeated here)."""
+    input_dir = getattr(args, "input_dir", None)
+    if not input_dir:
+        return ZSpec.from_args(args)
+    return run_z_spec(args, input_dir, lambda _sentence: None)
+
+
 def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list[str],
                             log: logging.Logger) -> dict[str, float]:
     """Write the post-run per-channel ThreshFracOn defaults. Three modes:
 
     * ``--no_auto_threshold`` — skip entirely.
     * no control wells — Otsu on a pooled cell-mean / background-pixel
-      distribution (:func:`pipeline.auto_threshold.estimate_thresholds_from_outputs`).
+      distribution (:func:`pipeline.auto_threshold.estimate_thresholds_from_outputs`). A whole-volume run's ``_labels`` and
+      ``_tophat`` are stacks, read whole: each sample is a 3-D cell's mean over its voxels, the number its CSV holds (the
+      run is known as such from the output's own ``z`` block).
     * both control wells — the threshold maximising the relative fraction-on gap
       between them, read from the per-well CSVs this run just wrote.
 
@@ -137,6 +166,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         return {}
     try:
         seg_tokens = _segmentation_tokens(args)
+        refusals: dict[str, str] = {}
         non_seg = [c for c in fluor_tokens_for_quant
                    if str(c).strip().lower() not in seg_tokens]
         pos = str(getattr(args, "pos_control_well", "") or "").strip()
@@ -161,6 +191,8 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                 log=log,
                 input_dir=getattr(args, "input_dir", None),
                 referenced_channels=_referenced_channels(args),
+                first_refusal=refusals,
+                z_spec=_run_spec(args),
             )
         # Which readout channels the estimate actually produced, before the
         # segmentation channel's unconditional zero joins them — the two say
@@ -168,7 +200,9 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         estimated = sorted(thresholds)
         for tok in seg_tokens:
             thresholds[tok] = 0.0
-        written = _apply_thresholds_to_pipeline_info(output_dir, thresholds, log)
+        written = _apply_thresholds_to_pipeline_info(output_dir, thresholds, log,
+                                                     z_handling=getattr(args, "z_handling", None) or None,
+                                                     z_options={k: getattr(args, k, None) for k in Z_KEYS})
         # Estimating nothing for every readout channel is a failure, and it has
         # to be reported on its own terms rather than as part of the
         # what-got-written summary: the segmentation channel's unconditional
@@ -184,7 +218,8 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
             log.warning(
                 "Auto-threshold: no threshold could be estimated for any of "
                 "%s. %s", ", ".join(c.upper() for c in non_seg),
-                no_threshold_reason(has_control_wells=bool(pos and neg)),
+                no_threshold_reason(has_control_wells=bool(pos and neg),
+                                    first_refusal=next(iter(refusals.values()), None)),
             )
         if written:
             log.info(

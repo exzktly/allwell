@@ -150,6 +150,17 @@ def incremental_for_well(incremental: bool, well_label: str, forced) -> bool:
     return incremental and _canonical_well_label(well_label) not in (forced or frozenset())
 
 
+def replaced_wells_of(ran_wells, incremental: bool, force_wells) -> list[str]:
+    """The wells of *ran_wells* whose earlier per-field records (field quality) this run replaces rather than adds to.
+
+    Every well a non-incremental run ran; under ``--incremental`` only the forced ones, which
+    :func:`incremental_for_well` measures again whole — an earlier record merged into theirs would keep a field the
+    new rows no longer hold.
+    """
+    forced = _canonical_force_wells(force_wells)
+    return [w for w in ran_wells if not incremental_for_well(incremental, w, forced)]
+
+
 def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str) -> bool:
     """
     Return True if processable output already exists for *well_label*.
@@ -165,13 +176,13 @@ def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str) -
     """
     out_zip  = out_zip_path(output_dir, well_label)
     csv_path = existing_csv_for_well(output_dir, well_label, csv_prefix)
-    zip_ok = out_zip.exists()  and out_zip.stat().st_size  > 0
+    zip_ok = out_zip.exists() and out_zip.stat().st_size > 0
     csv_ok = csv_path.exists() and csv_path.stat().st_size > 0
     return zip_ok and csv_ok
 
 
 def finished_output(output_dir: Path, well_label: str, csv_prefix: str, settings_key: str, *,
-                    folder: bool = False, records: dict | None = None) -> bool:
+                    folder: bool = False, records: dict | None = None, page0=None) -> bool:
     """The pipeline's own "skip this well": its output is here, made under these settings, and finished.
 
     Output and settings are :func:`output_exists_for_well` (or its folder-mode twin) and
@@ -182,15 +193,33 @@ def finished_output(output_dir: Path, well_label: str, csv_prefix: str, settings
     into the directory holding that output, the host skipped it, the partial copy was fetched as the well's result,
     and the run reported success (tracker B1). *records* is ``run_report.recorded_completeness`` of the output
     directory, read before the run rewrote its sidecar.
+
+    *page0* (``pipeline.zstack_record.Page0Reuse``) is given when the run sets a Z handling. A well measured before Z
+    handling existed was measured at page 0 of each stack, under a key taken without the Z options; it is kept as it
+    is (it stays until *Redo it*), and its label is added to ``page0.kept`` so the run can say so. This is the one
+    place the page-0 key is accepted: the incremental path and the field checkpoints never see it, so a well is kept
+    whole or measured whole.
+
     """
     from pipeline.run_report import finished_on_this_host, seal_build, this_build
-    from pipeline.settings_record import well_settings_allow_reuse
+    from pipeline.settings_record import recorded_well_settings, well_settings_allow_reuse
+    from util.settings_digest import settings_match
 
     exists = (output_exists_for_well_folder(output_dir, well_label, csv_prefix, compressed_output=True) if folder
               else output_exists_for_well(output_dir, well_label, csv_prefix))
-    if not (exists and well_settings_allow_reuse(output_dir, well_label, settings_key)):
+    if not exists:
+        return False
+    made_now = well_settings_allow_reuse(output_dir, well_label, settings_key)
+    recorded = recorded_well_settings(output_dir, well_label)
+    page0_kept = bool(page0 is not None and page0.key and (
+        not recorded or (not made_now and settings_match(recorded, page0.key))))
+    if not (made_now or page0_kept):
         return False
     if finished_on_this_host(output_dir, well_label, records=records):
+        if page0 is not None:
+            page0.stood.add(well_label)
+        if page0_kept:
+            page0.kept.add(well_label)
         sealed_by, now = seal_build(output_dir, well_label), this_build()
         if sealed_by is not None and now and sealed_by != now:
             # Neither reuse key names the build (tracker F7), so a reuse across builds is said, per well.

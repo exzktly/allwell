@@ -19,6 +19,7 @@ from core.safe import swallowed
 from domain.tp_match import tp_close
 from review.domain.spatial_compute import SUMMARY_METRICS
 from review.features.spatial import controller as sp_ctrl
+from review.features.spatial import distances_compute as sp_dist
 from review.features.spatial import state as sp_state
 from review.features.spatial.collect import available_metric_columns, available_timepoints
 from ui.controls import spec as k
@@ -101,6 +102,14 @@ VIZ_TOOLTIPS = {
         "per well. Save summary data… writes one long-format row per (well, timepoint) "
         "with every summary column at once.",
 }
+
+DISTANCES_TOOLTIP = (
+    "How a whole-volume dataset's cells are placed.\n"
+    "• 3-D — in space, in µm: X and Y from the pixel size, Z from the Z step. Nearest-neighbour and k-NN distances, "
+    "local density (cells per µm³) and colony detection use all three.\n"
+    "• 2-D — in the field's plane, in pixels, as for any other dataset.\n"
+    + sp_dist.PLANAR_SENTENCE + " A hull of 3-D points is a volume, and these are named and reported as areas."
+)
 
 VIZ_TOOLTIP = ("Visualisation of the current level. Hover any option in the "
                "dropdown for the specific interpretation.")
@@ -189,12 +198,22 @@ class SpatialStore:
         self.ctx = ctx
         self.timepoints: list[float] = []
         self.metric_columns: list[str] = []
+        self._distances: sp_dist.DatasetDistances | None = None
 
     @property
     def st(self):
         return self.ctx.state.feature_slice("spatial")
 
+    @property
+    def distances(self) -> sp_dist.DatasetDistances:
+        """What the open dataset allows of the Distances choice, read once per :meth:`reload` (it reads the
+        acquisition record, which a control refresh must not do each time)."""
+        if self._distances is None:
+            self._distances = sp_dist.dataset_distances(self.ctx)
+        return self._distances
+
     def reload(self, *, timepoints: bool = True) -> None:
+        self._distances = None
         if timepoints:
             try:
                 self.timepoints = [float(t) for t in available_timepoints(self.ctx)]
@@ -224,6 +243,9 @@ class SpatialStore:
                 if tp_close(tp, st.timepoint):
                     return tp
             return st.timepoint
+        if path == "spatial.distances":
+            # The mode the page computes in, so a control that cannot offer 3-D does not read 3-D.
+            return sp_dist.effective_mode(self.distances, st.distances) or st.distances
         if path.startswith("spatial."):
             name = path.split(".", 1)[1]
             if name in ("level", "viz", "metric_col", "colony_method", "colony_min_samples",
@@ -234,6 +256,7 @@ class SpatialStore:
     def write(self, path: str, value) -> None:
         setter = {
             "spatial.level": sp_ctrl.sp_set_level,
+            "spatial.distances": sp_ctrl.sp_set_distances,
             "spatial.viz": lambda c, v: sp_ctrl.sp_set_viz(c, v or ""),
             "spatial.metric_col": lambda c, v: sp_ctrl.sp_set_metric(c, v or ""),
             "spatial.timepoint": sp_ctrl.sp_set_timepoint,
@@ -279,6 +302,12 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="level", kind=k.SEGMENTED, label="Level", place=k.band(), bind="spatial.level",
                 options=tuple(Option(key, label) for key, label in LEVEL_ORDER), tooltip=LEVEL_TOOLTIP,
                 registry="_sp_level_seg"),
+    # Only a whole-volume dataset has a Z to measure in; where 3-D cannot be used the control says why and the page
+    # computes in 2-D (``distances_compute.effective_mode``).
+    ControlSpec(id="distances", kind=k.SEGMENTED, label="Distances", place=k.band(), bind="spatial.distances",
+                options=(Option(sp_dist.DISTANCES_2D, "2-D"), Option(sp_dist.DISTANCES_3D, "3-D")),
+                visible=lambda s: s.distances.offered, disabled=lambda s: s.distances.reason,
+                tooltip=DISTANCES_TOOLTIP, registry="_sp_distances_seg"),
     ControlSpec(id="viz", kind=k.CHOICE, label="Viz", place=k.band(), bind="spatial.viz", options=_viz_options,
                 tooltip=VIZ_TOOLTIP, registry="_sp_viz_cb"),
     ControlSpec(id="metric", kind=k.CHOICE, label="Metric", place=k.band(), bind="spatial.metric_col",

@@ -103,6 +103,7 @@ ANALYZE_SECTION_HELP: dict[str, str] = {
     "Data": "1. Data",
     "Filename schema": "2. Filename schema",
     "Channels": "3. Channels",
+    "Z stack": "3a. Z stack — how a stack is measured",
     "Segmentation": "4. Segmentation",
     "Nanowell array": "Nanowell arrays (Analyze ▸ Plate type, or the command line)",
     "Image correction": "5. Image correction — field flatness & background",

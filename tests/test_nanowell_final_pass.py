@@ -276,7 +276,7 @@ def test_a_data_batch_keeps_the_wells_it_held(tmp_path, monkeypatch):
     monkeypatch.setattr("services.remote_transport.delete_remote_paths",
                         lambda host, paths, **k: deleted.append(list(paths)))
     fetcher = types.SimpleNamespace(
-        run=types.SimpleNamespace(nanowell=True, fetched_wells={"A01", "B03"}, nanowell_released=set(),
+        run=types.SimpleNamespace(nanowell=True, csv_prefix="measurements", fetched_wells={"A01", "B03"}, nanowell_released=set(),
                                   local_output_dir=tmp_path, remote_output_dir="/r/out", remote_input_dir="/r/in"),
         host=types.SimpleNamespace(ssh_alias="gpu"),
         _rsync_glob=lambda *a: (0, 0))

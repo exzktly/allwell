@@ -48,3 +48,7 @@ class SmfishState:
     lut_max: str = ""
     #: Why the page's controls are greyed (no smFISH data in the run, an unreadable sidecar), or ``""``.
     controls_off: str = ""
+    #: Whether the frame on screen is the smFISH channel's raw input at another plane or a projection (the Z bar's *Show* is
+    #: not *As measured*, on a dataset that holds stacks). The run's spot counts belong to the measured LoG image, so the
+    #: threshold, the overlay switch, the CDF and Apply global threshold are off while it is true.
+    looking_at_input: bool = False

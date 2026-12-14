@@ -73,6 +73,15 @@ REUSE_CONTRACTS = {
     # a second copy would be a second definition of what makes two runs
     # interchangeable, and the reason each key is in it is written there.
     "settings_record.well_settings_allow_reuse": dict(KEYED_ON),
+    # The whole-well skip's page-0 path (`well_skip.finished_output`, `page0=`): a well recorded under the key of a
+    # build that had no Z handling is kept when the run sets one. The four Z keys are the keys it deliberately
+    # ignores, and only there: the incremental path and the field checkpoints never accept that key. The decision
+    # is not "every key declines alone": for these four it accepts by design, so it is registered as the keys it
+    # ignores, each with the reason it may (§8 Q5 — such a well keeps its numbers until Redo it).
+    "well_skip.finished_output (page-0 path)": {
+        key: ("ignored on purpose: a well measured before Z handling existed was measured at page 0 of each stack, "
+              "and keeps its numbers until Redo it (--force / --force_wells); the run lists it in z.page0_wells")
+        for key in ("z_handling", "z_plane_index", "z_range_index", "z_step_every")},
     # The packed-file converters' resume markers. A conversion publishes
     # each `<dest>/in/<WELL>.zip` atomically, so a cancelled run leaves whole,
     # correct wells and only the rest to do — worth hours on a plate. What
@@ -121,6 +130,23 @@ REUSE_CONTRACTS = {
             "be left holding timepoints its neighbours do not. Recorded only "
             "when set, so a marker written before the field existed still "
             "matches a run that leaves it empty"),
+        "z_import": (
+            "whether each image is written as every plane of its stack or as "
+            "one max-projected plane — different archives under the SAME "
+            "filenames, so a resume across the two leaves half a plate "
+            "projected and half kept. Left out of the marker only at the "
+            "values a marker written before the key existed meant (``None`` "
+            "and ``max_projection``), never at the default ``kept``"),
+        "z_plane_stride": (
+            "how many of a stack's planes are written. The quiet direction again: a stride-2 run's member holds "
+            "a strict SUBSET of a stride-1 run's planes under the SAME filename, and ``well_is_complete`` tests "
+            "member names only, so without this key a well filled by a full-depth run would be left alone while "
+            "its neighbours held half the planes. Left out of the marker only at 1, what every earlier marker "
+            "meant"),
+        "z_plane_indices": (
+            "which of a stack's planes are written, by original index: a pick of planes 2 to 5 and one of planes "
+            "1 to 4 write members of the same depth under the same filenames from different planes of the "
+            "source. Left out of the marker only when empty, what every earlier marker meant"),
     },
     "czi_import.resume_state": {
         "well_source": "whether the wells came from the file's scene names or "
@@ -159,6 +185,23 @@ REUSE_CONTRACTS = {
             "be left holding timepoints its neighbours do not. Recorded only "
             "when set, so a marker written before the field existed still "
             "matches a run that leaves it empty"),
+        "z_import": (
+            "whether each image is written as every plane of its stack or as "
+            "one max-projected plane — different archives under the SAME "
+            "filenames, so a resume across the two leaves half a plate "
+            "projected and half kept. Left out of the marker only at the "
+            "values a marker written before the key existed meant (``None`` "
+            "and ``max_projection``), never at the default ``kept``"),
+        "z_plane_stride": (
+            "how many of a stack's planes are written. The quiet direction again: a stride-2 run's member holds "
+            "a strict SUBSET of a stride-1 run's planes under the SAME filename, and ``well_is_complete`` tests "
+            "member names only, so without this key a well filled by a full-depth run would be left alone while "
+            "its neighbours held half the planes. Left out of the marker only at 1, what every earlier marker "
+            "meant"),
+        "z_plane_indices": (
+            "which of a stack's planes are written, by original index: a pick of planes 2 to 5 and one of planes "
+            "1 to 4 write members of the same depth under the same filenames from different planes of the "
+            "source. Left out of the marker only when empty, what every earlier marker meant"),
     },
     "nd2_import.resume_state": {
         "well_source": "whether the wells came from the positions' own names "
@@ -192,6 +235,23 @@ REUSE_CONTRACTS = {
             "be left holding timepoints its neighbours do not. Recorded only "
             "when set, so a marker written before the field existed still "
             "matches a run that leaves it empty"),
+        "z_import": (
+            "whether each image is written as every plane of its stack or as "
+            "one max-projected plane — different archives under the SAME "
+            "filenames, so a resume across the two leaves half a plate "
+            "projected and half kept. Left out of the marker only at the "
+            "values a marker written before the key existed meant (``None`` "
+            "and ``max_projection``), never at the default ``kept``"),
+        "z_plane_stride": (
+            "how many of a stack's planes are written. The quiet direction again: a stride-2 run's member holds "
+            "a strict SUBSET of a stride-1 run's planes under the SAME filename, and ``well_is_complete`` tests "
+            "member names only, so without this key a well filled by a full-depth run would be left alone while "
+            "its neighbours held half the planes. Left out of the marker only at 1, what every earlier marker "
+            "meant"),
+        "z_plane_indices": (
+            "which of a stack's planes are written, by original index: a pick of planes 2 to 5 and one of planes "
+            "1 to 4 write members of the same depth under the same filenames from different planes of the "
+            "source. Left out of the marker only when empty, what every earlier marker meant"),
     },
     # A nanowell well's kept cell masks (``pipeline.nanowell_masks``): the labels
     # a segmenter returned for one input, handed back for the same input. The
@@ -283,6 +343,9 @@ REUSE_CONTRACTS = {
         "settings": "the well's settings marker against this run's settings key (argv plus the host's flags): a well "
                     "made under other settings is not this run's result",
         "per_cell_csv": "the well's measurements, present and not empty: nothing else this check reads is a result",
+        "archive": "the well's <well>_out.zip, present and not empty, as the pipeline's own skip asks "
+                   "(well_skip.output_exists_for_well): a well with a CSV and no archive — one an earlier build "
+                   "measured whole-volume — is to be run again and gain its masks",
         "completeness_record": "the sidecar's record of the well, when there is one, whole: a well wound down part "
                                "way, or with failed groups, writes a CSV and a settings marker too",
         "force": "--force asks for every well to be computed again",
@@ -388,6 +451,11 @@ REUSE_CONTRACTS = {
         "tile_max_cells": (
             "the density above which a field is linked in overlapping tiles. A different threshold tiles, or does "
             "not tile, the same field, and the stitched links can differ"),
+        "z": (
+            "the raw frame handed to the linker is the run's reduction of the nuclear stack; under another handling, "
+            "plane, range or stride, or with the phase rule on or off, the linker is given other pixels even where "
+            "the label images are byte-identical, and Trackastra's association uses the image, so the links can "
+            "differ"),
     },
     "parquet_cache.read_cached": {
         "st_size": (
@@ -484,7 +552,7 @@ DECISION_SITES = {
     "services/remote_reuse.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/remote_batch_resume.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/run_journal.py::stored_remote_addresses": "run_journal.stored_remote_address",
-    # The tracking step leaves a field's tracks alone when they are what this run would make again; the seven keys
+    # The tracking step leaves a field's tracks alone when they are what this run would make again; the eight keys
     # of the primitive are exercised below, and the two checks `track_well` adds beside it by driving `track_well`.
     "pipeline/tracking.py::track_well": "track_tables.field_is_current",
 }
@@ -1439,6 +1507,7 @@ def _field_plate(tmp_path, opts: dict):
             for ch in ("DAPI", "GFP"):
                 zf.writestr(f"e_{ch}_A01_{fov}_T01.tif", b"x")
     (out / "measurements_A01.csv").write_text("well,fov,timepoint\nA01,1,T01\nA01,2,T01\n")
+    (out / "A01_out.zip").write_bytes(b"zip")                         # the archive every run writes beside the CSV
     argv = build_pipeline_args(_Path("process_microscopy.py"), inp, out, opts)
     record_well_settings(out, "A01", settings_key_from_argv(argv[2:]))
     if opts.get("nanowell_format"):
@@ -1467,6 +1536,8 @@ def _finished_here_case(tmp_path, key: str) -> tuple[list, list]:
         record_well_settings(out, "A01", "0123456789abcdef")
     elif key == "per_cell_csv":
         (out / "measurements_A01.csv").unlink()
+    elif key == "archive":
+        (out / "A01_out.zip").unlink()
     elif key == "completeness_record":
         (out / "pipeline_info.json").write_text(_json.dumps({"run_report": {"wells": {
             "A01": {"groups_total": 2, "groups_covered": 1, "aborted_reason": "suspended"}}}}))
@@ -1631,6 +1702,7 @@ def _nothing_left_case(tmp_path, key: str):
     opts = _opts(background="empty_well", background_well="B02")
     inp, out, argv = _field_plate(tmp_path, opts)
     (out / "measurements_A01.csv").rename(out / "measurements_B02.csv")
+    (out / "A01_out.zip").rename(out / "B02_out.zip")
     from pipeline.cli_args import settings_key_from_argv
     from pipeline.settings_record import record_well_settings
 
@@ -1801,20 +1873,22 @@ def test_a_remote_reuse_decision_declines_when_one_key_changes(tmp_path, monkeyp
 # ── a well's tracks ─────────────────────────────────────────────────────────
 #
 # `field_is_current` is the step's decision to leave a field's tracks alone; its one caller is
-# `pipeline/tracking.py::track_well`. The first group drives the primitive directly: each of the seven keys alone,
+# `pipeline/tracking.py::track_well`. The first group drives the primitive directly: each of the eight keys alone,
 # against a record that is current. The last two tests drive `track_well` itself, for the two further checks it makes
 # before it takes a field's stored rows (the record's format and the field's gaps).
 
 _TRACK_KEY = "track_tables.field_is_current"
 _TRACK_BASE = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc123",
-                   trackastra_version="0.5.3", drift_correction=True, tile_max_cells=400)
+                   trackastra_version="0.5.3", drift_correction=True, tile_max_cells=400,
+                   z={"handling": "max", "plane_index": None, "range_index": None, "step_every": 1,
+                      "phase_plane": False})
 
 
 def _track_record(**overrides):
     record = {
         "fields": {"001": {"status": "tracked", "labels_digest": _TRACK_BASE["labels_digest"]}},
         "provenance": {k: _TRACK_BASE[k] for k in ("mode", "model", "weights_hash", "trackastra_version",
-                                                   "drift_correction")},
+                                                   "drift_correction", "z")},
         "parameters": {"tile_max_cells": _TRACK_BASE["tile_max_cells"]},
     }
     return {**record, **overrides}
@@ -1834,6 +1908,7 @@ def _track_case(key):
         "trackastra_version": "0.5.4",
         "drift_correction": False,
         "tile_max_cells": 300,
+        "z": {**_TRACK_BASE["z"], "handling": "best_focus"},
     }
     if key not in changed:
         raise AssertionError(f"no mutation written for {key!r}: add one beside its reason in REUSE_CONTRACTS")
@@ -1853,6 +1928,18 @@ def test_changing_one_tracking_key_alone_declines_the_reuse(key):
     assert mutated is False, (
         f"field_is_current still reused a field's tracks with {key!r} changed alone. It is keyed because: "
         f"{REUSE_CONTRACTS[_TRACK_KEY][key]}.")
+
+
+@pytest.mark.parametrize("part, changed", [
+    ("handling", "best_focus"), ("plane_index", 3), ("range_index", [1, 4]), ("step_every", 2),
+    ("phase_plane", True)])
+def test_each_part_of_the_z_key_alone_declines_the_reuse(part, changed):
+    """Keying on ``z["handling"]`` alone would pass the roster test above; every part of the request is a key."""
+    from pipeline.track_tables import field_is_current
+
+    assert _TRACK_BASE["z"][part] != changed
+    mutated = field_is_current(_track_record(), "001", **{**_TRACK_BASE, "z": {**_TRACK_BASE["z"], part: changed}})
+    assert mutated is False, f"field_is_current reused a field's tracks with z[{part!r}] changed alone"
 
 
 @pytest.mark.parametrize("status", ["failed", "skipped"])
@@ -1876,35 +1963,60 @@ def test_the_tracking_roster_names_every_key_the_decision_takes():
         f"needs its written reason beside it.")
 
 
-# ``track_well`` adds two checks of its own beside the primitive's seven keys, and neither can be a parameter of
-# ``field_is_current`` (the roster above holds its signature to its seven reasons): the record's format, and the
+# ``track_well`` adds two checks of its own beside the primitive's eight keys, and neither can be a parameter of
+# ``field_is_current`` (the roster above holds its signature to its eight reasons): the record's format, and the
 # field's gaps recomputed against the well's current timepoints. Each is driven through ``track_well`` itself, on a
 # well whose tracks are otherwise current, and must make the step link the field again.
 
 
 def _track_well_twice(tmp_path, monkeypatch, *, before_second_run=lambda wf, folder: None, second_args=(),
-                      drift_on_second=False):
-    """Track the two-field well, change one thing, track it again; returns the linker's calls of the second run."""
+                      drift_on_second=False, first_args=(), stack_planes=1):
+    """Track the two-field well, change one thing, track it again; returns the linker's calls of the second run.
+
+    *first_args* are given to both runs of the baseline, *second_args* replace them for the last; *stack_planes*
+    above 1 makes the raw members stacks."""
     from pipeline import tracking as trk
     from tests import _track_well_fixture as wf
 
     linker = wf.install_stubs(monkeypatch)
-    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    in_zip, out_zip = wf.build_well(tmp_path / "well", stack_planes=stack_planes)
 
     def run(*extra, drift=False):
         argv = wf.argv(in_zip, out_zip, tmp_path / "tracks", *extra)
         return trk.main(argv if not drift else [a for a in argv if a != "--no_drift"])
 
-    assert run() == 0 and len(linker.calls) == 3, "the first run must link both fields, or the second proves nothing"
-    assert run() == 0 and len(linker.calls) == 3, "an unchanged well must be left alone: the baseline of the mutation"
+    assert run(*first_args) == 0 and len(linker.calls) == 3, \
+        "the first run must link both fields, or the second proves nothing"
+    assert run(*first_args) == 0 and len(linker.calls) == 3, \
+        "an unchanged well must be left alone: the baseline of the mutation"
     linker.calls.clear()
     before_second_run(wf, tmp_path)
-    assert run(*second_args, drift=drift_on_second) == 0
+    assert run(*(second_args or first_args), drift=drift_on_second) == 0
     return linker.fields_linked()
 
 
 def test_another_model_relinks_every_field(tmp_path, monkeypatch):
     assert _track_well_twice(tmp_path, monkeypatch, second_args=("--model", "ctc")) == [10, 12, 12]
+
+
+def test_another_z_handling_relinks_every_field(tmp_path, monkeypatch):
+    """The label images are the same bytes in both runs, so only the raw frame handed to the linker differs."""
+    assert _track_well_twice(
+        tmp_path, monkeypatch, stack_planes=5, first_args=("--z_handling", "max"),
+        second_args=("--z_handling", "best_focus")) == [10, 12, 12]
+
+
+def test_another_plane_relinks_every_field(tmp_path, monkeypatch):
+    assert _track_well_twice(
+        tmp_path, monkeypatch, stack_planes=5, first_args=("--z_handling", "plane", "--z_plane_index", "2"),
+        second_args=("--z_handling", "plane", "--z_plane_index", "3")) == [10, 12, 12]
+
+
+def test_the_same_z_handling_leaves_the_fields_alone(tmp_path, monkeypatch):
+    """The baseline of the test above: with the handling unchanged nothing is linked again."""
+    assert _track_well_twice(
+        tmp_path, monkeypatch, stack_planes=5, first_args=("--z_handling", "max"),
+        second_args=("--z_handling", "max")) == []
 
 
 def test_switching_drift_correction_on_relinks_every_field(tmp_path, monkeypatch):

@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from datasets.core.convert_marker import DONE_MARKER, read_gap_record, write_gap_record
+from datasets.core.convert_marker import GAP_RECORD, DONE_MARKER, read_gap_notes, read_gap_record, read_gap_unreadable, write_gap_record
 from datasets.subset.apply import execute_plan
 from datasets.subset.apply_raw import STAGING_SUFFIX
 from datasets.subset.raw_compute import FROM_INFERRED, FROM_RECORD, FROM_TYPED
@@ -170,6 +170,54 @@ def test_anchors_and_the_short_well_record_follow_the_wells_and_timepoints_kept(
     assert read_gap_record(tmp_path / "dest") == {"A01": 2}
 
 
+# ── the short-stack notes of INCOMPLETE_WELLS.txt ────────────────────────────
+# What a CZI conversion with a short Z stack writes: counts of missing images, then per-member notes (as
+# ``ExplodeResult.gap_notes`` words them). Written here with ``write_gap_record``, the call ``apply.convert`` makes.
+_A01_NOTES = ["GFP, field 0, 0h: planes 1, 2, 4 of 4", "DAPI, field 1, 24h: skipped - the planes differ in shape"]
+_A02_NOTES = ["GFP, field 1, 48h: plane 3 of 4"]
+_B01_NOTES = ["GFP, field 0, 0h: planes 1, 2 of 4"]
+
+
+def _short_stack_source(root, *, counts=True):
+    src = _raw(root)
+    write_gap_record(src, {"A01": 2, "B01": 1} if counts else {},
+                     notes={"A01": _A01_NOTES, "A02": _A02_NOTES, "B01": _B01_NOTES})
+    return src
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_subset_keeps_the_notes_of_the_wells_kept_and_drops_those_of_the_wells_removed(tmp_path, in_place):
+    src = _short_stack_source(tmp_path / "src")
+    _run(src, "" if in_place else tmp_path / "dest", SubsetFilter(wells=frozenset({"A01", "A02"})),
+         in_place=in_place)
+    out = src if in_place else tmp_path / "dest"
+    assert read_gap_record(out) == {"A01": 2}
+    assert read_gap_notes(out) == {"A01": _A01_NOTES, "A02": _A02_NOTES}   # B01's note went with B01
+    assert "B01" not in (out / GAP_RECORD).read_text(encoding="utf-8")
+    if not in_place:        # the source's own record is not touched by a copy
+        assert read_gap_notes(src) == {"A01": _A01_NOTES, "A02": _A02_NOTES, "B01": _B01_NOTES}
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_a_record_of_notes_alone_is_cut_to_the_wells_kept_too(tmp_path, in_place):
+    src = _short_stack_source(tmp_path / "src", counts=False)
+    assert read_gap_record(src) == {}
+    _run(src, "" if in_place else tmp_path / "dest", SubsetFilter(wells=frozenset({"A01"})), in_place=in_place)
+    out = src if in_place else tmp_path / "dest"
+    assert read_gap_notes(out) == {"A01": _A01_NOTES}
+    assert read_gap_record(out) == {}
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_no_record_is_left_when_no_well_with_a_note_is_kept(tmp_path, in_place):
+    src = _raw(tmp_path / "src")
+    write_gap_record(src, {}, notes={"B01": _B01_NOTES})
+    _run(src, "" if in_place else tmp_path / "dest", SubsetFilter(wells=frozenset({"A01", "A02"})),
+         in_place=in_place)
+    out = src if in_place else tmp_path / "dest"
+    assert not (out / GAP_RECORD).exists()
+
+
 # ── in place ─────────────────────────────────────────────────────────────────
 def test_in_place_removes_a_timepoint_and_a_channel_from_the_sources_own_archives(tmp_path):
     src = _raw(tmp_path / "src")
@@ -265,3 +313,33 @@ def test_a_filter_read_back_from_an_in_place_marker_is_the_one_written_or_none()
     for broken in ({}, None, [], {k: v for k, v in full.items() if k != "fovs"}, {**full, "extra": None},
                    {**full, "wells": "A01"}, {**full, "timepoints": [24]}):
         assert SubsetFilter.from_json(broken) is None, broken
+
+
+# ── the unreadable column of INCOMPLETE_WELLS.txt, which decides its first line ──────────────────────────────
+def _header(root) -> str:
+    return (root / GAP_RECORD).read_text(encoding="utf-8").splitlines()[0]
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_subset_keeps_the_unreadable_counts_of_the_wells_kept_and_the_header_true(tmp_path, in_place):
+    src = _raw(tmp_path / "src")
+    # A01 and B01 were short only because their images could not be read; A02 simply had no plane.
+    write_gap_record(src, {"A01": 2, "A02": 1, "B01": 3}, unreadable={"A01": 2, "B01": 3})
+    out = src if in_place else tmp_path / "dest"
+    _run(src, "" if in_place else out, SubsetFilter(wells=frozenset({"A01", "B01"})), in_place=in_place)
+    assert read_gap_record(out) == {"A01": 2, "B01": 3}
+    assert read_gap_unreadable(out) == {"A01": 2, "B01": 3}
+    assert _header(out) == "Some images could not be read from the source and were skipped."
+    if not in_place:
+        assert read_gap_unreadable(src) == {"A01": 2, "B01": 3}
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_subset_to_the_wells_that_were_only_missing_says_missing(tmp_path, in_place):
+    src = _raw(tmp_path / "src")
+    write_gap_record(src, {"A01": 2, "A02": 1}, unreadable={"A01": 2})
+    out = src if in_place else tmp_path / "dest"
+    _run(src, "" if in_place else out, SubsetFilter(wells=frozenset({"A02", "B01"})), in_place=in_place)
+    assert read_gap_record(out) == {"A02": 1}
+    assert read_gap_unreadable(out) == {}          # A01's count went with A01
+    assert _header(out) == "Some images were missing from the source and were skipped."

@@ -46,3 +46,24 @@ def test_auto_threshold_is_a_spec_whose_label_and_greying_follow_the_busy_flag(l
     monkeypatch.setattr(controller, "cell_gating_auto_threshold", lambda c: pressed.append(c))
     btn.click()
     assert pressed == [ctx]
+
+
+@pytest.mark.slow
+def test_auto_threshold_starts_a_pass_on_a_whole_volume_dataset(loaded_app, qtbot, monkeypatch):
+    """Pressing the button on a dataset whose ``z`` block says ``outputs == "stacks"`` starts the pass like any other: the
+    sampler reads a volume run's stacks whole (``pipeline.auto_threshold.read_sample_frame``), so there is no refusal to report."""
+    import json
+
+    from review.features.home.cell_gating import controller
+
+    ctx = loaded_app._ctx
+    _build(ctx, qtbot)
+    said: list[str] = []
+    monkeypatch.setattr(ctx.notify, "set_status", said.append)
+    started: list = []
+    monkeypatch.setattr(controller._AutoThresholdWorker, "start", lambda self, *a: started.append(self))
+    sidecar = ctx.state.dataset.data_dir / "pipeline_info.json"
+    info = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+    sidecar.write_text(json.dumps({**info, "z": {"handling": "volume", "outputs": "stacks"}}))
+    ctx.widgets.get("_cell_gating_auto_btn").click()
+    assert len(started) == 1 and not [m for m in said if "skipped" in m], "a volume dataset runs the pass"

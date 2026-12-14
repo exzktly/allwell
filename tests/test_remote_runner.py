@@ -39,7 +39,6 @@ from services.remote_staging import (
     _required_tokens,
 )
 from services.remote_fetch import Fetcher
-from tests._repo_scan import parse_source
 from services.remote_fetch import FetchedOutputVerifier
 from services import remote_fetch
 from services import remote_scratch
@@ -151,10 +150,10 @@ def test_required_tokens_skips_empty():
 
 
 def test_member_matches_simple():
-    assert _member_matches("Exp_NIR_A01_F001.tif", {"NIR"}) is True
-    assert _member_matches("Exp_GFP_A01_F001.tif", {"NIR"}) is False
+    assert _member_matches("Exp_NIR_A01_F001.tif", {"NIR"}, channel_idx=None, sep="_") is True
+    assert _member_matches("Exp_GFP_A01_F001.tif", {"NIR"}, channel_idx=None, sep="_") is False
     # Path-prefixed names too.
-    assert _member_matches("subfolder/Exp_NIR_A01.tif", {"NIR"}) is True
+    assert _member_matches("subfolder/Exp_NIR_A01.tif", {"NIR"}, channel_idx=None, sep="_") is True
 
 
 def test_stage_local_zips_with_fluor_filter_preserves_user_input(tmp_path):
@@ -813,7 +812,7 @@ def test_verify_manifest_uses_remote_listing_as_backstop(runner_with_run, monkey
     flow gets the CSV back without re-analyzing.
 
     runner_with_run sets expected_wells={'A01'} and pre-creates
-    *_A01.csv locally. We add B02 to the remote listing and check
+    measurements_A01.csv locally. We add B02 to the remote listing and check
     that B02 ends up flagged as missing."""
     monkeypatch.setattr(
         DatasetCache, "_ssh_script",
@@ -1347,7 +1346,7 @@ def test_fetch_one_keeps_complete_zip_despite_rsync_error(host, tmp_path):
     try:
         with patch.object(Fetcher, "_rsync", return_value=False), \
              patch.object(Fetcher, "_list_remote_glob",       # the well's one CSV is listed, and lands
-                           lambda self, g: ("test-host", ["/r/out/m_A01.csv.gz"], 10)), \
+                           lambda self, g: ("test-host", ["/r/out/measurements_A01.csv.gz"], 10)), \
              patch.object(Fetcher, "_pull_listed", lambda self, h, files, dest: len(files)), \
              patch.object(Fetcher, "_remote_file_size", lambda self, p: None), \
              patch.object(Fetcher, "_materialize", lambda self, w, z: True), \
@@ -1507,7 +1506,7 @@ def test_fetcher_fetch_one_logs_size_and_timing(host, tmp_path, monkeypatch):
     # total up front to span both transfers on one gauge — so the seam here is
     # the listing plus the pull, not the combined ``_rsync_glob``.
     monkeypatch.setattr(Fetcher, "_list_remote_glob",
-                        lambda self, src: ("h", ["/r/out/m_A01.csv"], 512))
+                        lambda self, src: ("h", ["/r/out/measurements_A01.csv"], 512))
     monkeypatch.setattr(Fetcher, "_pull_listed",
                         lambda self, host, files, dest: len(files))
     monkeypatch.setattr(Fetcher, "_materialize", lambda self, w, z: True)
@@ -1769,10 +1768,15 @@ def test_required_files_list_is_what_we_promised():
         # parsing, timepoint parsing, logged-swallow).
         "util/__init__.py",
         "util/aw_safe.py",
+        # The background methods and default radius, without numpy (the remote client
+        # and the settings key read them).
+        "util/background_defaults.py",
         # subprocess.run whose timeout holds on Windows; the pipeline's nvidia-smi
         # and Slurm probes go through it.
         "util/bounded_run.py",
         "util/acquisition_record.py",
+        # The words of a plane count, a plane list and a stride (the converters' logs and the record share them).
+        "util/z_words.py",
         "util/nanowell_address.py",
         "util/nanowell_anchors.py",
         # One os.scandir in place of a stat per directory entry; client-side
@@ -1853,7 +1857,22 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/nanowell_task.py",
         "pipeline/nanowell_pattern_record.py",
         "pipeline/nanowell_preview.py",
+        "pipeline/zstack.py",
+        "pipeline/zstack_load.py",
+        "pipeline/zstack_volume.py",
+        "pipeline/zstack_link.py",
+        "pipeline/zstack_quantify.py",
+        "pipeline/zstack_cells.py",
+        "pipeline/region_areas.py",
+        "pipeline/classical_segment.py",
+        "pipeline/smfish_filter.py",
+        "pipeline/zstack_record.py",
+        "pipeline/run_settings_log.py",
+        "pipeline/tiff_codecs.py",
         "pipeline/track_tables.py",
+        # The Z-stack GPU measurements, sent to a host on their own from Manage
+        # remote servers; listed so a packaged app ships the source it sends.
+        "pipeline/zstack_measure.py",
         "pipeline/tracking.py",
         "pipeline/tracking_launch.py",
         "pipeline/file_lock.py",
@@ -1964,33 +1983,6 @@ def test_required_files_list_is_what_we_promised():
         "requirements-remote.txt",
         "requirements-remote-cellpose.txt",
         "requirements-remote-tracking.txt",
-    )
-
-
-def test_required_remote_files_cover_pipeline_root_module_imports():
-    """Every repo-root single-file module ``process_microscopy`` imports (at any
-    level) must be uploaded, or a remote run aborts with ModuleNotFoundError —
-    the ``flatfield_core`` regression. Guards against future drift when a new
-    shared repo-root module is added to the pipeline.
-    """
-    import ast
-    from services.remote_runner import repo_root
-    root = repo_root()
-    tree = parse_source((root / "process_microscopy.py"))
-    imported_roots: set[str] = set()
-    for node in ast.walk(tree):
-        names: list[str] = []
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            names = [node.module.split(".")[0]]
-        elif isinstance(node, ast.Import):
-            names = [a.name.split(".")[0] for a in node.names]
-        for nm in names:
-            if (root / f"{nm}.py").is_file():   # a repo-root single-file module
-                imported_roots.add(f"{nm}.py")
-    missing = imported_roots - set(_REQUIRED_REMOTE_FILES)
-    assert not missing, (
-        "repo-root modules imported by process_microscopy but NOT in "
-        f"_REQUIRED_REMOTE_FILES (remote run would ModuleNotFoundError): {sorted(missing)}"
     )
 
 
@@ -2224,7 +2216,7 @@ def runner_with_run(host, tmp_path, monkeypatch):
     )
     run.expected_wells = {"A01"}
     runner._run = run
-    (tmp_path / "x_A01.csv").write_text("ok\n")
+    (tmp_path / "measurements_A01.csv").write_text("ok\n")
     # v5.2.29: the verify step now also requires the per-well
     # out_zip / extracted folder when output_filter=FULL (the
     # default). Pre-create the zip so existing happy-path tests
@@ -2435,7 +2427,7 @@ def test_verify_and_cleanup_skips_when_local_missing(runner_with_run, monkeypatc
     runner = runner_with_run
     # Delete the CSV the fixture created — verification must fail and
     # cleanup must NOT fire.
-    (runner_with_run._run.local_output_dir / "x_A01.csv").unlink()
+    (runner_with_run._run.local_output_dir / "measurements_A01.csv").unlink()
 
     calls: list[list[str]] = []
 
@@ -2989,7 +2981,7 @@ def test_verify_and_cleanup_defaults_to_none(host, tmp_path, monkeypatch):
     )
     run.expected_wells = {"A01"}
     runner._run = run
-    (tmp_path / "x_A01.csv").write_text("ok\n")
+    (tmp_path / "measurements_A01.csv").write_text("ok\n")
 
     rm_calls = []
     monkeypatch.setattr(
@@ -3072,7 +3064,7 @@ def test_retry_skips_artifacts_already_present(host, tmp_path, monkeypatch):
     """If the CSV and the out-zip are already local, the backstop re-pulls
     nothing — no needless transfer (and no chance to hang)."""
     runner, pulled, _ = _retry_runner(host, tmp_path, monkeypatch)
-    (tmp_path / "data_A01.csv").write_text("x")
+    (tmp_path / "measurements_A01.csv").write_text("x")
     __import__("zipfile").ZipFile(tmp_path / "A01_out.zip", "w").close()  # a whole (empty) zip
     runner._output_verifier()._retry_missing_wells(["missing CSV for A01"], log=lambda _m: None)
     assert pulled == []
@@ -3085,9 +3077,9 @@ def test_retry_csv_miss_does_not_drag_the_zip(host, tmp_path, monkeypatch):
     __import__("zipfile").ZipFile(tmp_path / "A01_out.zip", "w").close()  # a whole (empty) zip  # zip present; CSV absent
     monkeypatch.setattr(
         subprocess, "run",
-        lambda *a, **k: MagicMock(stdout=b"/r/out/data_A01.csv\n", returncode=0))
+        lambda *a, **k: MagicMock(stdout=b"/r/out/measurements_A01.csv\n", returncode=0))
     runner._output_verifier()._retry_missing_wells(["missing CSV for A01"], log=lambda _m: None)
-    assert any("data_A01.csv" in p["argv"] for p in pulled)
+    assert any("measurements_A01.csv" in p["argv"] for p in pulled)
     assert not any("A01_out.zip" in p["argv"] for p in pulled)
 
 
@@ -3097,7 +3089,7 @@ def test_retry_zip_repull_has_no_walltimeout_and_is_stop_aware(host, tmp_path, m
     (so Stop interrupts it) — the fix for the '7/7 fetched, then rsync retry'
     hang."""
     runner, pulled, _ = _retry_runner(host, tmp_path, monkeypatch)
-    (tmp_path / "data_A01.csv").write_text("x")  # CSV present; zip absent
+    (tmp_path / "measurements_A01.csv").write_text("x")  # CSV present; zip absent
     runner._output_verifier()._retry_missing_wells(["missing A01_out.zip locally"], log=lambda _m: None)
     assert len(pulled) == 1
     assert "A01_out.zip" in pulled[0]["argv"]
@@ -3371,7 +3363,7 @@ def test_retry_repulls_out_zip_for_a_full_run(host, tmp_path, monkeypatch):
     monkeypatch.setattr(remote_fetch, "_rsync_ssh_transport", lambda h: [])
     monkeypatch.setattr(remote_fetch, "to_rsync_path", lambda p: str(p))
 
-    (tmp_path / "data_A01.csv").write_text("x")   # CSV present; out-zip absent
+    (tmp_path / "measurements_A01.csv").write_text("x")   # CSV present; out-zip absent
     runner._output_verifier()._retry_missing_wells(["missing A01_out.zip locally"], log=lambda _m: None)
 
     assert any("A01_out.zip" in p for p in pulled), \

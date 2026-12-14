@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -127,18 +128,56 @@ def test_fetching_a_well_through_the_fetcher_brings_its_tables(tmp_path, monkeyp
 # ── the end-of-run re-anchoring revisits wells already fetched (roll-up review X2) ──
 def test_a_nanowell_run_deletes_nothing_of_a_well_mid_run():
     """The end-of-run re-anchoring re-runs a well from its input archive and earlier output, so neither may go."""
-    plain = SimpleNamespace(nanowell=False, tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
+    plain = SimpleNamespace(nanowell=False, csv_prefix="measurements", tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
     assert well_files_to_delete(plain, "A01") == [
-        "/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"]
-    assert well_files_to_delete(SimpleNamespace(nanowell=True, remote_input_dir="/r/in",
+        "/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/measurements_A01.csv", "/r/out/measurements_A01.csv.gz"]
+    assert well_files_to_delete(SimpleNamespace(nanowell=True, csv_prefix="measurements", remote_input_dir="/r/in",
                                                 remote_output_dir="/r/out"), "A01") == []
+
+
+def test_a_custom_prefix_names_its_own_csv_in_the_per_well_delete():
+    """The delete list names ``cells_A01.csv[.gz]``, never ``measurements_A01.csv``, which is another run's."""
+    run = SimpleNamespace(nanowell=False, csv_prefix="cells", tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
+    assert well_files_to_delete(run, "A01") == [
+        "/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/cells_A01.csv", "/r/out/cells_A01.csv.gz"]
+
+
+def test_a_prefix_the_delete_guard_refuses_falls_back_to_the_pattern():
+    """``my cells`` has a space: written out it makes ``remote_delete`` refuse every path of the well, so the CSV is
+    named by ``*_A01.csv[.gz]`` and the command accepts the whole list, input archive and output archive included."""
+    from services import remote_delete
+
+    run = SimpleNamespace(nanowell=False, csv_prefix="my cells", tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
+    paths = well_files_to_delete(run, "A01")
+    assert paths == ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"]
+    script = remote_delete.command("/r", paths)               # raises ValueError when any path is refused
+    assert "A01.zip" in script and "A01_out.zip" in script and "*_A01.csv.gz" in script
+
+
+def test_verification_pulls_a_custom_prefix_csv_and_retires_its_stale_twin(tmp_path):
+    _grid(tmp_path / "nanowells", "A01", ["plate_rigid"])
+    (tmp_path / "cells_A01.csv").write_text("stale plain twin")
+
+    class _Landing(_Verifier):
+        def _rsync_optional(self, src, dest, *, log_fn, absent_note=""):
+            if src.endswith(".csv.gz"):
+                (Path(dest) / src.rsplit("/", 1)[1]).write_bytes(b"fresh")
+            return super()._rsync_optional(src, dest, log_fn=log_fn)
+
+    verifier = _Landing(tmp_path)
+    verifier._run.csv_prefix = "cells"
+    pull_nanowell_results(verifier, log=lambda _m: None)
+
+    assert ("gpu:/r/out/cells_A01.csv.gz", str(tmp_path)) in verifier.pulled
+    assert not any("measurements_" in src for src, _d in verifier.pulled)
+    assert not (tmp_path / "cells_A01.csv").exists(), "the stale plain twin shadows the re-anchored .csv.gz"
 
 
 class _Verifier:
     def __init__(self, local, *, nanowell=True):
         # The wells this run fetched, as ``_RemoteRun.fetched_wells`` holds them. D04 is not among them.
         self._run = SimpleNamespace(local_output_dir=local, remote_output_dir="/r/out", nanowell=nanowell,
-                                    nanowell_released=set(), fetched_wells={"A01", "B02", "C03"})
+                                    nanowell_released=set(), csv_prefix="measurements", fetched_wells={"A01", "B02", "C03"})
         self.host = SimpleNamespace(ssh_alias="gpu")
         self.pulled = []
 
@@ -166,8 +205,8 @@ def test_verification_pulls_the_final_tables_and_every_re_anchored_well_again(tm
     pull_nanowell_results(verifier, log=lines.append)
     assert verifier.pulled == [
         ("gpu:/r/out/nanowells/", str(folder)),
-        ("gpu:/r/out/A01_out.zip", str(tmp_path / "A01_out.zip")), ("gpu:/r/out/*_A01.csv.gz", str(tmp_path)),
-        ("gpu:/r/out/B02_out.zip", str(tmp_path / "B02_out.zip")), ("gpu:/r/out/*_B02.csv.gz", str(tmp_path))]
+        ("gpu:/r/out/A01_out.zip", str(tmp_path / "A01_out.zip")), ("gpu:/r/out/measurements_A01.csv.gz", str(tmp_path)),
+        ("gpu:/r/out/B02_out.zip", str(tmp_path / "B02_out.zip")), ("gpu:/r/out/measurements_B02.csv.gz", str(tmp_path))]
     assert reanchored_wells(folder) == ["A01", "B02", "D04"]
     plain = _Verifier(tmp_path, nanowell=False)
     pull_nanowell_results(plain, log=lines.append)
@@ -175,7 +214,7 @@ def test_verification_pulls_the_final_tables_and_every_re_anchored_well_again(tm
 
 
 def test_a_well_whose_tables_did_not_arrive_fails_verification(tmp_path):
-    run = SimpleNamespace(local_output_dir=tmp_path, nanowell=True)
+    run = SimpleNamespace(local_output_dir=tmp_path, nanowell=True, csv_prefix="measurements")
     (tmp_path / "nanowells").mkdir()
     (tmp_path / "nanowells" / "A01.csv").write_text("x")
     assert missing_nanowell_tables(run, "A01") == ["missing nanowells/A01_grid.json for A01"]

@@ -57,9 +57,12 @@ def _params(ctx):
 
 
 def _chosen(ctx):
-    """``(rule, class index)`` in force, or ``None`` (``QCParams.population_rule``)."""
+    """``(rule, class index)`` in force, or ``None`` (``QCParams.population_rule``): a rule typed in another unit than the
+    loaded dataset's size column counts as incomplete, as it classifies no cell and would leave every one out."""
+    from review.domain.qc_params import dataset_size_unit
+
     rule_of = getattr(_params(ctx), "population_rule", None)
-    return rule_of() if callable(rule_of) else None
+    return rule_of(dataset_size_unit(ctx)) if callable(rule_of) else None
 
 
 def _rule(ctx):
@@ -71,11 +74,11 @@ def _rule(ctx):
 
 
 def population_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
-    """The area columns a class is judged on, while the rule is complete (the class columns are written then, and
-    ``Population_Pass`` too when a class is chosen)."""
-    from review.domain.qc_params import AREA_COLS
+    """The size columns a class is judged on (``qc_params.SIZE_COLS``: the volume in a volume run, else the area), while
+    the rule is complete (the class columns are written then, and ``Population_Pass`` too when a class is chosen)."""
+    from review.domain.qc_params import SIZE_COLS
 
-    return tuple(AREA_COLS) if _rule(ctx) is not None else ()
+    return tuple(SIZE_COLS) if _rule(ctx) is not None else ()
 
 
 def population_mask(df: pd.DataFrame, rule, k: int) -> np.ndarray:

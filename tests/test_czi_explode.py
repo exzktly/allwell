@@ -154,8 +154,9 @@ def test_a_z_stack_reaches_the_archive_max_projected(tmp_path):
     three-deep stack is the z=2 plane's value and nothing else."""
     path = _named_plate(tmp_path, wells=1, fovs=1, timepoints=1, channels=1, z=3)
     out = tmp_path / "dest" / "in"
-    explode_czi(path, out, experiment="E")
+    explode_czi(path, out, experiment="E", z_import="max_projection")
     plane = _member(out / "C07.zip", "E_DAPI_C07_f0_0h.tif")
+    assert plane.ndim == 2
     assert plane[0, 0] == _value(0, 0, 0, 0, z=2)
 
 

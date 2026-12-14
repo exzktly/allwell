@@ -32,13 +32,14 @@ import shutil
 import time
 import zipfile
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from util.well_token import safe_well
 
 import numpy as np
 import imageio.v3 as iio
-from tifffile import imread, imwrite
+from tifffile import imwrite
 from skimage.segmentation import find_boundaries
 
 from util.aw_safe import swallow, swallowed
@@ -48,6 +49,22 @@ from util.state_dir import (
 )
 from util.image_exts import GROUP_IMAGE_EXTS
 from util.zip_write import atomic_zip, fsync_path, staging_path
+
+# The colour-or-stack rule lives with the rest of the Z-stack code; first_2d_plane applies it, and callers
+# have always imported both names from here.
+from pipeline.zstack import (  # noqa: F401
+    ColourImageError,
+    ZSpec,
+    best_focus_index,
+    colour_or_stack,
+    middle_plane,
+    open_stack,
+    plane_number,
+    read_page0_2d,
+    reduce_stack,
+)
+from pipeline import field_quality as _field_quality
+from pipeline.run_report import note_page0_read
 
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
 # when a volume fills anyway) lives in its own Qt-free module. The preflight
@@ -78,11 +95,7 @@ log = logging.getLogger("process_microscopy")
 # checkpoints a restart resumes from).
 
 
-class ColourImageError(ValueError):
-    """An input image holds colour, and the pipeline measures one grey plane."""
-
-
-def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
+def first_2d_plane(img: np.ndarray, name: object = "", *, axes: str | None = None) -> np.ndarray:
     """The one 2-D plane the pipeline measures from whatever a reader returned.
 
     A multi-page stack ``(Z, H, W)`` gives its first page. An image with a
@@ -101,13 +114,24 @@ def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
     A trailing axis counts as colour only when the other two are both longer
     than 4, which keeps a ``(3, H, W)`` stack — and a degenerate 3-pixel-wide
     one — on the stack rule.
+
+    With ``axes`` (the file's series axes, see :func:`colour_or_stack`) the
+    metadata decides instead: a planar-RGB page (``SYX``) is colour even though
+    its shape is ``(3, H, W)``, and a ``(3, H, W)`` array of ``ZYX`` is a stack.
     """
-    arr = np.asarray(img)
-    while arr.ndim > 3:
-        arr = arr[0]
-    if arr.ndim == 3 and arr.shape[-1] in (3, 4) and min(arr.shape[:2]) > 4:
+    if axes is not None:
+        kind, arr = colour_or_stack(img, axes)
+        if kind == "plane":
+            return arr
+        if kind == "stack":
+            return arr[0]
+    else:
+        arr = np.asarray(img)
+        while arr.ndim > 3:
+            arr = arr[0]
+    if arr.ndim == 3 and arr.shape[-1] in (3, 4) and (axes is not None or min(arr.shape[:2]) > 4):
         first = arr[..., 0]
-        if all(np.array_equal(first, arr[..., c]) for c in (1, 2)):
+        if all(np.array_equal(first, arr[..., c]) for c in range(1, min(3, arr.shape[-1]))):
             return first
         raise ColourImageError(
             f"{name or 'an input image'} is a color image "
@@ -150,16 +174,181 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     reported, and a value one ULP below the ceiling would read as saturated.
     """
     # A path, or an open binary file — a zip-mode well hands over a member it
-    # read from the archive in place (pipeline.zip_members).
-    img = first_2d_plane(imread(path if hasattr(path, "read") else str(path)),
-                         getattr(path, "name", path))
+    # read from the archive in place (pipeline.zip_members). Opened and decoded by the shared reader, one page:
+    # the series axes say plane, colour or stack, and a missing codec is named as an install problem there (E0).
+    img, ceiling, _depth = _load_page0(path)
+    return img, ceiling
+
+
+def _load_page0(path) -> tuple[np.ndarray, float | None, int]:
+    """:func:`load_2d_gray_with_ceiling`'s body, which also says how many planes the member held."""
+    name = getattr(path, "name", path)
+    with open_stack(path if hasattr(path, "read") else str(path)) as stack:
+        depth, kind = stack.depth, stack.kind
+        img = read_page0_2d(stack, name)   # colour: equal planes, or ColourImageError
+    if kind == "stack":
+        # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
+        note_page0_read(Path(str(name)).name, int(depth))
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):
         ceiling = float(np.iinfo(dt).max)
     elif np.issubdtype(dt, np.bool_):
         ceiling = 1.0
-    return img.astype(np.float32), ceiling
+    return img.astype(np.float32), ceiling, int(depth)
+
+
+class PlaneRequestError(ValueError):
+    """The Z handling asks for a plane or range the member does not have (the message names the member)."""
+
+
+@dataclass(frozen=True)
+class ReducedFrame:
+    """One input frame after the run's Z handling: the image, and what is only knowable while the planes are still apart.
+
+    ``plane_index`` is the plane the frame *is* (0-based, its **acquisition** index, which on a member that kept only some
+    planes is not its page; ``kept`` is the acquisition index of each page of the member, ``None`` when it holds every
+    plane) when the handling names one (``plane``, ``best_focus``, or a
+    phase channel's own best plane) and ``None`` for a projection or when no handling is asked; ``planes_total`` is
+    the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the fraction of pixels at the sensor ceiling:
+    for a maximum projection that of the projection itself (the union of the planes' saturated pixels), for every other
+    handling the largest per-plane fraction over the planes considered; ``None`` when no handling is asked or the type
+    has no ceiling.
+    """
+
+    image: np.ndarray
+    ceiling: float | None
+    sat_frac_planes: float | None
+    plane_index: int | None
+    planes_total: int
+    kept: tuple[int, ...] | None = None
+
+
+def _ceiling_of(dtype) -> float | None:
+    dt = np.dtype(dtype)
+    if np.issubdtype(dt, np.integer):
+        return float(np.iinfo(dt).max)
+    if np.issubdtype(dt, np.bool_):
+        return 1.0
+    return None
+
+
+def member_label(source, name: object = "") -> object:
+    """What to call an input member in a refusal: *name*, else the source's own name, else its path, else "an input image"."""
+    return name or getattr(source, "name", None) or (source if isinstance(source, (str, Path)) else "an input image")
+
+
+def considered_pages(st, z_spec, label) -> tuple:
+    """``(spec, held, depth, planes, pages)`` of an opened stack *st* under *z_spec*: the spec with the member's own record
+    of the acquisition planes its pages hold (the one that describes it), those planes (:meth:`ZSpec.held`), the member's
+    depth, the acquisition indices the spec considers, and the page of each. A plane or range the member does not hold is
+    refused as :class:`PlaneRequestError` naming *label*. The one place a run turns a ``ZSpec`` and a member into pages,
+    shared by the 2-D reduction (:func:`load_2d_reduced`) and the whole-volume load (``pipeline.zstack_volume``)."""
+    depth = st.depth
+    try:
+        own = st.plane_indices
+    except ValueError as exc:
+        raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    spec = z_spec if own is None else z_spec.with_kept(own)
+    held = spec.held(depth)
+    handling = getattr(z_spec, "handling", None)
+    try:
+        if depth == 1:
+            if handling == "plane":
+                spec.planes(1)
+            planes = [held[0]]
+        else:
+            planes = spec.planes(depth)
+    except ValueError as exc:
+        raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    if not planes:
+        raise PlaneRequestError(f"{Path(str(label)).name}: no planes are left to measure.")
+    pages = [0] if depth == 1 else [held.index(i) for i in planes]
+    return spec, held, depth, planes, pages
+
+
+def largest_saturation(st, pages) -> tuple[float | None, float | None]:
+    """``(ceiling, sat)``: the integer ceiling of the stack's type (``None`` for a float) and the largest fraction of any one
+    of *pages* at that ceiling, read plane by plane (the mean of a clipped and an unclipped plane is not at the ceiling, so
+    averaging would read as unsaturated). ``sat`` is ``None`` when the type has no ceiling."""
+    ceiling = None
+    sat: float | None = None
+    for i in pages:
+        plane = st.plane(i)
+        if ceiling is None:
+            ceiling = _ceiling_of(plane.dtype)
+        frac = _field_quality.saturated_fraction(plane, dtype_max=ceiling)
+        if frac is not None:
+            sat = frac if sat is None else max(sat, frac)
+    return ceiling, sat
+
+
+def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | None = None,
+                    name: object = "", blank: bool = False) -> ReducedFrame:
+    """Load one input member as the single 2-D frame the run measures, reducing a stack as ``z_spec`` asks.
+
+    With no handling (``z_spec`` is ``None`` or its handling is ``None``) this is exactly
+    :func:`load_2d_gray_with_ceiling`: page 0, byte for byte.
+
+    With a handling the member is opened as a stack and its considered planes (``z_spec.planes(depth)``) are reduced
+    by :func:`pipeline.zstack.reduce_stack`. A 2-D member comes back as it is under every handling, except that
+    ``plane`` naming a plane past the stack fails; a range or plane past a stack's depth raises :class:`ValueError`
+    naming the member and the planes in plane *numbers*, so the field group fails loudly instead of measuring something
+    else.
+
+    * ``phase=True`` (a phase or brightfield channel) takes its own best-focus plane under ``max``, ``mean`` and
+      ``best_focus`` (a projection of brightfield is not an image anyone reads), and the named plane under ``plane``.
+    * ``focus_index`` is the plane (acquisition index) chosen on the segmentation channel, which every other channel follows under
+      ``best_focus``; when none is given the plane is chosen on this stack.
+    * ``volume`` (a whole-volume run) keeps every plane and has no single frame, so it raises :class:`ValueError` here.
+      The one caller that needs a frame under it, an empty-well or BaSiC sample, reads it through
+      ``pipeline.empty_well._load_image_source``, which reads it as ``mean`` (a phase channel's own best-focus plane).
+    * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
+      middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
+
+    ``sat_frac_planes`` is measured on each considered plane before the reduction (the largest fraction), because the mean
+    of a clipped and an unclipped plane is not at the ceiling and would read as unsaturated; under ``max`` it is the
+    fraction of the projection, because a maximum is at the ceiling exactly where some plane is.
+    """
+    handling = getattr(z_spec, "handling", None)
+    if handling is None:
+        img, ceiling, depth = _load_page0(source)
+        return ReducedFrame(img, ceiling, None, None, depth)
+    if handling == "volume":
+        raise ValueError("A whole-volume run keeps every plane, so it has no single 2-D frame to load; "
+                         "an empty-well or BaSiC frame is reduced by pipeline.empty_well._load_image_source.")
+    label = member_label(source, name)
+    with open_stack(source if hasattr(source, "read") or isinstance(source, (bytes, bytearray)) else str(source)) as st:
+        if st.kind == "colour":
+            if handling == "plane":
+                try:
+                    z_spec.planes(1)
+                except ValueError as exc:
+                    raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+            plane0 = read_page0_2d(st, label)
+            return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None,
+                                0 if handling == "plane" else None, 1)
+        spec, held, depth, planes, pages = considered_pages(st, z_spec, label)
+        ceiling, sat = largest_saturation(st, pages)
+        chosen: int | None = None
+        if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
+            if phase or focus_index is None:
+                chosen = middle_plane(planes) if blank and not phase else held[best_focus_index(st, pages)]
+            else:
+                chosen = focus_index
+            spec = replace(spec, handling="best_focus")
+        elif handling == "plane":
+            chosen = z_spec.plane_index if depth > 1 else held[0]
+        try:
+            image = reduce_stack(st, spec, focus_index=chosen)
+        except ValueError as exc:
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    if spec.handling == "max":
+        # A maximum is at the ceiling wherever *any* considered plane is, so what it reports is the saturated pixels of
+        # the projection itself (the union across planes): the same number a plate max-projected at import reports.
+        sat = _field_quality.saturated_fraction(image, dtype_max=ceiling)
+    return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth,
+                        spec.kept if spec.kept is not None and len(spec.kept) == depth else None)
 
 
 def default_scratch_base() -> Path | None:
@@ -643,6 +832,36 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
     original extension is preserved so the codec auto-detects the
     format from the path.
     """
+    suffix = Path(out_path).suffix.lower()
+
+    def _write(tmp: Path) -> None:
+        if suffix == ".png":
+            iio.imwrite(str(tmp), data)
+        else:
+            imwrite(str(tmp), data)
+
+    _atomic_write(out_path, int(getattr(data, "nbytes", 0) or 0), _write)
+
+
+def _safe_imwrite_stack(out_path: Path | str, stack: np.ndarray, *, z_step_um: float | None,
+                        plane_indices=None) -> None:
+    """:func:`_safe_imwrite` for a ``ZYX`` stack: the same atomic write and retries
+    (:func:`_atomic_write`), the bytes made by :func:`pipeline.zstack.write_stack`, so the file is minisblack pages with
+    the plane indices and the spacing in its metadata and never the RGB page tifffile guesses for a 3- or 4-plane stack.
+
+    *z_step_um* is the **effective** spacing between the planes the stack holds (the stack holds only the measured
+    planes, so a stride widens it); it is not the acquisition record's stored-plane spacing."""
+    from pipeline.zstack import write_stack
+
+    arr = np.asarray(stack)
+    _atomic_write(out_path, int(arr.nbytes),
+                  lambda tmp: write_stack(tmp, arr, z_step_um=z_step_um, plane_indices=plane_indices))
+
+
+def _atomic_write(out_path: Path | str, need: int, write: Callable[[Path], None]) -> None:
+    """The write loop of :func:`_safe_imwrite`: *write* puts the bytes at the temp path it is handed, *need* is the bytes
+    the file will hold (for the full-volume check). Everything the docstring of ``_safe_imwrite`` says of retries, the
+    temp name and clean-up is this function's."""
     out_path = Path(out_path)
     # `__aw_tmp_` prefix is unique enough that the scratch-file
     # exclusion can match on it without false positives from user
@@ -651,8 +870,6 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
     tmp = out_path.with_name(
         f"__aw_tmp_{out_path.stem}.pid{os.getpid()}{out_path.suffix}"
     )
-    suffix = out_path.suffix.lower()
-    need = int(getattr(data, "nbytes", 0) or 0)
 
     def _cleanup_tmp() -> None:
         try:
@@ -663,10 +880,7 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
 
     for attempt in range(_WRITE_MAX_ATTEMPTS):
         try:
-            if suffix == ".png":
-                iio.imwrite(str(tmp), data)
-            else:
-                imwrite(str(tmp), data)
+            write(tmp)
             _fsync_path(tmp)
             os.replace(str(tmp), str(out_path))
             return
@@ -1501,14 +1715,33 @@ def merge_images_into_zip(out_zip: Path | str, image_dir: Path | str) -> int:
     return len(to_add)
 
 
+def _write_outline_png(grey_source: np.ndarray, outline: np.ndarray, out_path: Path) -> None:
+    """Write the one 8-bit RGB overlay PNG: *grey_source* (``YX``) scaled min to max onto 0-255 (all zero when flat), three
+    channels, and the pixels of the boolean *outline* mask painted red. The one place an overlay's grey, stack and red are made,
+    shared by :func:`save_overlay` and :func:`save_volume_overlay`."""
+    mn, mx = grey_source.min(), grey_source.max()
+    grey = ((grey_source - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn \
+           else np.zeros_like(grey_source, dtype=np.uint8)
+    rgb = np.stack([grey, grey, grey], axis=-1)
+    rgb[outline, 0] = 255
+    rgb[outline, 1] = 0
+    rgb[outline, 2] = 0
+    _safe_imwrite(out_path, rgb)
+
+
 def save_overlay(nir_raw: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
     """Save an 8-bit RGB PNG with nucleus boundaries drawn in red."""
-    mn, mx = nir_raw.min(), nir_raw.max()
-    grey = ((nir_raw - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn \
-           else np.zeros_like(nir_raw, dtype=np.uint8)
-    rgb = np.stack([grey, grey, grey], axis=-1)
-    boundaries = find_boundaries(labels, mode="outer")
-    rgb[boundaries, 0] = 255
-    rgb[boundaries, 1] = 0
-    rgb[boundaries, 2] = 0
-    _safe_imwrite(out_path, rgb)
+    _write_outline_png(nir_raw, find_boundaries(labels, mode="outer"), out_path)
+
+
+def save_volume_overlay(nir_raw_stack: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
+    """Save the overlay of a whole-volume field as the one 8-bit RGB PNG a 2-D run writes.
+
+    The grey image is the maximum projection of the raw nuclear stack (*nir_raw_stack*, ``ZYX``). The red outlines are
+    :func:`pipeline.zstack_cells.footprint_outlines` of *labels* (``ZYX``): the union of each cell's footprint boundary, so two
+    cells stacked one above the other in Z, whose footprints overlap, are both outlined, which a boundary drawn from the
+    maximum-projected labels would not do.
+    """
+    from pipeline.zstack_cells import footprint_outlines
+
+    _write_outline_png(np.asarray(nir_raw_stack).max(axis=0), footprint_outlines(np.asarray(labels)), out_path)

@@ -468,6 +468,35 @@ def field_metrics(nuclear_image, *, labels=None, dtype_max: float | None = None,
     }
 
 
+def focus_on_end_plane(plane_index: int | None, plane_indices: list[int] | None) -> bool | None:
+    """Whether a best-focus plane is the first or last of the planes that were measured.
+
+    ``None`` when either argument is missing (the run chose no best-focus plane, or the field has no recorded set) or
+    when the set holds a single plane, where an end is no evidence of anything. Otherwise ``True`` when
+    *plane_index* is ``plane_indices[0]`` or ``plane_indices[-1]``.
+
+    *plane_indices* is the set the run considered, so with a stride the ends are the strided set's ends: the range's
+    first plane and the last plane the stride reaches. That is the plane that was actually measured, and so the one
+    that can have missed focus; it equals the range's own last plane whenever the range length is a multiple of the
+    stride plus one. Keyed on the recorded index and not on any focus score, so a change to the score cannot move it.
+    """
+    if plane_index is None or not plane_indices or len(plane_indices) < 2:
+        return None
+    return plane_index == plane_indices[0] or plane_index == plane_indices[-1]
+
+
+def note_end_plane(acquisition: dict, z_spec) -> None:
+    """Set ``acquisition["best_focus_edge"]`` from the plane the group's loader recorded, when there is one.
+
+    Reads ``best_focus_plane_index`` and ``z_planes`` that ``GroupLoader.planes_record`` put in *acquisition*; a group
+    with no best-focus plane, or one whose set has a single plane, gets no key (:func:`focus_on_end_plane` says ``None``).
+    """
+    index, depth = recorded_focus_plane(acquisition), acquisition.get("z_planes")
+    edge = focus_on_end_plane(index, z_spec.planes(depth) if index is not None and depth else None)
+    if edge is not None:
+        acquisition["best_focus_edge"] = edge
+
+
 def record_areas(records) -> list[float]:
     """Every quantified cell's area in pixels, for :func:`group_record`'s median.
 
@@ -480,7 +509,8 @@ def record_areas(records) -> list[float]:
 
 
 def group_record(*, acquisition: dict, labels, corrected_image, areas,
-                 cell_focus=None, fov: str = "", timepoint: str = "") -> dict:
+                 cell_focus=None, fov: str = "", timepoint: str = "",
+                 seeds_outside_mask: int | None = None) -> dict:
     """One FOV-group's quality record: the pre-correction half plus the rest.
 
     *acquisition* is what the loader measured **before** anything rewrote the
@@ -505,6 +535,9 @@ def group_record(*, acquisition: dict, labels, corrected_image, areas,
     the filename parse lives in ``process_microscopy``. Both may be ``""`` — a
     plate with no FOV slot in its schema still has one field per well, and an
     empty address is honest where an invented ``1`` is not.
+
+    *seeds_outside_mask* is how many watershed seeds fell outside the cytoplasm mask and were dropped (each is a nucleus that
+    produced no cell); ``None`` for an engine that plants no seeds, so "none dropped" (``0``) and "no seeds" read differently.
     """
     lab = None if labels is None else np.asarray(labels)
     vals = list(areas or ())
@@ -522,6 +555,7 @@ def group_record(*, acquisition: dict, labels, corrected_image, areas,
         # outline reported. See ``field_focus`` for the two measurements that
         # retired the whole-frame statistic this replaces.
         "focus": field_focus(cell_focus),
+        "seeds_outside_mask": None if seeds_outside_mask is None else int(seeds_outside_mask),
     }
     record.update(acquisition)
     return record
@@ -537,6 +571,7 @@ def group_record(*, acquisition: dict, labels, corrected_image, areas,
 from pipeline.field_quality_record import (  # noqa: E402,F401
     FIELD_QUALITY_BLOCK,
     FOCUS_COLUMN,
+    recorded_focus_plane,
     FIELD_QUALITY_DIRNAME,
     clear_field_quality,
     collect_field_quality,

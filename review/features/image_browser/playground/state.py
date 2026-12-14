@@ -37,7 +37,11 @@ class PlaygroundState:
     # correction method selection (same values as the Analyze tab / pipeline)
     flatfield_mode: str = "none"        # FLATFIELD_MODES
     background_method: str = "none"     # BACKGROUND_METHODS
-    radius: int = 50
+    # The background radius in pixels. Until the user types one it is what a run with a blank radius uses
+    # (``controller.settle_default_radius``): 60 micrometres in pixels for Robust local mesh when the dataset records a pixel
+    # size, else 100 px (``pipeline.background.DEFAULT_BACKGROUND_RADIUS_PX``; this module imports only the standard library).
+    radius: int = 100
+    radius_typed: bool = False          # True once the Radius box has been written: a typed radius is kept as typed
     fft_small: float = 0.0
     mesh_ratio: float = 3.0
     mesh_sigma: float = 3.0
@@ -168,6 +172,16 @@ class PlaygroundState:
     # Single slot: this tab shows one frame at a time.
     last_correction_key: tuple | None = None
     last_corrected_arr: object = None
+    # What the frame shown rests on along Z (a ``zbar_view.PlaygroundZ``; ``None`` with no frame addressed), written by
+    # ``controller._resolve_frame`` and read by the Z bar, the chip and the status line. Held as ``object`` for the reason
+    # ``seg_labels`` is.
+    z_frame: object = None
+    # A Z step's decode, off the UI thread (``review_image.worker.request_decode`` with this state as its holder): the newest
+    # request's number (an older one landing is not drawn), the members already decoded once (so ``Loading planes…`` shows
+    # only the first time), and the bridges held until they deliver.
+    z_decode_seq: int = 0
+    z_warm: set = field(default_factory=set)
+    z_bridges: list = field(default_factory=list)
 
     def clear_caches(self) -> None:
         """Drop per-frame caches + reference fields (call on dataset swap)."""
@@ -181,6 +195,8 @@ class PlaygroundState:
         self.ref_missing.clear()
         self.last_correction_key = None
         self.last_corrected_arr = None
+        self.z_frame = None
+        self.z_warm.clear()
         # Loading a plate is a deliberate "work on this dataset" act, so it ends
         # loose-image mode rather than leaving the tab showing a stray file while
         # the sidebar plate appears to drive it.

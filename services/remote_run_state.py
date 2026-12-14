@@ -88,6 +88,58 @@ def refuse_remote_nanowell_incremental(argv) -> None:
     if "--nanowell_format" in argv and "--incremental" in argv:
         raise ValueError(NANOWELL_REMOTE_INCREMENTAL_REFUSAL)
 
+def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, extras=(),
+                                    recovered: bool = False) -> None:
+    """Raise when an incremental remote run would add to a well measured here with other settings.
+
+    The host never sees ``--incremental`` (``RemoteRunner._build_remote_argv`` strips it) and the client's split
+    takes a well's finished groups whatever settings they were made under, so the rows the host computes are merged
+    beside rows measured the earlier way, with no check on either side. This is the check, asked before anything is
+    staged, of the local *output_dir*: the key is the one ``finished_here`` compares with (the host's *extras*, and
+    ``--no_auto_threshold`` either way), and the sentence is the pipeline's own
+    (``pipeline.settings_record.mixed_incremental_refusal``). *recovered* is a run the app made incremental itself by
+    downloading wells an earlier attempt finished on the host (``PipelineRunner._recover_remote_outputs``): it has no
+    ``--incremental`` in *argv*, and its sentence says so. A key that cannot be derived refuses nothing.
+    """
+    argv = [str(a) for a in argv]
+    if not (recovered or "--incremental" in argv) or "--force" in argv:
+        return
+    import json
+
+    from pipeline.cli_args import run_options_from_argv
+    from pipeline.input_layout import find_well_zips
+    from pipeline.settings_record import (
+        input_holds_no_stack, mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
+    from pipeline.well_skip import _canonical_force_wells, select_only_wells
+    from services.remote_finished_wells import _flags, _page0_key_either_way, settings_key_either_way
+    from util.aw_safe import swallow
+
+    flags = _flags(argv)
+    key = settings_key_either_way([*flags, *(str(e) for e in extras)])
+    if not key:
+        return
+    args = run_options_from_argv([*flags, *(str(e) for e in extras)])      # the options the key is over, seeding included
+    if args is None:
+        return
+    wells = [w for w, _p in find_well_zips(Path(input_dir))]
+    wells = [w for w, _p in select_only_wells([(w, None) for w in wells], args.only_wells)[0]]
+    forced = _canonical_force_wells(args.force_wells)
+    # The page-0 key is accepted in exactly the cases the local refusal accepts it
+    # (``pipeline.settings_record._page0_key_when_nothing_differs``): a Z handling is set and the input holds no stack.
+    page0_key = (_page0_key_either_way(flags, extras)
+                 if args.z_handling and input_holds_no_stack(Path(input_dir)) else "")
+    mixed = mixed_incremental_wells(output_dir, output_dir, [w for w in wells if w not in forced], key,
+                                    csv_prefix=args.csv_prefix, also_accepted=page0_key)
+    if not mixed:
+        return
+    prior_opts = None
+    with swallow("reading the earlier run's options from pipeline_info.json"):
+        prior_opts = json.loads((Path(output_dir) / "pipeline_info.json").read_text()).get("execution_options")
+    recorded = {r for r in (recorded_well_settings(output_dir, w) for w in mixed) if r}
+    raise ValueError(mixed_incremental_refusal(mixed, prior_opts=prior_opts, current_opts=vars(args),
+                                               recorded=recorded, recovered=recovered))
+
+
 @dataclass
 class _RemoteRun:
     """Internal handle: everything one in-flight run needs to track."""
@@ -134,6 +186,9 @@ class _RemoteRun:
     #: ``--track`` was on the run's arguments: each well also has tracking files under ``tracks/``, fetched with the
     #: well and deleted with it in a batched run (``remote_fetch_tracks``).
     tracked: bool = False
+    #: The run's ``--csv_prefix``: its per-cell CSVs are ``<csv_prefix>_<well>.csv[.gz]`` and no other file is its CSV
+    #: (``remote_finished_wells.well_of_csv``).
+    csv_prefix: str = "measurements"
     #: Wells whose tracking files did not all arrive (the listing failed, or a pull did not land). Their tracking
     #: files stay out of the batched per-well delete and verification fails for them until the end-of-run retry
     #: fetches them (``remote_fetch_tracks``).
@@ -144,6 +199,20 @@ class _RemoteRun:
     #: (``remote_final_pass.adopt_earlier_holds``). In none of this run's batches and often never fetched by it,
     #: they are still this run's to release and pull again once its final pass re-anchors them.
     nanowell_adopted_holds: set[str] = field(default_factory=set)
+
+    def replaces_local(self, well: str) -> bool:
+        """Whether this run's output for *well* is the whole well, to be placed over the local copy.
+
+        A forced well (``--force``, or the well named under ``--force_wells``) is uploaded in full
+        (``remote_staging``) and measured again from scratch on the host, so what comes back is every row of the
+        well, measured under this run's settings: merging it into the local CSV would keep the old rows and drop
+        the new ones that share their ``(well, fov, timepoint, nucleus_id)`` key.
+        """
+        return self.force or well in self.force_wells
+
+    def merges_into_local(self, well: str) -> bool:
+        """Whether *well*'s fetched output is partial — the new fields only — and is merged into the local copy."""
+        return self.incremental and not self.replaces_local(well)
 
     def __post_init__(self) -> None:
         # A remote incremental run uploads only the new fields and analyses them alone, without the earlier

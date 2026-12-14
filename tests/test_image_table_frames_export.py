@@ -37,6 +37,7 @@ pytest.importorskip("matplotlib")
 np = pytest.importorskip("numpy")
 pytest.importorskip("PIL")
 
+from review.core.dataset_state import DatasetState
 from review.domain import image_frames as IF
 from review.features.image_browser.image_table import export as E
 from review.features.image_browser.image_table import image_compose as IC
@@ -90,7 +91,7 @@ def _export_ctx(cells, *, bar_um=0.0, pixel_um=0.0, label_mode="identity"):
         window=None,
         state=SimpleNamespace(
             image_table=st,
-            dataset=SimpleNamespace(well_labels={}, data_dir=None),
+            dataset=DatasetState(),
             channel=SimpleNamespace(ratio_metrics=[]),
         ),
         runtime=SimpleNamespace(

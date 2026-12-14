@@ -12,8 +12,9 @@ CSV and its ``<well>_out.zip`` must each differ from the fingerprint taken befor
 so a well whose CSV listing or pull failed kept yesterday's rows, was stamped with today's settings marker, and was
 never recomputed again (tracker row A2).
 
-An incremental run is the one exception for the CSV: its fetch *merges* new rows into the local CSV, and a well
-whose new fields held no cells adds none, so an unchanged CSV is a legitimate outcome there. Its merge failures are
+An unforced well of an incremental run is the one exception for the CSV (a forced well of one is placed whole and is
+held to the rule above): its fetch *merges* new rows into the local CSV, and a well whose new fields held no cells adds
+none, so an unchanged CSV is a legitimate outcome there. Its merge failures are
 recorded instead, in ``_RemoteRun.fetch_shortfalls``, which this check also reads.
 """
 
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from util.csv_gz import glob_csvs as _glob_csvs
+from services.remote_csv import local_csvs_of_well
 
 
 def snapshot_local_artifacts(local_output_dir: Path) -> dict:
@@ -80,13 +81,13 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     from services.remote_run_state import OutputFilter
 
     out_dir = Path(run.local_output_dir)
-    csvs = _glob_csvs(out_dir, f"*_{well}")
+    csvs = local_csvs_of_well(out_dir, well, run.csv_prefix)
     if not csvs:
         return [f"missing CSV for {well}"]
     if any(p.stat().st_size == 0 for p in csvs):
         return [f"empty CSV for {well}"]
     missing: list[str] = []
-    if replace and not run.incremental and not any(artifact_changed(run, p) for p in csvs):
+    if replace and not run.merges_into_local(well) and not any(artifact_changed(run, p) for p in csvs):
         missing.append(f"the CSV for {well} was not replaced (same size and timestamp as before the run)")
     if run.output_filter is OutputFilter.FULL:
         out_zip = out_dir / f"{well}_out.zip"

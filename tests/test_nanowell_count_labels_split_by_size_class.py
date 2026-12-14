@@ -99,7 +99,7 @@ def test_the_page_s_hover_passes_the_gate_s_rule_to_the_card(monkeypatch):
     sites = SimpleNamespace(sites=[("A01", 0, 0)], x=[0.0], y=[0.0], radius=[1.0], values=[4.0], state=["measured"])
     scene = SimpleNamespace(sites=sites, well="A01", timepoint="t1", why={}, name="A01")
     ax = object()
-    drawn = SimpleNamespace(ax=ax, scene=scene, rows=None, label="Cell count")
+    drawn = SimpleNamespace(ax=ax, scene=scene, rows=None, label="Cell count", look_only=False)
     shown = {}
     tip = SimpleNamespace(point=lambda _key, text: shown.update(text=text), clear=lambda: shown.update(text=None))
     st = SimpleNamespace(view="array", drawn=drawn, metrics=frame, data=SimpleNamespace(channels=[]), gate=gate,

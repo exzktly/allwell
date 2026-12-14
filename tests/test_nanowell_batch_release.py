@@ -40,7 +40,7 @@ class _Fetcher:
 
     def __init__(self, local: Path, *, fetched, remote_files, short_pull=()):
         self.run = SimpleNamespace(
-            nanowell=True, local_output_dir=local, remote_input_dir="/r/in", remote_output_dir="/r/out",
+            nanowell=True, csv_prefix="measurements", local_output_dir=local, remote_input_dir="/r/in", remote_output_dir="/r/out",
             fetched_wells=set(fetched), nanowell_released=set())
         self.host = SimpleNamespace(ssh_alias="gpu")
         self.remote_files = set(remote_files)      # names under /r/out (and nanowells/<name>)
@@ -88,8 +88,8 @@ def test_a_finished_batch_s_wells_are_deleted_and_the_re_anchored_one_pulled_aga
 
     assert released == ["A01", "B02"]
     assert deleted == [
-        ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"],
-        ["/r/in/B02.zip", "/r/out/B02_out.zip", "/r/out/*_B02.csv", "/r/out/*_B02.csv.gz"],
+        ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/measurements_A01.csv", "/r/out/measurements_A01.csv.gz"],
+        ["/r/in/B02.zip", "/r/out/B02_out.zip", "/r/out/measurements_B02.csv", "/r/out/measurements_B02.csv.gz"],
     ], "C03 never landed locally, so its remote copy is the only one and must stay"
     assert not any("nanowells" in p for paths in deleted for p in paths), (
         "every later batch's plate fit reads the grid records in nanowells/")
@@ -142,12 +142,12 @@ def test_verification_does_not_pull_a_released_well_again(tmp_path):
     _grid(folder, "C03", ["plate_rigid"])          # another run's well: the local folder holds the whole plate
     pulled: list[str] = []
     verifier = SimpleNamespace(
-        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True,
+        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True, csv_prefix="measurements",
                              nanowell_released={"A01"}, fetched_wells={"A01", "B02"}),
         host=SimpleNamespace(ssh_alias="gpu"),
         _rsync_optional=lambda src, dest, *, log_fn, absent_note="": pulled.append(src) or True)
     pull_nanowell_results(verifier, log=lambda _m: None)
-    assert pulled == ["gpu:/r/out/nanowells/", "gpu:/r/out/B02_out.zip", "gpu:/r/out/*_B02.csv.gz"]
+    assert pulled == ["gpu:/r/out/nanowells/", "gpu:/r/out/B02_out.zip", "gpu:/r/out/measurements_B02.csv.gz"]
 
 
 def test_a_well_an_earlier_attempt_held_is_this_run_s_to_pull_after_its_pass(tmp_path, monkeypatch):
@@ -167,7 +167,7 @@ def test_a_well_an_earlier_attempt_held_is_this_run_s_to_pull_after_its_pass(tmp
 
     pulled: list[str] = []
     verifier = SimpleNamespace(
-        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True,
+        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True, csv_prefix="measurements",
                              nanowell_released=set(), fetched_wells=set(), nanowell_adopted_holds={"B02"}),
         host=SimpleNamespace(ssh_alias="gpu"),
         _rsync_optional=lambda src, dest, *, log_fn, absent_note="": pulled.append(src) or True)
@@ -236,3 +236,53 @@ def test_a_run_that_is_not_nanowell_queues_no_release(tmp_path):
 
 
 pytestmark = pytest.mark.usefixtures("launch_script_written")
+
+
+# ── a run with its own --csv_prefix ──────────────────────────────────────────
+
+class _LandingFetcher(_Fetcher):
+    """A fetcher whose pulls land the files, so the local twin of a pulled CSV can be retired."""
+
+    def __init__(self, local, *, prefix, **kw):
+        super().__init__(local, **kw)
+        self.run.csv_prefix = prefix
+        self.local = local
+
+    def _pull_listed(self, host, files, dest):
+        for f in files:
+            (self.local / f.rsplit("/", 1)[1]).write_bytes(b"re-anchored")
+        return super()._pull_listed(host, files, dest)
+
+
+def test_a_custom_prefix_releases_and_pulls_its_own_csv(tmp_path, monkeypatch):
+    """``cells_B02.csv[.gz]`` is the run's CSV, not ``measurements_B02.csv[.gz]``: the batch release deletes the first,
+    pulls the second back after re-anchoring and retires the stale plain twin beside it."""
+    _grid(tmp_path / "nanowells", "B02", ["fiducial", "plate_rigid"])
+    (tmp_path / "cells_B02.csv").write_text("stale plain twin")
+    deleted = _capture_deletes(monkeypatch)
+    fetcher = _LandingFetcher(tmp_path, prefix="cells", fetched={"B02"}, remote_files={"B02_out.zip", "cells_B02.csv.gz"})
+
+    assert release_batch(fetcher, ["B02"], log=lambda _m: None) == ["B02"]
+
+    assert deleted == [["/r/in/B02.zip", "/r/out/B02_out.zip", "/r/out/cells_B02.csv", "/r/out/cells_B02.csv.gz"]]
+    assert "/r/out/cells_B02.csv.gz" in fetcher.pulled and "/r/out/measurements_B02.csv.gz" not in fetcher.pulled
+    assert not (tmp_path / "cells_B02.csv").exists(), "the stale plain twin shadows the re-anchored .csv.gz"
+    assert (tmp_path / "cells_B02.csv.gz").read_bytes() == b"re-anchored"
+
+
+def test_a_prefix_the_delete_guard_refuses_still_releases_the_well(tmp_path, monkeypatch):
+    """``my cells`` is no plain file name: spelled as written it would make ``remote_delete`` refuse the whole list and
+    the well's remote copy would never be freed. The pattern the paths used before the prefix was named stands in."""
+    from services import remote_delete
+
+    _grid(tmp_path / "nanowells", "B02", ["plate_rigid"])
+    deleted = _capture_deletes(monkeypatch)
+    fetcher = _LandingFetcher(tmp_path, prefix="my cells", fetched={"B02"},
+                              remote_files={"B02_out.zip", "my cells_B02.csv.gz"})
+    assert release_batch(fetcher, ["B02"], log=lambda _m: None) == ["B02"]
+
+    assert deleted == [["/r/in/B02.zip", "/r/out/B02_out.zip", "/r/out/*_B02.csv", "/r/out/*_B02.csv.gz"]]
+    script = remote_delete.command("/r", deleted[0])        # accepted, not refused
+    assert "B02.zip" in script and "B02_out.zip" in script and "*_B02.csv.gz" in script
+    assert "/r/out/*_B02.csv.gz" in fetcher.pulled or any(p.endswith("my cells_B02.csv.gz") for p in fetcher.pulled)
+    assert (tmp_path / "my cells_B02.csv.gz").is_file()

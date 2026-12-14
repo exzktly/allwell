@@ -62,7 +62,7 @@ def _patch_scan(monkeypatch, *, raw_keys, tophat_keys):
 
 def _patch_decode(monkeypatch, seen):
     """Record which ref each ``_load_array`` actually decoded."""
-    def _open(ref, greyscale=False):
+    def _open(ref, greyscale=False, z=None, **_kw):
         seen.append(ref.name)
         return np.zeros((4, 4), dtype=np.float32)
 

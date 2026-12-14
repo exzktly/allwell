@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.features.spatial.distances_compute import DISTANCES, DISTANCES_3D
+
 LEVEL_CELL = "cell"
 LEVEL_COLONY = "colony"
 LEVEL_INTRA = "intra"
@@ -59,6 +61,10 @@ class SpatialState:
 
     # ── user configuration (persisted) ──────────────────────────────────────
     level: str = LEVEL_CELL
+    #: ``"3d"`` / ``"2d"`` (``spatial.distances``): a whole-volume dataset's cells placed in space in µm, or in their
+    #: field's plane in pixels. Read through ``distances_compute.effective_mode``, which falls back to 2-D where 3-D is
+    #: unavailable, so a saved "3d" opened on a dataset without a Z step still computes in 2-D.
+    distances: str = DISTANCES_3D
     viz: str = VIZ_SPATIAL_MAP
     metric_col: str = ""                     # empty = colour by colony/density fallback
     timepoint: float | None = None            # None = default / first available
@@ -105,6 +111,7 @@ class SpatialState:
     def to_config(self) -> dict:
         return {
             "level": self.level,
+            "distances": self.distances,
             "viz": self.viz,
             "metric_col": self.metric_col,
             "timepoint": self.timepoint,
@@ -128,5 +135,7 @@ class SpatialState:
         self.colony_eps_mult = float(self.colony_eps_mult)
         self.colony_min_samples = int(self.colony_min_samples)
         self.boundary_pct = float(self.boundary_pct)
+        if self.distances not in DISTANCES:
+            self.distances = DISTANCES_3D
         if not isinstance(self.enabled_metrics, dict):
             self.enabled_metrics = {}

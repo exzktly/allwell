@@ -32,6 +32,8 @@ SANCTIONED: dict[tuple[str, str], str] = {
         "kept: testing a granted node, from the panel inside Manage Remote Servers",
     ("GrantedNodePanel", "GrantedNodeLogDialog"):
         "kept: a granted node's log, from the panel inside Manage Remote Servers",
+    ("ManageRemotesDialog", "ZStackMeasureDialog"):
+        "kept: one host's Z-stack GPU measurements and their live log, from the list of hosts",
 }
 
 #: Widgets that are not dialogs but live only inside one, so a window they open

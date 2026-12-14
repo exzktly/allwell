@@ -16,7 +16,6 @@ import numpy as np
 import pytest
 from tifffile import imwrite
 
-from pipeline import nanowell_task as nt
 from pipeline import nanowell_tiles as tiles
 from pipeline.file_lock import exclusive_file_lock
 
@@ -51,7 +50,7 @@ def test_a_tile_from_memory_is_the_tile_read_anew_and_a_fresh_copy_each_time(tmp
     reads = _counted(well)
     first = well.tile(("0h", "F0"), members[0], tiles.read_native)
     again = well.tile(("0h", "F0"), members[0], tiles.read_native)
-    direct = nt._read_tif(well.reader.open(members[0]))
+    direct = np.asarray(tiles.read_native(well.reader.open(members[0])), dtype=np.float32)
     assert first.dtype == np.float32 and np.array_equal(first, direct) and np.array_equal(again, direct)
     assert reads == [Path(members[0]).name, Path(members[0]).name]  # once for the cache, once for `direct` above
     first[:] = -1                                                    # a caller writing into its tile
@@ -96,7 +95,8 @@ def test_an_archive_on_a_network_filesystem_that_memory_cannot_hold_is_read_from
     assert list(local.glob("allwell_*")) == [] and str(well.copy).startswith("/proc/self/fd/")
     for k in range(2):                                   # each read opens the unlinked copy afresh
         tile = well.tile(("0h", f"F{k}"), members[k], tiles.read_native)
-        assert np.array_equal(tile, nt._read_tif(zipfile.ZipFile(archive).open(f"inner/{Path(members[k]).name}")))
+        assert np.array_equal(tile, np.asarray(tiles.read_native(zipfile.ZipFile(archive).open(f"inner/{Path(members[k]).name}")),
+                                             dtype=np.float32))
     assert "copied to" in well.summary()
     well.close()
     assert list(local.glob("allwell_*")) == [] and archive.exists()
@@ -164,11 +164,11 @@ def test_no_copy_when_the_node_s_disk_has_no_room_or_the_archive_is_local_or_mem
     assert list(local.iterdir()) == []
 
 
-def test_the_estimate_is_the_phase_members_uncompressed_size(tmp_path):
+def test_the_estimate_of_two_d_members_is_their_uncompressed_size(tmp_path):
     archive, members = _archive(tmp_path)
     with zipfile.ZipFile(archive) as zf:
         sizes = [i.file_size for i in zf.infolist()]
-    assert tiles._phase_bytes(archive, members[:2]) == sum(sizes[:2])
+    assert tiles._kept_bytes(archive, members[:2]) == sum(sizes[:2])           # one plane each: one read each
 
 
 def test_the_filesystem_is_read_from_the_longest_mount_point_containing_the_path(tmp_path):

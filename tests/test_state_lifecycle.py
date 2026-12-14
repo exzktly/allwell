@@ -93,12 +93,16 @@ def test_image_view_reset_clears_luts_and_tints():
     produced them: a bright plate's window renders the next plate black, with
     the histogram controls showing the numbers, so it reads as the data."""
     from review.core.image_view_state import ImageViewState
+    from review.domain.z_view import ZView
 
     st = ImageViewState()
     st.set_lut("gfp", 100.0, 4000.0)
     st.tint_by_channel["gfp"] = (255, 0, 0)
+    st.set_z_view(ZView("plane", 3))
     st.reset_for_new_dataset()
     assert st.lut_by_channel == {} and st.tint_by_channel == {}
+    # A plane index means nothing on another plate, so the view returns to As measured.
+    assert st.z_view == ZView.MEASURED
 
 
 def test_the_load_path_calls_every_per_dataset_reset():

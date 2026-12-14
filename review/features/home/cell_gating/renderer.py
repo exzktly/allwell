@@ -9,6 +9,7 @@ separate window and lives in :mod:`opt_curve_view`.
 from __future__ import annotations
 
 import numpy as np
+from review.domain.qc_params import dataset_size_unit
 
 from ui import theme
 from core.safe import swallowed
@@ -153,7 +154,8 @@ def _cell_gating_plot_cdf(ctx) -> None:
         try:
             from review.features.qc.controller import get_qc_params
             _qc_min = get_qc_params(ctx).min_area
-            if _qc_min is not None:
+            # The curve is of footprint pixels: a bound in volume units (or one set for another unit) is not on its axis.
+            if _qc_min is not None and dataset_size_unit(ctx) == "px" and get_qc_params(ctx).size_bounds_apply_in("px"):
                 axes[0].axvline(x=float(_qc_min), color=warn,
                                 linestyle="--", linewidth=2, alpha=0.7)
         except Exception:
@@ -261,8 +263,8 @@ def _draw_size_classes(ctx, ax) -> None:
     # The parameters in force, read from state: an unseeded state has no rule to draw.
     params = getattr(getattr(ctx.state, "qc", None), "params", None)
     rule = getattr(params, "size_classes", None)
-    if rule is None or not rule.active():
-        return
+    if rule is None or not rule.active() or rule.unit_text != "px":
+        return          # the curve's axis is footprint pixels; a rule in volume units has no place on it
     inks = (theme.Colors.gate_curve_a, theme.Colors.gate_curve_b)
     for k, c in enumerate(rule.classes):
         ink = inks[k % len(inks)]

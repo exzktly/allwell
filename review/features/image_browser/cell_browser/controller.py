@@ -12,6 +12,7 @@ import logging
 
 from ui import theme
 
+import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -48,12 +49,15 @@ class _CellThumb(QLabel):
         super().mousePressEvent(ev)
 
 
-def make_cell_thumb(ctx, rgb, desc) -> QWidget:
-    """Build one grid tile for a composed cell (placeholder when rgb is None)."""
+def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "") -> QWidget:
+    """Build one grid tile for a composed cell (placeholder when rgb is None). *z_token* is the tile's Z identity token on a
+    whole-volume dataset (``Z:center 6/11``), added to the tooltip; ``""`` elsewhere. *z_note* is the sentence for a cell with no
+    pixels on its centre plane (``cell_crop.NO_CENTRE_PIXELS_NOTE``), added under it."""
     thumb = _CellThumb(ctx, desc)
     tp = hours_label(desc.timepoint_h) if desc.timepoint_h == desc.timepoint_h else "time unknown"
     thumb.setToolTip(
-        f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}")
+        f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}" + (f"\n{z_token}" if z_token else "")
+        + (f"\n{z_note}" if z_note else ""))
     if rgb is None:
         thumb.setText("No image")
     else:
@@ -184,6 +188,7 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         cells = cells[:MAX_TOTAL]
     st.cells = cells
     st.loaded = 0
+    st.unshown = {}
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
     _clear_grid(ctx)
     _sync_empty_state(ctx)
@@ -229,9 +234,12 @@ def on_cell_ready(ctx, payload: dict) -> None:
     ctx.runtime.cell_browser.extent_by_channel = dict(payload.get("extents") or {})   # the page so far (P3)
     rgb = payload.get("rgb")
     desc = payload["desc"]
-    tile = make_cell_thumb(ctx, rgb, desc)
+    tile = make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""))
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
-    if grid is None:
+    if grid is None or not shiboken6.isValid(grid):
+        # The page that asked for this tile was torn down while the worker composed it (a rebuild, or the window
+        # closing): there is no grid to show it in, and the next page asks again.
+        tile.deleteLater()
         return
     grid.addWidget(tile, idx // GRID_COLS, idx % GRID_COLS)
 
@@ -239,6 +247,9 @@ def on_cell_ready(ctx, payload: dict) -> None:
 def on_page_finished(ctx, payload: dict) -> None:
     if payload.get("gen") != (ctx.runtime.cell_browser.gen or 0):
         return
+    unshown = ctx.runtime.cell_browser.state.unshown
+    for sentence, n in (payload.get("unshown") or {}).items():
+        unshown[sentence] = unshown.get(sentence, 0) + int(n)
     _update_count(ctx)
     # Clear the "Loading cells…" status the busy-flag set — a finished page must
     # not leave the status bar stuck mid-load. (``_set_apply_busy(False)`` only
@@ -358,6 +369,7 @@ def redraw_outlines(ctx, well: str) -> None:
     if well not in {getattr(c, "well", None) for c in shown}:
         return
     cb.gen = (cb.gen or 0) + 1
+    st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
     st.loading_page = True
@@ -378,10 +390,11 @@ def _clear_grid(ctx) -> None:
 def _update_count(ctx) -> None:
     refresh_controls(ctx)       # what is left to load is what "Load next" offers
     lbl = getattr(ctx.runtime.cell_browser, "count_label", None)
-    if lbl is None:
+    if lbl is None or not shiboken6.isValid(lbl):      # the page was torn down while its last tiles were composed
         return
     st = ctx.runtime.cell_browser.state
-    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st))
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx)
+                + _unshown_lines(st))
 
 
 def _edit_notice_suffix(ctx, st) -> str:
@@ -393,6 +406,23 @@ def _edit_notice_suffix(ctx, st) -> str:
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
     notice = edit_notice_line(ctx, sorted(w for w in wells if w))
     return f"  ·  {notice}" if notice else ""
+
+
+def _unshown_lines(st) -> str:
+    """One line per reason a tile was left blank: ``3 tiles not shown: No best-focus plane is recorded for this field.``"""
+    return "".join(f"\n{n} {'tile' if n == 1 else 'tiles'} not shown: {sentence}"
+                   for sentence, n in (getattr(st, "unshown", None) or {}).items())
+
+
+def _tiles_note_line(ctx) -> str:
+    """Under the count, on a stack dataset: that the tiles are the measured image, and which (``""`` for 2-D)."""
+    from review.domain.z_view import tiles_note
+    from review.data.dataset_dims import source_planes
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    note = tiles_note(info.get("z"), *source_planes(ctx), wells=dict(getattr(dataset, "well_paths", None) or {}))
+    return f"\n{note}" if note else ""
 
 
 def count_text(st) -> str:

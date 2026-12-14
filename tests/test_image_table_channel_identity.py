@@ -26,6 +26,9 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+
 import numpy as np
 import pytest
 
@@ -72,8 +75,8 @@ def _ctx(*, channel_opts=None, cells=None, shared=None, raw_fallbacks=(),
     state = SimpleNamespace(
         image_table=st,
         image_view=_ImageView(shared or {}),
-        channel=SimpleNamespace(ratio_metrics=list(ratio_metrics)),
-        dataset=SimpleNamespace(well_labels={}, well_paths={"A01": "A01.csv"}),
+        channel=ChannelState(ratio_metrics=list(ratio_metrics)),
+        dataset=DatasetState(well_paths={"A01": "A01.csv"}),     # the real state, so a field a reader adds is there
     )
     return SimpleNamespace(state=state, runtime=SimpleNamespace(image_table=st))
 

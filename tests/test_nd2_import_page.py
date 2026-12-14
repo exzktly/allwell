@@ -307,7 +307,7 @@ def test_the_plate_still_shows_the_finished_run_after_it_ends(controller,
     # worker's plane count is reported as text beside it, because two units on
     # one bar is what "2 / 4" at the end of a finished run looked like.
     assert dashboard._bar.value() == dashboard._bar.maximum() == 2
-    assert dashboard._status.text() == "2 of 2 image(s)"
+    assert dashboard._status.text() == "2 of 2 images"
 
 
 def test_a_second_run_into_the_same_folder_is_refused_rather_than_merged(

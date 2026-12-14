@@ -392,6 +392,12 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_zstack_volume_outputs.py": "imports the tracking feature's ``label_frames`` inside its one test, through "
+                                           "``pytest.importorskip``, which skips that test when the feature is absent",
+    "tests/test_zstack_mask_planes.py": "reaches the mask-edit modules (``review.domain.mask_edits``, ``review.persistence.mask_edits``, "
+                                        "``review.data.effective_mask``) only through ``pytest.importorskip`` in three helpers "
+                                        "the tests that address edits by plane call first, which skip those tests when the feature "
+                                        "is absent; the loader, signature and page tests do not name it",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",
@@ -405,14 +411,16 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_every_recursive_delete_goes_through_the_layer.py": "a table of ``(file, function)`` sites, read as data",
     "tests/test_guards_bite.py": "names feature paths only inside synthetic sources handed to this file's scans as "
                                  "text; nothing there is imported or opened",
+    "tests/test_one_image_reader.py": "its roster ``ALLOWED`` is a table of ``file::function`` sites, read as data; "
+                                      "the liveness test skips an entry whose file is not on disk",
     "tests/test_export_menu_acts_on_its_own_card.py": "a list of page files; one that is not on disk is skipped",
-    "tests/test_nothing_is_reachable_by_gesture_alone.py": "``test_gestures_describes_only_real_sites`` lets off an "
-                                                           "entry whose file is a Tracking file absent from disk",
+    "tests/test_nothing_is_reachable_by_gesture_alone.py": "``test_gestures_describes_only_real_sites`` lets off a "
+                                                           "Tracking entry only when ``_track_build.in_this_build()`` is false",
     "tests/test_pixel_constants_only_move_down.py": "a table of file paths and counts, read as data",
-    "tests/test_row_cache_writers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
-                                       "Tracking file that is absent from disk, and no other",
-    "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
-                                       "feature file that is absent from disk, and no other",
+    "tests/test_row_cache_writers.py": "``test_the_roster_describes_real_sites`` lets off a Tracking entry only when "
+                                       "``_track_build.in_this_build()`` is false (the whole feature is absent, never one file)",
+    "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off a Tracking entry only when "
+                                       "``_track_build.in_this_build()`` is false (the whole feature is absent, never one file)",
     "tests/test_no_widget_lives_in_a_menu.py": "its roster is a table of ``(file, function)`` sites, read as data; "
                                                "``test_widget_actions_describes_only_real_sites`` lets off an entry whose "
                                                "file is not on disk",
@@ -420,6 +428,19 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                      "is not on disk is never opened (the staleness check skips it)",
     "tests/test_track_finished_note.py": "the one test that reads the section's note skips itself when "
                                          "``analyze.tracking_section`` is absent",
+    "tests/test_frame_load_decode_failure.py": "the one test that drives the tracking viewer skips itself (``importorskip``) "
+                                              "when ``review.features.tracking`` is absent",
+    "tests/test_zstack_focus_column.py": "the one test that reads the track inspector skips itself (``importorskip``) when "
+                                         "``review.features.tracking`` is absent",
+    "tests/test_zstack_frame_reads_name_a_view.py": "its ``ALLOWED`` roster names ``tracking/_smfish_overlay.py::Overlay.count`` as "
+                                                    "data; ``test_the_allowed_roster_is_live`` drops the Tracking entries when ``_track_build.in_this_build()`` is "
+                                                    "false, and ``test_every_feature_package_is_named_by_the_registry`` lets the registry name ``tracking`` "
+                                                    "then",
+    "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
+                                           "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
+                                           "``review.features.tracking`` is absent",
+    "tests/test_zstack_tracking_review.py": "``pytest.importorskip(\"review.features.tracking._remeasure_reads\")`` at the top skips the "
+                                            "whole file when ``review.features.tracking`` is absent; the reader it drives is the feature's",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }
@@ -718,10 +739,13 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 
 #: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
 #: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
-#: The F821 cases in ``tests/test_guards_bite.py`` skip with "no ruff binary" wherever ``ruff`` is not on ``PATH`` (the slow
-#: lane's job installs the test stack without it; lint is its own job), which has nothing to do with the build under test.
-#: Anything else, such as a skip that names the feature or a module of it, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page|no ruff binary \(CI runs it as its own job\)")
+#: A surviving test may also cope by ``importorskip`` with the reason "the Tracking feature is not in this build" (the roster's
+#: entries below say which do). The F821 cases in ``tests/test_guards_bite.py`` skip with "no ruff binary" wherever ``ruff`` is
+#: not on ``PATH`` (the slow lane's job installs the test stack without it; lint is its own job), which has nothing to do with
+#: the build under test. ``tests/test_zstack_public_tracking.py`` skips with "no tracking interpreter" wherever no interpreter
+#: with Torch and Trackastra is found (``ALLWELL_TRACK_PYTHON``), which is the same missing package in another wording and
+#: holds in every build. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:
@@ -761,6 +785,9 @@ def test_a_tree_with_the_feature_deleted_runs_the_app_the_form_the_tools_and_eve
         pytest.skip("this build has no Tracking feature to delete")
     tree = tmp_path / "tree"
     shutil.copytree(REPO_ROOT, tree, ignore=_COPY_SKIPS)
+    # .claude is skipped for its agent worktrees, but its session hook is part of the repository and a surviving test
+    # (tests/test_zstack_codecs.py) reads it.
+    shutil.copytree(REPO_ROOT / ".claude" / "hooks", tree / ".claude" / "hooks")
     assert tree != REPO_ROOT and not (tree / ".git").exists()
 
     profile = _profile_file(tree / "profiles" / "without-tracking.toml")

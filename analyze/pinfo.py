@@ -22,6 +22,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from core.safe import swallowed
+from analyze.domain.fields import positive_number
 from analyze.storage_options import restore_storage_options
 from services.remote_batch_step import upload_ahead_mode
 
@@ -35,11 +36,7 @@ def _positive_or_none(value) -> object | None:
     write that failed) and the wrong one in a form, where an empty box and a
     typed zero are different statements.
     """
-    try:
-        f = float(value)
-    except (TypeError, ValueError):
-        return None
-    return value if f > 0 else None
+    return value if positive_number(value) is not None else None
 
 
 def recorded_elsewhere(d: dict, source: Path | None) -> bool:
@@ -128,7 +125,29 @@ class AnalyzePipelineInfoMixin:
             chk("_focus_metric_cb", d.get("measure_focus"))
         if "focus_min" in d and hasattr(self, "_focus_min_edit"):
             cut = _positive_or_none(d.get("focus_min"))
+            # A restored cut is for the setting the run recorded beside it; the form's Z card is restored with it, and
+            # ``_sync_focus_min_for_z`` shows the cut only while the two agree.
+            self._focus_cut = ((str(cut), self._restored_focus_cut_setting(d)) if cut is not None else ("", None))
+            self._focus_synced_for = None
             self._focus_min_edit.setText("" if cut is None else str(cut))
+
+    @staticmethod
+    def _restored_focus_cut_setting(d: dict) -> dict:
+        """The Z setting a restored cut was set for: the one the run recorded beside it (a JSON string or a dict), else
+        the setting the run itself measured on."""
+        import json
+
+        from pipeline.zstack_record import z_setting
+
+        raw = d.get("focus_min_z_setting")
+        if isinstance(raw, str) and raw:
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                raw = None
+        if isinstance(raw, dict):
+            return z_setting(block=raw)
+        return z_setting(opts=d)
 
     @staticmethod
     def _pinfo_flat(info: dict) -> dict:
@@ -167,6 +186,7 @@ class AnalyzePipelineInfoMixin:
             "qc_min_solidity": qc.get("min_solidity"),
             "measure_focus": qc.get("measure_focus"),
             "focus_min": qc.get("focus_min"),
+            "focus_min_z_setting": qc.get("focus_min_z_setting"),
         }
         return {k: v for k, v in flat.items() if v is not None}
 
@@ -213,7 +233,35 @@ class AnalyzePipelineInfoMixin:
         self._input_edit.setEnabled(True)
         if getattr(self, "_browse_btn", None) is not None:
             self._browse_btn.setEnabled(True)
-        self._input_edit.setText(str(in_dir))
+        with self.z_restore_sets_input():
+            self._input_edit.setText(str(in_dir))
+
+    def _restore_classical_picks(self, d: dict) -> None:
+        """The classical page's two pop-ups from a recorded run's options, by value through the controls themselves (the form's
+        state follows them). A run recorded with the default seed rule has no value (``""`` or ``None``), which the generic combo
+        restore skips as blank, so a recorded key is always applied here: the default is a choice, and the picker may stand on
+        another. An unrecorded foreground leaves the picker where it is."""
+        for attr, key in (("_classical_foreground_cb", "classical_foreground"), ("_classical_seeds_cb", "classical_seeds")):
+            combo = getattr(self, attr, None)
+            if combo is None or key not in d or (key == "classical_foreground" and not d[key]):
+                continue
+            idx = combo.findData(str(d[key] or ""))
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+
+    def _apply_background_radii(self, info: dict, d: dict) -> None:
+        """Fill the two radius boxes from a sidecar. A radius the run scaled from the pixel size was never typed: its box stays
+        blank so that this form scales it again (from its own input's pixel size) rather than pinning the old run's pixels as a
+        number somebody chose."""
+        from util.settings_digest import radius_was_scaled
+
+        block = info.get("background_radius") or d.get("background_radius")
+        for channel, key, attr in (("nir", "tophat_radius_nir", "_tophat_radius_nir_edit"),
+                                   ("fluor", "tophat_radius_fluor", "_tophat_radius_fluor_edit")):
+            edit = getattr(self, attr, None)
+            value = "" if radius_was_scaled(block, channel) else d.get(key)
+            if edit is not None and value is not None:
+                edit.setText(str(value))
 
     def _apply_pipeline_info(self, info: dict, *, source: Path | None = None,
                              set_input_path: bool = True) -> None:
@@ -271,6 +319,8 @@ class AnalyzePipelineInfoMixin:
 
         # Cellpose / watershed params.
         combo("_cellpose_model_cb", d.get("cellpose_model"))
+        self._restore_classical_picks(d)
+        s("_expected_nucleus_um_edit", d.get("expected_nucleus_um"))
         s("_cellpose_diameter_edit", d.get("cellpose_diameter"))
         s("_cellpose_flow_thr_edit", d.get("cellpose_flow_threshold"))
         s("_cellpose_cellprob_thr_edit", d.get("cellpose_cellprob_threshold"))
@@ -331,8 +381,8 @@ class AnalyzePipelineInfoMixin:
         self._apply_focus_settings(d, chk)
         self._apply_nanowell_settings(d)
         self._apply_tracking_settings(d)
-        s("_tophat_radius_nir_edit", d.get("tophat_radius_nir"))
-        s("_tophat_radius_fluor_edit", d.get("tophat_radius_fluor"))
+        self._apply_z_settings(d)
+        self._apply_background_radii(info, d)
         chk("_no_tophat_nir_cb", d.get("no_tophat_nir"))
         chk("_no_tophat_fluor_cb", d.get("no_tophat_fluor"))
         s("_fft_small_nir_edit", d.get("fft_small_nir"))
@@ -382,6 +432,7 @@ class AnalyzePipelineInfoMixin:
         # Paths last, and only when the caller wants them — see the docstring.
         if set_input_path:
             self._apply_input_path(d, source)
+        self._z_restore_awaits_scan(set_input_path)
         for refresh in ("_refresh_output", "_refresh_schema_preview",
                         "_refresh_segmentation_hints"):
             fn = getattr(self, refresh, None)

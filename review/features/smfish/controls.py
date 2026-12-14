@@ -72,6 +72,20 @@ def _off(s: SmfishStore) -> str | None:
     return s.st.controls_off or None
 
 
+#: Why the spot tools are off while the page shows the input image rather than the measured one (§6.4 rule 3).
+SPOTS_OFF = "Switch Show to As measured to count spots."
+
+
+def _unmeasured_off(s: SmfishStore) -> str | None:
+    """Why a control that counts or draws spots is greyed while the page shows an unmeasured image, else ``None``."""
+    return SPOTS_OFF if s.st.looking_at_input else None
+
+
+def _spots_off(s: SmfishStore) -> str | None:
+    """The same, for a control that is also greyed when the page has no smFISH data (``_off`` first)."""
+    return _off(s) or _unmeasured_off(s)
+
+
 def _options(path: str):
     field = _LISTS[path]
     return lambda s: [Option(v, v) for v in (getattr(s.st, field) or ())]
@@ -87,11 +101,12 @@ SPECS: tuple[ControlSpec, ...] = (
     # The box's text, committed on Enter or leaving it: the preview redraws against it, and a box that is not a number
     # keeps the last one that was (``tab_view._smfish_get_threshold``), saying so on the status line.
     ControlSpec(id="threshold", kind=k.TEXT, label="Threshold", place=k.band(), bind="smfish.threshold",
-                disabled=_off, max_width=THRESHOLD_W, trailing=True, registry="_smfish_threshold_edit",
+                disabled=_spots_off, max_width=THRESHOLD_W, trailing=True, registry="_smfish_threshold_edit",
                 extra={"sample": "1750"}),
     # The band's two commands, in its action zone: Apply global threshold writes the box's value into every well's counts
     # (and persists it for the channel); Refresh redraws the preview.
     ControlSpec(id="apply", kind=k.ACTION, label="Apply global threshold", place=k.band(), button=k.DEFAULT,
+                disabled=_unmeasured_off,
                 on_press=lambda s: s.handlers["smfish.apply"](s.ctx), registry="_smfish_apply_btn"),
     ControlSpec(id="refresh", kind=k.ACTION, label="Refresh", place=k.band(), button=k.DEFAULT,
                 on_press=lambda s: s.handlers["smfish.refresh"](s.ctx), registry="_smfish_refresh_btn"),
@@ -104,7 +119,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 extra={"sample": "900"}),
     # A switch, acting at once, named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     ControlSpec(id="overlays", kind=k.SWITCH, label="Show overlays", place=k.appearance("Display"),
-                bind="smfish.show_overlays", registry="_smfish_overlay_btn"),
+                bind="smfish.show_overlays", disabled=_unmeasured_off, registry="_smfish_overlay_btn"),
 )
 
 

@@ -39,6 +39,7 @@ from services.remote_runner import (
     OutputFilter,
 )
 from services.remote_fetch import Fetcher
+from tests._fake_remote import real_run
 from services import remote_run_state
 from services import remote_scratch
 from services import remote_fetch
@@ -64,7 +65,7 @@ def _write_zip(p: Path) -> None:
 def _bare_fetcher(dest: Path) -> Fetcher:
     f = object.__new__(Fetcher)
     f.output_filter = OutputFilter.FULL
-    f.run = types.SimpleNamespace(local_output_dir=dest, incremental=False)
+    f.run = real_run(dest, incremental=False)
     f._log = lambda _m: None
     return f
 
@@ -247,6 +248,6 @@ def test_the_per_well_remote_delete_pipes_its_script_to_bash(monkeypatch, tmp_pa
     assert seen["argv"][-2:] == ["bash", "-s"]
     # Through the delete layer (``aw_rm`` under the staging directory), grouped so a script cut in transfer runs
     # nothing.
-    wanted = command("/r", ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"])
+    wanted = command("/r", ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/measurements_A01.csv", "/r/out/measurements_A01.csv.gz"])
     assert seen["input"] == guard_script(wanted).encode()
-    assert wanted.endswith("aw_rm /r /r/in/A01.zip /r/out/A01_out.zip /r/out/*_A01.csv /r/out/*_A01.csv.gz\n")
+    assert wanted.endswith("aw_rm /r /r/in/A01.zip /r/out/A01_out.zip /r/out/measurements_A01.csv /r/out/measurements_A01.csv.gz\n")

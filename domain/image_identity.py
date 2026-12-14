@@ -291,6 +291,10 @@ class PipelineSchema:
         return self._index_of("timepoint")
 
     @property
+    def z_idx(self) -> int | None:
+        return self._index_of("z")
+
+    @property
     def has_fov(self) -> bool:
         return self.fov_idx is not None
 

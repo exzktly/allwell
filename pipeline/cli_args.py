@@ -26,7 +26,7 @@ import argparse
 import math
 from pathlib import Path
 
-from pipeline.background import BACKGROUND_METHODS
+from pipeline.background import BACKGROUND_METHODS, DEFAULT_BACKGROUND_METHOD
 from pipeline.capacity import ALLOW_LOW_DISK_HELP
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE,
@@ -43,6 +43,17 @@ FLATFIELD_MODES = ("none", "empty_well", "gaussian", "basic")
 __all__ = [
     "DEFAULT_SEGMENTATION_METHOD", "FLATFIELD_MODES", "build_parser",
 ]
+
+
+def _positive_micrometres(text: str) -> float:
+    """*text* as a finite length above zero (argparse's ``type`` for a size in micrometres), else an argparse error."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of micrometres") from None
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a length above zero")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -104,9 +115,46 @@ def build_parser() -> argparse.ArgumentParser:
             "(default) and 'stardist_seeded_watershed_cell' (StarDist seeds + "
             "cytoplasm watershed) need a fluorescent stain. 'cellpose' is general "
             "Cellpose (tune --cellpose_model/diameter/flow/cellprob, optional "
-            "--cellpose_nuclei_channel). 'classical_threshold' is Otsu + "
+            "--cellpose_nuclei_channel). 'classical_threshold' is a foreground threshold (--classical_foreground) + "
             "watershed. 'cellpose_labelfree' is a Cellpose cyto3 preset that "
             "segments the --phase_token (brightfield) channel."
+        ),
+    )
+    # Imported here, not at module scope: the form imports this module, and the segmenter pulls in scipy and scikit-image.
+    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, FOREGROUND_METHODS, SEED_METHODS
+
+    p.add_argument(
+        "--classical_foreground",
+        default=DEFAULT_FOREGROUND,
+        choices=tuple(FOREGROUND_METHODS),
+        help=(
+            "How the 'classical_threshold' segmenter cuts the foreground, one of pipeline.classical_segment.FOREGROUND_METHODS. "
+            "'otsu' is Otsu's threshold; 'li' is Li's minimum cross-entropy threshold; 'li_otsu_switch' (default) is Li's, "
+            "with Otsu's on a field where Li's foreground would cover more than 0.2 of the image (a sparse field, where Li "
+            "floods the background). Read by no other segmentation method."
+        ),
+    )
+    p.add_argument(
+        "--classical_seeds",
+        default=None,
+        choices=tuple(SEED_METHODS),
+        help=(
+            "How the 'classical_threshold' segmenter places one marker per nucleus before the watershed, one of "
+            "pipeline.classical_segment.SEED_METHODS. 'h_maxima' seeds every peak of the distance map that stands "
+            "a fifth of the nucleus radius (--expected_nucleus_um) above the saddle to a higher one, so touching nuclei are "
+            "split; 'spacing' keeps one seed per 8 um neighbourhood, which merges touching nuclei closer than that. "
+            "Not given: 'h_maxima', or 'spacing' when the pixel size is not known (a depth in micrometres cannot be scaled "
+            "without it, and the run says so). Read by no other segmentation method."
+        ),
+    )
+    p.add_argument(
+        "--expected_nucleus_um",
+        type=_positive_micrometres,
+        default=DEFAULT_NUCLEUS_UM,
+        help=(
+            "The typical diameter of a nucleus, in micrometres, which the 'h_maxima' seed rule scales its depth by "
+            "(a fifth of the radius): a smaller nucleus splits touching neighbours by a shallower dip. 10 um reproduces a "
+            "fixed depth of 1 um. Read by the 'classical_threshold' segmenter's 'h_maxima' rule only."
         ),
     )
     p.add_argument(
@@ -177,6 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
                        "'channel' and 'well' must each appear exactly once.  "
                        "Slots whose content is not needed should be labelled "
                        "'ignore'.  "
+                       "\"z\" marks a slot that numbers Z-planes of one image; "
+                       "the run refuses such files (Datasets → Zip loose folder stacks them).  "
                        f"Default: '{DEFAULT_SCHEMA}' matches the convention "
                        "Exp01_NIR_B03_F001_02d04h30m.tif"
                    ))
@@ -186,12 +236,16 @@ def build_parser() -> argparse.ArgumentParser:
                        f"filenames.  Default: '{DEFAULT_SEP}'"
                    ))
 
-    p.add_argument("--tophat_radius_nir", type=int, default=100,
-                   help="Top-hat structuring element radius for the nuclear "
-                        "channel (pixels)")
-    p.add_argument("--tophat_radius_fluor", type=int, default=100,
-                   help="Top-hat structuring element radius applied to every "
-                        "fluorescent channel (pixels)")
+    p.add_argument("--tophat_radius_nir", type=int, default=None,
+                   help="Background radius for the nuclear channel (pixels): the "
+                        "top-hat structuring element, the robust_mesh scale, the "
+                        "FFT cutoff. Absent: 100 px, except for --background "
+                        "robust_mesh when the pixel size is known (the acquisition "
+                        "record's, or --pixel_size_um), where it is 60 um in "
+                        "pixels. A value given is used as given.")
+    p.add_argument("--tophat_radius_fluor", type=int, default=None,
+                   help="The same radius, applied to every fluorescent channel "
+                        "(pixels). Absent: as --tophat_radius_nir.")
     p.add_argument("--fft_small_nir", type=int, default=0,
                    help="For --background=fft_bandpass: small-structure (high-"
                         "frequency) cutoff for the nuclear channel (pixels). 0 "
@@ -272,21 +326,24 @@ def build_parser() -> argparse.ArgumentParser:
                         "to pool for a cleaner estimate. The field is built per "
                         "timepoint (background drifts over time), with a pooled "
                         "all-timepoints fallback for timepoints the blank lacks.")
-    p.add_argument("--background", choices=BACKGROUND_METHODS, default="sliding_disk",
+    p.add_argument("--background", choices=BACKGROUND_METHODS, default=DEFAULT_BACKGROUND_METHOD,
                    help="Background-subtraction method (applied per channel where "
                         "top-hat is enabled). 'top_hat' = fast square morphological "
                         "(leaves square halos on uneven background); "
-                        "'sliding_disk' = smooth isotropic disk baseline (default; recommended "
-                        "for structured/uneven background, no square halos); "
+                        "'sliding_disk' = smooth isotropic disk baseline (no square "
+                        "halos); "
                         "'fov_median' = subtract a single scalar, the median "
                         "intensity of the whole field of view (uniform offset, "
                         "no spatial flattening; no radius/reference needed); "
                         "'empty_well' = subtract a "
                         "measured per-channel background from --background_well; "
-                        "'robust_mesh' = sigma-clipped local background on a "
+                        "'robust_mesh' (default) = sigma-clipped local background on a "
                         "coarse grid (SExtractor/Background2D style), robust to "
-                        "bright/confluent objects on uneven background (uses the "
-                        "radius as the background scale); 'fft_bandpass' = 2-D FFT "
+                        "bright/confluent objects on uneven background; the grid tile "
+                        "is the radius divided by --mesh_ratio (3 by default); the "
+                        "radius, when none is given, is 60 um converted with the pixel "
+                        "size when one is known (the acquisition record's, or "
+                        "--pixel_size_um), else 100 px; 'fft_bandpass' = 2-D FFT "
                         "Butterworth high-pass (removes low-frequency background "
                         "regardless of object size; radius = large-structure "
                         "cutoff, --fft_small_* = optional high-frequency denoise).")
@@ -317,6 +374,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "dataset's own cut (0 = none stated). The run RECORDS "
                         "it and does not apply it; Review's Cell Gating tab "
                         "applies it, reversibly.")
+    p.add_argument("--focus_min_z_setting", default=None,
+                   help="The Z setting (a JSON object, pipeline.zstack_record.z_setting) the --focus_min above was "
+                        "typed for, recorded beside it in pipeline_info.json so a reader can tell a cut set on one "
+                        "Z handling from one set on another. Recorded only; the run never acts on it.")
 
     p.add_argument("--no_save_tophat",   action="store_true",
                    help="Do not save top-hat/smFISH intermediate TIFFs")
@@ -653,6 +714,38 @@ def build_parser() -> argparse.ArgumentParser:
                    help=("A nanowell imaged in less than this share (0 to 1) of its disk, because the edge of the "
                          "tiles cuts it, is clipped and carries no cell count or confluence."))
 
+    zstack = p.add_argument_group(
+        "Z stack", "How a multi-page image (a Z stack) is measured. The flags take 0-based plane indices; the app "
+                   "shows plane numbers, which start at 1. Absent, a stack is measured at its first plane.")
+    zstack.add_argument("--z_handling", choices=("max", "mean", "best_focus", "plane", "volume", "planes"),
+                        default=None,
+                        help=("What each stack is measured on: its max projection, its mean projection, its "
+                              "sharpest plane (best_focus), one plane you choose (plane, with --z_plane_index), or "
+                              "the whole volume. Absent: the first plane of each stack."))
+    zstack.add_argument("--z_plane_index", type=int, default=None,
+                        help="With --z_handling plane: the plane to measure on, counted from 0.")
+    zstack.add_argument("--z_range_index", default=None, metavar="A:B",
+                        help="The planes every handling considers, first to last inclusive, counted from 0 (2:8).")
+    zstack.add_argument("--z_step_every", type=int, default=None,
+                        help="Consider every nth plane of the range, starting at its first.")
+    zstack.add_argument("--z_volume_method", choices=("3d", "linked"), default=None,
+                        help=("With --z_handling volume: segment the whole volume in 3-D (3d), or segment each plane and "
+                              "link the plane masks into objects by overlap (linked). The seeded watershed's 3d is one 3-D watershed of "
+                              "the cytoplasm from linked nuclei, and its linked links the nuclei only. Absent: the engine's own default, "
+                              "which is 3d for the classical segmenter and the seeded watershed (linked where the stack records no Z step "
+                              "or pixel size) and linked for the others."))
+    zstack.add_argument("--smfish_filter_z", choices=("3d", "per_plane"), default=None,
+                        help=("With --z_handling volume and --smfish_tokens: filter the smFISH channels as one 3-D "
+                              "volume with the Z step (3d), or plane by plane with the 2-D kernel (per_plane). "
+                              "Absent: 3d."))
+    zstack.add_argument("--z_step_um", type=float, default=None,
+                        help=("With --z_handling volume: the spacing between adjacent planes of the stored images, in "
+                              "micrometres. Absent: the acquisition record's."))
+    zstack.add_argument("--pixel_size_um", type=float, default=None,
+                        help=("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a "
+                              "whole-volume run (--z_handling volume), robust_mesh's default background radius, and the "
+                              "classical segmenter's seed spacing."))
+
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
                     "step runs in its own interpreter (--track_python), which the remote launch supplies.")
@@ -675,13 +768,123 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+#: The sentence for ``--z_handling volume`` where the volume path does not exist yet: Cellpose in 3-D, a nanowell run and
+#: a tracked run (a V, K or N row deletes the case it covers).
+Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
+
+#: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
+#: Analyze card (the rows that build those paths delete them).
+Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
+Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
+
+#: The flags only a whole-volume run reads.
+_VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
+
+
+#: The refusals of ``refuse_incomplete_options``, one copy of each sentence (``process_microscopy.main`` and ``allwell-remote`` both
+#: raise them through it).
+MIN_NUCLEUS_AREA_REFUSAL = "--min_nucleus_area_px must be a positive integer."
+LONE_CONTROL_WELL_REFUSAL = "--pos_control_well and --neg_control_well go together: give both, or neither."
+
+
+def refuse_incomplete_options(args, error) -> None:
+    """Call *error* for the options that are wrong on their own, before anything is read or staged: a nucleus area that is not
+    positive, and one control well without the other (the thresholds from controls need the pair; ``build_pipeline_args`` sends the
+    pair or neither, so a lone well would be a setting the run never saw). The one validator of both: ``process_microscopy.main``
+    (the local command line) and ``scripts/allwell_remote.py`` call it."""
+    if args.min_nucleus_area_px <= 0:
+        error(MIN_NUCLEUS_AREA_REFUSAL)
+    if bool(str(args.pos_control_well or "").strip()) != bool(str(args.neg_control_well or "").strip()):
+        error(LONE_CONTROL_WELL_REFUSAL)
+
+
+def z_options_from_args(args, error) -> None:
+    """Validate the Z flags and put them in the one spelling the settings digest sees.
+
+    Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
+    ``parser.error``. A no-op when ``--z_handling`` is absent and none of the other three is given. The range is
+    stored back as the canonical string ``"A:B"``; a stride of 1 is stored as ``None``, so "every plane" and the flag
+    absent are one digest.
+    """
+    handling = args.z_handling
+    if handling is None:
+        if args.z_plane_index is not None:
+            error("--z_plane_index needs --z_handling plane.")
+        if args.z_range_index is not None or args.z_step_every is not None:
+            error("--z_range_index and --z_step_every need --z_handling: they narrow which planes it considers.")
+        _refuse_volume_flags(args, error)
+        return
+    if handling == "planes":
+        error("Each plane separately is not available yet.")
+    if handling == "volume":
+        _check_volume(args, error)
+    else:
+        _refuse_volume_flags(args, error)
+    if handling == "plane" and args.z_plane_index is None:
+        error("--z_handling plane needs --z_plane_index: the plane to measure on, counted from 0.")
+    if handling != "plane" and args.z_plane_index is not None:
+        error("--z_plane_index is only for --z_handling plane.")
+    if args.z_plane_index is not None and args.z_plane_index < 0:
+        error("--z_plane_index counts from 0; it cannot be negative.")
+    if args.z_range_index is not None:
+        from pipeline.zstack_record import parse_range
+
+        try:
+            first, last = parse_range(args.z_range_index)
+        except ValueError as exc:
+            error(str(exc))
+        if first < 0 or last < first:
+            error(f"--z_range_index runs from a first plane (0 or more) to a later one, not {args.z_range_index}.")
+        args.z_range_index = f"{first}:{last}"
+    if args.z_step_every is not None:
+        if args.z_step_every < 1:
+            error("--z_step_every must be 1 or more.")
+        if args.z_step_every == 1:
+            args.z_step_every = None
+
+
+def _refuse_volume_flags(args, error) -> None:
+    if args.smfish_filter_z is not None:
+        error("--smfish_filter_z needs --z_handling volume.")
+    if any(getattr(args, name, None) is not None for name in _VOLUME_ONLY_FLAGS):
+        error("--z_volume_method and --z_step_um need --z_handling volume.")
+    pixel = getattr(args, "pixel_size_um", None)
+    if pixel is not None and not (math.isfinite(pixel) and pixel > 0):
+        error("--pixel_size_um must be a number of micrometres greater than zero.")
+
+
+def _check_volume(args, error) -> None:
+    """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
+    that is not a length."""
+    from pipeline.zstack_volume import BUILT_3D
+    from util.settings_digest import CELLPOSE_METHODS
+
+    if args.nanowell_format is not None:
+        error(Z_VOLUME_WITH_NANOWELL)
+    if args.track is not None:
+        error(Z_VOLUME_WITH_TRACKING)
+    if args.segmentation_method in CELLPOSE_METHODS:
+        error(Z_VOLUME_NOT_BUILT)
+    if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
+        error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
+              "its planes are segmented one by one and linked (--z_volume_method linked).")
+    if args.smfish_filter_z is not None and not args.smfish_tokens:
+        error("--smfish_filter_z needs --smfish_tokens: it chooses how the spot filter runs, and none is asked for.")
+    for name in ("z_step_um", "pixel_size_um"):
+        value = getattr(args, name)
+        if value is not None and not (math.isfinite(value) and value > 0):
+            error(f"--{name} must be a number of micrometres greater than zero.")
+
+
 def tracking_options_from_args(args, error) -> dict | None:
     """The tracking settings the worker receives, or ``None`` when ``--track`` is absent.
 
     Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
     ``parser.error``. Call it after :func:`nanowell_options_from_args`: ``nuclear_token`` is the one the
     pipeline segments on by then (a nanowell run's phase channel takes that slot), and the schema and separator are
-    what ``write_pipeline_info`` is given. The values are plain and picklable, so they cross the worker pool.
+    what ``write_pipeline_info`` is given. Call it after :func:`z_options_from_args` too: ``"z"`` carries the Z
+    request exactly as that call left it on *args* (the range in its canonical ``"A:B"`` form, a stride of 1 as
+    ``None``). The values are plain and picklable, so they cross the worker pool.
     """
     if args.track is None:
         return None
@@ -697,7 +900,10 @@ def tracking_options_from_args(args, error) -> dict | None:
     return {"mode": str(args.track), "model": str(args.track_model), "drift": not args.track_no_drift,
             "interval_min": None if interval is None else float(interval), "python": str(args.track_python or ""),
             "nuclear_token": str(args.nuclear_token), "schema": str(args.filename_schema),
-            "sep": str(args.filename_sep)}
+            "sep": str(args.filename_sep),
+            "z": {"handling": args.z_handling, "plane_index": args.z_plane_index,
+                  "range_index": args.z_range_index, "step_every": args.z_step_every},
+            "phase_token": str(args.phase_token or "")}
 
 
 def _count_thresholds(args, error) -> dict:
@@ -871,7 +1077,22 @@ def qc_options_from_args(args) -> dict:
         # a well's own distribution, which is where a user finds
         # theirs).
         "focus_min": float(args.focus_min or 0.0),
+        # The Z setting that cut was typed for (a dict), or None when the run was not told.
+        "focus_min_z_setting": _focus_cut_setting(getattr(args, "focus_min_z_setting", None)),
     }
+
+
+def _focus_cut_setting(text) -> dict | None:
+    """The ``--focus_min_z_setting`` JSON as a dict, ``None`` when absent or not an object."""
+    import json
+
+    if not text:
+        return None
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def apply_labelfree_preset(args) -> bool:
@@ -889,17 +1110,16 @@ def apply_labelfree_preset(args) -> bool:
     return True
 
 
-def settings_key_from_argv(argv) -> str | None:
-    """The settings key ``process_microscopy.main`` computes for a run given *argv* (its flags, from the first),
-    or ``None`` when *argv* cannot be parsed or would be refused.
+def run_options_from_argv(argv) -> argparse.Namespace | None:
+    """The parsed options of a run given *argv* (its flags, from the first), normalised the way ``process_microscopy.main``
+    normalises them before it takes the run's settings key, or ``None`` when *argv* cannot be parsed or would be refused, or its input folder cannot be read.
 
-    The same normalisation, in the same order, so the key matches what the pipeline records beside each well
-    (``pipeline.settings_record``): the label-free preset, then the nanowell options (which pin the method and the
-    nuclear slot). It is what a caller outside the pipeline asks "was this well made under these settings?" with —
-    the remote runner, deciding which wells it need not upload. ``None`` must be read as "cannot tell", never passed
-    on as an empty key, which ``settings_match`` accepts as matching everything.
-    """
-    from util.settings_digest import settings_key_for
+    The label-free preset, the nanowell options (which pin the method and the nuclear slot), the Z options, and then what the run
+    derives from its input folder's acquisition record: the volume plan's scale and the classical segmenter's seeding
+    (``pipeline.zstack_volume.derive_run_settings``, read from ``--input_dir``, the caller's own folder). Every caller that asks
+    "was this made under these settings?" without running the pipeline reads its key from these options, so that it is the key
+    the pipeline records and not one over the flags as typed."""
+    import logging
 
     def refuse(message: str) -> None:
         raise ValueError(message)
@@ -908,6 +1128,33 @@ def settings_key_from_argv(argv) -> str | None:
         args = build_parser().parse_known_args([str(a) for a in argv])[0]
         apply_labelfree_preset(args)
         nanowell_options_from_args(args, refuse)
+        z_options_from_args(args, refuse)
     except (SystemExit, ValueError):
         return None
-    return settings_key_for(vars(args)) or None
+    from pipeline.zstack_volume import derive_run_settings
+
+    quiet = logging.Logger("run_options_from_argv")
+    quiet.addHandler(logging.NullHandler())
+    try:
+        derive_run_settings(args, args.input_dir, quiet)
+    except OSError:
+        # The input folder (or its first archive, which a volume run's plan reads) is not here to read: cannot tell.
+        return None
+    return args
+
+
+def settings_key_from_argv(argv) -> str | None:
+    """The settings key ``process_microscopy.main`` computes for a run given *argv* (its flags, from the first),
+    or ``None`` when *argv* cannot be parsed or would be refused.
+
+    The same normalisation, in the same order, so the key matches what the pipeline records beside each well
+    (``pipeline.settings_record``): the label-free preset, then the nanowell options (which pin the method and the
+    nuclear slot), the Z options, and the volume plan's scale and the classical seeding read from ``--input_dir``'s acquisition
+    record (:func:`run_options_from_argv`). It is what a caller outside the pipeline asks "was this well made under these settings?" with —
+    the remote runner, deciding which wells it need not upload. ``None`` must be read as "cannot tell", never passed
+    on as an empty key, which ``settings_match`` accepts as matching everything.
+    """
+    from util.settings_digest import settings_key_for
+
+    args = run_options_from_argv(argv)
+    return settings_key_for(vars(args)) or None if args is not None else None

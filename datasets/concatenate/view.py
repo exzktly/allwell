@@ -112,6 +112,7 @@ class ConcatenatePage(LogPanelMixin, QWidget):
             "dataset 1 in place, which copies nothing.")
 
         self._build_equation_row(outer)
+        self._build_z_lines(outer)
         self._build_mode_row(outer)
         self._build_gap_row(outer)
 
@@ -158,6 +159,20 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         self._ds1_field, self._ds2_field = eq.ds1, eq.ds2
         self._swap_btn = eq.swap
         self._dest_field, self._cross_hint = eq.dest, eq.cross_hint
+
+    def _build_z_lines(self, outer: QVBoxLayout) -> None:
+        """What each dataset holds in Z, under the two dataset rows; hidden when neither states a depth."""
+        self._z_lines = QLabel("", self)
+        self._z_lines.setObjectName("ConcatZLines")
+        text_roles.set_role(self._z_lines, text_roles.HELP)
+        self._z_lines.setWordWrap(True)
+        self._z_lines.setVisible(False)
+        outer.addWidget(self._z_lines)
+
+    def _show_z_lines(self, lines: tuple[str, str]) -> None:
+        shown = [f"Dataset {n}: {line}" for n, line in ((1, lines[0]), (2, lines[1])) if line]
+        self._z_lines.setText("\n".join(shown))
+        self._z_lines.setVisible(bool(shown))
 
     def _build_mode_row(self, outer: QVBoxLayout) -> None:
         """Where the result goes: a new dataset (the default) or dataset 1 itself."""
@@ -515,10 +530,12 @@ class ConcatenatePage(LogPanelMixin, QWidget):
             self._gap_hint.style().polish(self._gap_hint)
             self._gap_hint.setVisible(True)
             self._gap_labels.setVisible(False)
+            self._show_z_lines(("", ""))
             return
         if not (self._ds1_field.is_valid() and self._ds2_field.is_valid()):
             self._gap_preview = GapPreview()
             self._gap_box.setVisible(False)
+            self._show_z_lines(("", ""))
             return
         d1, d2 = self.dataset1_path(), self.dataset2_path()
         base = gap_preview(d1, d2, "")
@@ -533,6 +550,7 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         preview = gap_preview(d1, d2, entered) if entered else base
         self._gap_preview = preview
         self._gap_box.setVisible(True)
+        self._show_z_lines(preview.z_lines)
         if preview.error:
             text_roles.set_role(self._gap_hint, text_roles.HELP, tone=text_roles.FAILURE)
             self._gap_hint.setText(preview.error)

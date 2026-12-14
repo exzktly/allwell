@@ -1,0 +1,691 @@
+"""The whole-volume path: one field group planned, loaded, corrected, segmented, linked and quantified as a stack (Qt-free).
+
+``--z_handling volume`` measures every considered plane of a stack and keeps the third axis, where the other handlings
+reduce it to one plane first. This module is the one place a volume run is planned and dispatched, so that each engine's
+volume row adds its own segmenter here and nowhere else.
+
+What a group goes through, in order, and which function does it:
+
+1. :func:`plan_volume`, once in ``main`` and never per field: which volume method the run uses, and the scale (the
+   effective spacing between measured planes and the XY pixel size) every 3-D distance is read against.
+2. :func:`load_volume`: every channel's considered planes as one ``ZYX`` array, a ragged channel refused by name.
+3. :func:`correct_volume`: the run's 2-D corrections applied plane by plane, by the orchestrator's own corrector, with one
+   2-D flat-field per channel for every plane and the smFISH filter per plane or in 3-D.
+4. :func:`segment_volume`: each plane segmented in 2-D by the orchestrator's own segmenter, then linked into 3-D objects
+   (``pipeline.zstack_link``). A true 3-D segmenter joins the dispatch with its engine's row, by adding the engine to
+   :data:`BUILT_3D`.
+5. ``pipeline.zstack_quantify.quantify_volume``: each object's intensity over its voxels, its shape on its footprint, its
+   volume, Z centroid and extent, its region area, its border flags and its focus on its centre plane.
+
+The orchestrator's corrector, segmenter and filename parser arrive as arguments (:class:`VolumeSteps`), because
+``pipeline/`` never imports ``process_microscopy``.
+
+6. ``pipeline.output_images.write_processed_images``, handed the ``ZYX`` arrays: ``_labels``, ``_tophat`` and the other
+   TIFFs are written as stacks of the measured planes, each tagged with the stored plane it came from and the effective
+   spacing between planes, and the overlay is one PNG, the maximum projection of the nuclear stack with each cell's
+   footprint outlined. The well's ``_out.zip`` is built from them as for any run.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import NamedTuple
+
+import numpy as np
+
+from pipeline.background import DEFAULT_BACKGROUND_METHOD
+from pipeline.output_policy import DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE
+from pipeline.smfish_filter import apply_smfish_log, filter_volume, smfish_sigma
+from pipeline.zstack_record import OUTPUTS_STACKS
+
+log = logging.getLogger(__name__)
+
+#: The volume method each engine uses when ``--z_volume_method`` is absent. Cellpose is 3-D by definition and StarDist
+#: plane-linked by definition, so neither appears. An engine's row flips its entry to ``"3d"`` when it builds its 3-D path.
+DEFAULT_VOLUME_METHOD: dict[str, str] = {
+    "classical_threshold": "3d",
+    "stardist_seeded_watershed_cell": "3d",
+}
+
+#: The segmentation methods that have a true 3-D path; ``--z_volume_method 3d`` is refused for every method not in it. The
+#: classical segmenter's is :func:`pipeline.classical_segment.segment_classical_3d`; the seeded watershed's is one 3-D
+#: watershed of the cytoplasm from linked nuclei (:func:`pipeline.stardist.segment_seeded_volume`).
+BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watershed_cell"})
+
+#: How many times the bytes of a group's input stacks one worker's peak memory is, for each way of segmenting a volume.
+#: A worker holds the float32 copy of every stack, the corrected copies and the label stack at the same moment, which is why
+#: each is a multiple of the input and not near one. ``tests/test_zstack_volume.py::test_the_peak_factor_covers_a_measured_group``
+#: repeats each measurement (``tracemalloc``, 256 x 256, the synthetic field of ``_field_of_cells``) and holds each constant to
+#: it from both sides.
+#:
+#: ``linked``: measured as the growth of the process's peak resident size (``resource.getrusage``) over one
+#: ``process_image_group`` call with ``--z_handling volume`` and the classical segmenter, on a synthetic group of 11 planes and
+#: 4 channels of uint16 random noise (thousands of objects a plane), the default sliding-disk background correction: 14.7 times
+#: at 256 x 256, 15.4 at 512 x 512 and 15.3 at 1024 x 1024 (92 MB of input stacks); an independent run of the same measurement
+#: read 16.4 and 15.6 at the first two, and the highest reading, 16.4, is the one the margin is taken on. The per-cell shape,
+#: volume and focus reads add to what the pipeline held before them (13.2 at 1024 x 1024 and 9.6 with no background
+#: correction). Rounded up to 20 (a 1.2 margin) for what a real field adds (more objects to label and link).
+#:
+#: ``classical_3d_spacing`` and ``classical_3d_h_maxima``, one for each seed rule (the rule's registry entry names its key,
+#: ``pipeline.classical_segment.SeedMethod.volume_peak_key``, and :func:`peak_key` reads it): the same call with the 3-D watershed, in the development container: 12.0 times at 1024 x 1024 with 4
+#: channels (rss) and 13.3 at 256 x 256 (tracemalloc), but 18.6 for a nuclear and one fluorescence channel (two 16-bit channels,
+#: 4 bytes a voxel), because ``scipy.ndimage.distance_transform_edt`` costs the same 50 bytes a voxel whatever the group holds
+#: (measured by ``tracemalloc`` over the whole of ``segment_classical_3d`` and over the transform alone, on an
+#: ``(11, 1024, 1024)`` volume: 50.0 bytes a voxel for each, so the transform is the whole of the segmenter's peak; a
+#: ``(11, 2048, 2048)`` volume is 2.3 GB). That was the ``spacing`` seed rule's peak (18.5 to 18.6), rounded up to 24 (a 1.3 margin). The default ``h_maxima`` rule
+#: (``skimage.morphology.h_maxima`` on the distance map, in float32) adds a transient of about 87 bytes a voxel after the
+#: transform's working arrays are freed, and the same group peaked at 30.8 to 31.1 times (tracemalloc, 11 x 256 x 256, a nuclear and
+#: one fluorescence channel; 36.9 with the distance in float64). Rounded up to 40. A run is sized on the rule it uses, so a run
+#: that chooses ``spacing`` fits the wells that rule's 24 allows and not the 40 of the rule it did not choose.
+#:
+#: ``seeded_3d``: the same call with the seeded watershed's 3-D path (StarDist stood in for by a threshold-and-label of each
+#: plane), a nuclear and one fluorescence channel at 256 x 256 (tracemalloc): 21.5 times, against 18.5 for the classical 3-D
+#: watershed on the same group and 10.6 for plane linking on a group of three channels, because the seeded path holds the
+#: per-plane nuclei, their linked copy, the marker volume, the top-hat stack and the mask beside the same
+#: ``distance_transform_edt`` and the watershed's own working arrays (not itemised; the figure is the measurement). Rounded up to 26, which leaves room for the objects a real field adds; its linked path
+#: (2-D watersheds from linked nuclei) measures within plane linking's 16.
+#:
+#: **Provisional, both ``seeded_3d`` (26) and the 16 the seeded watershed's linked path shares with plane linking, which
+#: is the figure for both StarDist engines.** Every one of these was measured with StarDist replaced by an Otsu-style
+#: threshold-and-label of each plane, so none includes StarDist/TensorFlow's own memory: the model's fixed per-worker cost,
+#: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
+#: Row M14 measures them with the real model and replaces these numbers.
+VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0}
+
+#: The key of ``load_volume``'s acquisition mapping that holds the stored page of each measured plane. It is not a field
+#: quality metric: ``process_volume_group`` takes it out before the mapping becomes the group's record.
+Z_PAGES = "z_pages"
+
+#: The same, for the acquisition index of each measured plane (the member's own record of the planes it holds applied): what
+#: the stacks the group writes say they hold. Taken out beside :data:`Z_PAGES`.
+Z_INDICES = "z_indices"
+
+NO_Z_STEP = "no Z step"
+NO_PIXEL_SIZE = "no pixel size"
+
+
+@dataclass(frozen=True)
+class VolumeScale:
+    """The physical scale of a volume run, in micrometres: the **effective** spacing between measured planes (the stored
+    spacing times the planes a stride skips, :func:`effective_spacing`) and the XY pixel size. ``None`` is "not stated",
+    never zero."""
+
+    z_um: float | None
+    y_um: float | None
+    x_um: float | None
+
+    @property
+    def anisotropy(self) -> float | None:
+        """How many pixels deep one plane step is: ``z_um / x_um``, ``None`` when either is not known."""
+        if self.z_um is None or self.x_um is None:
+            return None
+        return self.z_um / self.x_um
+
+
+@dataclass(frozen=True)
+class VolumePlan:
+    """What a volume run decided, once: the method, the smFISH filter's dimension and the scale, and each substitution it
+    made (``{"option", "asked", "used", "reason"}``, the shape the ``z`` block records)."""
+
+    volume_method: str
+    smfish_filter_z: str | None
+    scale: VolumeScale
+    fallbacks: tuple[dict, ...] = ()
+    #: The Z step between adjacent **stored** pages as the run states it (entered, else the record's), ``None`` when not stated or
+    #: when the converter kept planes that are not evenly spaced (no one number is then the spacing). It is the *stored-plane*
+    #: spacing: a cut dataset's record holds the acquired step times the gap between the kept planes.
+    z_step_um: float | None = None
+    #: The physical spacing of one **acquisition** plane index: :attr:`z_step_um` divided by the acquisition planes between
+    #: adjacent stored pages (1 for an uncut dataset), so a cell's Z index (on the acquisition axis, the axis the written stacks'
+    #: plane tag is on) times it is the same micrometres whether or not the dataset was cut. ``None`` when ``z_step_um`` is.
+    z_index_um: float | None = None
+    #: What the run writes of images, as its ``z`` block records it: ``"stacks"`` (``pipeline.zstack_record.OUTPUTS_STACKS``),
+    #: the masks and corrected images as stacks and the overlay as a projection.
+    outputs: str = OUTPUTS_STACKS
+
+
+def block_arguments(args, plan: VolumePlan | None, input_dir) -> tuple[dict, dict]:
+    """``(opts, extra)`` for ``merge_z_block``: the run's options and the keyword arguments that say what the ``z`` block
+    records. For a volume run the options carry the resolved method and smFISH filter, the pixel size used and what
+    images the run writes, and *extra* the Z step the run used (the one entered, else the record's) and the plan's fallbacks;
+    for any other run the options as they are and the record's Z step."""
+    from pipeline.zstack_record import recorded_z_step
+
+    opts = vars(args)
+    if plan is None:
+        return opts, {"z_step_um": recorded_z_step(input_dir)}
+    sigma = smfish_sigma(plan.scale) if plan.smfish_filter_z == "3d" else None
+    opts = {**opts, "z_volume_method": plan.volume_method, "smfish_filter_z": plan.smfish_filter_z, "smfish_sigma": sigma,
+            "pixel_size_um": plan.scale.x_um, "outputs": plan.outputs}
+    return opts, {"z_step_um": args.z_step_um, "fallbacks": plan.fallbacks}
+
+
+class StatedScale(NamedTuple):
+    """The scale a run states: the stored Z step and XY pixel size, each as entered or else as the record has it, and the
+    sentence for an entered Z step the record contradicts (``""`` when it does not)."""
+
+    z_step_um: float | None
+    pixel_size_um: float | None
+    entered_note: str
+
+
+class VolumeSteps(NamedTuple):
+    """The orchestrator's own functions the volume path calls: ``correct`` (``_correct_image_group``), ``segment``
+    (``_segment_image_group``), ``parse`` (``parse_filename``) and ``begin`` (what a group announces before its work)."""
+
+    correct: Callable
+    segment: Callable
+    parse: Callable
+    begin: Callable
+
+
+def stated_scale(args, record) -> StatedScale:
+    """The Z step and pixel size the run states: ``--z_step_um`` / ``--pixel_size_um`` when given, else the acquisition
+    *record*'s. An entered step that differs from the record's by more than :data:`util.acquisition_record.SCALE_TOLERANCE`
+    comes with the sentence that says both."""
+    from pipeline.zstack_record import z_step_of
+    from util.acquisition_record import dataset_pixel_size_um, scales_differ
+
+    recorded = z_step_of(record)
+    entered = getattr(args, "z_step_um", None)
+    note = ""
+    if entered is not None and scales_differ(entered, recorded):
+        note = f"Z step {entered:g} µm entered; the acquisition record says {recorded:g} µm."
+    pixel = getattr(args, "pixel_size_um", None)
+    return StatedScale(entered if entered is not None else recorded,
+                       pixel if pixel is not None else dataset_pixel_size_um(record)["x"], note)
+
+
+def effective_spacing(stored_um: float | None, pages, kept=None) -> tuple[float | None, str | None]:
+    """``(step, reason)``: the spacing between the measured planes, from the spacing between adjacent **stored** planes and
+    the page each measured plane is on. Evenly spaced pages give the stored step times the gap (a stride of 2 doubles it);
+    an uneven selection, a single plane or no stored step give ``None`` and the reason. The rule is
+    :func:`util.acquisition_record.effective_z_step`'s, the one the converters' record uses for a cut.
+
+    *kept* is the acquisition index of each stored page when a converter cut the stack: pages that are evenly spaced in the
+    file are not evenly spaced in the specimen when the planes behind them are not, and no one number is the spacing then,
+    whatever step was entered."""
+    from util.acquisition_record import effective_z_step
+
+    even, why = kept_spacing(kept)
+    if even is None:
+        return None, why
+    return effective_z_step(stored_um, list(pages))
+
+
+def kept_spacing(kept) -> tuple[float | None, str | None]:
+    """``(1.0, None)`` when the planes a converter kept are evenly spaced in the specimen (or no cut was made, *kept* ``None``),
+    else ``(None, reason)``: the one test of "does one Z step describe this file" that the effective spacing and the Z
+    centroid's unit both ask."""
+    if kept is None:
+        return 1.0, None
+    from util.acquisition_record import effective_z_step
+
+    return effective_z_step(1.0, kept)
+
+
+def measured_pages(args, record, depth: int | None) -> list[int] | None:
+    """The page numbers the run measures: *args*' Z range and stride cut to the planes the dataset kept (*record*'s ``kept``),
+    ``None`` when the depth is unknown or the range is refused. Use this for what a run reads; :func:`measured_planes` counts
+    from a bare spec and does not honour the kept planes."""
+    from pipeline.zstack import ZSpec
+    from util.acquisition_record import dataset_z
+
+    z = dataset_z(record)
+    depth = depth if depth is not None else z["kept_depth"]
+    if not depth:
+        return None
+    try:
+        return ZSpec.from_args(args).with_kept(z["kept"]).pages(int(depth))
+    except ValueError:
+        return None
+
+
+def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
+    """The run's :class:`VolumePlan`, from its arguments and the dataset's acquisition *record* (``None`` for no record).
+
+    *depth* is the plate's depth in pages (the probe of its first well); the record's own held depth stands in when it is
+    not given. The method is ``--z_volume_method`` or else the engine's default. A ``3d`` method (asked for or default) with
+    no anisotropy to work from falls back to ``linked`` and says so in ``fallbacks``: the reason is the Z step when it is
+    missing or cannot be one number, else the pixel size. The smFISH filter is chosen the same way, ``--smfish_filter_z`` or
+    else ``3d``, falling back to ``per_plane`` with the same reason; a run with no ``--smfish_tokens`` has no spot filter,
+    so ``smfish_filter_z`` is ``None`` and nothing is substituted.
+    """
+    from util.acquisition_record import dataset_z
+
+    engine = str(getattr(args, "segmentation_method", "") or "")
+    stated = stated_scale(args, record)
+    pages = measured_pages(args, record, depth)
+    z_um, z_reason = ((None, NO_Z_STEP) if pages is None
+                      else effective_spacing(stated.z_step_um, pages, dataset_z(record)["kept"]))
+    x_um = stated.pixel_size_um
+    scale = VolumeScale(z_um, x_um, x_um)
+    method = getattr(args, "z_volume_method", None) or DEFAULT_VOLUME_METHOD.get(
+        engine, "3d" if "cellpose" in engine else "linked")
+    reason = NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if stated.z_step_um is None else z_reason
+    fallbacks: list[dict] = []
+    if method == "3d" and scale.anisotropy is None:
+        fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
+        method = "linked"
+    smfish = None
+    if getattr(args, "smfish_tokens", None):
+        smfish = getattr(args, "smfish_filter_z", None) or "3d"
+        if smfish == "3d" and scale.anisotropy is None:
+            fallbacks.append({"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": reason})
+            smfish = "per_plane"
+    kept = dataset_z(record)["kept"]
+    gap = kept_spacing(kept)[0]
+    z_step = stated.z_step_um if gap is not None else None
+    return VolumePlan(method, smfish, scale, tuple(fallbacks), z_step,
+                      z_index_um=None if z_step is None else z_step / gap)
+
+
+def measured_planes(z_spec, depth: int) -> int:
+    """How many planes a member of *depth* pages gives the run under *z_spec*, with no kept planes applied (for those use
+    :func:`measured_pages`, which takes the dataset's record)."""
+    return len(z_spec.planes(depth))
+
+
+def group_bytes(well_zip, channels: int, z_spec) -> int | None:
+    """The bytes of one field group's input stacks (the measured planes of *channels* members, in their own pixel type), read
+    from the headers of the first well's deepest-channel image; ``None`` when they cannot be read."""
+    import zipfile
+
+    from pipeline.zstack import stack_header
+    from pipeline.zstack_record import probe_first_member
+    from util.aw_safe import swallow
+
+    size = None
+    with swallow(f"sizing a volume group from {well_zip}"):
+        name = probe_first_member(well_zip).name
+        if name is not None:
+            with zipfile.ZipFile(well_zip) as zf, zf.open(name) as fh:
+                rows, cols, dtype, depth = stack_header(fh)
+            size = rows * cols * dtype.itemsize * channels * measured_planes(z_spec, depth)
+    return size
+
+
+#: The :data:`VOLUME_PEAK_FACTOR` entry of each engine's ``3d`` method. An engine's row adds its own, measured.
+#: The classical segmenter's is the default seed rule's; :func:`peak_key` takes the run's own rule from the seed registry.
+PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d_h_maxima", "stardist_seeded_watershed_cell": "seeded_3d"}
+
+
+def peak_key(plan: VolumePlan, segmentation_method: str, classical_seeds: str | None = None) -> str:
+    """The :data:`VOLUME_PEAK_FACTOR` entry a run's plan is held to: ``linked`` for plane linking, the engine's own for ``3d``
+    (for the classical segmenter, the seed rule's: *classical_seeds*, ``None`` being the default rule, which a volume run, always
+    knowing its scale, uses). A ``3d`` plan for an engine with no measured entry is an error, never plane linking's factor: that
+    would size the workers on a memory figure that is not the method's."""
+    if plan.volume_method != "3d":
+        return "linked"
+    if segmentation_method not in PEAK_KEY_3D:
+        raise ValueError(f"No memory factor is measured for a 3d run of {segmentation_method}.")
+    if segmentation_method == "classical_threshold":
+        from pipeline.classical_segment import DEFAULT_SEEDS, SEED_METHODS
+
+        return SEED_METHODS[classical_seeds or DEFAULT_SEEDS].volume_peak_key
+    return PEAK_KEY_3D[segmentation_method]
+
+
+def fit_workers(workers: int, bytes_per_group: int | None, available: int | None = None,
+                key: str = "linked") -> tuple[int, str]:
+    """``(workers, sentence)``: *workers* cut to what memory holds (:func:`pipeline.parallelism.volume_worker_cap`), with the
+    log sentence that says so, or that the memory could not be read (the number is then unchanged)."""
+    from pipeline.parallelism import volume_worker_cap
+
+    if bytes_per_group is None:
+        return workers, "The size of a field group could not be read from its image headers; the number of wells in parallel is unchanged."
+    cap = volume_worker_cap(bytes_per_group, available, key)
+    if cap is None:
+        return workers, "Memory could not be read; the number of wells in parallel is unchanged."
+    if cap < workers:
+        return cap, f"Wells in parallel reduced from {workers} to {cap} to fit memory."
+    return workers, ""
+
+
+def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | None:
+    """The run's :class:`VolumePlan`, decided once and early; ``None`` for any other handling.
+
+    Fills ``--z_volume_method``, ``--smfish_filter_z``, ``--z_step_um`` and ``--pixel_size_um`` on *args* with the values the run uses. That has to
+    be before anything takes the run's settings key (the incremental refusal, the sidecar, the digest), or the key is taken
+    over the flags as typed and a second run, which reads the same values from the record, is called a different one. The
+    depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
+    record and each fallback.
+    """
+    if getattr(args, "z_handling", None) != "volume":
+        return None
+    from pipeline.input_layout import find_well_zips
+    from pipeline.zstack_record import plate_depth, read_input_record
+
+    record = read_input_record(input_dir)
+    stated = stated_scale(args, record)
+    plan = plan_volume(args, record, depth=plate_depth(find_well_zips(Path(input_dir))))
+    args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
+    args.smfish_filter_z = plan.smfish_filter_z
+    for sentence in (stated.entered_note,
+                     *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks)):
+        if sentence:
+            log_.info("%s", sentence)
+    return plan
+
+
+def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,
+                          log_: logging.Logger | None = None) -> tuple[float | None, dict | None]:
+    """``(pixel_size_um, record)`` for a run: the XY pixel size the classical segmenter converts its seed spacing and smoothing
+    with, and the ``classical_seeding`` block the sidecar states (``pipeline.classical_segment.ClassicalSeeding.record``).
+
+    The pixel size is ``--pixel_size_um`` (which a volume run's :func:`resolve_volume_plan` has already filled in) else the
+    acquisition record's, by :func:`stated_scale`, the one rule for it; ``None`` when none is stated, and the segmenter then
+    keeps 5 pixels and no smoothing. The block states the run's foreground method (``--classical_foreground``) and seed rule (``--classical_seeds``, ``None`` being the default for the pixel size) and nucleus diameter (``--expected_nucleus_um``) too. A whole-volume run with the ``3d`` method (*plan*) states the Z reach and sigma too.
+    ``(None, None)`` for another engine: it has no seeding to state.
+
+    The block is also set on *args* as ``classical_seeding``, so that the run's settings key (``util.settings_digest``), which
+    reads the namespace, names the seeding the run uses and not only the flags as typed: the record's pixel size is in no flag,
+    and a plate first run with no record and then with one would otherwise be called one configuration."""
+    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, classical_seeding, classical_seeding_3d
+    from pipeline.zstack_record import read_input_record
+
+    if getattr(args, "segmentation_method", None) != "classical_threshold":
+        return None, None
+    pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um
+    foreground = getattr(args, "classical_foreground", None) or DEFAULT_FOREGROUND
+    seeds = getattr(args, "classical_seeds", None) or None
+    nucleus = getattr(args, "expected_nucleus_um", None) or DEFAULT_NUCLEUS_UM
+    if plan is not None and plan.volume_method == "3d" and plan.scale.anisotropy is not None:
+        seeding = classical_seeding_3d(plan.scale, foreground, seeds, nucleus)
+    else:
+        seeding = classical_seeding(pixel, foreground, seeds, nucleus)
+    args.classical_seeding = record = seeding.record()
+    if log_ is not None:
+        if seeding.seeds_reason is not None:
+            log_.info("  classical:   the pixel size is not stated, so touching nuclei are split by minimum spacing (%d pixels), "
+                      "as a depth in micrometres cannot be scaled; state it with --pixel_size_um or the acquisition record to split by "
+                      "the depth of the dip", seeding.seed_spacing_px)
+        elif seeding.seeds == "h_maxima" and seeding.h_um is None:
+            log_.info("  classical:   the pixel size is not stated, so the split by the depth of the dip uses a depth of 1 pixel, "
+                      "not one scaled to the nucleus diameter; the plate may be over-segmented")
+    return pixel, record
+
+
+def resolve_background_radius(args, input_dir) -> dict:
+    """The background radii the run uses, filled in on *args* and returned as the ``background_radius`` block the sidecar states.
+
+    ``--tophat_radius_nir`` and ``--tophat_radius_fluor`` are absent unless a person gave them. An absent one becomes
+    :func:`pipeline.background.default_background_radius` of the run's method and pixel size (``--pixel_size_um``, else the
+    acquisition record's, by :func:`stated_scale`); one given is left exactly as given. It is filled in on *args* so the run's
+    settings key (``util.settings_digest``, which keys both radii) names the radius used: a second run whose record states a
+    different pixel size scales to a different radius and is called a different configuration, naming ``--tophat_radius_*``.
+    The block is also set on *args* as ``background_radius``."""
+    from pipeline.background import default_background_radius
+    from pipeline.zstack_record import read_input_record
+
+    method = getattr(args, "background", None)
+    pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um if method == "robust_mesh" else None
+    default_px, from_um = default_background_radius(method, pixel)
+    block: dict = {"method": method, "pixel_size_um": pixel if from_um is not None else None}
+    for name in ("nir", "fluor"):
+        attr = f"tophat_radius_{name}"
+        given = getattr(args, attr, None)
+        scaled = given is None and from_um is not None
+        setattr(args, attr, default_px if given is None else given)
+        block[name] = {"radius_px": getattr(args, attr), "source": "scaled" if scaled else ("default" if given is None else "typed"),
+                       "radius_um": from_um if scaled else None}
+    args.background_radius = block
+    return block
+
+
+def derive_run_settings(args, input_dir, log_: logging.Logger) -> tuple[VolumePlan | None, float | None, dict | None]:
+    """``(plan, pixel_size_um, seeding_record)``: everything the run's settings key reads that is not a flag as typed, filled in
+    on *args* in the one order the pipeline uses (:func:`resolve_volume_plan`, then :func:`run_classical_seeding`).
+
+    ``process_microscopy.main`` calls it, and so does every caller that must derive the key the pipeline will record from the
+    run's flags alone (``pipeline.cli_args.run_options_from_argv``): the remote client's finished-well split, its refusal to mix
+    settings under ``--incremental`` and its checkpoint stamps. Without it the client's key lacks the pixel size and the seeding
+    taken from the acquisition record (read here from *input_dir*, which is the client's own folder), and is a different key from
+    the host's for the same run."""
+    plan = resolve_volume_plan(args, input_dir, log_)
+    pixel, record = run_classical_seeding(args, input_dir, plan, log_)
+    resolve_background_radius(args, input_dir)
+    return plan, pixel, record
+
+
+def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,
+                       log_: logging.Logger, *, segmentation_method: str, available: int | None = None,
+                       classical_seeds: str | None = None) -> int:
+    """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.
+
+    Puts *plan* in *shared_kwargs* for the workers and logs any reduction. The memory factor is the plan's method's
+    (:func:`peak_key` of *plan* and *segmentation_method*). Runs once the plate's wells are known, which
+    :func:`resolve_volume_plan` does not wait for."""
+    if plan is None:
+        return workers
+    shared_kwargs["volume_plan"] = plan
+    size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
+    workers, sentence = fit_workers(workers, size, available, peak_key(plan, segmentation_method, classical_seeds))
+    if sentence:
+        log_.info("%s", sentence)
+    return workers
+
+
+def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
+    """``(nir_stack, fluor_stacks, acquisition, ceilings)`` of one field group: each channel's considered planes as a
+    ``ZYX`` float32 array, the pre-correction acquisition metrics, and each file's integer ceiling (the nuclear frame's
+    first, ``None`` for a float input).
+
+    The acquisition mapping also holds, under :data:`Z_PAGES` and :data:`Z_INDICES`, the stored page and the acquisition index
+    of each measured plane (the nuclear member's).
+
+    Every channel must hold the same planes as the nuclear one: a channel of another depth, or one holding other planes, is
+    refused with a ``ValueError`` naming the member and both depths, never cropped to fit. ``sat_frac`` is the **largest**
+    per-plane saturated fraction of the nuclear channel, because one clipped plane must not be averaged away by its
+    neighbours; ``dyn_range`` is read over the whole stack, before correction, as the 2-D path reads its frame.
+    """
+    from pipeline import field_quality as _field_quality
+    from pipeline.io import considered_pages, largest_saturation, member_label
+    from pipeline.zstack import colour_image_error, open_stack
+
+    open_ = open_image or (lambda p: p)
+
+    def read(path):
+        source = open_(path)
+        with open_stack(source) as st:
+            if st.kind == "colour":
+                raise colour_image_error(st)
+            _, _, depth, planes, pages = considered_pages(st, z_spec, member_label(source))
+            ceiling, sat = largest_saturation(st, pages)
+            stack = np.stack([st.plane(i) for i in pages]).astype(np.float32)
+        return Path(str(getattr(source, "name", path))).name, stack, depth, planes, ceiling, sat, pages
+
+    name, nir, depth, planes, nuclear_ceiling, sat, pages = read(nuclear_path)
+    indices = list(planes)
+    stacks, ceilings = [], [nuclear_ceiling]
+    for path in fluor_paths:
+        member, stack, member_depth, member_planes, ceiling, _, _ = read(path)
+        if member_depth != depth or member_planes != planes:
+            raise ValueError(
+                f"{member} holds {member_depth} plane(s) and the nuclear channel ({name}) holds {depth}: a whole-volume "
+                "run needs every channel to hold the same planes.")
+        if stack.shape != nir.shape:
+            raise ValueError(f"Shape mismatch: nuclear {nir.shape} vs {member} {stack.shape}")
+        stacks.append(stack)
+        ceilings.append(ceiling)
+    acquisition = {"sat_frac": sat, "dyn_range": _field_quality.dynamic_range(nir), "z_planes": depth, Z_PAGES: pages,
+                   Z_INDICES: indices}
+    return nir, stacks, acquisition, ceilings
+
+
+def _gaussian_fields(nuclear_token, fluor_tokens, nir_stack, fluor_stacks) -> dict:
+    """token -> the one 2-D Gaussian flat-field of that channel: estimated from the mean of its measured planes, so the field a
+    cell is divided by does not change from plane to plane (a per-plane estimate would reshape the cell's profile through Z)."""
+    from pipeline.flatfield import estimate_gaussian_flatfield
+
+    channels = zip((nuclear_token, *fluor_tokens), (nir_stack, *fluor_stacks))
+    return {token: estimate_gaussian_flatfield(stack.mean(axis=0)) for token, stack in channels}
+
+
+def correct_volume(correct: Callable, nir_stack, fluor_stacks, *, plan: VolumePlan | None = None, **kwargs):
+    """The run's 2-D corrections applied to each plane: *correct* (the orchestrator's ``_correct_image_group``) is called
+    once per plane with the same arguments as a 2-D run, and its five results are stacked. ``(nir_raw, fluor_raws,
+    nir_corr, fluor_tophat, fluor_corr)``, each ``ZYX`` (the fluor entries lists of ``ZYX`` stacks, one per channel).
+
+    Corrections are per plane with 2-D fields. Background (sliding disk, top-hat, mesh, FFT) is the 2-D call on each plane.
+    A Gaussian flat-field is estimated once per channel from the mean of the measured planes and that one field is given to
+    every plane (``flatfield_override``); an empty-well field is one per channel and timepoint already, read from blanks
+    reduced by the mean of the measured planes (``pipeline.io.load_2d_reduced``).
+
+    A whole-volume run passes its smFISH tokens (``process_volume_group``), so the filter below runs for each smFISH channel and
+    its result is the fifth value returned.
+
+    The smFISH filter is not run inside the per-plane call (``smfish_tokens=()``, or the channel would be filtered twice).
+    It runs here on each smFISH channel's background-corrected stack, as *plan* chose: ``3d`` is one
+    :func:`pipeline.smfish_filter.filter_volume` over the stack with the plan's scale, ``per_plane`` (and a *plan* that is
+    absent or states none, which is a direct call) is :func:`pipeline.smfish_filter.apply_smfish_log` on each plane, exactly
+    as in 2-D. The two are on different scales; see ``SMFISH_LOG_SIGMA_PX``."""
+    smfish = set(kwargs.pop("smfish_tokens", None) or ())
+    tokens = kwargs.get("fluor_tokens", ())
+    fields = (_gaussian_fields(kwargs["nuclear_token"], tokens, nir_stack, fluor_stacks)
+              if kwargs.get("flatfield_mode") == "gaussian" else None)
+    per_plane = [correct(nir_stack[z], [f[z] for f in fluor_stacks], smfish_tokens=(), flatfield_override=fields, **kwargs)
+                 for z in range(len(nir_stack))]
+    nir_raw, nir_corr = (np.stack([p[i] for p in per_plane]) for i in (0, 2))
+    channels = [[np.stack([p[i][c] for p in per_plane]) for c in range(len(fluor_stacks))] for i in (1, 3)]
+    tophat = channels[1]
+    fluor_corr = list(tophat)
+    for i, token in enumerate(tokens):
+        if token in smfish:
+            if plan is not None and plan.smfish_filter_z == "3d":
+                fluor_corr[i] = filter_volume(tophat[i], plan.scale)
+            else:
+                fluor_corr[i] = np.stack([apply_smfish_log(plane) for plane in tophat[i]])
+    return nir_raw, channels[0], nir_corr, tophat, fluor_corr
+
+
+def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str, nir_corr, fluor_raws,
+                   classical_foreground: str | None = None, classical_seeds: str | None = None,
+                   expected_nucleus_um: float | None = None, **kwargs):
+    """The ``ZYX`` label image of a volume. The classical segmenter's ``3d`` method segments the whole corrected volume at
+    once (:func:`pipeline.classical_segment.segment_classical_3d`, at the plan's scale, no *segment* call). The ``linked``
+    method has *segment* (the orchestrator's ``_segment_image_group``) run on each plane in 2-D, given the plan's pixel size for
+    the classical segmenter's seed spacing and foreground method (*classical_foreground*, ``None`` for the default), and links the plane masks into
+    3-D objects (:func:`pipeline.zstack_link.link_planes`).
+
+    Only the linked method exists for an engine not in :data:`BUILT_3D`; asking for another is an error here as well as at
+    the command line, because a run that returned plane-linked labels as if they were a 3-D segmentation would be a
+    substitution nobody was told about."""
+    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, segment_classical_3d
+    from pipeline.zstack_link import link_planes
+
+    foreground, seeds = classical_foreground or DEFAULT_FOREGROUND, classical_seeds
+    nucleus = expected_nucleus_um or DEFAULT_NUCLEUS_UM
+    if plan.volume_method == "3d" and segmentation_method == "classical_threshold":
+        return segment_classical_3d(nir_corr, plan.scale, foreground, seeds, nucleus)
+    if plan.volume_method != "linked":
+        raise ValueError(f"No {plan.volume_method} segmenter is built for {segmentation_method}; use plane linking.")
+    planes = [segment(segmentation_method=segmentation_method, nir_corr=nir_corr[z], fluor_raws=[f[z] for f in fluor_raws],
+                      pixel_size_um=plan.scale.x_um, classical_foreground=foreground, classical_seeds=seeds,
+                      expected_nucleus_um=nucleus, **kwargs)[0] for z in range(len(nir_corr))]
+    return link_planes(planes)
+
+
+SEEDED_ENGINE = "stardist_seeded_watershed_cell"
+
+
+def segment_seeded_group(plan: VolumePlan, nir_corr, fluor_raws, *, fluor_tokens, cytoplasm_token, tophat_radius_fluor,
+                         min_nucleus_area_px) -> tuple[np.ndarray, int | None]:
+    """``(labels, seeds_outside_mask)`` of a seeded-watershed volume: the 3-D watershed of the cytoplasm from linked nuclei
+    under the ``3d`` method, and under ``linked`` the nuclei linked and each plane's cytoplasm grown in 2-D from them
+    (:mod:`pipeline.stardist`). Neither links cytoplasm outlines by overlap, which is where touching cells merge; the
+    cytoplasm channel is the one ``--cytoplasm_token`` names, as in 2-D.
+
+    The second value is how many seeded nuclei grew no cell on any plane (their seed fell outside the cytoplasm mask), a
+    per-nucleus count under both methods, which the field record keeps as ``seeds_outside_mask``."""
+    from pipeline import stardist
+
+    index = stardist.cytoplasm_index(SEEDED_ENGINE, cytoplasm_token, fluor_tokens)
+    radius = tophat_radius_fluor[index]
+    if plan.volume_method == "3d":
+        labels, _, _, _, seeded = stardist.segment_seeded_volume(
+            nir_corr, fluor_raws[index], radius, min_nucleus_area_px, plan.scale)
+    else:
+        labels, _, _, _, seeded = stardist.segment_seeded_linked(nir_corr, fluor_raws[index], radius, min_nucleus_area_px)
+    return labels, stardist.nuclei_without_a_cell(seeded, labels)
+
+
+def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor_tokens, nuclear_token, z_spec,
+                         open_image=None, volume_plan: VolumePlan | None = None, schema=None, sep="",
+                         segmentation_method, cytoplasm_token="", min_nucleus_area_px=50, tophat_nir, tophat_radius_nir,
+                         tophat_fluor, tophat_radius_fluor, fft_small_nir=0, fft_small_fluor=None, mesh_ratio=3.0,
+                         mesh_sigma=3.0, flatfield_mode="none", flatfield_models=None, background_method=DEFAULT_BACKGROUND_METHOD,
+                         background_models=None, smfish_tokens=None, cellpose_model="cpsam", cellpose_diameter=0.0,
+                         cellpose_flow_threshold=0.4, cellpose_cellprob_threshold=0.0, cellpose_nuclei_channel="",
+                         phase_token="", shape_features=None, measure_focus=True, output_dir=None, save_tophat_images=True,
+                         phase_output=DEFAULT_PHASE_OUTPUT, tophat_dtype=DEFAULT_TOPHAT_DTYPE, classical_foreground=None, classical_seeds=None,
+                         expected_nucleus_um=None, **_not_used) -> tuple[list[dict], dict]:
+    """The volume counterpart of ``process_image_group``: ``(records, quality)`` for one field group, from its stacks.
+
+    It is called by ``process_image_group`` itself, with that function's own arguments, so a volume group is reached the
+    way every group is (the pool, the checkpoints, the resume). *volume_plan* is the run's plan; a group run without one
+    (called directly) takes the engine's default method and no scale. The group's images are written into *output_dir* by
+    ``pipeline.output_images.write_processed_images`` as stacks of the measured planes (a group called without an
+    *output_dir* writes none), under the same ``--save_tophat_images``, ``--phase_output`` and ``--tophat_dtype`` policies as
+    a 2-D run, tagged with the acquisition index of each plane and the effective spacing between planes.
+    The records carry the intensity, shape, volume, region, border and focus columns of ``quantify_volume``, which states
+    each rule; *shape_features* and *measure_focus* are the 2-D run's own options.
+
+    An smFISH channel's filtered stack (``correct_volume``'s fifth result, filtered as *volume_plan* chose) is written as the
+    ``_smfish`` image, one page per measured plane like every other stack, because Review's spot counts read it (row V9:
+    ``review.data.smfish_frames.spot_counts`` and ``spot_counts_3d`` over the whole stack).
+    """
+    from pipeline import field_quality as _field_quality
+    from pipeline.field_quality_record import FOCUS_COLUMN
+    from pipeline.output_images import write_processed_images
+    from pipeline.zstack_quantify import quantify_volume
+
+    plan = volume_plan or plan_volume(SimpleNamespace(segmentation_method=segmentation_method), None)
+    log.info("Processing %s as a volume (%d fluor channel(s): %s)", nuclear_path.name, len(fluor_paths),
+             ", ".join(fluor_tokens))
+    steps.begin(nuclear_path)
+    nir_stack, fluor_stacks, acquisition, ceilings = load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec)
+    nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr = correct_volume(
+        steps.correct, nir_stack, fluor_stacks, nuclear_path=nuclear_path, nuclear_token=nuclear_token,
+        fluor_tokens=fluor_tokens, tophat_nir=tophat_nir, tophat_radius_nir=tophat_radius_nir, tophat_fluor=tophat_fluor,
+        tophat_radius_fluor=tophat_radius_fluor, fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor,
+        flatfield_mode=flatfield_mode, flatfield_models=flatfield_models, background_method=background_method,
+        background_models=background_models, smfish_tokens=smfish_tokens, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
+        schema=schema, sep=sep, phase_token=phase_token, plan=plan)
+    seeds_outside = None
+    if segmentation_method == SEEDED_ENGINE:
+        labels, seeds_outside = segment_seeded_group(
+            plan, nir_corr, fluor_raws, fluor_tokens=fluor_tokens, cytoplasm_token=cytoplasm_token,
+            tophat_radius_fluor=tophat_radius_fluor, min_nucleus_area_px=min_nucleus_area_px)
+    else:
+        labels = segment_volume(
+            steps.segment, plan, segmentation_method, nir_corr, fluor_raws, fluor_tokens=fluor_tokens,
+            cytoplasm_token=cytoplasm_token, tophat_radius_fluor=tophat_radius_fluor,
+            min_nucleus_area_px=min_nucleus_area_px, cellpose_model=cellpose_model, cellpose_diameter=cellpose_diameter,
+            cellpose_flow_threshold=cellpose_flow_threshold, cellpose_cellprob_threshold=cellpose_cellprob_threshold,
+            cellpose_nuclei_channel=cellpose_nuclei_channel, classical_foreground=classical_foreground,
+            classical_seeds=classical_seeds, expected_nucleus_um=expected_nucleus_um)
+    indices = acquisition.pop(Z_INDICES)
+    acquisition.pop(Z_PAGES)
+    if output_dir is not None:
+        write_processed_images(
+            save_tophat_images=save_tophat_images, nuclear_path=nuclear_path, fluor_paths=fluor_paths,
+            fluor_tokens=fluor_tokens, output_dir=output_dir, nir_raw=nir_raw, nir_corr=nir_corr, fluor_tophat=fluor_tophat,
+            fluor_corr=fluor_corr, smfish_set=set(smfish_tokens or ()), segmentation_method=segmentation_method,
+            nuclear_points=None, cytoplasm_tophat=None, cytoplasm_binary_mask=None, labels=labels,
+            background_method=background_method, nuclear_token=nuclear_token, phase_token=phase_token,
+            phase_output=phase_output, tophat_dtype=tophat_dtype, nuclear_ceiling=ceilings[0], fluor_ceilings=ceilings[1:],
+            plane_indices=indices, z_step_um=plan.scale.z_um)
+    meta = steps.parse(nuclear_path, schema=schema, sep=sep)
+    records = quantify_volume(labels, fluor_tophat, fluor_tokens, meta=meta, nir_corr=nir_corr,
+                              shape_features=shape_features, measure_focus=measure_focus, scale=plan.scale,
+                              z_index_um=plan.z_index_um, indices=indices)
+    log.info("  volume:      %d objects over %d planes", len(records), len(labels))
+    return records, _field_quality.group_record(
+        acquisition=acquisition, labels=labels, corrected_image=nir_corr, areas=_field_quality.record_areas(records),
+        cell_focus=[r.get(FOCUS_COLUMN) for r in records] if measure_focus else None,
+        fov=meta.get("fov", ""), timepoint=meta.get("timepoint", ""), seeds_outside_mask=seeds_outside)

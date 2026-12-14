@@ -239,6 +239,25 @@ def plan_parallelism(args, log: logging.Logger) -> ParallelPlan:
                         workers_override, device_str, note, sharers)
 
 
+def volume_worker_cap(bytes_per_group: int, available: int | None = None, peak_key: str = "linked") -> int | None:
+    """How many wells a whole-volume run can process at once without running the host out of memory, or ``None`` when the
+    memory cannot be read (the plan is then left as it was).
+
+    A worker holds one field group's stacks and the corrected, segmented and linked copies made from them, which is
+    ``pipeline.zstack_volume.VOLUME_PEAK_FACTOR[peak_key]`` times the bytes of the stacks it read (*bytes_per_group*). The workers
+    share ``nanowell_parallel.MEMORY_SHARE`` of what is available (:func:`pipeline.nanowell_parallel.memory_available`,
+    or *available* when given), the rest being the main process's and the operating system's. At least one well always
+    runs: a group too big for the host is the host's to refuse, not a reason to run nothing. One cap, used by the run and
+    by the form's preflight, so the two cannot disagree."""
+    from pipeline.nanowell_parallel import MEMORY_SHARE, memory_available
+    from pipeline.zstack_volume import VOLUME_PEAK_FACTOR
+
+    available = memory_available() if available is None else available
+    if available is None:
+        return None
+    return max(1, int(available * MEMORY_SHARE // max(1.0, bytes_per_group * VOLUME_PEAK_FACTOR[peak_key])))
+
+
 def export_gpu_sharers(plan: ParallelPlan, environ=None) -> None:
     """Tell the workers about to spawn how many share each GPU (``GPU_SHARERS_ENV``) and how many there are in all
     (``nanowell_parallel.POOL_WORKERS_ENV``, so each plans on its share of the node's memory), since spawned processes

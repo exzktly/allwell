@@ -14,6 +14,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -197,11 +200,11 @@ def _export_ctx(cells, row_dims, col_dims, well_labels=None):
         window=None,
         state=SimpleNamespace(
             image_table=st,
-            dataset=SimpleNamespace(well_labels=dict(well_labels or {}), data_dir=None),
+            dataset=DatasetState(well_labels=dict(well_labels or {})),     # the real state, so a field a reader adds is there
             # _build_export_figure now also warms the parallel prefetch
             # (_prefetch_cell_arrays), which reads ratio_metrics while
             # deciding what to warm.
-            channel=SimpleNamespace(ratio_metrics=[]),
+            channel=ChannelState(),
         ),
         runtime=SimpleNamespace(
             image_table=SimpleNamespace(cells=cells, crop_tool=None)),

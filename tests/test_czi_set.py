@@ -222,17 +222,18 @@ def test_files_that_disagree_about_the_filenames_are_refused(
     assert "a_A01.czi" in problem and "b_A02.czi" in problem
 
 
-def test_files_may_disagree_about_z(tmp_path):
-    """Z is projected away, so two files whose stacks are different depths
+def test_files_may_disagree_about_z_when_projected(tmp_path):
+    """Projected, Z is collapsed away, so two files whose stacks are different depths
     produce the same images. ``ome_explode`` leaves Z out of its own ragged
-    check for the same reason; refusing here would reject a sound plate."""
+    check for the same reason; refusing here would reject a sound plate. Kept, the same
+    pair is refused (``tests/test_zstack_czi_convert.py``)."""
     folder = tmp_path / "depths"
     _scene_file(folder, "a_A01.czi", "A01")
     write_czi(folder / "b_A02.czi",
               plate_tiles(wells=1, fovs=1, timepoints=1, channels=2, z=4),
               xml=plate_metadata_xml(scene_wells={0: "A02"},
                                      channels=["DAPI", "GFP"]))
-    czi_set = read_czi_set(folder)
+    czi_set = read_czi_set(folder, z_import="max_projection")
 
     assert czi_set.problem == ""
     assert czi_set.wells_from_files() == ["A01", "A02"]

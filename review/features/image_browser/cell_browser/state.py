@@ -58,6 +58,8 @@ class CellBrowserState:
     loading_page: bool = False
     cells: list[CellDescriptor] = field(default_factory=list)
     loaded: int = 0
+    #: Tiles that could not be drawn for a reason the loader named (``frame_notes``): sentence -> how many.
+    unshown: dict[str, int] = field(default_factory=dict)
 
     @property
     def remaining(self) -> int:

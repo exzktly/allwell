@@ -15,7 +15,7 @@ leaves (:func:`make_mode_row`); the rows read their value from the state, and th
 
 The **ON threshold** row is a number spec on the same binder (:data:`ON_CUTOFF`, :func:`make_on_cutoff_row`): the active
 channel's ON cutoff, whichever one the selected Property is measured against (``quick_edit_cutoff_is_count``) — the
-spot-count cutoff, captioned *ON spots*, a whole number from −1, or the intensity cutoff, captioned *ON threshold*, to
+spot-count cutoff, captioned *ON spots* (*ON voxels* for the voxel count of a whole-volume dataset), a whole number from −1, or the intensity cutoff, captioned *ON threshold*, to
 one decimal place from 0. Its caption, range, places, tooltip and value are read from the state; a change writes
 ``set_on_cutoff``. Its page is built when the row is pressed and deleted when it leaves, and the row and its page are
 titled what the caption says (#1385 review row C4).
@@ -137,13 +137,13 @@ POINTS = ControlSpec(
 MODE_SPECS: tuple[ControlSpec, ...] = (OBSERVATIONS, POINTS)
 
 
-#: The active channel's ON cutoff: the spot-count cutoff (ThreshCountOn) while the Property is a count, else the
+#: The active channel's ON cutoff: the spot-count cutoff (ThreshCountOn, or ThreshSpots3DOn for the 3-D spot count) while the Property is a count, else the
 #: intensity cutoff (ThreshFracOn). Caption, range, places and tooltip follow which one it is, so the number on screen is
 #: always the number written.
 ON_CUTOFF = ControlSpec(
     id="plotting_on_cutoff", kind=k.NUMBER, place=k.data("ON threshold"), bind="plot.on_cutoff",
-    label=lambda s: csc.on_cutoff_caption(s.on_cutoff_is_count()),
-    tooltip=lambda s: csc.ON_COUNT_TIP if s.on_cutoff_is_count() else csc.ON_INTENSITY_TIP,
+    label=lambda s: csc.on_cutoff_caption(s.on_cutoff_is_count(), voxels=csc.quick_edit_cutoff_is_voxels(s.ctx, None)),
+    tooltip=lambda s: csc.quick_edit_cutoff_tip(s.ctx, None),
     minimum=lambda s: -1.0 if s.on_cutoff_is_count() else 0.0, maximum=1e9, step=1.0,
     decimals=lambda s: 0 if s.on_cutoff_is_count() else 1)
 
@@ -232,3 +232,41 @@ def build_channel_property_controls(ctx, band) -> Binder:
         ctx.widgets.register(name, item.item if item.item is not None else item.widget)
     binder.refresh()
     return binder
+
+
+def build_z_line(ctx, band) -> QLabel:
+    """The static line saying what the loaded dataset's plots were measured on (``_plotting_z_line``), one label in the band's
+    help row (``_plotting_notes``), as the Observations band's cells-only sentence is. It is built once for the shared band,
+    so every leaf in ``features.sub_leaves("Plotting")`` has it with no list of tabs; :func:`refresh_z_line` sets its text and
+    shows it only when :func:`review.core.z_note.measured_on_line` has something to say. It is never drawn on a canvas
+    (§6.4 rule 7)."""
+    label = QLabel("")
+    label.setProperty("textRole", "help")
+    label.setWordWrap(True)
+    label.setVisible(False)
+    notes = ctx.widgets.get_or_none("_plotting_notes")
+    if notes is not None and notes.layout() is not None:
+        notes.layout().addWidget(label)
+    else:
+        band.add_scope("", label)
+    ctx.widgets.register("_plotting_z_line", label)
+    # Which wells a figure draws follows the selection and group visibility, so the line does too.
+    bus = getattr(ctx, "bus", None)
+    if bus is not None:
+        bus.selection_changed.connect(lambda *_: refresh_z_line(ctx))
+    return label
+
+
+def refresh_z_line(ctx, title: str | None = None) -> None:
+    """Re-read the line from the loaded dataset and the wells the leaf *title* (the current one when ``None``) draws: called
+    wherever the band follows a load or a leaf switch, and when the well or group selection changes."""
+    import shiboken6
+
+    label = ctx.widgets.get_or_none("_plotting_z_line")
+    if label is None or not shiboken6.isValid(label):
+        return
+    from review.core.z_note import figure_wells, measured_on_line
+
+    text = measured_on_line(ctx, figure_wells(ctx, title))
+    label.setText(text)
+    label.setVisible(bool(text))

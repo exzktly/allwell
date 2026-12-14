@@ -119,6 +119,27 @@ def test_the_step_is_started_with_exactly_the_documented_argument_list(tmp_path,
         "--no_drift", "--interval_min", "30.0"]
 
 
+def test_the_run_s_z_request_and_phase_channel_reach_the_step_s_argv(tmp_path):
+    z = {"handling": "plane", "plane_index": 3, "range_index": "1:4", "step_every": 2}
+    argv = tl._step_argv(well="A1", in_zip=tmp_path / "in.zip", out_zip=tmp_path / "out.zip",
+                         tracks_dir=tmp_path / "tracks", options=options("py", z=z, phase_token="BF"))
+    assert argv[argv.index("--z_handling"):] == [
+        "--z_handling", "plane", "--z_plane_index", "3", "--z_range_index", "1:4", "--z_step_every", "2",
+        "--phase_token", "BF"]
+
+
+def test_a_request_with_no_handling_adds_no_z_flag_and_neither_does_an_options_dict_without_one(tmp_path):
+    literal = ["py", "-m", "pipeline.tracking", "--in_zip", str(tmp_path / "in.zip"), "--out_zip",
+               str(tmp_path / "out.zip"), "--tracks_dir", str(tmp_path / "tracks"), "--well", "A1",
+               "--filename_schema", "experiment:channel:well:fov:timepoint", "--filename_sep", "_",
+               "--nuclear_token", "DAPI", "--mode", "greedy", "--model", "general_2d"]
+    kwargs = dict(well="A1", in_zip=tmp_path / "in.zip", out_zip=tmp_path / "out.zip", tracks_dir=tmp_path / "tracks")
+    for extra in ({}, {"z": {"handling": None, "plane_index": None, "range_index": None, "step_every": None},
+                       "phase_token": ""}):
+        got = tl._step_argv(options=options("py", **extra), **kwargs)
+        assert [a for a in got if a not in ("--device", "cpu")] == literal
+
+
 def test_a_run_that_segments_on_a_gpu_tracks_on_the_cpu(tmp_path, monkeypatch):
     """Decision (user, review round): the linker runs on the CPU whenever this worker's Cellpose is on a GPU, so it
     cannot collide with the segmenter's memory. Not measured on a real GPU host."""
@@ -279,10 +300,23 @@ def test_the_options_are_the_documented_dict():
     assert _options("--track", "greedy_nodiv", "--track_model", "ctc", "--track_no_drift",
                     "--track_interval_min", "30", "--track_python", "/h/python") == {
         "mode": "greedy_nodiv", "model": "ctc", "drift": False, "interval_min": 30.0, "python": "/h/python",
-        "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_"}
+        "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
+        "z": _NO_Z, "phase_token": ""}
     assert _options("--track", "ilp") == {
         "mode": "ilp", "model": "general_2d", "drift": True, "interval_min": None, "python": "",
-        "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_"}
+        "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
+        "z": _NO_Z, "phase_token": ""}
+
+
+_NO_Z = {"handling": None, "plane_index": None, "range_index": None, "step_every": None}
+
+
+def test_the_options_carry_the_runs_z_request_and_phase_channel():
+    args = build_parser().parse_args([*_BASE, "--track", "greedy", "--z_handling", "plane", "--z_plane_index", "3",
+                                      "--z_range_index", "1:4", "--z_step_every", "2", "--phase_token", "BF"])
+    assert tracking_options_from_args(args, _refuse)["z"] == {
+        "handling": "plane", "plane_index": 3, "range_index": "1:4", "step_every": 2}
+    assert tracking_options_from_args(args, _refuse)["phase_token"] == "BF"
 
 
 @pytest.mark.parametrize("extra, sentence", [

@@ -99,11 +99,12 @@ def test_without_the_input_archive_a_fluorescence_crop_says_the_montage_is_phase
 # ── the full-resolution montage ──────────────────────────────────────────────
 @pytest.mark.parametrize("channel", ["", "GFP", "RFP"])
 def test_the_full_resolution_montage_is_drawn_from_the_chosen_channel_s_tiles(tmp_path, channel):
-    source, why = fmc.montage_source(_image_data(tmp_path), "A01", "t_c", channel)
+    data = _image_data(tmp_path)
+    source, why = fmc.montage_source(data, "A01", "t_c", channel)
     assert source is not None, why
     assert source.channel == channel
     assert [t.member for t in source.tiles] == [f"exp-{channel or 'PHASE'}-A01-F0-t_c.tif"]
-    store = fmc.TileStore(source)
+    store = fmc.TileStore(source, data=data)
     store.load(["F0"], level=0)
     raw = store._read(source.tiles[0])
     assert set(np.unique(raw)) == {TILE_VALUE[channel or "PHASE"]}

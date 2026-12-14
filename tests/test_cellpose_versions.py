@@ -162,9 +162,11 @@ def test_loading_a_model_quiets_cellpose_s_bare_no_cell_line(monkeypatch):
         assert not passes("cellpose.models", "masks created in 0.45s", logging.INFO)
         assert not passes("cellpose.models", ">>>> loading model cpsam", logging.INFO)
         assert cp.CELLPOSE_SECONDS == pytest.approx({"network": 3.5, "masks": 0.45, "timed": 0.0})
-        # The two warnings a batch of crops makes as a matter of course are dropped; any other still passes.
-        assert not passes("cellpose.models", "3D stack used, but stitch_threshold=0 and do_3D=False, so masks are "
-                          "made per plane only")
+        # "no seeds" is always dropped; "3D stack used" only inside a deliberate batch of crops; any other passes.
+        three_d = "3D stack used, but stitch_threshold=0 and do_3D=False, so masks are made per plane only"
+        assert passes("cellpose.models", three_d)
+        with cp._deliberate_batch():
+            assert not passes("cellpose.models", three_d)
         assert not passes("cellpose.dynamics", "no seeds found in get_masks_torch - no masks found.")
         assert passes("cellpose.models", "Found more than 3 channels, only using first 3")
     finally:

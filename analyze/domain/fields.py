@@ -148,6 +148,13 @@ def _as_float(text: str) -> float | None:
         return None
 
 
+def positive_number(text) -> float | None:
+    """*text* as a finite number above zero, or ``None`` (blank, not a number, zero, negative, ``nan`` or ``inf``). The one
+    reading of "a length or an interval the person typed" that the Z card's scale boxes and the tracking interval share."""
+    value = _as_float(str(text).strip())
+    return value if value is not None and math.isfinite(value) and value > 0 else None
+
+
 def _non_finite_error(label: str, raw: str, value: float) -> str | None:
     """The error for ``nan`` / ``inf``, or ``None`` when *value* is ordinary.
 
@@ -265,6 +272,16 @@ def _float_field_errors(opts: dict) -> list[str]:
     return errors
 
 
+def _classical_errors(opts: dict) -> list[str]:
+    """The classical segmenter's nucleus diameter, which only a classical run reads: a length above zero, or blank for the default."""
+    if str(opts.get("segmentation_method", "") or "") != "classical_threshold":
+        return []
+    raw = _raw(opts, "expected_nucleus_um")
+    if raw and positive_number(raw) is None:
+        return [f"Nucleus diameter must be a number of micrometres above zero (got {raw!r}). Leave it blank for the default."]
+    return []
+
+
 def _threshold_errors(opts: dict) -> list[str]:
     """Errors for the two StarDist detection thresholds.
 
@@ -336,4 +353,5 @@ def _numeric_option_errors(opts: dict) -> list[str]:
             + _mesh_errors(opts)
             + _float_field_errors(opts)
             + _threshold_errors(opts)
+            + _classical_errors(opts)
             + _nanowell_option_errors(opts))

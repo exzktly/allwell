@@ -18,6 +18,9 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
+from analyze.domain.fields import positive_number
+from pipeline.background import DEFAULT_BACKGROUND_METHOD
+
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
 #: The segmentation channel a fresh form names, and what a blank entry means.
@@ -58,6 +61,9 @@ class AnalyzeFormState:
     cytoplasm_token: str = ""
     min_nucleus_area: str = "50"
     cellpose_model: Any = None
+    classical_seeds: Any = None           # its seed rule (a ``--classical_seeds`` value)
+    classical_foreground: Any = None      # the classical segmenter's foreground method (a ``--classical_foreground`` value)
+    expected_nucleus_um: str = "10"        # the nucleus diameter its split by the depth of the dip scales with, as typed
     cellpose_nuclei_channel: str = ""
     cellpose_diameter: str = "0"
     cellpose_flow_threshold: str = "0.4"
@@ -75,10 +81,12 @@ class AnalyzeFormState:
     #: Image correction (``analyze.qc_section``): the flat-field and background methods (pipeline values), the blank
     #: well(s) they read, the radii and their Disable boxes, the FFT and mesh settings. The boxes hold what was typed.
     flatfield: str = "none"
-    background: str = "sliding_disk"
+    background: str = DEFAULT_BACKGROUND_METHOD
     background_well: str = ""
-    tophat_radius_nir: str = "100"
-    tophat_radius_fluor: str = "100"
+    #: Blank is "the default radius", which the pipeline settles from the method and the pixel size
+    #: (``pipeline.background.default_background_radius``); a number typed here is used as typed.
+    tophat_radius_nir: str = ""
+    tophat_radius_fluor: str = ""
     no_tophat_nir: bool = False
     no_tophat_fluor: bool = False
     fft_small_nir: str = "0"
@@ -127,6 +135,32 @@ class AnalyzeFormState:
     track_model: str = "general_2d"
     track_drift: bool = True
     track_interval_min: str = ""
+    #: Z stack (``analyze.z_stack_section``): *Measure on*, the plane as typed (a plane NUMBER, counted from 1), the range of
+    #: planes to consider as plane numbers (``None`` until the input scan has said how deep the stacks are), and the stride as
+    #: typed. ``z_stacks`` and ``z_projected`` are not settings but what the input scan found: the depth of the plate's
+    #: stacks (``1`` for none, ``None`` until it has answered) and whether the dataset was projected when it was converted.
+    z_handling: str = "max"
+    z_plane: str = ""
+    z_range: tuple[int, int] | None = None
+    z_step_every: str = ""
+    #: Whole volume: the Z step and the XY pixel size as typed (µm, blank for the acquisition record's), the 3-D or plane-linked
+    #: segmentation and the 3-D or per-plane smFISH filter as asked (``"3d"`` / ``"linked"``, ``"3d"`` / ``"per_plane"``).
+    #: ``z_record`` is not a setting but the acquisition record the input scan found, which the run's own volume rule is asked.
+    z_step_um: str = ""
+    pixel_size_um: str = ""
+    z_volume_method: str = "3d"
+    smfish_filter_z: str = "3d"
+    z_record: Any = None
+    z_stacks: int | None = None
+    z_projected: bool = False
+    #: What the input scan found about a dataset a converter cut with only some of the acquired planes (also not settings):
+    #: ``z_kept`` is the acquisition's plane NUMBER of each page of its stacks, in page order, when every timepoint of the
+    #: record kept the same planes and that list fits the stacks (``None`` for an uncut dataset); ``z_acquired`` is how many
+    #: planes were acquired; ``z_kept_unknown`` is set for a cut whose planes cannot be named (the timepoints keep different
+    #: ones, or the record does not fit the stacks), where a plane number would mean a different plane in each timepoint.
+    z_kept: tuple[int, ...] | None = None
+    z_acquired: int | None = None
+    z_kept_unknown: bool = False
     #: Run scope (``analyze.well_scope``) and storage (``analyze.storage_options``): the three well lists as typed, and the
     #: two storage boxes.
     only_wells: str = ""
@@ -159,3 +193,47 @@ class AnalyzeFormState:
         """The single channel flagged as the phase/brightfield image, or ``""``."""
         return next((c.name.strip() for c in self.channels if c.phase and c.name.strip()), "")
 
+
+    # ── Whole volume: what the Z card's rows read, so a predicate needs only the store ──
+
+    @property
+    def has_smfish(self) -> bool:
+        """Whether a channel is flagged smFISH (named): a whole-volume run then has a spot filter to choose."""
+        return bool(self.smfish_tokens())
+
+    @property
+    def z_step_typed(self) -> float | None:
+        """The Z step typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
+        return positive_number(self.z_step_um)
+
+    @property
+    def pixel_size_typed(self) -> float | None:
+        """The pixel size typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
+        return positive_number(self.pixel_size_um)
+
+    @property
+    def z_3d_blocked(self) -> str:
+        """Why a 3-D option cannot run on this form, in the card's words, or ``""`` when it can: the answer of the run's own
+        rule (``pipeline.zstack_volume.plan_volume``), asked in ``analyze.z_volume_rule.three_d_blocked``."""
+        from analyze.z_volume_rule import three_d_blocked
+
+        return three_d_blocked(self)
+
+    @property
+    def z_volume_method_shown(self) -> str:
+        """The volume method as the row shows it: a 3-D one asked for where the run cannot do it reads ``linked``, which is what
+        the run would do and record. The ask is kept, so a step typed afterwards brings the 3-D one back."""
+        return "linked" if self.z_3d_blocked else self.z_volume_method
+
+    @z_volume_method_shown.setter
+    def z_volume_method_shown(self, value: str) -> None:
+        self.z_volume_method = value
+
+    @property
+    def smfish_filter_z_shown(self) -> str:
+        """The smFISH filter as the row shows it (the counterpart of :attr:`z_volume_method_shown`)."""
+        return "per_plane" if self.z_3d_blocked else self.smfish_filter_z
+
+    @smfish_filter_z_shown.setter
+    def smfish_filter_z_shown(self, value: str) -> None:
+        self.smfish_filter_z = value

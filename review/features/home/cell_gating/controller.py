@@ -40,6 +40,7 @@ from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 
 from core import debug_flags as _debug_flags
 from review.core.channel_state_controller import (
+    count_cutoff_tip,
     get_all_fluor_gates,
     ratio_label_for,
     refresh_thresh_frac_quick_edit,
@@ -53,10 +54,11 @@ from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import get_rows, held_wells_note, resolve_value_series
 from review.data.plate_scan import per_well
 from review.domain.gating_state import (
-    default_thresh_count_on, default_thresh_frac_on, fluor_gate_for,
-    resolve_gate_key,
+    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, cutoff_bank, default_thresh_frac_on,
+    fluor_gate_for, resolve_gate_key,
 )
-from review.domain.metric_registry import channel_supports_smfish
+from review.data.dataset_dims import dataset_is_volume
+from review.domain.metric_registry import channel_supports_metric, metric_column_exists_here
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
 from review.features.home.cell_gating.gating_compute import (
@@ -71,6 +73,7 @@ from review.features.home.cell_gating.gating_compute import (
     _valid_values_for_channel,
     apply_fluor_gating,
     format_inclusion_counts,
+    gate_table_banks,
     gate_table_headers,
     format_inclusion_funnel,
     format_optimizer_result as _format_opt_result,
@@ -561,29 +564,34 @@ def _show_cell_areas(ctx, labels: list[str]) -> None:
         ctx.runtime.cell_gating.status_label.setText("No cell data found")
 
 
-def cell_gating_load_threshold_frac_on(ctx) -> None:
-    """Push the typed slice's ThreshFracOn values onto the line-edits (R6)."""
-    edits = ctx.runtime.cell_gating.thresh_frac_edits or {}
+def _load_threshold_edits(ctx, bank: CutoffBank) -> None:
+    """Push the typed slice's values of one cutoff *bank* onto its line-edits (R6).
+
+    Only the channels a bank has an edit for are seeded — the count banks exist for the channels carrying their column, a
+    3-D spot cutoff only in a whole-volume dataset — so a stored cutoff for a channel without one simply has no widget to
+    seed; the slice stays the source of truth either way.
+    """
+    edits = getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}
     if not edits:
         return
-    for channel, value in ctx.state.cell_gating.thresh_frac_on.items():
+    for channel, value in getattr(ctx.state.cell_gating, bank.values_attr).items():
         if channel in edits:
             edits[channel].setText(str(value))
+
+
+def cell_gating_load_threshold_frac_on(ctx) -> None:
+    """Push the typed slice's ThreshFracOn values onto the line-edits (R6)."""
+    _load_threshold_edits(ctx, FRAC_BANK)
 
 
 def cell_gating_load_threshold_count_on(ctx) -> None:
-    """Push the typed slice's ThreshCountOn values onto the line-edits.
+    """Push the typed slice's ThreshCountOn values onto the line-edits."""
+    _load_threshold_edits(ctx, COUNT_BANK)
 
-    Only the smFISH channels carry a count edit, so a stored cutoff for a channel
-    without one simply has no widget to seed — the slice stays the source of
-    truth either way.
-    """
-    edits = ctx.runtime.cell_gating.thresh_count_edits or {}
-    if not edits:
-        return
-    for channel, value in ctx.state.cell_gating.thresh_count_on.items():
-        if channel in edits:
-            edits[channel].setText(str(value))
+
+def cell_gating_load_threshold_spots3d_on(ctx) -> None:
+    """Push the typed slice's ThreshSpots3DOn values onto the line-edits."""
+    _load_threshold_edits(ctx, SPOTS3D_BANK)
 
 
 def cell_gating_apply_persisted_state(ctx) -> None:
@@ -603,8 +611,8 @@ def cell_gating_apply_persisted_state(ctx) -> None:
         edit = fluor_edits.get(channel)
         if edit is not None:
             edit.setText(str(value))
-    cell_gating_load_threshold_frac_on(ctx)
-    cell_gating_load_threshold_count_on(ctx)
+    for bank in CUTOFF_BANKS:
+        _load_threshold_edits(ctx, bank)
     for attr, flag in (
         ("use_scatter_gates_cb", ctx.state.cell_gating.use_scatter_gates),
         ("use_scatter_thresh_cb", ctx.state.cell_gating.use_scatter_thresh),
@@ -643,16 +651,13 @@ def _cell_gating_sync_gate_state(ctx) -> None:
             st.fluor_gates[channel] = float(edit.text())
         except ValueError:
             swallowed(f"cell gating: keep last FluorGating for {channel!r} (non-numeric)")
-    for channel, edit in (ctx.runtime.cell_gating.thresh_frac_edits or {}).items():
-        try:
-            st.thresh_frac_on[channel] = float(edit.text())
-        except ValueError:
-            swallowed(f"cell gating: keep last ThreshFracOn for {channel!r} (non-numeric)")
-    for channel, edit in (ctx.runtime.cell_gating.thresh_count_edits or {}).items():
-        try:
-            st.thresh_count_on[channel] = float(edit.text())
-        except ValueError:
-            swallowed(f"cell gating: keep last ThreshCountOn for {channel!r} (non-numeric)")
+    for bank in CUTOFF_BANKS:
+        values = getattr(st, bank.values_attr)
+        for channel, edit in (getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}).items():
+            try:
+                values[channel] = float(edit.text())
+            except ValueError:
+                swallowed(f"cell gating: keep last {bank.label} for {channel!r} (non-numeric)")
 
 
 def _cell_gating_resolve_key(ctx, channel: str) -> str:
@@ -708,7 +713,8 @@ def cell_gating_on_gating_change(ctx) -> None:
     _cell_gating_sync_gate_state(ctx)
     ctx.runtime.cell_gating.axes_stack = []
     _cell_gating_plot_cdf(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     cell_gating_regate_with_progress(ctx)
 
 
@@ -725,7 +731,8 @@ def cell_gating_on_use_scatter_gates_change(ctx) -> None:
     _cell_gating_apply_scatter_gate_mode(ctx)
     _cell_gating_refresh_gate_filter(ctx)  # enable/disable this layer's Gates button
     _cell_gating_refresh_gate_summary(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     ctx.runtime.cell_gating.last_gate_sig = _scatter_gate_signature(ctx)
     cell_gating_regate_with_progress(ctx)
 
@@ -742,7 +749,8 @@ def cell_gating_on_use_scatter_thresh_change(ctx) -> None:
     _cell_gating_apply_scatter_gate_mode(ctx)
     _cell_gating_refresh_gate_filter(ctx)  # enable/disable this layer's Gates button
     _cell_gating_refresh_gate_summary(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     ctx.runtime.cell_gating.last_gate_sig = _scatter_gate_signature(ctx)
     cell_gating_regate_with_progress(ctx)
 
@@ -806,7 +814,8 @@ def _cell_gating_set_gate_choices(ctx, mode: str, choices) -> None:
             None if choices is None else set(choices))
     _cell_gating_refresh_gate_filter(ctx)
     _cell_gating_refresh_gate_summary(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     if _cell_gating_scatter_mode_on(ctx):
         ctx.runtime.cell_gating.last_gate_sig = _scatter_gate_signature(ctx)
         cell_gating_regate_with_progress(ctx)
@@ -1030,15 +1039,14 @@ def cell_gating_on_threshold_frac_on_change(ctx) -> None:
         swallowed("cell gating: non-numeric ThreshFracOn edit ignored")
 
 
-def cell_gating_on_threshold_count_on_change(ctx) -> None:
-    """ThreshCountOn edit committed — same fan-out as its intensity sibling.
+def _on_count_cutoff_change(ctx, bank: CutoffBank) -> None:
+    """A count bank's edit committed — same fan-out as its intensity sibling.
 
-    Only the count metrics read this cutoff, but which metric a plot is drawing
-    is not knowable from here, so the redraw is unconditional exactly as it is
-    for ThreshFracOn.
+    Only the count metrics read these cutoffs, but which metric a plot is drawing is not knowable from here, so the
+    redraw is unconditional exactly as it is for ThreshFracOn.
     """
     try:
-        for edit in ctx.runtime.cell_gating.thresh_count_edits.values():
+        for edit in getattr(ctx.runtime.cell_gating, bank.edits_attr).values():
             float(edit.text())
         _cell_gating_sync_gate_state(ctx)
         _cell_gating_persist_params(ctx)
@@ -1047,15 +1055,23 @@ def cell_gating_on_threshold_count_on_change(ctx) -> None:
         ctx.bus.plot_options_changed.emit(ctx.state.plot)
         refresh_thresh_frac_quick_edit(ctx)
     except ValueError:
-        swallowed("cell gating: non-numeric ThreshCountOn edit ignored")
+        swallowed(f"cell gating: non-numeric {bank.label} edit ignored")
 
 
-#: Each threshold column: its edits on the runtime, its values on the slice.
-_THRESHOLD_COLUMNS = {
-    "fluor": ("fluor_gate_edits", "fluor_gates"),
-    "frac": ("thresh_frac_edits", "thresh_frac_on"),
-    "count": ("thresh_count_edits", "thresh_count_on"),
-}
+def cell_gating_on_threshold_count_on_change(ctx) -> None:
+    """ThreshCountOn edit committed (see :func:`_on_count_cutoff_change`)."""
+    _on_count_cutoff_change(ctx, COUNT_BANK)
+
+
+def cell_gating_on_threshold_spots3d_on_change(ctx) -> None:
+    """ThreshSpots3DOn edit committed: the 3-D spot count's own cutoff (see :func:`_on_count_cutoff_change`)."""
+    _on_count_cutoff_change(ctx, SPOTS3D_BANK)
+
+
+#: Each threshold column: its edits on the runtime, its values on the slice. The ON-cutoff columns are the banks
+#: (:data:`review.domain.gating_state.CUTOFF_BANKS`); the intensity floor is the one column that is no cutoff.
+_THRESHOLD_COLUMNS = {"fluor": ("fluor_gate_edits", "fluor_gates"),
+                      **{bank.kind: (bank.edits_attr, bank.values_attr) for bank in CUTOFF_BANKS}}
 
 
 def _threshold_edits_changed(ctx, kind: str) -> bool:
@@ -1103,12 +1119,11 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
         return
     from review.core import progress_jobs
 
-    handler = (cell_gating_on_threshold_frac_on_change if kind == "frac"
-               else cell_gating_on_threshold_count_on_change)
+    service = cutoff_bank(kind).changed_service
     progress_jobs.run_in_background(
         ctx, title="Applying the ON cutoff",
         text="Redrawing the plots with the new cutoff…",
-        work=lambda _report: None, on_done=lambda _result: handler(ctx),
+        work=lambda _report: None, on_done=lambda _result: ctx.features.call(service, ctx),
         key=f"cell_gating.cutoff.{kind}",
     )
 
@@ -1276,6 +1291,7 @@ class _AutoThresholdWorker(QThread):
         try:
             from review.data.auto_threshold import compute_auto_thresholds
             from review.data.mask_source import edit_frame_mask
+            from review.data.dataset_dims import source_planes
             ctx = self._ctx
             result = compute_auto_thresholds(
                 self._out_dir,
@@ -1291,6 +1307,8 @@ class _AutoThresholdWorker(QThread):
                 # The cells sampled are the edited ones (tracker row M6). Reads files and the
                 # dataset's plain fields only, never a widget, so it is safe on this thread.
                 mask_edit=lambda well, fov, tp, labels: edit_frame_mask(ctx, well, fov, tp, labels),
+                # The planes the dataset's files hold, which name the pages of an input frame with no record of its own.
+                kept=source_planes(ctx)[0],
             )
 
         except Exception as exc:
@@ -1803,7 +1821,8 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
         return
 
     include = kind == "include"
-    headers = gate_table_headers(kind)
+    volume = dataset_is_volume(ctx)
+    headers = gate_table_headers(kind, volume=volume)
 
     table = QWidget(host)
     grid = QGridLayout(table)
@@ -1865,38 +1884,57 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
 
         if not include:
             # The count metrics are cut against their own tally, not a
-            # brightness, so they carry a separate cutoff — and only the
-            # channels that actually have a ``_smfish_count`` column get the
-            # field. The others show an em-dash: "this channel has no count
-            # metric" is a different fact from "a cutoff I have not set", and an
-            # empty cell in a column of editable cells reads as the second.
-            count_edits = ctx.runtime.cell_gating.thresh_count_edits
-            if channel_supports_smfish(channel, ctx.state.channel.smfish_channels):
-                if channel not in count_edits:
-                    seeded_count = gate_state.thresh_count_on.setdefault(
-                        channel, default_thresh_count_on(channel))
-                    count_edit = QLineEdit(str(seeded_count), table)
-                    metrics.hold_chars_width(count_edit, _THRESH_EDIT_CHARS)
-                    count_edit.setToolTip(
-                        "A cell is ON when its spot count is above this. -1 "
-                        "counts every cell, including the ones carrying no spots."
-                    )
-                    count_edit.editingFinished.connect(
-                        lambda _c=ctx: _on_threshold_edit_finished(_c, "count")
-                    )
-                    count_edits[channel] = count_edit
-                count_edits[channel].setParent(table)
-                grid.addWidget(count_edits[channel], r, 2)
-            else:
-                absent = QLabel(table)
-                absent.setProperty("textRole", "help")
-                show_not_applicable(absent)
-                absent.setToolTip(
-                    "This channel has no smFISH count column, so there is no "
-                    "count cutoff to set.")
-                grid.addWidget(absent, r, 2)
+            # brightness, so each carries a separate cutoff — and only the
+            # channels that actually have its column get the field. The others
+            # show an em-dash: "this channel has no such metric" is a different
+            # fact from "a cutoff I have not set", and an empty cell in a column
+            # of editable cells reads as the second. The 3-D spot count's column
+            # exists in a whole-volume dataset only.
+            # The grid column of each is its place among the headers (``gate_table_headers`` walks the same banks), so a
+            # further bank gets its column by being a row.
+            for column, bank in enumerate(gate_table_banks(kind, volume=volume), start=2):
+                _add_count_cutoff_cell(ctx, table, grid, r, column, channel, bank, gate_state)
 
     inner_layout.addWidget(table)
+
+
+#: The words of one count bank's cell: the edit's tooltip, and what the em-dash says.
+_COUNT_CELL_TEXT = {
+    "count": ("A cell is ON when its spot count is above this. -1 counts every cell, including the ones carrying no spots.",
+             "This channel has no smFISH count column, so there is no count cutoff to set."),
+    "spots3d": ("A cell is ON when its 3-D spot count (connected spots, each counted once) is above this. -1 counts every "
+                "cell, including the ones carrying no spots.",
+                "This channel has no 3-D spot count column, so there is no 3-D spot cutoff to set. Apply global threshold on "
+                "the smFISH page writes it."),
+}
+
+
+def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str, bank: CutoffBank, gate_state) -> None:
+    """One count bank's cutoff box of a Cell Gating row: an edit for a channel whose CSVs carry the bank's column
+    (``<channel>_smfish_count`` or ``<channel>_smfish_spots3d``), an em-dash for any other."""
+    tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
+    if bank_counts_voxels(bank, dataset_is_volume(ctx)):
+        # In a whole-volume dataset ThreshCountOn cuts a cell's voxels, which the Plotting band's quick-edit says in this
+        # tooltip; a box naming "spot count" beside it would call one cutoff by two names.
+        tip = count_cutoff_tip(bank, True)
+    edits = getattr(ctx.runtime.cell_gating, bank.edits_attr)
+    if channel_supports_metric(bank.metric_key, channel, ctx.state.channel):
+        if channel not in edits:
+            seeded = getattr(gate_state, bank.values_attr).setdefault(channel, bank.default(channel, ""))
+            edit = QLineEdit(str(seeded), table)
+            metrics.hold_chars_width(edit, _THRESH_EDIT_CHARS)
+            edit.editingFinished.connect(lambda _c=ctx, _k=bank.kind: _on_threshold_edit_finished(_c, _k))
+            edits[channel] = edit
+        # Every build, not only the first: a cached edit meets a different dataset (2-D, then whole-volume) with its old words.
+        edits[channel].setToolTip(tip)
+        edits[channel].setParent(table)
+        grid.addWidget(edits[channel], row, column)
+        return
+    absent = QLabel(table)
+    absent.setProperty("textRole", "help")
+    show_not_applicable(absent)
+    absent.setToolTip(absent_tip)
+    grid.addWidget(absent, row, column)
 
 
 def _drop_edits_without_a_row(ctx, kind: str, row_keys: set) -> None:
@@ -1913,13 +1951,14 @@ def _drop_edits_without_a_row(ctx, kind: str, row_keys: set) -> None:
     channel's new edit is seeded from there.
     """
     rt = ctx.runtime.cell_gating
-    smfish = ctx.state.channel.smfish_channels
     if kind == "include":
         maps = [(rt.fluor_gate_edits, row_keys)]
     else:
-        count_keys = {ch for ch in row_keys if channel_supports_smfish(ch, smfish)}
-        maps = [(rt.thresh_frac_edits, row_keys),
-                (rt.thresh_count_edits, count_keys)]
+        maps = [(rt.thresh_frac_edits, row_keys)]
+        for bank in COUNT_CUTOFF_BANKS:
+            keep = ({ch for ch in row_keys if channel_supports_metric(bank.metric_key, ch, ctx.state.channel)}
+                    if metric_column_exists_here(bank.metric_key, dataset_is_volume(ctx)) else set())
+            maps.append((getattr(rt, bank.edits_attr), keep))
     for edits, keep in maps:
         for channel in [ch for ch in (edits or {}) if ch not in keep]:
             edits.pop(channel).deleteLater()
@@ -1929,9 +1968,8 @@ def _threshold_edit_widgets(ctx) -> set:
     """Every cached threshold edit, so a rebuild re-parents rather than deletes
     them — a deleted field takes the user's unsaved keystrokes with it."""
     rt = ctx.runtime.cell_gating
-    return (set((rt.fluor_gate_edits or {}).values())
-            | set((rt.thresh_frac_edits or {}).values())
-            | set((rt.thresh_count_edits or {}).values()))
+    return set((rt.fluor_gate_edits or {}).values()).union(
+        *(set((getattr(rt, bank.edits_attr) or {}).values()) for bank in CUTOFF_BANKS))
 
 
 def _cell_gating_optimizer_channel_specs(ctx) -> list[tuple[str, str]]:
@@ -2222,6 +2260,16 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     return True
 
 
+def _post_notice_owed_after_pass(ctx) -> None:
+    """Show the message a refused save left, after the pass that just ended (``CellGatingState.notice_after_pass``).
+
+    Kept, not consumed: every pass ends with its own status line, and a later pass (another control, a load) would
+    otherwise wipe it. A save that lands, or a dataset reset, clears it."""
+    notice = ctx.state.cell_gating.notice_after_pass
+    if notice:
+        ctx.notify.set_status(notice)
+
+
 def _cell_gating_on_finished(ctx) -> None:
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is not None:
@@ -2237,6 +2285,7 @@ def _cell_gating_on_finished(ctx) -> None:
     cell_gating_refresh_included_count(ctx)
     if getattr(ctx.state.dataset, "read_listener", None) is None:   # not mid-load
         ctx.notify.set_status("Cell gating applied.")
+    _post_notice_owed_after_pass(ctx)
     # A pass the load started holds every plot (``core/plot_hold.py``): lifting
     # that hold draws the whole plate once. Any other pass redraws as before.
     from review.core.plot_hold import release_after_gating
@@ -2266,15 +2315,21 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
         ctx.notify.set_status(f"Cell gating failed: {msg}")
     except Exception:
         logger.exception("failed to display gating-error status")
+    _post_notice_owed_after_pass(ctx)
 
 
-def _cell_gating_persist_params(ctx) -> None:
-    """Save current gating values into pipeline_info.json (no-op when at defaults)."""
+def _cell_gating_persist_params(ctx) -> bool:
+    """Save current gating values into pipeline_info.json (no-op when at defaults).
+
+    Returns True when the save was **refused** because the sidecar's block changed under Review: the slice then holds
+    the saved values again, and a caller must not go on to apply the edit it was saving (re-gating, redrawing).
+    """
     from review.persistence.cell_gating import save_to_pipeline_info
     try:
-        save_to_pipeline_info(ctx)
+        return bool(save_to_pipeline_info(ctx))
     except Exception:
         logger.exception("Failed to save gating params to pipeline_info.json")
+        return False
 
 
 def apply_fov_selection_with_progress(ctx, selection) -> None:
@@ -2295,7 +2350,8 @@ def apply_fov_selection_with_progress(ctx, selection) -> None:
     if new == selected_fovs(ctx):
         return
     ctx.state.cell_gating.fov_selection = new
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the sidecar's selection replaced this one, so there is nothing to apply
 
     def _work(report):
         report.stage("Re-applying the inclusion layers to every loaded well…")

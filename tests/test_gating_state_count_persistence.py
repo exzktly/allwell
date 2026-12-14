@@ -86,7 +86,8 @@ def test_the_auto_threshold_rebuild_preserves_count_cutoffs(tmp_path, monkeypatc
     from review.data import auto_threshold as at
 
     _sidecar(tmp_path, {"thresh_frac_on": {"gfp": 60.0},
-                        "thresh_count_on": {"w3cy5": 4.0}})
+                        "thresh_count_on": {"w3cy5": 4.0},
+                        "thresh_spots3d_on": {"w3cy5": 2.0}})
     monkeypatch.setattr(at, "compute_auto_thresholds",
                         lambda out_dir, **kw: {"gfp": 123.0})
 
@@ -96,4 +97,5 @@ def test_the_auto_threshold_rebuild_preserves_count_cutoffs(tmp_path, monkeypatc
 
     saved = read_gating_params(tmp_path)
     assert saved["thresh_frac_on"]["gfp"] == 123.0
-    assert saved["thresh_count_on"] == {"w3cy5": 4.0}
+    assert saved.get("thresh_count_on") == {"w3cy5": 4.0}
+    assert saved.get("thresh_spots3d_on") == {"w3cy5": 2.0}, "the 3-D spot count's own row is carried through as the voxel count's is"

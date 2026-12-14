@@ -127,7 +127,7 @@ def test_the_page_shows_the_record_stages_and_ends_on_the_image_count(tmp_path, 
         QApplication.processEvents()
         assert "Writing the acquisition record: 2 of 2 tile(s)" in shown
         assert shown[0] == "Reading acquisition times: 0 of 2 tile(s)…"
-        assert page._dashboard._status.text() == "4 of 4 image(s)"
+        assert page._dashboard._status.text() == "4 of 4 images"
         assert any("All archives written. Writing the acquisition record" in line
                    for line in page.log_text().splitlines())
     finally:

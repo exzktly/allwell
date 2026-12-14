@@ -578,7 +578,6 @@ def _scan_well_coverage(well, container, out_dir, csv_prefix, schema, sep, fov_f
         skip_hidden=bool(container is not None and container.is_dir()), failed=failed,
         done_record=read_done_record(out_dir, well))
 
-
 def scan_run(
     *, in_containers, output_dir, schema, sep: str, csv_prefix: str,
     fov_field_present: bool, started_at: float | None = None,

@@ -6,7 +6,7 @@ raw images, and a **Review** pane that explores the CSVs it produced. Both live
 in one window; a dataset folder is the unit of work that flows between them.
 
 **`_Docs/Markdowns/ARCHITECTURE.md` is the canonical map of this codebase**
-(~8,700 lines, kept current). Read the section that covers what you're touching
+(~30,400 lines, kept current). Read the section that covers what you're touching
 before you change it — this file is the short operational layer on top, not a
 replacement. `_Docs/Markdowns/README_WellViewer.md` is the user-facing manual.
 
@@ -43,7 +43,10 @@ scripts/test.sh                                # THE test command — CI runs th
 scripts/test.sh --nanowell                     # the nanowell end-to-end lane (gated)
 scripts/test.sh --nanowell-features            # the other nanowell tests (gated)
 scripts/test.sh --remote                       # the remote / HPC tests (gated)
-python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote: which of its test files
+scripts/test.sh --public-data                  # the Z-stack work's tests on the two public datasets (gated; downloads
+                                               # ~217 MB into ~/.cache/allwell-zstack-data once)
+python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
+python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
@@ -87,7 +90,7 @@ the container**:
   Pure-logic, guardrail, and per-feature tests. CI invokes this same script, so
   local and CI runs cannot drift in flags or config — don't hand-roll a `pytest`
   command.
-- **Gated lanes** — three rosters in `tests/_lanes.py`, each its own lane, each
+- **Gated lanes** — four rosters in `tests/_lanes.py`, each its own lane, each
   run only when the change can reach it:
   - **Nanowell end-to-end** (~410 tests, `--nanowell`): the files that render
     synthetic tiles and run the real detection (`NANOWELL_E2E_FILES`, each with
@@ -98,6 +101,13 @@ the container**:
     530 s of work, a third of what the fast lane used to spend.
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
+  - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
+    work's tests on two public datasets (today the archives' shape checks and the best-focus score on CHO). They are fetched by
+    `scripts/fetch_public_data.py` into `$ALLWELL_PUBLIC_DATA_DIR` (default
+    `~/.cache/allwell-zstack-data`), checked against a recorded size and SHA-256,
+    and never committed. A fetch the network refuses **skips** the test with the
+    reason; `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets, makes it a failure.
+    ARCHITECTURE.md §10.9.
 
   Each lane has its own gate, and on a branch it runs **only the test files the
   change can reach** — `scripts/test.sh --nanowell` / `--nanowell-features` /
@@ -154,12 +164,17 @@ the container**:
   touch the UI. A test that drives a control and asserts what reached a spec,
   argv, state or file is *behaviour* and must not join the roster, or CI stops
   running it.
-- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~50
-  minutes with two workers, slow lane): four datasets × desk / phone upright / phone sideways /
+- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 78
+  minutes at its default of three cases at a time, slow lane. The file is one module, so it runs on one xdist worker
+  whatever the worker count; its parallelism is `PARALLEL_CASES`. The first five datasets' 35 cases are documented at
+  about 7,500 s of work, which is ~42 minutes three at a time and ~62 two at a time (not re-measured); the sixth's
+  (`cho`, the public CHO stacks, skipped where the archive is not cached) were measured at 2,142 s for its seven cases
+  run three at a time. 42 + 36 is the 78; run two at a time, expect about 100): six datasets × desk / phone upright / phone sideways /
   iPhone Duo unfolded upright / unfolded sideways / folded / a 16:9 tablet sideways (1280×720), each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It
-  cannot see what appears only once a control is pressed — §7.10. Run it with `scripts/test.sh
+  cannot see what appears only once a control is pressed — §7.10 — except the `stacks` and `cho` datasets' Z bar, which the tour steps
+  to plane 2 with the `.` key (`"<page> ▸ plane 2"`). Run it with `scripts/test.sh
   tests/test_every_page_renders.py -m ""` whenever a page's layout or a plot's
   fit changes; `ALLWELL_PAGE_SHOTS=<dir>` saves a PNG per page. ARCHITECTURE.md
   §10.4 has the mechanism.
@@ -214,7 +229,7 @@ one that is wedged:
 | Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`), as is the fast lane's; the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
 | Fast lane, 2 workers (what CI's runner gets) | ~4.1 min |
 | Fast lane, local, under contention from other work in the same container | roughly 2–3× that |
-| Fast lane, CI job end to end | add ~2 min for checkout and installing the test stack. The job cap is 20 min (`ci.yml`): run whole on `main` the job took 12 min, and a run of the track editor's branch passed 15 min at 99% |
+| Fast lane, CI jobs end to end | the lane is split across two jobs by test file (`ALLWELL_SHARD`, `tests/_lanes.py::shard_of`), each about half the lane, plus ~2 min for checkout and installing the test stack, and installing Qt's system libraries has taken anywhere from under 1 min to 10. Each job's cap is 20 min (`ci.yml`): whole, the lane took 12–13 min on a runner, which left too little room when that install was slow |
 | One slow-lane file of ~15 full-app tests | ~3.5 min, i.e. ~14 s per app construction |
 
 Treat a lane that has crept well past that as a harness regression, not as a
@@ -457,7 +472,7 @@ a subagent:
    watch that stops or a notification that is lost. Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its 50 minutes plus margin. The
+   and for the every-page render test its ~78 minutes plus margin. The
    check-in's message says to run `python scripts/lane_status.py --lane <name>`
    and names the lane and commit, so it still makes sense after a compaction.
    This is pre-authorized (§6).
@@ -795,6 +810,19 @@ has lost the ability to trust any of it. Same voice rule as the docs — normal
 prose, written for someone who has not read this conversation. Rewrite the
 affected section rather than appending "EDIT:" notes; the body is a description,
 not a log.
+
+**Arm the usage-limit restart first, because it cannot be armed afterwards.** Once the session reaches its
+quota it can make no further calls, so a restart scheduled "when the limit hits" is never scheduled. Instead,
+the first thing a session does on long work is arm a `send_later` restart for five and a half hours after the session
+starts, so it lands after the next quota block has begun rather than before it (a quota block is five hours,
+and a restart set for exactly five fired while the limit was still in force), and keep one armed for as long
+as the work goes on: when it fires while the session is still working, re-arm the next one five and a half
+hours ahead, and when the work ends, delete it. Its message says
+what was in flight (rows, agents, branches, the tracker), so a session woken after a limit carries on from
+the tracker rather than from memory. It needs no permission, under the same standing grant as the check-ins
+below. A time the user gives for a particular restart replaces it for that restart.
+
+**Unfinished agent work goes to GitHub every ten minutes.** A worker or reviewer that is stopped by a usage limit, a container reclaim or a restart loses whatever it had not committed and pushed, and its transcript lives only in the container. So whenever subagents are working on a branch of their own, the orchestrating session runs a background loop that, every ten minutes, (1) snapshots each agent worktree's uncommitted changes as a commit on top of the agent's HEAD and force-pushes it to `wip/<agent-dir>` — built from a temporary copy of the index (`GIT_INDEX_FILE`, `git add -A`, `write-tree`, `commit-tree`), so the agent's own index, worktree and branch are never touched, and skipping any tree holding `.env`, credential or secret files — and (2) pushes the agents' gzipped transcripts and the orchestrator's briefs and state notes to a transcripts branch, refusing any file that holds a token or the user's email. Start it in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
 
 **Scheduling your own check-ins is pre-authorized.** `send_later` (and the
 equivalent self-wakeup tools) needs no permission — standing grant, never ask.

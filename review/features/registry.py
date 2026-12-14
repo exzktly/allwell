@@ -679,6 +679,13 @@ def _svc_cell_gating_load_threshold_count_on():
     return cell_gating_load_threshold_count_on
 
 
+def _svc_cell_gating_load_threshold_spots3d_on():
+    from review.features.home.cell_gating.controller import (
+        cell_gating_load_threshold_spots3d_on,
+    )
+    return cell_gating_load_threshold_spots3d_on
+
+
 def _svc_cell_gating_load_threshold_frac_on():
     from review.features.home.cell_gating.controller import (
         cell_gating_load_threshold_frac_on,
@@ -724,6 +731,13 @@ def _svc_cell_gating_threshold_count_on_changed():
         cell_gating_on_threshold_count_on_change,
     )
     return cell_gating_on_threshold_count_on_change
+
+
+def _svc_cell_gating_threshold_spots3d_on_changed():
+    from review.features.home.cell_gating.controller import (
+        cell_gating_on_threshold_spots3d_on_change,
+    )
+    return cell_gating_on_threshold_spots3d_on_change
 
 
 def _svc_cell_gating_threshold_frac_on_changed():
@@ -928,6 +942,10 @@ def _loaded_playground(ctx) -> None:
     pg = ctx.state.feature_slice("playground")
     if pg is not None:
         pg.clear_caches()
+        from review.features.image_browser.playground import controller
+
+        controller.settle_default_radius(ctx)      # a new dataset may record another pixel size
+        controller.refresh_controls(ctx)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1559,6 +1577,8 @@ def _features() -> list[FeatureDescriptor]:
                               "cell_gating.show": _svc_cell_gating_show,
                               "cell_gating.threshold_count_on_changed":
                                   _svc_cell_gating_threshold_count_on_changed,
+                              "cell_gating.threshold_spots3d_on_changed":
+                                  _svc_cell_gating_threshold_spots3d_on_changed,
                               "cell_gating.threshold_frac_on_changed":
                                   _svc_cell_gating_threshold_frac_on_changed,
                               "cell_gating.load_cell_areas":
@@ -1568,6 +1588,8 @@ def _features() -> list[FeatureDescriptor]:
                                   "cell_gating_read_owed_cell_areas"),
                               "cell_gating.load_threshold_count_on":
                                   _svc_cell_gating_load_threshold_count_on,
+                              "cell_gating.load_threshold_spots3d_on":
+                                  _svc_cell_gating_load_threshold_spots3d_on,
                               "cell_gating.load_threshold_frac_on":
                                   _svc_cell_gating_load_threshold_frac_on,
                               "cell_gating.build_subtab":
@@ -1902,8 +1924,8 @@ def _register_mask_source(registry: FeatureRegistry) -> None:
     if registry.get("Tracking") is None:
         return
 
-    def _edit(ctx, well, fov, tp, original):
-        return _import_attr("review.data.effective_mask_source", "edit_frame")(ctx, well, fov, tp, original)
+    def _edit(ctx, well, fov, tp, original, plane_indices=None):
+        return _import_attr("review.data.effective_mask_source", "edit_frame")(ctx, well, fov, tp, original, plane_indices)
 
     def _signature(ctx, well):
         return _import_attr("review.data.effective_mask_source", "signature")(ctx, well)

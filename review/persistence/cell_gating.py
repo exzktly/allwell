@@ -7,7 +7,7 @@ import logging
 _logger = logging.getLogger("review")
 
 
-def save_to_pipeline_info(ctx) -> None:
+def save_to_pipeline_info(ctx) -> bool:
     """Persist non-default cell gating params to pipeline_info.json.
 
     Called from the Cell Gating tab whenever the user edits a value. Silently
@@ -20,16 +20,22 @@ def save_to_pipeline_info(ctx) -> None:
     ``fluor_gates`` is snapshotted via the core accessor (which iterates the
     fluor channels and applies the 0.0 default), matching the historical block —
     ratio entries stay out of ``fluor_gates`` exactly as before.
+
+    Returns True when the save was **refused** because the sidecar's block changed under Review (see
+    :func:`_sidecar_moved_under_review`); the caller must then not apply the edit it was saving.
     """
     state = ctx.state
     if not state.dataset.data_dir:
-        return
+        return False
+    if _sidecar_moved_under_review(ctx):
+        return True
     from review.core.channel_state_controller import (
         stored_fluor_gates,
         seg_channel_token_of,
     )
     from review.domain.gating_state import (
         build_gating_block,
+        count_cutoff_values,
         save_gating_to_pipeline_info,
     )
     cg = state.cell_gating
@@ -52,10 +58,67 @@ def save_to_pipeline_info(ctx) -> None:
         # default, so the block builder needs to know which channel it is to
         # diff each value against the right one.
         seg_channel_token=seg_channel_token_of(ctx),
-        thresh_count_on=dict(cg.thresh_count_on),
         fov_selection=_sorted_or_none(cg.fov_selection),
+        # Each count cutoff bank (the voxel count's, the 3-D spot count's) is its own keyword and its own sidecar row.
+        **count_cutoff_values(cg),
     )
     save_gating_to_pipeline_info(state.dataset.data_dir, block)
+    _note_sidecar_block(ctx)
+    # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
+    cg.notice_after_pass = None
+    return False
+
+
+SIDECAR_MOVED_NOTICE = (
+    "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values and "
+    "your last edit was not saved; make it again if you still want it."
+)
+
+
+def _note_sidecar_block(ctx, block: dict | None = None) -> None:
+    """Record the sidecar's ``cell_gating`` block as Review now holds it (see ``CellGatingState.sidecar_seen``).
+
+    *block* is the block the caller has just read and is about to apply; passing it records exactly that block, so no
+    second read can see a file a run rewrote in between. Without it the file is read here (after Review's own write).
+    """
+    import copy
+    from review.domain.gating_state import read_gating_params
+
+    if block is None:
+        block = read_gating_params(ctx.state.dataset.data_dir)
+    ctx.state.cell_gating.sidecar_seen = copy.deepcopy(block or {})
+
+
+def _sidecar_moved_under_review(ctx) -> bool:
+    """Whether the sidecar's ``cell_gating`` block is no longer the one Review holds, and if so, take it in.
+
+    A save writes the whole block from the live slice. After an Analyze run that finished without handing the
+    dataset to Review (it failed, was suspended, or the window never reloaded), the file carries the run's
+    thresholds, automatic records and Z stamp while the slice still holds the ones from before, so the save would put
+    the old values back and — their automatic records gone — make them the user's. So the file is compared with the
+    block Review last read or wrote; when it differs, the block is re-read into the slice, nothing is written, and the
+    status line says so. The edit that triggered the save is not kept: it was made against thresholds that no longer
+    stand, and the user sees the run's values and decides again.
+    """
+    cg = ctx.state.cell_gating
+    if cg.sidecar_seen is None:
+        return False
+    from review.domain.gating_state import read_gating_params
+
+    on_disk = read_gating_params(ctx.state.dataset.data_dir) or {}
+    if on_disk == cg.sidecar_seen:
+        return False
+    _logger.info("cell_gating in %s changed since Review read it; re-reading it instead of saving over it",
+                 ctx.state.dataset.data_dir)
+    # Recorded before the restore, from the block the restore applies: the restore kicks a gating pass whose own
+    # status lines would otherwise race this, and a second read could see a newer file than the one applied.
+    _note_sidecar_block(ctx, on_disk)
+    restore_gating_block(ctx, on_disk)
+    ctx.notify.set_status(SIDECAR_MOVED_NOTICE)
+    # The pass the restore kicks overwrites the status line ("Applying cell gating", "Cell gating applied."), so the
+    # notice is posted again when that pass ends (``_cell_gating_on_finished`` / ``_cell_gating_on_failed``).
+    cg.notice_after_pass = SIDECAR_MOVED_NOTICE
+    return True
 
 
 def load_from_pipeline_info(ctx) -> bool:
@@ -77,6 +140,7 @@ def load_from_pipeline_info(ctx) -> bool:
         return False
     from review.domain.gating_state import read_gating_params
     block = read_gating_params(state.dataset.data_dir)
+    _note_sidecar_block(ctx, block)
     if not block:
         return False
     return apply_gating_block(ctx, block)
@@ -129,6 +193,8 @@ def clear_from_pipeline_info(ctx) -> None:
     if data_dir:
         # An empty block removes the key outright — see save_gating_to_pipeline_info.
         save_gating_to_pipeline_info(data_dir, {})
+        _note_sidecar_block(ctx)
+        ctx.state.cell_gating.notice_after_pass = None
 
 
 def restore_gating_block(ctx, block) -> None:
@@ -141,11 +207,12 @@ def restore_gating_block(ctx, block) -> None:
     values), and the worker kick refreshes the Included flags every plot reads.
     Best-effort — a missing / empty / all-default block still resets + refreshes.
     """
+    from review.domain.gating_state import CUTOFF_BANKS
     cg = ctx.state.cell_gating
     previous = _fov_selection_of(ctx)
     cg.fluor_gates.clear()
-    cg.thresh_frac_on.clear()
-    cg.thresh_count_on.clear()
+    for bank in CUTOFF_BANKS:
+        getattr(cg, bank.values_attr).clear()
     cg.scatter_gates = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
@@ -220,10 +287,11 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     ``CellGatingState`` slice *cg*. Pure state mutation — no widgets, no worker.
 
     R6 + Epic-cellgating: the typed slice is the source of truth. Additive for
-    ``fluor_gates`` / ``thresh_frac_on`` / ``thresh_count_on`` (only keys the
+    ``fluor_gates`` / ``thresh_frac_on`` / ``thresh_count_on`` / ``thresh_spots3d_on`` (only keys the
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
+    from review.domain.gating_state import CUTOFF_BANKS
     # ``cell_area_threshold`` is retired from this block — the QC layer now owns
     # cell-area gating and migrates any legacy value (see QCParams.from_pipeline_info).
     applied = False
@@ -237,28 +305,18 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
             cg.fluor_gates[str(ch)] = fval
             applied = True
 
-    thresh_frac_on = block.get("thresh_frac_on") or {}
-    if isinstance(thresh_frac_on, dict):
-        for ch, val in thresh_frac_on.items():
-            try:
-                fval = float(val)
-            except (ValueError, TypeError):
-                continue
-            cg.thresh_frac_on[str(ch)] = fval
-            applied = True
-
-    # Absent on every sidecar written before count metrics carried their own
-    # cutoff. Nothing to migrate: the accessor's default then applies, which is
-    # the value that makes those plots draw at all.
-    thresh_count_on = block.get("thresh_count_on") or {}
-    if isinstance(thresh_count_on, dict):
-        for ch, val in thresh_count_on.items():
-            try:
-                fval = float(val)
-            except (ValueError, TypeError):
-                continue
-            cg.thresh_count_on[str(ch)] = fval
-            applied = True
+    # Each ON-cutoff bank reads alike. A bank's row is absent from every sidecar written before it existed (the count
+    # cutoff, then the 3-D spot cutoff, arrived later); nothing to migrate: the bank's default then applies.
+    for bank in CUTOFF_BANKS:
+        stored = block.get(bank.values_attr) or {}
+        if isinstance(stored, dict):
+            for ch, val in stored.items():
+                try:
+                    fval = float(val)
+                except (ValueError, TypeError):
+                    continue
+                getattr(cg, bank.values_attr)[str(ch)] = fval
+                applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already
     # carry their axis columns, so they are usable straight from the sidecar.

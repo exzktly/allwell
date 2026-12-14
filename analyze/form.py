@@ -21,7 +21,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QHBoxLayout, QLabel, QLineEdit,
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -41,6 +41,7 @@ from analyze.pinfo import AnalyzePipelineInfoMixin
 from analyze.presets import AnalyzePresetsMixin
 from analyze.nanowell_hook import nanowell_section_mixin
 from analyze.tracking_hook import tracking_section_mixin
+from analyze.z_stack_section import ZStackSection
 from analyze.qc_section import AnalyzeQCSectionMixin
 from analyze.run_footer import AnalyzeRunFooterMixin
 from analyze.schema_section import AnalyzeSchemaSectionMixin
@@ -59,6 +60,9 @@ from util.schema import SCHEMA_FIELDS, DEFAULT_SCHEMA, DEFAULT_SEP  # noqa: F401
 from ui import buttons, theme
 from ui.text_roles import NOT_SET
 
+#: The fewest characters the segmentation method picker keeps room for; past that it draws its entry elided.
+_SEG_METHOD_MIN_CHARS = 16
+
 
 #: The nanowell section, or a stand-in that is nothing, by the build's profile (``analyze.nanowell_hook``).
 AnalyzeNanowellSectionMixin = nanowell_section_mixin()
@@ -67,7 +71,7 @@ AnalyzeTrackingSectionMixin = tracking_section_mixin()
 
 
 class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
-                          AnalyzeNanowellSectionMixin, AnalyzeTrackingSectionMixin, AnalyzeSectionSummaryMixin,
+                          AnalyzeNanowellSectionMixin, AnalyzeTrackingSectionMixin, ZStackSection, AnalyzeSectionSummaryMixin,
                           AnalyzePipelineInfoMixin, AnalyzePresetsMixin, AnalyzeQCSectionMixin,
                           AnalyzeRunFooterMixin, AnalyzeRunScopeMixin,
                           AnalyzeSchemaSectionMixin, AnalyzeAutoThresholdSectionMixin,
@@ -86,6 +90,8 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._build_data_section(parent)
         self._build_schema_section(parent)
         self._build_channels_section(parent)
+        # Shown only once the input scan finds Z stacks.
+        self._build_z_stack_section(parent)
         self._build_segmentation_section(parent)
         self._refresh_schema_preview()
         # Shown only for a nanowell plate (Plate type, in Channels).
@@ -161,6 +167,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # The state follows the display on every change, typed or set (a pick, a preset, a sidecar, a queued job),
         # before anything reacts to it; every reader reads the state.
         self._input_edit.textChanged.connect(lambda text: setattr(self._form_state, "input_dir", text))
+        self._input_edit.textChanged.connect(lambda _: self._on_input_path_changed())
         self._input_edit.textChanged.connect(lambda _: (self.forget_carried_run_problems(), self._refresh_output()))
         self._form_binder.refresh()
 
@@ -204,6 +211,10 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         widget, adapter = build_control(SEG_METHOD, seg_row, store=self._form_binder.store)
         self._form_binder.attach(SEG_METHOD, widget, adapter, home=SEG_METHOD.place.home)
         self._seg_method_cb = widget
+        # Its width is the row's, not its longest entry's: "Classical (threshold + watershed)" in a wider fallback font made
+        # this row, and with it the form, wider than the sidebar. A chosen entry too long for the field is drawn elided.
+        self._seg_method_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._seg_method_cb.setMinimumContentsLength(_SEG_METHOD_MIN_CHARS)
         self._seg_method_cb.currentIndexChanged.connect(self._follow_seg_method)
         seg_row.layout().addWidget(self._seg_method_cb, 1)
         self._form_binder.refresh()          # fills the methods and shows the state's, now that it is in its row
@@ -229,6 +240,15 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # (analyze.seg_params.AnalyzeSegParamsMixin).
         self._build_seg_param_stack(sec)
         self._refresh_segmentation_hints()
+
+    def _focus_cut_setting_json(self) -> str | None:
+        """The Z setting the focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. The box shows a
+        cut only while the card reads the setting it is for (``_sync_focus_min_for_z``), so this is the card's setting."""
+        import json
+
+        if not self._form_state.focus_min.strip():
+            return None
+        return json.dumps(self._focus_z_now())
 
     def _collect_run_options(self) -> dict:
         """The form's fields as one run-options dict. Every numeric field is
@@ -288,16 +308,21 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             qc_min_solidity=self._form_state.qc_min_solidity.strip(),
             measure_focus=self._form_state.measure_focus,
             focus_min=self._form_state.focus_min.strip(),
+            focus_min_z_setting=self._focus_cut_setting_json(),
             phase_token=self._phase_token(),
             segmentation_method=method,
             cytoplasm_token=cyto,
             min_nucleus_area_px=self._form_state.min_nucleus_area.strip(),
             cellpose_model=self._form_state.cellpose_model,
+            classical_foreground=self._form_state.classical_foreground,
+            classical_seeds=self._form_state.classical_seeds,
+            expected_nucleus_um=self._form_state.expected_nucleus_um.strip(),
             cellpose_diameter=self._form_state.cellpose_diameter.strip(),
             cellpose_flow_threshold=self._form_state.cellpose_flow_threshold.strip(),
             cellpose_cellprob_threshold=self._form_state.cellpose_cellprob_threshold.strip(),
             cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
             **self._nanowell_option_values(),
             **self._tracking_option_values(),
+            **self._z_option_values(),
         )
         return opts

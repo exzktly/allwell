@@ -417,6 +417,7 @@ _ROSTER_MARKS = {
     "NANOWELL_E2E_FILES": ("nanowell_e2e", "--nanowell"),
     "NANOWELL_FEATURE_FILES": ("nanowell_feature", "--nanowell-features"),
     "REMOTE_FILES": ("remote_lane", "--remote"),
+    "PUBLIC_DATA_FILES": ("public_data", "--public-data"),
     "UI_LANE_FILES": ("ui_lane", "--ui"),
 }
 
@@ -476,14 +477,14 @@ def test_a_nanowell_test_file_joins_a_nanowell_roster():
     lane, which is how the fast lane came to spend a third of its time on them."""
     from tests._lanes import NANOWELL_E2E_FILES, NANOWELL_FEATURE_FILES, UI_LANE_FILES
 
-    import re
 
     here = Path(__file__).resolve().parent
     rostered = set(NANOWELL_E2E_FILES) | set(NANOWELL_FEATURE_FILES) | set(UI_LANE_FILES)
     # Exempt by what they are, not by name: a full-app file is ``slow`` and in no
     # fast lane, and a whole-tree guard runs on every push.
-    exempt = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
-                        r"|python_sources|parsed_sources|root_modules)\b")
+    from tests._lanes import FULL_APP_OR_WHOLE_TREE
+
+    exempt = FULL_APP_OR_WHOLE_TREE
     loose = sorted(p.name for p in here.glob("test_nanowell*.py")
                    if p.name not in rostered and not exempt.search(p.read_text(encoding="utf-8")))
     assert not loose, f"nanowell test files in no roster (tests/_lanes.py): {loose}"
@@ -491,10 +492,11 @@ def test_a_nanowell_test_file_joins_a_nanowell_roster():
 
 def test_no_guard_is_in_a_lane():
     """A guard reads the whole tree, so any change can break it: it runs on every push."""
-    import re
 
     here = Path(__file__).resolve().parent
-    whole_tree = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+    from tests._lanes import WHOLE_TREE_GUARD
+
+    whole_tree = WHOLE_TREE_GUARD
     offenders = [name for roster in _rosters().values() for name in roster
                  if whole_tree.search((here / name).read_text(encoding="utf-8"))]
     assert not offenders, f"guards in a gated or local-only lane: {offenders}"
@@ -502,12 +504,13 @@ def test_no_guard_is_in_a_lane():
 
 def test_no_full_app_file_is_in_the_ui_lane():
     """A full-app test there is ``slow`` already; listing it here says nothing true."""
-    import re
 
     from tests._lanes import UI_LANE_FILES
 
     here = Path(__file__).resolve().parent
-    full_app = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
+    from tests._lanes import FULL_APP_FIXTURES
+
+    full_app = FULL_APP_FIXTURES
     offenders = [name for name in UI_LANE_FILES
                  if full_app.search((here / name).read_text(encoding="utf-8"))]
     assert not offenders, f"full-app files in the UI roster: {offenders}"
@@ -527,7 +530,7 @@ def test_the_script_runs_each_roster_in_its_own_lane_only():
     root = Path(__file__).resolve().parents[1]
     script = (root / "scripts" / "test.sh").read_text()
     fast = script.split('FAST="', 1)[1].split('"', 1)[0]
-    for mark in ("nanowell_e2e", "nanowell_feature", "remote_lane"):
+    for mark in ("nanowell_e2e", "nanowell_feature", "remote_lane", "public_data"):
         assert f"not {mark}" in fast, f"the fast lane runs the {mark} tests"
     assert "ui_lane" not in fast, "the local fast lane no longer runs the UI tests"
     assert 'MARK="$FAST"' in script
@@ -541,12 +544,12 @@ def test_ci_runs_every_gated_lane_behind_its_gate_and_never_the_ui_tests():
     workflow = (root / ".github" / "workflows" / "ci.yml").read_text()
     assert "scripts/test.sh --no-ui --junitxml=" in workflow, "CI's fast lane runs the UI tests"
     assert "scripts/test.sh --ui" not in workflow, "a CI job runs the UI tests"
-    for flag in ("--nanowell", "--nanowell-features", "--remote"):
+    for flag in ("--nanowell", "--nanowell-features", "--remote", "--public-data"):
         assert f"scripts/test.sh {flag} --junitxml=" in workflow, f"CI no longer runs {flag}"
-    for gate in ("nanowell-e2e", "nanowell-features", "remote"):
+    for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data"):
         assert f"python scripts/lane_needed.py {gate} --base" in workflow, f"CI skips the {gate} gate"
-    assert workflow.count("full-ci") >= 4, "a job no longer runs whole under the full-ci label"
-    assert workflow.count("python scripts/junit_gate.py") >= 4, \
+    assert workflow.count("full-ci") >= 5, "a job no longer runs whole under the full-ci label"
+    assert workflow.count("python scripts/junit_gate.py") >= 5, \
         "a CI test run is not gated on its JUnit report"
 
 
@@ -556,7 +559,7 @@ def test_preflight_runs_every_gated_lane_behind_its_gate():
     root = Path(__file__).resolve().parents[1]
     preflight = (root / "scripts" / "preflight.sh").read_text()
     for flag, gate in (("--nanowell", "nanowell-e2e"), ("--nanowell-features", "nanowell-features"),
-                       ("--remote", "remote")):
+                       ("--remote", "remote"), ("--public-data", "public-data")):
         assert re.search(rf'gated_lane "[^"]+" {flag} {gate}\n', preflight), f"preflight skips {flag}"
 
 
@@ -579,7 +582,7 @@ def test_each_gate_sees_its_tests_helpers_and_the_files_its_tests_name():
     assert lane.path_reason("nanowell-features", "tests/test_nanowell_form.py") == "a test file in this lane"
     assert lane.path_reason("nanowell-e2e", "tests/test_nanowell_form.py") == ""
     assert lane.path_reason("remote", "tests/test_nanowell_form.py") == ""
-    for gate in ("nanowell-e2e", "nanowell-features", "remote"):
+    for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data"):
         assert lane.path_reason(gate, "scripts/test.sh").startswith("lane surface"), gate
         assert "process_microscopy.py" in lane.named_files(gate, tracked), gate
         for path in ("startup/mpl_bootstrap.py", "services/acquisition_transport.py", "pipeline/czi_read.py",
@@ -591,3 +594,50 @@ def test_an_unanswerable_diff_runs_the_lane():
     """No base to compare with must mean "run it", never a silent skip."""
     lane = _lane_needed_module()
     assert lane.main(["remote", "--base", "no-such-ref-anywhere"]) == 0
+
+
+def test_ci_splits_the_fast_lane_across_as_many_jobs_as_the_shard_count():
+    """CI's fast lane runs in ``FAST_LANE_SHARDS`` jobs, each with ``ALLWELL_SHARD=k/N``; a matrix that disagreed
+    with the count would run some files twice and others never."""
+    import re
+
+    from tests._lanes import FAST_LANE_SHARDS
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github" / "workflows" / "ci.yml").read_text()
+    job = workflow.split("\n  test:\n", 1)[1].split("\n  nanowell:\n", 1)[0]
+    matrix = re.search(r"shard: \[([0-9, ]+)\]", job)
+    assert matrix, "the fast-lane job is no longer split"
+    assert [int(k) for k in matrix.group(1).split(",")] == list(range(1, FAST_LANE_SHARDS + 1))
+    assert f"ALLWELL_SHARD: ${{{{ matrix.shard }}}}/{FAST_LANE_SHARDS}" in job
+    assert "fail-fast: false" in job, "one half's failure would cancel the other and hide its result"
+
+
+def test_every_test_file_is_in_exactly_one_shard():
+    from tests._lanes import FAST_LANE_SHARDS, parse_shard, shard_of
+    names = sorted(p.name for p in Path(__file__).parent.glob("test_*.py"))
+    shards = [shard_of(name, FAST_LANE_SHARDS) for name in names]
+    assert set(shards) == set(range(1, FAST_LANE_SHARDS + 1))
+    assert min(shards.count(k) for k in set(shards)) > len(names) // (2 * FAST_LANE_SHARDS), "a shard is nearly empty"
+    assert parse_shard("") is None and parse_shard("2/2") == (2, 2)
+    for bad in ("0/2", "3/2", "2", "a/b"):
+        with pytest.raises(ValueError):
+            parse_shard(bad)
+
+
+def test_a_shard_collects_only_its_own_files():
+    """Through the real collection hook: two files in different shards, each kept by its own shard alone."""
+    import sys
+
+    from tests._lanes import shard_of
+    root = Path(__file__).resolve().parents[1]
+    names = sorted(p.name for p in (root / "tests").glob("test_*.py") if p.stat().st_size < 4000)
+    one = next(n for n in names if shard_of(n, 2) == 1)
+    two = next(n for n in names if shard_of(n, 2) == 2)
+    for k, mine, other in ((1, one, two), (2, two, one)):
+        env = {**os.environ, "ALLWELL_SHARD": f"{k}/2", "QT_QPA_PLATFORM": "offscreen"}
+        env.pop("PYTEST_XDIST_WORKER", None)
+        out = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--collect-only", "-q",
+                              "-n", "0", f"tests/{mine}", f"tests/{other}"],
+                             cwd=root, env=env, capture_output=True, text=True, timeout=300).stdout
+        assert f"<Module {mine}>" in out, out[-2000:]
+        assert f"<Module {other}>" not in out and "deselected" in out, f"shard {k} collected {other}\n" + out[-2000:]

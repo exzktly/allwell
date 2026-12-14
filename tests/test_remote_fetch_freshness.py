@@ -127,6 +127,22 @@ def test_a_forced_well_is_always_fetched(tmp_path):
     assert f._already_local("C08") is None
 
 
+def test_only_the_runs_own_csv_makes_a_well_already_complete_locally(tmp_path):
+    """A well absent from ``expected_wells`` is skipped only when *its* CSV is here: ``other_A01.csv`` beside a
+    complete out.zip is another prefix's file, and the any-prefix glob this replaced took it for the well's."""
+    run = _run(tmp_path)
+    with zipfile.ZipFile(tmp_path / "A01_out.zip", "w") as zf:
+        zf.writestr("A01_f0_t0.tif", b"x")
+    (tmp_path / "other_A01.csv").write_text("well,cell\nA01,1\n")
+    f = remote_fetch.Fetcher.__new__(remote_fetch.Fetcher)
+    f.run = run
+    assert "A01" not in run.expected_wells
+    assert f._already_local("A01") is None
+
+    (tmp_path / "measurements_A01.csv").write_text("well,cell\nA01,1\n")
+    assert f._already_local("A01") == "already complete locally and untouched by this run"
+
+
 def test_an_unforced_complete_well_is_still_skipped(tmp_path):
     """Deliberate: re-pulling a well this run produced nothing for costs a full
     per-well transfer to replace a file with itself."""
@@ -153,6 +169,8 @@ class _Verifier:
     def __init__(self, run, remote_wells):
         self._run = run
         self._remote = set(remote_wells)
+        self._part_way = set()
+        self._finished_only = None            # a plain run: every well with output; a Resume sets its sealed wells
 
     def _list_remote_completed_wells(self):
         return self._remote
@@ -283,6 +301,8 @@ class _Reconciler:
     def __init__(self, run, remote_wells):
         self._run = run
         self._remote = set(remote_wells)
+        self._part_way = set()
+        self._finished_only = None            # a plain run: every well with output; a Resume sets its sealed wells
 
     def _list_remote_completed_wells(self):
         return self._remote
@@ -309,11 +329,42 @@ def test_every_well_is_classified_in_a_file_beside_the_outputs(tmp_path):
     assert "force: True" in report
 
 
+def test_the_reconciliation_names_the_wells_a_resume_left_part_way(tmp_path):
+    """A Resume's verifier counts only the sealed wells as "finished on the remote", so the line says that and lists
+    the unsealed ones beside it, in the summary and in the report: "N fetched (of N with output)" while part-way
+    wells were dropped from both numbers read as a complete accounting."""
+    run = _run(tmp_path)
+    run.expected_wells.add("A01")
+    rec = _Reconciler(run, {"A01"})
+    rec._part_way = {"C03", "B02"}
+    rec._finished_only = {"A01"}
+
+    summary = remote_fetch.FetchedOutputVerifier._reconcile_fetch(rec, log=lambda _m: None)
+
+    assert summary == ("[remote] fetch reconciliation: 1 fetched (of 1 finished on the remote; "
+                       "part way and left there: B02, C03).\n")
+    report = (tmp_path / "remote_fetch_report.txt").read_text()
+    assert "wells finished on the remote: 1\n" in report
+    assert "wells part way on the remote, left there: B02, C03\n" in report
+
+
+def test_a_plain_run_counts_wells_with_output_not_wells_finished(tmp_path):
+    """Only a Resume knows which wells finished (it reads the seals). A plain run's listing is every well with an
+    archive, so its summary and report must not say "finished"."""
+    run = _run(tmp_path)
+    run.expected_wells.add("A01")
+
+    summary = remote_fetch.FetchedOutputVerifier._reconcile_fetch(_Reconciler(run, {"A01"}), log=lambda _m: None)
+
+    assert summary == "[remote] fetch reconciliation: 1 fetched (of 1 with output on the remote).\n"
+    assert "wells with output on the remote: 1\n" in (tmp_path / "remote_fetch_report.txt").read_text()
+
+
 def test_the_summary_accounts_for_every_well_the_report_lists(
         tmp_path, monkeypatch):
     """The parts have to sum to the whole, on the day a state is added.
 
-    The summary sits directly under "wells with output on the remote: N", so a
+    The summary sits directly under "wells finished on the remote: N", so a
     bucket it drops is a well the per-well lines name and the tally does not.
     That happened once with a fixed four-outcome list, which lost ``failed``;
     it was then re-created by driving the tally off the phrase table, which
@@ -384,7 +435,7 @@ def test_the_summary_accounts_for_every_well_it_names(tmp_path, monkeypatch):
     The summary named a fixed four outcomes, so a well recorded ``failed`` — the
     state this run's own Fetcher writes when output arrives and cannot be
     materialised — appeared in the per-well lines and in none of the numbers.
-    The tally sat directly under "wells with output on the remote: N" and no
+    The tally sat directly under "wells finished on the remote: N" and no
     longer added up to N, which is a report quietly dropping the one outcome a
     user most needs to see.
     """

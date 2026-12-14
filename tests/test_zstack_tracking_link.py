@@ -134,7 +134,7 @@ def test_a_2d_run_keeps_the_model_it_was_given_and_says_nothing_about_volumes(tm
     assert "whole volume" not in capsys.readouterr().err
 
 
-def test_a_run_with_the_other_model_is_not_reused_for_a_volume(tmp_path, monkeypatch):
+def test_a_volume_run_asked_for_either_model_reuses_the_ctc_links(tmp_path, monkeypatch):
     """The reuse key holds the model that linked, so a volume run asked for ``general_2d`` and one asked for ``ctc`` are the
     same run (both link with ``ctc``): the second carries the first's links instead of linking again."""
     linker = wf.install_stubs(monkeypatch)
@@ -161,6 +161,17 @@ def test_the_cli_accepts_whole_volume_with_tracking_and_keeps_the_chosen_model()
     z_options_from_args(args, refuse)
     options = tracking_options_from_args(args, refuse)
     assert options["model"] == "general_2d" and options["z"]["handling"] == "volume"
+
+
+def test_the_run_info_block_names_the_model_that_links_a_volume():
+    from pipeline.tracking_launch import tracking_block_from_options
+
+    def block(model, handling):
+        options = {"mode": "greedy", "model": model, "drift": True, "interval_min": None, "z": {"handling": handling}}
+        return tracking_block_from_options(options)["model"]
+
+    assert [block("general_2d", "volume"), block("ctc", "volume")] == ["ctc", "ctc"]
+    assert [block("general_2d", "max"), block("ctc", None)] == ["general_2d", "ctc"]
 
 
 # the self-test --------------------------------------------------------------------------------------------------------

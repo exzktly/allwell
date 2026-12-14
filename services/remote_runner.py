@@ -227,7 +227,9 @@ class RemoteRunner:
         self.env_selector, self._env_warning = _conda_env_selector(
             host.remote_python)
         #: Whether the run being built tracks its wells (``--track``), which the launch guard needs to resolve the
-        #: tracking interpreter. Set with ``env_selector`` by :meth:`_build_remote_argv`, the one place both are decided.
+        #: tracking interpreter: ``False``, ``True``, or ``"volume"`` for a run that tracks a whole volume, whose host must
+        #: also have passed the self-test's 3-D case (``services.remote_conda.tracking_need``). Set with ``env_selector`` by
+        #: :meth:`_build_remote_argv`, the one place both are decided.
         self.track_requested: bool | str = False
         self._run: _RemoteRun | None = None
         self._cache: DatasetCache = DatasetCache(host)

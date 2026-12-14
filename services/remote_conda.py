@@ -140,23 +140,26 @@ def tracking_need(argv) -> bool | str:
     for any other tracked run: the value the launch guard's ``track`` takes."""
     if not runs_tracking(argv):
         return False
+    return TRACK_VOLUME if _flag_value(argv, "--z_handling") == "volume" else True
+
+
+def _flag_value(argv, flag: str) -> str | None:
+    """The value of ``--flag value`` or ``--flag=value`` in *argv* (the first one), or ``None`` when absent or valueless."""
     words = [str(a) for a in argv]
-    volume = "--z_handling=volume" in words or any(
-        a == "--z_handling" and words[i + 1:i + 2] == ["volume"] for i, a in enumerate(words))
-    return TRACK_VOLUME if volume else True
+    for i, word in enumerate(words):
+        if word == flag:
+            return words[i + 1] if i + 1 < len(words) else None
+        if word.startswith(flag + "="):
+            return word.split("=", 1)[1]
+    return None
 
 
 def runs_cellpose(argv) -> bool:
     """Whether a pipeline argv segments with Cellpose: a nanowell run (its count is Cellpose's), or a Cellpose method."""
-    argv = [str(a) for a in argv]
-    if "--nanowell_format" in argv or any(a.startswith("--nanowell_format=") for a in argv):
+    words = [str(a) for a in argv]
+    if "--nanowell_format" in words or any(a.startswith("--nanowell_format=") for a in words):
         return True
-    for i, arg in enumerate(argv):
-        if arg == "--segmentation_method" and i + 1 < len(argv):
-            return argv[i + 1] in _CELLPOSE_METHODS
-        if arg.startswith("--segmentation_method="):
-            return arg.split("=", 1)[1] in _CELLPOSE_METHODS
-    return False
+    return _flag_value(words, "--segmentation_method") in _CELLPOSE_METHODS
 
 
 def describe_env(selector: EnvSelector) -> str:

@@ -2502,7 +2502,8 @@ A **Whole volume** run (from the Z stack card) is tracked in 3-D. General 2D lin
 linked with the Cell Tracking Challenge model whichever **Model** is chosen, and the section says which under **Model**
 (`The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the Cell Tracking Challenge model.`, or
 `A whole volume is linked in 3-D with the Cell Tracking Challenge model.` when that model is already chosen); the run log repeats it
-for each tracked well, and **Model** itself is left as chosen. A remote host set up before this was possible needs **Bootstrap** once
+for each tracked well, and **Model** itself is left as chosen. The volume is linked in voxel coordinates, with no scaling by the Z step,
+because Trackastra takes none. A remote host set up before this was possible needs **Bootstrap** once
 more before it can track a whole volume (its self-test then also links a 3-D case; until it has, the run says `the tracking self-test
 has no 3-D case; run Bootstrap` and measures the wells without tracking them).
 

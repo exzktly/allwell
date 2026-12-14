@@ -67,36 +67,9 @@ from util.zip_write import atomic_zip
 WEIGHTS_DIR = "~/.allwell-models/trackastra"
 #: The variable that moves the weights root, for a host whose home folder is not where the weights should sit.
 WEIGHTS_ENV = "ALLWELL_TRACK_WEIGHTS"
-#: The pretrained models the bootstrap fetches; ``general_2d`` is the one the self-test and a run use.
-MODELS: tuple[str, ...] = ("general_2d", "ctc")
-#: Each model's name as the Analyze form and the run log say it (the form's *Model* choice reads this, so the two cannot differ).
-MODEL_LABELS: dict[str, str] = {"general_2d": "General 2D", "ctc": "Cell Tracking Challenge"}
-#: The models that link ``(T, Z, Y, X)`` stacks. Trackastra 0.5.3 ships ``pretrained.json`` with ``"dimensionality": [2, 3]``
-#: for ``ctc`` and ``[2]`` for ``general_2d``, and ``general_2d`` raises ``ValueError: Expected 2D data, got 3D data`` on a
-#: volume (``trackastra/data/data.py`` and ``wrfeat.py``); the same refusal was measured on ``Fluo-N3DH-CHO`` (tracker M6,
-#: ruled Q135), where ``ctc`` linked the volumes (111 nodes, 100 links). The linking modes (``greedy``, ``greedy_nodiv``,
-#: ``ilp``) work on the graph of candidate edges the model scored, whatever the dimension, so each takes a volume.
-VOLUME_MODELS: tuple[str, ...] = ("ctc",)
-#: The model a whole-volume run links with: the first of :data:`VOLUME_MODELS`.
-VOLUME_MODEL: str = VOLUME_MODELS[0]
-
-
-def volume_model_note(model: str) -> str:
-    """The sentence a whole-volume tracked run says about its model (the run log and the Analyze form show it).
-
-    A model that takes volumes is named; one that does not (``general_2d``, 2-D only) is named with the reason it
-    is not the one used. The run links with :data:`VOLUME_MODEL` either way (:func:`model_for_volume`).
-    """
-    used = MODEL_LABELS[VOLUME_MODEL]
-    if model in VOLUME_MODELS:
-        return f"A whole volume is linked in 3-D with the {used} model."
-    return (f"The {MODEL_LABELS.get(model, model)} model links 2-D images only, so a whole volume is linked in 3-D "
-            f"with the {used} model.")
-
-
-def model_for_volume(model: str) -> str:
-    """The model that links a whole-volume run: *model* when it takes volumes, else :data:`VOLUME_MODEL`."""
-    return model if model in VOLUME_MODELS else VOLUME_MODEL
+from util.track_models import (  # noqa: F401  (re-exported: the models' names are this module's too)
+    MODEL_LABELS, MODELS, VOLUME_MODEL, VOLUME_MODELS, model_for_volume, volume_model_note,
+)
 
 
 class TrackingUnavailable(RuntimeError):
@@ -528,7 +501,9 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
 
     A whole-volume field holds ``depth`` planes of every frame in both stacks, raw and corrected, and Trackastra's two
     copies, so each of those terms is multiplied by ``depth`` (the voxel count); the single-member transient above is
-    a 2-D reduction's and is not."""
+    a 2-D reduction's and is not. **Host memory for 4-D input has not been measured**: tracker M6 recorded GPU memory only
+    (0.7 GB for the CHO volumes), so the figure is derived from the allocations Trackastra 0.5.3 makes, scaled by the voxel
+    count, and is the formula's and not a measurement."""
     rows, cols = shape_px
     need = depth * n_frames * rows * cols * (2 * (4 + image_itemsize) + 4 + 4)
     if stack_planes > 1:
@@ -1474,9 +1449,9 @@ _SELFTEST_CENTRES = ((20, 20), (20, 64), (20, 108), (64, 30), (64, 98), (108, 64
 _SELFTEST_MOVES = ((3, 0), (0, 4), (-2, 2), (5, 0), (0, -5), (-3, -3))
 _SELFTEST_LABELS_1 = (4, 6, 1, 5, 2, 3)
 _SELFTEST_RADIUS = 6
-#: The modes the self-test must pass. ``greedy_nodiv`` is left out because it runs the same ``track_greedy`` with
-#: ``allow_divisions=False``, so ``greedy`` already exercises its code; and only ``general_2d`` is self-tested,
-#: although ``ctc`` is offered.
+#: The modes the self-test must pass on 2-D frames, linked with ``general_2d``. ``greedy_nodiv`` is left out because it runs
+#: the same ``track_greedy`` with ``allow_divisions=False``, so ``greedy`` already exercises its code. ``ctc`` is self-tested
+#: on the 3-D case only (:data:`SELFTEST_VOLUME_MODE`); a 2-D run asked for ``ctc`` is not self-tested with it.
 SELFTEST_MODES: tuple[str, ...] = ("greedy", "ilp")
 #: The self-test's key for the 3-D case, which links :func:`selftest_frames_3d` with :data:`VOLUME_MODEL`; the marker holds
 #: it beside :data:`SELFTEST_MODES`, and ``services.remote_conda.TRACK_VOLUME_SELFTEST_MODE`` must equal it.

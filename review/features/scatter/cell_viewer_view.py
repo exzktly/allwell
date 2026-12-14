@@ -137,7 +137,7 @@ def measured_chips(ctx, address, channels: list[str], cache: dict | None = None)
     if not frame_load.dataset_has_z(ctx):
         return {}
     chips: dict[str, str] = {}
-    from review.data.cell_crop import volume_plane_for, volume_tile_view
+    from review.data.cell_crop import volume_plane_for
     from review.data.volume_mask import is_volume
 
     cache = {} if cache is None else cache
@@ -149,9 +149,9 @@ def measured_chips(ctx, address, channels: list[str], cache: dict | None = None)
     for channel in channels:
         lower = str(channel).strip().lower()
         if plane is not None:
-            view, depth = volume_tile_view(ctx, cache, address.well, address.fov, address.tp, lower, plane)
+            view, depth = frame_load.plane_view(ctx, cache, address.well, lower, address.fov, address.tp, plane)
             chips[channel] = "" if view is None else frame_load.field_chip(
-                ctx, view, well=address.well, fov=address.fov, tp=address.tp, channel=lower, depth=depth)
+                ctx, view, well=address.well, fov=address.fov, tp=address.tp, channel=lower, depth=depth, centre=True)
             continue
         depth = frame_load.member_depth(ctx, {}, address.well, lower, address.fov, address.tp) or 0
         chips[channel] = frame_load.field_chip(ctx, ZView.MEASURED, well=address.well, fov=address.fov, tp=address.tp,
@@ -404,6 +404,8 @@ class ScatterCellViewer(QWidget):
         if missing:
             note += "\nNot shown — " + "; ".join(missing)
         # On a stack dataset the first line says which image this is (the run's own, §6.4 rule 6), as every viewer's chip does.
+        if crops.note:
+            note = f"{crops.note}\n{note}"
         self._window_note.setText(f"{chip}\n{note}" if chip else note)
         rgb = np.ascontiguousarray(_grey_with_outline(crop, window, crops.outline))
         h, w, _ = rgb.shape

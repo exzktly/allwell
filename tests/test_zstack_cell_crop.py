@@ -209,7 +209,7 @@ def test_the_popup_chip_names_the_centre_plane(world):
     from review.features.scatter.cell_viewer_view import CellAddress, measured_chips
 
     chips = measured_chips(world.ctx, CellAddress("A01", "F001", "0", SHAPED), ["gfp"])
-    assert chips == {"gfp": "Plane 7 of 11 · measured as a whole volume"}
+    assert chips == {"gfp": "Centre plane 7 of 11 · measured as a whole volume"}
 
 
 def test_the_tiles_note_says_the_tile_is_the_centre_plane():

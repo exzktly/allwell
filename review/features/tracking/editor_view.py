@@ -380,7 +380,8 @@ class TrackEditor(QDialog):
     """The editor window for one field of one well (see the module docstring)."""
 
     frameShown = Signal(str)                  # the timepoint now on show, once its frame has been drawn
-    inspectionChanged = Signal()              # the cell being read changed (picked, hovered, focused) or the frame was drawn
+    inspectionChanged = Signal()              # the cell being read changed (picked, hovered, focused), the frame was drawn,
+    #                                           or a mask edit of the well landed (``controller._land``): its values may have moved
     legendChanged = Signal()                  # what the key to the colors names changed (color mode, peek, ghosts)
 
     def __init__(self, parent, ctx) -> None:

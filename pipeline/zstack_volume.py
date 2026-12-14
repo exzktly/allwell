@@ -361,20 +361,30 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     return plan
 
 
-def run_classical_seeding(args, input_dir) -> tuple[float | None, dict | None]:
+def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None) -> tuple[float | None, dict | None]:
     """``(pixel_size_um, record)`` for a run: the XY pixel size the classical segmenter converts its seed spacing and smoothing
     with, and the ``classical_seeding`` block the sidecar states (``pipeline.classical_segment.ClassicalSeeding.record``).
 
     The pixel size is ``--pixel_size_um`` (which a volume run's :func:`resolve_volume_plan` has already filled in) else the
     acquisition record's, by :func:`stated_scale`, the one rule for it; ``None`` when none is stated, and the segmenter then
-    keeps 5 pixels and no smoothing. ``(None, None)`` for another engine: it has no seeding to state."""
-    from pipeline.classical_segment import classical_seeding
+    keeps 5 pixels and no smoothing. A whole-volume run with the ``3d`` method (*plan*) states the Z reach and sigma too.
+    ``(None, None)`` for another engine: it has no seeding to state.
+
+    The block is also set on *args* as ``classical_seeding``, so that the run's settings key (``util.settings_digest``), which
+    reads the namespace, names the seeding the run uses and not only the flags as typed: the record's pixel size is in no flag,
+    and a plate first run with no record and then with one would otherwise be called one configuration."""
+    from pipeline.classical_segment import classical_seeding, classical_seeding_3d
     from pipeline.zstack_record import read_input_record
 
     if getattr(args, "segmentation_method", None) != "classical_threshold":
         return None, None
     pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um
-    return pixel, classical_seeding(pixel).record()
+    if plan is not None and plan.volume_method == "3d" and plan.scale.anisotropy is not None:
+        seeding = classical_seeding_3d(plan.scale)
+    else:
+        seeding = classical_seeding(pixel)
+    args.classical_seeding = record = seeding.record()
+    return pixel, record
 
 
 def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,

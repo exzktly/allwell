@@ -17841,8 +17841,13 @@ noted:
   `smoothing_sigma_um`, `seed_spacing_px`, `smoothing_sigma_px`) when the engine is classical. The pixel size reaches the
   plane segmenter as `process_image_group(pixel_size_um=)`; a linked volume run passes the plan's own (`segment_volume`), and a `3d` one
   the plan's scale. Measured on the public CHO stacks (0.202 µm pixels, nuclei about 26 µm across) the maximum projection
-  gives 10 and 5 objects where the truth has 10 and 4, and 5-pixel seeding gave 188 and 64. The reuse keys (the settings
-  digest) do not include the record's pixel size for a 2-D run, which only the record states.
+  gives 10 and 5 objects where the truth has 10 and 4, and 5-pixel seeding gave 188 and 64. A whole-volume `3d` run's block also states
+  `seed_reach_z_planes` (the footprint's reach along Z, `round(8 / z_um)` planes, at least one) and `smoothing_sigma_z_px`. The block is
+  also set on the run's namespace (`args.classical_seeding`), and `util.settings_digest` adds it to the settings digest of a classical run
+  that seeded from micrometres (`_classical_seeding`, in every definition `legacy_settings_digests` offers, so what an earlier build
+  recorded for the same flags is not accepted): a plate first run with no acquisition record (5 pixels) and then with one (micrometres) is
+  refused by `--incremental` with the mixed-settings sentence, `What differs: --pixel_size_um.` A run with no pixel size adds nothing,
+  so its key is the one earlier builds recorded.
 - `cellpose_labelfree` — the **only** label-free method: a Cellpose-SAM (`cpsam`)
   preset that segments the channel marked **Phase**. The Phase
   channel is designated by a per-row checkbox (`analyze.tab._phase_token()`,
@@ -29880,7 +29885,9 @@ download link of each.
   (the frames hold planes 0 to 4) and asserts more than one is chosen. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
 - **`tests/test_zstack_public_classical_seeding.py`** runs the classical segmenter on the first timepoint of CHO sequences 01 and
   02 at 0.202 µm: the maximum projection gives 10 and 5 objects against the truth's 10 and 4 (within one), the same image
-  with no pixel size gives the old 188 and 64, and a whole volume stays within three times the truth plus three.
+  with no pixel size gives the old 188 and 64, and a whole volume stays within three times the truth plus three. Matched nuclei (IoU above 0.5 against the truth labels) are pinned
+  exactly: 9 of 10 and 4 of 4 on the projections, 6 of 10 and 4 of 4 on the volumes (3-D quality on CHO is under investigation, so the
+  volume figures are recorded as measured, not as a target).
 - **`tests/test_zstack_public_ome.py`** converts the `tubhiswt-4D` set (86 `.ome.tif` files) through Convert OME-TIFF
   (`datasets.ome_import.apply.convert`), handing the converter the first file only: `tifffile` follows the files' own
   `TiffData` references, so the set reads as one single-image file of 2 channels, 43 timepoints and 10 planes (`CTZYX`),

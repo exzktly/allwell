@@ -2522,7 +2522,7 @@ def main() -> None:
     nanowell = nanowell_options_from_args(args, parser.error)
     z_options_from_args(args, parser.error)                        # before the tracking call: it reads the Z request
     volume_plan = resolve_volume_plan(args, input_dir, log)        # before any settings key: the scale is in it
-    pixel_size_um, seeding_record = run_classical_seeding(args, input_dir)
+    pixel_size_um, seeding_record = run_classical_seeding(args, input_dir, volume_plan)
     tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)

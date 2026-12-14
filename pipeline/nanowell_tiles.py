@@ -397,6 +397,24 @@ def measure_phase_frame(source, z_spec, *, geometry: ReducedFrame | None, name="
     return geometry if geometry is not None else geometry_frame(source, z_spec, name=name)
 
 
+def volume_stack_of(source, z_spec, *, name="") -> np.ndarray:
+    """The planes the run considers on *source* (its range and stride) as one float32 ``(Z, Y, X)`` stack: what a Whole
+    volume run measures a tile on. One function for the run (:meth:`TileReads.volume_stack`) and for a preview that reads
+    files rather than a :class:`WellTiles` cache."""
+    with open_stack(source) as st:
+        if st.kind == "colour":
+            raise colour_image_error(st)
+        return considered_stack(st, z_spec, name)[0]
+
+
+def volume_planes_of(considered: list[int], plane: int) -> tuple[list[int], int]:
+    """``(the acquisition index of each plane of a tile's volume stack, the position among them of the plane the tile was
+    located on)``: the one rule of :meth:`TileReads.volume_planes`, which a preview shares. *considered* is the planes the
+    geometry read considered (:func:`considered_planes`) and *plane* the one it chose among them, so its absence is an
+    error."""
+    return list(considered), considered.index(plane)
+
+
 @dataclass(frozen=True)
 class GeometrySource:
     """What ``run_well`` locates on: ``load(timepoint, tile)`` the geometry image and ``stamp(timepoint, grid)`` the
@@ -526,13 +544,7 @@ class TileReads:
             return None
         key = (tp, Path(member).name, "volume", self.z_spec.range_index, self.z_spec.step_every)
 
-        def read(source):
-            with open_stack(source) as st:
-                if st.kind == "colour":
-                    raise colour_image_error(st)
-                return considered_stack(st, self.z_spec, member)[0]
-
-        return self.tiles.tile(key, member, read)
+        return self.tiles.tile(key, member, lambda source: volume_stack_of(source, self.z_spec, name=member))
 
     def volume_planes(self, tp, tile) -> tuple[list[int], int] | None:
         """``(the acquisition index of each plane of the tile's volume stacks, the position among them of the plane the
@@ -542,7 +554,7 @@ class TileReads:
         if plane is None:
             return None
         considered = self.considered[(tp, tile)]
-        return list(considered), considered.index(plane)       # the plane is chosen among them: absent is an error
+        return volume_planes_of(considered, plane)
 
     def channel(self, position: int) -> Callable:
         """The loader of fluorescence channel *position*: ``f(timepoint, tile) -> image | None``; in a Whole volume run

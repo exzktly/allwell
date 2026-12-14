@@ -468,8 +468,18 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
     record and each fallback.
     """
+    plan, sentences = resolve_volume_plan_with_notes(args, input_dir)
+    for sentence in sentences:
+        log_.info("%s", sentence)
+    return plan
+
+
+def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, list[str]]:
+    """``(plan, sentences)``: :func:`resolve_volume_plan` without the logging, for a caller that shows the sentences itself
+    (Test detection puts them in its notes). The sentences are the entered Z step set against the record's and each
+    fallback with its reason, in the order the run logs them; empty for any other handling."""
     if getattr(args, "z_handling", None) != "volume":
-        return None
+        return None, []
     from pipeline.input_layout import find_well_zips
     from pipeline.zstack_record import plate_depth, read_input_record
 
@@ -478,11 +488,9 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     plan = plan_volume(args, record, depth=plate_depth(find_well_zips(Path(input_dir))))
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
     args.smfish_filter_z = plan.smfish_filter_z
-    for sentence in (stated.entered_note,
-                     *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks)):
-        if sentence:
-            log_.info("%s", sentence)
-    return plan
+    sentences = [stated.entered_note,
+                 *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks)]
+    return plan, [sentence for sentence in sentences if sentence]
 
 
 def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,

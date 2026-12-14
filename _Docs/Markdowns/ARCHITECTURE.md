@@ -14783,6 +14783,16 @@ planes considered) and `measure_phase_frame` (the image it measures and cuts its
 itself otherwise). `TileReads` calls the same two functions, so the preview and a run share them rather than copying them. `PreviewResult` gains
 `geometry_planes` (tile to stored plane index, empty with no handling) and `geometry_image` (the rule's name), the first note says which planes
 were used (plane numbers, as a person reads them), and a stack that lacks the plane asked for is the result's `reason` naming the member.
+**Under *Whole volume*** the job's `"z"` also carries the Z card's `z_step_um`, `pixel_size_um` and `z_volume_method` (each `None` where the form is blank, meaning
+"from the acquisition record"). `services.nanowell_preview_job.volume_plan_of` resolves the plan with the run's own function over the folder the archive is in
+(`pipeline.zstack_volume.resolve_volume_plan_with_notes`, which `resolve_volume_plan` calls and logs), so a blank Z step takes the run's fallback and the
+sentences the run logs (an entered step set against the record's, a fallback and its reason) come back as `plan_notes`, the first notes of the result. The
+settings carry the plan, `preview_timepoint` builds the run's `VolumeInputs` from `pipeline.nanowell_tiles.volume_stack_of` and `volume_planes_of` (the two
+functions `TileReads.volume_stack` and `volume_planes` call), counts with `nanowell_run._production_segmenter` (the 3-D Cellpose segmenter under a plan) and
+measures with `measure_timepoint(volume=)`, so seam sites are skipped as in a run and the rim-not-applied note is the run's. Its crops (`_volume_tile_segmented`)
+show the locating plane as stored, not rim-divided, with `labels` the cells' footprints (`pipeline.zstack_cells.cell_footprints`) painted into one image and
+`outlines` the boolean image of every footprint's outline (`footprint_outlines`; two cells stacked in Z are both outlined), and carry `"plane": "locating"`;
+`analyze.nanowell_preview.render_crop` draws `outlines` dashed. A note says which planes the cells were segmented over (`plane_list` of the plane numbers).
 The Playground's array search (`montage_from_archive`) reads each tile through `geometry_frame` too: with the loaded dataset's own Z block
 (`ZSpec.from_block`) when the archive is the dataset's, otherwise, for an archive whose members are stacks, best focus over every plane (which agrees with a Z run over the whole stack; an archive of the loaded dataset is read with that dataset's own handling, page 0 when it recorded none), and the
 montage's notes say the tiles were located on each tile's sharpest phase plane, as a Z-stack run locates them. The window or the whole tab can be closed and

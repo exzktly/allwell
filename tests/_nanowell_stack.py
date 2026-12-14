@@ -52,6 +52,18 @@ def stack_tiles(rendered, focus: dict, depth: int = 5, drift_px_per_plane=(0.0, 
             for name, image in rendered.images.items()}
 
 
+def paint_cell_3d(rendered, stacks: dict, site_um, planes: slice, *, dx_um=0.0, dy_um=0.0, radius_px=4.0, amount=3.0) -> None:
+    """Add a bright cell to *planes* (a slice of plane indices) of every tile of *stacks* (``tile id -> ZYX``, from
+    :func:`stack_tiles`) that sees ``site_um + (dx, dy)``: one 3-D object that exists on those planes only, where
+    :func:`tests._nanowell_run_fixture.paint_cell` on the rendered tile would be on every plane the blur carries it to."""
+    from types import SimpleNamespace
+
+    from tests._nanowell_run_fixture import paint_cell
+
+    paint_cell(SimpleNamespace(images=stacks, true_left_top_um=rendered.true_left_top_um), site_um, dx_um=dx_um, dy_um=dy_um,
+               radius_px=radius_px, amount=amount, planes=planes)
+
+
 def fluor_stack(shape, depth: int = 5, seed: int = 0) -> np.ndarray:
     """``ZYX`` float32 fluorescence: ``FLUOR_STEP * (z + 1)`` on every plane, plus texture on ``TEXTURED_PLANE`` only."""
     stack = np.stack([np.full(shape, FLUOR_STEP * (z + 1), dtype=np.float32) for z in range(depth)])

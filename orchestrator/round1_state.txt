@@ -345,3 +345,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [11:29] #1415 at 417cd68b5: all 7 CI jobs success, mergeable clean. No agents running. 9am questions trigger armed 17:00Z (trig_01JkCWnsyyXTFAwdn5TfSYFy); quota restart 13:07Z kept.
 [13:14] Quota restart fired; re-armed 18:37Z (trig_01UXc1TjToGMwWtGnsudd4xU). Removed 83 clean agent worktrees (worktree isolation failed reading git config with 159 worktrees). E7 r3 Sonnet started (e7_fix2.md, re-measure on P22). WIP loop restarted.
 [13:46] E7 r3 ACCEPT, merged, docstring/roster fixed, tracker done; pushed 4aa84229c to #1415; body updated.
+[14:02] CI 4aa84229c fast part 2 failed test_labelfree_phase wider-font (seg method label from P22, 438>430; whole lane ran since _lanes.py changed). Fixed 0be85cb50, pushed; 983 Analyze tests + guards pass.

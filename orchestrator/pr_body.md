@@ -142,6 +142,7 @@ Four fix commits followed the merges (`123b9d92c`, `a96d5d2f8`, `ca43f18f8`, `80
 - **The restore guard sees the radius keys** (`7affc1b64`): they were built with an f-string, so `test_every_form_setting_is_restored_or_excused` reported both as never restored.
 - **The radius hint reads the input's pixel size when the field settles** (`417cd68b5`), not on each keystroke.
 - **E7: the public whole-volume test pins the linked path** (`37c7253a4`, three review rounds): the linked and fallback classical runs on CHO are given the published pixel size and now find 9 and 4 nuclei at t000; their matches are pinned per run and per plane, and the fallback's labels must equal the linked run's, so a broken linker, a dropped plane or a swapped plane fails.
+- **The segmentation method picker takes its row's width** (`0be85cb50`): the renamed "Classical (threshold + watershed)" made the Analyze form 438 px wide in GitHub's fallback font, past the 430 px sidebar; the picker now draws a long entry elided.
 - From the previous round, also in this branch: P21 (seeds follow the pixel size), the 3-D edge-column fix, P23 (a forced well replaces its rows in an incremental run), P24 (lane selection follows test-to-test imports), the measurements fixture and the granted-node test.
 
 ## GPU measurements

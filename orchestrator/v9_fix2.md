@@ -44,3 +44,6 @@ Pre-existing, not this row's: tests/test_auto_threshold_pass.py::test_the_batche
 '_BatchedRemoteProcess' object has no attribute '_output_filter') — report whether they still fail after the merge of pr-next; do not fix.
 
 Report: commits, tests run (ALLWELL_TEST_WORKERS=1 scripts/test.sh, files only), each mutation and the test it failed, new user-visible words verbatim.
+
+## User ruling (tracker §8a Q109)
+Item 7's words approved as written: caption "ON voxels" (voxel count in a volume dataset only) and ON_VOXELS_TIP as implemented in e8bc5585e.

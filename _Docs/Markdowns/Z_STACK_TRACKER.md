@@ -1609,6 +1609,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q147 | N10: the volume fold change is computed but never offered, so the Baseline has no effect on Cell volume | Add "Cell volume fold change" to the Metric list on volume datasets, following the Baseline like its siblings (user, 2026-12-14) | N10 |
 | Q148 | N10: a whole-volume run without a voxel size records volume in voxels only, and Cell volume was always empty | Read the voxel count when there is no µm³ column, labelled "Cell volume (mean per cell, voxels)" (user, 2026-12-14) | N10 |
 | Q149 | N10's nine new strings (Cell volume, the fluorescence and confluence labels, the footprint caption, the fallback sentence, the two reasons) | Approved as written (user, 2026-12-14) | N10 |
+| Q150 | K5 (4): the cell table and 3-D segmentation use a typed Z step else the recorded stored step (none on an uneven cut), while tracking uses the microscope's recorded step per original plane | The record always wins, everywhere, through one shared function, counted on original plane numbers so uneven cuts get µm Z; a typed Z step is used only when the record states none (user, 2026-12-14) | K5, V1b, K7 |
 
 ## 8b. Questions held for the user
 

@@ -8,14 +8,59 @@ were isotropic. They live here, and not in ``process_microscopy``, because the w
 
 from __future__ import annotations
 
+import math
+from typing import NamedTuple
+
 import numpy as np
 from scipy import ndimage as ndi
 from skimage.filters import threshold_otsu
 from skimage.segmentation import watershed
 
-#: The 2-D segmenter's ``peak_local_max(min_distance=...)``, in pixels. The 3-D footprint's XY semi-axes are this many pixels
-#: and its Z semi-axis is the same physical reach in planes.
+#: Two nuclei are never closer than this: the spacing a distance peak must be the largest within, in micrometres. About half of
+#: a typical cultured nucleus (10 to 20 um across), so that one nucleus gets one seed whatever the magnification. Measured on the
+#: public CHO stacks (0.202 um pixels, nuclei about 26 um across) with the smoothing below: 8 um gives 10 and 5 nuclei on the two
+#: maximum projections, where the truth has 10 and 4 and 5 pixels (1 um there) gave 188 and 64; 6 um gives 10 and 6, 10 um 9 and 4.
+SEED_SPACING_UM = 8.0
+
+#: The Gaussian sigma the image is smoothed with before it is thresholded, in micrometres, so that texture inside a nucleus does
+#: not make a ridge in the distance map that seeds a second cell. Under a tenth of a nucleus; at a 0.65 um pixel it is 0.9 pixel.
+SMOOTHING_SIGMA_UM = 0.6
+
+#: What a run that does not know its pixel size does: ``peak_local_max(min_distance=...)`` in pixels, and no smoothing. The
+#: 3-D footprint's XY semi-axes were this many pixels before the spacing followed the pixel size.
 PEAK_MIN_DISTANCE_PX = 5
+
+#: The ``basis`` of a :class:`ClassicalSeeding` set from the pixel size, and of one that fell back to pixels.
+BASIS_MICROMETRES = "micrometres"
+BASIS_PIXELS = "pixels"
+
+
+class ClassicalSeeding(NamedTuple):
+    """How a classical segmentation seeded one image: the spacing (pixels) and smoothing (pixels, ``0.0`` for none) it used and,
+    when they came from the pixel size, the micrometre values and the pixel size they were converted with."""
+
+    basis: str
+    pixel_size_um: float | None
+    seed_spacing_px: int
+    smoothing_sigma_px: float
+
+    def record(self) -> dict:
+        """The block the run states in ``pipeline_info.json`` (``classical_seeding``): which basis was used and each value."""
+        um = self.basis == BASIS_MICROMETRES
+        return {"basis": self.basis, "pixel_size_um": self.pixel_size_um,
+                "seed_spacing_um": SEED_SPACING_UM if um else None,
+                "smoothing_sigma_um": SMOOTHING_SIGMA_UM if um else None,
+                "seed_spacing_px": self.seed_spacing_px, "smoothing_sigma_px": self.smoothing_sigma_px}
+
+
+def classical_seeding(pixel_size_um: float | None) -> ClassicalSeeding:
+    """The seeding for an image of *pixel_size_um* micrometres per pixel: :data:`SEED_SPACING_UM` and :data:`SMOOTHING_SIGMA_UM`
+    converted to pixels (the spacing at least one), or, when the pixel size is not known (``None``, zero, negative or not a
+    number), :data:`PEAK_MIN_DISTANCE_PX` and no smoothing, which is what the segmenter did before it read the pixel size."""
+    if pixel_size_um is None or not (math.isfinite(pixel_size_um) and pixel_size_um > 0):
+        return ClassicalSeeding(BASIS_PIXELS, None, PEAK_MIN_DISTANCE_PX, 0.0)
+    return ClassicalSeeding(BASIS_MICROMETRES, float(pixel_size_um), max(1, round(SEED_SPACING_UM / pixel_size_um)),
+                            SMOOTHING_SIGMA_UM / pixel_size_um)
 
 
 def _foreground(img: np.ndarray) -> np.ndarray:
@@ -39,38 +84,50 @@ def _watershed_from_seeds(distance: np.ndarray, markers: np.ndarray, mask: np.nd
     return np.asarray(watershed(-distance, markers=markers, mask=mask), dtype=np.int32)
 
 
-def segment_classical(image: np.ndarray) -> np.ndarray:
+def segment_classical(image: np.ndarray, pixel_size_um: float | None = None) -> np.ndarray:
     """Label-free segmentation by Otsu threshold + distance-transform watershed.
 
     Splits touching objects without any deep-learning model: Otsu (via
     ``threshold_otsu``) gives the foreground mask; the EDT peaks seed a
     watershed (both already imported for the seeded-watershed mode). Reads the
     designated phase channel. No new dependency.
+
+    With *pixel_size_um* the image is smoothed (:data:`SMOOTHING_SIGMA_UM`) before it is thresholded and a seed is the largest
+    distance peak within :data:`SEED_SPACING_UM`, both converted to pixels (:func:`classical_seeding`), so a nucleus is one
+    object at any magnification. Without it, no smoothing and 5 pixels, exactly as before the pixel size was read.
     """
     from skimage.feature import peak_local_max
+    seeding = classical_seeding(pixel_size_um)
     img = np.asarray(image, dtype=np.float32)
+    if seeding.smoothing_sigma_px:
+        img = ndi.gaussian_filter(img, seeding.smoothing_sigma_px, mode="nearest")
     mask = _foreground(img)
     if not np.any(mask):
         return np.zeros(img.shape, dtype=np.int32)
     distance = ndi.distance_transform_edt(mask)
     # Seed one marker per local distance maximum (≈ one per object).
-    coords = peak_local_max(distance, min_distance=5, labels=mask)
+    coords = peak_local_max(distance, min_distance=seeding.seed_spacing_px, labels=mask)
     markers = np.zeros(distance.shape, dtype=np.int32)
     for i, (y, x) in enumerate(coords, start=1):
         markers[y, x] = i
     return _watershed_from_seeds(distance, markers, mask)
 
 
+def _reach(scale) -> tuple[int, int, int]:
+    """The footprint's ``(z, y, x)`` semi-axes in voxels: :data:`SEED_SPACING_UM` along each axis, at least one."""
+    return tuple(max(1, round(SEED_SPACING_UM / um)) for um in (scale.z_um, scale.y_um, scale.x_um))
+
+
 def peak_footprint(scale) -> np.ndarray:
     """The ellipsoidal neighbourhood a distance peak must be the maximum of, as a boolean ``ZYX`` array.
 
-    The 2-D segmenter keeps the maxima that are the largest within 5 pixels. The same physical reach in a volume is 5 pixels
-    in XY and ``max(1, round(5 * x_um / z_um))`` planes in Z (a finer Z than XY gives a longer reach in planes, a coarser one a
-    shorter, never under one), so the footprint is an ellipsoid with those semi-axes."""
-    rxy = PEAK_MIN_DISTANCE_PX
-    rz = max(1, round(rxy * scale.x_um / scale.z_um))
-    z, y, x = np.ogrid[-rz:rz + 1, -rxy:rxy + 1, -rxy:rxy + 1]
-    return (z / rz) ** 2 + (y / rxy) ** 2 + (x / rxy) ** 2 <= 1.0
+    The 2-D segmenter keeps the maxima that are the largest within :data:`SEED_SPACING_UM`. The same physical reach in a volume is
+    that many micrometres along each axis, which is ``round(SEED_SPACING_UM / pixel)`` pixels in XY and
+    ``round(SEED_SPACING_UM / z_um)`` planes in Z (a finer Z than XY gives a longer reach in planes, a coarser one a shorter,
+    never under one), so the footprint is an ellipsoid with those semi-axes."""
+    rz, ry, rx = _reach(scale)
+    z, y, x = np.ogrid[-rz:rz + 1, -ry:ry + 1, -rx:rx + 1]
+    return (z / rz) ** 2 + (y / ry) ** 2 + (x / rx) ** 2 <= 1.0
 
 
 def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
@@ -86,9 +143,10 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     first or last plane keeps its seed, and would otherwise get no marker and no label.
 
     Where it differs from the 2-D segmenter: two touching balls of equal radius whose distance maxima tie exactly are split
-    here, and the 2-D segmenter's ``min_distance=5`` may merge them. Measured on balls of 5 um radius (planes 0.5 um, pixels
-    0.65 um) with centres 2, 3 and 4 um apart (3.1, 4.6 and 6.2 px): two cells in 3-D, one in 2-D at the middle plane; from 5 um
-    (7.7 px) both give two, and cylinders through every plane agree at every spacing tried.
+    here, and the 2-D segmenter's ``min_distance`` may merge them (measured with the earlier 5 pixel spacing, balls of 5 um radius, planes 0.5 um and
+    pixels 0.65 um, centres 2, 3 and 4 um apart: two cells in 3-D, one in 2-D at the middle plane; cylinders through every plane
+    agreed at every spacing tried). The scale also sets the smoothing (:data:`SMOOTHING_SIGMA_UM` along each axis, in its voxels)
+    and the seed spacing (:data:`SEED_SPACING_UM`), as the 2-D path's pixel size does.
 
     *scale* is a :class:`pipeline.zstack_volume.VolumeScale` with every length known; a run that lacks one is planned as plane
     linking (``plan_volume``) and never reaches here.
@@ -107,7 +165,8 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     vol = np.asarray(volume, dtype=np.float32)
     if vol.ndim != 3:
         raise ValueError(f"segment_classical_3d takes a ZYX volume, got shape {vol.shape}")
-    mask = _foreground(vol)
+    sigma = tuple(SMOOTHING_SIGMA_UM / um for um in (scale.z_um, scale.y_um, scale.x_um))
+    mask = _foreground(ndi.gaussian_filter(vol, sigma, mode="nearest"))     # smoothed in micrometres, like the 2-D path's
     if not np.any(mask):
         return np.zeros(vol.shape, dtype=np.int32)
     distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um), return_indices=False)
@@ -118,8 +177,26 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
     """One marker per distance peak, as an ``int32`` label image: the voxels of *mask* whose distance equals the largest within
     :func:`peak_footprint`, joined by 3 x 3 x 3 connectivity so that a flat top is **one** seed. A nucleus taller than the
     stack has a distance that is flat along Z; taking each voxel of that plateau as a peak would cut it into one cell per plane
-    (``peak_local_max`` does, with its one-voxel minimum spacing). The window is clamped at the volume's edge (``nearest``), and
-    the border is not excluded as the 2-D path excludes five pixels: a nucleus cut by the first or last plane keeps its seed
-    (otherwise it would get no marker and, with a mask-limited watershed, no label)."""
-    tops = (distance == ndi.maximum_filter(distance, footprint=peak_footprint(scale), mode="nearest")) & mask
+    (``peak_local_max`` does, with its one-voxel minimum spacing). The window is clamped at the volume's edge, and
+    the border is not excluded as the 2-D path excludes its spacing: a nucleus cut by the first or last plane keeps its seed
+    (otherwise it would get no marker and, with a mask-limited watershed, no label).
+
+    The footprint is hundreds of thousands of voxels at a fine pixel size (about 53,000 at 0.202 um pixels and 1 um planes), so a
+    maximum filter over it is neither fast nor small (it did not finish in 16 GB). The same set is found in two steps: a
+    separable box filter over the box inscribed in the footprint keeps the voxels that are the largest there (a voxel that is not
+    the largest of a part of the footprint is not the largest of it), and only those are compared with the whole footprint, by
+    the window of the volume it covers, which the volume's edge clips exactly as a clamped filter would (the ellipsoid contains
+    every offset shrunk along an axis)."""
+    fp = peak_footprint(scale)
+    reach = tuple(n // 2 for n in fp.shape)
+    inner = tuple(2 * int(r / math.sqrt(3.0)) + 1 for r in reach)
+    keep = (distance == ndi.maximum_filter(distance, size=inner, mode="nearest")) & mask
+    tops = np.zeros(mask.shape, dtype=bool)
+    for z, y, x in np.argwhere(keep):
+        lo = [max(0, c - r) for c, r in zip((z, y, x), reach)]
+        hi = [min(n, c + r + 1) for c, r, n in zip((z, y, x), reach, mask.shape)]
+        window = distance[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+        inside = fp[lo[0] - z + reach[0]:hi[0] - z + reach[0], lo[1] - y + reach[1]:hi[1] - y + reach[1],
+                    lo[2] - x + reach[2]:hi[2] - x + reach[2]]
+        tops[z, y, x] = distance[z, y, x] >= window[inside].max()
     return ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]

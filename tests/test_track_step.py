@@ -2161,8 +2161,7 @@ def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, mo
     }
     assert record["parameters"] == {
         "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
-        "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"], "filename_schema": wf.SCHEMA,
-        "filename_sep": "_",
+        "drift_sign": "corrected = raw + drift", "filename_schema": wf.SCHEMA, "filename_sep": "_",
     }
     entry = record["fields"]["1"]
     assert entry["shape_px"] == [48, 48] and entry["n_cells"] == 18 and entry["n_unlinked"] == 0

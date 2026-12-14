@@ -15,7 +15,6 @@ refused rather than resolved by taking the first.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import process_microscopy as pm
@@ -25,8 +24,7 @@ from pipeline.io import load_2d_reduced
 from pipeline.output_images import is_phase_token
 from pipeline.zip_members import ZipMemberReader
 from pipeline.zstack import ZSpec
-from pipeline.zstack_record import read_input_record, recorded_plane_kept
-from pipeline.zstack_volume import Z_INDICES, load_volume
+from pipeline.zstack_record import recorded_plane_kept
 from review.data.frame_load import find_field_record
 from review.data.image_resolver import normalize_numeric_token
 from review.domain.viewer_state import resolve_pipeline_info_path
@@ -88,8 +86,7 @@ def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint:
     ``(None, None)`` is page 0: a dataset with no Z handling, or a well the run kept from before Z handling existed
     (``page0_wells``), whose numbers came from page 0. Under ``best_focus`` the plane is the recorded one and is never
     chosen again here, since a plane chosen here could differ from the one the numbers were measured on. A whole-volume
-    run's spec is returned like any other (``handling == "volume"``): :func:`_corrected_frames` then reads the field's
-    stacks as the run did and the measurement is the run's own 3-D one.
+    run is refused: its numbers are per voxel and this reads one frame.
     """
     block = (info.get("z") if isinstance(info.get("z"), dict) else None) or {"handling": None}
     spec = ZSpec.from_block(block)
@@ -98,6 +95,8 @@ def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint:
     page0 = {canonical_well_label(w) for w in block.get("page0_wells") or ()}
     if canonical_well_label(well) in page0:
         return None, None
+    if spec.handling == "volume":
+        raise rc.RemeasureRefused("this run measured the whole volume, which re-measuring does not read")
     if in_dir is not None:          # the block's indices are the acquisition's; a member that kept only some planes says which
         spec = spec.with_kept(recorded_plane_kept(Path(in_dir)))
     if spec.handling != "best_focus":
@@ -106,15 +105,6 @@ def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint:
     if focus is None:
         raise rc.RemeasureRefused(f"no best-focus plane is recorded for field {fov}, timepoint {timepoint}")
     return spec, focus
-
-
-def _plate_depth(info: dict) -> int | None:
-    """The depth the run planned its volume at: the plate's, which its ``z`` block records as ``planes_total`` (a mixed-depth
-    plate has fields of another depth, which the run did not plan at). ``None`` when the block records none: the run then
-    planned at the acquisition record's own held depth (``plan_volume(depth=None)``), and so does the re-measurement, which
-    must not substitute the field's own depth for it."""
-    total = info["z"].get("planes_total") if isinstance(info.get("z"), dict) else None
-    return int(total) if isinstance(total, int) and not isinstance(total, bool) and total > 0 else None
 
 
 def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, timepoint: str):
@@ -146,13 +136,6 @@ def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, t
                               f"{timepoint}; which one the run measured is not decidable")
         nuc, fluor = matching[0]
         with ZipMemberReader(zip_path) as members:
-            if z_spec is not None and z_spec.handling == "volume":
-                nir_stack, fluor_stacks, acquisition, _ceilings = load_volume(
-                    nuc, fluor, list(settings.fluor_tokens), members.open, z_spec)
-                volume = rc.volume_measure(info, read_input_record(in_dir) if in_dir is not None else None,
-                                           _plate_depth(info), acquisition[Z_INDICES])
-                nir_corr, fluor_tophat = rc.correct_volume_frames(nir_stack, fluor_stacks, settings, nuc, volume.plan)
-                return replace(settings, volume=volume), nuc, nir_corr, fluor_tophat
             # A label-free run's nuclear channel is its phase channel, which takes its own best plane (as GroupLoader.load).
             nir_phase = is_phase_token(settings.nuclear_token, settings.phase_token)
             nir_raw = load_2d_reduced(members.open(nuc), z_spec, phase=nir_phase, focus_index=focus, name=nuc.name).image

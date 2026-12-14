@@ -754,8 +754,7 @@ def make_provenance(**overrides) -> dict:
 def make_parameters() -> dict:
     return {
         "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
-        "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"],
-        "filename_schema": "well:fov:channel:timepoint",
+        "drift_sign": "corrected = raw + drift", "filename_schema": "well:fov:channel:timepoint",
         "filename_sep": "_",
     }
 
@@ -1014,7 +1013,7 @@ def test_the_record_has_exactly_the_documented_keys():
         "nuclear_token", "z",
     }
     assert set(record["parameters"]) == {
-        "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "drift_axes", "filename_schema", "filename_sep",
+        "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "filename_schema", "filename_sep",
     }
     assert set(record["fields"]["001"]) == {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling",

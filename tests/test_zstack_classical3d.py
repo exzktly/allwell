@@ -39,7 +39,9 @@ def test_two_touching_spheres_are_two_cells():
         ball = _balls(volume.shape, [centre], 5, z_um=1) > 0               # the core of each ball, clear of the neck
         assert len(set(np.unique(labels[ball]).tolist())) == 1, "a ball's voxels carry one id"
     assert labels[12, 20, 19] != labels[12, 20, 33]
-    assert (labels[volume == 0] == 0).all() and (labels[volume > 0] > 0).all()
+    from scipy import ndimage as ndi
+    inside = volume > 0                    # the smoothing moves the foreground edge by under a voxel, never further
+    assert (labels[~ndi.binary_dilation(inside)] == 0).all() and (labels[ndi.binary_erosion(inside)] > 0).all()
 
 
 def test_anisotropy_changes_the_split():
@@ -67,19 +69,21 @@ def test_a_single_blob_without_peaks_falls_back_to_connected_components(monkeypa
 
 
 def test_one_threshold_judges_a_dim_cell_against_the_whole_volume():
-    # Otsu over this volume falls at 45.1: the ball at 45 is background beside two at 100, though alone it would be a cell.
+    # Otsu over this smoothed volume falls between 30 and 100: the ball at 30 is background beside two at 100, though alone it
+    # would be a cell.
     shape = (14, 40, 40)
-    volume = _balls(shape, [(7, 10, 10), (7, 10, 26)], 5, z_um=1) + _balls(shape, [(7, 30, 30)], 5, z_um=1) * 0.45
+    volume = _balls(shape, [(7, 10, 10), (7, 10, 26)], 5, z_um=1) + _balls(shape, [(7, 30, 30)], 5, z_um=1) * 0.30
     labels = segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))
     assert _ids(labels) == {1, 2} and labels[7, 30, 30] == 0
     assert _ids(segment_classical_3d(volume[:, 20:, 20:], VolumeScale(1.0, 1.0, 1.0))) == {1}, "alone it is a cell"
 
 
-def test_the_footprint_reaches_five_pixels_in_plane_and_the_same_distance_in_z():
-    assert peak_footprint(VolumeScale(1.0, 1.0, 1.0)).shape == (11, 11, 11)
-    assert peak_footprint(VolumeScale(2.5, 1.0, 1.0)).shape == (5, 11, 11)         # round(5 / 2.5) = 2 planes each way
-    assert peak_footprint(VolumeScale(0.5, 1.0, 1.0)).shape == (21, 11, 11)        # a finer Z reaches more planes
-    assert peak_footprint(VolumeScale(50.0, 1.0, 1.0)).shape == (3, 11, 11)        # never under one plane
+def test_the_footprint_reaches_eight_micrometres_in_plane_and_in_z():
+    assert peak_footprint(VolumeScale(1.0, 1.0, 1.0)).shape == (17, 17, 17)
+    assert peak_footprint(VolumeScale(2.5, 1.0, 1.0)).shape == (7, 17, 17)         # round(8 / 2.5) = 3 planes each way
+    assert peak_footprint(VolumeScale(0.5, 1.0, 1.0)).shape == (33, 17, 17)        # a finer Z reaches more planes
+    assert peak_footprint(VolumeScale(50.0, 1.0, 1.0)).shape == (3, 17, 17)        # never under one plane
+    assert peak_footprint(VolumeScale(1.0, 0.202, 0.202)).shape == (17, 81, 81)    # a fine pixel reaches more of them: 40 px
 
 
 def test_a_scale_with_an_unknown_length_is_refused():
@@ -193,28 +197,31 @@ def test_a_nucleus_cut_by_the_first_plane_keeps_its_seed():
     assert (labels[volume > 0] > 0).all(), "every foreground voxel is in some cell"
 
 
-def test_the_segmenter_uses_the_anisotropic_footprint():
-    # A radius-10 ball and a radius-6 ball 14 um apart along Z, planes 2 um apart. The ellipsoidal footprint reaches 2 planes
-    # in Z, so the small ball's distance peak stands alone: two cells. A footprint of the same XY radius that reaches 5 planes
-    # (the isotropic one) contains the large ball's higher peak and removes the small one: one cell.
-    zz, yy, xx = np.indices((40, 48, 48)).astype(float)
+def _dumbbell():
+    """A ball of 18 um across and one of 12 um, their centres 14 um apart along Z (planes 2 um apart, pixels 1 um), joined by a
+    4 um neck: the small ball's distance peak (6) is the largest within 8 um of it, and the large ball's (9) is 14 um away."""
+    zz, yy, xx = np.indices((36, 48, 48)).astype(float)
     volume = np.zeros(zz.shape, np.float32)
-    for cz, radius in ((12, 10), (19, 6)):
+    for cz, radius in ((10, 9), (17, 6)):
         volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
-    assert len(_ids(segment_classical_3d(volume, VolumeScale(2.0, 1.0, 1.0)))) == 2
-    assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (5, 11, 11)
+    volume[10:18][:, (yy[0] - 24) ** 2 + (xx[0] - 24) ** 2 <= 4] = 100
+    return volume
+
+
+def test_the_segmenter_uses_the_anisotropic_footprint():
+    # Planes 2 um apart: the footprint reaches 4 planes (8 um) in Z, so the small ball's peak, 14 um from the large one's, stands
+    # alone: two cells. A footprint of the same XY radius that reaches 8 planes (16 um, the isotropic one) contains the large
+    # ball's higher peak and removes the small one: one cell.
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 2
+    assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (9, 17, 17)
 
 
 def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
     """The partner of the test above, so that it cannot pass for the wrong reason: the same volume with the footprint swapped
     for the isotropic one is one cell."""
-    zz, yy, xx = np.indices((40, 48, 48)).astype(float)
-    volume = np.zeros(zz.shape, np.float32)
-    for cz, radius in ((12, 10), (19, 6)):
-        volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
     real = classical_segment.peak_footprint
     monkeypatch.setattr(classical_segment, "peak_footprint", lambda scale: real(VolumeScale(1.0, 1.0, 1.0)))
-    assert len(_ids(segment_classical_3d(volume, VolumeScale(2.0, 1.0, 1.0)))) == 1
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 1
 
 
 def _the_base_segment_classical(image):

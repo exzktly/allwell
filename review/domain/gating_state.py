@@ -139,7 +139,10 @@ class CutoffBank:
 
     The three banks (:data:`FRAC_BANK` for intensities, :data:`COUNT_BANK` for the voxel count, :data:`SPOTS3D_BANK` for the
     3-D spot count) are the same machinery over different columns, so every site that walks "each cutoff" walks
-    :data:`CUTOFF_BANKS` instead of naming them: a new cutoff is one row here (plus its feature-service registration).
+    :data:`CUTOFF_BANKS` instead of naming them. A further cutoff is still a row here *plus* the places that name a bank's
+    field by hand: its ``CellGatingState`` field, its ``build_gating_block`` keyword (and its entry in that function's
+    bank/values pairing), its words in the Cell Gating controller's ``_COUNT_CELL_TEXT``, and the feature-service
+    functions and runtime-edits registration the row names.
     """
 
     kind: str            # the key the edit handlers and the table walks go by

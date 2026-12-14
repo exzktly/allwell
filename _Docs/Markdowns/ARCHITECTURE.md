@@ -6886,8 +6886,15 @@ default `-1` applies). The three ON-cutoff columns are one table, `domain/gating
 the slice field, the runtime's edits map, the sidecar row, the default, the count metric it judges and the feature services
 that apply and reload it, and every site that walks "each cutoff" (the sidecar block builder and parser, the slice reset on
 load and restore, the table's cells, the rebuild's dead-edit sweep, the auto-threshold carry-through, `_write_gating_edit`,
-the count getters and setters) walks that table, so a further cutoff is one row (plus its two feature-service
-registrations). `metric_registry.count_metric_of_column` names which count a column is and
+the count getters and setters, the saved plot's summary, the scatter's cut-cells notice, which takes its knob and quantity
+word from the bank) walks that table, and the sidecar writer and the saved plot's snapshot share
+`gating_state.count_cutoff_values` for the count banks' `build_gating_block` keywords. A further cutoff is a row plus what
+still names a bank by hand: its `CellGatingState` field, its `build_gating_block` keyword and its entry in that function's
+bank/values pairing, its row in the Cell Gating controller's `_COUNT_CELL_TEXT` (column position, tooltip, em-dash
+tooltip), its two feature-service functions (`threshold_<kind>_on_changed`, `load_threshold_<kind>_on`) and their
+registrations, and the `_cell_gating_thresh_<kind>_edits` runtime registration in `tab_view.py`. In a whole-volume dataset
+the voxel count's box carries the Plotting band quick-edit's voxel tooltip (`channel_state_controller.ON_VOXELS_TIP`); a
+plane dataset's keeps the spot-count words. `metric_registry.count_metric_of_column` names which count a column is and
 `channel_state_controller.count_cutoff_for_metric` picks the matching accessor; `on_cutoff_for_column` and the Plotting
 band's quick-edit (`quick_edit_cutoff`, `set_on_cutoff`, `quick_edit_cutoff_tip`) both go through it, and
 `quick_edit_cutoff_is_count` asks `channel_supports_metric`, so a channel without the active count's column keeps the

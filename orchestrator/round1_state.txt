@@ -360,3 +360,7 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [16:47] V1 done d078db78b -> Opus review a150d2eea7cbad813. Words in v1_words.md. Sonnet: K4, K11r2 (1 free). Opus: N5 review, V1 review.
 [16:51] K11 r2 done db5cc9023 -> re-review by aec7ba14ce920dcfa. Sonnet: K4 (2 free). Opus: N5, V1, K11 re-review (3/3).
 [16:53] K4 done ccfffcd33 (ctc for volumes; refusal removed). Opus full -> K4 review queued for next Opus slot. Idea: add Z-separation case to M6 in pipeline/zstack_measure.py for user to run. Sonnet: none running (3 free).
+[16:56] K11 merged 7af4fb28e + tracker. V1 REJECT -> v1_fix.md. N5 must adopt V1 signature (in its round). K4 review a2f401f7571acf615 running.
+[16:56] N5 REJECT -> n5_fix.md. Resuming V1 (aaacd5238728ffdc7) with v1_fix.md and N5 (aa6d4093bb671b0eb) with n5_fix.md.
+[17:03] 9am questions asked: Q136-Q141 recorded (all approved/recommended; Q140 stitched fallback; Q141 phase same default).
+[17:04] K4 REJECT -> k4_fix.md; resuming K4 Sonnet a72c67d300ce25cf4. Sonnet: V1, N5, K4 (3/3). Opus: none.

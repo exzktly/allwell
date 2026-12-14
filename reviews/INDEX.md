@@ -54,6 +54,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a2eb1216ffad9c524` | Review D2 stage-1 (manual) |
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
 | `agent-a2f314db325d0e66f` | Implement V1c (3-D classical watershed) |
+| `agent-a2f401f7571acf615` | Review Z-stack row K4 |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a3131e5d47de341fe` | Review R20 (sideways fit) |
 | `agent-a32645aa0b549ea56` | Review I15 (Z-step reason) |

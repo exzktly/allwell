@@ -4,7 +4,8 @@ Small arrays, no rendering and no Cellpose: the segmenter is a threshold stand-i
 (``is_volume``). What is asserted is the measure's contract: a cell spanning planes is one cell, assigned to a nanowell
 by its voxel-mean XY centroid; confluence, focus, the area estimate and the kept crop are read on the locating plane;
 integrated fluorescence is summed over every plane less each plane's own floor; the volume columns are the shared
-``zstack_quantify`` ones; Cellpose in 3-D refuses with its existing sentence until it is built.
+``zstack_quantify`` ones; Cellpose in 3-D is called through ``pipeline.cellpose.segment_volume`` (row V1) with the plan's
+anisotropy and method, checked against the real function's parameters where it exists.
 """
 
 from __future__ import annotations
@@ -215,15 +216,34 @@ def _fake_engine(record):
     return segment_volume
 
 
-def test_the_fake_engine_has_the_real_engines_parameters():
+def test_every_keyword_the_wrapper_passes_is_a_parameter_of_the_real_engine(monkeypatch):
+    """What the wrapper actually sends, recorded by a ``**kwargs`` spy rather than listed by hand, must be accepted by the
+    real ``segment_volume``; and the fake the other tests use must have exactly the real one's keyword-only parameters.
+    A subset check in either direction passes against an engine that lacks a keyword the wrapper sends."""
     import inspect
     from pipeline import cellpose
 
     real = getattr(cellpose, "segment_volume", None)
     if real is None:
-        pytest.skip("pipeline.cellpose.segment_volume is not on this branch")
-    fake = inspect.signature(_fake_engine([])).parameters
-    assert set(inspect.signature(real).parameters) <= set(fake)
+        pytest.skip("pipeline.cellpose.segment_volume is not on this branch (row V1)")
+    sent = []
+
+    def spy(stack, **kwargs):
+        sent.append(set(kwargs))
+        return np.zeros(np.shape(stack), np.int32)
+
+    monkeypatch.setattr(cellpose, "segment_volume", spy)
+    monkeypatch.setattr(nm, "cellpose_segmenter", lambda d, **o: type("S", (), {"cache_identity": staticmethod(lambda: "2d")}))
+    for method in ("3d", "linked"):
+        segmenter = nm.cellpose_volume_segmenter(10.0, VolumePlan(method, None, SCALE, z_index_um=1.0), model_type="cpsam")
+        segmenter(np.zeros((3, 20, 20)), lowhigh=(0.0, 1.0), max_size_fraction=1.0)
+    real_params = inspect.signature(real).parameters
+    for keys in sent:
+        assert keys <= set(real_params), sorted(keys - set(real_params))
+    keyword_only = {n for n, p in real_params.items() if p.kind is inspect.Parameter.KEYWORD_ONLY}
+    fake_params = inspect.signature(_fake_engine([])).parameters
+    assert {n for n, p in fake_params.items() if p.kind is inspect.Parameter.KEYWORD_ONLY} == keyword_only
+    assert set(fake_params) == set(real_params)
 
 
 @pytest.mark.parametrize("method, native", [("3d", True), ("linked", False)])

@@ -757,6 +757,22 @@ SKIP = 3
 ALL = "*"
 
 
+def _definitions_naming(tree: Tree, test: str, path: str) -> set[str] | None:
+    """The names defined in *test* whose bodies name the file *path* as something to run (and every definition of
+    *test* that uses one of them); ``None`` when *test* cannot be read or names it outside any definition."""
+    info = tree.file(test)
+    if info is None:
+        return None
+    found: set[str] = set()
+    for key, node in info.defined.items():
+        _, other = _path_strings(node)
+        if any(text.strip().removeprefix("./") == path or text.endswith("/" + path) for text in other):
+            if key.endswith(_WHOLE):
+                return None
+            found.add(_leaf(key))
+    return _widen(found, info.defined) if found else None
+
+
 def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
               named: dict[str, dict[str, bool]] | None = None) -> dict[str, tuple[str, str]]:
     """Every roster file of *gate* that the Python *changes* (path -> affected names, ``None`` for undecidable)
@@ -799,6 +815,11 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
         names = affected[path]
         for test in runners.get(path, []):
             _hit(test, path, f"reaches {path}, which the lane test {test} runs")
+            # A lane test that runs the file is itself changed in what it does, and other tests borrow it (a helper
+            # class that starts the subprocess): go on through the definitions that name the file.
+            ran = _definitions_naming(tree, test, path)
+            if ran is None or ran:
+                _merge(test, ran, path)
         if path == CONFTEST:
             whole, asked = _conftest_reaches(names, tree, rosters)
             if whole:

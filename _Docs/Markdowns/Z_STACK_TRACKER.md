@@ -1606,6 +1606,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q144 | G2: register a stack's tiles once, or each plane (M11: registering each plane makes tile pairs disagree by up to 6-8 px between planes; a drift shared by every tile is invisible to the offsets) | Register once, on the focus plane, and use that layout for every plane; measure each plane's common shift against the focus plane and record it (run log and Details say it), without moving the wells (user, 2026-12-14) | G2, M11 |
 | Q145 | M11 found the 2-D lattice placement off by up to 6.4 px on some in-focus tiles (24 of 92 pairs over 1 px), against 0.25 px for overlap-placed pairs; it affects 2-D nanowell runs too | A stage-2 row (G5) measures where and why and fixes it if it is a defect, before the stage-2 pull request (user, 2026-12-14) | G5 |
 | Q146 | N7's preflight sentence and its "over N timepoints" variant | Approved, with durations over 48 hours read in days (e.g. "About 10.3 days") (user, 2026-12-14). **Owed:** `analyze/z_cost._duration` does not yet switch to days; a small change with a test | N7 |
+| Q147 | N10: the volume fold change is computed but never offered, so the Baseline has no effect on Cell volume | Add "Cell volume fold change" to the Metric list on volume datasets, following the Baseline like its siblings (user, 2026-12-14) | N10 |
+| Q148 | N10: a whole-volume run without a voxel size records volume in voxels only, and Cell volume was always empty | Read the voxel count when there is no µm³ column, labelled "Cell volume (mean per cell, voxels)" (user, 2026-12-14) | N10 |
+| Q149 | N10's nine new strings (Cell volume, the fluorescence and confluence labels, the footprint caption, the fallback sentence, the two reasons) | Approved as written (user, 2026-12-14) | N10 |
 
 ## 8b. Questions held for the user
 

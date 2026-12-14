@@ -293,7 +293,9 @@ class AnalyzePipelineInfoMixin:
         # Cellpose / watershed params.
         combo("_cellpose_model_cb", d.get("cellpose_model"))
         combo("_classical_foreground_cb", d.get("classical_foreground"))
-        combo("_classical_seeds_cb", d.get("classical_seeds"))
+        if "classical_seeds" in d and hasattr(self, "_classical_seeds_cb"):
+            self._classical_seeds_cb.setValue(str(d["classical_seeds"] or ""))      # "" is the default, which sends no flag
+        s("_expected_nucleus_um_edit", d.get("expected_nucleus_um"))
         s("_cellpose_diameter_edit", d.get("cellpose_diameter"))
         s("_cellpose_flow_thr_edit", d.get("cellpose_flow_threshold"))
         s("_cellpose_cellprob_thr_edit", d.get("cellpose_cellprob_threshold"))

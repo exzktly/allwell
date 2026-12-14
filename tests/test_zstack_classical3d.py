@@ -146,12 +146,16 @@ def test_the_resolved_method_is_in_the_digest(tmp_path, monkeypatch):
 
 
 def test_each_method_has_a_peak_factor_and_the_run_is_held_to_its_own():
-    assert set(VOLUME_PEAK_FACTOR) >= {"linked", "classical_3d"}
+    assert set(VOLUME_PEAK_FACTOR) >= {"linked", "classical_3d_spacing", "classical_3d_h_maxima"}
+    assert (VOLUME_PEAK_FACTOR["classical_3d_spacing"], VOLUME_PEAK_FACTOR["classical_3d_h_maxima"]) == (24.0, 40.0)
     three_d = plan_volume(_args(), _record(), depth=11)
     linked = plan_volume(_args(z_volume_method="linked"), _record(), depth=11)
-    assert peak_key(three_d, "classical_threshold") == "classical_3d"
+    assert peak_key(three_d, "classical_threshold") == "classical_3d_h_maxima" == peak_key(three_d, "classical_threshold", "h_maxima")
+    assert peak_key(three_d, "classical_threshold", "spacing") == "classical_3d_spacing", "the worker planner reads the seed rule"
     assert peak_key(linked, "classical_threshold") == "linked" and peak_key(linked, "stardist_nuclei") == "linked"
-    assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
+    assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_h_maxima")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
+    assert (zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_spacing")[0]
+            > zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_h_maxima")[0]), "a spacing run fits more wells than an h_maxima one"
 
 
 def test_a_cylinder_through_every_plane_is_one_cell():

@@ -82,7 +82,9 @@ def _registry_function_names(tree: ast.Module, registry: str = "FOREGROUND_METHO
     for node in ast.walk(tree):
         target = node.target if isinstance(node, ast.AnnAssign) else (node.targets[0] if isinstance(node, ast.Assign) else None)
         if isinstance(target, ast.Name) and target.id == registry and isinstance(node.value, ast.Dict):
-            return {v.id for v in node.value.values if isinstance(v, ast.Name)}
+            # an entry is a function, or a call that registers one (``SeedMethod(_fn, ...)``: its first argument)
+            return {(v.args[0] if isinstance(v, ast.Call) and v.args else v).id for v in node.value.values
+                    if isinstance(v, ast.Name) or (isinstance(v, ast.Call) and v.args and isinstance(v.args[0], ast.Name))}
     raise AssertionError(f"{registry} is not a dict literal of names")
 
 
@@ -156,7 +158,8 @@ def test_the_forms_seed_picker_lists_the_seed_registry():
     from analyze.form_controls import CLASSICAL_SEEDS_OPTIONS
 
     shown = [v for v, _ in CLASSICAL_SEEDS_OPTIONS]
-    assert shown[0] == DEFAULT_SEEDS and sorted(shown) == sorted(SEED_METHODS)
+    # the default is "no flag" ("" ), because what it is depends on whether the pixel size is known; every other rule is named
+    assert shown[0] == "" and sorted(shown[1:]) == sorted(set(SEED_METHODS) - {DEFAULT_SEEDS})
 
 
 def test_the_forms_picker_lists_the_registry_in_its_names_with_the_default_first():
@@ -394,7 +397,7 @@ def test_the_seed_registry_holds_the_two_rules_and_the_default_is_h_maxima():
     from pipeline.cli_args import build_parser
 
     action = next(a for a in build_parser()._actions if "--classical_seeds" in a.option_strings)
-    assert tuple(action.choices) == SEED_RULES and action.default == DEFAULT_SEEDS
+    assert tuple(action.choices) == SEED_RULES and action.default is None, "no flag is 'the default', which a missing pixel size changes"
     with pytest.raises(ValueError, match="Unknown classical seed method 'blob'; the methods are spacing, h_maxima"):
         segment_classical(_touching_pair(0.65), 0.65, seeds="blob")
 
@@ -415,11 +418,12 @@ def test_a_nucleus_cut_by_the_end_plane_is_one_object_under_both_rules():
 
 
 def test_the_record_states_the_seed_rule_and_h_and_a_record_without_them_is_the_spacing_rule():
-    from pipeline.classical_segment import SEED_H_UM, SEED_H_PX_UNKNOWN, classical_seeding, classical_seeding_3d
+    from pipeline.classical_segment import SEED_H_PX_UNKNOWN, classical_seeding, classical_seeding_3d
 
     block = classical_seeding(0.65).record()
-    assert (block["seeds"], block["h_um"], block["h_px"]) == ("h_maxima", SEED_H_UM, pytest.approx(SEED_H_UM / 0.65))
-    assert classical_seeding(None).record()["h_um"] is None and classical_seeding(None).record()["h_px"] == SEED_H_PX_UNKNOWN
+    assert (block["seeds"], block["nucleus_um"], block["h_um"], block["h_px"]) == ("h_maxima", 10.0, 1.0, pytest.approx(1.0 / 0.65))
+    explicit = classical_seeding(None, seeds="h_maxima").record()        # asked for, with no pixel size: h is one pixel, and says so
+    assert explicit["h_um"] is None and explicit["h_px"] == SEED_H_PX_UNKNOWN and "seeds_reason" not in explicit
     assert classical_seeding_3d(VolumeScale(1.0, 0.65, 0.65), seeds="h_maxima").record()["seeds"] == "h_maxima"
     spacing = classical_seeding(0.65, seeds="spacing").record()
     assert spacing["seeds"] == "spacing" and "h_um" not in spacing

@@ -93,10 +93,10 @@ def test_no_known_pixel_size_keeps_five_pixels_and_no_smoothing(unknown):
 def test_the_record_states_the_basis_and_each_value():
     assert classical_seeding(PIXEL).record() == {
         "basis": "micrometres", "pixel_size_um": PIXEL, "seed_spacing_um": 8.0, "smoothing_sigma_um": 0.6,
-        "seed_spacing_px": 40, "smoothing_sigma_px": pytest.approx(0.6 / 0.202), "threshold": "li_otsu_switch", "seeds": "h_maxima", "h_um": 1.0, "h_px": pytest.approx(1.0 / 0.202)}
+        "seed_spacing_px": 40, "smoothing_sigma_px": pytest.approx(0.6 / 0.202), "threshold": "li_otsu_switch", "seeds": "h_maxima", "nucleus_um": 10.0, "h_um": 1.0, "h_px": pytest.approx(1.0 / 0.202)}
     assert classical_seeding(None).record() == {
         "basis": "pixels", "pixel_size_um": None, "seed_spacing_um": None, "smoothing_sigma_um": None,
-        "seed_spacing_px": 5, "smoothing_sigma_px": 0.0, "threshold": "li_otsu_switch", "seeds": "h_maxima", "h_um": None, "h_px": 1.0}
+        "seed_spacing_px": 5, "smoothing_sigma_px": 0.0, "threshold": "li_otsu_switch", "seeds": "spacing", "seeds_reason": "no pixel size"}
 
 
 def test_a_volume_runs_record_also_states_the_z_reach_in_planes_and_the_z_sigma():

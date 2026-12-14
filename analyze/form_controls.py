@@ -240,16 +240,18 @@ CELLPOSE_MODEL_OPTIONS = (
 #: import cost), which ``tests/test_classical_foreground_registry.py`` holds them to, in both directions, so a method added to the
 #: registry fails there until it has a label here.
 CLASSICAL_FOREGROUND_OPTIONS = (
-    ("li_otsu_switch", "Foreground: Li, Otsu on sparse fields (default)"),
+    ("li_otsu_switch", "Li, Otsu on sparse fields (default)"),
     ("li", "Li (minimum cross-entropy)"),
     ("otsu", "Otsu"),
 )
 
-#: The classical segmenter's seed rules, ``(--classical_seeds value, label)``, the default first; the values are the keys of
-#: ``pipeline.classical_segment.SEED_METHODS`` (held to it by ``tests/test_classical_foreground_registry.py``).
+#: The classical segmenter's seed rules, ``(--classical_seeds value, label)``, the default first. The default's value is ``""``,
+#: which the run sends as no flag (``services.pipeline_service._emit_classical_flags``): "the default" is a rule that depends on
+#: whether the pixel size is known (``pipeline.classical_segment.DEFAULT_SEEDS``), not a rule the form can name. The other values are
+#: the keys of ``pipeline.classical_segment.SEED_METHODS`` (held to it by ``tests/test_classical_foreground_registry.py``).
 CLASSICAL_SEEDS_OPTIONS = (
-    ("h_maxima", "Split touching nuclei: by depth of the dip (default)"),
-    ("spacing", "by minimum spacing (8 µm)"),
+    ("", "By depth of the dip (default)"),
+    ("spacing", "By minimum spacing (8 µm)"),
 )
 
 _PARAM_CAPTION = "the row's own caption names it"
@@ -311,12 +313,19 @@ CLASSICAL_FOREGROUND = ControlSpec(
              "Choose Li or Otsu alone to force one."))
 
 CLASSICAL_SEEDS = ControlSpec(
-    id="analyze_classical_seeds", kind=k.CHOICE, label="Split", place=_SEG, bind="analyze.classical_seeds",
+    id="analyze_classical_seeds", kind=k.CHOICE, label="Split touching nuclei", place=_SEG, bind="analyze.classical_seeds",
     options=tuple(Option(v, label) for v, label in CLASSICAL_SEEDS_OPTIONS), label_hidden=_PARAM_CAPTION,
     tooltip=("How the classical segmenter decides that two touching bright regions are two nuclei. By depth of the dip: "
-             "they are two when the waist between them is at least 1 µm narrower than they are wide, whatever their "
-             "size. By minimum spacing: only one nucleus is allowed within 8 µm, which merges touching nuclei closer "
-             "than that."))
+             "they are two when the waist between them is at least a fifth of the nucleus diameter (set below) narrower "
+             "than the nuclei, whatever their size; it needs the pixel size, and a run without one splits by minimum "
+             "spacing instead and says so in the log. By minimum spacing: only one nucleus is allowed within 8 µm, which "
+             "merges touching nuclei closer than that."))
+
+CLASSICAL_NUCLEUS = _param(
+    "analyze_expected_nucleus_um", "Nucleus diameter (µm)", "analyze.expected_nucleus_um", 70,
+    tooltip=("The typical diameter of a nucleus. The split by depth of the dip separates two touching nuclei when the waist "
+             "between them is at least a fifth of this narrower than a nucleus; set it smaller for small nuclei (5 µm: 18 "
+             "of 18 tangent pairs split, against 6 at the default)."), placeholder="10")
 
 #: A channel's roles, ``(value, label)``.
 CHANNEL_ROLES = (

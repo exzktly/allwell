@@ -245,6 +245,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac4e21fa1170a9bb7` | Implement S1 (shared stack reader) |
 | `agent-ac6becc8e2cdcb11a` | Review K0 (tracking on stacks) |
 | `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |
+| `agent-ac7c2f6ee7e6519da` | Review P24 lane selection (Opus) |
 | `agent-ac7f30cf8bd23ef3e` | Review P6 (remote Z runs) |
 | `agent-ac8a6c2c13bfe290a` | Implement V1d (3-D seeded watershed) |
 | `agent-ac9659698cf410c30` | Review P23 (Opus) |

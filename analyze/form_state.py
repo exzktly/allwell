@@ -60,6 +60,8 @@ class AnalyzeFormState:
     cytoplasm_token: str = ""
     min_nucleus_area: str = "50"
     cellpose_model: Any = None
+    classical_seeds: Any = None           # its seed rule (a ``--classical_seeds`` value)
+    classical_foreground: Any = None      # the classical segmenter's foreground method (a ``--classical_foreground`` value)
     cellpose_nuclei_channel: str = ""
     cellpose_diameter: str = "0"
     cellpose_flow_threshold: str = "0.4"

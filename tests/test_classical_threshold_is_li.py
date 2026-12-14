@@ -79,8 +79,11 @@ def test_a_plane_run_thresholds_with_li_too():
     volume, truth = make_faded_stack(0)
     plane = truth[12]
     assert len([t for t in np.unique(plane) if t]) == 8
-    got = matched(segment_classical(volume[12], SCALE.x_um), plane)
+    got = matched(segment_classical(volume[12], SCALE.x_um, seeds="spacing"), plane)
     assert got == 5, f"{got} of the 8 nuclei on plane 12 matched, Li matches 5 (Otsu 3)"
+    # With the default seed rule (h-maxima on the distance map) the touching nuclei the 8 um spacing merged are split: 7 of 8.
+    got = matched(segment_classical(volume[12], SCALE.x_um), plane)
+    assert got == 7, f"{got} of the 8 nuclei on plane 12 matched under the default seed rule, which matches 7"
 
 
 @pytest.mark.parametrize("seed", (0, 1))
@@ -116,9 +119,10 @@ def test_the_one_foreground_is_li_for_the_plane_and_the_volume_path(monkeypatch)
 def _opts(threshold=None, *, method="classical_threshold", pixel=0.202):
     from pipeline.classical_segment import classical_seeding
 
-    block = classical_seeding(pixel).record()
+    block = classical_seeding(pixel, seeds="spacing").record()
     if threshold is None:
-        block.pop("threshold")
+        for entry in ("threshold", "seeds", "h_um", "h_px"):          # an Otsu-era record: neither the threshold nor the seed rule
+            block.pop(entry, None)
     else:
         block["threshold"] = threshold
     return {"segmentation_method": method, "nuclear_token": "DAPI", "classical_seeding": block}
@@ -127,8 +131,11 @@ def _opts(threshold=None, *, method="classical_threshold", pixel=0.202):
 def test_the_record_states_the_threshold_method():
     from pipeline.classical_segment import classical_seeding, classical_seeding_3d
 
-    assert classical_seeding(0.202).record()["threshold"] == "li" == classical_seeding(None).record()["threshold"]
-    assert classical_seeding_3d(SCALE).record()["threshold"] == "li"
+    default = classical_segment.DEFAULT_FOREGROUND
+    assert default == "li_otsu_switch"
+    assert classical_seeding(0.202).record()["threshold"] == default == classical_seeding(None).record()["threshold"]
+    assert classical_seeding_3d(SCALE).record()["threshold"] == default
+    assert classical_seeding(0.202, "li").record()["threshold"] == "li"
 
 
 @pytest.mark.parametrize("pixel", [0.202, None], ids=["micrometres", "pixels"])

@@ -104,9 +104,34 @@ def build_parser() -> argparse.ArgumentParser:
             "(default) and 'stardist_seeded_watershed_cell' (StarDist seeds + "
             "cytoplasm watershed) need a fluorescent stain. 'cellpose' is general "
             "Cellpose (tune --cellpose_model/diameter/flow/cellprob, optional "
-            "--cellpose_nuclei_channel). 'classical_threshold' is a Li (minimum cross-entropy) threshold + "
+            "--cellpose_nuclei_channel). 'classical_threshold' is a foreground threshold (--classical_foreground) + "
             "watershed. 'cellpose_labelfree' is a Cellpose cyto3 preset that "
             "segments the --phase_token (brightfield) channel."
+        ),
+    )
+    # Imported here, not at module scope: the form imports this module, and the segmenter pulls in scipy and scikit-image.
+    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_SEEDS, FOREGROUND_METHODS, SEED_METHODS
+
+    p.add_argument(
+        "--classical_foreground",
+        default=DEFAULT_FOREGROUND,
+        choices=tuple(FOREGROUND_METHODS),
+        help=(
+            "How the 'classical_threshold' segmenter cuts the foreground, one of pipeline.classical_segment.FOREGROUND_METHODS. "
+            "'otsu' is Otsu's threshold; 'li' is Li's minimum cross-entropy threshold; 'li_otsu_switch' (default) is Li's, "
+            "with Otsu's on a field where Li's foreground would cover more than 0.2 of the image (a sparse field, where Li "
+            "floods the background). Read by no other segmentation method."
+        ),
+    )
+    p.add_argument(
+        "--classical_seeds",
+        default=DEFAULT_SEEDS,
+        choices=tuple(SEED_METHODS),
+        help=(
+            "How the 'classical_threshold' segmenter places one marker per nucleus before the watershed, one of "
+            "pipeline.classical_segment.SEED_METHODS. 'h_maxima' (default) seeds every peak of the distance map that stands "
+            "1 um above the saddle to a higher one, so touching nuclei are split; 'spacing' keeps one seed per 8 um "
+            "neighbourhood, which merges touching nuclei closer than that. Read by no other segmentation method."
         ),
     )
     p.add_argument(

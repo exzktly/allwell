@@ -2048,7 +2048,7 @@ allwell/
 │   │                              and `quantify_volume`
 │   ├── zstack_cells.py         ← per-cell 3-D geometry: footprints, voxel-mean centroids, Z extent, centre plane
 │   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected
-│   ├── classical_segment.py    ← `segment_classical` (Li threshold + watershed on one plane) and
+│   ├── classical_segment.py    ← `segment_classical` (a registered foreground method + watershed on one plane) and
 │   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres);
 │   │                              `classical_seeding` converts the seed spacing and smoothing, set in micrometres,
 │   │                              with the dataset's pixel size
@@ -17830,12 +17830,30 @@ noted:
   them off by default, which on an A10G halves float32 throughput). The load line names both
   (`Cellpose cpsam on cuda:0 (…), TF32, float32`).
   `eval` takes no `channels`. The weights (about 1.2 GB for Cellpose-SAM) download from Hugging Face on first use.
-- `classical_threshold` — Li (minimum cross-entropy) threshold + distance-transform watershed (no model), general. The foreground is cut
-  by `skimage.filters.threshold_li` (CellProfiler's default global threshold), in the one function `_foreground` that the plane and the
-  whole-volume segmenter both call, with no starting value or tolerance passed (it iterates from the image's mean to a tolerance derived
-  from the image itself, so it is deterministic); one threshold over everything given, so a dim plane of a stack is judged against the
-  stack. Li takes in dim, diffuse signal that Otsu leaves out, so a mask can include a nucleus's halo or an embryo's autofluorescence;
-  that is what keeps the dim and deep nuclei (below). Its seed spacing (8 µm: a distance peak
+- `classical_threshold` — a foreground threshold + distance-transform watershed (no model), general. **The foreground is a registered,
+  run-time-selectable method.** `pipeline.classical_segment.FOREGROUND_METHODS` maps a name to a function `(smoothed image, scale or
+  None) -> boolean mask`, the same callable for a plane and for a volume (`scale` is the volume's `VolumeScale`, `(None, pixel, pixel)`
+  for a plane of known pixel size, `None` otherwise; a method that needs no length ignores it). `_foreground(img, method, scale)` is the
+  one function the plane and the whole-volume segmenter both call, it looks the method up there, and nothing else in the module chooses
+  a threshold: `tests/test_classical_foreground_registry.py` holds that by AST (`threshold_otsu` / `threshold_li` are referenced only
+  inside a function the registry names). The methods: `otsu` (`threshold_otsu`, what the segmenter used before P22), `li`
+  (`skimage.filters.threshold_li`, CellProfiler's default global threshold, no starting value or tolerance passed: it iterates from
+  the image's mean to a tolerance derived from the image itself, so it is deterministic) and `li_otsu_switch` (Li's foreground, unless
+  it covers more than `FOREGROUND_SWITCH_FRACTION` = 0.2 of the smoothed image, then Otsu's, logging that it did; on a sparse field
+  Li's cut lies in the background's noise: one nucleus gave 138 objects at 0.202 µm and 89 at 0.325 µm where Otsu gave 1; over 153
+  synthetic sparse fields of known nuclei the switch counted 127 right, Li alone 90, Otsu alone 124; no measured field has a Li
+  foreground fraction between 0.19 and 0.29, and the CHO and faded stacks are under it, so are cut exactly as Li alone cuts them).
+  Each is one threshold over everything given, so a dim plane of a stack is judged against the stack. **Adding a method is one
+  function and one line in `FOREGROUND_METHODS`, plus a display label in `analyze.form_controls.CLASSICAL_FOREGROUND_OPTIONS`**
+  (the registry test fails until the form lists every method); the command line's `--classical_foreground` choices
+  (`pipeline.cli_args.build_parser`, imported lazily so the form does not pay for scipy), the record's `threshold`, the settings key
+  and the form's picker all follow the registry. The default is the one constant `DEFAULT_FOREGROUND` (`li_otsu_switch`). The method
+  is chosen at run time: `--classical_foreground {otsu,li,li_otsu_switch}`, the Analyze form's **Foreground** picker on the classical
+  method's page (`analyze_classical_foreground`, restored from a saved run's `classical_foreground` in `execution_options`, sent as
+  the flag only for a classical run by `services.pipeline_service.build_pipeline_args`), passed through `process_image_group`
+  (`classical_foreground=`), `_segment_image_group`, `segment_volume` and `segment_classical` / `segment_classical_3d`. Li takes in dim,
+  diffuse signal that Otsu leaves out, so a Li mask can include a nucleus's halo or an embryo's autofluorescence; that is what keeps
+  the dim and deep nuclei (below). **The seed rule is swappable the same way.** `SEED_METHODS` maps a name to `(distance, mask, scale, spacing_px) -> int32 markers`, a plane's or a volume's, and `_seed_markers` is the one dispatch (the watershed, `_watershed_from_seeds`, consumes whichever markers; `tests/test_classical_foreground_registry.py` holds by AST that `peak_local_max`, `h_maxima` and `_seeds` are referenced only inside registry functions). `spacing` is the earlier rule (`peak_local_max` with the micrometre spacing in a plane, `_seeds`' flat-topped regional maxima within `peak_footprint` in a volume); `h_maxima` (`DEFAULT_SEEDS`) is `skimage.morphology.h_maxima` on the distance map with `h` = `SEED_H_UM` = 1.0 µm (a plane's distance is in pixels so `h` is `1 / pixel_um` pixels, one pixel when the pixel size is unknown; a volume's is in micrometres through `sampling`, held in float32 for the reconstruction), maxima joined by full connectivity so a flat top is one marker. It splits touching nuclei the 8 µm rule merges (measured: 18, 17 and 5 of 18 touching pairs at 1.0, 0.9 and 0.8 diameters against 0 or 1; 498 of 498 nuclei in a dense field against about 250), leaves the CHO and faded stacks as they were, costs about 0.3 s per 1024 x 1024 plane, and splits specks in a blank field further; in a chain of touching nuclei it can still merge or split differently by pixel size. `--classical_seeds {spacing,h_maxima}` (choices from the registry), the form's **Split touching nuclei** picker (`analyze_classical_seeds`), the block's `seeds` and (for `h_maxima`) `h_um` / `h_px`, and the settings key follow it: `util.settings_digest._classical_seeds` keys `seeds` and `h_um` on their own (`classical_seeds`, phrase `the classical segmenter's seed rule`) only when the rule is not `spacing`, so a record with no entry is exactly a `spacing` record and keeps its digest. The 3-D memory model follows: `h_maxima` adds a transient of about 87 bytes a voxel, so `VOLUME_PEAK_FACTOR["classical_3d"]` is 40 (measured 31.1 for the default rule, 18.6 for `spacing`). Its seed spacing under the `spacing` rule (8 µm: a distance peak
   must be the largest within it) and the Gaussian smoothing applied before the threshold (σ 0.6 µm) are set in micrometres and
   converted with the dataset's XY pixel size (`pipeline.classical_segment.classical_seeding`): the run's `--pixel_size_um`
   (a whole-volume run's flag) else the acquisition record's, through `pipeline.zstack_volume.stated_scale`, the one rule the
@@ -17843,7 +17861,7 @@ noted:
   smoothing, at 0.202 µm 40 pixels and 3. A run that has no pixel size (no flag, no record) keeps 5 pixels and no smoothing,
   exactly the labels it gave before the segmenter read the pixel size. Either way `pipeline_info.json` carries a
   `classical_seeding` block (`basis` `"micrometres"` or `"pixels"`, `pixel_size_um`, `seed_spacing_um`,
-  `smoothing_sigma_um`, `seed_spacing_px`, `smoothing_sigma_px`, `threshold`: `"li"`) when the engine is classical; a record with no `threshold` entry was made with Otsu. The pixel size reaches the
+  `smoothing_sigma_um`, `seed_spacing_px`, `smoothing_sigma_px`, `threshold`: the run's foreground method, a key of `FOREGROUND_METHODS`) when the engine is classical; a record with no `threshold` entry was made with Otsu. The pixel size reaches the
   plane segmenter as `process_image_group(pixel_size_um=)`; a linked volume run passes the plan's own (`segment_volume`), and a `3d` one
   the plan's scale. Measured on the public CHO stacks (0.202 µm pixels, nuclei about 26 µm across) the maximum projection
   gives 9 and 5 objects where the truth has 10 and 4 (10 and 5 with the Otsu threshold it replaced), and 5-pixel seeding gave 91 and 36 (188 and 64 with Otsu). A whole-volume `3d` run's block also states
@@ -17852,7 +17870,7 @@ noted:
   that seeded from micrometres (`_classical_seeding`, in every definition `legacy_settings_digests` offers, so what an earlier build
   recorded for the same flags is not accepted): a plate first run with no acquisition record (5 pixels) and then with one (micrometres) is
   refused by `--incremental` with the mixed-settings sentence, `What differs: the pixel size (the classical segmenter's seed spacing follows it).`
-  (`util.settings_digest.difference_phrase`; a volume run whose `--pixel_size_um` flag itself differs names the flag). The threshold method is
+  (`util.settings_digest.difference_phrase`; a volume run whose `--pixel_size_um` flag itself differs names the flag). The threshold method (the run's `--classical_foreground`, which `run_classical_seeding` writes into the block; the flag itself is not in `KEYED_ON`, so it is keyed once, through the block) is
   keyed on its own, for every classical run whatever its pixel size (`_classical_threshold`, `classical_threshold` in the payload; a record
   with no block or no `threshold` entry reads as `"otsu"`), so an incremental run over wells an Otsu build measured is refused with
   `What differs: the classical segmenter's threshold method.` and never mixes the two. A run with no pixel size adds no seeding, so its key
@@ -25399,7 +25417,7 @@ per-field checkpoints, resume). The path, in order:
   `fallbacks` says so; a run with no `--smfish_tokens` has no filter, so `smfish_filter_z` is `null` and nothing is
   substituted. The flag is keyed in the settings digest and needs `--z_handling volume` and `--smfish_tokens`.
 - **Segment, classical engine, `3d`** (`segment_volume` calling `pipeline.classical_segment.segment_classical_3d(volume, scale)`,
-  no per-plane call and no linking): Li's threshold over the whole corrected volume (`_foreground`, one threshold, so a dim plane is judged against the
+  no per-plane call and no linking): the run's foreground method (`_foreground`, default Li with Otsu on a field Li would flood) over the whole corrected volume (one threshold, so a dim plane is judged against the
   stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is
   in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
   footprint of `round(8 / pixel_um)` pixels in XY and `max(1, round(8 / z_um))` planes in Z (`SEED_SPACING_UM`, the 2-D

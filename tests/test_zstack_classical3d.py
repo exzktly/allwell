@@ -219,10 +219,11 @@ def _dumbbell():
 
 
 def test_the_segmenter_uses_the_anisotropic_footprint():
+    # (the footprint is the ``spacing`` seed rule's, so that rule is asked for)
     # Planes 2 um apart: the footprint reaches 4 planes (8 um) in Z, so the small ball's peak, 14 um from the large one's, stands
     # alone: two cells. A footprint of the same XY radius that reaches 8 planes (16 um, the isotropic one) contains the large
     # ball's higher peak and removes the small one: one cell.
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 2
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0), seeds="spacing"))) == 2
     assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (9, 17, 17)
 
 
@@ -231,7 +232,9 @@ def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
     for the isotropic one is one cell."""
     real = classical_segment.peak_footprint
     monkeypatch.setattr(classical_segment, "peak_footprint", lambda scale: real(VolumeScale(1.0, 1.0, 1.0)))
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 1
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0), seeds="spacing"))) == 1
+    # The default rule needs no footprint: it splits the dumbbell at its neck whichever footprint is in force.
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 2
 
 
 def _the_base_segment_classical(image):
@@ -277,9 +280,9 @@ def test_the_two_d_segmenter_is_byte_identical_to_the_base():
     edge[1:5, 30:34] = 5                           # two blobs within 5 px of the edge: no seed, so connected components
     assert _ids(_the_base_segment_classical(edge)) == {1, 2}
     for case in (image, single, edge, np.zeros((20, 20), np.float32), np.full((20, 20), 3, np.float32)):
-        got, want = segment_classical(case), _the_base_segment_classical(case)
+        got, want = segment_classical(case, None, seeds="spacing"), _the_base_segment_classical(case)
         assert got.dtype == want.dtype == np.int32 and np.array_equal(got, want)
-    assert len(_ids(segment_classical(image))) >= 5, "the fixture splits, so the watershed path is the one compared"
+    assert len(_ids(segment_classical(image, None, seeds="spacing"))) >= 5, "the fixture splits, so the watershed path is the one compared"
 
 
 def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():

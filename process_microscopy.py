@@ -611,7 +611,7 @@ from pipeline.auto_threshold_pass import (
     run_auto_threshold_pass,
 )
 from util.aw_safe import swallowed
-from pipeline.classical_segment import segment_classical
+from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_SEEDS, segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
 from pipeline.zstack_volume import (
@@ -852,6 +852,7 @@ def _segment_image_group(
     *, segmentation_method, nir_corr, fluor_raws, fluor_tokens, cytoplasm_token,
     tophat_radius_fluor, min_nucleus_area_px, cellpose_model, cellpose_diameter,
     cellpose_flow_threshold, cellpose_cellprob_threshold, cellpose_nuclei_channel, pixel_size_um=None,
+    classical_foreground=DEFAULT_FOREGROUND, classical_seeds=DEFAULT_SEEDS,
 ):
     """Dispatch to the configured segmenter -> label image (+ watershed extras).
 
@@ -903,9 +904,9 @@ def _segment_image_group(
         log.info("  cellpose:    %.1f s  (%d cells detected; model=%s)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1, cellpose_model)
     elif segmentation_method == "classical_threshold":
-        labels = segment_classical(nir_corr, pixel_size_um)
-        log.info("  classical:   %.1f s  (%d objects detected)",
-                 time.perf_counter() - _t, len(np.unique(labels)) - 1)
+        labels = segment_classical(nir_corr, pixel_size_um, classical_foreground, classical_seeds)
+        log.info("  classical:   %.1f s  (%d objects detected; foreground=%s, seeds=%s)",
+                 time.perf_counter() - _t, len(np.unique(labels)) - 1, classical_foreground, classical_seeds)
     else:
         labels = _segment_stardist_nuclei(nir_corr)
         log.info("  stardist:    %.1f s  (%d nuclei detected)",
@@ -1024,6 +1025,8 @@ def process_image_group(
     z_spec=None,
     volume_plan=None,
     pixel_size_um=None,
+    classical_foreground=DEFAULT_FOREGROUND,
+    classical_seeds=DEFAULT_SEEDS,
 ) -> tuple[list[dict], dict]:
     """
     Process one nuclear image together with an arbitrary number of fluorescent
@@ -1051,6 +1054,8 @@ def process_image_group(
                            members in place (``pipeline.zip_members``).
     *pixel_size_um*      : the dataset's XY pixel size, which the classical segmenter converts its seed spacing and smoothing with
                            (``None``: 5 pixels and no smoothing); a volume group takes its own from *volume_plan*.
+    *classical_foreground*: the classical segmenter's foreground method (``pipeline.classical_segment.FOREGROUND_METHODS``);
+                           *classical_seeds*: its seed rule (``SEED_METHODS``).
     *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``); a
                            ``volume`` handling hands the group to ``pipeline.zstack_volume`` with *volume_plan*.
 
@@ -1086,6 +1091,7 @@ def process_image_group(
             cellpose_flow_threshold=cellpose_flow_threshold,
             cellpose_cellprob_threshold=cellpose_cellprob_threshold,
             cellpose_nuclei_channel=cellpose_nuclei_channel, pixel_size_um=pixel_size_um,
+            classical_foreground=classical_foreground, classical_seeds=classical_seeds,
         )
     )
 
@@ -2646,6 +2652,8 @@ def main() -> None:
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
         z_spec=run_z_spec(args, input_dir, parser.error),
+        classical_foreground=args.classical_foreground,
+        classical_seeds=args.classical_seeds,
         pixel_size_um=pixel_size_um,        # the classical segmenter's seed spacing and smoothing are set in micrometres
         _nanowell=nanowell,
         _track=tracking,         # private like _nanowell: read by process_well_zip_task only

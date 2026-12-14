@@ -473,6 +473,15 @@ _SEEDING_KEY = "classical_seeding"
 #: **nothing** to the payload, so its digest is exactly what the Otsu build recorded; another engine has no threshold to key.
 _THRESHOLD_KEY = "classical_threshold"
 
+#: The seed rule of a classical run (the block's ``seeds`` entry and, for ``h_maxima``, its ``h_um``), keyed when it is not
+#: ``spacing``: a record with no ``seeds`` entry was made with the ``spacing`` rule (which merges touching nuclei) and so is
+#: exactly a record that states ``spacing``; neither adds anything to the payload, so the digest of every earlier record is what
+#: the earlier build recorded. ``h_px`` is derived from the pixel size, which
+#: the seeding block already keys, and is left out.
+_SEEDS_KEY = "classical_seeds"
+_SEEDS_ENTRIES = ("seeds", "h_um")
+_DERIVED_ENTRIES = ("threshold", "seeds", "h_um", "h_px")
+
 
 def _is_classical(opts) -> bool:
     try:
@@ -486,7 +495,7 @@ def _classical_seeding(opts) -> dict | None:
     without its ``threshold`` entry (:func:`_classical_threshold`)."""
     block = opts.get(_SEEDING_KEY) if _is_classical(opts) else None
     if isinstance(block, dict) and block.get("basis") == "micrometres":
-        return {k: v for k, v in block.items() if k != "threshold"}
+        return {k: v for k, v in block.items() if k not in _DERIVED_ENTRIES}
     return None
 
 
@@ -497,6 +506,17 @@ def _classical_threshold(opts) -> str | None:
         return None
     block = opts.get(_SEEDING_KEY)
     return str(block["threshold"]) if isinstance(block, dict) and "threshold" in block else None
+
+
+def _classical_seeds(opts) -> dict | None:
+    """The seed rule a classical run in *opts* recorded (:data:`_SEEDS_KEY`), else ``None``: a record without a ``seeds`` entry
+    was made with the ``spacing`` rule, which the earlier build's digest never carried."""
+    if not _is_classical(opts):
+        return None
+    block = opts.get(_SEEDING_KEY)
+    if isinstance(block, dict) and block.get("seeds", "spacing") != "spacing":
+        return {k: block[k] for k in _SEEDS_ENTRIES if k in block}
+    return None
 
 
 def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
@@ -542,6 +562,9 @@ def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outs
     threshold = _classical_threshold(opts)
     if threshold is not None:
         payload[_THRESHOLD_KEY] = json.dumps(threshold)
+    seeds = _classical_seeds(opts)
+    if seeds is not None:
+        payload[_SEEDS_KEY] = json.dumps(seeds, sort_keys=True)
     return payload
 
 
@@ -583,12 +606,17 @@ SEEDING_DIFFERENCE_PHRASE = "the pixel size (the classical segmenter's seed spac
 THRESHOLD_DIFFERENCE_PHRASE = "the classical segmenter's threshold method"
 
 
+SEEDS_DIFFERENCE_PHRASE = "the classical segmenter's seed rule"
+
+
 def difference_phrase(key: str) -> str:
     """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
     (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding and the threshold phrase
     (:data:`THRESHOLD_DIFFERENCE_PHRASE`) for the derived threshold method, which have no flag."""
     if key == _THRESHOLD_KEY:
         return THRESHOLD_DIFFERENCE_PHRASE
+    if key == _SEEDS_KEY:
+        return SEEDS_DIFFERENCE_PHRASE
     return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
 
 

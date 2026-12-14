@@ -98,6 +98,8 @@ _OPTS = {
     "cellpose_flow_threshold": "0.6",
     "cellpose_cellprob_threshold": "0.1",
     "cellpose_nuclei_channel": "1",
+    "classical_foreground": "otsu",              # not the default (li_otsu_switch), so the round trip proves it is restored
+    "classical_seeds": "spacing",                # not the default (h_maxima), the same
     # Nanowell mode on, with every field away from the form's blank, so the round trip proves each is restored.
     "nanowell_format": "custom",
     "nanowell_diameter_um": "60",

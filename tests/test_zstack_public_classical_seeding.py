@@ -54,14 +54,28 @@ def stacks():
 def test_the_max_projection_gives_the_truths_nuclei_within_one(stacks, seq):
     raw, truth = stacks[seq]
     assert _count(truth.max(0)) == TRUTH[seq] == _count(truth), "the truth's nuclei, projected or not"
-    found = _count(segment_classical(raw.max(0), PIXEL_UM))
+    found = _count(segment_classical(raw.max(0), PIXEL_UM, seeds="spacing"))
     assert abs(found - TRUTH[seq]) <= 1, f"{found} objects against {TRUTH[seq]} nuclei"
-    assert {"01": found == 9, "02": found == 5}[seq], "measured with Li: exactly 9 and 5 (10 and 5 with Otsu)"
+    assert {"01": found == 9, "02": found == 5}[seq], "measured with Li and the spacing rule: exactly 9 and 5 (10 and 5 with Otsu)"
+
+
+#: The default seed rule (h-maxima on the distance map, ``classical_segment.SEED_H_UM``) on the maximum projection, measured:
+#: 11 objects on sequence 01 (10 nuclei, all but one matched) and 12 on sequence 02 (4 nuclei, all matched: the textured tall
+#: nuclei split into extra small objects beside them). The spacing rule gives 9 and 5. Neither is the truth's count.
+PROJECTION_OBJECTS_DEFAULT_SEEDS = {"01": 11, "02": 12}
+
+
+@pytest.mark.parametrize("seq", sorted(TRUTH))
+def test_the_default_seed_rule_on_the_max_projection_as_measured(stacks, seq):
+    raw, _truth = stacks[seq]
+    assert _count(segment_classical(raw.max(0), PIXEL_UM)) == PROJECTION_OBJECTS_DEFAULT_SEEDS[seq]
 
 
 #: Nuclei matched at IoU > 0.5 against the truth labels, measured with Li's threshold: the maximum projection finds 9 of sequence 01's
 #: 10 and all 4 of 02's (9 and 4 with Otsu too: the projection has no depth fade to lose).
 MATCHED_2D = {"01": 9, "02": 4}
+#: The same under the default seed rule (h-maxima): the one nucleus the spacing rule merged with its neighbour is found (10 of 10).
+MATCHED_2D_DEFAULT_SEEDS = {"01": 10, "02": 4}
 #: The whole volume, measured with Li's threshold: 10 of 10 and 4 of 4. With Otsu it was 6 of 10 and 4 of 4 (tracker row P22): the
 #: nuclei fade with depth (mean 73 on plane 0 to 24 on plane 4 of sequence 01, the background staying at about 7) and one Otsu
 #: threshold, 39.7 on sequence 01, lies above most of a deep nucleus (an intersection over union of 0.06 on plane 4); Li's lies in
@@ -72,7 +86,8 @@ MATCHED_3D = {"01": 10, "02": 4}
 @pytest.mark.parametrize("seq", sorted(TRUTH))
 def test_the_max_projection_objects_are_the_truths_nuclei_not_only_as_many(stacks, seq):
     raw, truth = stacks[seq]
-    assert _matched(segment_classical(raw.max(0), PIXEL_UM), truth.max(0)) == MATCHED_2D[seq]
+    assert _matched(segment_classical(raw.max(0), PIXEL_UM, seeds="spacing"), truth.max(0)) == MATCHED_2D[seq]
+    assert _matched(segment_classical(raw.max(0), PIXEL_UM), truth.max(0)) == MATCHED_2D_DEFAULT_SEEDS[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
@@ -127,7 +142,9 @@ def test_the_volume_wide_li_threshold_keeps_the_deep_planes_at_the_cost_of_a_wid
 def test_without_the_pixel_size_it_is_the_old_over_segmentation(stacks, seq):
     """Five pixels and no smoothing, with Li's threshold: 91 and 36 objects (188 and 64 with Otsu), against 10 and 4 nuclei."""
     raw, _truth = stacks[seq]
-    assert _count(segment_classical(raw.max(0))) == {"01": 91, "02": 36}[seq]
+    assert _count(segment_classical(raw.max(0), seeds="spacing")) == {"01": 91, "02": 36}[seq]
+    # Without a pixel size the default rule's h is one pixel, which texture exceeds: 156 and 49 objects.
+    assert _count(segment_classical(raw.max(0))) == {"01": 156, "02": 49}[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))

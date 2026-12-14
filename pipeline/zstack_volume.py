@@ -74,8 +74,11 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: 4 bytes a voxel), because ``scipy.ndimage.distance_transform_edt`` costs the same 50 bytes a voxel whatever the group holds
 #: (measured by ``tracemalloc`` over the whole of ``segment_classical_3d`` and over the transform alone, on an
 #: ``(11, 1024, 1024)`` volume: 50.0 bytes a voxel for each, so the transform is the whole of the segmenter's peak; a
-#: ``(11, 2048, 2048)`` volume is 2.3 GB). Rounded up to 24, which holds the smallest group a run quantifies; a larger one has
-#: room to spare.
+#: ``(11, 2048, 2048)`` volume is 2.3 GB). That was the ``spacing`` seed rule's peak (18.6). The default ``h_maxima`` rule
+#: (``skimage.morphology.h_maxima`` on the distance map, in float32) adds a transient of about 87 bytes a voxel after the
+#: transform's working arrays are freed, and the same group peaked at 31.1 times (tracemalloc, 11 x 256 x 256, a nuclear and one
+#: fluorescence channel; 36.9 with the distance in float64). Rounded up to 40, which holds the smallest group a run quantifies
+#: under either rule; a larger one has room to spare, and a run of this method fits fewer wells at once than it did.
 #:
 #: ``seeded_3d``: the same call with the seeded watershed's 3-D path (StarDist stood in for by a threshold-and-label of each
 #: plane), a nuclear and one fluorescence channel at 256 x 256 (tracemalloc): 21.5 times, against 18.5 for the classical 3-D
@@ -89,7 +92,7 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: threshold-and-label of each plane, so none includes StarDist/TensorFlow's own memory: the model's fixed per-worker cost,
 #: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
 #: Row M14 measures them with the real model and replaces these numbers.
-VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d": 24.0, "seeded_3d": 26.0}
+VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d": 40.0, "seeded_3d": 26.0}
 
 #: The key of ``load_volume``'s acquisition mapping that holds the stored page of each measured plane. It is not a field
 #: quality metric: ``process_volume_group`` takes it out before the mapping becomes the group's record.
@@ -367,22 +370,24 @@ def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None) -> tu
 
     The pixel size is ``--pixel_size_um`` (which a volume run's :func:`resolve_volume_plan` has already filled in) else the
     acquisition record's, by :func:`stated_scale`, the one rule for it; ``None`` when none is stated, and the segmenter then
-    keeps 5 pixels and no smoothing. A whole-volume run with the ``3d`` method (*plan*) states the Z reach and sigma too.
+    keeps 5 pixels and no smoothing. The block states the run's foreground method (``--classical_foreground``) and seed rule (``--classical_seeds``) too. A whole-volume run with the ``3d`` method (*plan*) states the Z reach and sigma too.
     ``(None, None)`` for another engine: it has no seeding to state.
 
     The block is also set on *args* as ``classical_seeding``, so that the run's settings key (``util.settings_digest``), which
     reads the namespace, names the seeding the run uses and not only the flags as typed: the record's pixel size is in no flag,
     and a plate first run with no record and then with one would otherwise be called one configuration."""
-    from pipeline.classical_segment import classical_seeding, classical_seeding_3d
+    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_SEEDS, classical_seeding, classical_seeding_3d
     from pipeline.zstack_record import read_input_record
 
     if getattr(args, "segmentation_method", None) != "classical_threshold":
         return None, None
     pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um
+    foreground = getattr(args, "classical_foreground", None) or DEFAULT_FOREGROUND
+    seeds = getattr(args, "classical_seeds", None) or DEFAULT_SEEDS
     if plan is not None and plan.volume_method == "3d" and plan.scale.anisotropy is not None:
-        seeding = classical_seeding_3d(plan.scale)
+        seeding = classical_seeding_3d(plan.scale, foreground, seeds)
     else:
-        seeding = classical_seeding(pixel)
+        seeding = classical_seeding(pixel, foreground, seeds)
     args.classical_seeding = record = seeding.record()
     return pixel, record
 
@@ -511,25 +516,27 @@ def correct_volume(correct: Callable, nir_stack, fluor_stacks, *, plan: VolumePl
     return nir_raw, channels[0], nir_corr, tophat, fluor_corr
 
 
-def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str, nir_corr, fluor_raws, **kwargs):
+def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str, nir_corr, fluor_raws,
+                   classical_foreground: str | None = None, classical_seeds: str | None = None, **kwargs):
     """The ``ZYX`` label image of a volume. The classical segmenter's ``3d`` method segments the whole corrected volume at
     once (:func:`pipeline.classical_segment.segment_classical_3d`, at the plan's scale, no *segment* call). The ``linked``
     method has *segment* (the orchestrator's ``_segment_image_group``) run on each plane in 2-D, given the plan's pixel size for
-    the classical segmenter's seed spacing, and links the plane masks into
+    the classical segmenter's seed spacing and foreground method (*classical_foreground*, ``None`` for the default), and links the plane masks into
     3-D objects (:func:`pipeline.zstack_link.link_planes`).
 
     Only the linked method exists for an engine not in :data:`BUILT_3D`; asking for another is an error here as well as at
     the command line, because a run that returned plane-linked labels as if they were a 3-D segmentation would be a
     substitution nobody was told about."""
-    from pipeline.classical_segment import segment_classical_3d
+    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_SEEDS, segment_classical_3d
     from pipeline.zstack_link import link_planes
 
+    foreground, seeds = classical_foreground or DEFAULT_FOREGROUND, classical_seeds or DEFAULT_SEEDS
     if plan.volume_method == "3d" and segmentation_method == "classical_threshold":
-        return segment_classical_3d(nir_corr, plan.scale)
+        return segment_classical_3d(nir_corr, plan.scale, foreground, seeds)
     if plan.volume_method != "linked":
         raise ValueError(f"No {plan.volume_method} segmenter is built for {segmentation_method}; use plane linking.")
     planes = [segment(segmentation_method=segmentation_method, nir_corr=nir_corr[z], fluor_raws=[f[z] for f in fluor_raws],
-                      pixel_size_um=plan.scale.x_um, **kwargs)[0] for z in range(len(nir_corr))]
+                      pixel_size_um=plan.scale.x_um, classical_foreground=foreground, classical_seeds=seeds, **kwargs)[0] for z in range(len(nir_corr))]
     return link_planes(planes)
 
 
@@ -565,7 +572,8 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
                          background_models=None, smfish_tokens=None, cellpose_model="cpsam", cellpose_diameter=0.0,
                          cellpose_flow_threshold=0.4, cellpose_cellprob_threshold=0.0, cellpose_nuclei_channel="",
                          phase_token="", shape_features=None, measure_focus=True, output_dir=None, save_tophat_images=True,
-                         phase_output=DEFAULT_PHASE_OUTPUT, tophat_dtype=DEFAULT_TOPHAT_DTYPE, **_not_used) -> tuple[list[dict], dict]:
+                         phase_output=DEFAULT_PHASE_OUTPUT, tophat_dtype=DEFAULT_TOPHAT_DTYPE, classical_foreground=None, classical_seeds=None,
+                         **_not_used) -> tuple[list[dict], dict]:
     """The volume counterpart of ``process_image_group``: ``(records, quality)`` for one field group, from its stacks.
 
     It is called by ``process_image_group`` itself, with that function's own arguments, so a volume group is reached the
@@ -609,7 +617,8 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
             cytoplasm_token=cytoplasm_token, tophat_radius_fluor=tophat_radius_fluor,
             min_nucleus_area_px=min_nucleus_area_px, cellpose_model=cellpose_model, cellpose_diameter=cellpose_diameter,
             cellpose_flow_threshold=cellpose_flow_threshold, cellpose_cellprob_threshold=cellpose_cellprob_threshold,
-            cellpose_nuclei_channel=cellpose_nuclei_channel)
+            cellpose_nuclei_channel=cellpose_nuclei_channel, classical_foreground=classical_foreground,
+            classical_seeds=classical_seeds)
     indices = acquisition.pop(Z_INDICES)
     acquisition.pop(Z_PAGES)
     if output_dir is not None:

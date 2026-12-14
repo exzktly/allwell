@@ -27,6 +27,7 @@ from review.core import inspector_pages, inspector_panels, inspector_service
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import starting_cells_compute as sc
 from review.features.nanowell import subset_compute as ss
+from review.features.nanowell.distribution_compute import is_volume
 from review.features.nanowell import _subset_controls as subset_controls
 from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft, SubsetStore  # noqa: F401
 from ui.page_chrome import ActionRow
@@ -576,7 +577,8 @@ class SubsetEditor(QFrame):
     def fields(self, current: str) -> list:
         """The fields for the loaded dataset's channels, with *current* kept even when it names a channel this
         dataset lacks (a restored subset), so the row still shows what the subset tests."""
-        choices = ss.field_choices(self._channels, gates=bool(self.gates()), sizes=nwc.size_rule(self._ctx))
+        choices = ss.field_choices(self._channels, gates=bool(self.gates()), sizes=nwc.size_rule(self._ctx),
+                                   volume=is_volume(getattr(self._state(), "data", None)))
         if current not in {name for name, _l, _g in choices}:
             choices.append((current, ss.field_label(current), "Other"))
         return choices

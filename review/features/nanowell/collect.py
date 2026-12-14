@@ -39,7 +39,8 @@ from review.domain.acquisition_time import (
     label_hours, read_acquisition_record, record_candidates, recorded_hours,
 )
 from review.features.nanowell.background_compute import well_mode
-from review.domain.qc_params import AREA_COLS
+from review.domain.qc_params import SIZE_COLS
+from review.domain.z_view import is_volume_block
 from util.acquisition_record import dataset_z
 # A measurable timepoint at which the nanowell's own rim was out of focus: named by the rule's module, because the
 # app-wide inclusion layer reaches the same verdict and may not import this feature.
@@ -65,6 +66,13 @@ IDENTITY_CONTRADICTED = "identity_contradicted"
 FIELD_EXCLUDED = "field_excluded"
 #: States whose contents metrics are defined (tracker §3.5).
 MEASURABLE = frozenset({MEASURED, EMPTY})
+
+#: A whole-volume run's per-cell volume (µm³; ``pipeline.zstack_quantify``), and the per-nanowell mean of it the page's
+#: Cell volume metric is made from.
+VOLUME_COLUMN = "volume_um3"
+CELL_VOLUME = "cell_volume"
+#: The metrics-frame column (``series_compute.site_metrics``) and the page's metric key made from :data:`CELL_VOLUME`.
+VOLUME_METRIC = "volume"
 
 _BOOL_COLUMNS = ("detected", "fused", "partially_visible", "count_disagreement")
 _NUMERIC_COLUMNS = ("nw_q", "nw_r", "nw_ring", "well_x_um", "well_y_um", "radius_um", "imaged_fraction",
@@ -142,6 +150,13 @@ class NanowellData:
     #: Every well with a nanowell table in the folder, read or not: the tables are read only for the wells asked
     #: for (:func:`load_nanowell_data`), and this is what tells a well that was not read from one with no table.
     available: list = field(default_factory=list)
+
+    @property
+    def is_volume(self) -> bool:
+        """Whether the run measured whole volumes (the ``z`` block's ``handling == "volume"``,
+        ``review.domain.z_view.is_volume_block``): it then has a per-cell volume, and its measures say which plane or
+        volume each comes from (``distribution_compute.VOLUME_LABELS``)."""
+        return is_volume_block(self.z_block)
 
     @property
     def wells(self) -> list[str]:
@@ -249,7 +264,9 @@ def timepoint_hours(data_dir, timepoints) -> dict:
 
 def _cell_brightness(paths, well: str | None = None, tables: dict | None = None) -> pd.DataFrame | None:
     """Mean per-cell intensity per (well, timepoint, nanowell), one ``brightness_<token>`` column per
-    ``<token>_mean_intensity`` column, from the per-cell CSVs at *paths*; only *well*'s rows when one is named.
+    ``<token>_mean_intensity`` column, from the per-cell CSVs at *paths*; only *well*'s rows when one is named. A
+    whole-volume run's cell table also has each cell's ``volume_um3``, whose mean per nanowell is the ``cell_volume``
+    column (read in the same pass, by the same grouping).
     Which of the columns are fluorescence channels is decided when the wells are put together
     (:func:`_assemble`), from the site tables. *tables*, when given, is filled with ``well -> the CSV holding its
     cells`` (the first that does), for the Cells layer (:func:`cell_positions`).
@@ -264,7 +281,8 @@ def _cell_brightness(paths, well: str | None = None, tables: dict | None = None)
         if len(wanted) < 4:
             continue                                       # not a nanowell-mode cell table
         intensity = [c for c in header if c.endswith("_mean_intensity")]
-        frame = pd.read_csv(path, usecols=wanted + intensity, dtype={"timepoint": str, "well": str})
+        volume = [VOLUME_COLUMN] if VOLUME_COLUMN in header else []
+        frame = pd.read_csv(path, usecols=wanted + intensity + volume, dtype={"timepoint": str, "well": str})
         if well is not None:
             frame = frame[frame["well"] == well]
         frames.append(frame)
@@ -283,8 +301,10 @@ def _cell_brightness(paths, well: str | None = None, tables: dict | None = None)
         return None
     grouped = cells.groupby(["well", "timepoint", "nw_q", "nw_r"], sort=False)
     columns = [c for c in cells.columns if c.endswith("_mean_intensity")]
-    out = grouped[columns].mean() if columns else grouped.size().to_frame("_n").drop(columns="_n")
-    out.columns = [f"brightness_{c[: -len('_mean_intensity')]}" for c in columns]
+    wanted_means = columns + [c for c in cells.columns if c == VOLUME_COLUMN]
+    out = grouped[wanted_means].mean() if wanted_means else grouped.size().to_frame("_n").drop(columns="_n")
+    out.columns = [CELL_VOLUME if c == VOLUME_COLUMN else f"brightness_{c[: -len('_mean_intensity')]}"
+                   for c in wanted_means]
     return out.reset_index()
 
 
@@ -437,6 +457,12 @@ def site_channels(data_dir, wells) -> list[str] | None:
                   - {c for c in (c[: -len("_integrated")] for c in columns) if c.lower() == phase})
 
 
+def site_is_volume(data_dir) -> bool:
+    """Whether the dataset at *data_dir* is a whole-volume run (:attr:`NanowellData.is_volume`), from its sidecar alone, for a
+    caller that lists the metrics without reading any table."""
+    return is_volume_block(_sidecar(Path(data_dir)).get("z"))
+
+
 def site_backgrounds(data_dir, wells) -> dict:
     """``well -> what its fluorescence was measured above`` (``background_compute.well_mode``) for *wells*, from the
     site tables' header rows and the run's settings, as :func:`site_channels` reads them; ``{}`` where it would
@@ -545,7 +571,7 @@ def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, availabl
     image_channels, unmeasured = _image_channels(sidecar, phase, channels, read_any=bool(frames))
     timepoints = sorted(set(sites["timepoint"].dropna()) | {tp for g in grids.values() for tp in g})
     times_h, source, note = _times(data_dir, timepoints)
-    keep = ["well", "timepoint", "nw_q", "nw_r"] + [f"brightness_{ch}" for ch in channels]
+    keep = ["well", "timepoint", "nw_q", "nw_r", CELL_VOLUME] + [f"brightness_{ch}" for ch in channels]
     found = [p.brightness for p in parts if p.table is not None and p.brightness is not None]
     brightness = pd.concat(found, ignore_index=True) if found else None
     cell_tables = {p.well: p.cell_table for p in parts if p.table is not None and p.cell_table is not None}
@@ -584,9 +610,10 @@ CELL_FOV_COLUMN = "fov"
 #: Read too when the table has it: the cell's label on that tile, which with the timepoint and ``fov`` names the cell's
 #: outline (``cell_outline_compute``).
 CELL_ID_COLUMN = "nucleus_id"
-#: Read too when the table has them: the cell's area, which Cell Gating's size classes are judged on
-#: (``review.domain.size_classes.area_column``), so a crop can outline each cell in its class's colour.
-CELL_AREA_COLUMNS = AREA_COLS
+#: Read too when the table has them: the cell's size, which Cell Gating's size classes are judged on
+#: (``review.domain.size_classes.area_column``, the debris gate's own ``qc_params.size_column``): the volume in a
+#: whole-volume run, the footprint area in a 2-D one, so a crop can outline each cell in its class's colour.
+CELL_AREA_COLUMNS = SIZE_COLS
 
 
 def cell_positions(data: NanowellData, well: str, timepoint: str) -> pd.DataFrame | None:

@@ -2049,7 +2049,9 @@ allwell/
 │   ├── zstack_cells.py         ← per-cell 3-D geometry: footprints, voxel-mean centroids, Z extent, centre plane
 │   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected
 │   ├── classical_segment.py    ← `segment_classical` (Otsu + watershed on one plane) and
-│   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres)
+│   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres);
+│   │                              `classical_seeding` converts the seed spacing and smoothing, set in micrometres,
+│   │                              with the dataset's pixel size
 │   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log` on one plane, and the 3-D
 │   │                              `filter_volume` with its σ (`smfish_sigma`)
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
@@ -17828,7 +17830,19 @@ noted:
   them off by default, which on an A10G halves float32 throughput). The load line names both
   (`Cellpose cpsam on cuda:0 (…), TF32, float32`).
   `eval` takes no `channels`. The weights (about 1.2 GB for Cellpose-SAM) download from Hugging Face on first use.
-- `classical_threshold` — Otsu + distance-transform watershed (no model), general.
+- `classical_threshold` — Otsu + distance-transform watershed (no model), general. Its seed spacing (8 µm: a distance peak
+  must be the largest within it) and the Gaussian smoothing applied before the threshold (σ 0.6 µm) are set in micrometres and
+  converted with the dataset's XY pixel size (`pipeline.classical_segment.classical_seeding`): the run's `--pixel_size_um`
+  (a whole-volume run's flag) else the acquisition record's, through `pipeline.zstack_volume.stated_scale`, the one rule the
+  3-D path also reads (`run_classical_seeding`; no second resolver). At 0.65 µm that is a 12 pixel spacing and 0.9 pixel of
+  smoothing, at 0.202 µm 40 pixels and 3. A run that has no pixel size (no flag, no record) keeps 5 pixels and no smoothing,
+  exactly the labels it gave before the segmenter read the pixel size. Either way `pipeline_info.json` carries a
+  `classical_seeding` block (`basis` `"micrometres"` or `"pixels"`, `pixel_size_um`, `seed_spacing_um`,
+  `smoothing_sigma_um`, `seed_spacing_px`, `smoothing_sigma_px`) when the engine is classical. The pixel size reaches the
+  plane segmenter as `process_image_group(pixel_size_um=)`; a linked volume run passes the plan's own (`segment_volume`), and a `3d` one
+  the plan's scale. Measured on the public CHO stacks (0.202 µm pixels, nuclei about 26 µm across) the maximum projection
+  gives 10 and 5 objects where the truth has 10 and 4, and 5-pixel seeding gave 188 and 64. The reuse keys (the settings
+  digest) do not include the record's pixel size for a 2-D run, which only the record states.
 - `cellpose_labelfree` — the **only** label-free method: a Cellpose-SAM (`cpsam`)
   preset that segments the channel marked **Phase**. The Phase
   channel is designated by a per-row checkbox (`analyze.tab._phase_token()`,
@@ -25365,8 +25379,11 @@ per-field checkpoints, resume). The path, in order:
   no per-plane call and no linking): Otsu over the whole corrected volume (one threshold, so a dim plane is judged against the
   stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is
   in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
-  footprint of 5 pixels in XY and `max(1, round(5 * x_um / z_um))` planes in Z (the 2-D `min_distance=5` over the same
-  physical reach). A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
+  footprint of `round(8 / pixel_um)` pixels in XY and `max(1, round(8 / z_um))` planes in Z (`SEED_SPACING_UM`, the 2-D
+  `min_distance` over the same physical reach), after the volume is smoothed with a Gaussian of `SMOOTHING_SIGMA_UM` (0.6 µm along
+  each axis, in its voxels) and before it is thresholded. The footprint is too large for a maximum filter at a fine pixel
+  size (53,000 voxels at 0.202 µm), so `_seeds` keeps the voxels that are the largest within the box inscribed in it
+  (a separable filter) and compares only those with the whole footprint. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
   per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
   `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, whose no-seed fallback (the mask's connected
@@ -29861,6 +29878,9 @@ download link of each.
   and timepoint (plane 3 at `f0` t014, plane 2 at `f1` t032, plane 0 at the other four frames), so a best focus that
   always picks plane 0, or picks once per well, fails it; the full form chooses planes 0, 2, 3 and 4 across 184 frames
   (the frames hold planes 0 to 4) and asserts more than one is chosen. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
+- **`tests/test_zstack_public_classical_seeding.py`** runs the classical segmenter on the first timepoint of CHO sequences 01 and
+  02 at 0.202 µm: the maximum projection gives 10 and 5 objects against the truth's 10 and 4 (within one), the same image
+  with no pixel size gives the old 188 and 64, and a whole volume stays within three times the truth plus three.
 - **`tests/test_zstack_public_ome.py`** converts the `tubhiswt-4D` set (86 `.ome.tif` files) through Convert OME-TIFF
   (`datasets.ome_import.apply.convert`), handing the converter the first file only: `tifffile` follows the files' own
   `TiffData` references, so the set reads as one single-image file of 2 channels, 43 timepoints and 10 planes (`CTZYX`),

@@ -615,7 +615,7 @@ from pipeline.classical_segment import segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
 from pipeline.zstack_volume import (
-    VolumeSteps, block_arguments, fit_volume_workers, process_volume_group, resolve_volume_plan)
+    VolumeSteps, block_arguments, fit_volume_workers, process_volume_group, resolve_volume_plan, run_classical_seeding)
 from pipeline.smfish_filter import apply_smfish_log
 from pipeline.output_images import write_processed_images as _write_processed_images
 from pipeline.zstack_load import GroupLoader as _GroupLoader
@@ -851,7 +851,7 @@ def _correct_image_group(
 def _segment_image_group(
     *, segmentation_method, nir_corr, fluor_raws, fluor_tokens, cytoplasm_token,
     tophat_radius_fluor, min_nucleus_area_px, cellpose_model, cellpose_diameter,
-    cellpose_flow_threshold, cellpose_cellprob_threshold, cellpose_nuclei_channel,
+    cellpose_flow_threshold, cellpose_cellprob_threshold, cellpose_nuclei_channel, pixel_size_um=None,
 ):
     """Dispatch to the configured segmenter -> label image (+ watershed extras).
 
@@ -903,7 +903,7 @@ def _segment_image_group(
         log.info("  cellpose:    %.1f s  (%d cells detected; model=%s)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1, cellpose_model)
     elif segmentation_method == "classical_threshold":
-        labels = segment_classical(nir_corr)
+        labels = segment_classical(nir_corr, pixel_size_um)
         log.info("  classical:   %.1f s  (%d objects detected)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1)
     else:
@@ -1023,6 +1023,7 @@ def process_image_group(
     open_image=None,
     z_spec=None,
     volume_plan=None,
+    pixel_size_um=None,
 ) -> tuple[list[dict], dict]:
     """
     Process one nuclear image together with an arbitrary number of fluorescent
@@ -1048,6 +1049,8 @@ def process_image_group(
                            integer type where that is lossless up to rounding.
     *open_image*         : path -> file to read; a zip-mode well reads its
                            members in place (``pipeline.zip_members``).
+    *pixel_size_um*      : the dataset's XY pixel size, which the classical segmenter converts its seed spacing and smoothing with
+                           (``None``: 5 pixels and no smoothing); a volume group takes its own from *volume_plan*.
     *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``); a
                            ``volume`` handling hands the group to ``pipeline.zstack_volume`` with *volume_plan*.
 
@@ -1082,7 +1085,7 @@ def process_image_group(
             cellpose_diameter=cellpose_diameter,
             cellpose_flow_threshold=cellpose_flow_threshold,
             cellpose_cellprob_threshold=cellpose_cellprob_threshold,
-            cellpose_nuclei_channel=cellpose_nuclei_channel,
+            cellpose_nuclei_channel=cellpose_nuclei_channel, pixel_size_um=pixel_size_um,
         )
     )
 
@@ -2387,6 +2390,7 @@ def write_pipeline_info(
     phase_output: str = LEGACY_PHASE_OUTPUT,
     tophat_dtype: str = LEGACY_TOPHAT_DTYPE,
     tracking: dict | None = None,       # the C11 block, see pipeline.tracking_launch
+    classical_seeding: dict | None = None,   # ClassicalSeeding.record(): the classical segmenter's seed spacing and smoothing
 ) -> Path:
     """Serialize the run metadata sidecar to ``<output_dir>/pipeline_info.json``."""
     if segmentation_method != "stardist_seeded_watershed_cell":
@@ -2423,6 +2427,8 @@ def write_pipeline_info(
         ),
         "execution_options": _pipeline_info_jsonable(dict(execution_options or {})),
     }
+    if classical_seeding is not None:
+        info["classical_seeding"] = classical_seeding
     output_dir.mkdir(parents=True, exist_ok=True)
     p = output_dir / PIPELINE_INFO_FILENAME
     preserve_existing_user_blocks(p, info, logger=log)
@@ -2516,6 +2522,7 @@ def main() -> None:
     nanowell = nanowell_options_from_args(args, parser.error)
     z_options_from_args(args, parser.error)                        # before the tracking call: it reads the Z request
     volume_plan = resolve_volume_plan(args, input_dir, log)        # before any settings key: the scale is in it
+    pixel_size_um, seeding_record = run_classical_seeding(args, input_dir)
     tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)
@@ -2554,6 +2561,7 @@ def main() -> None:
             tophat_dtype=args.tophat_dtype,
             execution_options=vars(args),
             tracking=tracking_block_from_options(tracking),
+            classical_seeding=seeding_record,
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run
@@ -2638,6 +2646,7 @@ def main() -> None:
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
         z_spec=run_z_spec(args, input_dir, parser.error),
+        pixel_size_um=pixel_size_um,        # the classical segmenter's seed spacing and smoothing are set in micrometres
         _nanowell=nanowell,
         _track=tracking,         # private like _nanowell: read by process_well_zip_task only
         # Private (leading _) so it's filtered out of the process_image_group

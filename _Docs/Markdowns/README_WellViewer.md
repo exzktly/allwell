@@ -1533,7 +1533,13 @@ Scrolling the mouse wheel over a dropdown or number box scrolls the page, not th
   watershed** (`stardist_seeded_watershed_cell`, nuclei plus a cytoplasm
   mask), **Cellpose** (`cellpose`), **Label-free** (`cellpose_labelfree`,
   Cellpose-SAM on the Phase channel) and **Classical threshold**
-  (`classical_threshold`, Otsu plus watershed, no model).
+  (`classical_threshold`, Otsu plus watershed, no model). Classical threshold
+  splits touching nuclei at a spacing of 8 µm and smooths the image by 0.6 µm
+  first; both are converted to pixels with the dataset's pixel size (the
+  acquisition record's, or `--pixel_size_um` on a whole-volume run), so a
+  nucleus is one object at any magnification. A dataset with no recorded pixel
+  size is split at 5 pixels with no smoothing, as before. `pipeline_info.json`
+  records which was used (`classical_seeding`).
 - **Cytoplasm channel** (StarDist + watershed only).
 - **Min nucleus area** in pixels (StarDist + watershed only; rejects garbage
   detections).
@@ -8604,7 +8610,7 @@ flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads 
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane.
 
 #### The tracking files
 

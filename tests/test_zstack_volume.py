@@ -261,7 +261,11 @@ def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_m
     rows = _measurements(plate)
     a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); A shows on page 2 only, B on pages 0, 2 and 4
     assert rows["nucleus_id"].tolist() == [1, 2]
-    assert rows["volume_um3"].tolist() == pytest.approx([3 * int(b.sum()) * 0.65 * 0.65 * 1.0, int(a.sum()) * 0.65 * 0.65 * 1.0])
+    # The classical segmenter smooths by 0.6 um (1 pixel here) before it thresholds, so a mask is within a pixel of its disc and
+    # not equal to it: the volume is a whole number of voxels of 0.65 x 0.65 x 1.0 um, and that number is close to the disc's.
+    voxels = rows["volume_um3"] / (0.65 * 0.65 * 1.0)
+    assert voxels.tolist() == pytest.approx(voxels.round().tolist(), abs=1e-6)
+    assert voxels.tolist() == pytest.approx([3 * int(b.sum()), int(a.sum())], rel=0.2)
     assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
 
 

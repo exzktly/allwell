@@ -361,6 +361,22 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     return plan
 
 
+def run_classical_seeding(args, input_dir) -> tuple[float | None, dict | None]:
+    """``(pixel_size_um, record)`` for a run: the XY pixel size the classical segmenter converts its seed spacing and smoothing
+    with, and the ``classical_seeding`` block the sidecar states (``pipeline.classical_segment.ClassicalSeeding.record``).
+
+    The pixel size is ``--pixel_size_um`` (which a volume run's :func:`resolve_volume_plan` has already filled in) else the
+    acquisition record's, by :func:`stated_scale`, the one rule for it; ``None`` when none is stated, and the segmenter then
+    keeps 5 pixels and no smoothing. ``(None, None)`` for another engine: it has no seeding to state."""
+    from pipeline.classical_segment import classical_seeding
+    from pipeline.zstack_record import read_input_record
+
+    if getattr(args, "segmentation_method", None) != "classical_threshold":
+        return None, None
+    pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um
+    return pixel, classical_seeding(pixel).record()
+
+
 def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,
                        log_: logging.Logger, *, segmentation_method: str, available: int | None = None) -> int:
     """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.
@@ -474,7 +490,8 @@ def correct_volume(correct: Callable, nir_stack, fluor_stacks, *, plan: VolumePl
 def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str, nir_corr, fluor_raws, **kwargs):
     """The ``ZYX`` label image of a volume. The classical segmenter's ``3d`` method segments the whole corrected volume at
     once (:func:`pipeline.classical_segment.segment_classical_3d`, at the plan's scale, no *segment* call). The ``linked``
-    method has *segment* (the orchestrator's ``_segment_image_group``) run on each plane in 2-D and links the plane masks into
+    method has *segment* (the orchestrator's ``_segment_image_group``) run on each plane in 2-D, given the plan's pixel size for
+    the classical segmenter's seed spacing, and links the plane masks into
     3-D objects (:func:`pipeline.zstack_link.link_planes`).
 
     Only the linked method exists for an engine not in :data:`BUILT_3D`; asking for another is an error here as well as at
@@ -487,8 +504,8 @@ def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str
         return segment_classical_3d(nir_corr, plan.scale)
     if plan.volume_method != "linked":
         raise ValueError(f"No {plan.volume_method} segmenter is built for {segmentation_method}; use plane linking.")
-    planes = [segment(segmentation_method=segmentation_method, nir_corr=nir_corr[z],
-                      fluor_raws=[f[z] for f in fluor_raws], **kwargs)[0] for z in range(len(nir_corr))]
+    planes = [segment(segmentation_method=segmentation_method, nir_corr=nir_corr[z], fluor_raws=[f[z] for f in fluor_raws],
+                      pixel_size_um=plan.scale.x_um, **kwargs)[0] for z in range(len(nir_corr))]
     return link_planes(planes)
 
 

@@ -292,8 +292,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "'robust_mesh' (default) = sigma-clipped local background on a "
                         "coarse grid (SExtractor/Background2D style), robust to "
                         "bright/confluent objects on uneven background; the grid tile "
-                        "is the radius divided by --mesh_ratio (100 px / 3 = about "
-                        "33 px by default); 'fft_bandpass' = 2-D FFT "
+                        "is the radius divided by --mesh_ratio (3 by default); the "
+                        "radius, when none is given, is 60 um converted with the pixel "
+                        "size when one is known (the acquisition record's, or "
+                        "--pixel_size_um), else 100 px; 'fft_bandpass' = 2-D FFT "
                         "Butterworth high-pass (removes low-frequency background "
                         "regardless of object size; radius = large-structure "
                         "cutoff, --fft_small_* = optional high-frequency denoise).")

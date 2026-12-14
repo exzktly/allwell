@@ -41,7 +41,10 @@ def test_the_help_text_calls_only_the_default_the_default():
     help_text = " ".join(next(a for a in build_parser()._actions if a.dest == "background").help.split())
     assert "'robust_mesh' (default)" in help_text
     assert help_text.count("(default") == 1
-    assert "100 px / 3 = about 33 px" in help_text
+    # the rule, not a worked example: the tile is the radius over --mesh_ratio, and a blank radius is scaled from the pixel size
+    assert "the grid tile is the radius divided by --mesh_ratio (3 by default)" in help_text
+    assert "the radius, when none is given, is 60 um converted with the pixel size when one is known" in help_text
+    assert "else 100 px" in help_text and "about 33 px" not in help_text
 
 
 #: ``settings_key_from_argv``'s answer, before the default moved, for a run given neither ``--background`` nor anything else

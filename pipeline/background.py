@@ -56,7 +56,7 @@ BACKGROUND_METHODS = ("none", "top_hat", "sliding_disk", "fov_median", "empty_we
 DEFAULT_BACKGROUND_METHOD = "robust_mesh"
 
 #: The background radius, in pixels, when none is given: the structuring element of ``top_hat`` and ``sliding_disk``, the
-#: scale of ``robust_mesh`` (its grid tile is this over ``--mesh_ratio``, 100 / 3 = about 33 px) and the cutoff of
+#: scale of ``robust_mesh`` (its grid tile is this over ``--mesh_ratio``) and the cutoff of
 #: ``fft_bandpass``.
 DEFAULT_BACKGROUND_RADIUS_PX = 100
 

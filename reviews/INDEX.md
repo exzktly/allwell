@@ -175,6 +175,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-a9899a54450b7ecdf` | Review H9g round 2 |
 | `agent-a98bd9aa9481f38b9` | Implement E5 (every-page tour on CHO) |
+| `agent-a998ccfb006e261fa` | Review P21 seed spacing (Opus) |
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
 | `agent-a9b9e9e09e8cd0c0c` | Implement V3 (3-D measurement) |

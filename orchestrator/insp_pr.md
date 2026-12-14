@@ -9,10 +9,11 @@ This is the intermittent CI failure of `test_tracking_editor_inspector.py::test_
 - The controller records that a landing is pending (`controller.mask_landing_pending`), and the landing itself emits `inspectionChanged`, so the inspector reads again once the re-measured rows are in place.
 - The rows' version joins the inspector's sync epoch, so a read taken before the landing is dropped instead of being kept under the current epoch.
 - Two new tests force each interleaving (inspector read before the landing, and after it) and assert the area shown is the file's.
+- While a landing is pending, the inspector still reads, but only when a saved mask operation remains to be applied (`_plan_can_cover`): the cells the mask plan reshapes or creates show their planned values, and every other cell, and the summary, show as being read until the landing. With no mask operation left (an Undo withdrew them all) it reads nothing until the landing. The first version of this fix waited on the landing for every cell, which left a case that never refreshed (`test_a_reshaped_cell_shows_its_re_measured_area_not_the_one_in_the_file[before the pages are re-projected]`, red in this PR's first CI run); a new test holds the projector and asserts which cells show a value and which show as reading.
 
 ## Tests
 
-- `tests/test_tracking_editor_inspector.py` and the tracking editor tests on this branch, based on `main` at `e0cfbe7a5`: 166 passed; `ruff check .` clean.
+- `tests/test_tracking_editor_inspector.py` on this branch (based on `main` at `e0cfbe7a5`): 33 passed, three consecutive runs; the tracking editor tests and the guard family alongside; `ruff check .` clean.
 - The same fix was cherry-picked from the Z-stack integration branch (PR #1415), with one conflict resolved by keeping `main`'s call arguments in `editor_inspector_view.py`.
 
 ## Docs

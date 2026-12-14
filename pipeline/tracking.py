@@ -99,9 +99,10 @@ class FieldStacks:
     ``z_plane_indices`` names the **acquisition** index of each ``Z`` position (the raw planes in ``images`` are the
     ones at those indices, paired by index and never by position). ``shape_px`` is ``(Y, X)`` in both.
 
-    Only the reading half of the step knows the volume shape so far: every function below that takes a
-    :class:`FieldStacks` and is not yet volume-aware (:func:`correct_stacks`, :func:`track_field`,
-    :func:`_link_runs`, :func:`_plane_index_by_timepoint`) refuses one through :func:`_require_2d`.
+    The reading half, the drift half (:func:`correct_stacks`, and :func:`track_field` up to the linking) and the
+    centroids know the volume shape (a volume's ``plane_indices`` are all ``None``, so
+    :func:`_plane_index_by_timepoint` reads ``None`` from it); :func:`_link_runs`, not yet volume-aware, refuses one
+    through :func:`_require_2d`.
 
     ``plane_indices`` has one entry per frame: the 0-based plane of the raw member the frame *is* (page 0 of a stack
     read with no Z handling, or the plane ``plane``, ``best_focus`` or a phase channel's own best plane took), and
@@ -463,8 +464,17 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
     The third value is the number of ``(frame, cell)`` pairs whose mask had a pixel before the shift and has
     none after (the record's ``n_cells_shifted_out``). Such a cell still gets a row, which is built from the
     uncorrected masks, and has no link. With drift correction off the step passes a zero *drift*.
+
+    The stacks are ``(T, Y, X)`` or, for a whole-volume run, ``(T, Z, Y, X)``. A frame is shifted in its last two
+    axes only (:func:`apply_shift`), so every plane of a volume frame moves together and **Z is never shifted**;
+    ``drift`` has two columns, ``(row, col)``, for both shapes. A cell pushed out of the frame is counted once per
+    frame, however many planes it had (the count is of ids, never of voxels).
     """
-    _require_2d(stacks, "correct_stacks")
+    if stacks.labels.ndim not in (3, 4) or stacks.images.shape != stacks.labels.shape:
+        raise ValueError(
+            f"correct_stacks takes label and image stacks of one (T, Y, X) or (T, Z, Y, X) shape, "
+            f"not {stacks.labels.shape} and {stacks.images.shape}"
+        )
     drift = np.asarray(drift)
     n_frames = stacks.labels.shape[0]
     if drift.shape != (n_frames, 2):
@@ -896,16 +906,36 @@ def _centroid_frame(t, ids, rows, cols, area) -> pd.DataFrame:
     )
 
 
-def cell_centroids(labels: np.ndarray) -> pd.DataFrame:
-    """One row per label per frame of a ``(T, Y, X)`` stack: ``t``, ``nucleus_id``, ``row``, ``col``, ``area``.
+def cell_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = None) -> pd.DataFrame:
+    """One row per label per frame of a ``(T, Y, X)`` or ``(T, Z, Y, X)`` stack: ``t``, ``nucleus_id``, ``row``,
+    ``col``, ``area``, and for a volume ``z`` and ``volume_vox``.
 
-    ``t`` is the frame's index in the stack passed (so it takes no timepoints), ``row`` and ``col`` the mean
-    row and column of the mask's pixels, ``area`` its pixel count. Label 0 is left out; rows are ordered by
-    ``t`` then ``nucleus_id``. Each frame is counted with ``np.bincount``, never cell by cell.
+    ``t`` is the frame's index in the stack passed (so it takes no timepoints). Label 0 is left out; rows are
+    ordered by ``t`` then ``nucleus_id``.
+
+    A ``(T, Y, X)`` frame: ``row`` and ``col`` are the mean row and column of the mask's pixels, ``area`` its pixel
+    count, each frame counted with ``np.bincount``, never cell by cell.
+
+    A ``(T, Z, Y, X)`` frame: ``row``, ``col`` and ``z`` are the means over the object's voxels (``z`` on the axis
+    the paragraph on *z_plane_indices* below names), ``volume_vox`` is its voxel count and ``area`` is its **XY
+    footprint**: the number of ``(y, x)`` positions at which any plane holds it
+    (:func:`pipeline.zstack_cells.cell_footprints`), which is what :func:`overlap_px` and the tiling are in. The
+    footprint is counted per id. The maximum of the ids down Z (``labels.max(axis=0)``) is not one: where two
+    objects overlap in XY at different depths it keeps only the higher id, so the lower object loses the pixels
+    the other hides.
+
+    *z_plane_indices* (a volume only) is the acquisition index of each stack plane
+    (``FieldStacks.z_plane_indices``): when given, ``z`` is the voxel mean of those indices
+    (:func:`pipeline.zstack_cells.acquisition_position`), the number the per-cell CSV's ``centroid_z_index`` holds
+    for the same cell; when ``None`` it is the position on the label stack's own axis.
     """
     labels = np.asarray(labels)
-    if labels.ndim != 3:
-        raise ValueError(f"cell_centroids takes a (T, Y, X) stack, not an array of shape {labels.shape}")
+    if labels.ndim not in (3, 4):
+        raise ValueError(
+            f"cell_centroids takes a (T, Y, X) or (T, Z, Y, X) stack, not an array of shape {labels.shape}"
+        )
+    if labels.ndim == 4:
+        return _volume_centroids(labels, z_plane_indices)
     height, width = labels.shape[1:]
     rows_of = np.repeat(np.arange(height, dtype=np.float64), width)
     cols_of = np.tile(np.arange(width, dtype=np.float64), height)
@@ -927,6 +957,40 @@ def cell_centroids(labels: np.ndarray) -> pd.DataFrame:
     if not parts:
         return _centroid_frame([], [], [], [], [])
     return pd.concat(parts, ignore_index=True)
+
+
+def _volume_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = None) -> pd.DataFrame:
+    """:func:`cell_centroids` of a ``(T, Z, Y, X)`` stack, every geometric fact from :mod:`pipeline.zstack_cells`.
+
+    ``z`` is on the acquisition axis when *z_plane_indices* is given (see :func:`cell_centroids`).
+
+    Each frame is given its **own full id list** (every label but 0), so the centroid helper is never asked about a
+    subset of the ids it was handed labels for."""
+    from pipeline.zstack_cells import acquisition_position, cell_centroids_3d, cell_footprints
+
+    columns = ["t", "nucleus_id", "row", "col", "area", "z", "volume_vox"]
+    parts: list[pd.DataFrame] = []
+    for t in range(labels.shape[0]):
+        frame = labels[t]
+        ids = np.unique(frame)
+        ids = ids[ids > 0]
+        if ids.size == 0:
+            continue
+        zyx = cell_centroids_3d(frame, ids)
+        footprints = cell_footprints(frame)
+        voxels = np.bincount(frame.ravel(), minlength=int(ids[-1]) + 1)[ids]
+        part = _centroid_frame(
+            np.full(ids.size, t), ids, zyx[:, 1], zyx[:, 2], [int(footprints[int(i)][2].sum()) for i in ids]
+        )
+        part["z"] = zyx[:, 0] if z_plane_indices is None else acquisition_position(frame, ids, z_plane_indices)
+        part["volume_vox"] = voxels.astype(np.int64)
+        parts.append(part)
+    if not parts:
+        empty = _centroid_frame([], [], [], [], [])
+        empty["z"] = np.asarray([], dtype=np.float64)
+        empty["volume_vox"] = np.asarray([], dtype=np.int64)
+        return empty[columns]
+    return pd.concat(parts, ignore_index=True)[columns]
 
 
 def overlap_px(centroids: pd.DataFrame) -> int:
@@ -1557,11 +1621,21 @@ def _link_runs(
 def _plane_index_by_timepoint(stacks: FieldStacks) -> dict[str, int] | None:
     """``{timepoint: plane index}`` for the frames that are one plane of their member, ``None`` when none is
     (every frame a projection, or 2-D input). What a film of the field shows, for a reader that says which plane."""
-    _require_2d(stacks, "_plane_index_by_timepoint")
     found = {
         token: int(index) for token, index in zip(stacks.timepoints, stacks.plane_indices) if index is not None
     }
     return found or None
+
+
+def _drift_masks(labels: np.ndarray) -> np.ndarray:
+    """What :func:`estimate_drift` is given: *labels* itself for ``(T, Y, X)``, and for ``(T, Z, Y, X)`` the XY masks
+    (:func:`pipeline.zstack_cells.footprint_union` of each frame), a ``(T, Y, X)`` boolean stack. Drift is estimated and corrected in XY only: the
+    projection is of the masks, whichever plane a cell is on, so a cell that moves between planes is still the
+    same footprint, and Z is never registered (the record says so: ``parameters["drift_axes"]``)."""
+    from pipeline.zstack_cells import footprint_union
+
+    labels = np.asarray(labels)
+    return np.stack([footprint_union(frame) for frame in labels]) if labels.ndim == 4 else labels
 
 
 def track_field(
@@ -1578,23 +1652,24 @@ def track_field(
 
     The entry is a ``tracked`` one without ``labels_digest``, which the caller knows and adds. Drift is estimated on
     the whole stack and removed before tiling and linking; the recorded positions are the **uncorrected**
-    centroids plus the drift. :class:`FieldSkipped` (no cell at all, or too dense to tile) and
+    centroids plus the drift. For a volume field the drift is estimated on the projected masks and applied to
+    every plane (XY only, :func:`_drift_masks`); linking a volume is not yet written (:func:`_link_runs` refuses). :class:`FieldSkipped` (no cell at all, or too dense to tile) and
     :class:`pipeline.track_tables.TrackingRefused` (a nucleus id that does not fit a node id) propagate.
     """
-    _require_2d(stacks, "track_field")
     n_frames = stacks.labels.shape[0]
     top = int(stacks.labels.max()) if stacks.labels.size else 0
     tt.check_ids_fit(top, tt.NODE_ID_BASE, fov=stacks.fov)
     if top <= 0:
         raise FieldSkipped(f"field {stacks.fov!r} has no cell in any of its frames")
     if drift_correction:
-        drift, not_estimated = estimate_drift(stacks.labels)
+        drift, not_estimated = estimate_drift(_drift_masks(stacks.labels))
         corrected_labels, corrected_images, shifted_out = correct_stacks(stacks, drift)
     else:
         drift, not_estimated = np.zeros((n_frames, 2)), []
         corrected_labels, corrected_images, shifted_out = stacks.labels, stacks.images, 0
-    raw_centroids = cell_centroids(stacks.labels)
-    corrected_centroids = cell_centroids(corrected_labels)
+    raw_centroids = cell_centroids(stacks.labels, stacks.z_plane_indices)
+    # a volume's also carries ``z`` (acquisition axis, as the per-cell CSV's centroid_z_index), which K5 will store
+    corrected_centroids = cell_centroids(corrected_labels, stacks.z_plane_indices)
     runs = split_at_gaps(stacks.timepoints, well_timepoints)
     plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells)
     edges, conflicts = _link_runs(
@@ -1719,6 +1794,7 @@ def _well_record(
             "tile_max_cells": int(tile_max_cells),
             "node_id_base": tt.NODE_ID_BASE,
             "drift_sign": "corrected = raw + drift",
+            "drift_axes": list(tt.DRIFT_AXES),
             "filename_schema": schema,
             "filename_sep": sep,
         },

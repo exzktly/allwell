@@ -447,7 +447,7 @@ def build_tracked_dataset(
             },
             parameters={
                 "edge_margin_px": tt.EDGE_MARGIN_PX, "tile_max_cells": tt.TILE_MAX_CELLS,
-                "node_id_base": tt.NODE_ID_BASE, "drift_sign": "corrected = raw + drift",
+                "node_id_base": tt.NODE_ID_BASE, "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"],
                 "filename_schema": SCHEMA, "filename_sep": SEPARATOR,
             },
             fields=fields,

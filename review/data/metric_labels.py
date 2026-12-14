@@ -58,9 +58,9 @@ def listable_metric_labels(*, volume: bool) -> list[str]:
     """The Property labels a list offers (:data:`METRIC_ORDER`): in a dataset that is not a whole-volume run the metrics a
     volume run alone writes (:data:`review.domain.metric_registry.VOLUME_ONLY_METRICS`) are left out, not greyed, since no
     channel of such a dataset could ever carry their column."""
-    from review.domain.metric_registry import VOLUME_ONLY_METRICS
+    from review.domain.metric_registry import metric_column_exists_here
 
-    return [label for label in METRIC_ORDER if volume or METRIC_LABEL_TO_KEY.get(label) not in VOLUME_ONLY_METRICS]
+    return [label for label in METRIC_ORDER if metric_column_exists_here(METRIC_LABEL_TO_KEY.get(label, ""), volume)]
 
 
 def metric_display_label(metric_key: str, *, volume: bool = False) -> str:

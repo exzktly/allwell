@@ -194,7 +194,53 @@ def test_the_voxel_box_of_a_volume_dataset_says_voxels_and_a_plane_dataset_keeps
     plane_ctx, _ = plane_gating
     assert (volume_ctx.runtime.cell_gating.thresh_count_edits[CHANNEL].toolTip() == ON_VOXELS_TIP)
     plane_tip = plane_ctx.runtime.cell_gating.thresh_count_edits[CHANNEL].toolTip()
-    assert plane_tip == _COUNT_CELL_TEXT["count"][1]
+    assert plane_tip == _COUNT_CELL_TEXT["count"][0]
     assert plane_tip.startswith("A cell is ON when its spot count is above this.")
     assert (volume_ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL].toolTip()
-            == _COUNT_CELL_TEXT["spots3d"][1]), "the 3-D spot box keeps its own words"
+            == _COUNT_CELL_TEXT["spots3d"][0]), "the 3-D spot box keeps its own words"
+
+
+def _rebuild_as(ctx, volume: bool):
+    from review.features.home.cell_gating.controller import _cell_gating_build_channel_controls
+
+    info = dict(ctx.state.dataset.pipeline_info or {})
+    if volume:
+        info["z"] = dict(VOLUME)
+    else:
+        info.pop("z", None)
+    ctx.state.dataset.pipeline_info = info
+    _cell_gating_build_channel_controls(ctx)
+
+
+def test_a_cached_voxel_box_takes_the_volume_tip_when_the_dataset_becomes_a_volume(plane_gating):
+    from review.core.channel_state_controller import ON_VOXELS_TIP
+
+    ctx, _ = plane_gating
+    box = ctx.runtime.cell_gating.thresh_count_edits[CHANNEL]
+    assert box.toolTip() != ON_VOXELS_TIP
+    _rebuild_as(ctx, volume=True)
+    assert ctx.runtime.cell_gating.thresh_count_edits[CHANNEL] is box, "the cached box is reused"
+    assert box.toolTip() == ON_VOXELS_TIP
+
+
+def test_a_cached_voxel_box_takes_the_spot_tip_back_when_the_dataset_stops_being_a_volume(volume_gating):
+    from review.core.channel_state_controller import ON_VOXELS_TIP
+    from review.features.home.cell_gating.controller import _COUNT_CELL_TEXT
+
+    ctx, _ = volume_gating
+    box = ctx.runtime.cell_gating.thresh_count_edits[CHANNEL]
+    assert box.toolTip() == ON_VOXELS_TIP
+    _rebuild_as(ctx, volume=False)
+    assert ctx.runtime.cell_gating.thresh_count_edits[CHANNEL] is box, "the cached box is reused"
+    assert box.toolTip() == _COUNT_CELL_TEXT["count"][0]
+
+
+def test_a_dead_spots3d_box_is_dropped_when_the_dataset_stops_being_a_volume(volume_gating):
+    """The 2-D CSVs here still carry the spots3d column (so the channel state says it supports the metric), and only the
+    dataset's not being a volume run says the box has no place: the sweep must ask that, not only the channel."""
+    ctx, _ = volume_gating
+    assert ctx.state.channel.smfish_spots3d_channels, "the channel state still claims the column"
+    assert CHANNEL in ctx.runtime.cell_gating.thresh_spots3d_edits
+    _rebuild_as(ctx, volume=False)
+    assert CHANNEL not in ctx.runtime.cell_gating.thresh_spots3d_edits
+    assert CHANNEL in ctx.runtime.cell_gating.thresh_count_edits

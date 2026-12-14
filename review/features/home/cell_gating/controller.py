@@ -54,11 +54,11 @@ from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import get_rows, held_wells_note, resolve_value_series
 from review.data.plate_scan import per_well
 from review.domain.gating_state import (
-    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, default_thresh_frac_on,
+    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, default_thresh_frac_on,
     fluor_gate_for, resolve_gate_key,
 )
 from review.data.dataset_dims import dataset_is_volume
-from review.domain.metric_registry import VOLUME_ONLY_METRICS, channel_supports_metric
+from review.domain.metric_registry import channel_supports_metric, metric_column_exists_here
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
 from review.features.home.cell_gating.gating_compute import (
@@ -1891,39 +1891,31 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             # fact from "a cutoff I have not set", and an empty cell in a column
             # of editable cells reads as the second. The 3-D spot count's column
             # exists in a whole-volume dataset only.
-            for bank in COUNT_CUTOFF_BANKS:
-                if not _bank_column_exists_here(bank, volume):
-                    continue
-                _add_count_cutoff_cell(ctx, table, grid, r, channel, bank, gate_state)
+            # The grid column of each is its place among the headers (``gate_table_headers`` walks the same banks), so a
+            # further bank gets its column by being a row.
+            present = [b for b in COUNT_CUTOFF_BANKS if metric_column_exists_here(b.metric_key, volume)]
+            for column, bank in enumerate(present, start=2):
+                _add_count_cutoff_cell(ctx, table, grid, r, column, channel, bank, gate_state)
 
     inner_layout.addWidget(table)
 
 
-#: The words of one count bank's cell: its column's grid position, the edit's tooltip, and what the em-dash says.
+#: The words of one count bank's cell: the edit's tooltip, and what the em-dash says.
 _COUNT_CELL_TEXT = {
-    "count": (2,
-              "A cell is ON when its spot count is above this. -1 counts every cell, including the ones carrying no spots.",
-              "This channel has no smFISH count column, so there is no count cutoff to set."),
-    "spots3d": (3,
-                "A cell is ON when its 3-D spot count (connected spots, each counted once) is above this. -1 counts every "
+    "count": ("A cell is ON when its spot count is above this. -1 counts every cell, including the ones carrying no spots.",
+             "This channel has no smFISH count column, so there is no count cutoff to set."),
+    "spots3d": ("A cell is ON when its 3-D spot count (connected spots, each counted once) is above this. -1 counts every "
                 "cell, including the ones carrying no spots.",
                 "This channel has no 3-D spot count column, so there is no 3-D spot cutoff to set. Apply global threshold on "
                 "the smFISH page writes it."),
 }
 
 
-def _bank_column_exists_here(bank: CutoffBank, volume: bool) -> bool:
-    """Whether a dataset (a whole-volume one when *volume*) can carry *bank*'s column at all: a count metric only a
-    whole-volume run writes (:data:`review.domain.metric_registry.VOLUME_ONLY_METRICS`) has no cutoff to show in any other.
-    The one rule both the table's cells and the rebuild's dead-edit sweep ask."""
-    return volume or bank.metric_key not in VOLUME_ONLY_METRICS
-
-
-def _add_count_cutoff_cell(ctx, table, grid, row: int, channel: str, bank: CutoffBank, gate_state) -> None:
+def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str, bank: CutoffBank, gate_state) -> None:
     """One count bank's cutoff box of a Cell Gating row: an edit for a channel whose CSVs carry the bank's column
     (``<channel>_smfish_count`` or ``<channel>_smfish_spots3d``), an em-dash for any other."""
-    column, tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
-    if bank is COUNT_BANK and dataset_is_volume(ctx):
+    tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
+    if bank_counts_voxels(bank, dataset_is_volume(ctx)):
         # In a whole-volume dataset ThreshCountOn cuts a cell's voxels, which the Plotting band's quick-edit says in this
         # tooltip; a box naming "spot count" beside it would call one cutoff by two names.
         tip = ON_VOXELS_TIP
@@ -1967,7 +1959,7 @@ def _drop_edits_without_a_row(ctx, kind: str, row_keys: set) -> None:
         maps = [(rt.thresh_frac_edits, row_keys)]
         for bank in COUNT_CUTOFF_BANKS:
             keep = ({ch for ch in row_keys if channel_supports_metric(bank.metric_key, ch, ctx.state.channel)}
-                    if _bank_column_exists_here(bank, dataset_is_volume(ctx)) else set())
+                    if metric_column_exists_here(bank.metric_key, dataset_is_volume(ctx)) else set())
             maps.append((getattr(rt, bank.edits_attr), keep))
     for edits, keep in maps:
         for channel in [ch for ch in (edits or {}) if ch not in keep]:

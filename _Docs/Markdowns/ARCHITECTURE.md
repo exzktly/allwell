@@ -6892,9 +6892,17 @@ the count getters and setters, the saved plot's summary, the scatter's cut-cells
 word from the bank) walks that table, and the sidecar writer and the saved plot's snapshot share
 `gating_state.count_cutoff_values` for the count banks' `build_gating_block` keywords. A further cutoff is a row plus what
 still names a bank by hand: its `CellGatingState` field, its `build_gating_block` keyword and its entry in that function's
-bank/values pairing, its row in the Cell Gating controller's `_COUNT_CELL_TEXT` (column position, tooltip, em-dash
-tooltip), its two feature-service functions (`threshold_<kind>_on_changed`, `load_threshold_<kind>_on`) and their
-registrations, and the `_cell_gating_thresh_<kind>_edits` runtime registration in `tab_view.py`. In a whole-volume dataset
+bank/values pairing, its words (`_COUNT_CELL_TEXT` in the Cell Gating controller for the box and the em-dash,
+`gating_compute._COUNT_HEADER_TIPS` for the header, `channel_state_controller._QUICK_EDIT_COUNT_TIPS` for the Plotting band's
+quick-edit), its key in `pipeline/zstack_record.has_user_gating` (named by hand there, because the pipeline may not import
+`review`), its two feature-service functions (`threshold_<kind>_on_changed`, `load_threshold_<kind>_on`) and their
+registrations, the `_cell_gating_thresh_<kind>_edits` runtime registration in `tab_view.py`, and the count metric having
+been made to exist (its `MetricDef`, `COLUMN_METRIC_CHANNELS`, the `ChannelState` field, the detection in `data_loading`, and
+`VOLUME_ONLY_METRICS` / `NO_COLUMN_TIPS` as it needs). The header, the box's grid column and whether a dataset carries the
+column at all (`metric_registry.metric_column_exists_here`, also asked by the Property lists and the dead-edit sweep) are
+derived from the table. Whether a bank counts voxels is one rule too: `gating_state.bank_quantity` / `bank_counts_voxels`
+(a bank's `volume_quantity`) is what the Cell Gating header, the quick-edit's caption and tooltip, the Cell Gating box's tooltip
+and the scatter's cut-cells notice all ask. In a whole-volume dataset
 the voxel count's box carries the Plotting band quick-edit's voxel tooltip (`channel_state_controller.ON_VOXELS_TIP`); a
 plane dataset's keeps the spot-count words. `metric_registry.count_metric_of_column` names which count a column is and
 `channel_state_controller.count_cutoff_for_metric` picks the matching accessor; `on_cutoff_for_column` and the Plotting

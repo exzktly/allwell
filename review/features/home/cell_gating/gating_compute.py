@@ -39,7 +39,8 @@ from pipeline.threshold_optimize import (  # noqa: F401 (re-export)
 )
 from review.data.data_loading import VERDICT_LAYERS, df_included_mask, resolve_value_series
 from domain.text_columns import fov_text, timepoint_text
-from review.domain.gating_state import CUT_SYMBOL, active_fluor_gates
+from review.domain.gating_state import COUNT_CUTOFF_BANKS, CUT_SYMBOL, active_fluor_gates, bank_quantity
+from review.domain.metric_registry import metric_column_exists_here
 # The one gate predicate, below the features: the Scatter tab and the Cell
 # Browser ask the same function, so a cell is inside a gate everywhere or nowhere.
 from review.domain.gates import compute_gate_inclusion
@@ -208,17 +209,21 @@ def gate_table_headers(kind: str, *, volume: bool = False) -> list[tuple[str, st
         (f"ON {CUT_SYMBOL}\n(ThreshFracOn, per-cell MFI)",
          "Included cells above this cut count as 'on' when the "
          "selected Property is an intensity. It removes no cells."),
-        (f"ON {CUT_SYMBOL}\n(ThreshCountOn, {'voxel' if volume else 'spot'} count)",
-         "Included cells above this count as 'on' when the selected "
-         "Property is an smFISH Count. -1 counts every cell, including the "
-         "ones carrying no spots."),
     ]
-    if volume:
-        columns.append((
-            f"ON {CUT_SYMBOL}\n(ThreshSpots3DOn, 3-D spot count)",
-            "Included cells above this count as 'on' when the selected Property is smFISH Spots (3-D). It is "
-            "separate from the voxel count's cutoff. -1 counts every cell, including the ones carrying no spots."))
+    for bank in COUNT_CUTOFF_BANKS:
+        if metric_column_exists_here(bank.metric_key, volume):
+            columns.append((f"ON {CUT_SYMBOL}\n({bank.label}, {bank_quantity(bank, volume)})", _COUNT_HEADER_TIPS[bank.kind]))
     return columns
+
+
+#: The header tooltip of each count bank's column, by :attr:`CutoffBank.kind`.
+_COUNT_HEADER_TIPS = {
+    "count": ("Included cells above this count as 'on' when the selected "
+              "Property is an smFISH Count. -1 counts every cell, including the "
+              "ones carrying no spots."),
+    "spots3d": ("Included cells above this count as 'on' when the selected Property is smFISH Spots (3-D). It is "
+                "separate from the voxel count's cutoff. -1 counts every cell, including the ones carrying no spots."),
+}
 
 
 # ── Per-well fluorescence gating (GatingWorker core) ─────────────────────────

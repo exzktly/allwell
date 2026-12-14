@@ -66,7 +66,7 @@ import numpy as np
 import pandas as pd
 
 from review.features.nanowell.collect import MEASURABLE as _MEASURABLE
-from review.features.nanowell.series_compute import EARLIEST, FIRST_MEASURABLE, zero_baseline_reason
+from review.features.nanowell.series_compute import EARLIEST, FIRST_MEASURABLE, VOLUME, VOLUME_FC, zero_baseline_reason
 from review.features.nanowell.size_class_compute import FC_OF
 
 #: The largest window the page offers. The longest series seen so far are about a dozen timepoints.
@@ -131,6 +131,8 @@ def base_value(column: str) -> str | None:
         return "c"
     if column in FC_OF:                                 # a size class's count, or the ratio of the two
         return FC_OF[column]
+    if column == VOLUME_FC:                             # a whole-volume run's mean cell volume
+        return VOLUME
     for kind in ("brightness", "signal"):
         prefix = f"{kind}_fc_"
         if column.startswith(prefix) and len(column) > len(prefix):

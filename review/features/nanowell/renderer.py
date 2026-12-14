@@ -29,6 +29,7 @@ import numpy as np
 from review.features.nanowell._array_key import (KEY_COLUMNS, draw_key, key_entries, no_value_marks, reason_tag,
                                                   state_word)
 from review.features.nanowell.array_compute import padded
+from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION
 from review.features.nanowell._caption_room import caption_fraction
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell.background_compute import short_clause
@@ -44,6 +45,7 @@ from review.features.nanowell.identity_compute import marks_legend
 from review.features.nanowell.series_compute import baseline_text
 from review.features.nanowell.summary_compute import names_its_hours, well_statistic, well_value
 from ui import theme
+from ui.dash_mask import LOOK_ONLY_LINESTYLE
 from util.timepoint import hours_label
 
 #: A dot's diameter, in points.
@@ -1142,11 +1144,16 @@ def _draw_crop_cells(ax, crop, tally: dict, size: float | None = None) -> None:
         tally["outlined"] = tally.get("outlined", 0) + int((~dotted).sum())
         tally["unoutlined"] = tally.get("unoutlined", 0) + int(dotted.sum())
         if lines:
+            # A footprint (a whole-volume run's outline: the cell over all its planes) is dashed, the rim as well, so
+            # it never reads as the cell's own shape on the plane in view; the caption says so.
+            dashes = {"linestyles": LOOK_ONLY_LINESTYLE} if getattr(crop, "footprint", False) else {}
+            if dashes:
+                tally["footprint"] = True
             # The rim colour under the fill colour, so an outline reads on a bright cell and a dark floor alike.
             ax.add_collection(LineCollection(lines, colors=CELL_EDGE_COLOUR, linewidths=1.6, zorder=5,
-                                             gid="nw-crop-outlines-rim"))
+                                             gid="nw-crop-outlines-rim", **dashes))
             ax.add_collection(LineCollection(lines, colors=colours, linewidths=0.8, zorder=5,
-                                             gid="nw-crop-outlines"))
+                                             gid="nw-crop-outlines", **dashes))
     if len(crop.cells):
         if dotted.any():
             ax.scatter(crop.cells[dotted, 0], crop.cells[dotted, 1], s=size or CELL_DOT_PT2,
@@ -1212,6 +1219,8 @@ def _cells_clause(tally: dict) -> str:
         what = ("outlines" if outlined and outlined == tally["drawn"] else
                 "outlines and dots" if outlined else "dots")
         said.append(f"{what}: the {tally.get('drawn', 0):,} cells the run counted in this nanowell")
+    if tally.get("footprint"):
+        said.append(FOOTPRINT_CAPTION)
     if tally.get("gated"):
         said.append(f"{tally['gated']:,} more Cell Gating leaves out, not drawn")
     if tally.get("in_fields"):

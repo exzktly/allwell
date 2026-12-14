@@ -84,11 +84,13 @@ def test_size_classes_judge_the_volume_column_of_a_volume_table():
     assert classify_rows(df, SizeClassRule.of(("small", "", "100"), ("big", "200", ""))) is None
 
 
-def test_nanowell_and_population_gate_area_columns_are_unchanged():
+def test_the_population_gate_s_area_columns_are_unchanged_and_the_nanowell_cell_table_reads_the_size_columns():
     from review.features.nanowell import collect
 
     assert AREA_COLS == ("shape_area", "area_px")
-    assert collect.CELL_AREA_COLUMNS is AREA_COLS
+    # The nanowell page's size classes judge ``size_column`` of the cell table, so the table it reads for the crops carries
+    # the volume columns too (tracker N10); before, they were read as the footprint area only and a µm³ rule never classified.
+    assert collect.CELL_SIZE_COLUMNS is SIZE_COLS
     assert SIZE_COLS == ("volume_um3", "volume_vox", "shape_area", "area_px")
     # The population gate reads every column a class may be judged on; for a 2-D rule that is the area columns' order.
     assert SIZE_COLS[2:] == AREA_COLS

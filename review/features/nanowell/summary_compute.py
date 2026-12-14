@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from review.features.nanowell import size_class_compute
+from review.features.nanowell.collect import VOLUME_METRIC
 from review.features.nanowell.series_compute import exclusion_reason
 from util.timepoint import hours_label
 
@@ -40,7 +41,9 @@ LOG_METRICS = frozenset({"log2_count_fc"})
 #: summarised by the median as ``count_fc`` is. A mean of ratios is asymmetric (0.5x and 2x average 1.25x) and is
 #: carried by the nanowells that started from one cell, and a class holding every cell has exactly ``count_fc``'s
 #: value per nanowell, so the two must reduce to the same well value.
-MEAN_METRICS = frozenset(size_class_compute.COLUMNS)
+#: A whole-volume run's mean cell volume is in it too: a well's volume is the mean over its nanowells' mean volumes, on
+#: the page and in a plot alike (``observation_compute._metric_specs`` reads :func:`well_statistic`).
+MEAN_METRICS = frozenset(size_class_compute.COLUMNS) | {VOLUME_METRIC}
 
 
 def names_its_hours(timepoint: str, hours: float) -> bool:

@@ -7540,6 +7540,17 @@ use them.
   because its baseline does not, the reason given is the baseline's own, for example *baseline: second class
   empty*.
 
+**On a Whole volume run** the Metric menu gains **Cell volume**, the mean volume of the cells counted in each nanowell
+(in µm³ when the voxel's size is known, in voxels when it is not, and the label says which; a nanowell whose cells have no volume at all
+is marked *no volume* in the footer), **Cell volume fold change**, that volume over its value at the Baseline, and three
+labels say where each measure comes from: *Cell fluorescence (mean per cell, over its volume)* is the mean over
+each cell's voxels, *Nanowell fluorescence (total over the volume)* is summed over every plane, and *Confluence (on
+the locating plane)* is read on the plane the wells were located on. Cell volume and its fold change follow the Moving average, the Baseline,
+the Fixed cohort, the Subset, Cell Gating and the statistics tests as the other metrics do, and each well's value of Cell volume
+is the mean over its nanowells. Batch Export's Nanowells mode lists the same metrics, in the same words. A dataset that is not a Whole volume run has none of this and its labels are unchanged. A
+size class's bounds on a Whole volume run are volumes (the Cell Gating panel names the unit), so the crops colour each
+cell by its volume.
+
 **Cell fluorescence and nanowell fluorescence.** Both are measured in the channel chosen in **Channel** (for example DAPI),
 but they answer different questions. Both are measured above the same background, the one the run was set up
 with (*Fluorescence background*, in the Analyze section), and every axis says which:
@@ -8342,7 +8353,7 @@ draw the page's main plot instead. **Cells**, beside *Pop out*, draws the outlin
 crop's own nanowell — the pixels the run counted it on — on every crop: the strip, the pop-out and the Extremes
 montage. A cell the run kept no outline of (a plate analysed before outlines were kept, or one whose
 `nanowells/<well>_outlines.npz` is missing) is a dot at its centre instead, and the caption says how many are dots
-and why. A crop is cut a little wider than its nanowell, so its edges show parts of the neighbours; their cells are
+and why. In a **Whole volume** run a cell is one 3-D object and the run keeps one outline of it, its **footprint** (the pixels any of its planes covers), so the outline is drawn **dashed** on every plane and on the pop-out's composite, and the caption says *outlines are each cell's footprint over its planes*. A crop is cut a little wider than its nanowell, so its edges show parts of the neighbours; their cells are
 not drawn, so every outline is a cell the selected nanowell's count is made of. It is one setting, also offered on the Extremes view, and kept with the page's
 settings. As on the Array view, a cell Cell Gating leaves out, or one in an excluded field, is not drawn. The caption
 counts the cells drawn and those left out, and a well without a cell table is named there rather than shown as empty.

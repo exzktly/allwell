@@ -78,11 +78,32 @@ def encode_outlines(labels, cell_labels, pixel_size_um: float, tile_origin_um) -
         if box is None:
             out.append(None)
             continue
-        mask = labels[box] == label
-        rows, cols = box
-        bits = base64.b64encode(np.packbits(mask.ravel()).tobytes()).decode("ascii")
-        out.append(f"{left + cols.start * px!r} {top + rows.start * px!r} {px!r} {mask.shape[0]} {mask.shape[1]} "
-                   f"{bits}")
+        out.append(_outline_text(labels[box] == label, box, left, top, px))
+    return out
+
+
+def _outline_text(mask, box, left: float, top: float, px: float) -> str:
+    """The text of *mask*, the pixels of a cell inside *box* (``(rows, cols)`` slices of its tile), the tile's top-left
+    corner being at ``(left, top)`` µm: the one place the format is written."""
+    rows, cols = box
+    bits = base64.b64encode(np.packbits(mask.ravel()).tobytes()).decode("ascii")
+    return f"{left + cols.start * px!r} {top + rows.start * px!r} {px!r} {mask.shape[0]} {mask.shape[1]} {bits}"
+
+
+def encode_footprint_outlines(footprints, cell_labels, pixel_size_um: float, tile_origin_um) -> list[str | None]:
+    """The outline text of each of *cell_labels*' **footprint**, in that order, in the format :func:`encode_outlines` writes.
+
+    *footprints* is ``pipeline.zstack_cells.cell_footprints`` of a ``(Z, Y, X)`` label image: per cell id, its bounding
+    ``(rows, cols)`` and the pixels any plane covers. A volume's cells overlap in projection (two cells one above the
+    other), so one label image of the projection could not hold them; each cell's own footprint can. The text is read
+    as any outline is, and says nothing of planes: it is the cell as seen from above. A cell with no footprint gets
+    ``None``."""
+    left, top = float(tile_origin_um[0]), float(tile_origin_um[1])
+    px = float(pixel_size_um)
+    out: list[str | None] = []
+    for label in (int(label) for label in cell_labels):
+        found = footprints.get(label)
+        out.append(None if found is None else _outline_text(found[2], (found[0], found[1]), left, top, px))
     return out
 
 

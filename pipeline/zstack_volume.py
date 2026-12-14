@@ -484,7 +484,7 @@ def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
     neighbours; ``dyn_range`` is read over the whole stack, before correction, as the 2-D path reads its frame.
     """
     from pipeline import field_quality as _field_quality
-    from pipeline.io import considered_pages, largest_saturation, member_label
+    from pipeline.io import considered_stack, largest_saturation, member_label
     from pipeline.zstack import colour_image_error, open_stack
 
     open_ = open_image or (lambda p: p)
@@ -494,9 +494,8 @@ def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
         with open_stack(source) as st:
             if st.kind == "colour":
                 raise colour_image_error(st)
-            _, _, depth, planes, pages = considered_pages(st, z_spec, member_label(source))
+            stack, depth, planes, pages = considered_stack(st, z_spec, member_label(source))
             ceiling, sat = largest_saturation(st, pages)
-            stack = np.stack([st.plane(i) for i in pages]).astype(np.float32)
         return Path(str(getattr(source, "name", path))).name, stack, depth, planes, ceiling, sat, pages
 
     name, nir, depth, planes, nuclear_ceiling, sat, pages = read(nuclear_path)

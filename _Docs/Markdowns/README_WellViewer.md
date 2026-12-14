@@ -507,6 +507,12 @@ In `nanowells/`, per well:
   cell count, confluence, and fluorescence over the nanowell floor's background). A nanowell no tile could see, or
   that was hidden, has a row with its state and **no number**, never a zero.
 - `<well>_grid.json`: the registration, lattice and status of every timepoint.
+- Under *Whole volume*, once a nanowell run can be asked for it, `<well>.csv` and the cell table measure each cell as one 3-D
+  object: a cell is counted once whatever planes it spans, in the nanowell its centre lies in, and its row gains its volume,
+  its Z position, the number of planes it spans and whether it touches the first or last plane. Confluence and the count's
+  agreement check are read on the plane the wells were located on, the cell outline is the cell seen from above, and
+  fluorescence is summed over every plane less each plane's own floor. The rim is not divided out of a volume, and the run log
+  and Details say so.
 - `<well>_identity.json`: whether each timepoint's addresses stayed on the same physical nanowells. It is
   missing when the check could not run; **Run identity check** on the Nanowells page's Identity or QC view runs it
   again.

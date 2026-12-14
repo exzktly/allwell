@@ -48,19 +48,34 @@ class AnalyzeQCSectionMixin:
 
     def _refresh_radius_hint(self) -> None:
         """Show, in the two radius boxes, what a blank one runs with: the pixel size the input's acquisition record states (or
-        Pixel size, for a whole-volume run) turns Robust local mesh's 60 µm into pixels, else 100 px."""
+        Pixel size, for a whole-volume run) turns Robust local mesh's 60 µm into pixels, else 100 px.
+
+        The record is read once the input field settles (``_read_input_pixel_size``, called by ``settle_folder_banners``),
+        never here: this runs on every form refresh, and a keystroke in the input field must open no file. Until the field
+        settles on a folder whose record has been read, the hint is the one for an unknown pixel size."""
         edits = (getattr(self, "_tophat_radius_nir_edit", None), getattr(self, "_tophat_radius_fluor_edit", None))
         state = self._form_state
         pixel = state.pixel_size_typed if state.z_handling == "volume" else None
-        if pixel is None and state.input_dir.strip():
-            from pipeline.zstack_record import read_input_record
-            from util.acquisition_record import dataset_pixel_size_um
-
-            pixel = dataset_pixel_size_um(read_input_record(state.input_dir.strip()))["x"]
+        if pixel is None:
+            read_for, read_pixel = getattr(self, "_input_record_pixel", ("", None))
+            if read_for and read_for == state.input_dir.strip():
+                pixel = read_pixel
         text = qc.radius_hint(state.background, pixel)
         for edit in edits:
             if edit is not None:
                 edit.setPlaceholderText(text)
+
+    def _read_input_pixel_size(self) -> None:
+        """Read the pixel size the settled input folder's acquisition record states, for the radius hint."""
+        folder = self._form_state.input_dir.strip()
+        pixel = None
+        if folder:
+            from pipeline.zstack_record import read_input_record
+            from util.acquisition_record import dataset_pixel_size_um
+
+            pixel = dataset_pixel_size_um(read_input_record(folder))["x"]
+        self._input_record_pixel = (folder, pixel)
+        self._refresh_radius_hint()
 
     def _build_image_correction_section(self, parent: QWidget) -> None:
         sec = self._image_correction_body = self._section(

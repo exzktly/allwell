@@ -112,6 +112,7 @@ def test_the_form_leaves_the_radius_blank_and_shows_what_blank_runs_with(qtbot, 
     assert tab._tophat_radius_nir_edit.placeholderText() == "100 px"
     plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
     tab._input_edit.setText(str(plate / "in"))
+    tab.settle_folder_banners()                 # what the field's settle timer runs: the record is read there
     assert tab._tophat_radius_nir_edit.placeholderText() == tab._tophat_radius_fluor_edit.placeholderText() == "60 µm (297 px)"
     tab._background_cb.setValue("sliding_disk")
     assert tab._tophat_radius_nir_edit.placeholderText() == "100 px"
@@ -142,6 +143,7 @@ def test_the_radius_hint_follows_the_handling_and_the_pixel_size_and_is_what_the
     qtbot.addWidget(tab)
     plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
     tab._input_edit.setText(str(plate / "in"))
+    tab.settle_folder_banners()                 # what the field's settle timer runs: the record is read there
 
     def shown() -> tuple[str, int]:
         text = tab._tophat_radius_nir_edit.placeholderText()

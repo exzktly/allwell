@@ -208,39 +208,72 @@ def main(argv: list[str] | None = None) -> int:
             zipped.cleanup()
 
 
+#: The parser destinations ``services.pipeline_service.build_pipeline_args`` reads from its opts mapping under the same name, so
+#: they are carried as parsed (an unset one is ``None``, which the builder reads as "use the pipeline's default").
+CARRIED_OPTS = (
+    "allow_low_disk", "background", "background_well", "background_well_map", "cellpose_cellprob_threshold",
+    "cellpose_diameter", "cellpose_flow_threshold", "cellpose_model", "cellpose_nuclei_channel", "cpu_only", "csv_prefix",
+    "cytoplasm_token", "fft_small_fluor", "fft_small_nir", "filename_schema", "filename_sep", "flatfield", "fluor_tokens",
+    "focus_min", "focus_min_z_setting", "force", "force_wells", "incremental", "mesh_ratio", "mesh_sigma",
+    "min_nucleus_area_px", "nanowell_cell_diameter_um", "nanowell_cellpose_model", "nanowell_cellprob_threshold",
+    "nanowell_clipped_below", "nanowell_diameter_um", "nanowell_empty_well", "nanowell_flow_threshold",
+    "nanowell_fluor_background", "nanowell_format", "nanowell_geometry", "nanowell_grid", "nanowell_margin_um",
+    "nanowell_occluded_below", "nanowell_overlap_percent", "nanowell_pitch_um", "nanowell_pixel_size_um",
+    "nanowell_registration_from", "nanowell_resize", "nanowell_scan", "nanowell_segment_on", "nanowell_segment_scope",
+    "nanowell_square_edge_deg", "neg_control_well", "no_tophat_fluor", "no_tophat_nir", "nuclear_token", "only_wells",
+    "phase_output", "phase_token", "pixel_size_um", "pos_control_well", "qc_max_area", "qc_min_area", "qc_min_solidity",
+    "qc_remove_debris", "segmentation_method", "shape_features", "smfish_filter_z", "smfish_tokens", "stardist_nms_thresh",
+    "stardist_prob_thresh", "stardist_tile_px", "tf_threads", "tophat_dtype", "tophat_radius_fluor", "tophat_radius_nir",
+    "track", "track_interval_min", "track_model", "track_no_drift", "workers", "z_handling", "z_plane_index",
+    "z_range_index", "z_step_every", "z_step_um", "z_volume_method",
+)
+
+#: Opts keys the builder reads as the positive statement of a parser's negative flag, and the flag they invert.
+INVERTED_OPTS = {"auto_threshold": "no_auto_threshold", "run_check": "no_run_check", "measure_focus": "no_focus_metric"}
+
+#: The parser destinations that are NOT carried, each with why. ``tests/test_remote_cli_carries_every_option.py`` holds the
+#: partition: a destination in neither this roster, :data:`CARRIED_OPTS` nor :data:`INVERTED_OPTS` fails the suite, so a new
+#: flag cannot be dropped without somebody writing the reason here.
+NOT_CARRIED = {
+    "help": "argparse's own",
+    "input_dir": "passed to build_pipeline_args as a path, not an option",
+    "output_dir": "passed to build_pipeline_args as a path, not an option",
+    "incremental_prior_dir": "build_pipeline_args derives it from the output folder when --incremental is set, and the remote "
+                             "runner rewrites it to the uploaded sidecar",
+    "scratch_dir": "a path on the machine the run is launched from; the remote host chooses its own working folder",
+    "scratch_fallback_dir": "the same: a working folder on the machine that runs the pipeline",
+    "suspend_file": "the remote launch supplies the host's own suspend request file",
+    "track_python": "the remote launch supplies the host's own tracking interpreter",
+    "background_dir": "the remote runner stages the blank well and supplies the host's path",
+    "background_dir_alias": "set by the remote runner from the staged blank, never typed",
+    "background_dir_carried": "set by the remote runner (suppressed from help), never typed",
+    "only_wells_absent_ok": "the remote runner's own flag for the batches it splits a plate into",
+    "nanowell_hold_dir": "one batch of a batched run, set by the remote runner",
+    "nanowell_reanchor_only": "the remote runner's own final pass over a batched run",
+    "nanowell_registration_carried": "set by the remote runner (suppressed from help), never typed",
+    "nanowell_registration_identity": "set by the remote runner (suppressed from help), never typed",
+    "nanowell_segment_scale": "build_pipeline_args does not emit it and the Analyze form has no control for it, so a local run "
+                              "never sends it either",
+    "no_save_tophat": "build_pipeline_args does not emit it and the Analyze form has no control for it, so a local run never "
+                      "sends it either",
+}
+
+
 def _args_to_opts(args: argparse.Namespace) -> dict:
     """Reshape argparse Namespace into the opts dict that
-    ``build_pipeline_args`` expects (mirrors AnalyzeTab._collect_run_options)."""
-    return {
-        "nuclear_token": args.nuclear_token,
-        "fluor_tokens": args.fluor_tokens,
-        "csv_prefix": args.csv_prefix,
-        # The method the command line parsed, never the build-the-argv default (which is the older sliding_disk): a run
-        # given no --background is sent the default, robust_mesh, and one given a method is sent that one. The radii
-        # are absent (None) unless typed, and the host settles an absent one from the pixel size.
-        "background": args.background,
-        "tophat_radius_nir": args.tophat_radius_nir,
-        "tophat_radius_fluor": args.tophat_radius_fluor,
-        "no_tophat_nir": args.no_tophat_nir,
-        "no_tophat_fluor": args.no_tophat_fluor,
-        # Input/output compression is always on (no longer a flag).
-        "force": args.force,
-        "cpu_only": args.cpu_only,
-        "tf_threads": str(args.tf_threads),
-        "workers": str(args.workers),
-        "filename_schema": args.filename_schema,
-        "filename_sep": args.filename_sep,
-        "smfish_tokens": args.smfish_tokens,
-        "segmentation_method": args.segmentation_method,
-        "cytoplasm_token": args.cytoplasm_token,
-        "min_nucleus_area_px": args.min_nucleus_area_px,
-        # Cell tracking (pipeline.cli_args): without these the flag parsed here was dropped and the plate came back
-        # measured and untracked with nothing said. The remote launch supplies the host's --track_python itself.
-        "track": args.track or "",
-        "track_model": args.track_model,
-        "track_no_drift": args.track_no_drift,
-        "track_interval_min": "" if args.track_interval_min is None else str(args.track_interval_min),
-    }
+    ``build_pipeline_args`` expects (mirrors AnalyzeTab._collect_run_options).
+
+    Every parsed option the builder reads is carried (:data:`CARRIED_OPTS`, the negative flags as their positive statements
+    :data:`INVERTED_OPTS`); the rest are in :data:`NOT_CARRIED` with the reason. The method is the one parsed, never the
+    builder's own fallback (the older sliding_disk), so a run given no ``--background`` is sent the default."""
+    opts = {key: getattr(args, key) for key in CARRIED_OPTS}
+    opts.update({key: not getattr(args, flag) for key, flag in INVERTED_OPTS.items()})
+    # A control well pair is the controls method; naming neither is Otsu (the builder emits the wells only for "controls").
+    opts["auto_threshold_method"] = "controls" if (args.pos_control_well and args.neg_control_well) else "otsu"
+    # The builder reads these as text (the form's boxes), and tracking's absent mode as "".
+    opts.update(tf_threads=str(args.tf_threads), workers=str(args.workers), track=args.track or "",
+                track_interval_min="" if args.track_interval_min is None else str(args.track_interval_min))
+    return opts
 
 
 if __name__ == "__main__":  # pragma: no cover

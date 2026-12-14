@@ -70,12 +70,12 @@ def _listed(wells: Sequence[str]) -> str:
 
 
 def summary(
-    stale: Sequence[str], unverified: Sequence[str], unreadable: Sequence[str], corrections: Sequence[str] = ()
+    stale: Sequence[str], unverified: Sequence[str], unreadable: Sequence[str], corrections: Sequence[str] = (),
 ) -> str:
     """``"Tracks: "`` and one sentence per non-empty list, in the order stale, unverified, unreadable, corrections.
 
-    The lists are well labels, already sorted; each names at most five wells and then how many more. Empty when
-    all three are empty.
+    The lists are well labels, already sorted; each names at most five wells and then how many
+    more. Empty when all are empty.
     """
     sentences = []
     if stale:
@@ -221,7 +221,8 @@ def report_unreported(ctx) -> str:
         if line is None:
             continue
         first = first or line
-        for kind in track_store.problems(load_for(ctx, lbl)):
+        tracks = load_for(ctx, lbl)
+        for kind in track_store.problems(tracks):
             announced[kind].append(lbl)
     if not first:
         return ""

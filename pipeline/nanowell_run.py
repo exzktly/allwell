@@ -224,7 +224,10 @@ class NanowellSettings:
         key.update(self._thresholds())                     # Cellpose's own thresholds are every earlier run's
         if self.volume_plan is not None:                   # a volume run measures other things at its own scale
             scale = self.volume_plan.scale
-            key["volume"] = {"z_um": scale.z_um, "x_um": scale.x_um}
+            # Each is a reason a volume's numbers differ: the Z spacing and the XY pixel sizes set every voxel's volume and the
+            # segmenter's anisotropy, and the acquisition-index step sets the Z position a cell is given.
+            key["volume"] = {"z_um": scale.z_um, "y_um": scale.y_um, "x_um": scale.x_um,
+                             "z_index_um": self.volume_plan.z_index_um}
         return key
 
     def _thresholds(self) -> dict:
@@ -1777,14 +1780,14 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
 
 def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeInputs | None):
     """The segmenter a run counts with when none is handed in: Cellpose's label-free path on a plane, its 3-D counterpart
-    (``nanowell_measure.cellpose_volume_segmenter``, which refuses until Cellpose in 3-D is built) on a volume."""
+    (``nanowell_measure.cellpose_volume_segmenter``) on a volume."""
     from pipeline import nanowell_measure as nm
 
     if volume is None:
         return nm.cellpose_segmenter(settings.segmenter_diameter_px(px), **settings.segmenter_options())
     if settings.volume_plan is None:
         raise ValueError("A Whole volume run's nanowell settings carry no volume plan, so there is no scale to segment at.")
-    return nm.cellpose_volume_segmenter(settings.segmenter_diameter_px(px), settings.volume_plan.scale,
+    return nm.cellpose_volume_segmenter(settings.segmenter_diameter_px(px), settings.volume_plan,
                                         **settings.segmenter_options())
 
 
@@ -2087,6 +2090,12 @@ def _say(note, text: str) -> None:
     """*text* to *note*, when there is one."""
     if note is not None:
         note(text)
+
+
+def _say_volume_rim(note, settings: NanowellSettings, volume) -> None:
+    """Once per well, in the run log, that a Whole volume run asked to segment on the rim-divided image does not."""
+    if volume is not None and settings.segment_on == "rim":
+        _say(note, RIM_NOT_APPLIED_NOTE)
 
 
 def _measuring_text(prepared: _Prepared, ahead: bool, threads: int) -> str:
@@ -3089,6 +3098,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     timepoints = list(timepoints)
     steps = _Steps(progress, len(timepoints), site_progress, note, settings, cellpose=segmenter is None)
     threads = thread_budget()
+    _say_volume_rim(note, settings, volume)
 
     def located_for(tp, preferred=None, stem=""):
         images = _images_for(record, well, tp, _locating_loader(load_phase, geometry))

@@ -16,7 +16,6 @@ from pipeline import nanowell_measure as nm
 from pipeline import nanowell_outlines as no
 from pipeline import nanowell_run as nr
 from pipeline import nanowell_task as nt
-from pipeline.cli_args import Z_VOLUME_NOT_BUILT
 from pipeline.nanowell_detect import FITTED, SiteGeometry
 from pipeline.zstack_cells import cell_footprints
 from pipeline.zstack_volume import VolumePlan, VolumeScale
@@ -114,7 +113,7 @@ def test_an_unusable_plane_leaves_the_site_undefined():
     assert got.integrated is None and got.mean_minus_background is None
 
 
-def test_confluence_and_focus_are_measured_on_the_locating_plane():
+def test_the_segmenter_stack_is_scaled_by_the_locating_plane_s_range():
     geoms = _sites([(30.5, 30.5)])
     stack = np.zeros((3, 60, 60))
     stack[1] = np.random.default_rng(0).normal(0, 1, (60, 60))
@@ -132,22 +131,32 @@ def test_the_segment_scale_range_is_the_locating_planes_for_every_plane():
     assert from_one[0] > 300 > from_zero[1]
 
 
-def test_cell_rows_carry_the_volume_columns():
-    """Stride 2: acquisition indices 0, 2, 4, so a cell's Z index and its position among the planes differ."""
+def _one_cell_in_two_planes():
     geoms = _sites([(30.5, 30.5)])
     labels = np.zeros((3, 60, 60), dtype=np.int64)
-    labels[1:3, 28:33, 28:33] = 1                                       # planes at positions 1 and 2: indices 2 and 4
-    counts = nm.count_cells(labels, 1.0, geoms)
-    measure = nm.VolumeMeasure(SCALE, (0, 2, 4), 1.0, 1)
+    labels[1:3, 28:33, 28:33] = 1                                       # planes at positions 1 and 2
+    return geoms, labels, nm.count_cells(labels, 1.0, geoms)
+
+
+def test_cell_rows_carry_the_volume_columns():
+    """Stride 2 from index 3: acquisition indices 3, 5, 7, so a cell's Z index and its position among the planes differ."""
+    geoms, labels, counts = _one_cell_in_two_planes()
+    measure = nm.VolumeMeasure(SCALE, (3, 5, 7), 1.0, 1)
     table = nm.cell_table(labels, 1.0, geoms, counts, {0: None}, volume=measure)
-    assert nm.volume_cell_columns(measure) == [c for c in table if c in nm.volume_cell_columns(measure)]
+    assert set(nm.volume_cell_columns(measure)) <= set(table)
     assert table["volume_um3"] == [pytest.approx(25 * 2 * 2.0)]
-    assert table["centroid_z_um"] == [pytest.approx(3.0 * 1.0)]         # voxel mean on the acquisition axis (index 3)
+    assert table["centroid_z_um"] == [pytest.approx(6.0 * 1.0)]         # voxel mean of indices 5 and 7, times the step
     assert table["z_extent_planes"] == [2]
     assert table["area_um2"] == [25.0]                                  # the footprint, not 50 voxels
     assert table["qc_touches_z_end"] == [1]
     with pytest.raises(ValueError):
         nm.cell_table(labels, 1.0, geoms, counts, {0: None})            # a volume with no VolumeMeasure
+
+
+def test_with_no_z_step_the_z_position_is_the_acquisition_index_mean():
+    geoms, labels, counts = _one_cell_in_two_planes()
+    table = nm.cell_table(labels, 1.0, geoms, counts, {0: None}, volume=nm.VolumeMeasure(SCALE, (3, 5, 7), None, 1))
+    assert table["centroid_z_index"] == [pytest.approx(6.0)] and "centroid_z_um" not in table
 
 
 def test_footprint_outlines_decode_to_the_footprint():
@@ -190,51 +199,72 @@ def test_segment_sites_crops_a_stack_in_xy_only():
     assert labels.shape == stack.shape and set(np.unique(labels)) == {0, 1, 2}
 
 
-def test_cellpose_in_3d_refuses_with_its_sentence_until_it_is_built(monkeypatch):
+def _fake_engine(record):
+    """A stand-in for ``pipeline.cellpose.segment_volume`` with the real one's keyword-only parameters."""
+    def segment_volume(stack, *, anisotropy, native_3d=True, model_type="cpsam", diameter=0.0, flow_threshold=0.4,
+                       cellprob_threshold=0.0, nucleus_stack=None, lowhigh=None, max_size_fraction=None):
+        from scipy import ndimage
+        record.append({"stack": np.array(stack), "anisotropy": anisotropy, "native_3d": native_3d, "lowhigh": lowhigh,
+                       "max_size_fraction": max_size_fraction, "diameter": diameter})
+        smoothed = ndimage.gaussian_filter(np.asarray(stack, dtype=float), (0, 1.5, 1.5))
+        labels, n = ndimage.label(smoothed > 1.2)
+        for k in range(1, n + 1):
+            if (labels == k).sum() < 12:
+                labels[labels == k] = 0
+        return labels.astype(np.int32)
+    return segment_volume
+
+
+def test_the_fake_engine_has_the_real_engines_parameters():
+    import inspect
     from pipeline import cellpose
 
-    monkeypatch.delattr(cellpose, "segment_volume", raising=False)
-    with pytest.raises(ValueError, match=Z_VOLUME_NOT_BUILT):
-        nm.cellpose_volume_segmenter(10.0, SCALE)
+    real = getattr(cellpose, "segment_volume", None)
+    if real is None:
+        pytest.skip("pipeline.cellpose.segment_volume is not on this branch")
+    fake = inspect.signature(_fake_engine([])).parameters
+    assert set(inspect.signature(real).parameters) <= set(fake)
 
 
-def test_cellpose_in_3d_passes_the_anisotropy_once_it_exists(monkeypatch):
+@pytest.mark.parametrize("method, native", [("3d", True), ("linked", False)])
+def test_the_cellpose_volume_segmenter_calls_the_engine_with_the_plan(monkeypatch, method, native):
     from pipeline import cellpose
 
-    got = {}
-
-    def engine(stack, **kwargs):
-        got.update(kwargs, shape=stack.shape)
-        return np.zeros(stack.shape, dtype=np.int32)
-    monkeypatch.setattr(cellpose, "segment_volume", engine, raising=False)
-    two_d = lambda: "2d"  # noqa: E731
-    monkeypatch.setattr(nm, "cellpose_segmenter", lambda d, **o: type("S", (), {"cache_identity": staticmethod(two_d)}))
-    segmenter = nm.cellpose_volume_segmenter(10.0, SCALE)
-    assert segmenter.is_volume and segmenter.accepts_range
-    segmenter(np.zeros((3, 20, 20)), lowhigh=(0.0, 1.0))
-    assert got["scale"] is SCALE and got["lowhigh"] == (0.0, 1.0) and got["shape"] == (3, 20, 20)
-    assert '"anisotropy": 2.0' in segmenter.cache_identity()
+    record = []
+    monkeypatch.setattr(cellpose, "segment_volume", _fake_engine(record), raising=False)
+    monkeypatch.setattr(nm, "cellpose_segmenter", lambda d, **o: type("S", (), {"cache_identity": staticmethod(lambda: "2d")}))
+    plan = VolumePlan(method, None, SCALE, z_index_um=1.0)
+    segmenter = nm.cellpose_volume_segmenter(10.0, plan)
+    assert segmenter.is_volume and segmenter.accepts_range and segmenter.accepts_size_cap
+    segmenter(np.zeros((3, 20, 20)), lowhigh=(0.0, 1.0), max_size_fraction=1.0)
+    got = record[0]
+    assert (got["anisotropy"], got["native_3d"], got["lowhigh"], got["max_size_fraction"], got["diameter"]) == (
+        2.0, native, (0.0, 1.0), 1.0, 10.0)
+    other = nm.cellpose_volume_segmenter(10.0, VolumePlan("3d" if not native else "linked", None, SCALE, z_index_um=1.0))
+    assert other.cache_identity() != segmenter.cache_identity()          # native and stitched labels are not interchangeable
 
 
 def test_the_masks_store_keeps_volume_masks_apart(tmp_path):
+    """One store, one identity, the same pixels asked as a plane and as a one-plane stack: two entries, two calls."""
     from pipeline import nanowell_masks as masks
 
     calls = []
-    volume = _volume_segmenter()
-    volume.cache_identity = lambda: "3d"
 
-    def counting(stack, lowhigh=None):
-        calls.append(1)
-        return volume(stack)
-    counting.is_volume, counting.accepts_range, counting.cache_identity = True, True, lambda: "3d"
+    def labeller(image, lowhigh=None):
+        calls.append(np.shape(image))
+        return (np.asarray(image) > 0.5).astype(np.int32)
+    labeller.cache_identity = lambda: "same"
+    labeller.accepts_range = True
     store = masks.MaskStore(None, tmp_path / "masks.npz")
-    wrapped = store.wrap(counting, "0h")
-    assert wrapped.is_volume is True
-    stack = np.zeros((3, 20, 20))
-    stack[:, 5:9, 5:9] = 1.0
-    first = wrapped(stack, lowhigh=(0.0, 1.0))
-    again = wrapped(stack, lowhigh=(0.0, 1.0))
-    assert first.shape == stack.shape and (first == again).all() and len(calls) == 1
+    wrapped = store.wrap(labeller, "0h")
+    pixels = np.zeros((20, 20))
+    pixels[5:9, 5:9] = 1.0
+    as_plane = wrapped(pixels, lowhigh=(0.0, 1.0))
+    as_stack = wrapped(pixels[None], lowhigh=(0.0, 1.0))
+    assert as_plane.shape == (20, 20) and as_stack.shape == (1, 20, 20)
+    assert calls == [(20, 20), (1, 20, 20)]
+    wrapped(pixels[None], lowhigh=(0.0, 1.0))
+    assert len(calls) == 2                                                # the stack's own entry answers the second ask
 
 
 def _kwargs(handling, plan=None):
@@ -254,39 +284,135 @@ def test_the_run_carries_the_volume_plan_into_its_settings_and_its_key():
         nt.settings_from_kwargs(_kwargs("volume"))
 
 
+@pytest.mark.parametrize("changed", [{"z_um": 3.0}, {"y_um": 1.5}, {"x_um": 0.5}, {"z_index_um": 2.0}])
+def test_each_thing_a_volume_measures_at_changes_the_reuse_key(changed):
+    from dataclasses import replace
+
+    scale_fields = {k: v for k, v in changed.items() if k != "z_index_um"}
+    base = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    other = replace(base, scale=replace(SCALE, **scale_fields), **({"z_index_um": changed["z_index_um"]}
+                                                               if "z_index_um" in changed else {}))
+    assert nt.settings_from_kwargs(_kwargs("volume", base)).key() != nt.settings_from_kwargs(_kwargs("volume", other)).key()
+
+
 def test_the_rim_is_not_applied_on_a_volume_and_the_run_says_so():
     assert "stack as imaged" in nr.RIM_NOT_APPLIED_NOTE
     assert "Whole volume" in nr.SEAM_NOT_MEASURED_NOTE
 
 
-def test_a_whole_volume_well_run_segments_the_stack_as_imaged_and_writes_the_volume_columns():
-    """The caller's sequence through ``run_well``: the segmenter is given ``(Z, Y, X)`` crops of the stack as imaged
-    (the rim is not applied, and the run says so), and every cell row carries the volume columns."""
+# ── through run_well: the caller's sequence ──────────────────────────────────────────────────────────────────────
+def _stacks(rendered, planes=(0, 1, 2), locating=1, blank_others=False):
+    out = {}
+    for tile, image in rendered.images.items():
+        stack = np.stack([image * (1.0 + 0.01 * z) for z in planes])
+        if blank_others:
+            blank = np.full_like(stack, float(np.median(image)))
+            blank[locating] = stack[locating]
+            stack = blank
+        out[tile] = stack
+    return out
+
+
+def _volume_run(rendered, record, settings, segmenter, *, planes=(0, 1, 2), locating=1, blank_others=False, note=None,
+                channels=None):
     from pipeline.nanowell_tiles import VolumeSource
+
+    stacks = _stacks(rendered, planes, locating, blank_others)
+    source = VolumeSource(lambda tp, tile: stacks.get(tile), lambda tp, tile: (list(planes), locating))
+    load = lambda tp, tile: None if stacks.get(tile) is None else stacks[tile][locating]      # noqa: E731
+    return nr.run_well("A01", record, ["T0"], load, settings, segmenter=segmenter, volume=source, note=note,
+                       channels=channels), stacks
+
+
+def test_confluence_and_focus_are_measured_on_the_locating_plane():
+    """Every plane but the locating one is flat: a run that read plane 0 for confluence or focus would see nothing."""
+    from tests._nanowell_run_fixture import build_well, threshold_segmenter
+
+    rendered, record = build_well(rows=1, cols=1, tile=(900, 900), cells=6)
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    flat = nr.NanowellSettings("100um")
+    plane = nr.run_well("A01", record, ["T0"], lambda tp, tile: rendered.images.get(tile), flat,
+                        segmenter=threshold_segmenter())
+    got, _stacks_used = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(),
+                                    blank_others=True)
+    by_site = {(r["nw_q"], r["nw_r"]): r for r in got.sites}
+    compared = 0
+    for r in plane.sites:
+        v = by_site[(r["nw_q"], r["nw_r"])]
+        if r["confluence"] is not None:
+            compared += 1
+            assert v["confluence"] == pytest.approx(r["confluence"]) and v["focus"] == pytest.approx(r["focus"])
+    assert compared > 10
+
+
+def test_a_volume_run_segments_the_stack_as_imaged_scaled_by_the_locating_plane_and_says_the_rim_was_not_applied(
+        monkeypatch):
+    """Q61/Q62 through the real wrapper: the engine is given crops of the stack as imaged (a rim-divided input would not
+    equal them), every plane scaled by the locating plane's range, and the run log says so once."""
+    from pipeline import cellpose
     from tests._nanowell_run_fixture import build_well
 
     rendered, record = build_well(rows=1, cols=1, tile=(900, 900), cells=6)
-    planes = (0, 1, 2)
-    stacks = {tile: np.stack([image * (1.0 + 0.01 * z) for z in planes]) for tile, image in rendered.images.items()}
     seen = []
-
-    def segmenter(stack, lowhigh=None, max_size_fraction=None):
-        from scipy import ndimage
-        seen.append(np.shape(stack))
-        smoothed = ndimage.gaussian_filter(np.asarray(stack, dtype=float), (0, 1.5, 1.5))
-        labels, n = ndimage.label(smoothed > 1.2)
-        for k in range(1, n + 1):
-            if (labels == k).sum() < 12:
-                labels[labels == k] = 0
-        return labels
-    segmenter.is_volume = True
-    segmenter.accepts_range = True
-    source = VolumeSource(lambda tp, tile: stacks.get(tile), lambda tp, tile: (list(planes), 1))
-    plan = VolumePlan("watershed", None, SCALE, z_index_um=1.0)
-    settings = nr.NanowellSettings("100um", segment_on="rim", volume_plan=plan)
-    load = lambda tp, tile: rendered.images.get(tile)       # noqa: E731
-    out = nr.run_well("A01", record, ["T0"], load, settings, segmenter=segmenter, volume=source)
-    assert seen and all(len(shape) == 3 and shape[0] == 3 for shape in seen)
+    monkeypatch.setattr(cellpose, "segment_volume", _fake_engine(seen), raising=False)
+    monkeypatch.setattr(nm, "cellpose_segmenter", lambda d, **o: type("S", (), {"cache_identity": staticmethod(lambda: "2d")}))
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    settings = nr.NanowellSettings("100um", segment_on="rim", segment_scale="tile", volume_plan=plan)
+    log = []
+    out, stacks = _volume_run(rendered, record, settings, nm.cellpose_volume_segmenter(10.0, plan), note=log.append)
+    raw = next(iter(stacks.values())).astype(np.float32)
+    assert seen and all(call["stack"].shape[0] == 3 for call in seen)
+    expected = tuple(np.percentile(raw[1], nm.SEGMENTER_PERCENTILES))
+    for call in seen:
+        assert call["lowhigh"] == pytest.approx(expected)
+        crop = call["stack"]
+        y0, x0 = np.argwhere(raw[0] == crop[0, 0, 0])[0]                  # where in the tile this crop was cut
+        assert np.array_equal(raw[:, y0:y0 + crop.shape[1], x0:x0 + crop.shape[2]], crop)
+    assert log.count(nr.RIM_NOT_APPLIED_NOTE) == 1
     assert nr.RIM_NOT_APPLIED_NOTE in out.timepoints["T0"]["notes"]
-    assert out.cells and all(c in out.cells for c in ("volume_um3", "centroid_z_um", "z_extent_planes", "qc_touches_z_end"))
-    assert len(set(map(len, out.cells.values()))) == 1
+
+
+def test_a_volume_run_on_the_tile_scope_segments_the_whole_tile_stack():
+    from tests._nanowell_run_fixture import build_well
+
+    rendered, record = build_well(rows=1, cols=1, tile=(900, 900), cells=6)
+    shapes = []
+    inner = _volume_segmenter(level=1.2)
+
+    def recording(stack, lowhigh=None):
+        shapes.append(np.shape(stack))
+        return inner(stack)
+    recording.is_volume = True
+    recording.accepts_range = True
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", segment_scope="tile", volume_plan=plan), recording)
+    assert shapes == [(3, *rendered.images[next(iter(rendered.images))].shape)]
+    assert out.cells and "volume_um3" in out.cells
+
+
+def test_a_site_on_a_seam_is_not_measured_in_a_volume_run_and_the_run_says_so():
+    from tests._nanowell_run_fixture import build_well
+
+    rendered, record = build_well(overlap=0.03)
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    stacks = _stacks(rendered)
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2),
+                         channels={"GFP": lambda tp, tile: stacks.get(tile)})
+    seam = [r for r in out.sites if r["fused"] and r["n_cells"] is None]
+    others = [r for r in out.sites if r["fused"] and r["n_cells"] is not None]
+    assert len(seam) == 1 and others, "one site lies across the seam between tiles; the others are held by a tile"
+    assert seam[0]["confluence"] is None and seam[0]["owner"] is None
+    assert [v for k, v in seam[0].items() if "GFP" in k and v is not None] == []
+    assert [v for r in others for k, v in r.items() if "GFP" in k and v is not None], "the held sites are measured"
+    assert f"1 nanowell(s) lie on a seam between tiles: {nr.SEAM_NOT_MEASURED_NOTE}" in out.timepoints["T0"]["notes"]
+
+
+def test_the_empty_cell_table_of_a_volume_run_has_the_volume_columns(tmp_path):
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    settings = nr.NanowellSettings("100um", volume_plan=plan)
+    columns = nm.volume_cell_columns(nt._volume_measure(settings))
+    path = tmp_path / "A01.csv"
+    nt.write_empty_cells_csv(path, ["GFP"], volume=columns)
+    header = path.read_text().splitlines()[0].split(",")
+    assert header == nt.cell_columns(["GFP"], columns) and set(columns) <= set(header)
+    assert nt.VOLUME_CELL_COLUMNS[-1] in columns

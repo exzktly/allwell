@@ -336,3 +336,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [08:33] P22 r5 REJECT B1 (crop drops border nucleus < h past band, lone object < h). Brief p22_fix6.md, resumed P22 worker. bgmesh d615af634 under Opus review.
 [08:39] bgmesh r2 REJECT (B1 remote drops --pixel_size_um w/o z_handling; B2 F4 half; B3 log line false for non-mesh; B4 three NOT_CARRIED false; B5 Playground pixel-size order). Brief bg_fix2.md, resumed bgmesh worker.
 [09:03] bgmesh r3 REJECT C1 pixel_size_um gate (decided: accept any run, 9am), C2 lone control well local too (decided, 9am), C3 pipeline_service imports numpy via pipeline.background. Brief bg_fix3.md, resumed worker. P22 merged into pr-next 15ff9ad63; fast+remote lanes running.
+[09:19] DISK FULL ~09:15Z (pytest-of-root 23G) killed fast lane at 15ff9ad63; cleared to 24G free; old lane records gone; rerunning fast then remote (bi7elwuyg, monitor bpjnq68ip).

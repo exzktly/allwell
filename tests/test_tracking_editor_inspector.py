@@ -340,6 +340,37 @@ def test_after_undo_the_inspector_never_keeps_the_withdrawn_area_whichever_worke
     assert state.label == 8 and state.status == () and rig.inspector.value_text("Area (px)") == "25"
 
 
+def test_while_a_landing_is_pending_only_the_cells_the_plan_covers_show_a_measurement(rig, monkeypatch):
+    """A saved redraw's plan already holds the re-measured cell, so the inspector reads and shows it before the landing; a
+    cell the plan does not cover takes its value from the held frame, which a withdrawn edit may still have written, so it
+    reads as *reading* (no measurement) until the landing, and then shows the file's value."""
+    from review.features.tracking import _mask_projector
+
+    release = threading.Event()
+    real_prepare = _mask_projector.prepare
+
+    def held_prepare(ctx, well):
+        assert release.wait(20), "the re-measurement was never released"
+        return real_prepare(ctx, well)
+
+    monkeypatch.setattr(_mask_projector, "prepare", held_prepare)
+    rig.redraw_8()
+    rig.tool("Link")
+    rig.cell(*CENTRE[8](5))
+    rig.qtbot.waitUntil(lambda: not rig.feed._busy and "Area (px)" in rig.inspector._values, timeout=10000)
+    assert controller.mask_landing_pending(rig.editor.ctx, "A01")
+    assert rig.inspector.value_text("Area (px)") == "36" and not rig.feed.reading()   # the plan covers it: nothing is awaited
+    rig.tools.cancel()
+    rig.cell(*CENTRE[3](5))                                            # a cell the redraw did not touch
+    rig.qtbot.waitUntil(lambda: not rig.feed._busy and getattr(rig.inspector.state(), "label", None) == 3, timeout=10000)
+    assert controller.mask_landing_pending(rig.editor.ctx, "A01")
+    assert rig.inspector.state().reading and rig.feed.reading() and "Area (px)" not in rig.inspector._values
+    release.set()
+    rig.qtbot.waitUntil(lambda: not controller.mask_landing_pending(rig.editor.ctx, "A01"), timeout=10000)
+    state = rig.ready()
+    assert state.label == 3 and rig.inspector.value_text("Area (px)") == "25"
+
+
 def test_the_rows_read_are_dropped_when_the_held_rows_change(rig):
     """The inspector reads a cell's measurements from the well's held frame, so a change of that frame (``rows_version``,
     which a mask edit's landing bumps) drops what was read: the next refresh shows the frame's new value, not the old."""

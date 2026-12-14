@@ -245,3 +245,21 @@ def test_the_volume_is_planned_at_the_plates_depth_not_the_fields(tmp_path):
     assert plan.scale.z_um == pytest.approx(2 * Z_STEP)
     assert rc.volume_measure(info, None, 2, [0]).plan.scale.z_um is None      # what the field's own depth would give
     assert reads._plate_depth({"z": {"handling": "volume"}}, 5) == 5
+
+
+def test_the_reader_plans_a_field_at_the_plates_depth(tmp_path, monkeypatch):
+    """The call the reader makes, not the helper behind it: a plate whose block records 9 planes (this field holds 7) is planned
+    at 9, as the run planned it, and the field is still measured."""
+    from review.features.tracking import remeasure_compute as rc
+
+    in_dir, out_dir, records, labels = _volume_run(tmp_path, 2)
+    path = out_dir / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    info["z"]["planes_total"] = 9
+    path.write_text(json.dumps(info))
+    depths = []
+    real = rc.volume_measure
+    monkeypatch.setattr(rc, "volume_measure", lambda info, record, depth, indices: depths.append(depth) or real(info, record, depth, indices))
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, [r["nucleus_id"] for r in records])
+    assert not result.refused, result.refusal
+    assert depths == [9]

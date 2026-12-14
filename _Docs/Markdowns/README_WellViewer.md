@@ -8579,10 +8579,8 @@ same once for the whole track. There is no Z control on the page: the track and 
 flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
-plane, as its numbers were. On a **whole-volume run**, re-measuring reads every plane the run measured and gives the cell
-the run's own 3-D numbers (volume, Z centroid, Z extent, and the shape of its footprint), never a number from one plane;
-it refuses, and says so, when it is given a mask for a single plane only. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane.
+plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
+plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
 
 #### The tracking files
 

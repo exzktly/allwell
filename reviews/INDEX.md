@@ -243,6 +243,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac348f9220af3a4e1` | Implement S6 (best-focus score) |
 | `agent-ac46253d1e24db343` | Review G1 (registration geometry) |
 | `agent-ac4e21fa1170a9bb7` | Implement S1 (shared stack reader) |
+| `agent-ac51dda62d73704d6` | Review P21z seed fix (Opus) |
 | `agent-ac6becc8e2cdcb11a` | Review K0 (tracking on stacks) |
 | `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |
 | `agent-ac7c2f6ee7e6519da` | Review P24 lane selection (Opus) |

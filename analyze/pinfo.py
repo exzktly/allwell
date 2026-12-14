@@ -256,9 +256,10 @@ class AnalyzePipelineInfoMixin:
         from util.settings_digest import radius_was_scaled
 
         block = info.get("background_radius") or d.get("background_radius")
-        for channel, attr in (("nir", "_tophat_radius_nir_edit"), ("fluor", "_tophat_radius_fluor_edit")):
+        for channel, key, attr in (("nir", "tophat_radius_nir", "_tophat_radius_nir_edit"),
+                                   ("fluor", "tophat_radius_fluor", "_tophat_radius_fluor_edit")):
             edit = getattr(self, attr, None)
-            value = "" if radius_was_scaled(block, channel) else d.get(f"tophat_radius_{channel}")
+            value = "" if radius_was_scaled(block, channel) else d.get(key)
             if edit is not None and value is not None:
                 edit.setText(str(value))
 

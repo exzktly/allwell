@@ -29714,12 +29714,12 @@ dataset of a whole-volume run: the same nine-nucleus script, with every label an
 written by `pipeline.zstack.write_stack` (carrying `plane_indices`), each nucleus a 5 x 5 x 3 box at a known stack position
 that moves in X, Y and Z, an acquisition record holding the Z step and the plane cut as the importers write them, and a
 tracking record of a volume run (`provenance["z"]["handling"] == "volume"`, `z_planes` the depth). Without `depth` the output
-is byte-identical to what it was before the variant, which `tests/test_tracked_dataset_fixture.py` pins by digest. `expected["<well>"]["volume"]`
-holds each cell's `z_index` (the acquisition index of its centre, `plane_indices[position]`, so a cut stack and its stack
-positions are told apart), each linked cell's `step_um`, and each track's `Planes` words (plane numbers, indices plus one),
+is byte-identical to what it was before the variant, which `tests/test_tracked_dataset_fixture.py` pins by one digest per file the fixture owns (decoded arrays, not archive headers; the files written through `track_tables` and the acquisition record are left out). `expected["<well>"]["volume"]`
+holds each cell's `z_index` (the mean over the cell's voxels of their acquisition index, as `pipeline/tracking.py`'s `cell_centroids` computes it, so a cut stack
+and its stack positions are told apart and an uneven cut gives a fraction), each linked cell's `step_um`, and each track's `Planes` words (the range rounded half up, then plane numbers, indices plus one),
 `path_um` and `net_um`; the distances are three-dimensional when the pixel size and the Z step are both given, in XY when only the
 pixel size is, and `None` without a pixel size. They are derived by arithmetic in the fixture and never through `pipeline.track_tables`
-(a test walks the fixture's source and holds that), and the self-test checks them against the voxels the fixture wrote, measured with numpy,
+(a test walks the fixture's source and holds that: no import and no name bound to `pipeline`, under any alias, inside the answer functions, save `EDGE_MARGIN_PX`), and the self-test checks them against the voxels the fixture wrote, measured with numpy,
 against a hand-worked table for two cells, and against the real reader (`pipeline.tracking.read_field_stacks`). The links file
 and the record do not yet carry `z_index` or the micrometre scales: those are the tracking tables' (row K5), and the
 fixture's tracked files are written through `track_tables`, which refuses a column or key it does not know. The scorer

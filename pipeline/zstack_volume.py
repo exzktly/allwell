@@ -108,7 +108,7 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: but of the volume Cellpose resamples it to. ``cellpose_stitched`` has no such term measured: M2 recorded no host peak for it
 #: (it ran after the 3-D case in the same process, so the ceiling is the 3-D case's), so it is held to plane linking's 20.
 VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0,
-                                        "cellpose_3d": 20.0, "cellpose_stitched": 20.0}
+                                        "cellpose_3d": 20.0, "cellpose_stitched": 20.0, "cellpose_3d_crops": 20.0}
 
 #: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by the Z-stack measurement M2 (tracker §4;
 #: an NVIDIA L4, 2026-12-14): 18.7 GB of peak resident memory on an 11-plane, 2048 x 2048 stack at anisotropy 3, whose resampled
@@ -136,7 +136,23 @@ MEASURED_ON_GPU = "an NVIDIA L4"
 #: read 1.5 GB). The caching allocator reserves more than it has allocated, so each is rounded up by 1.3 (4.5 GB and 2.0 GB).
 #: A field larger than 2048 x 2048 is not covered. :func:`pipeline.parallelism.volume_worker_cap` caps the wells in
 #: parallel by the free memory of the GPUs against it.
-VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000}
+VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000,
+                                         "cellpose_3d_crops": 2_000_000_000}
+#: The key of a nanowell run that segments crops (``--nanowell_segment_scope nanowells``) in native 3-D: a crop is far smaller than a
+#: field, and the GPU holds one crop at a time (``segment_many`` loops over them). M8 (NVIDIA L4) read 1.5 GB of peak allocated
+#: memory for 32 crops of 160 x 160 x 11, which with the caching allocator's ×1.3 (as for the other keys) is 1.95 GB, rounded up
+#: to 2.0 GB as the field figures are. A tile scope
+#: segments whole tiles and keeps ``cellpose_3d``'s field figure.
+NANOWELL_CROPS_KEY = "cellpose_3d_crops"
+
+
+def nanowell_crops_key(key: str, nanowell_spec: dict | None) -> str:
+    """*key* for a run: ``NANOWELL_CROPS_KEY`` in place of ``cellpose_3d`` when the run is a nanowell run that segments crops
+    (*nanowell_spec* is the run's ``_nanowell`` options, ``None`` outside nanowell mode). The one choice the worker cap
+    (:func:`fit_volume_workers`) and the form's preflight (``nanowell_parallel.nanowell_volume_cost``) both make."""
+    if key != "cellpose_3d" or not nanowell_spec or nanowell_spec.get("segment_scope") == "tile":
+        return key
+    return NANOWELL_CROPS_KEY
 
 #: The key of ``load_volume``'s acquisition mapping that holds the stored page of each measured plane. It is not a field
 #: quality metric: ``process_volume_group`` takes it out before the mapping becomes the group's record.
@@ -288,6 +304,19 @@ def measured_pages(args, record, depth: int | None) -> list[int] | None:
         return ZSpec.from_args(args).with_kept(z["kept"]).pages(int(depth))
     except ValueError:
         return None
+
+
+def volume_args(opts: dict, *, segmentation_method: str | None = None, z_volume_method: str | None = None):
+    """The arguments :func:`plan_volume` and :func:`measured_pages` read, taken from a form's run options (*opts*): the Z range and
+    stride, the engine and the volume method, the Z step and the pixel size. The one place the Analyze preflights build them
+    (``analyze.z_cost``, ``nanowell_parallel.nanowell_volume_cost``); *segmentation_method* and *z_volume_method* override *opts*'."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"),
+        segmentation_method=str(segmentation_method or opts.get("segmentation_method") or "cellpose"),
+        z_volume_method=(z_volume_method or opts.get("z_volume_method")) or None, z_step_um=opts.get("z_step_um"),
+        pixel_size_um=opts.get("pixel_size_um"))
 
 
 def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
@@ -577,7 +606,7 @@ def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, 
         return workers
     shared_kwargs["volume_plan"] = plan
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
-    key = peak_key(plan, segmentation_method, classical_seeds)
+    key = nanowell_crops_key(peak_key(plan, segmentation_method, classical_seeds), shared_kwargs.get("_nanowell"))
     gpu_free = None
     extra = 0
     if key in VOLUME_GPU_PEAK_BYTES:

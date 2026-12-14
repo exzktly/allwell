@@ -512,8 +512,10 @@ In `nanowells/`, per well:
   its Z position, the number of planes it spans and whether it touches the first or last plane. Confluence and the count's
   agreement check are read on the plane the wells were located on, the cell outline is the cell seen from above, and
   fluorescence is summed over every plane less each plane's own floor. The rim is not divided out of a volume, and the run log
-  and Details say so. Before Run the log says what the volume costs: the time over the plate's wells (and timepoints), the tiles and
-  planes behind it and the GPU memory one batch of crops holds. A nanowell run takes *Whole volume* from the card and from the
+  and Details say so. Before Run the log says what the volume costs: the time to segment up to the number of nanowells the plate's tiles hold
+  (those on a seam are not measured in a volume), the tiles and planes behind it, and the GPU memory held at a time (the time is
+  as measured on one NVIDIA L4, and the number of nanowells is an upper bound because the array is taken to fill the tiles).
+  With *Segment scope* set to the whole tile it counts tiles instead. A nanowell run takes *Whole volume* from the card and from the
   command line, with every segmenter control as in a plane run.
 - `<well>_identity.json`: whether each timepoint's addresses stayed on the same physical nanowells. It is
   missing when the check could not run; **Run identity check** on the Nanowells page's Identity or QC view runs it

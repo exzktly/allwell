@@ -14315,23 +14315,28 @@ is replaced by a note. Blend (seam) sites are not
 measured in a volume run (`SEAM_NOT_MEASURED_NOTE`) until fused volumes exist.
 
 **What a Whole volume nanowell run costs** is one function, `nanowell_parallel.nanowell_volume_cost(record, opts, *, planes)`
-(Qt-free, reads no image), returning a `NanowellVolumeCost` of seconds, GPU bytes and host bytes with the wells, tiles, planes,
-timepoints and crops they were made of. The unit is a crop (`crop_side_px`, twice `CROP_REACH` radii of the format's nanowell,
-square, `planes` deep), `CROP_BATCH` of them to a segmenter call, and a well and timepoint holds its tiles times
-`nanowells_per_tile` of them (the tile's area over `pitch**2 * sqrt(3) / 2`; overlapping tiles make the total an upper bound).
-The time is `pipeline.zstack_volume`'s tile model, not a per-plane constant: native 3-D Cellpose takes the slower of
-`NATIVE_3D_SECONDS_PER_TILE` for each of `cellpose_3d_tiles` network tiles of one crop, and plane stitching the slower of
-`STITCHED_SECONDS_PER_MEGAPIXEL_PLANE` per megapixel of plane. M8 measured 17.3 s a crop at 5 planes and 18.2 s at 11, which
-no one seconds-per-crop-plane figure fits and which the tile counts (335 and 353) reproduce. The method and anisotropy are the
-run's (`plan_volume`), the GPU bytes `VOLUME_GPU_PEAK_BYTES` of the key `volume_gpu_key(native_3d(plan))` names, and
-`volume_gpu_cap` is `pipeline.parallelism.gpu_worker_cap` of that same key, which `nanowell_run._tile_threads_why` reads
-(`_volume_gpu_limit`) to hold the tiles measured at once to the batches the GPUs have memory for, so the form's figure and the run's
-limit are one constant. The Analyze preflight (`analyze.nanowell_preflight._stack_warnings`, through `_volume_warnings`) adds
-`analyze.z_cost.nanowell_volume_sentence` of that cost when the handling is `volume`, over the planes the card keeps
-(`z_cost.measured_page_count`), and the Z card's own per-field cost line is not shown in nanowell mode. The CLI and the Analyze
-card accept Whole volume with a nanowell run; every nanowell segmenter control stays enabled (the rim is not divided out of a volume
-and the run log says so), and the settings key changes with `z_handling` and the Z step as for any run. Tests:
-`tests/test_zstack_nanowell_card.py`, `tests/test_zstack_cli.py`.
+(Qt-free, reads no image), returning a `NanowellVolumeCost` of seconds and GPU bytes with the wells, tiles, planes, timepoints and
+crops (or, under `--nanowell_segment_scope tile`, tiles) they were made of. The record's tiles are placed as the run places them
+(`tile_grid.place_from_record`), and the nanowells a run measures are `total - seams` of `tile_grid.seam_site_estimate` per
+placed (well, timepoint): the estimator lays the format's lattice over the tiles at eight offsets and asks `ownership_report`,
+the run's own code, which sites sit on a seam, which a volume run does not measure (`SEAM_NOT_MEASURED_NOTE`). It lives in
+`pipeline/` because both the Analyze form (`nanowell_preflight.seam_site_estimate`, the overlap warning's) and this cost call it
+and shared code may not import a pane; its answers are kept by tile layout. The array is taken to fill the tiles, so the counts are
+upper bounds. The time is `pipeline.zstack_volume`'s tile model, not a per-plane constant: native 3-D Cellpose takes the slower of
+`NATIVE_3D_SECONDS_PER_TILE` for each of `cellpose_3d_tiles` network tiles of one crop (`nanowell_measure.crop_side_px` square,
+`planes` deep) or, in tile scope, of one tile; plane stitching takes `STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`. M8 measured 17.3 s a
+crop at 5 planes and 18.2 s at 11, which no one seconds-per-crop-plane figure fits and which the tile counts (335 and 353)
+reproduce. The GPU figure is `VOLUME_GPU_PEAK_BYTES` of the run's key: `cellpose_3d_crops` (2.0 GB, from M8's 1.5 GB for 32 crops
+with the allocator's 1.3) for native 3-D on crops, the field's key otherwise, chosen by `zstack_volume.nanowell_crops_key`, which
+`fit_volume_workers` (the cap on wells in parallel) calls too, so the sentence and the run state one number. The GPU holds one crop
+at a time per worker (`serialised` segmenter, `segment_many` looping), so the tile threads inside a worker have no GPU limit of
+their own. No host memory is stated: M8 recorded none. The Analyze preflight (`analyze.nanowell_preflight._stack_warnings`, through
+`_volume_warnings`) adds `analyze.z_cost.nanowell_volume_sentence` of that cost when the handling is `volume`, over the planes the
+card keeps (`measured_pages` of `zstack_volume.volume_args`, which the Z card's cost also builds its arguments with), and the Z
+card's own per-field cost line is not shown in nanowell mode. The CLI and the Analyze card accept Whole volume with a nanowell run;
+every nanowell segmenter control stays enabled (the rim is not divided out of a volume and the run log says so), and the settings
+key changes with `z_handling` and the Z step as for any run. `plate_pitch_diameter` (`nanowell_run`, beside `PLATE_FORMATS`) is the
+one reading of a format's pitch and diameter. Tests: `tests/test_zstack_nanowell_card.py`, `tests/test_zstack_cli.py`.
 
 #### How a nanowell dataset is laid out
 

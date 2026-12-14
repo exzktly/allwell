@@ -1,13 +1,13 @@
-"""``allwell-remote`` hands every option build_pipeline_args reads on to it, or says in a roster why it does not.
+"""``allwell-remote`` hands every option it parses to the host as the same option, or says in a roster why it does not.
 
 Its ``_args_to_opts`` once listed a dozen options by hand and silently dropped the rest, so ``--background robust_mesh`` was sent
-as the builder's own older default and ``--flatfield``, ``--mesh_ratio``, ``--fft_small_*`` never left the client. The guard is the
-partition: every ``build_parser()`` destination is carried, inverted into the positive statement the builder reads, or in
-``NOT_CARRIED`` with its reason.
+as the builder's own older default and ``--flatfield``, ``--mesh_ratio``, ``--fft_small_*`` never left the client. Two guards
+hold it: the partition (every ``build_parser()`` destination is carried, inverted into the positive statement the builder reads,
+or in ``NOT_CARRIED`` with its reason) and the round trip (each carried option, given alone with the companions it needs, parses
+to the same value from the argv the host is sent as from the command line the person typed).
 """
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 
 import pytest
@@ -20,13 +20,82 @@ _DESTS = {a.dest for a in build_parser()._actions}
 _ARGV = ["--remote", "bench", "--input_dir", "in", "--output_dir", "out"]
 
 
-def _argv(*flags):
+def _sent(flags):
+    """The namespace the host's parser makes of the argv allwell-remote builds for *flags*."""
     args = remote._build_argv_parser().parse_args([*_ARGV, *flags])
-    return build_pipeline_args(Path("p.py"), Path("in"), Path("out"), remote._args_to_opts(args))
+    argv = build_pipeline_args(Path("p.py"), Path("in"), Path("out"), remote._args_to_opts(args))
+    return build_parser().parse_args(argv[2:]), argv
 
 
-def _value(argv, flag):
-    return argv[argv.index(flag) + 1]
+def _typed(flags):
+    return build_parser().parse_args(["--input_dir", "in", "--output_dir", "out", *flags])
+
+
+_NANOWELL = ["--nanowell_format", "100um", "--phase_token", "PH"]
+_CUSTOM = ["--nanowell_format", "custom", "--phase_token", "PH", "--nanowell_diameter_um", "40", "--nanowell_pitch_um", "60"]
+_GRID = [*_NANOWELL, "--nanowell_grid", "3x4", "--nanowell_scan", "top-left-row", "--nanowell_overlap_percent", "10",
+         "--nanowell_pixel_size_um", "0.5"]
+_DEBRIS = ["--qc_remove_debris"]
+_CONTROLS = ["--pos_control_well", "A01", "--neg_control_well", "B01"]
+
+#: destination -> the flags that set it (with what the builder needs to send it). One case per carried destination.
+CASES = {
+    "allow_low_disk": ["--allow_low_disk"], "background": ["--background", "sliding_disk"],
+    "background_well": ["--flatfield", "empty_well", "--background_well", "H12"],
+    "background_well_map": ["--flatfield", "empty_well", "--background_well", "H12", "--background_well_map", "A1=H12"],
+    "cellpose_cellprob_threshold": ["--segmentation_method", "cellpose", "--cellpose_cellprob_threshold", "0.5"],
+    "cellpose_diameter": ["--segmentation_method", "cellpose", "--cellpose_diameter", "30"],
+    "cellpose_flow_threshold": ["--segmentation_method", "cellpose", "--cellpose_flow_threshold", "0.6"],
+    "cellpose_model": ["--segmentation_method", "cellpose", "--cellpose_model", "cyto3"],
+    "cellpose_nuclei_channel": ["--segmentation_method", "cellpose", "--cellpose_nuclei_channel", "DAPI"],
+    "cpu_only": ["--cpu_only"], "csv_prefix": ["--csv_prefix", "cells"],
+    "cytoplasm_token": ["--segmentation_method", "stardist_seeded_watershed_cell", "--cytoplasm_token", "CYT"],
+    "fft_small_fluor": ["--fft_small_fluor", "9"], "fft_small_nir": ["--fft_small_nir", "7"],
+    "filename_schema": ["--filename_schema", "experiment:well:channel:fov:timepoint"], "filename_sep": ["--filename_sep", "-"],
+    "flatfield": ["--flatfield", "gaussian"], "fluor_tokens": ["--fluor_tokens", "GFP", "RFP"],
+    "focus_min": ["--focus_min", "2.5"], "focus_min_z_setting": ["--focus_min", "2.5", "--focus_min_z_setting", "max"],
+    "force": ["--force"], "force_wells": ["--force_wells", "A01", "B02"], "incremental": ["--incremental"],
+    "mesh_ratio": ["--mesh_ratio", "4"], "mesh_sigma": ["--mesh_sigma", "2.5"], "min_nucleus_area_px": ["--min_nucleus_area_px", "80"],
+    "nanowell_cell_diameter_um": [*_NANOWELL, "--nanowell_cell_diameter_um", "20"],
+    "nanowell_cellpose_model": [*_NANOWELL, "--nanowell_cellpose_model", "cyto3"],
+    "nanowell_cellprob_threshold": [*_NANOWELL, "--nanowell_cellprob_threshold", "0.5"],
+    "nanowell_clipped_below": [*_NANOWELL, "--nanowell_clipped_below", "0.3"],
+    "nanowell_diameter_um": _CUSTOM, "nanowell_pitch_um": _CUSTOM,
+    "nanowell_empty_well": [*_NANOWELL, "--nanowell_empty_well", "H12"],
+    "nanowell_flow_threshold": [*_NANOWELL, "--nanowell_flow_threshold", "0.6"],
+    "nanowell_fluor_background": [*_NANOWELL, "--nanowell_fluor_background", "empty_well"],
+    "nanowell_format": _NANOWELL, "nanowell_geometry": [*_NANOWELL, "--nanowell_geometry", "infer"],
+    "nanowell_grid": _GRID, "nanowell_margin_um": [*_NANOWELL, "--nanowell_margin_um", "5"],
+    "nanowell_occluded_below": [*_NANOWELL, "--nanowell_occluded_below", "0.3"],
+    "nanowell_overlap_percent": _GRID, "nanowell_pixel_size_um": _GRID, "nanowell_scan": _GRID,
+    "nanowell_registration_from": [*_NANOWELL, "--nanowell_registration_from", "/earlier/run"],
+    "nanowell_resize": [*_NANOWELL, "--nanowell_resize", "none"],
+    "nanowell_segment_on": [*_NANOWELL, "--nanowell_segment_on", "raw"],
+    "nanowell_segment_scale": [*_NANOWELL, "--nanowell_segment_scale", "tile"],
+    "nanowell_segment_scope": [*_NANOWELL, "--nanowell_segment_scope", "tile"],
+    "nanowell_square_edge_deg": [*_NANOWELL, "--nanowell_square_edge_deg", "10"],
+    "neg_control_well": _CONTROLS, "pos_control_well": _CONTROLS, "no_save_tophat": ["--no_save_tophat"],
+    "no_tophat_fluor": ["--no_tophat_fluor"], "no_tophat_nir": ["--no_tophat_nir"], "nuclear_token": ["--nuclear_token", "DAPI"],
+    "only_wells": ["--only_wells", "A01", "B02"], "phase_output": ["--phase_output", "copy"], "phase_token": ["--phase_token", "PH"],
+    "pixel_size_um": ["--pixel_size_um", "0.5"], "qc_max_area": [*_DEBRIS, "--qc_max_area", "900"],
+    "qc_min_area": [*_DEBRIS, "--qc_min_area", "30"], "qc_min_solidity": [*_DEBRIS, "--qc_min_solidity", "0.8"],
+    "qc_remove_debris": _DEBRIS, "segmentation_method": ["--segmentation_method", "classical_threshold"],
+    "shape_features": ["--shape_features", "area", "solidity"], "smfish_filter_z": [
+        "--z_handling", "volume", "--smfish_tokens", "SM", "--smfish_filter_z", "per_plane"],
+    "smfish_tokens": ["--smfish_tokens", "SM"], "stardist_nms_thresh": ["--stardist_nms_thresh", "0.3"],
+    "stardist_prob_thresh": ["--stardist_prob_thresh", "0.4"], "stardist_tile_px": ["--stardist_tile_px", "512"],
+    "tf_threads": ["--tf_threads", "3"], "tophat_dtype": ["--tophat_dtype", "float32"],
+    "tophat_radius_fluor": ["--tophat_radius_fluor", "60"], "tophat_radius_nir": ["--tophat_radius_nir", "80"],
+    "track": ["--track", "greedy"], "track_interval_min": ["--track", "greedy", "--track_interval_min", "7.5"],
+    "track_model": ["--track", "greedy", "--track_model", "ctc"], "track_no_drift": ["--track", "greedy", "--track_no_drift"],
+    "workers": ["--workers", "2"], "z_handling": ["--z_handling", "max"],
+    "z_plane_index": ["--z_handling", "plane", "--z_plane_index", "1"],
+    "z_range_index": ["--z_handling", "max", "--z_range_index", "1:3"], "z_step_every": ["--z_handling", "max", "--z_step_every", "2"],
+    "z_step_um": ["--z_handling", "volume", "--z_step_um", "0.4"],
+    "z_volume_method": ["--z_handling", "volume", "--z_volume_method", "linked"],
+}
+#: The negative flags, which the builder reads as their positive statements.
+CASES.update({flag: [f"--{flag}"] for flag in remote.INVERTED_OPTS.values()})
 
 
 def test_every_parser_destination_is_carried_inverted_or_rostered_with_a_reason():
@@ -40,39 +109,65 @@ def test_every_parser_destination_is_carried_inverted_or_rostered_with_a_reason(
     assert all(reason.strip() for reason in remote.NOT_CARRIED.values())
 
 
-def test_no_option_the_builder_names_is_left_out_of_the_opts():
-    """A destination whose name is a string in ``build_pipeline_args``'s module is an opts key it reads: it must be carried."""
-    source = Path(remote.__file__).resolve().parents[1] / "services" / "pipeline_service.py"
-    literals = {n.value for n in ast.walk(ast.parse(source.read_text())) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
-    read = sorted(d for d in _DESTS & literals if d not in remote.CARRIED_OPTS)
-    assert not read, f"build_pipeline_args reads {read} but allwell-remote does not carry them"
+def test_every_carried_destination_has_a_round_trip_case():
+    missing = sorted((set(remote.CARRIED_OPTS) | set(remote.INVERTED_OPTS.values())) - set(CASES))
+    assert not missing, f"no round-trip case for {missing}: add one to CASES"
 
 
-def test_the_options_that_used_to_be_dropped_reach_the_argv():
-    argv = _argv("--flatfield", "gaussian", "--mesh_ratio", "4", "--mesh_sigma", "2.5", "--fft_small_nir", "7",
-                 "--fft_small_fluor", "9", "--background", "fft_bandpass", "--tophat_radius_nir", "80")
-    assert _value(argv, "--flatfield") == "gaussian"
-    assert (_value(argv, "--mesh_ratio"), _value(argv, "--mesh_sigma")) == ("4.0", "2.5")
-    assert (_value(argv, "--fft_small_nir"), _value(argv, "--fft_small_fluor")) == ("7", "9")
-    assert _value(argv, "--background") == "fft_bandpass" and _value(argv, "--tophat_radius_nir") == "80"
+@pytest.mark.parametrize("dest", sorted(CASES))
+def test_an_option_parses_to_the_same_value_from_the_argv_the_host_is_sent(dest):
+    flags = CASES[dest]
+    typed, (sent, argv) = _typed(flags), _sent(flags)
+    default = build_parser().parse_args(["--input_dir", "in", "--output_dir", "out"])
+    assert getattr(typed, dest) != getattr(default, dest) or dest == "background", f"{flags} do not set {dest}"
+    assert getattr(sent, dest) == getattr(typed, dest), f"{dest}: typed {getattr(typed, dest)!r}, the host is sent {argv}"
 
 
-def test_the_negative_flags_and_the_control_wells_survive_the_round_trip():
-    argv = _argv("--no_auto_threshold", "--no_run_check", "--no_focus_metric")
-    assert {"--no_auto_threshold", "--no_run_check", "--no_focus_metric"} <= set(argv)
-    argv = _argv("--pos_control_well", "A01", "--neg_control_well", "B01", "--qc_remove_debris", "--qc_min_area", "30")
-    assert (_value(argv, "--pos_control_well"), _value(argv, "--neg_control_well")) == ("A01", "B01")
-    assert _value(argv, "--qc_min_area") == "30.0" and "--qc_remove_debris" in argv
-    plain = _argv()
-    assert not {"--no_auto_threshold", "--no_run_check", "--no_focus_metric", "--pos_control_well"} & set(plain)
+def test_a_run_given_no_background_is_sent_the_default_and_one_given_a_method_that_method():
+    assert _sent([])[0].background == "robust_mesh" == _typed([]).background
+    assert _sent(["--background", "sliding_disk"])[0].background == "sliding_disk"
 
 
-@pytest.mark.parametrize("flags", [
-    ["--nanowell_format", "custom", "--nanowell_diameter_um", "40", "--nanowell_pitch_um", "60", "--nanowell_margin_um", "5"],
-    ["--only_wells", "A01", "B02", "--force_wells", "C03", "--z_handling", "plane", "--z_plane_index", "1"],
+def test_the_pixel_size_reaches_the_host_without_a_z_handling():
+    """It scales robust_mesh's default radius (resolve_background_radius), so it is not only a volume's."""
+    sent, argv = _sent(["--pixel_size_um", "0.202"])
+    assert "--z_handling" not in argv and sent.pixel_size_um == 0.202
+
+
+@pytest.mark.parametrize("flags, message", [
+    (["--min_nucleus_area_px", "0"], "--min_nucleus_area_px must be a positive integer."),
+    (["--pos_control_well", "A01"], "--pos_control_well and --neg_control_well go together: give both, or neither."),
+    (["--neg_control_well", "B01"], "--pos_control_well and --neg_control_well go together: give both, or neither."),
+    (["--background_dir", "/blank"], "--background_dir is not available with allwell-remote: it stages the blank well from "
+                                     "--background_well itself."),
+    ([*_NANOWELL, "--nanowell_pixel_size_um", "0.5"],
+     "--nanowell_scan, --nanowell_overlap_percent and --nanowell_pixel_size_um describe the tile grid for a dataset without an "
+     "acquisition record, and go with --nanowell_grid."),
+    (["--z_step_um", "0.4"], "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."),
+    (["--background", "sliding_disk", "--pixel_size_um", "0.5"],
+     "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."),
 ])
-def test_gated_options_reach_the_argv(flags):
-    argv = _argv(*flags)
-    for flag in flags:
-        if flag.startswith("--"):
-            assert flag in argv, f"{flag} was dropped"
+def test_what_the_local_command_line_refuses_the_remote_one_refuses_with_the_same_words(flags, message):
+    refusals: list[str] = []
+
+    def error(text):
+        refusals.append(text)
+        raise SystemExit(2)
+
+    args = remote._build_argv_parser().parse_args([*_ARGV, *flags])
+    with pytest.raises(SystemExit):
+        remote._refuse_like_the_local_cli(args, error)
+    assert refusals == [message]
+
+
+def test_main_refuses_before_it_looks_for_a_host_or_stages_anything(capsys):
+    with pytest.raises(SystemExit) as raised:
+        remote.main([*_ARGV, "--min_nucleus_area_px", "0"])
+    assert raised.value.code == 2
+    assert "--min_nucleus_area_px must be a positive integer." in capsys.readouterr().err
+
+
+def test_the_pixel_size_help_says_it_also_scales_the_default_radius():
+    help_text = " ".join(next(a for a in build_parser()._actions if a.dest == "pixel_size_um").help.split())
+    assert help_text == ("The XY pixel size in micrometres, for a whole-volume run (--z_handling volume) and for robust_mesh's "
+                         "default background radius. Absent: the acquisition record's.")

@@ -694,8 +694,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=("With --z_handling volume: the spacing between adjacent planes of the stored images, in "
                               "micrometres. Absent: the acquisition record's."))
     zstack.add_argument("--pixel_size_um", type=float, default=None,
-                        help=("With --z_handling volume: the XY pixel size in micrometres. Absent: the acquisition "
-                              "record's."))
+                        help=("The XY pixel size in micrometres, for a whole-volume run (--z_handling volume) and for "
+                              "robust_mesh's default background radius. Absent: the acquisition record's."))
 
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
@@ -780,8 +780,14 @@ def z_options_from_args(args, error) -> None:
 def _refuse_volume_flags(args, error) -> None:
     if args.smfish_filter_z is not None:
         error("--smfish_filter_z needs --z_handling volume.")
-    if any(getattr(args, name, None) is not None for name in _VOLUME_ONLY_FLAGS):
+    # --pixel_size_um is also what scales robust_mesh's default background radius (pipeline.zstack_volume.stated_scale), so a run
+    # with that method may state it without a whole volume; every other method reads it only for a volume.
+    scales_radius = getattr(args, "background", None) == "robust_mesh"
+    if any(getattr(args, name, None) is not None for name in _VOLUME_ONLY_FLAGS if not (scales_radius and name == "pixel_size_um")):
         error("--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume.")
+    pixel = getattr(args, "pixel_size_um", None)
+    if pixel is not None and not (math.isfinite(pixel) and pixel > 0):
+        error("--pixel_size_um must be a number of micrometres greater than zero.")
 
 
 def _check_volume(args, error) -> None:

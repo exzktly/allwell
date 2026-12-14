@@ -124,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.remote:
         return _list_remotes()
+    _refuse_like_the_local_cli(args, parser.error)
 
     host = get_remote(args.remote)
     if host is None:
@@ -219,8 +220,9 @@ CARRIED_OPTS = (
     "nanowell_clipped_below", "nanowell_diameter_um", "nanowell_empty_well", "nanowell_flow_threshold",
     "nanowell_fluor_background", "nanowell_format", "nanowell_geometry", "nanowell_grid", "nanowell_margin_um",
     "nanowell_occluded_below", "nanowell_overlap_percent", "nanowell_pitch_um", "nanowell_pixel_size_um",
-    "nanowell_registration_from", "nanowell_resize", "nanowell_scan", "nanowell_segment_on", "nanowell_segment_scope",
-    "nanowell_square_edge_deg", "neg_control_well", "no_tophat_fluor", "no_tophat_nir", "nuclear_token", "only_wells",
+    "nanowell_registration_from", "nanowell_resize", "nanowell_scan", "nanowell_segment_on", "nanowell_segment_scale",
+    "nanowell_segment_scope",
+    "nanowell_square_edge_deg", "neg_control_well", "no_save_tophat", "no_tophat_fluor", "no_tophat_nir", "nuclear_token", "only_wells",
     "phase_output", "phase_token", "pixel_size_um", "pos_control_well", "qc_max_area", "qc_min_area", "qc_min_solidity",
     "qc_remove_debris", "segmentation_method", "shape_features", "smfish_filter_z", "smfish_tokens", "stardist_nms_thresh",
     "stardist_prob_thresh", "stardist_tile_px", "tf_threads", "tophat_dtype", "tophat_radius_fluor", "tophat_radius_nir",
@@ -244,7 +246,8 @@ NOT_CARRIED = {
     "scratch_fallback_dir": "the same: a working folder on the machine that runs the pipeline",
     "suspend_file": "the remote launch supplies the host's own suspend request file",
     "track_python": "the remote launch supplies the host's own tracking interpreter",
-    "background_dir": "the remote runner stages the blank well and supplies the host's path",
+    "background_dir": "refused on the command line (see _refuse_like_the_local_cli): the remote runner stages the blank well "
+                      "from --background_well itself and cannot stage a typed folder",
     "background_dir_alias": "set by the remote runner from the staged blank, never typed",
     "background_dir_carried": "set by the remote runner (suppressed from help), never typed",
     "only_wells_absent_ok": "the remote runner's own flag for the batches it splits a plate into",
@@ -252,11 +255,32 @@ NOT_CARRIED = {
     "nanowell_reanchor_only": "the remote runner's own final pass over a batched run",
     "nanowell_registration_carried": "set by the remote runner (suppressed from help), never typed",
     "nanowell_registration_identity": "set by the remote runner (suppressed from help), never typed",
-    "nanowell_segment_scale": "build_pipeline_args does not emit it and the Analyze form has no control for it, so a local run "
-                              "never sends it either",
-    "no_save_tophat": "build_pipeline_args does not emit it and the Analyze form has no control for it, so a local run never "
-                      "sends it either",
 }
+
+
+def _refuse_like_the_local_cli(args: argparse.Namespace, error) -> None:
+    """Call *error* (the parser's, so the run exits 2) for what ``process_microscopy.main`` refuses, before anything is staged.
+
+    The local command line checks the nanowell and Z options (``pipeline.cli_args``) and the nucleus area; this one only parsed
+    them, and ``build_pipeline_args`` then dropped what it gates (a lone nanowell pixel size, a Z flag without its handling), so a
+    run the local command line refuses was accepted and ran as something else. The checks run on a copy: they normalise the
+    namespace they are given. Three refusals are this command's own, for a flag it cannot carry faithfully: a lone control well
+    (the builder sends the pair or neither, so the host would not see the well typed), and ``--background_dir`` (the runner
+    stages the blank well from ``--background_well`` itself)."""
+    import copy
+
+    from pipeline.cli_args import nanowell_options_from_args, tracking_options_from_args, z_options_from_args
+
+    if args.min_nucleus_area_px <= 0:
+        error("--min_nucleus_area_px must be a positive integer.")
+    if bool(args.pos_control_well) != bool(args.neg_control_well):
+        error("--pos_control_well and --neg_control_well go together: give both, or neither.")
+    if args.background_dir:
+        error("--background_dir is not available with allwell-remote: it stages the blank well from --background_well itself.")
+    probe = copy.deepcopy(args)
+    nanowell_options_from_args(probe, error)
+    z_options_from_args(probe, error)
+    tracking_options_from_args(probe, error)
 
 
 def _args_to_opts(args: argparse.Namespace) -> dict:

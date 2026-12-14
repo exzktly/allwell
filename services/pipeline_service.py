@@ -72,6 +72,9 @@ def _emit_z_flags(args: list[str], opts: dict) -> None:
     with no stacks, build the argv they always did."""
     handling = str(opts.get("z_handling") or "").strip()
     if not handling:
+        # The pixel size is not only a volume's: it scales robust_mesh's default background radius, so it is sent whenever it
+        # is set and the host settles the same radius the local run does.
+        _emit_num_flag(args, opts, "pixel_size_um", "--pixel_size_um", float)
         return
     args += ["--z_handling", handling]
     plane = opts.get("z_plane_index")
@@ -116,6 +119,9 @@ def _emit_nanowell_flags(args: list[str], opts: dict) -> None:
     segment_on = str(opts.get("nanowell_segment_on") or "").strip()
     if segment_on:                                   # the same
         args += ["--nanowell_segment_on", segment_on]
+    scale = str(opts.get("nanowell_segment_scale") or "").strip()
+    if scale and scale != "levelled":                # the default sends nothing: no digest change
+        args += ["--nanowell_segment_scale", scale]
     scope = str(opts.get("nanowell_segment_scope") or "").strip()
     if scope:                                        # the same
         args += ["--nanowell_segment_scope", scope]
@@ -340,6 +346,8 @@ def build_pipeline_args(
     if phase_token:
         args += ["--phase_token", phase_token]
     _emit_storage_flags(args, opts)
+    if opts.get("no_save_tophat"):                   # the remote runner de-duplicates it with the one it adds itself
+        args.append("--no_save_tophat")
     # The cell diameter belongs to both Cellpose methods: the label-free preset
     # runs the same model, and the diameter sets the scale both segment at (0 =
     # the model's own 30 px, no resize). Only a value above 0 is sent.

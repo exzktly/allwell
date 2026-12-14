@@ -124,10 +124,15 @@ def test_asking_3d_of_an_engine_without_it_is_refused():
 
 
 def test_the_volume_flags_need_a_volume_run_and_a_length():
+    want = "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."
     for flag, value in (("--z_volume_method", "linked"), ("--z_step_um", "0.5"), ("--pixel_size_um", "0.5")):
-        want = "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."
-        assert _parsed(flag, value) == want
-        assert _parsed("--z_handling", "max", flag, value) == want
+        # --pixel_size_um also scales robust_mesh's default radius, so under the default method it is not a volume's alone
+        extra = ("--background", "sliding_disk") if flag == "--pixel_size_um" else ()
+        assert _parsed(flag, value, *extra) == want
+        assert _parsed("--z_handling", "max", flag, value, *extra) == want
+    assert _parsed("--pixel_size_um", "0.5").pixel_size_um == 0.5
+    assert _parsed("--z_handling", "max", "--pixel_size_um", "0.5").pixel_size_um == 0.5
+    assert _parsed("--pixel_size_um", "0") == "--pixel_size_um must be a number of micrometres greater than zero."
     assert _parsed("--z_handling", "volume", "--z_step_um", "0") == "--z_step_um must be a number of micrometres greater than zero."
     assert _parsed("--z_handling", "volume", "--pixel_size_um", "-1").startswith("--pixel_size_um must be")
     args = _parsed("--z_handling", "volume", "--z_step_um", "0.4", "--pixel_size_um", "0.65")

@@ -768,13 +768,13 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-#: The sentence for ``--z_handling volume`` where the volume path does not exist yet: Cellpose in 3-D, a nanowell run and
-#: a tracked run (a V, K or N row deletes the case it covers).
+#: The sentence for ``--z_handling volume`` where the volume path does not exist yet: Cellpose in 3-D and a nanowell run
+#: (a V or N row deletes the case it covers).
 Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
 
-#: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
-#: Analyze card (the rows that build those paths delete them).
-Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
+#: The interim refusal of a whole-volume run in nanowell mode, shared by the command line and the Analyze card (the row
+#: that builds that path deletes it). A tracked whole-volume run is not refused: it is linked with a model that takes
+#: volumes (``pipeline.tracking.VOLUME_MODELS``) and the run says so.
 Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
 
 #: The flags only a whole-volume run reads.
@@ -854,15 +854,13 @@ def _refuse_volume_flags(args, error) -> None:
 
 
 def _check_volume(args, error) -> None:
-    """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
+    """The refusals of ``--z_handling volume``: a combination with no volume path yet (tracking is not one), a method the engine lacks, a scale
     that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
     from util.settings_digest import CELLPOSE_METHODS
 
     if args.nanowell_format is not None:
         error(Z_VOLUME_WITH_NANOWELL)
-    if args.track is not None:
-        error(Z_VOLUME_WITH_TRACKING)
     if args.segmentation_method in CELLPOSE_METHODS:
         error(Z_VOLUME_NOT_BUILT)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:

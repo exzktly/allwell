@@ -1362,8 +1362,7 @@ on:
   channel, each counted once). For a run on a remote host the worker line is left out, because the host's memory and cores are
   not this computer's. A whole volume with a Cellpose method is refused before the run with
   `Whole volume is not available yet.`, whatever the Z step and pixel size hold, and the card never asks for them for it. A whole
-  volume with tracking (`Whole volume is not yet available with tracking.`) or in nanowell mode (`Whole volume is not yet
-  available in nanowell mode.`) is refused with its own sentence. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
+  volume in nanowell mode is refused (`Whole volume is not yet available in nanowell mode.`). The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
   Restoring a run's settings puts back only what a person had typed: a Z step or pixel size equal to the dataset's own record is
   read from the record again, not copied into the box.
 
@@ -1372,8 +1371,7 @@ A **Phase** channel measured on a projection or on the best-focus plane uses its
 contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
 is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
 segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose
-(`Whole volume is not available yet.`), a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
-(`Whole volume is not yet available with tracking.`), and refuses each plane separately outright (`Each plane separately is not
+(`Whole volume is not available yet.`), and a nanowell run (`Whole volume is not yet available in nanowell mode.`), and refuses each plane separately outright (`Each plane separately is not
 available yet.`).
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
@@ -2500,6 +2498,13 @@ so. **Linking** chooses *Greedy* (links each cell to its best match and allows d
 hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
 Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output (the run log says
 how many wells that applies to before uploading).
+A **Whole volume** run (from the Z stack card) is tracked in 3-D. General 2D links 2-D images only, so a tracked whole volume is
+linked with the Cell Tracking Challenge model whichever **Model** is chosen, and the section says which under **Model**
+(`The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the Cell Tracking Challenge model.`, or
+`A whole volume is linked in 3-D with the Cell Tracking Challenge model.` when that model is already chosen); the run log repeats it
+for each tracked well, and **Model** itself is left as chosen. A remote host set up before this was possible needs **Bootstrap** once
+more before it can track a whole volume (its self-test then also links a 3-D case; until it has, the run says `the tracking self-test
+has no 3-D case; run Bootstrap` and measures the wells without tracking them).
 
 The host must have been bootstrapped for tracking; a host whose tracking environment is not ready leaves each well measured
 and marked skipped. See *Cell tracking* under Review mode for what is written and how to read it, and *Tracking cells over

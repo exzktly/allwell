@@ -52,7 +52,7 @@ from services.remote_config import (
     RemoteHost,
 )
 from services.remote_conda import (
-    _conda_env_selector, _conda_run_prefix_for, cellpose_env_selector, describe_env, runs_tracking,
+    _conda_env_selector, _conda_run_prefix_for, cellpose_env_selector, describe_env, tracking_need,
 )
 from services.remote_finished_wells import csv_prefix_from_argv
 from services import run_journal
@@ -228,7 +228,7 @@ class RemoteRunner:
             host.remote_python)
         #: Whether the run being built tracks its wells (``--track``), which the launch guard needs to resolve the
         #: tracking interpreter. Set with ``env_selector`` by :meth:`_build_remote_argv`, the one place both are decided.
-        self.track_requested = False
+        self.track_requested: bool | str = False
         self._run: _RemoteRun | None = None
         self._cache: DatasetCache = DatasetCache(host)
         # The Fetcher created in spawn(), kept so cancel() can interrupt an
@@ -1053,7 +1053,7 @@ class RemoteRunner:
         # surrounding shell prefix in ``spawn`` sources conda.sh first.
         self.env_selector = cellpose_env_selector(_conda_env_selector(self.host.remote_python)[0], local_argv)
         remote_script = f"{getattr(self, '_code_dir', '') or self.host.remote_project_dir}/process_microscopy.py"
-        self.track_requested = runs_tracking(local_argv)
+        self.track_requested = tracking_need(local_argv)
         out = [*_conda_run_prefix_for(self.env_selector), "python", remote_script]
         i = 2  # skip the interpreter + script slots
         named_registration = ""   # the folder a person named to take the located timepoints from, if any

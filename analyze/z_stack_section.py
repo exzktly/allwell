@@ -27,7 +27,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 from analyze import z_stack_controls as zc
 from analyze.z_cost import volume_cost_report
 from analyze.z_volume_rule import range_text, whole_number
-from pipeline.cli_args import Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING
+from pipeline.cli_args import Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL
 from pipeline.nanowell_parallel import memory_available
 from pipeline.zstack import plane_index, plane_number
 from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note
@@ -491,7 +491,7 @@ class ZStackSection:
 
     def _z_volume_problems(self) -> list[str]:
         """What stops a whole-volume run: a Z step or pixel size that is not a length, a Cellpose method (whose 3-D path does not
-        exist yet, so it asks for no scale), and the two combinations that have no volume path yet."""
+        exist yet, so it asks for no scale), and nanowell mode, which has no volume path yet."""
         from util.settings_digest import CELLPOSE_METHODS
 
         state = self._form_state
@@ -502,8 +502,6 @@ class ZStackSection:
                 problems.append(bad)
         if self._seg_method() in CELLPOSE_METHODS:
             problems.append(Z_VOLUME_NOT_BUILT)
-        if state.track_on:
-            problems.append(Z_VOLUME_WITH_TRACKING)
         if state.nanowell_on:
             problems.append(Z_VOLUME_WITH_NANOWELL)
         return problems

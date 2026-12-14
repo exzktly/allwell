@@ -30,3 +30,9 @@ focus), `pipeline/io.load_2d_reduced`, `pipeline/zstack_record.py` (the run's z 
 `datasets/core/dataset_paths.py` (dataset Z summary). Call those; extend one when it lacks something; never copy a
 few lines of one into your module. If two places need the same new logic, put it in one place both call. Name
 every reuse decision in your report.
+
+## Never copy whole files across bases (added after two reverts)
+Twice a worker's commit silently reverted merged rows (E7's eee9cb10d, P21's 9726003a9): its worktree was built on an older base
+and whole files were copied or committed over the newer tree. Before every commit, run `git diff origin/zstack/pr-next --stat`
+(after merging pr-next into your branch) and check that it lists only files your row touches; any other file in that list is a
+revert and must be undone before committing. Never `cp` a file from another checkout; bring changes as hunks or by merge.

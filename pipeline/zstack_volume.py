@@ -263,7 +263,7 @@ def stated_scale(args, record) -> StatedScale:
     entered = getattr(args, "z_step_um", None)
     states_a_step = recorded is not None or um_per_plane_index(record) is not None
     pixel = getattr(args, "pixel_size_um", None)
-    return StatedScale(recorded if states_a_step else entered,
+    return StatedScale(entered if entered is not None else recorded,
                        pixel if pixel is not None else dataset_pixel_size_um(record)["x"],
                        entered_z_step_note(record, entered))
 

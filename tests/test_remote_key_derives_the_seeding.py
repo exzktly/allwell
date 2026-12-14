@@ -107,3 +107,12 @@ def test_a_volume_run_takes_its_pixel_size_from_the_record_in_the_client_key_too
     flags = _client_flags(plate, *volume)
     assert run_options_from_argv(flags).pixel_size_um == PIXEL
     assert primary_settings_key(settings_key_from_argv(flags)) == primary_settings_key(recorded_well_settings(plate / "out", "C01"))
+
+
+def test_a_volume_run_whose_input_folder_is_not_here_cannot_tell(tmp_path):
+    """A volume run's key reads its input folder's first archive; with no folder to read the client cannot tell, and says so
+    with None rather than raising on the run thread."""
+    from pipeline.cli_args import run_options_from_argv
+    missing = tmp_path / "not-here"
+    argv = ["--input_dir", str(missing), "--output_dir", str(tmp_path / "out"), "--z_handling", "volume"]
+    assert run_options_from_argv(argv) is None

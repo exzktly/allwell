@@ -1036,7 +1036,7 @@ def apply_labelfree_preset(args) -> bool:
 
 def run_options_from_argv(argv) -> argparse.Namespace | None:
     """The parsed options of a run given *argv* (its flags, from the first), normalised the way ``process_microscopy.main``
-    normalises them before it takes the run's settings key, or ``None`` when *argv* cannot be parsed or would be refused.
+    normalises them before it takes the run's settings key, or ``None`` when *argv* cannot be parsed or would be refused, or its input folder cannot be read.
 
     The label-free preset, the nanowell options (which pin the method and the nuclear slot), the Z options, and then what the run
     derives from its input folder's acquisition record: the volume plan's scale and the classical segmenter's seeding
@@ -1059,7 +1059,11 @@ def run_options_from_argv(argv) -> argparse.Namespace | None:
 
     quiet = logging.Logger("run_options_from_argv")
     quiet.addHandler(logging.NullHandler())
-    derive_run_settings(args, args.input_dir, quiet)
+    try:
+        derive_run_settings(args, args.input_dir, quiet)
+    except OSError:
+        # The input folder (or its first archive, which a volume run's plan reads) is not here to read: cannot tell.
+        return None
     return args
 
 

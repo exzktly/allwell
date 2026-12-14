@@ -214,10 +214,12 @@ def test_a_linked_volume_run_converts_with_the_pixel_size_it_states(tmp_path, mo
 
 
 @pytest.mark.parametrize("scale", [VolumeScale(1.0, 1.0, 1.0), VolumeScale(2.5, 0.65, 0.65), VolumeScale(0.5, 2.0, 2.0),
-                                   VolumeScale(8.0, 8.0, 8.0), VolumeScale(0.5, 0.325, 0.325)])
+                                   VolumeScale(8.0, 8.0, 8.0)])
 def test_the_seeds_are_the_maxima_of_the_whole_footprint(scale):
     """The oracle for the two-step seed search: a maximum filter over the whole ellipsoid, which is what the seeds are defined
-    as and is affordable only here (at 0.202 um it is 53,000 voxels a window and did not finish in 16 GB)."""
+    as and is affordable only at these scales. Its cost grows with the footprint's voxel count: at 0.325 um in XY and 0.5 um in
+    Z (a 33 x 51 x 51 footprint) the oracle alone took 21 s and 7.5 GB, too much for a fast-lane worker, and at 0.202 um it did
+    not finish in 16 GB. The four scales cover isotropic, finer-Z, coarser-Z and coarse sampling."""
     rng = np.random.default_rng(1)
     mask = ndi.gaussian_filter(rng.random((9, 60, 70)).astype(np.float32), (1, 3, 3)) > 0.5
     distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um))
@@ -249,6 +251,19 @@ def test_an_incremental_run_after_the_record_appeared_is_refused_and_adds_no_row
     assert csv.read_bytes() == first
     info = json.loads((plate / "out" / "pipeline_info.json").read_text())
     assert info["classical_seeding"]["basis"] == "pixels", "the sidecar still describes the 27 rows"
+
+
+def test_a_volume_run_whose_pixel_size_flag_differs_names_the_flag_alone(tmp_path, monkeypatch, capsys):
+    """A volume run states its pixel size with --pixel_size_um; when that flag differs between runs it is the whole story, and
+    the refusal names the flag alone rather than also naming the seeding that follows from it."""
+    plate = _plate(tmp_path, None)
+    volume = ("--z_handling", "volume", "--z_volume_method", "linked")
+    assert run_main(monkeypatch, plate, extra=(*_RUN, *volume, "--pixel_size_um", str(PIXEL)), stand_in_overlay=False) == 0
+    capsys.readouterr()
+    assert run_main(monkeypatch, plate, extra=(*_RUN, *volume, "--pixel_size_um", "0.3", "--incremental"),
+                    stand_in_overlay=False) == 2
+    err = " ".join(capsys.readouterr().err.split())
+    assert "What differs: --pixel_size_um." in err
 
 
 def test_forcing_the_well_after_the_record_appeared_measures_it_again_in_micrometres(tmp_path, monkeypatch):

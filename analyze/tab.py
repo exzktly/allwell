@@ -323,12 +323,10 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         )
         if not d:
             return
-        # The readout is held while the path is set and the folder scan fills
-        # the form, and computed once at the end: one walk of the selected
-        # folder per click rather than two (ARCHITECTURE, the input-layout
-        # section).
-        #
-        # Both the release and the recomputation are in the `finally`:
+        self.forget_z_restore()
+        # The readout is held while the path is set and the folder scan fills the form, and computed once at
+        # the end: one walk of the selected folder per click rather than two (ARCHITECTURE, the input-layout
+        # section). Both the release and the recomputation are in the `finally`:
         # `_autofill_from_input_scan` returns early on names that do not parse
         # and can raise out of `_apply_pipeline_info`, and either way the
         # readout must be recomputed or the path field names the new folder

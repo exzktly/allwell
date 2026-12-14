@@ -14278,6 +14278,42 @@ records the plate fit read — every well in the output folder, which in a batch
 every earlier batch's, though only this run's wells can be re-run) and an `acquisition` block (pixel and tile
 size per timepoint). A re-run by the re-anchoring logs `Well X — re-anchored.`, not a second `— done.`.
 
+**Whole volume in a nanowell run.** When the run's `ZSpec.handling` is `volume`, `nanowell_task._volume_plan` takes the
+`VolumePlan` that `process_microscopy` hands the workers (`shared_kwargs["volume_plan"]`; a volume run without one is refused)
+into `NanowellSettings.volume_plan`, which is part of the settings key (the scale and the pixel size are what a volume
+measures at). `TileReads.volume_stack(timepoint, tile)` reads a tile's phase stack through `pipeline/io.considered_stack`
+(the one place that turns a stack's `ZSpec` into the considered planes, shared with `zstack_volume.load_volume`), and
+`TileReads.volume_planes` names those planes and the position of the locating plane among them; `volume_source()` hands both
+to `run_well(volume=)` as a `VolumeSource`, and `channel()` answers a fluorescence channel with the same stack. Wells are
+located on the phase best-focus plane under every handling, as above.
+
+A volume run measures each tile in `nanowell_run._volume_tile`: the **locating plane** is the tile's `geometry_plane_index`, and
+confluence, rim focus, `interior_imaged`, the area estimate and the Review crop are read on it. The rim is not applied: a
+template exists on the locating plane only, so the segmenter is given the stack as imaged, and the run says so
+(`RIM_NOT_APPLIED_NOTE`, in the timepoint's notes). The segment scale (`levelled`, `nanowells`, `tile`) is applied to each plane
+by `nanowell_measure.segmenter_scale_stack`, with the range (`lowhigh`) taken from the locating plane for every plane. Crops
+(`segment_sites`, `crop_window`) cut X and Y and keep every plane; XY resize is as in a plane run, with the Z spacing passed to
+the segmenter as its anisotropy. A segmenter declares `is_volume`, and `segment_sites` / `segment_tile` refuse a plane given to
+a volume segmenter or a stack to a plane segmenter. `cellpose_volume_segmenter(diameter_px, plan)` is the Cellpose 3-D one: it calls `pipeline.cellpose.segment_volume` with
+`anisotropy=plan.scale.anisotropy`, `native_3d=(plan.volume_method == "3d")`, the 2-D segmenter's model and thresholds, the
+locating plane's range as `lowhigh` and the nanowell crop's `max_size_fraction`. `nanowell_masks` and `nanowell_parallel` carry `is_volume` through their wrappers, and the kept masks'
+cache identity adds the anisotropy and whether the labelling is native 3-D; a plane and a stack of the same pixels are
+different keys.
+
+A cell is one 3-D object: `count_cells` assigns it to a nanowell by its voxel-mean `(x, y)` centroid (`_label_sums` sums over
+every voxel), so a cell spanning planes is counted once and two cells stacked in Z are two. `cell_table` takes a `VolumeMeasure`
+and adds the columns `zstack_quantify.voxel_geometry_columns` gives a non-nanowell volume run (`volume_um3` or `volume_vox`,
+`centroid_z_um` or `centroid_z_index` on the acquisition axis, `z_extent_planes`) and `qc_touches_z_end`; `area_um2` is the cell's
+footprint (`zstack_cells.cell_footprints`), and the outlines in `<well>_outlines.npz` are the footprints
+(`nanowell_outlines.encode_footprint_outlines`, the same text format). The run log says once per well, when the run asked to
+segment on the rim-divided image, that a volume does not (`RIM_NOT_APPLIED_NOTE`). Fluorescence is integrated over every plane, less each
+plane's own floor times the interior's pixel count (`site_floor_levels` finds the floor per plane; a site unusable on any plane is
+undefined whole), and a site's reported `background` is the mean of its planes' floors, so it is exact for the site's whole interior and only approximate when a reader
+subtracts it from a cell's voxel-mean intensity (a cell holds more voxels on some planes than on others); the empty reference well's single level cannot serve and
+is replaced by a note. Blend (seam) sites are not
+measured in a volume run (`SEAM_NOT_MEASURED_NOTE`) until fused volumes exist. The CLI and the Analyze card still refuse Whole
+volume with a nanowell run.
+
 #### How a nanowell dataset is laid out
 
 A nanowell output folder is an ordinary output folder with a second layer beside it. The **base layer** is what

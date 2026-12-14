@@ -1915,7 +1915,7 @@ def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str
     """One count bank's cutoff box of a Cell Gating row: an edit for a channel whose CSVs carry the bank's column
     (``<channel>_smfish_count`` or ``<channel>_smfish_spots3d``), an em-dash for any other."""
     tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
-    if bank_counts_voxels(bank, dataset_is_volume(ctx)):
+    if False:
         # In a whole-volume dataset ThreshCountOn cuts a cell's voxels, which the Plotting band's quick-edit says in this
         # tooltip; a box naming "spot count" beside it would call one cutoff by two names.
         tip = ON_VOXELS_TIP

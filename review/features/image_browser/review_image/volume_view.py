@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from review.core import idle_memory
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import cell_plane_span, clear_edited, edited_stack, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
@@ -42,6 +43,14 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
 
 #: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out and its tooltip says so.
 NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
+
+def release_edited(_ctx) -> int:
+    """The idle-memory release's hook (``review/core/idle_memory.py``): empty the kept stacks, return their bytes."""
+    return clear_edited()
+
+
+idle_memory.register_releaser("image browser: edited label stacks", release_edited)
+
 
 def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
     """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.

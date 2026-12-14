@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 import util.retry_io as rio
+from tests._fake_remote import real_run
 from services.remote_runner import OutputFilter
 from services.remote_transport import _RSYNC_RETRY_CODES
 from services.remote_staging import (
@@ -199,11 +200,7 @@ def _fetcher_stub(out_dir: Path, *, incremental: bool = False, log=None):
     """
     return types.SimpleNamespace(
         output_filter=OutputFilter.FULL,
-        run=types.SimpleNamespace(
-            local_output_dir=out_dir,
-            incremental=incremental,
-            remote_output_dir="/remote/out",
-        ),
+        run=real_run(out_dir, incremental=incremental),
         _log=(log if log is not None else (lambda _m: None)),
     )
 

@@ -180,6 +180,7 @@ from util.settings_digest import settings_key_for
 from pipeline.well_skip import (
     _canonical_force_wells, scope_to_only_wells,
     incremental_for_well as _incremental_for_well,
+    replaced_wells_of as _replaced_wells_of,
     finished_output,
 )
 from pipeline.run_report import (
@@ -2802,7 +2803,7 @@ def main() -> None:
         output_dir, output_dir / PIPELINE_INFO_FILENAME,
         atomic_writer=_safe_atomic_text_write, log=log, prior_block=prior_quality,
         incremental=bool(args.incremental),
-        replaced_wells=() if args.incremental else ran_wells,
+        replaced_wells=_replaced_wells_of(ran_wells, args.incremental, args.force_wells),
     )
     # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
     z_opts, z_extra = block_arguments(args, volume_plan, input_dir)

@@ -981,7 +981,7 @@ class Fetcher:
                 base_bytes=int(expected_bytes or 0))
 
         pending_csvs: Path | None = None
-        if self.run.incremental:
+        if self.run.merges_into_local(well):
             # Partial CSV (new FOV rows only), merged into the local full CSV by `_place` — on the Placer's thread,
             # so a long merge does not hold the next well's download (`remote_fetch_place`).
             pending_csvs = _new_transit_dir(self.run.local_output_dir, f"allwell-csv-{well}-", log_fn=self._log)
@@ -1034,7 +1034,7 @@ class Fetcher:
 
         finish = functools.partial(self._place, well, tmp_zip, pending_csvs, csv_line, csv_count, t0, total,
                                    csv_short=csv_short)
-        self._placer.submit(finish) if self.run.incremental else finish()
+        self._placer.submit(finish) if self.run.merges_into_local(well) else finish()
 
     def _place(self, well: str, tmp_zip: Path, pending_csvs: Path | None, csv_line: str | None, csv_count: int,
                t0: float, total: int, *, csv_short: str | None = None) -> None:
@@ -1056,7 +1056,7 @@ class Fetcher:
         # Now materialize the well's output in the user's output_dir
         # according to local input mode.
         self._set_activity(well, f"placing the output in {self.run.local_output_dir}")
-        materialized = (csv_short is None or not self.run.incremental) and self._materialize(well, tmp_zip)
+        materialized = (csv_short is None or not self.run.merges_into_local(well)) and self._materialize(well, tmp_zip)
         try:
             tmp_zip.unlink()
         except OSError:
@@ -1154,7 +1154,7 @@ class Fetcher:
             # the well zip on the floor.
             return True
 
-        if self.run.incremental:
+        if self.run.merges_into_local(well):
             # The fetched zip holds only the new FOVs' images. Merge them into
             # the existing local <well>_out.zip instead of overwriting.
             return self._materialize_incremental(well, well_zip, dest)
@@ -1272,7 +1272,7 @@ class Fetcher:
         )
         # And the record of which of its FOV-groups finished — the fields that held no cells among them.
         pull_done_record(pull_small_file, self.host, self.run.remote_output_dir, self.run.local_output_dir, well,
-                         incremental=self.run.incremental, stop_event=self._stop,
+                         incremental=self.run.merges_into_local(well), stop_event=self._stop,
                          what=f"the record of finished FOV-groups for {well}")
 
     def _sidecar_loop(self) -> None:
@@ -1530,7 +1530,8 @@ class FetchedOutputVerifier:
         if merge_fetched_run_report(info_path, prior_run_report):
             log("[remote] merged this run's completeness records into the "
                 "existing pipeline_info run_report.\n")
-        if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental):
+        if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental and not run.force,
+                                      replaced_wells=run.force_wells):
             log("[remote] merged this run's field-quality measurements into "
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
@@ -1790,13 +1791,14 @@ class FetchedOutputVerifier:
         t0 = time.monotonic()
         report_csvs, report_zip = report
         shortfall = run.fetch_shortfalls.get(well)
-        if run.incremental and shortfall:
+        merging = run.merges_into_local(well)
+        if merging and shortfall:
             log(f"[remote] end-of-run retry: {well} cannot be repaired here ({shortfall}); the remote copy is "
                 f"kept.\n")
             return False
         local_csvs = local_csvs_of_well(run.local_output_dir, well, run.csv_prefix)
         csv_ok = bool(local_csvs) and all(p.stat().st_size > 0 and csv_is_whole(p) for p in local_csvs)
-        stale_csv = replace and not run.incremental and not any(_artifact_changed(run, p) for p in local_csvs)
+        stale_csv = replace and not merging and not any(_artifact_changed(run, p) for p in local_csvs)
         pulled_all = True
         if not csv_ok or stale_csv or shortfall:
             files = list_remote_csvs(self.host, run.remote_output_dir, well, log, compress=well not in run.fetched_wells,
@@ -1811,10 +1813,10 @@ class FetchedOutputVerifier:
             # Not "exists and non-empty": rsync's --partial leaves a Stop's half-pulled zip under its real name, and
             # that file is neither the well's output nor a reason to skip pulling it. A present zip is the symptom,
             # not the all-clear, when it is the one this run was meant to replace.
-            forced = run.force or well in run.force_wells
-            stale = (replace and (forced or not run.incremental) and out_zip.exists()
+            forced = run.replaces_local(well)
+            stale = (replace and (forced or not merging) and out_zip.exists()
                      and not _artifact_changed(run, out_zip))
-            if not _zip_is_complete(out_zip) or stale or (shortfall and not run.incremental):
+            if not _zip_is_complete(out_zip) or stale or (shortfall and not merging):
                 pulled_all = pull(f"{run.remote_output_dir}/{well}_out.zip") and pulled_all
         if shortfall and pulled_all:
             run.fetch_shortfalls.pop(well, None)         # everything it was short of has been pulled again whole
@@ -1832,7 +1834,7 @@ class FetchedOutputVerifier:
             run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
             stop_event=self._cancelled, what=f"the settings marker for {well}")
         pull_done_record(pull_small_file, self.host, run.remote_output_dir, run.local_output_dir, well,
-                         incremental=run.incremental, stop_event=self._cancelled,
+                         incremental=merging, stop_event=self._cancelled,
                          what=f"the record of finished FOV-groups for {well}")
         run.fetched_wells.add(well)
         return True

@@ -150,6 +150,19 @@ def incremental_for_well(incremental: bool, well_label: str, forced) -> bool:
     return incremental and _canonical_well_label(well_label) not in (forced or frozenset())
 
 
+def replaced_wells_of(ran_wells, incremental: bool, force_wells) -> list[str]:
+    """The wells of *ran_wells* whose earlier per-field records (field quality) this run replaces rather than adds to.
+
+    Every well a non-incremental run ran; under ``--incremental`` only the forced ones, which
+    :func:`incremental_for_well` measures again whole — an earlier record merged into theirs would keep a field the
+    new rows no longer hold.
+    """
+    if not incremental:
+        return list(ran_wells)
+    forced = _canonical_force_wells(force_wells)
+    return [w for w in ran_wells if _canonical_well_label(w) in forced]
+
+
 def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str) -> bool:
     """
     Return True if processable output already exists for *well_label*.

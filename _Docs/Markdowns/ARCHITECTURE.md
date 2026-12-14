@@ -18832,16 +18832,22 @@ its input.
   for every cell of a stack in one pass) is the one rule, the plane the cell's focus was measured on. `review/data/cell_crop.py`
   holds the Review side: `volume_plane_for(ctx, well, fov, tp, nucleus_id, cache=)` answers an acquisition plane index from the
   field's edited label stack (`volume_mask.edited_stack`, with the saved mask corrections applied, so a cell sits where the
-  corrections put it) and keeps every cell's centre plane of the field in the caller's frame cache, so a page of tiles decodes a
-  field's stack once; `volume_site` is that plane with its label image (the outline is the cell's slice on it, and a cell
-  with no pixel on its own centre plane is cut by its footprint and outlined by nothing); `volume_tile_view` names the plane
-  for the shared chip and label. Both `cell_crop.load_cell` (the Scatter popup; its optional `cache=` is shared by a caller cutting
+  corrections put it) and, on the first ask about a field, works out **every cell's** `VolumeSite` once (`_field_sites`, kept in the
+  caller's frame cache): the centre plane, the padded crop box (`find_objects` of the centre plane's page for a cell with pixels
+  on it, of the whole stack's footprint for one with none), a copy of the centre plane's labels inside the box, whether the cell
+  has pixels there (`centred`) and the field's shape. Later tiles of the field read that table, not the stack, so a page decodes
+  each field's stack once even when a metric-sorted page interleaves more fields than the bounded `volume_mask.edited_stack` store
+  (`_EDITED_MAX`, 4) holds. `volume_site` answers one cell's site, or the sentence saying why it has none, and a cell with no pixel on
+  its own centre plane is cut by its footprint and outlined by nothing, which both surfaces say (`NO_CENTRE_PIXELS_NOTE`, the Cell
+  Browser tile's tooltip and the Scatter popup's note under its first line). `frame_load.plane_view` names the plane for the shared
+  chip and label, through `frame_load.numbered_page`, the numbering step `resolve_frame` takes too, and `frame_load.mask_ref` is the
+  mask-member lookup `load_mask_array` and the field's stack share. Both `cell_crop.load_cell` (the Scatter popup; its optional `cache=` is shared by a caller cutting
   several cells of one field) and `cell_browser.worker.compose_cell_rgb` call them, and read every channel at that plane through
   `frame_load.load_frame_array(..., plane=)`, which reads the plane by its acquisition index through `measured_read` so the raw
   member and the corrected stack (which holds only the measured planes) each find it through their own plane list; a plane
   a member does not hold is a stated note, not a decode failure. The Cell Browser's tile tooltip carries the identity token
   (`field_label(..., centre=True)`, `Z:center 6/11`), its count line `tiles_note`'s `VOLUME_TILES_NOTE`, and the popup's first
-  line the shared chip of that plane (`Plane 6 of 11 · measured as a whole volume`). No projection is offered for a tile.
+  line the shared chip of that plane marked as the centre (`field_chip(..., centre=True)`, `Centre plane 7 of 11 · measured as a whole volume`). No projection is offered for a tile.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`; `cell_plane_span`; `look_only`, true

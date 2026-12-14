@@ -58,6 +58,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import numpy as np
 
+    from review.data.image_discovery import ImgRef
+
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -775,7 +777,7 @@ def plane_view(ctx, cache: dict, well: str, chan_lower: str, fov, tp, plane: int
     return (None if page is None else ZView("plane", page)), depth
 
 
-def mask_ref(cache: dict, well: str, tp, fov):
+def mask_ref(cache: dict, well: str, tp, fov) -> ImgRef | None:
     """The mask member of one field from the well's scan (``cache[(well, "__mask__", "raw")]``, which any channel's
     :func:`load_well_channel` fills), found by :func:`match_image_ref` as the fluorescence lookup finds an image, or ``None``
     (said in the log) when the well has no mask or none matches. The one lookup :func:`load_mask_array` and the whole-volume

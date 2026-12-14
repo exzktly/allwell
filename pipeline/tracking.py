@@ -1700,8 +1700,10 @@ def _well_record(
     tile_max_cells: int,
     z: Mapping,
     fields: Mapping[str, Mapping],
+    relinked_from_format: int | None = None,
 ) -> dict:
     return tt.build_record(
+        relinked_from_format=relinked_from_format,
         well=well,
         well_timepoints=well_timepoints,
         provenance={
@@ -1787,7 +1789,9 @@ def track_well(
     frames = list_well_frames(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
+    relinked_from: int | None = None
     if old_record is not None and old_record.get("format_version") != tt.RECORD_FORMAT_VERSION:
+        relinked_from = old_record.get("format_version")
         # Said, never silent: nothing in the record says what Z handling an earlier build read the frames under, so
         # no field of it can be kept.
         print(f"well {well}: its tracks are linked again once, because the tracking record's format changed "
@@ -1799,7 +1803,7 @@ def track_well(
     shared = dict(
         well=well, well_timepoints=well_tps, schema=schema, sep=sep, nuclear_token=nuclear_token, mode=mode,
         model=model, drift_correction=drift_correction, version=version, interval_min=interval_min,
-        tile_max_cells=tile_max_cells, z=z,
+        tile_max_cells=tile_max_cells, z=z, relinked_from_format=relinked_from,
     )
 
     def all_skipped(reason: str, weights: str | None) -> dict:

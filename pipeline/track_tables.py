@@ -46,6 +46,7 @@ __all__ = [
     "FIELD_STATUSES",
     "LabelFrame",
     "RECORD_FORMAT_VERSION",
+    "RELINKED_KEY",
     "TILE_MAX_CELLS",
     "TRACKS_DIR",
     "LINK_COLUMNS",
@@ -918,6 +919,8 @@ def describe_columns() -> dict[str, dict[str, dict[str, str]]]:
     return {"links": links, "tracks": tracks}
 
 
+#: The record's one optional top-level key (see :func:`build_record`).
+RELINKED_KEY = "relinked_from_format"
 _RECORD_KEYS = ("format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields")
 _PROVENANCE_KEYS = (
     "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
@@ -950,8 +953,13 @@ def build_record(
     provenance: Mapping,
     parameters: Mapping,
     fields: Mapping[str, Mapping],
+    relinked_from_format: int | None = None,
 ) -> dict:
     """The well's record: one JSON-ready object holding what made the tracks and what every column means.
+
+    *relinked_from_format* is the one optional key, ``relinked_from_format``: the format number of the earlier
+    record this run linked the well again because of (the record's format had changed), written only when given, so
+    that the Tracking page can say the well was linked again once. A reader tolerates its absence.
 
     Adds ``format_version`` and ``columns`` itself and checks the rest, raising :class:`TrackFormatError` naming
     the first missing or extra key of *provenance*, *parameters* or any field's entry, or a field status that is
@@ -965,7 +973,7 @@ def build_record(
             raise TrackFormatError(
                 f"field {fov!r} has the status {entry['status']!r}, which is not one of {', '.join(FIELD_STATUSES)}"
             )
-    return {
+    record = {
         "format_version": RECORD_FORMAT_VERSION,
         "well": str(well),
         "timepoints": [str(t) for t in well_timepoints],
@@ -974,6 +982,9 @@ def build_record(
         "columns": describe_columns(),
         "fields": {str(fov): dict(entry) for fov, entry in fields.items()},
     }
+    if relinked_from_format is not None:
+        record[RELINKED_KEY] = int(relinked_from_format)
+    return record
 
 
 def untracked_field(

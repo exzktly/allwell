@@ -197,7 +197,7 @@ def problems(tracks: WellTracks) -> tuple[str, ...]:
     """What the user should be told about the well, from ``stale``, ``unverified`` and ``unreadable``.
 
     ``stale`` and ``unverified`` when any field is in that state; ``unreadable`` by :func:`well_kind`;
-    ``corrections`` when :func:`correction_notes` has anything to say.
+    ``corrections`` when :func:`correction_notes` has anything to say; ``relinked`` when :func:`relink_note` does.
     """
     found = []
     states = set(tracks.field_states.values())
@@ -209,6 +209,8 @@ def problems(tracks: WellTracks) -> tuple[str, ...]:
         found.append("unreadable")
     if correction_notes(tracks):
         found.append("corrections")
+    if relink_note(tracks):
+        found.append("relinked")
     return tuple(found)
 
 
@@ -249,6 +251,26 @@ def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
             "not applied."
         )
     return tuple(notes)
+
+
+def relink_note(tracks: WellTracks) -> str:
+    """The sentence for a well the last run linked again because the record's format had changed; ``""`` otherwise.
+
+    The record carries ``relinked_from_format`` (the older format's number) only for such a well. The counts are the
+    edit report's: the saved track corrections that were applied to the new links, and the ones that no longer fit
+    them. A correction made on images that have since changed has its own note in :func:`correction_notes`. The clause
+    about corrections is left out when the well has none saved.
+    """
+    record = tracks.record
+    old = record.get(tt.RELINKED_KEY) if isinstance(record, dict) else None
+    if isinstance(old, bool) or not isinstance(old, int):
+        return ""
+    now = record.get("format_version")
+    sentence = f"Linked again once because the tracking record's format changed (format {old}, now {now})"
+    report = tracks.edit_report
+    if report is not None and (report.applied or report.not_applicable or report.stale):
+        sentence += f"; {len(report.applied)} saved correction(s) applied, {len(report.not_applicable)} no longer fit"
+    return sentence + "."
 
 
 def removal_notes(tracks: WellTracks) -> tuple[str, ...]:
@@ -938,4 +960,5 @@ def take_unreported(out_dir: Path | str, well: str) -> str | None:
         [well] if "unverified" in found else [],
         [well] if "unreadable" in found else [],
         [well] if "corrections" in found else [],
+        [f"{well}: {relink_note(entry.tracks)}"] if "relinked" in found else [],
     )

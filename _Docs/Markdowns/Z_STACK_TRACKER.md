@@ -1564,6 +1564,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q109 | V9: in a volume dataset the band's quick-edit edits the voxel-count cutoff but read *ON spots*. Words? | Approved as written: caption *ON voxels* (the voxel count in a volume dataset only) and the tooltip "A cell is ON when its voxel count (the voxels of the cell above the smFISH threshold) is above this — drives the fraction-on series and the binary overlay. -1 counts every cell, including the ones carrying no voxels. Same value as the Cell Gating tab's ThreshCountOn, the voxel count's cutoff." | V9 |
 | Q110 | K1's relink sentence | Approved as written: "Linked again once because the tracking record's format changed (format 1, now 2); 1 saved correction(s) applied, 1 no longer fit.", without corrections "Linked again once because the tracking record's format changed (format 1, now 2).", shown in the Tracks line and toast as "Tracks: … A01: <sentence>" | K1 |
 | Q111 | In a whole-volume dataset, what tooltip does Cell Gating's voxel-count cutoff box carry? | The Q109 text (`ON_VOXELS_TIP`), as on the plot quick-edit; 2-D datasets unchanged | V9 |
+| Q112 | V6's words for tiles on a whole-volume dataset | Approved: Cell Browser note "Tiles show each cell's centre plane."; tile tooltip line "Z:center 7/11"; the Scatter popup's first line says "Centre plane 7 of 11 · measured as a whole volume" | V6 |
+| Q113 | A cell with no pixels on its own centre plane (a gap in Z) | Keep the footprint crop and say so on the tile tooltip and in the popup: "This cell has no pixels on its centre plane; outline not drawn." | V6 |
 
 ## 8b. Questions held for the user
 

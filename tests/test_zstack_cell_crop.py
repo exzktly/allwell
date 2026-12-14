@@ -348,11 +348,15 @@ def test_a_page_of_more_fields_than_the_store_holds_decodes_each_stack_once(worl
     assert volume_mask._EDITED_MAX == 4
     fovs = _fields(world, monkeypatch, 6)
     cache: dict = {}
+    descs = {(cell, fov): CellDescriptor(well="A01", fov=fov, tp_token="0", timepoint_h=0.0, filename="f", nucleus_id=str(cell),
+                                         row_idx=0, centroid_row=32.0, centroid_col=float(_centre(cell)))
+             for cell in (1, 2, 3) for fov in fovs}
+    page_cells = worker.page_cells_of(list(descs.values()))
     for cell in (1, 2, 3):
         for fov in fovs:
-            desc = CellDescriptor(well="A01", fov=fov, tp_token="0", timepoint_h=0.0, filename="f", nucleus_id=str(cell),
-                                  row_idx=0, centroid_row=32.0, centroid_col=float(_centre(cell)))
-            assert worker.compose_cell_rgb(world.ctx, desc, ["gfp"], True, cache, lut_by_channel={"gfp": (0.0, 255.0)}) is not None
+            desc = descs[(cell, fov)]
+            assert worker.compose_cell_rgb(world.ctx, desc, ["gfp"], True, cache, lut_by_channel={"gfp": (0.0, 255.0)},
+                                           page_cells=page_cells) is not None
             assert worker.centre_plane_token(world.ctx, desc, ["gfp"], cache) == ("Z:center 6/11" if cell == LOW else "Z:center 7/11")
     assert world.stack_reads == 6, "one decode per field, however the tiles are ordered"
 
@@ -380,16 +384,84 @@ def test_a_plane_the_run_did_not_measure_is_a_sentence_without_the_reads_repr(tm
     assert frame_load.load_mask_array(w.ctx, cache, "A01", "0", "F001", plane=3, frame_notes=notes) is None
     mask_note = notes[("A01", "0", "F001")]
     for note in (frame_note, mask_note):
-        assert "(read:" not in note and "ZRead(" not in note
-        assert note.startswith("Plane 4") or "plane" in note.lower()
+        assert note == "Plane 4 is not held by this file (it holds planes 1, 3, 5, 7, 9, 11)."
 
 
 def test_the_edited_stack_store_keeps_at_most_four_stacks_and_drops_the_oldest(world, monkeypatch):
     fovs = _fields(world, monkeypatch, 6)
-    cache: dict = {}
     for fov in fovs:
         assert volume_mask.edited_stack(world.ctx, world.mask, "A01", fov, "0") is not None
     assert len(volume_mask._EDITED) == 4
     kept = [key[3] for key in volume_mask._EDITED]
     assert kept == fovs[2:], "the two oldest fields were dropped, the four newest kept in order"
-    assert cache == {}
+
+
+# ── V6 round 3 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_gap_note_reaches_the_built_tile_through_the_loader_and_the_controller(tmp_path, monkeypatch, qtbot):
+    """The path the app takes: the loader's ``cell_ready`` payload is handed to ``on_cell_ready``, which builds the tile."""
+    from review.features.image_browser.cell_browser import controller
+
+    w = _gap_world(tmp_path, monkeypatch)
+    loader = worker.CellImageLoader(w.ctx)
+    payloads: list = []
+    loader.cell_ready.connect(payloads.append)
+    with qtbot.waitSignal(loader.page_finished, timeout=20000):
+        loader.load_page([w.descriptor(1)], 0, ["gfp"], True, 1)
+    assert len(payloads) == 1 and payloads[0]["rgb"] is not None
+    tiles: list = []
+    grid = SimpleNamespace(addWidget=lambda widget, row, col: tiles.append(widget))
+    w.ctx.runtime = SimpleNamespace(cell_browser=SimpleNamespace(gen=1, grid=grid, extent_by_channel={}))
+    for payload in payloads:
+        controller.on_cell_ready(w.ctx, payload)
+    assert len(tiles) == 1
+    assert GAP_NOTE in tiles[0].toolTip().split("\n"), "the tile the controller built carries the sentence the loader sent"
+
+
+def test_the_crop_box_is_the_cells_slice_on_its_centre_plane_not_its_footprint(tmp_path, monkeypatch):
+    """Cell 1 is centred on plane 5 (radius 3) and reaches radius 8 on planes 4 and 6: its footprint over every plane is wider
+    than its centre-plane slice, so a box taken from the footprint is a different shape."""
+    w = _World(tmp_path, monkeypatch)
+    stack = np.zeros((DEPTH, H, W), np.int32)
+    stack[5][_disc(32, 40, 3)] = 1
+    stack[4][_disc(32, 40, 8)] = 1
+    stack[6][_disc(32, 40, 8)] = 1
+    write_stack(tmp_path / "A01_DAPI_F001_0_labels.tif", stack, z_step_um=None, plane_indices=list(range(DEPTH)))
+    D.invalidate_decode_cache()
+    volume_mask.clear_edited()
+    site, why = cell_crop.volume_site(w.ctx, {}, "A01", "F001", "0", 1)
+    assert why == "" and site.plane == 5 and site.centred
+    expected = bbox_for(stack[5], 1, cell_crop.CELL_PAD_PX)
+    assert site.box == expected
+    assert site.box != bbox_for(stack.max(axis=0), 1, cell_crop.CELL_PAD_PX), "the fixture's footprint box differs"
+    crops = w.crops(1)
+    assert crops.crops["gfp"].shape == (expected[2] - expected[0], expected[3] - expected[1])
+
+
+def _site_table(cache):
+    (table,) = [v for k, v in cache.items() if isinstance(k, tuple) and len(k) > 1 and k[1] == "__sites__"]
+    return table[1]
+
+
+def test_a_page_copies_label_crops_only_for_its_own_cells(world):
+    page = [world.descriptor(2), world.descriptor(SHAPED)]
+    page_cells = worker.page_cells_of(page)
+    cache: dict = {}
+    for desc in page:
+        assert worker.compose_cell_rgb(world.ctx, desc, ["gfp"], True, cache, lut_by_channel={"gfp": (0.0, 255.0)},
+                                       page_cells=page_cells) is not None
+    sites = _site_table(cache)
+    assert set(sites) == set(MANY), "a site (plane, box, centred, shape) is kept for every cell of the field"
+    assert sorted(c for c, s in sites.items() if s.mask_crop is not None) == [2, SHAPED]
+    assert worker.centre_plane_token(world.ctx, page[0], ["gfp"], cache) == "Z:center 7/11"
+    assert sorted(c for c, s in sites.items() if s.mask_crop is not None) == [2, SHAPED], "token and note ask for no crop"
+
+
+def test_a_cell_the_page_did_not_name_is_still_cut_with_its_own_outline(world):
+    cache: dict = {}
+    world.tile(2, cache, page_cells={("A01", "0", "F001"): frozenset({2})})
+    assert _site_table(cache)[SHAPED].mask_crop is None
+    tile = world.tile(SHAPED, cache)
+    assert tile is not None and (tile == (255, 255, 0)).all(axis=-1).sum() > 0, "its outline is drawn"
+    box = _site_table(cache)[SHAPED].box
+    assert np.array_equal(_site_table(cache)[SHAPED].mask_crop, world.labels[6][box[0]:box[2], box[1]:box[3]])

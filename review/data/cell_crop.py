@@ -228,7 +228,7 @@ def volume_site(ctx, cache: dict, well: str, fov, tp, nucleus_id: int, *, want=(
                           f"timepoint {tp}, so the cell cannot be located.")
         stack, planes = found
         box = site.box
-        site = sites[nucleus_id] = site._replace(mask_crop=stack[planes.index(site.plane)][box[0]:box[2], box[1]:box[3]].copy())
+        site = sites[nucleus_id] = site._replace(mask_crop=stack[site.plane][box[0]:box[2], box[1]:box[3]].copy())
     return site, ""
 
 

@@ -25,7 +25,10 @@ The classical cases are not scored twice. ``tests/test_zstack_public_classical_s
 nuclei scorer (``_matched``) and the pinned counts (``MATCHED_3D``) for the segmenter called directly; this file imports them
 and requires that the *run* of ``--z_handling volume --z_volume_method 3d`` through ``process_microscopy.py`` (the path a
 user's run takes: reduction, scale, record, label writer) gives those same counts at t000, so a volume path that scrambles,
-shifts, drops or mis-scales the labels is caught by a number rather than by a table nobody reads.
+shifts, drops or mis-scales the labels is caught by a number rather than by a table nobody reads. The linked run is held the
+same way: ``MATCHED_LINKED`` pins its matched nuclei at t000, ``MATCHED_PER_PLANE`` pins the matches plane by plane for the
+linked, fallback and 3-D runs (a whole-volume count does not notice a dropped or swapped plane), and the fallback run's labels
+must equal the linked run's voxel for voxel.
 
 Timepoints are t000, t001, t002 and t004: the first three of the spec, plus t004 because ``01_GT/SEG`` holds a file for
 t004 (plane 0) and ``02_GT/SEG`` one for t001 (plane 1), and none of t000 to t002 of sequence 01 has one.

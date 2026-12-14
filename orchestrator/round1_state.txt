@@ -355,3 +355,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [16:13] Agents: N5 Sonnet aa6d4093bb671b0eb (zstack/n5), K11 Sonnet a76f4a725c17e04cb (zstack/k11). WIP loop bm39xnkn4.
 [16:20] USER: GPU results window doesn't scroll/fit -> aec410c7e on zstack/pr-next (ResultText + size_within_screen; scheduler test dialog too). Told user to pull zstack/pr-next.
 [16:24] GPU results from user (screenshot): M2/M6/M8 recorded e3d19be7e. Q134 native 3-D default for Cellpose. Q135 general_2d is 2-D only, K4 uses ctc. K11 done 50ca9d9ca -> Opus review aec7ba14ce920dcfa. Started Sonnet K4 a72c67d300ce25cf4 (zstack/k4), V1 aaacd5238728ffdc7 (zstack/v1). N5 aa6d4093bb671b0eb still running. Sonnet 3/3, Opus 1/3.
+[16:29] K11 review REJECT (8 findings) -> k11_fix.md queued for next Sonnet slot (cap full: N5,K4,V1). Finding 8 done in tracker (K5 hand-off).

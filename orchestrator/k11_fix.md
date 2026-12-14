@@ -1,0 +1,10 @@
+# K11 round 2 (Opus REJECT of zstack/k11 50ca9d9ca)
+Work on zstack/k11 from 50ca9d9ca (merge origin/zstack/pr-next first). Fix each finding, one commit, push zstack/k11.
+1. `_volume_answers.z_of`: z_index is the mean over voxels of acquisition index (mean of plane_indices[p] for p in z-1..z+1), matching pipeline/tracking.py cell_centroids (V4/K2/K5 rule). `_planes_text` rounds the fractional range half-up as §10.1 plane_number does (write the rule in the fixture, do not import). Add uneven cut (0,1,2,5,9) to test_every_expected_z_index_is_the_mean_of_the_voxels_the_fixture_wrote and the real-reader test, plus a hand-written row for one cell on that cut (e.g. ('002',5,8) expected 5.333). Break-it: revert z_of to the centre rule, watch the uneven-cut test fail.
+2. Digest pin: hash only what the fixture owns (zip member names + decoded arrays shape/dtype/bytes, the measurements CSVs it writes, ds.expected); exclude files written through track_tables and acquisition_record. Failure message names the file that differs.
+3. Independence guard: inside the answer functions reject any Import/ImportFrom and any Name/Attribute resolving to pipeline.* (EDGE_MARGIN_PX the one written exemption), incl. module-level imports bound to names those functions use. Add the evasion (`from pipeline import track_tables as answers_from`) as a case that must fail (tests/test_guards_bite.py or a second test here).
+4. One helper `_raw_image(mask, i, volume)` and one painter dispatch used at both zip writers (no duplicated offset/paint branches).
+5. `_require_volume_tracking`: skip only when the refusal text is exactly pipeline.cli_args.Z_VOLUME_WITH_TRACKING; re-raise anything else. Call build_parser / z_options_from_args from pipeline.cli_args directly instead of importing tests.test_zstack_cli._parsed.
+6. `_measure`: markers_matched_centroid_rule is None for a volume (not computed), not 0.
+7. tests/_lanes.py roster reason for test_zstack_public_tracking.py: say it also holds a volume case.
+Report as before (sha, files, test counts, break-it messages verbatim).

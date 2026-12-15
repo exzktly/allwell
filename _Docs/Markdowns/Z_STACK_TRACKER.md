@@ -1310,6 +1310,7 @@ own, drafted before Q14 was answered, and were withdrawn with that design.)
 | N11 | The Datasets tools on scheme-2 tables: Concatenate's linking, Validate's relabel and findings, and the carry through Subset and Merge Plates | `datasets/concatenate/nanowell_link.py`, `datasets/validate/nanowell_relabel.py`, `datasets/core/nanowell_tables.py` | N3, L7a | deferred |
 | N12 | Rendered nanowell stacks with known answers, in the nanowell end-to-end roster; the helpers kept cheap (`tests/test_nanowell_test_helpers_stay_cheap.py`) | `tests/`, `tests/_lanes.py` | N5 | open |
 | N13 | In a per-plane run a nanowell's cell count is its number of linked cells (§8a Q16b): the site row carries it, the page's count metric and its count statistics (starting count, cohort, rare responders) use it, and a count on one plane is offered only worded with its plane | `pipeline/nanowell_run.py`, `pipeline/nanowell_measure.py`, `review/features/nanowell/collect.py`, `series_compute.py` | N3, L8 | deferred |
+| N14 | The GPU memory a native-3-D crop worker is budgeted covers the model load: `pipeline/zstack_volume.VOLUME_GPU_PEAK_BYTES["cellpose_3d_crops"]` rises from 2.0 GB to 2.35 GB (§8a Q152), because M8's settled run measured the model load's own peak at 2,345 MB against 1,506 MB for a crop at 5 or 11 planes, so `pipeline.parallelism.volume_worker_cap` must not plan more wells than fit while each worker loads. Update the comment above the constant with the M8 figures, the preflight's GPU figure if it reads this constant, ARCHITECTURE/README where they quote 2.0 GB for crops; a test pins 2.35 GB and the worker cap on a GPU that fits one worker at 2.35 GB but two at 2.0 GB | `pipeline/zstack_volume.py`, `pipeline/parallelism.py` | M8 | open |
 
 ### G — tile registration of stacks
 
@@ -1611,6 +1612,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q149 | N10's nine new strings (Cell volume, the fluorescence and confluence labels, the footprint caption, the fallback sentence, the two reasons) | Approved as written (user, 2026-12-14) | N10 |
 | Q150 | K5 (4): the cell table and 3-D segmentation use a typed Z step else the recorded stored step (none on an uneven cut), while tracking uses the microscope's recorded step per original plane | The record always wins, everywhere, through one shared function, counted on original plane numbers so uneven cuts get µm Z; a typed Z step is used only when the record states none (user, 2026-12-14) | K5, V1b, K7 |
 | Q151 | K5's three new strings: the entered-step sentence ending "which is used.", the Z step field tooltip, and the z_index column meaning counted from 0 | Approved as written (user, 2026-12-14) | K5 |
+| Q152 | M8 settled: the model load peaks at 2,345 MB on the GPU, above the 2.0 GB a native-3-D crop worker is budgeted (1.5 GB per crop × 1.3) | Raise the crop worker's budget to cover the model load, at 2.35 GB (user, 2026-12-15) | N14, M8 |
 
 ## 8b. Questions held for the user
 

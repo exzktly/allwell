@@ -395,3 +395,31 @@ def test_the_summary_says_whether_the_links_follow_z():
 
     assert _detail({"z_used": True}) == "the links follow Z: two cells apart only in Z stayed two tracks"
     assert _detail({"z_used": False, "links": [[0, 1, 1, 1]]}).startswith("the links do not follow Z")
+
+
+def test_m8_loads_the_model_alone_and_measures_five_planes_again_after_eleven(monkeypatch, tmp_path):
+    """The first volume case pays start-up costs no later case does; m8 repeats it last on the same crops, so the GPU
+    peak of 5 planes is read from a case that did not pay them, and the model load is its own row."""
+    models = types.ModuleType("cellpose.models")
+    models.CellposeModel = _Cellpose
+    package = types.ModuleType("cellpose")
+    package.models = models
+    monkeypatch.setitem(sys.modules, "cellpose", package)
+    monkeypatch.setitem(sys.modules, "cellpose.models", models)
+    monkeypatch.setattr(script, "RECORDS", [])
+    monkeypatch.setattr(script, "_MODEL", [])
+    monkeypatch.setattr(_Cellpose, "calls", [])
+
+    assert script.main(["--which", "m8", "--quick", "--synthetic", "--out", str(tmp_path)]) == 0
+
+    saved = json.loads((tmp_path / "results.json").read_text())
+    assert [(r["case"], r.get("planes")) for r in saved["records"]] == [
+        ("load the model", None),
+        ("5 planes, each crop a volume (do_3D)", 5),
+        ("5 planes, one plane of each crop (today's 2-D path)", 5),
+        ("11 planes, each crop a volume (do_3D)", 11),
+        ("11 planes, one plane of each crop (today's 2-D path)", 11),
+        ("5 planes, each crop a volume (do_3D), again", 5),
+    ]
+    volume_calls = [c for c in _Cellpose.calls if c.get("do_3D")]
+    assert len(volume_calls) == 3 * 4  # three volume cases of the four --quick crops each

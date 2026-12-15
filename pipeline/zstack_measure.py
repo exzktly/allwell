@@ -301,9 +301,19 @@ def run_m2(args) -> None:
         stack_cases("m2", big[0], truth[0], 3.0, data="rendered, plate-sized")
 
 
+#: The order m8 measures its plane counts in. The first 5 is measured again after the 11 so a start-up cost that only
+#: the first volume case pays (cuDNN's workspaces, the first allocations of the caching allocator) shows as the
+#: difference between the two 5-plane rows rather than being read as what 5 planes cost.
+M8_ORDER = (5, 11, 5)
+
+
 def run_m8(args) -> None:
     crops = 4 if args.quick else args.crops
-    for planes in (5, 11):
+    measured("m8", "load the model", lambda: {"model": type(cellpose_model()).__name__})
+    seen: set[int] = set()
+    for planes in M8_ORDER:
+        again = planes in seen
+        seen.add(planes)
         images, labels = render_cells(crops, planes, args.crop_px, 6, seed=planes)
 
         def volumes(images=images, labels=labels):
@@ -311,10 +321,12 @@ def run_m8(args) -> None:
                       for crop, truth in zip(images, labels)]
             return {"f1_mean": _mean([s.get("f1") for s in scores])}
 
-        record = measured("m8", f"{planes} planes, each crop a volume (do_3D)", volumes, data="rendered",
-                          crops=crops, crop_px=args.crop_px, planes=planes)
+        record = measured("m8", f"{planes} planes, each crop a volume (do_3D)" + (", again" if again else ""), volumes,
+                          data="rendered", crops=crops, crop_px=args.crop_px, planes=planes)
         record["seconds_per_crop"] = round(record["seconds"] / crops, 3)
         emit("derived", measurement="m8", case=record["case"], seconds_per_crop=record["seconds_per_crop"])
+        if again:
+            continue
 
         def one_plane(images=images):
             middle = [crop[crop.shape[0] // 2] for crop in images]

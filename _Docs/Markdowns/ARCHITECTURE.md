@@ -3143,6 +3143,11 @@ only when the label itself is polished, so the first row — made active by
 `addItem` — kept the active colour for good and the selected row never took it
 (`tests/test_rail_nav_label_follows_selection.py`).
 
+A row's selected fill and the dataset button above it (`QToolButton#DatasetButton`, the rail head) are one width: both
+rules take their side inset from `theme.Metrics.rail_inset`, and the row's left margin is that inset less the width of
+the fixed spacer strip beside its body. Neither rule writes a number of its own, so they cannot drift apart
+(`tests/test_the_rail_head_and_the_selected_row_are_one_width.py` compares the two fills in pixels, desk and phone).
+
 `NamedPageStack` also exposes `detachPage(name)` / `reattachPage(name, widget)`
 (backed by a canonical `_page_order`) so a page can be temporarily moved out of
 the stack and put back in its original slot — the reparenting primitive behind

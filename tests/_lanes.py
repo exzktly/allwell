@@ -239,6 +239,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_zstack_volume_columns.py": "the volume columns of a whole-volume dataset in the QC debris gate and the size classes, with the nanowell area and size-class counts held unchanged beside them (tracker V8); imports review.features.nanowell, so the Z-stack placement guard puts it here",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
+    "test_nanowell_key_title_fits.py": "the occupancy key's title stays inside its band, however narrow the figure is",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",
     "test_nanowell_confluence_reference.py": "confluence against the empty reference well, on a painted scene",
     "test_nanowell_segmenter_reference.py": "the rim-removed count input divided by the empty reference well's template",

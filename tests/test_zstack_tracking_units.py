@@ -270,6 +270,8 @@ def test_a_record_whose_timepoints_disagree_has_no_z_scale():
     record = _record()
     record["timepoints"]["T3"]["z_step_um"] = record["timepoints"]["T3"]["z_step_acquired_um"] = 3.0
     assert um_per_plane_index(record) is None
+    # Q153: with no step every timepoint agrees on, a typed Z step is the scale
+    assert um_per_plane_index(record, 4.0) == 4.0
     assert um_per_plane_index(None) is None and um_per_plane_index(new_record()) is None
     unstated = _record(acquired=None)
     assert um_per_plane_index(unstated) is None

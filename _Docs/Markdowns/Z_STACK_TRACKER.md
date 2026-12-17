@@ -1635,6 +1635,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q150 | K5 (4): the cell table and 3-D segmentation use a typed Z step else the recorded stored step (none on an uneven cut), while tracking uses the microscope's recorded step per original plane | The record always wins, everywhere, through one shared function, counted on original plane numbers so uneven cuts get µm Z; a typed Z step is used only when the record states none (user, 2026-12-14) | K5, V1b, K7 |
 | Q151 | K5's three new strings: the entered-step sentence ending "which is used.", the Z step field tooltip, and the z_index column meaning counted from 0 | Approved as written (user, 2026-12-14) | K5 |
 | Q152 | M8 settled: the model load peaks at 2,345 MB on the GPU, above the 2.0 GB a native-3-D crop worker is budgeted (1.5 GB per crop × 1.3) | Raise the crop worker's budget to cover the model load, at 2.35 GB (user, 2026-12-15) | N14, M8 |
+| Q153 | When the timepoints disagree about the Z step, does a typed Z step apply? | Yes: with no step every timepoint agrees on, the typed `--z_step_um` is the scale (`util.acquisition_record.um_per_plane_index` already did this; `tests/test_zstack_tracking_units.py::test_a_record_whose_timepoints_disagree_has_no_z_scale` now pins it). A step every timepoint agrees on still wins (Q150) | K5 |
 
 ## 8b. Questions held for the user
 

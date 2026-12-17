@@ -598,6 +598,27 @@ that keep stacks, and Review's Z bar.
     mode is on (V10).
 11. **D3** — reconcile, move the deferred rows to §9, and delete this file.
 
+**Build order for the rows still open.** Work them in this order; a row starts only once the rows its `Depends`
+column names are `done`. The reason for each place is written beside it.
+
+1. **N14** — raise the Cellpose 3-D crop GPU budget to cover the model load (2.35 GB, measured by M8). One constant
+   and its test; nothing depends on anything else.
+2. **H15** — the stranded fixes are already merged; only the local UI lane run is owed (UI tests never run in CI).
+3. **K6** — the exchange archive on a volume run. Its work in progress is saved (`wip/agent-aa324519afb36c606`),
+   and K5, which it needs, is done.
+4. **K7** — needs only K5 and V4, both done; K8 and K9 wait on it.
+5. **K8** — after K7 (and R3, R4, R10, done).
+6. **K15** — needs K1 and M6, both done; independent of K6–K8, so it may run beside them.
+7. **G2** — fused nanowells in a stack: register once on the focus plane and state the drift (Q144). Its work in
+   progress is saved (`wip/agent-ab568d9cbe9b6e0c6`); restart from its specification and Q144.
+8. **N12** — after G2, which it builds on.
+9. **G5** — the lattice placement error on corner tiles; low impact (corner tiles only), so late.
+10. **K9** — after K7 and K8, and blocked on M7, which needs a host with a display; last of the feature rows for
+    that reason.
+11. **D1**, **D2** — the documentation passes for what stage 2 changed, once the feature rows above are in.
+12. **W1** — the process row.
+13. **D3** — last: reconcile, move the deferred rows to §9, delete this file.
+
 **Deferred — Each plane separately**: sections L and X, K12–K14, N3, N4, N8, N11, N13.
 
 Rows within a section that share no files can go to separate workers; §7's `Depends` column is the order.

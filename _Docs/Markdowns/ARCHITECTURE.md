@@ -14333,8 +14333,8 @@ upper bounds. The time is `pipeline.zstack_volume`'s tile model, not a per-plane
 `NATIVE_3D_SECONDS_PER_TILE` for each of `cellpose_3d_tiles` network tiles of one crop (`nanowell_measure.crop_side_px` square,
 `planes` deep) or, in tile scope, of one tile; plane stitching takes `STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`. M8 measured 17.3 s a
 crop at 5 planes and 18.2 s at 11, which no one seconds-per-crop-plane figure fits and which the tile counts (335 and 353)
-reproduce. The GPU figure is `VOLUME_GPU_PEAK_BYTES` of the run's key: `cellpose_3d_crops` (2.0 GB, from M8's 1.5 GB for 32 crops
-with the allocator's 1.3) for native 3-D on crops, the field's key otherwise, chosen by `zstack_volume.nanowell_crops_key`, which
+reproduce. The GPU figure is `VOLUME_GPU_PEAK_BYTES` of the run's key: `cellpose_3d_crops` (2.35 GB: M8 measured 1,506 MB a crop at 5 and at 11 planes,
+but 2,345 MB while each worker loads the model, and the load is the higher) for native 3-D on crops, the field's key otherwise, chosen by `zstack_volume.nanowell_crops_key`, which
 `fit_volume_workers` (the cap on wells in parallel) calls too, so the sentence and the run state one number. The GPU holds one crop
 at a time per worker (`serialised` segmenter, `segment_many` looping), so the tile threads inside a worker have no GPU limit of
 their own. No host memory is stated: M8 recorded none. The Analyze preflight (`analyze.nanowell_preflight._stack_warnings`, through

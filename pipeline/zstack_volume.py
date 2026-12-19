@@ -137,11 +137,11 @@ MEASURED_ON_GPU = "an NVIDIA L4"
 #: A field larger than 2048 x 2048 is not covered. :func:`pipeline.parallelism.volume_worker_cap` caps the wells in
 #: parallel by the free memory of the GPUs against it.
 VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000,
-                                         "cellpose_3d_crops": 2_000_000_000}
+                                         "cellpose_3d_crops": 2_350_000_000}
 #: The key of a nanowell run that segments crops (``--nanowell_segment_scope nanowells``) in native 3-D: a crop is far smaller than a
-#: field, and the GPU holds one crop at a time (``segment_many`` loops over them). M8 (NVIDIA L4) read 1.5 GB of peak allocated
-#: memory for 32 crops of 160 x 160 x 11, which with the caching allocator's ×1.3 (as for the other keys) is 1.95 GB, rounded up
-#: to 2.0 GB as the field figures are. A tile scope
+#: field, and the GPU holds one crop at a time (``segment_many`` loops over them). M8 (NVIDIA L4) read 1,506 MB of peak
+#: allocated memory for a crop of 160 x 160 at 5 and at 11 planes alike, but loading the model peaked higher, at 2,345 MB,
+#: and every worker loads it before its first crop; so the figure is the load's, 2.35 GB, which the crops never exceed. A tile scope
 #: segments whole tiles and keeps ``cellpose_3d``'s field figure.
 NANOWELL_CROPS_KEY = "cellpose_3d_crops"
 

@@ -22,8 +22,9 @@ from util.acquisition_record import new_record, new_timepoint, read_record_file,
 #: at 11 (17.3 s and 18.2 s a crop), and the slower measured time a tile is 0.052 s.
 M8_TILES = {5: 335, 11: 353}
 SECONDS_A_TILE = 0.052
-#: M8 read 1.5 GB for those 32 crops; the caching allocator's x1.3 is 1.95 GB, rounded up to 2.0. A field's figure is 4.5 GB.
-GPU_BYTES_CROPS = 2_000_000_000
+#: M8 read 1,506 MB for a crop at 5 and at 11 planes, but loading the model peaked at 2,345 MB, so a crop worker is budgeted the
+#: load's 2.35 GB (N14, Q152). A field's figure is 4.5 GB.
+GPU_BYTES_CROPS = 2_350_000_000
 GPU_BYTES_FIELD = 4_500_000_000
 MOSAIC = [(0.0, 0.0), (630.0, 0.0), (0.0, 630.0), (630.0, 630.0)]     # 2 x 2 tiles of 700 px with the declared 10 % overlap
 
@@ -151,7 +152,7 @@ def test_the_sentence_states_the_time_the_nanowells_the_tiles_the_planes_and_the
     assert cost.seconds == pytest.approx(crops * 353 * SECONDS_A_TILE)
     minutes = round(crops * 353 * SECONDS_A_TILE / 60)
     assert _sentence(cost) == (f"About {minutes} minutes for up to {crops:,} nanowells in 2 wells (4 tiles \u00d7 11 planes), "
-                               "segmentation on one GPU (measured on an NVIDIA L4), and about 2.0 GB of GPU memory at a time.")
+                               "segmentation on one GPU (measured on an NVIDIA L4), and about 2.4 GB of GPU memory at a time.")
 
 
 def test_the_sentence_names_the_timepoints_when_there_are_several():
@@ -228,7 +229,7 @@ def test_the_preflight_states_time_and_gpu_memory(tab, qtbot, tmp_path, monkeypa
     tiles = z * along(side) ** 2 + 2 * side * along(z) * along(side)
     seconds = crops * tiles * SECONDS_A_TILE
     expected = (f"Nanowells: About {seconds / 3600:.1f} hours for up to {crops:,} nanowells in 1 well (4 tiles \u00d7 11 planes), "
-                "segmentation on one GPU (measured on an NVIDIA L4), and about 2.0 GB of GPU memory at a time.")
+                "segmentation on one GPU (measured on an NVIDIA L4), and about 2.4 GB of GPU memory at a time.")
     assert expected in logged, logged
 
 
@@ -278,8 +279,9 @@ def test_free_gpu_memory_does_not_raise_the_tile_threads_the_host_memory_holds_t
 
 
 def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_figure(monkeypatch):
-    """``fit_volume_workers`` (the run's cap on wells in parallel) reads the same key the preflight states: 2.0 GB for crops, so a
-    GPU with 9 GB free holds 4 wells where the field's 4.5 GB would hold 2; a whole-tile scope keeps the field's."""
+    """``fit_volume_workers`` (the run's cap on wells in parallel) reads the same key the preflight states: 2.35 GB for crops (the
+    model load's peak, N14), so a GPU with 9 GB free holds 3 wells where the field's 4.5 GB would hold 2, and one with 4.5 GB
+    free holds 1 where the crops' own 1.5 GB (or the 2.0 GB once budgeted) would hold 2; a whole-tile scope keeps the field's."""
     import logging
 
     import pipeline.parallelism as parallelism
@@ -293,9 +295,12 @@ def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_fig
         kwargs = {"z_spec": None} if spec is None else {"z_spec": None, "_nanowell": spec}
         return fit_volume_workers(plan, kwargs, [], 8, 1, log, segmentation_method="cellpose", available=10 ** 12)
 
-    assert cap({"segment_scope": "nanowells"}) == 4
+    assert cap({"segment_scope": "nanowells"}) == 3
     assert cap({"segment_scope": "tile"}) == 2
     assert cap(None) == 2                                           # a plate run: the field figure
+    monkeypatch.setattr(parallelism, "visible_gpu_free_bytes", lambda: [4_500_000_000])
+    assert cap({"segment_scope": "nanowells"}) == 1                 # every worker loads the model first: 2.35 GB each
+    monkeypatch.setattr(parallelism, "visible_gpu_free_bytes", lambda: [9_000_000_000])
 
     # The options as the run builds them: the default whole-tile scope leaves segment_scope out of the options, and an
     # absent scope is the tile scope, so it must keep the field figure.
@@ -310,6 +315,6 @@ def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_fig
         return nanowell_options_from_args(args, refused)
 
     assert cap(run_spec("--nanowell_segment_scope", "tile")) == 2
-    assert cap(run_spec("--nanowell_segment_scope", "nanowells")) == 4
+    assert cap(run_spec("--nanowell_segment_scope", "nanowells")) == 3
 
 

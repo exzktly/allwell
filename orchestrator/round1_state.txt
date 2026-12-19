@@ -395,3 +395,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [21:49] K15 Opus REJECT (log line breaks marker guard + matches BatchLedger regex; memmaps outlive close; dup; summary/page items required; budget a floor). k15_fix.md; Sonnet K15 r2 started (Files amended: tracking_launch, process_microscopy, pipeline_runner, marker test, collect, caption_compute). Sonnet: G5, K15r2. Opus: K7, G2 reviews.
 [21:53] G2 Opus REJECT (F1 unmeasured drift as 0.00; M3/M6 survive; seam blend memory 1.8-3.3 GiB unbudgeted; tile-scope cost undercount; B=sample). g2_fix.md; Sonnet G2 r2 starting.
 [21:54] K7 Opus REJECT (4 existing tests fail; false 'of N' on cut; motility 3-D untested; 2 dups). k7_fix.md written; start when a Sonnet slot frees (running: G5, K15r2, G2r2).
+[22:01] K15 r2 done ffe3cdb8f (controller.py added to Files); Opus K15 r2 review started. K7 r2 Sonnet started. Sonnet: G5, G2r2, K7r2. Opus: K15 r2.
+[22:03] G2 r2 done e635bc493 (fused_crop 712->34 MiB, F1-F5 fixed); Opus G2 r2 review started. Sonnet: G5, K7r2 (1 free; nothing unblocked: K8 waits K7, N12 waits G2). Opus: K15r2, G2r2.

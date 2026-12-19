@@ -238,3 +238,18 @@ def test_the_fit_check_names_every_well_and_timepoint_that_does_not_fit(tmp_path
     nl.refuse_unfitting_folder(tmp_path, [("A01", "A01.zip")],
                                lambda _z: {"tiles": [{"well": "A01", "timepoint": "0h", "field": "F0"}]}, error)
     assert len(said) == 1, "a folder that fits was refused"
+
+
+def test_a_field_a_later_build_added_is_left_out_when_an_entry_is_read():
+    """An entry written by a newer build may carry a dataclass field this build does not have; it is dropped and the
+    field's default stands, rather than ``TypeError: unexpected keyword`` stopping the run (tracker G5 review)."""
+    from pipeline.nanowell_lattice import LatticeFit
+
+    fit = LatticeFit(**{f.name: (f.default if f.default is not dataclasses.MISSING else None)
+                        for f in dataclasses.fields(LatticeFit)})
+    arrays: list = []
+    encoded = nl._encode(fit, arrays, {})
+    encoded["f"].append(["a_field_from_the_future", 3])
+    decoded = nl._decode(encoded, arrays, [])
+    assert isinstance(decoded, LatticeFit)
+    assert decoded == fit

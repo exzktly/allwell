@@ -123,7 +123,11 @@ def _decode(data, arrays, made: list):
     if data.get("dc") in _CLASSES:
         module, qualname = data["dc"].split(":")
         cls = getattr(importlib.import_module(module), qualname)
-        return cls(**{name: _decode(v, arrays, made) for name, v in data["f"]})
+        # A field a later build added is left out, so an older build reads a newer folder's entry rather than raising
+        # on an unexpected keyword; the field's default stands in for it. (Builds before this rule raise TypeError on
+        # LatticeFit.index_scatter / index_mean, which a newer build writes: a downgrade, accepted, tracker G5.)
+        known = {f.name for f in dataclasses.fields(cls)}
+        return cls(**{name: _decode(v, arrays, made) for name, v in data["f"] if name in known})
     raise ValueError(f"an entry names {data.get('dc')!r}, which is not a class an entry may hold")
 
 

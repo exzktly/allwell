@@ -13176,14 +13176,19 @@ every tile at its recorded position:
   each tile's basis is the precision-weighted combination of its own fit and the
   other tiles' (`LatticeFit.index_scatter` is how far apart a fit's sites lie,
   in lattice steps; the precision is that over the residual variance,
-  `nanowell_lattice.basis_precision`). A well-fitted tile keeps its own basis; a
-  thin one takes the well's, and its phase origin is read again through it from
-  the centroid of its sites (`LatticeFit.index_mean`, `reread_phase`). A fit
+  `nanowell_lattice.basis_precision`), its own included, so every tile is given
+  the same mean: a thin fit barely moves it and a well-fitted one dominates it.
+  Each tile's phase origin is read again through that basis from the centroid
+  of its sites (`LatticeFit.index_mean`, `reread_phase`). Because a well-fitted
+  tile is given the mean too, a pitch that drifts across the well costs a little:
+  no worse at 0.2 %/mm, a worst tile of 1.0 px at 0.5 %/mm and 2.0 px at 1 %/mm
+  (against 0.3 to 0.8 px unshared), gradients of 3.5 % or more across a 7 mm
+  well that a moulded array does not have. A fit
   whose basis is not one lattice with the best-determined fit's contributes
   nothing to the others'. On rendered plates, 6-site fits differed from the
   well's basis by 6 to 9 um per vector.
-- **A sigma that grows with the step** (`lattice_sigma`). The basis' covariance
-  (twice the inverse precision, `nanowell_lattice.basis_covariance`) is taken
+- **A sigma that grows with the step** (`lattice_sigma`). The shared basis' covariance
+  (twice the inverse of the summed precision, computed in `shared_bases`) is taken
   along the whole-vector step `n` the pair chose, and the two tiles' errors are
   treated as fully shared; the distance reading each phase through the shared
   basis moved it is added in quadrature, because that disagreement (a tile's
@@ -13191,7 +13196,10 @@ every tile at its recorded position:
   fit across a long step is weighted down against the overlap and the tile's
   neighbours, and across a short step still counts. The statistical sigma alone
   was not enough: a 6-site fit claimed 1.8 um over a step it was 21 um wrong
-  on.
+  on. Measured end to end, the shared basis does the placing: with the step term
+  removed every probed plate places its tiles to the same 0.01 px, so the
+  step-aware sigma is a hedge for a pair whose shared basis is still loose, and
+  only its unit tests pin it.
 
 On rendered 3 x 3 and 2 x 4 plates (4.3 um/px, ten seeds each) no
 lattice-placed tile is more than 0.77 px from the rendered truth; at 1.0 to

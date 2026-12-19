@@ -263,7 +263,7 @@ class LatticeFit:
     #: The scatter matrix of the inlier sites' lattice indices about their mean, ``(Sqq, Sqr, Srr)``: how far apart
     #: the fitted sites lie, in lattice steps. A basis fitted to sites spread over a few steps is uncertain by the
     #: residual over this spread, and a position read ``n`` steps from the fit's origin by ``n`` times that
-    #: (:func:`basis_covariance`). ``None`` when the fit was not made by :func:`fit_lattice`.
+    #: (see :func:`basis_precision`). ``None`` when the fit was not made by :func:`fit_lattice`.
     index_scatter: tuple[float, float, float] | None = None
     #: The mean lattice index ``(q, r)`` of the inlier sites relative to :attr:`phase_origin` (which is the site nearest
     #: their centroid, so each is within about half a step). The fit passes through the sites' centroid, which is
@@ -430,16 +430,6 @@ def basis_precision(fit: LatticeFit, rms_floor: float = 0.0) -> np.ndarray:
     rms = max(fit.rms_residual or 0.0, rms_floor)
     variance = max(rms ** 2 * n / (2.0 * max(n - 3, 1)), 1e-12)
     return scatter / variance
-
-
-def basis_covariance(fit: LatticeFit, rms_floor: float = 0.0) -> np.ndarray:
-    """The 2 x 2 matrix ``M`` with which a position read ``(nq, nr)`` lattice steps from the fit's origin carries a
-    variance of ``n @ M @ n`` (um^2, both axes together) from the fitted basis alone: twice the inverse of
-    :func:`basis_precision`, one inverse per axis."""
-    try:
-        return 2.0 * np.linalg.inv(basis_precision(fit, rms_floor))
-    except np.linalg.LinAlgError:
-        return np.full((2, 2), math.inf)
 
 
 def fit_lattice(points, *, expected_pitch=None, kind="hex", mirrored=False,

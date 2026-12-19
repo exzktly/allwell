@@ -276,10 +276,15 @@ def shared_bases(fits: dict) -> dict[str, SharedBasis]:
     strip, has a basis that is loose in the very direction a long step multiplies (on rendered plates, 6-site fits
     differed from the well's by 6-9 um per vector against a statistical 0.7 um, because the sites a corner tile holds
     are cut by the tile's edge). Each tile's basis is the precision-weighted combination of its own fit and the others'
-    (:func:`pipeline.nanowell_lattice.basis_precision`): a well-fitted tile keeps its own and a thin one takes the
-    well's, and its phase origin is read again through that basis (:func:`pipeline.nanowell_lattice.reread_phase`).
+    (:func:`pipeline.nanowell_lattice.basis_precision`), its own included: every tile takes the same mean, which
+    a thin fit barely moves and a well-fitted one dominates, and its phase origin is read again through that basis (:func:`pipeline.nanowell_lattice.reread_phase`).
     A fit whose basis differs from the best-determined fit's by more than :data:`BASIS_MISMATCH_FRACTION` of a pitch
     is not one lattice with it and adds nothing to the others', though it is still given theirs.
+
+    Because a well-fitted tile is given the mean too, a lattice whose pitch drifts across the well is placed slightly
+    worse than with each tile's own basis: measured on rendered 3 x 3 plates, no worse at a scale gradient of
+    0.2 %/mm, a worst tile of 0.9-1.0 px at 0.5 %/mm and 1.8-2.0 px at 1 %/mm (against 0.3-0.8 px unshared), which
+    is 3.5 % or more across a 7 mm well and not what a moulded array has.
     """
     if not fits:
         return {}

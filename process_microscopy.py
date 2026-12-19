@@ -69,7 +69,9 @@ from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_setting
 from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, plate_kept, read_prior_z_block, run_z_spec
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
-from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
+from pipeline.tracking_launch import (
+    set_tracking_block, track_finished_well, tracking_block_from_options, untracked_field_lines,
+)
 from util.image_exts import GROUP_IMAGE_EXTS, is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours, sort_key as _tp_sort_key
 from util.well_token import canonical_well_label as _canonical_well_label, is_well_archive
@@ -2166,6 +2168,16 @@ def _run_well_worker_pool(
         for name, fovs in partial_wells.items():
             log.warning("  %s — %d failed FOV-group(s): %s",
                         name, len(fovs), ", ".join(fovs))
+    # Not a partial well and not a reason to exit non-zero: the well's measurements are whole, and re-running it with
+    # --incremental would track nothing more. Read from the records on disk for every well in the folder, not only the
+    # wells this run processed: a field an earlier run left untracked is still untracked in the dataset the user holds,
+    # and an --incremental run that processed other wells must not read as though the dataset were fully tracked.
+    if shared_kwargs_template.get("_track") is not None:
+        not_tracked = untracked_field_lines(output_dir)
+        if not_tracked:
+            log.warning("Wells with fields not tracked (their measurements are complete; each field's reason is in brackets):")
+            for line in not_tracked:
+                log.warning("  %s", line)
     # Surfaced to main() so a run with per-well failures sets a non-zero exit
     # code — otherwise an all-failed run exits 0 and the remote layer treats it
     # as success and cleans up the inputs (audit E5).

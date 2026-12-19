@@ -149,6 +149,10 @@ ROSTER: dict[str, list[tuple]] = {
         [((W,), "I", "note", "")],     # the well is left unsealed and says nothing of being done: the run is suspending
     "Well %s: not tracked (%s).": [((W, "the tracking environment is not ready"), "I", "untracked",
                                    "not tracked: the tracking environment is not ready")],
+    # one field of a tracked well that was not tracked (record status skipped or failed): the other fields are tracked
+    # and the measurements are whole, so the plate is unchanged. It must not read as a partial well ("— PARTIAL"), which
+    # would paint the well partial here and list it in a remote batch's ledger as having lost FOV-groups.
+    "Well %s: field %s not tracked (%s).": [((W, "1", "too large to track"), "W", "note", "")],
     "Well %s: removing stale tmp dir %s": [((W, ".tmp"), "W", "note", "")],
     "Well %s: resuming from %d FOV checkpoint(s) in %s": [((W, 3, ".s"), "I", "note", "")],
     "Well %s — keeping its %d FOV checkpoint(s) for the resume.": [((W, 3), "I", "note", "")],

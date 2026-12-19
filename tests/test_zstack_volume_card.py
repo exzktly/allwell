@@ -333,6 +333,7 @@ def _remote_tracking(tab) -> None:
 def test_the_form_says_which_model_a_whole_volume_is_linked_with(tab, qtbot, tmp_path):
     """The note under *Model* is shown only while a tracked run would measure a Whole volume, names the model that links
     it, and leaves the person's own *Model* choice alone."""
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     _remote_tracking(tab)

@@ -625,12 +625,13 @@ class FieldScratch:
         return mapped
 
     def close(self) -> None:
-        """Remove the folder and whatever is left in it; harmless when none was made."""
-        import shutil
+        """Remove the folder and whatever is left in it; harmless when none was made. It goes through the delete layer,
+        held to the parent the folder was made in, so nothing outside the scratch this object created can be removed."""
+        from util.safe_delete import safe_rmtree
 
         folder, self._folder = self._folder, None
         if folder is not None:
-            shutil.rmtree(folder)
+            safe_rmtree(folder, inside=folder.parent)
 
 
 def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str:

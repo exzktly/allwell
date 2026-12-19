@@ -406,3 +406,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [22:44] G2 r3 Opus REJECT (non-square seam tiles undercounted ~1.3-1.7x; constant no margin; +26-47% time). g2_fix3.md (shape, hold w only, margin); Sonnet G2 r4 started.
 [22:55] deleted-tree failures found on pr-next 007688340: FieldScratch.close rmtree (K15), test_zstack_nanowell_volume_controls not in roster (N10), volume_card tracking test lacks importorskip. Fixed locally, tests running (b599r5xdt). G5 r2 done dce0288541; Opus review started.
 [23:00] pushed 0886c3e41 (deleted-tree fixes, K7 done). Deleted-tree re-run b0d8o711j. G2 r4 done bd447e43a; Opus re-review started. Opus: G5 review, G2 review. Sonnet: K8.
+[23:18] G5 ACCEPT (fixes inline, tests b7kziylhn). G2 r4 REJECT (square side rounds up at some px sizes) -> g2_fix4.md; Sonnet r5 starting.

@@ -595,6 +595,9 @@ def test_the_drift_sentence_says_how_many_of_the_tiles_sampled_and_of_the_well_i
     assert "the median over 7 of the 9 tile(s) sampled (of 25 in the well)." in nr.drift_sentence(block)
     del block["tiles_total"]
     assert "the median over 7 of the 9 tile(s) sampled." in nr.drift_sentence(block)
+    block["tiles_total"] = 9                                         # every tile of the well was sampled: nothing to say of the rest
+    assert "the median over 7 of the 9 tile(s) sampled." in nr.drift_sentence(block)
+    assert "in the well" not in nr.drift_sentence(block)
 
 
 def test_the_plane_drift_holds_one_tiles_stack_at_a_time():

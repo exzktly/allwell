@@ -79,8 +79,9 @@ def _sites_the_run_measures(record: dict, well="A01", timepoint="0h", pitch=172.
     return total - round(np.mean([f for _t, f in owned])), total
 
 
-def _seam_tiles_the_run_blends(record: dict, well="A01", timepoint="0h", pitch=172.0, diameter=98.75) -> int:
-    """How many seam tiles a run blends over one placed (well, timepoint): its blend sites at the 8 lattice offsets, binned the way
+def _seam_tiles_the_run_blends(record: dict, well="A01", timepoint="0h", pitch=172.0, diameter=98.75, by_phase=False):
+    """How many seam tiles a run blends over one placed (well, timepoint), at most (the largest over the 8 lattice offsets; *by_phase*
+    gives each offset's): its blend sites at the 8 lattice offsets, binned the way
     ``nanowell_seams.seam_tiles`` bins them (a bin as wide as a real tile less ``2 * (radius + surround)``, never under a pitch), written
     out here rather than read from the estimate."""
     import math
@@ -108,7 +109,7 @@ def _seam_tiles_the_run_blends(record: dict, well="A01", timepoint="0h", pitch=1
             points += [(x, y) for x in xs]
         blend = ownership_report(plan, np.array(points), diameter, diameter / 10).blend_indices
         counts.append(len({(math.floor(points[i][0] / step[0]), math.floor(points[i][1] / step[1])) for i in blend}))
-    return round(np.mean(counts))
+    return counts if by_phase else max(counts)
 
 
 _NO_SEAM, ALL_SITES = _sites_the_run_measures(_record(11))
@@ -156,6 +157,7 @@ def test_a_whole_tile_scope_costs_every_tile_and_every_seam_tile():
     along = ceil(1.2 * 700 / 256)
     tiles = 33 * along * along + 700 * 1 * along + 700 * 1 * along
     assert (cost.scope, cost.crops, cost.gpu_bytes) == ("tile", 2 * (4 + seam_tiles), GPU_BYTES_FIELD)
+    assert cost.seam_tiles == 2 * seam_tiles                         # the sentence splits the tiles into placed and seam
     assert cost.seconds == pytest.approx(2 * (4 + seam_tiles) * tiles * SECONDS_A_TILE)
 
 
@@ -196,11 +198,39 @@ def test_the_sentence_names_the_timepoints_when_there_are_several():
     assert f"for up to {4 * PER_PLAN:,} nanowells in 2 wells over 2 timepoints (4 tiles" in _sentence(cost)
 
 
+def test_the_seam_tile_count_is_the_largest_over_the_lattice_offsets_not_their_mean():
+    """The fixture's well A01 bins 0, 0, 0, 0, 3, 3, 6 and 7 seam tiles at its eight offsets (mean 2): the count the cost states
+    is the 7, so "up to" is true of every offset; the mean would be below what four of the eight lattices blend."""
+    from pipeline.nanowell_seams import seam_tile_estimate, seam_surround_um
+    from pipeline.tile_grid import place_from_record, tiles_from_record
+
+    record = _record(11)
+    by_phase = _seam_tiles_the_run_blends(record, by_phase=True)
+    assert sorted(by_phase) == [0, 0, 0, 0, 3, 3, 6, 7] and round(sum(by_phase) / 8) == 2
+    tiles, size, pixel, overlap = tiles_from_record(record, "A01", "0h")
+    plan = place_from_record(tiles, tile_size_px=size, pixel_size_um=pixel, declared_overlap_percent=overlap)
+    surround = seam_surround_um(98.75, 172.0, float(pixel["x"]))
+    assert seam_tile_estimate(plan, 172.0, 98.75, 9.875, surround) == 7
+
+
+def test_the_seam_surround_is_one_function_the_run_and_the_cost_both_call(monkeypatch):
+    """The surround a seam tile keeps (the crop half-width and half a pitch) decides the bins, so the run and the card's count must
+    not each write it: the value is the formula, and replacing the function changes the count the cost states."""
+    import pipeline.nanowell_seams as seams
+    from pipeline.nanowell_measure import template_half
+
+    assert seams.seam_surround_um(98.75, 172.0, 0.75) == template_half(98.75 / 2 / 0.75) * 0.75 + 0.5 * 172.0
+    tile = {**OPTS, "nanowell_segment_scope": "tile"}
+    honest = nanowell_volume_cost(_record(11), tile, planes=11).seam_tiles
+    monkeypatch.setattr(seams, "seam_surround_um", lambda diameter, pitch, px: 0.0)
+    assert nanowell_volume_cost(_record(11), tile, planes=11).seam_tiles != honest
+
+
 def test_a_whole_tile_scope_is_worded_without_crops():
     sentence = _sentence(nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11))
     seam_tiles = _seam_tiles_the_run_blends(_record(11))
-    assert (f"for {2 * (4 + seam_tiles)} tiles (seam tiles included) in 2 wells (4 tiles \u00d7 11 planes), segmentation of each whole "
-            "tile on one GPU") in sentence
+    assert (f"for up to {2 * (4 + seam_tiles)} tiles ({2 * 4} placed and up to {2 * seam_tiles} seam tiles) in 2 wells "
+            "(4 tiles a well \u00d7 11 planes), segmentation of each whole tile on one GPU") in sentence
     assert "nanowells" not in sentence and sentence.endswith("and about 4.5 GB of GPU memory at a time.")
 
 
@@ -336,7 +366,7 @@ def test_a_seam_tile_of_a_stack_costs_its_covering_stacks_in_the_tile_threads(mo
     prep.images["seam:0"] = np.zeros((100, 100), np.float32)
     held = 2 * sum(img.nbytes for img in prep.images.values())
     monkeypatch.setattr(run, "_thread_share", lambda: held + int(2.5 * per_thread))
-    assert run._seam_blend_bytes(11, pixels, 2) == 4 * 11 * pixels * 2 + pixels * 8
+    assert run._seam_blend_bytes(11, pixels, 2) == 4 * 11 * pixels * 2 + 11 * pixels * 4 + pixels * 110
     assert run._tile_threads_why(prep)[0] == 1                       # a seam tile's blend is counted: not two
 
 

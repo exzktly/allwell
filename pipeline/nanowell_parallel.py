@@ -381,7 +381,9 @@ class NanowellVolumeCost:
     memory the run holds at a time (``VOLUME_GPU_PEAK_BYTES`` of the run's key). *crops* is the nanowells the run segments (an upper
     bound: the array is taken to fill the tiles) or, when *scope* is ``tile``, the tiles it segments whole. *wells*, *tiles* (the
     most any well and timepoint holds), *planes* and *timepoints* say what the figures were made of; *native_3d* whether Cellpose
-    follows flows in three axes (else it stitches planes). No host memory is stated: M8 recorded none."""
+    follows flows in three axes (else it stitches planes). *seam_tiles*, under the tile scope, is how many of *crops* are seam
+    tiles the run blends (at most: :func:`pipeline.nanowell_seams.seam_tile_estimate`); the rest are placed tiles.
+    No host memory is stated: M8 recorded none."""
     seconds: float
     gpu_bytes: int
     wells: int
@@ -391,6 +393,7 @@ class NanowellVolumeCost:
     crops: int
     scope: str
     native_3d: bool
+    seam_tiles: int = 0
 
 
 def volume_gpu_key(native: bool, scope: str) -> str:
@@ -433,8 +436,8 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     work an anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of
     plane. The method and anisotropy are the run's own (``plan_volume``)."""
     from pipeline.nanowell_run import plate_pitch_diameter
-    from pipeline.nanowell_measure import crop_side_px, template_half
-    from pipeline.nanowell_seams import seam_tile_estimate
+    from pipeline.nanowell_measure import crop_side_px
+    from pipeline.nanowell_seams import seam_surround_um, seam_tile_estimate
     from pipeline.tile_grid import seam_site_estimate
     from pipeline.zstack_volume import (
         NATIVE_3D_SECONDS_PER_TILE, STITCHED_SECONDS_PER_MEGAPIXEL_PLANE, VOLUME_GPU_PEAK_BYTES, cellpose_3d_tiles, plan_volume,
@@ -454,15 +457,17 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     plan = plan_volume(volume_args(opts), record, depth=None)
     native = plan.volume_method == "3d" and plan.scale.anisotropy is not None
     resize = str(opts.get("nanowell_resize") or "cell").strip() != "none"
-    units = tiles = 0
+    units = tiles = seam_total = 0
     seconds = 0.0
     for placed, size, pixel in plans:
         cell_px = cell_um / float(pixel["x"]) if resize else 0.0
         if scope == "tile":
             # Every real tile is segmented whole, and so is every seam tile the run blends for the sites on a seam.
-            surround = template_half(diameter / 2 / float(pixel["x"])) * float(pixel["x"]) + 0.5 * pitch
+            surround = seam_surround_um(diameter, pitch, float(pixel["x"]))
             rows, cols = int(size["y"]), int(size["x"])
-            count = len(placed.placements) + seam_tile_estimate(placed, pitch, diameter, margin, surround)
+            seam = seam_tile_estimate(placed, pitch, diameter, margin, surround)
+            count = len(placed.placements) + seam
+            seam_total += seam
         else:
             _seams, total = seam_site_estimate(placed, pitch, diameter, margin)
             rows = cols = crop_side_px(diameter / 2, float(pixel["x"]))
@@ -476,5 +481,5 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
         return None
     return NanowellVolumeCost(
         seconds=seconds, gpu_bytes=VOLUME_GPU_PEAK_BYTES[volume_gpu_key(native, scope)], wells=len({tile["well"] for tile in record["tiles"]}), tiles=tiles, planes=planes,
-        timepoints=len({tile["timepoint"] for tile in record["tiles"]}), crops=units, scope=scope, native_3d=native)
+        timepoints=len({tile["timepoint"] for tile in record["tiles"]}), crops=units, scope=scope, native_3d=native, seam_tiles=seam_total)
 

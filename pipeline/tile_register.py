@@ -1068,29 +1068,48 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     weight = np.zeros((n, n))
     counts = {}
     covered_any = np.zeros((n, n), dtype=bool)
-    # The sampling geometry is the crop's, so it is made once per tile; a tile's pixels are read one plane at a time
-    # below, so a stack's float64 copy is one plane of it and never the whole of it.
-    sampled = []
-    for name in sorted(tiles):
+
+    def geometry(name):
+        """``(u, v, w)`` of tile *name* at the crop's pixels, or ``None`` when the tile covers none of them."""
         image, left, top = tiles[name]
-        stack = np.asarray(image).reshape(planes, *np.shape(image)[-2:])
-        height, width = stack.shape[1:]
+        height, width = np.shape(image)[-2:]
         u = (gx - left) / pixel_size_um - 0.5
         v = (gy - top) / pixel_size_um - 0.5
         inside = (u >= 0) & (u <= width - 1) & (v >= 0) & (v <= height - 1)
         if not inside.any():
+            return None
+        w = u + 1                                     # the distance to the tile's nearest edge, made in place
+        for edge in (width - u, v + 1, height - v):
+            np.minimum(w, edge, out=w)
+        np.maximum(w, 1e-3, out=w)
+        w[~inside] = 0.0
+        return u, v, w, inside
+
+    # The sampling geometry is the crop's, so it is the same for every plane. A 2-D crop keeps it from the first pass to
+    # the second. A stack's is made again for each plane instead of being held: three float64 arrays of the crop's size per
+    # covering tile (96 bytes a pixel for four tiles) are the largest thing a seam tile's blend holds, and making them
+    # costs less than the interpolation they feed. The arithmetic is the same either way, so the result is too.
+    kept = {}
+    sampled = []
+    for name in sorted(tiles):
+        made = geometry(name)
+        if made is None:
             continue
-        ramp = np.minimum.reduce([u + 1, width - u, v + 1, height - v])
-        w = np.where(inside, np.maximum(ramp, 1e-3), 0.0)
-        sampled.append((stack, u, v, w))
+        u, v, w, inside = made
         weight += w
         covered_any |= inside
         counts[name] = int((inside & disk).sum())
+        sampled.append(name)
+        if depth is None:
+            kept[name] = (u, v, w)
+        del made, u, v, w, inside
     crop = np.full((planes, n, n), np.nan, dtype=np.float32)
     ok = weight > 0
     for k in range(planes):
         total = np.zeros((n, n))
-        for stack, u, v, w in sampled:
+        for name in sampled:
+            u, v, w = kept[name] if name in kept else geometry(name)[:3]
+            stack = np.asarray(tiles[name][0]).reshape(planes, *np.shape(tiles[name][0])[-2:])
             total += ndimage.map_coordinates(np.asarray(stack[k], dtype=np.float64), [v, u], order=1, mode="nearest") * w
         crop[k][ok] = (total[ok] / weight[ok]).astype(np.float32)
     if depth is None:

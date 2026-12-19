@@ -114,6 +114,17 @@ def _pixels(extent_um: float, pixel_size_um: float) -> int:
     return max(int(round(extent_um / pixel_size_um)), 1)
 
 
+def blend_square(width_px: int, height_px: int, pixel_size_um: float) -> tuple[float, int]:
+    """``(side µm, side pixels)`` of the square a seam tile of *width_px* × *height_px* is blended on: the longer side, which
+    ``fused_crop`` makes ``n`` pixels across, ``n`` being the longer side or one more (``tile_register.fused_crop_pixels``).
+    :func:`_blend` blends on it and ``pipeline.nanowell_run._seam_blend_bytes`` counts the memory of it, so the two cannot
+    disagree about how large the square is."""
+    from pipeline.tile_register import fused_crop_pixels
+
+    side = max(width_px, height_px) * pixel_size_um
+    return side, fused_crop_pixels(side, pixel_size_um)
+
+
 def _blend(centre, size, tiles: dict, pixel_size_um: float) -> tuple[np.ndarray, tuple[float, float]]:
     """``(image, (left, top) µm)``: the *size* ``(width, height)`` µm rectangle about *centre*, as many pixels as a
     tile of that size has, blended from *tiles*; a pixel no tile covers takes the image's median, so the measurement
@@ -123,10 +134,10 @@ def _blend(centre, size, tiles: dict, pixel_size_um: float) -> tuple[np.ndarray,
     from pipeline.tile_register import fused_crop
 
     nw, nh = _pixels(size[0], pixel_size_um), _pixels(size[1], pixel_size_um)
-    side = max(nw, nh) * pixel_size_um
+    side, n = blend_square(nw, nh, pixel_size_um)
     blended = fused_crop(centre, side, tiles, pixel_size_um)
     square = np.asarray(blended.crop, dtype=np.float32)
-    oy, ox = (square.shape[-2] - nh) // 2, (square.shape[-1] - nw) // 2
+    oy, ox = (n - nh) // 2, (n - nw) // 2
     image = np.ascontiguousarray(square[..., oy:oy + nh, ox:ox + nw])
     for plane in (image[None] if image.ndim == 2 else image):          # views: filling one fills the image
         finite = np.isfinite(plane)

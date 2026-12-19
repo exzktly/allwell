@@ -2178,33 +2178,48 @@ def _stack_bytes(planes: int, pixels: int, itemsize: int = _STACK_PIXEL_BYTES) -
 #: layout. :func:`pipeline.nanowell_seams._blended_loader` holds each covering tile's whole stack while it blends them.
 SEAM_BLEND_TILES = 4
 
-#: What blending a seam tile holds a pixel of the blend's square (``S`` × ``S``, ``S`` the longer side of the seam tile: the
-#: blend asks ``pipeline.tile_register.fused_crop`` for a square and crops the tile's rectangle from it), whatever the depth,
+#: What blending a seam tile holds a pixel of the blend's square (``S`` × ``S``, ``S`` the side ``pipeline.nanowell_seams.blend_square``
+#: gives: the seam tile's longer side, or one more where ``fused_crop``'s rounding up adds a pixel; the blend asks
+#: ``pipeline.tile_register.fused_crop`` for that square and crops the tile's rectangle from it), whatever the depth,
 #: beyond the covering tiles' stacks and the blended output: the sampling geometry of ``fused_crop`` (the crop's pixel centres,
 #: each covering tile's weights, the accumulated weight, the coordinates ``u`` and ``v`` of the plane being interpolated and what
 #: ``map_coordinates`` copies). Measured with ``tracemalloc`` over four uint16 tiles and one seam tile at 600², 1024² and 2048²
-#: and at 600 × 450 and 2048 × 1536, at 3 to 60 planes: 117 bytes a pixel of ``S²`` at 2048², 121 at 1024² and 134 at 600² (a
-#: fixed few MiB of the interpolation's own overhead weighs more on a small tile); 150 leaves a margin over the largest.
+#: and at 600 × 450 and 2048 × 1536, at 3 to 60 planes: 117 bytes a pixel of ``S²`` at 2048², 121 at 1024² and 134 at 600²;
+#: 150 leaves a margin over the largest. What a bytes-a-pixel figure cannot hold is the interpolation's own fixed overhead, which
+#: weighs more the smaller the tile (14 MiB measured at 256² and 3 planes, 37 at 300² and 60 against 10 and 33 stated on this
+#: figure alone): :data:`SEAM_BLEND_FIXED_BYTES` is that.
 SEAM_BLEND_BYTES_PER_PX = 150
+
+#: The fixed part of what a blend holds, whatever the tile's size: ``fused_crop``'s per-call arrays and the interpolation's own
+#: overhead, which the bytes a pixel do not cover below about 512². 8 MiB brings the 256² / 3-plane measurement (14 MiB) under
+#: the figure with room.
+SEAM_BLEND_FIXED_BYTES = 8 * 2 ** 20
 
 #: The bytes a pixel of one blended plane takes: ``fused_crop`` makes ``float32`` whatever the tiles' dtype.
 SEAM_BLEND_OUTPUT_ITEMSIZE = 4
 
 
-def _seam_blend_bytes(planes: int, shape: tuple[int, int], itemsize: int = _STACK_PIXEL_BYTES) -> int:
-    """What a thread that blends a seam tile of *planes* planes and *shape* ``(height, width)`` holds on top of
-    :func:`_stack_bytes`: the stacks of up to ``SEAM_BLEND_TILES`` covering tiles, as read (*itemsize* bytes a pixel), and,
-    of the blend's square (``S`` = the longer side; ``fused_crop`` is asked for a square), the output at
-    ``SEAM_BLEND_OUTPUT_ITEMSIZE`` a pixel a plane and the working set (``SEAM_BLEND_BYTES_PER_PX`` a pixel). When the tile
-    is not square the rectangle is then copied out of the square (``float32``, one copy of the tile's own planes, as the
-    square is still held), which is added. ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
+def _seam_blend_bytes(planes: int, shape: tuple[int, int], itemsize: int = _STACK_PIXEL_BYTES, *,
+                      pixel_size_um: float) -> int:
+    """What a thread that blends a seam tile of *planes* planes and *shape* ``(height, width)`` at *pixel_size_um* holds on
+    top of :func:`_stack_bytes`: the stacks of up to ``SEAM_BLEND_TILES`` covering tiles, as read (*itemsize* bytes a pixel),
+    and, of the blend's square (``pipeline.nanowell_seams.blend_square``, the side the blend itself uses: the longer side, or
+    one more where the crop rounds up), the output at ``SEAM_BLEND_OUTPUT_ITEMSIZE`` a pixel a plane and the working set
+    (``SEAM_BLEND_BYTES_PER_PX`` a pixel), plus ``SEAM_BLEND_FIXED_BYTES``. When the square is not the tile's own
+    ``height`` × ``width`` the rectangle is copied out of it (``float32``, one copy of the tile's own planes), which is added;
+    for a non-square tile that counts the copy as made while the square is still held, so the figure is an upper bound there
+    (the working set is mostly freed by then). ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
+    from pipeline.nanowell_seams import blend_square
+
     if planes <= 1:
         return 0
     height, width = int(shape[0]), int(shape[1])
-    pixels, square = height * width, max(height, width) ** 2
+    pixels, side = height * width, blend_square(width, height, pixel_size_um)[1]
+    square = side * side
     output = planes * square * SEAM_BLEND_OUTPUT_ITEMSIZE
-    copied = 0 if height == width else planes * pixels * SEAM_BLEND_OUTPUT_ITEMSIZE
-    return SEAM_BLEND_TILES * planes * pixels * itemsize + output + square * SEAM_BLEND_BYTES_PER_PX + copied
+    copied = 0 if (side, side) == (height, width) else planes * pixels * SEAM_BLEND_OUTPUT_ITEMSIZE
+    return (SEAM_BLEND_TILES * planes * pixels * itemsize + output + square * SEAM_BLEND_BYTES_PER_PX
+            + SEAM_BLEND_FIXED_BYTES + copied)
 
 
 def _stack_read_bytes(record: dict, tp, itemsize: int = _STACK_PIXEL_BYTES) -> int:
@@ -2313,15 +2328,15 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
     if prep.cellpose and not gpu_in_use():
         return 1, "Cellpose has no GPU here and uses every core itself"
     pixels = max((np.asarray(img).size for img in prep.images.values()), default=0)
-    seam_shape = max((np.shape(img)[-2:] for t, img in prep.images.items() if is_seam_tile(t)), default=None,
-                     key=lambda shape: max(shape) ** 2)
+    seam_shapes = {tuple(np.shape(img)[-2:]) for t, img in prep.images.items() if is_seam_tile(t)}
     share = _thread_share()
     if not pixels or share is None:
         return threads, f"the worker's {threads} threads"
     held = 2 * sum(np.asarray(img).nbytes for img in prep.images.values())
     planes = int(getattr(prep, "stack_planes", 0) or 0)
     itemsize = int(getattr(prep, "stack_itemsize", 0) or _STACK_PIXEL_BYTES)
-    seams = _seam_blend_bytes(planes, seam_shape, itemsize) if seam_shape is not None else 0
+    seams = max((_seam_blend_bytes(planes, shape, itemsize, pixel_size_um=prep.located.pixel_size_um)
+                 for shape in seam_shapes), default=0)          # the timepoint's tile pixel size, as the blend uses
     fits = (share - held) // (pixels * TILE_WORK_BYTES_PER_PX + _stack_bytes(planes, pixels, itemsize) + seams)
     if fits < threads:
         return max(1, fits), _with_planes(f"memory: {share / 2 ** 30:.1f} GB for the worker's threads, "

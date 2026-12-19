@@ -9,7 +9,7 @@ and looked at. This file is deleted by the pull request that closes its last row
 
 States: `todo`, `doing`, `done`, `declined` (with the reason).
 
-Counts are read from the rows: `grep -c '| done |'` and so on; they are not typed here.
+Counts are read from the rows (count the rows whose State column says done, todo and so on); they are not typed here.
 
 | # | Slides | What the chapter lacks | Where it goes | State | Evidence |
 |---|---|---|---|---|---|
@@ -20,7 +20,7 @@ Counts are read from the rows: `grep -c '| done |'` and so on; they are not type
 | 5 | 6, 7 | How a nanowell is seeded (one DC loaded with the well's molecule, zero to three T cells at random) and followed over time (nanowell 417, 2 → 8 T cells, FC 4; the midway image is not used) | §1, with a figure | done | §1 "One nanowell, followed over time": seeding, nanowell 417, 2 → 4 → 8, midway unused; figure nanowell |
 | 6 | 8, 9 | The example plate drawn as beeswarms: one column per well, 1 blue dot = 10 nanowells, every nanowell past the cutoff drawn in orange; the cutoff pooled from all control nanowells; wells are never merged | §4 opening, new figure beside Figure 13 | done | §4 opening: one pooled cutoff, wells never merged, counts of all four conditions; figure beeswarm |
 | 7 | 9, 22, 24 | The example plate's three molecules A, B and C (B 9, 10, 64, 13; C 13, 15, 15, 14) as real molecules of one donor, with their results; the chapter's treated wells T1–T4 named as molecule A's | §4.1, §5 | todo | |
-| 8 | 10 | The well-level causes of r in this assay (which T-cell precursors a well happens to receive, each well's own batch of DCs, plate position, imaging); a count of 20 or more at r = 0.002 (6 % of untreated wells) beside 0.3 % and 15 % | §3.2, §3.3 | todo | |
+| 8 | 10 | The well-level causes of r in this assay (which T-cell precursors a well happens to receive, each well's own batch of DCs, plate position, imaging); a count of 20 or more at r = 0.002 (6 % of untreated wells) beside 0.3 % and 15 % | §3.2, §3.3 | done | §3.2 the assay’s own causes (T-cell sampling, DC batch, plate position, imaging); §3.3 r = 0.002 gives SD about 5 and 6 % |
 | 9 | 11, 20 | The algorithm as six steps on one page, run for A and for B side by side; only the gap δ is tested, r is never tested but decides the test | §4.1, new summary table | todo | |
 | 10 | 13 | The worked table from average count to rate, odds and log-odds for control and A | §4.1 step 3 | todo | |
 | 11 | 14 | One well scored under two guesses: P(K = 7) is 0.090 at 1.0 % and 0.00003 at 2.4 %; the one-rate guess with r = 0 scores log L = −32.3 | §4.1 step 5 | todo | |
@@ -33,8 +33,8 @@ Counts are read from the rows: `grep -c '| done |'` and so on; they are not type
 | 18 | 24 | Benjamini–Hochberg worked on A, C and B (p 0.00008, 0.041, 0.17 → q 0.00024, 0.061, 0.17); 14 % family-wise for three null molecules; the correction runs within each donor | §5 | todo | |
 | 19 | 26 | Caution: a shift of the whole distribution also raises the count (made-up well, K = 35); check medians; the seeding look-alike; per-well normalisation is off | §4.5 | todo | |
 | 20 | 27 | Choosing the cutoff: the 95th / 99th / 99.9th trade-off table, declared in advance, the other two reported beside it | new §4.7 | todo | |
-| 21 | 28 | The precision of r from four wells: three simulated sets with true r = 0.01 giving 0.001, 0.005, 0.016; half the time below half the truth | §3.4 | todo | |
-| 22 | 29 | How precisely a group's rate is known: more nanowells levels off (±0.70, 0.52, 0.50) while more wells keeps shrinking (±0.74, 0.35, 0.26) | §3.5 | todo | |
+| 21 | 28 | The precision of r from four wells: three simulated sets with true r = 0.01 giving 0.001, 0.005, 0.016; half the time below half the truth | §3.4 | done | §3.4: three simulated sets at true r = 0.01 give 0.001, 0.005, 0.016; below half the truth about half the time |
+| 22 | 29 | How precisely a group's rate is known: more nanowells levels off (±0.70, 0.52, 0.50) while more wells keeps shrinking (±0.74, 0.35, 0.26) | §3.5 | done | §3.5: ±0.70 / 0.52 / 0.50 against ±0.74 / 0.35 / 0.26; figure precision |
 | 23 | 30 | Simpler tests on the example plate: pooled Fisher, Welch t-test and rank test against this test for A, C and B | §4.4 or new box | todo | |
 | 24 | 31 | How far to trust p: per-design false-call rates (4 + 4 to 8 + 8), z had to pass 1.91 for a true 5 %, C treated as not shown | §7 | todo | |
 | 25 | 32 | Molecule B's well at 64: two readings, what the test can and cannot say, what would tell them apart | §4.1, box | todo | |

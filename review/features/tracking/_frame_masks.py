@@ -46,6 +46,18 @@ def original_mask(ctx, cache: dict, well: str, fov: str, timepoint: str) -> np.n
     return frame_load.load_mask_array(ctx, cache, well, timepoint, fov)
 
 
+def original_stack(ctx, cache: dict, well: str, fov: str, timepoint: str) -> np.ndarray | None:
+    """The label stack the pipeline wrote for a field-frame as a whole, with no correction applied: for a whole-volume run its
+    ``ZYX`` stack (every plane, so a new cell's label is minted against all of them and cannot collide with a cell the archive
+    holds on another plane), else :func:`original_mask`."""
+    if not volume_mask.is_volume(ctx):
+        return original_mask(ctx, cache, well, fov, timepoint)
+    _prime(ctx, cache, well)
+    ref = frame_load.mask_ref(cache, well, timepoint, fov)
+    found = None if ref is None else volume_mask.stack_of(ref, volume_mask.source_planes(ctx)[0])
+    return None if found is None else found[0]
+
+
 def frame_mask(ctx, cache: dict, well: str, fov: str, timepoint: str, decode_errors: set | None = None) -> np.ndarray | None:
     """The effective label image of one field-frame, or ``None`` when the pipeline's label image is not on this
     machine. *decode_errors* gets ``(well, timepoint, fov)`` when a label image that was found would not decode."""

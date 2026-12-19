@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsPat
                                QWidget)
 
 from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
+from review.features.tracking.z_note_compute import PROJECTION_EDIT
 from review.features.tracking import editor_items_view as items
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
@@ -254,7 +255,8 @@ class EditorTools:
             refusal = _remeasure_reads.refusal_for(Path(out_dir), getattr(dataset, "in_dir", None), editor.well)
         else:
             refusal = "" if not editor.well else "this dataset has no output folder"
-        self.mask_reason = tc.mask_tools_reason(refusal)
+        # A projection is look-only: its outlines are footprints, which no tool can edit (the plane is where a cell is drawn).
+        self.mask_reason = tc.mask_tools_reason(refusal) or (PROJECTION_EDIT if editor.projection() else None)
         self._sync_buttons()
         if self.mask_reason and self.tool in tc.MASK_TOOLS:
             self._buttons[self.tool].setChecked(False)
@@ -813,7 +815,7 @@ class EditorTools:
             op = self._mask_op("redraw", tp, label=label, polygon=polygon)
             words = f"Redrew cell {label}."
         else:
-            frame = _frame_masks.original_mask(self._editor.ctx, self._editor._cache, self._editor.well, self._editor.fov, tp)
+            frame = _frame_masks.original_stack(self._editor.ctx, self._editor._cache, self._editor.well, self._editor.fov, tp)
             if frame is None:
                 self._report("There is no frame to edit here.", hc.REFUSED)
                 return
@@ -837,6 +839,12 @@ class EditorTools:
         return out
 
     def _mask_op(self, kind: str, timepoint: str, **keys: object) -> dict:
+        """A mask operation of this frame. In a whole-volume run a drawn shape (``add``, ``redraw``) is of the plane on show,
+        and says so (``plane_index``, the acquisition index the Z bar names), which is what V5's engine places it by; an erase
+        or a merge acts on the whole cell and names no plane."""
+        z = self._editor.z()
+        if z.volume and kind in tc.PLANE_OPS:
+            keys = {**keys, "plane_index": z.plane}
         return tc.mask_op(kind, self._editor.fov, timepoint, self._stamp([timepoint]), tc.new_id(), **keys)
 
     def _track_op(self, kind: str, timepoints, **cells: object) -> dict:

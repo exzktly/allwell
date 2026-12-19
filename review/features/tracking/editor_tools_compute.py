@@ -167,6 +167,10 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
+#: The mask operations that draw a shape on one plane of a whole-volume run's frame (they carry ``plane_index``).
+PLANE_OPS = ("add", "redraw")
+
+
 def mask_op(kind: str, fov: str, timepoint: str, frames: Mapping[str, str], batch: str, **keys: object) -> dict:
     """One mask operation of one field-frame, carrying its own id (so undo can name it)."""
     return {"id": new_id(), "op": kind, "fov": fov, "timepoint": timepoint, "frames": dict(frames), "source": SOURCE,

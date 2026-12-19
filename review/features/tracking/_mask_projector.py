@@ -111,7 +111,9 @@ def _signature(ctx, well: str, report) -> tuple:
 
 def _labels(ctx, well: str, fov: str, timepoint: str):
     """``(original, effective, "")``: the archive's label image of the field-frame and the same with the saved edits applied,
-    or ``(None, None, why)``.
+    or ``(None, None, why)``. A whole-volume run's field-frame is its ``ZYX`` stack of measured planes, each page edited at its
+    own acquisition plane (``read_label_stack`` and ``effective_frame``'s *plane_indices*), never one plane of it: the cells a
+    plan re-measures are the whole volume's.
 
     The filename schema and separator are the sidecar's, each falling back to the well's record
     (:func:`effective_mask.filename_parameters`), which is what ``effective_frame`` and the store do.
@@ -125,10 +127,11 @@ def _labels(ctx, well: str, fov: str, timepoint: str):
         entry = effective_mask.frame_index(archive, schema=schema, sep=sep).get((normalize_fov(fov), timepoint))
         if entry is None:
             return None, None, NO_FRAME
-        original = effective_mask.read_label_frame(archive, entry.member)
+        original, planes = effective_mask.read_label_stack(archive, entry.member)
     except Exception as exc:
         return None, None, f"the label archive could not be read ({type(exc).__name__}: {exc})"
-    result = effective_mask.effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep)
+    result = effective_mask.effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep,
+                                           plane_indices=planes)
     if result.problem:
         return None, None, result.problem
     return original, result.mask, ""

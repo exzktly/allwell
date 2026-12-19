@@ -37,11 +37,14 @@ def preview(
     mask_of: Callable[[str, str], np.ndarray | None],
     checksum_of: Callable[[str, str], str | None],
     problem_of: Callable[[object], str | None],
+    planes_of: Callable[[str, str], Sequence[int] | None] | None = None,
 ) -> MaskEditReport:
     """The joined report of applying *ops*, each frame's operations against ``mask_of(fov, timepoint)``.
 
     *checksum_of* gives the archive's checksum of a frame (``None`` when it cannot be checked, which stales nothing) and
-    *problem_of* the writer's reason to refuse an operation (``None`` when it would accept it).
+    *problem_of* the writer's reason to refuse an operation (``None`` when it would accept it). A whole-volume run's frame is
+    a ``ZYX`` stack, and *planes_of* gives the acquisition plane of each of its pages (``None``: ``0 .. n-1``), which each pixel
+    operation's ``plane_index`` is placed by, so a stack with a cut or strided set of planes is judged as the writer will apply it.
     """
     refused: list[tuple[int, str, str]] = []
     groups: dict[tuple[str, str], list[tuple[int, dict]]] = {}
@@ -68,7 +71,8 @@ def preview(
         if mask is None:
             not_applicable.extend((op["id"], REASON_NO_FRAME) for _i, op in members)
             continue
-        _after, report = apply_mask_edits(mask, [op for _i, op in members], checksum_of(fov, timepoint))
+        _after, report = apply_mask_edits(mask, [op for _i, op in members], checksum_of(fov, timepoint),
+                                         plane_indices=None if planes_of is None else planes_of(fov, timepoint))
         applied += report.applied
         stale += report.stale
         unknown += report.unknown

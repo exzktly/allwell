@@ -1038,6 +1038,14 @@ class FusedCrop:
     fused: bool = True                      # the row's flag: measured from a blend, not one tile
 
 
+def fused_crop_pixels(diameter_um: float, pixel_size_um: float, *, margin_um: float = 0.0) -> int:
+    """The side, in pixels, of the square :func:`fused_crop` makes for a *diameter_um* site at *margin_um*: the crop's
+    ``2 * (diameter / 2 + margin)`` µm over the pixel, rounded up, so a side of ``S`` pixels asked back in µm can come out as
+    ``S + 1`` when the division lands just above ``S`` in floating point (1536 pixels of 0.2 µm give 1537). It is the one place
+    that arithmetic is written; whoever has to know the crop's size before making it (the seam blend's memory) calls it."""
+    return int(math.ceil(2 * (diameter_um / 2 + margin_um) / pixel_size_um))
+
+
 def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float, *,
                margin_um: float = 0.0) -> FusedCrop:
     """One crop for a site no single tile holds, blended from every tile that covers it.
@@ -1059,7 +1067,7 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     depth = _require_2d_or_volume(tiles)
     planes = 1 if depth is None else depth
     half = diameter_um / 2 + margin_um
-    n = int(math.ceil(2 * half / pixel_size_um))
+    n = fused_crop_pixels(diameter_um, pixel_size_um, margin_um=margin_um)
     cx, cy = float(site_xy_um[0]), float(site_xy_um[1])
     xs = cx - half + (np.arange(n) + 0.5) * pixel_size_um
     ys = cy - half + (np.arange(n) + 0.5) * pixel_size_um

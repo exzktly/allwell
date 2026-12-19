@@ -38,7 +38,7 @@ from review.features.tracking import editor_legend_compute as lc
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import link_state_compute as states
 from review.features.tracking import problem_search_compute as psc
-from review.features.tracking import strip_compute
+from review.features.tracking import strip_compute, units_compute
 
 #: What a measurement that was not made reads, wherever it is shown. Never ``0``: zero is a measurement.
 NOT_MEASURED = "not measured"
@@ -408,6 +408,21 @@ def _status(label: int, rows: FrameRows | None, track_edited: bool) -> tuple[str
     return tuple(out)
 
 
+Z_POSITION = "Z position"
+
+
+def z_position_of(links: pd.DataFrame | None, fov: str, timepoint: str, label: int, um_per_plane_index: float | None,
+                  depth: int | None) -> str:
+    """The cell's *Z position* line (``12.5 µm (plane 6 of 11)``, ``plane 6 of 11 · Z step not recorded``), or ``""`` when the
+    cell has none: a 2-D dataset (its links have no ``z_index``), a cell the links do not hold, or one with no Z position."""
+    if links is None or not len(links) or "z_index" not in links.columns:
+        return ""
+    found = links[(links["fov"].astype(str) == str(fov)) & (links["timepoint"].astype(str) == str(timepoint))
+                  & (links["nucleus_id"] == int(label))]
+    z = as_number(found["z_index"].iloc[0]) if len(found) else None
+    return "" if z is None else units_compute.z_position_text(z, um_per_plane_index, depth)
+
+
 def build_cell(
     label: int,
     timepoint: str,
@@ -424,11 +439,13 @@ def build_cell(
     focused: bool = False,
     cell_states: Mapping[int, str] | None = None,
     focus_label: str = "Edge focus",
+    z_position: str = "",
 ) -> CellState:
     """The state for cell *label* of the frame *timepoint*: *rows* is what the worker read for that frame (``None`` while it is
     being read), *tracks* ``overlay_compute.track_ids``, *entries* the window's saved edits, *cell_states* the link state of
     every cell of the frame (what ``same_state`` is made from), *focus_label* the name of the focus line (``Edge focus``,
-    or ``Edge focus (on the max projection)`` when the dataset measured it on a projection)."""
+    or ``Edge focus (on the max projection)`` when the dataset measured it on a projection), *z_position* the words of a
+    whole-volume run's :func:`z_position_of` (the first line of the measurements; ``""`` for a 2-D dataset adds none)."""
     track_id = tracks.get((str(timepoint), int(label)))
     parent = strip_compute.parent_of(links, fov, timepoint, label)
     daughters = strip_compute.daughters_of(links, fov, timepoint, label)
@@ -436,6 +453,8 @@ def build_cell(
     row = None if rows is None else rows.rows.get(label)
     reasons = {} if rows is None else rows.reasons.get(label, {})
     shown, folded = measures_of(row, reasons, focus_label)
+    if z_position:
+        shown = (Measure(Z_POSITION, z_position), *shown)
     notes: list[str] = []
     if rows is None:
         notes.append(READING)

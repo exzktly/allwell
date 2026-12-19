@@ -9,6 +9,9 @@ the well's own clock.
 when every usable well has a pixel size, and times are hours only when every one has hours, so one header is true of
 every row. A well's values are converted with its own pixel size and interval where the page is in those units.
 
+**Planes.** A table of a whole-volume run has a *Planes* column after *Straightness*: the planes the track's cells span, in
+plane numbers (``4 to 8``, ``6``), as ``units_compute.planes_text`` words them. A 2-D dataset's table has no such column.
+
 **Which tracks.** A track none of whose cells is included is left out, as everywhere on the page. *Net displacement*,
 *Path* and *Straightness* are written for a track every one of whose cells is included, because the stored values count
 the steps of cells the page has since excluded; with a cell excluded they are not computed, and the cell is empty. *Speed*
@@ -33,7 +36,7 @@ FATE_WORDS = {"divided": "divided", "present_at_end": "present at end", "before_
 
 #: The columns that are text, by header (they carry no unit, so the name is the same in every units); they sort as text.
 #: Every other column is a number, and an empty cell is one that was not computed.
-_TEXT_HEADERS = frozenset({"Well", "Field", "Start", "Fate", "Corrected"})
+_TEXT_HEADERS = frozenset({"Well", "Field", "Start", "Fate", "Planes", "Corrected"})
 
 #: Decimal places: times and lengths one, speed and straightness two.
 _ONE, _TWO = 1, 2
@@ -70,14 +73,20 @@ def _whole(value) -> str:
     return "" if value is None or pd.isna(value) else str(int(value))
 
 
-def headers(units: units_compute.Units, *, corrected: bool) -> list:
-    """The table's header for *units*: the labels of ``units_compute.to_display`` for the four quantities it converts."""
+#: The header of the column a whole-volume run adds: the planes a track spans, in plane numbers (``4 to 8``).
+PLANES = "Planes"
+
+
+def headers(units: units_compute.Units, *, corrected: bool, planes: bool = False) -> list:
+    """The table's header for *units*: the labels of ``units_compute.to_display`` for the four quantities it converts. *planes*
+    adds the ``Planes`` column (a whole-volume run's) after Straightness."""
     empty = pd.DataFrame({c: pd.array([], dtype="float64")
                           for c in ("path_px", "net_px", "mean_step_px", "cycle_frames")})
     labels = units_compute.to_display(empty, units)[1]
     unit = units_compute.header_unit(units, "time")
     out = ["Well", "Field", "Track", "Parent", "Lineage", "Gen.", f"First ({unit})", f"Last ({unit})", "Frames", "Start",
            "Fate", labels["cycle"], labels["speed"], labels["net"], labels["path"], "Straightness"]
+    out = out + [PLANES] if planes else out
     return out + ["Corrected"] if corrected else out
 
 
@@ -117,7 +126,16 @@ def _keeps(row, well_id: str, start: str, fate: str, needle: str) -> bool:
     return True
 
 
-def _row(well_id: str, well, row, display, speed, units_time_known: bool, edited: set | None) -> list:
+def _planes_of(row) -> str:
+    """The planes a track spans as ``units_compute.planes_text`` words; empty for a track with no Z position (a well that is
+    not a volume run's, or a track of cells with none), never a plane the data does not give."""
+    first, last = row.get("z_first"), row.get("z_last")
+    if first is None or last is None or pd.isna(first) or pd.isna(last):
+        return ""
+    return units_compute.planes_text(first, last)
+
+
+def _row(well_id: str, well, row, display, speed, units_time_known: bool, edited: set | None, planes: bool = False) -> list:
     track = int(row["track_id"])
     whole = bool(row["all_included"])
     out = [
@@ -130,6 +148,8 @@ def _row(well_id: str, well, row, display, speed, units_time_known: bool, edited
         _text(display["net"] if whole else None, _ONE), _text(display["path"] if whole else None, _ONE),
         _text(row["straightness"] if whole else None, _TWO),
     ]
+    if planes:
+        out.append(_planes_of(row))
     if edited is not None:
         out.append("yes" if track in edited else "")
     return out
@@ -152,6 +172,7 @@ def table_rows(wells: dict, units: dict, *, start: str = "", fate: str = "",
     usable = {w: wells[w] for w in sorted(wells) if wells[w].status.kind == "usable"}
     edited = {w: _edited_tracks(wd) for w, wd in usable.items()}
     corrected = any(edited.values())
+    planes = any("z_first" in wd.table.columns for wd in usable.values())
     page = next(iter(units.values()), units_compute.make_units(None, "", None))
     time_known = page.time == "h"
     rows: list = []
@@ -162,7 +183,8 @@ def table_rows(wells: dict, units: dict, *, start: str = "", fate: str = "",
         if kept.empty:
             continue
         display, _labels = units_compute.to_display(kept, units[well_id])
-        speeds = motility_compute.display_speeds(motility_compute.track_speeds(wd, 0), units[well_id])[0]
+        speeds = motility_compute.display_speeds(
+            motility_compute.track_speeds(wd, 0, three_d=units[well_id].distances_3d), units[well_id])[0]
         n_all += len(kept)
         n_one += int((kept["n_cells"] == 1).sum())
         converted = display[["cycle", "net", "path"]].to_dict("records")
@@ -170,9 +192,9 @@ def table_rows(wells: dict, units: dict, *, start: str = "", fate: str = "",
             if not _keeps(row, well_id, start, fate, needle):
                 continue
             rows.append(_row(well_id, wd, row, shown, speeds.get(int(row["track_id"])), time_known,
-                             edited[well_id] if corrected else None))
+                             edited[well_id] if corrected else None, planes))
             keys.append((well_id, int(row["track_id"])))
-    header = headers(page, corrected=corrected)
+    header = headers(page, corrected=corrected, planes=planes)
     return TrackTable(header, rows, keys, n_all, n_one, len(usable), bool(start or fate or needle),
                       tuple(h not in _TEXT_HEADERS for h in header))
 

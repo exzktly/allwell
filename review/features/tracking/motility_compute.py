@@ -72,15 +72,19 @@ def counted_steps(cells: pd.DataFrame) -> pd.DataFrame:
     return c.assign(counted=same & adjacent & both & c["step_px"].notna().to_numpy())
 
 
-def track_speeds(well, min_steps: int) -> pd.Series:
+def track_speeds(well, min_steps: int, *, three_d: bool = False) -> pd.Series:
     """The mean ``step_px`` of each kept track's counted steps, by ``track_id``, in pixels per frame.
 
-    A kept track with no counted step has no entry: it was not measured, which is not a speed of 0.
+    With *three_d* (the page's units say a whole-volume run's distances are in 3-D, ``Units.distances_3d``) and a well whose
+    cells have their ``step_um``, the mean of that instead, in micrometres per frame, named ``mean_step_um`` so that
+    ``units_compute.to_display`` does not scale it again. A kept track with no counted step has no entry: it was not measured,
+    which is not a speed of 0.
     """
     _seen, kept = kept_tracks(well, min_steps)
     c = counted_steps(well.cells)
     c = c[c["counted"].to_numpy(dtype=bool) & c["track_id"].isin(kept["track_id"].astype("int64")).to_numpy()]
-    return c.groupby("track_id")["step_px"].mean().rename("mean_step_px").astype("float64")
+    column, name = ("step_um", "mean_step_um") if three_d and "step_um" in c.columns else ("step_px", "mean_step_px")
+    return c.groupby("track_id")[column].mean().rename(name).astype("float64")
 
 
 def track_straightness(well, min_steps: int) -> pd.Series:
@@ -95,7 +99,7 @@ def track_straightness(well, min_steps: int) -> pd.Series:
 
 def display_speeds(speeds: pd.Series, units) -> tuple[pd.Series, str]:
     """*speeds* (pixels per frame) in the page's unit through row H4's ``to_display``, and its axis label."""
-    shown, labels = units_compute.to_display(pd.DataFrame({"mean_step_px": speeds}), units)
+    shown, labels = units_compute.to_display(pd.DataFrame({speeds.name or "mean_step_px": speeds}), units)
     return shown["speed"], labels["speed"]
 
 
@@ -113,15 +117,19 @@ def effective_lag(well, max_lag_steps: int) -> int:
     return max(1, min(int(max_lag_steps), (len(well.timepoints) - 1) // 2))
 
 
-def well_msd(well, msd_min_steps: int, max_lag_steps: int) -> pd.DataFrame:
+def well_msd(well, msd_min_steps: int, max_lag_steps: int, units=None) -> pd.DataFrame:
     """``track_tables.mean_squared_displacement`` of the included cells of the tracks seen in at
     least *msd_min_steps* frames (:func:`kept_tracks`; this box is a track's length too, so it counts as the other
-    does), to :func:`effective_lag`: columns ``lag`` (frames), ``msd_px2`` and ``n_tracks`` (kept in the data, not drawn)."""
+    does), to :func:`effective_lag`: columns ``lag`` (frames), ``msd_px2`` and ``n_tracks`` (kept in the data, not drawn); with
+    *units* whose distances are 3-D (``Units.distances_3d``) and cells that hold ``z_index``, ``msd_um2`` too, in three dimensions."""
     _seen, kept = kept_tracks(well, msd_min_steps)
     cells = well.cells
     cells = cells[cells["included"].to_numpy(dtype=bool) & cells["track_id"].isin(kept["track_id"].astype("int64")).to_numpy()]
+    scales = {}
+    if units is not None and units.distances_3d and "z_index" in cells.columns:
+        scales = {"um_per_px": units.um_per_px, "um_per_plane_index": units.um_per_plane_index}
     return track_tables.mean_squared_displacement(cells, well_timepoints=well.timepoints,
-                                                  max_lag=effective_lag(well, max_lag_steps))
+                                                  max_lag=effective_lag(well, max_lag_steps), **scales)
 
 
 def display_msd(msd: pd.DataFrame, units) -> tuple[np.ndarray, np.ndarray, tuple] | None:
@@ -131,8 +139,11 @@ def display_msd(msd: pd.DataFrame, units) -> tuple[np.ndarray, np.ndarray, tuple
     if not have.any():
         return None
     frames = msd["lag"].to_numpy(dtype="int64")[have]
-    return (units_compute.scale_lag(frames, units), units_compute.scale_msd(msd["msd_px2"].to_numpy()[have], units),
-            tuple(int(f) for f in frames))
+    if units.distances_3d and "msd_um2" in msd.columns:     # computed in 3-D already, in micrometres squared
+        values = msd["msd_um2"].to_numpy(dtype="float64")[have]
+    else:
+        values = units_compute.scale_msd(msd["msd_px2"].to_numpy()[have], units)
+    return units_compute.scale_lag(frames, units), values, tuple(int(f) for f in frames)
 
 
 # --- Paths -----------------------------------------------------------------------------------------------------
@@ -280,13 +291,13 @@ def collect_motility(wells: dict, groups, *, min_steps: int, msd_min_steps: int,
         data.counts["all"] += len(seen)
         data.counts["kept"] += len(kept)
         data.counts["msd_kept"] += len(kept_tracks(wd, msd_min_steps)[1])
-        speed, data.speed_label = display_speeds(track_speeds(wd, min_steps), units)
+        speed, data.speed_label = display_speeds(track_speeds(wd, min_steps, three_d=units.distances_3d), units)
         data.speed[well] = speed
         data.straightness[well] = track_straightness(wd, min_steps)
         data.speed_median[well] = median_or_none(speed)
         data.straightness_median[well] = median_or_none(data.straightness[well])
         data.first_timepoint[well] = {int(t): str(tp) for t, tp in zip(wd.table["track_id"], wd.table["first_timepoint"])}
-        data.msd[well] = display_msd(well_msd(wd, msd_min_steps, max_lag_steps), units)
+        data.msd[well] = display_msd(well_msd(wd, msd_min_steps, max_lag_steps, units), units)
     data.length_unit = next(iter(data.units.values())).length if data.units else "px"
     for name, members in data.group_wells.items():
         data.speed_value[name] = group_value(data.speed_median[w] for w in members)

@@ -47,6 +47,7 @@ __all__ = [
     "frame_index",
     "load_effective_mask",
     "read_label_frame",
+    "read_label_stack",
 ]
 
 log = logging.getLogger("review")
@@ -164,6 +165,27 @@ def read_label_frame(archive: Path, member: str, *, plane: int | None = None) ->
         if plane not in held:
             raise ValueError(f"{member} holds the plane(s) {held}; plane {plane} was not measured.")
         return _one_plane(st, held.index(plane), member)
+
+
+def read_label_stack(archive: Path, member: str) -> tuple[np.ndarray, tuple[int, ...] | None]:
+    """``(labels, plane_indices)`` of one label member as the whole object a cell is in: ``YX`` and ``None`` for a one-page member
+    (a 2-D run's mask), ``ZYX`` and the acquisition plane index of each page for a stack (a whole-volume run's ``_labels``,
+    ``range(depth)`` when the member records none).
+
+    The reader of a caller that works on every plane at once, which :func:`read_label_frame` refuses: the track store, which
+    applies a well's mask edits to the whole volume and places a created cell in three dimensions. Each page must be a grey 2-D
+    image, as in :func:`read_label_frame`."""
+    from pipeline.zstack import open_stack
+
+    with zipfile.ZipFile(archive) as zf:
+        data = zf.read(member)
+    with open_stack(data) as st:
+        if st.depth == 1:
+            return _one_plane(st, 0, member), None
+        held = st.plane_indices
+        held = list(range(st.depth)) if held is None else held
+        pages = [_one_plane(st, page, member) for page in range(st.depth)]
+    return np.stack(pages), tuple(int(i) for i in held)
 
 
 def _one_plane(stack, page: int, member: str) -> np.ndarray:

@@ -8279,3 +8279,13 @@ def test_the_placement_guard_names_the_set_it_reads_by_glob_and_includes_itself(
         _write(tmp_path, name, "")
     assert [p.name for p in guard.zstack_test_files(tmp_path)] == ["test_one_image_reader.py", "test_zstack_a.py"]
     assert Path(guard.__file__).name in [p.name for p in guard.zstack_test_files()]
+
+
+def test_the_removed_tracked_run_sentence_guard_fires_on_a_file_saying_it_and_clears_one_that_does_not(tmp_path):
+    """``tests.test_zstack_tracking_film`` (K8): no source file says that tracked runs measure a projection."""
+    from tests.test_zstack_tracking_film import THE_REMOVED_SENTENCE, files_saying
+
+    says = _write(tmp_path, "says.py", f'NOTE = "{THE_REMOVED_SENTENCE}"\n')
+    quotes = _write(tmp_path, "quotes.py", f'"""\n{THE_REMOVED_SENTENCE}\n"""\n')
+    silent = _write(tmp_path, "silent.py", 'NOTE = "Tracked runs measure the plane the Z bar names."\n')
+    assert files_saying(THE_REMOVED_SENTENCE, [says, quotes, silent]) == ["says.py", "quotes.py"]

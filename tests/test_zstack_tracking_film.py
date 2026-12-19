@@ -1,0 +1,273 @@
+"""K8: the film and the mask editor on a whole-volume run: a plane by default, projections look-only.
+
+The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant (K11) written with its raw stacks (``with_images``) and the
+``z`` block a whole-volume run puts in ``pipeline_info.json`` (the fixture writes none). Its raw and corrected images hold
+``100 + 10 * page`` on the background and ``1000 + 100 * i + 10 * page`` on a cell (``i`` the timepoint index, ``page`` the stack
+position), so the page a frame was read from is the number in its pixels. ``UNEVEN`` holds acquisition planes 1, 2, 4, 5 and 9 of
+ten: the middle of the planes *measured* is acquisition plane 4 (page 2). A default that took half the number of planes measured
+(plane 2, page 1) or half the ten acquired (plane 5, page 3) reads another page and is seen. The tracker's own example (planes
+0, 2, 4, 6 of depth 8) cannot tell the middle measured plane from ``depth // 2``: both are 4.
+
+Every test enters through the page's real builder (``build_page``), and what is asserted is what reached the picture: the pixels the
+film read, the ``dashed`` flag and ink of the painted frame, the saved operation and the effective stack.
+"""
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("tifffile")
+
+from PySide6.QtCore import QPointF, Qt  # noqa: E402
+
+from review.data import track_store, volume_mask  # noqa: E402
+from review.domain.z_view import ZView  # noqa: E402
+from review.features.tracking import controller, viewer_view  # noqa: E402
+from review.features.tracking.z_note_compute import PROJECTION_EDIT  # noqa: E402
+from tests._repo_scan import python_sources  # noqa: E402
+from tests.fixtures.tracked_dataset import build_tracked_dataset, timepoint_token  # noqa: E402
+from tests.test_tracking_editor import _press_correct, _shown  # noqa: E402
+from tests.test_tracking_viewer import _focus, write_recoverable_settings  # noqa: E402
+from tests.test_tracking_editor_tools import _draw, _rect  # noqa: E402
+
+UNEVEN = (1, 2, 4, 5, 9)        # page 2 (acquisition plane 4) is the middle of the planes measured; 2 is half their number, 5 half of the ten
+CUT = (1, 3, 5, 7, 9)           # a Subset-cut run: acquisition plane 5 is page 2
+THE_REMOVED_SENTENCE = "Tracked runs measure a projection."
+
+
+@pytest.fixture(autouse=True)
+def clean_memo():
+    track_store.clear_memo()
+    yield
+    track_store.clear_memo()
+
+
+@pytest.fixture(autouse=True)
+def desk():
+    from PySide6.QtCore import QRect
+
+    from core import phone_layout
+    from tests._screens import FakeScreen
+
+    phone_layout.set_on(False)
+    with FakeScreen(QRect(0, 0, 1440, 900)):
+        yield
+    phone_layout.set_on(False)
+
+
+def _add_raw_plane(archive: Path, after_page: int, plane_index: int) -> None:
+    """Rewrite every raw stack of *archive* holding one more plane, acquisition plane *plane_index*, after page *after_page*: a plane
+    the run did not measure (a range or a stride left it out) that the files still hold. Its pixels are the page before it plus 5, so
+    a cell on it reads ``1000 + 100 * i + 25`` where page 2's reads ``+ 20``. The label members are untouched (the tracking record
+    holds their checksums, and an archive rewritten would read as out of date)."""
+    from pipeline import zstack
+    from pipeline.zstack import write_stack
+
+    with zipfile.ZipFile(archive) as zf:
+        members = {name: zf.read(name) for name in zf.namelist()}
+    for name in [n for n in members if n.endswith(".tif")]:
+        path = archive.parent / "_raw_member.tif"
+        path.write_bytes(members[name])
+        with zstack.open_stack(path) as st:
+            planes = list(st.plane_indices or range(st.depth))
+            stack = np.stack([zstack.read_plane(path, i) for i in range(st.depth)])
+        path.unlink()
+        new = np.concatenate([stack[: after_page + 1], stack[after_page: after_page + 1] + 5, stack[after_page + 1:]])
+        planes.insert(after_page + 1, plane_index)
+        buffer = io.BytesIO()
+        write_stack(buffer, new, z_step_um=1.0, plane_indices=planes)
+        members[name] = buffer.getvalue()
+    with zipfile.ZipFile(archive, "w") as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+
+
+def _record_kept(dataset_dir: Path, kept) -> None:
+    """Say in the acquisition record that the raw files hold planes *kept* (what the Z bar numbers its pages by)."""
+    from util.acquisition_record import read_record, write_record
+
+    payload = read_record(dataset_dir)
+    for stamp in payload["timepoints"].values():
+        stamp["z_plane_indices_kept"] = [int(i) for i in kept]
+    write_record(dataset_dir, payload)
+
+
+def _open_volume(qtbot, tmp_path, plane_indices=UNEVEN, unmeasured_plane=None):
+    """``(ctx, dataset)``: the Tracking page built on a whole-volume dataset holding *plane_indices* of ten acquired planes."""
+    from review.data.metric_labels import METRIC_KEY_TO_LABEL
+    from tests._minimal_shell import build_page
+
+    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01",), fovs=("001",), gap_fov=None, copies={}, with_images=True,
+                               pixel_size_um=0.75, depth=len(plane_indices), z_step_um=1.0, plane_indices=plane_indices)
+    path = ds.out_dir / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    held = len(plane_indices) + (unmeasured_plane is not None)
+    info["z"] = {"handling": "volume", "planes_total": held, "plane_indices": list(plane_indices)}
+    path.write_text(json.dumps(info))
+    if unmeasured_plane is not None:
+        _add_raw_plane(ds.in_dir / "A01.zip", max(i for i, p in enumerate(plane_indices) if p < unmeasured_plane), unmeasured_plane)
+        _record_kept(ds.out_dir.parent, sorted((*plane_indices, unmeasured_plane)))
+    write_recoverable_settings(ds.out_dir)
+    ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
+    ctx.window.show()
+    qtbot.waitExposed(ctx.window)
+    ctx.state.dataset.in_dir = ds.in_dir
+    st = ctx.state.feature_slice("tracking")
+    st.channel, st.metric, st.min_steps = "GFP", METRIC_KEY_TO_LABEL["mean_intensity"], 0
+    ctx.state.selection.selected_wells = {"A01"}
+    controller.tr_on_selection_changed(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None and "A01" in st.data, timeout=10000)
+    return ctx, ds
+
+
+def _until(qtbot, condition, why: str, timeout: int = 10000) -> None:
+    """``qtbot.waitUntil`` that fails as an ``AssertionError`` saying *why* (a timeout names no cause)."""
+    from pytestqt.exceptions import TimeoutError as QtTimeout
+
+    try:
+        qtbot.waitUntil(condition, timeout=timeout)
+    except QtTimeout:
+        raise AssertionError(why) from None
+
+
+def _cell_values(viewer) -> dict[int, float]:
+    """``{timepoint index: the brightest pixel of the crop the film read}`` for every frame loaded."""
+    return {viewer._frames[i].index: float(v.crop.max()) for i, v in viewer._loaded.items() if v.crop is not None}
+
+
+def test_the_film_opens_on_the_middle_measured_plane(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    values = _cell_values(viewer)
+    assert values == {i: 1000.0 + 100 * i + 10 * 2 for i in (4, 5, 6, 7)}      # page 2: the middle of (1, 2, 4, 5, 9), not page 1 or 3
+    assert ctx.state.image_view.z_view == ZView("plane", 2)
+    assert viewer.z_bar().view() == ZView("plane", 2) and viewer.z_bar().isVisibleTo(viewer)
+
+
+def test_an_unmeasured_plane_shows_its_image_with_no_outlines(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, unmeasured_plane=7)                # the raw holds acquisition plane 7 (page 4), the labels do not
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert all(v.mask_crop is not None and v.mask_crop.any() for v in viewer._loaded.values())      # plane 2: measured, outlined
+    viewer.z_bar().set_view(ZView("plane", 4))                                  # page 4 of the raw: acquisition plane 7
+    qtbot.waitUntil(lambda: viewer.loaded_count() == 4 and set(_cell_values(viewer).values()) == {1000.0 + 100 * i + 35 for i in (4, 5, 6, 7)},
+                    timeout=10000)
+    assert all(v.mask_crop is not None and not v.mask_crop.any() for v in viewer._loaded.values())   # an image, no outline at all
+    assert not any(v.dashed for v in viewer._loaded.values())
+
+
+def test_a_projection_draws_dashed_footprints_and_the_editor_disables_its_mask_tools(qtbot, tmp_path, monkeypatch):
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    painted: list[tuple[bool, np.ndarray]] = []
+    real = viewer_view._paint
+
+    def spy(frame, crop, mask_crop, window, *state, **kw):
+        image = real(frame, crop, mask_crop, window, *state, **kw)
+        dashed = kw.get("dashed", state[2] if len(state) > 2 else False)
+        painted.append((bool(dashed), image))
+        return image
+
+    monkeypatch.setattr(viewer_view, "_paint", spy)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+
+    def ink_pixels(image) -> int:
+        arr = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(image.height(), image.bytesPerLine())[:, : image.width() * 3]
+        rgb = arr.reshape(image.height(), image.width(), 3).astype(int)
+        return int((np.abs(rgb[..., 0] - rgb[..., 1]) + np.abs(rgb[..., 1] - rgb[..., 2]) > 30).sum())
+
+    solid = max(ink_pixels(image) for dashed, image in painted if not dashed)
+    painted.clear()
+    viewer.z_bar().set_view(ZView("max"))
+    _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.dashed for v in viewer._loaded.values()),
+           "the film's frames under the max projection are not marked as dashed footprints")
+    _until(qtbot, lambda: any(d for d, _i in painted), "no frame was painted dashed")
+    dashed_ink = max(ink_pixels(image) for dashed, image in painted if dashed)
+    assert 0 < dashed_ink < solid                                              # drawn, and on fewer pixels than the solid outline
+    editor = _press_correct(ctx)
+    _shown(qtbot, editor, timepoint_token(0))
+    _until(qtbot, lambda: editor.projection() and editor.tools().mask_reason == PROJECTION_EDIT,
+           f"the editor under a projection says {editor.tools().mask_reason!r} of its mask tools")
+    assert editor.tools().mask_reason == "Edit masks on a plane, in Image Browser \u25b8 Segmentation."
+    assert not editor.tools().button("Draw").isEnabled() and editor.tools().button("Draw").toolTip() == PROJECTION_EDIT
+    assert editor.tools().button("Cut").isEnabled()                            # the link tools stay: a track is not a plane's
+
+
+def test_an_edit_on_plane_5_changes_plane_5_of_the_effective_stack_only(qtbot, tmp_path):
+    ctx, ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    editor = _press_correct(ctx)
+    tp = timepoint_token(5)
+    _shown(qtbot, editor, timepoint_token(0))
+    editor.z_bar().set_view(ZView("plane", 2))                                  # acquisition plane 5 of (1, 3, 5, 7, 9)
+    qtbot.waitUntil(lambda: editor.z().plane == 5, timeout=10000)
+    editor.set_position(5)
+    _shown(qtbot, editor, tp)
+    ref = _mask_ref(ctx, tp)
+    before, planes = volume_mask.edited_stack(ctx, ref, "A01", "001", tp)
+    assert planes == CUT and before[:, 50:58, 50:58].max() == 0
+    page = _Driver(qtbot, editor)
+    _draw(page, _rect(50, 50, 58, 54))
+    qtbot.keyClick(editor.canvas(), Qt.Key_Return)
+    saved = ds.out_dir / "tracks" / "A01_mask_corrections.json"
+    assert saved.exists(), f"the add was not saved: {editor.message_text()!r}"
+    ops = json.loads(saved.read_text())["ops"]
+    (op,) = ops
+    assert (op["op"], op["timepoint"], op["plane_index"]) == ("add", tp, 5)
+    after, _ = volume_mask.edited_stack(ctx, ref, "A01", "001", tp)
+    changed = [p for p in range(after.shape[0]) if not np.array_equal(after[p], before[p])]
+    assert changed == [CUT.index(5)]
+    assert (after[CUT.index(5)] == op["label"]).sum() == 8 * 4
+
+
+def _mask_ref(ctx, tp):
+    from review.data import frame_load
+
+    cache: dict = {}
+    frame_load.load_well_channel(ctx, cache, "A01", "gfp")
+    return frame_load.mask_ref(cache, "A01", tp, "001")
+
+
+class _Driver:
+    """The editor, driven the way ``tests/test_tracking_editor_tools.py``'s ``Page`` drives it (``_draw`` wants these three)."""
+
+    def __init__(self, qtbot, editor) -> None:
+        self.qtbot, self.editor, self.canvas = qtbot, editor, editor.canvas()
+        self.tools = editor.tools()
+
+    def at(self, x, y):
+        return self.canvas.mapFromScene(QPointF(x, y))
+
+    def click(self, x, y) -> None:
+        self.qtbot.mouseClick(self.canvas.viewport(), Qt.LeftButton, pos=self.at(x, y))
+
+    def tool(self, name: str) -> None:
+        self.qtbot.mouseClick(self.tools.button(name), Qt.LeftButton)
+
+
+def test_the_z_bars_real_control_changes_the_frame_the_film_draws(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    before = _cell_values(viewer)
+    bar = viewer.z_bar()
+    qtbot.mouseClick(bar.scrubber.forward_button, Qt.LeftButton)               # the bar's own step button: one plane on (page 3)
+    qtbot.waitUntil(lambda: bar.view() == ZView("plane", 3), timeout=5000)
+    bar.flush()
+    qtbot.waitUntil(lambda: viewer.loaded_count() == 4 and _cell_values(viewer) != before, timeout=10000)
+    assert _cell_values(viewer) == {i: 1000.0 + 100 * i + 30 for i in (4, 5, 6, 7)}      # page 3's pixels
+    assert ctx.state.image_view.z_view == ZView("plane", 3)
+
+
+# ── the removed sentence ────────────────────────────────────────────────────────────────────────────────────
+
+
+def files_saying(sentence: str, files) -> list[str]:
+    """The files of *files* whose text holds *sentence*, by name."""
+    return [Path(f).name for f in files if sentence in Path(f).read_text(encoding="utf-8")]
+
+
+def test_the_sentence_that_tracked_runs_measure_a_projection_is_in_no_source_file():
+    """A run of the tracker no longer measures a projection (K7), so no page says it does."""
+    assert files_saying(THE_REMOVED_SENTENCE, python_sources()) == []

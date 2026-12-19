@@ -25,6 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from review.data import effective_mask, frame_load, volume_mask
+from review.data.dataset_dims import source_planes
 from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ
 
 
@@ -54,7 +55,7 @@ def original_stack(ctx, cache: dict, well: str, fov: str, timepoint: str) -> np.
         return original_mask(ctx, cache, well, fov, timepoint)
     _prime(ctx, cache, well)
     ref = frame_load.mask_ref(cache, well, timepoint, fov)
-    found = None if ref is None else volume_mask.stack_of(ref, volume_mask.source_planes(ctx)[0])
+    found = None if ref is None else volume_mask.stack_of(ref, source_planes(ctx)[0])
     return None if found is None else found[0]
 
 

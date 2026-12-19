@@ -44,6 +44,7 @@ import os
 import sys
 import tempfile
 import traceback
+import warnings
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -2159,8 +2160,8 @@ def _write_geff(
     ``write`` has ``axis_scales`` and ``scaled_units``, a known *um_per_plane_index* is the ``z`` axis's scale and a known
     *um_per_px* is ``y``'s and ``x``'s, each with the scaled unit ``micrometer`` (an unknown one is left unset), so a
     reader multiplies the stored value by the scale to get micrometres. When it has none, the units stay ``plane`` and
-    ``pixel`` and the scales that are known go in the store's extra metadata as ``allwell_um_per_px`` and
-    ``allwell_um_per_plane_index``. The installed version is read from the signature, not assumed: ``geff`` arrives
+    ``pixel`` and the scales that are known (only those) go in the store's extra metadata as ``allwell_um_per_px`` and
+    ``allwell_um_per_plane_index``. When neither scale is known, neither axis scales nor extra keys are written. The installed version is read from the signature, not assumed: ``geff`` arrives
     as a dependency of Trackastra and is not pinned here.
     """
     import inspect
@@ -2174,14 +2175,21 @@ def _write_geff(
             "axis_names": ["t", "z", "y", "x"], "axis_types": ["time", "space", "space", "space"],
             "axis_units": [None, "plane", "pixel", "pixel"],
         }
-        known = um_per_px is not None or um_per_plane_index is not None
-        if known and {"axis_scales", "scaled_units"} <= set(inspect.signature(geff.write).parameters):
+        known = {key: value for key, value in (("allwell_um_per_px", um_per_px), ("allwell_um_per_plane_index", um_per_plane_index))
+                 if value is not None}
+        if not known:
+            pass  # neither scale is known: nothing is written for them, neither axis scales nor extra keys
+        elif {"axis_scales", "scaled_units"} <= set(inspect.signature(geff.write).parameters):
             scales = [None, um_per_plane_index, um_per_px, um_per_px]
             axes["axis_scales"] = scales
             axes["scaled_units"] = [None if v is None else "micrometer" for v in scales]
         else:
-            extra = {**extra, "allwell_um_per_px": um_per_px, "allwell_um_per_plane_index": um_per_plane_index}
-    geff.write(graph, store_path, zarr_format=2, **axes)
+            extra = {**extra, **known}
+    with warnings.catch_warnings():
+        # ``plane`` is deliberate: the stored z is an original plane index, unscaled; geff warns that it is not an
+        # OME-Zarr unit, once per field, which is noise in the run log.
+        warnings.filterwarnings("ignore", message=r"Spatial unit plane not in valid OME-Zarr units", category=UserWarning)
+        geff.write(graph, store_path, zarr_format=2, **axes)
     _, metadata = geff.read(store_path)
     metadata.model_copy(update={"extra": extra}).write(store_path)
 

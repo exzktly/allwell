@@ -121,3 +121,56 @@ def test_a_geff_without_axis_scales_gets_them_in_the_extra_metadata(tmp_path, mo
     _graph, metadata = geff.read(store)
     assert [a.name for a in metadata.axes] == ["t", "z", "y", "x"]
     assert metadata.extra == {"k": 1, "allwell_um_per_px": 0.5, "allwell_um_per_plane_index": 2.0}
+
+
+def _fake_geff(monkeypatch, *, axis_scales: bool):
+    """A stand-in ``geff`` module recording what ``_write_geff`` hands it: the write's keywords and the extra metadata it
+    writes back, with a ``write`` that has or lacks the axis-scale parameters, so both branches run without ``geff``."""
+    import sys
+    import types
+
+    seen: dict = {}
+
+    class _Metadata:
+        def __init__(self, extra=None):
+            self.extra = extra
+
+        def model_copy(self, update):
+            return _Metadata(update["extra"])
+
+        def write(self, store):
+            seen["extra"] = self.extra
+
+    if axis_scales:
+        def write(graph, store, *, zarr_format, axis_names, axis_types, axis_units, axis_scales=None, scaled_units=None):
+            seen["axes"] = {"names": axis_names, "units": axis_units, "scales": axis_scales, "scaled_units": scaled_units}
+    else:
+        def write(graph, store, *, zarr_format, axis_names, axis_types, axis_units):
+            seen["axes"] = {"names": axis_names, "units": axis_units, "scales": None, "scaled_units": None}
+
+    module = types.SimpleNamespace(write=write, read=lambda store: (None, _Metadata()))
+    monkeypatch.setitem(sys.modules, "geff", module)
+    return seen
+
+
+@pytest.mark.parametrize("axis_scales", [True, False])
+def test_a_volume_with_no_known_scale_writes_neither_scales_nor_extra_keys(tmp_path, monkeypatch, axis_scales):
+    seen = _fake_geff(monkeypatch, axis_scales=axis_scales)
+    trk._write_geff(_real_graph(), tmp_path / "g", extra={"k": 1}, volume=True, um_per_px=None, um_per_plane_index=None)
+    assert seen["axes"]["names"] == ["t", "z", "y", "x"]
+    assert seen["axes"]["scales"] is None
+    assert seen["extra"] == {"k": 1}
+
+
+def test_an_old_geff_gets_only_the_scale_that_is_known(tmp_path, monkeypatch):
+    seen = _fake_geff(monkeypatch, axis_scales=False)
+    trk._write_geff(_real_graph(), tmp_path / "g", extra={"k": 1}, volume=True, um_per_px=0.5, um_per_plane_index=None)
+    assert seen["extra"] == {"k": 1, "allwell_um_per_px": 0.5}
+
+
+def test_a_new_geff_gets_the_scales_on_the_axes_and_no_extra_keys(tmp_path, monkeypatch):
+    seen = _fake_geff(monkeypatch, axis_scales=True)
+    trk._write_geff(_real_graph(), tmp_path / "g", extra={"k": 1}, volume=True, um_per_px=0.5, um_per_plane_index=2.0)
+    assert seen["axes"]["scales"] == [None, 2.0, 0.5, 0.5]
+    assert seen["axes"]["scaled_units"] == [None, "micrometer", "micrometer", "micrometer"]
+    assert seen["extra"] == {"k": 1}

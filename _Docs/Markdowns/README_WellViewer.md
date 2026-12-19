@@ -8711,7 +8711,7 @@ the well, and a well whose tracking files did not all arrive is not counted as d
   the micrometre scales (the pixel size and the distance between two original planes, when the acquisition record states
   them) are written as the axes' scales, or, if the GEFF library installed in the tracking environment has no axis
   scales, in the store's extra metadata as `allwell_um_per_px` and `allwell_um_per_plane_index`. A 2-D run's archive
-  has the axes `t, y, x`, as before.
+  has the axes `t, y, x`. A scale the record does not state is not written at all.
 - `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
   interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
   not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.

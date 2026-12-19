@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline.zstack import plane_number
+from pipeline.zstack_cells import measured_centre_plane
 from review.domain.track_time import Interval
 from util.acquisition_record import PIXEL_SIZE_TOLERANCE, square_pixel_size_um
 
@@ -225,7 +226,7 @@ def scale_lag(lags, units: Units) -> np.ndarray:
 def plane_number_of(z_index: float) -> int:
     """The plane number (one-based, ``pipeline.zstack.plane_number``) a Z position in original plane indices lies on: a voxel
     mean is fractional on an uneven cut, and it is rounded half up to the plane it is nearest."""
-    return plane_number(math.floor(float(z_index) + 0.5))
+    return plane_number(measured_centre_plane(float(z_index)))
 
 
 def planes_text(z_first: float, z_last: float) -> str:

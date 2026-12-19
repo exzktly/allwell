@@ -8682,8 +8682,15 @@ is kept, and every other well is sent whole.
 
 A field with a missing timepoint is tracked on both sides of the gap and its tracks are split at it. Each field is tracked
 on its own, so a track never crosses from one field to another. A well that fails or is skipped is recorded as such, in its
-record and in the log, and does not stop the run or stop the well being sealed. On the run dashboard a tracked run gains a
-**Tracking** row.
+record and in the log, and does not stop the run or stop the well being sealed.
+A whole-volume field too big to hold in memory is still tracked: its images are kept on the computer's own disk while it is
+linked, in pieces if need be, and the disk is given back when the field is done. A field that cannot be tracked even so (a piece
+is still too large for the memory limit, or the disk has no room) is skipped, and the log names it with the reason: `Well A01:
+field 1 not tracked (too large to track: …)`. The run's closing summary lists these fields in a block of their own, **Wells with
+fields not tracked**, which is not the PARTIAL block: the well's measurements are whole, the run does not end with an error for
+it, and re-running with `--incremental` would not help. The Tracking page gives the reason for a well none of whose fields could
+be tracked, and for a well with some fields tracked its notice names each field that was not (`A01 field 2: …`). On the run
+dashboard a tracked run gains a **Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures
 
@@ -8830,8 +8837,14 @@ page says that instead of drawing.
   **Paths**, each drawn from its own start. **Shortest track**, **Shortest track for displacement** (both counted in frames seen, as above) and **Longest lag** set
   what is counted; displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
   says whether positions are drift-corrected.
+
+  On a whole-volume run the Tracking page measures in three dimensions where the run recorded the Z step and the pixel size:
+  Path, Net, Speed and the displacement curve include the Z travel in µm, the cell inspector gains a **Z position** row
+  (`12.5 µm (plane 6 of 11)`, or `plane 6 of 11 · Z step not recorded`; on a dataset cut to fewer planes, `of 11` counts the planes acquired, and it is left out when that count is not known), and the status line says when 3-D distances could not
+  be computed (the run's own reason) and, when drift was corrected, that `Drift is corrected in X and Y only.` These distances use the pixel size and Z step the run recorded, so a pixel size corrected in the dataset afterwards reaches a whole-volume run's page when the tracking step runs again.
 - **Table** — one row per track: well, field, track, parent, lineage, generation, first and last time, frames, start, fate,
-  cell-cycle length, speed, net and path length and straightness, plus a **Corrected** column once any track holds a
+  cell-cycle length, speed, net and path length and straightness, plus a **Planes** column on a whole-volume run (the plane
+  numbers the track passes through, such as `4 to 8`, or `6` for one plane) and a **Corrected** column once any track holds a
   corrected cell. **Start**, **Fate** and **Search** (a well, track or lineage number) filter it, and a column header sorts it.
 
 A figure taller than the window — many groups stacked on a phone, or Motility's panels on a short screen — scrolls

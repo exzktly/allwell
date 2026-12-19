@@ -19,6 +19,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from pipeline import track_tables as tt
+from pipeline.tracking_launch import untracked_fields
 from review.data import track_join, track_store
 from review.features.tracking import units_compute
 from review.features.tracking.time_compute import well_hours
@@ -42,11 +44,13 @@ class WellStatus:
 
     ``kind`` is ``usable`` (one or more fields are ``tracked`` or ``unverified``), ``stale`` (no field is usable
     and one or more are out of date), ``failed`` (every field failed or was skipped), ``untracked`` or
-    ``unreadable``. ``reason`` is empty for a usable well.
+    ``unreadable``. ``reason`` is empty for a usable well. ``untracked`` holds ``(field, reason)`` for each field of a
+    **usable** well that was skipped or failed, so the page can say which of its fields are not drawn.
     """
 
     kind: str
     reason: str = ""
+    untracked: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -65,21 +69,20 @@ class WellData:
     column: str = ""
 
 
-def _first_line(text: object) -> str:
+def _first_line(text: object, chars: int | None = REASON_CHARS) -> str:
     lines = str(text or "").strip().splitlines()
-    return lines[0].strip()[:REASON_CHARS] if lines else ""
+    return lines[0].strip()[:chars] if lines else ""
+
+
+def _untracked_fields(record: dict) -> list[tuple[str, str, str]]:
+    """``(field, status, reason)`` of each field the record says was skipped or failed, the reason cut to its first line
+    but not shortened (:func:`_first_line`). The reading is :func:`pipeline.tracking_launch.untracked_fields`, which the run log uses too."""
+    return [(fov, status, _first_line(reason, None)) for fov, status, reason in untracked_fields(record)]
 
 
 def _field_reason(record: dict, status: str) -> str:
     """The first line of the reason of the first field (in field order) whose record status is *status*."""
-    fields = record.get("fields") if isinstance(record, dict) else None
-    if not isinstance(fields, dict):
-        return ""
-    for fov in sorted(fields):
-        entry = fields[fov]
-        if isinstance(entry, dict) and entry.get("status") == status:
-            return _first_line(entry.get("reason"))
-    return ""
+    return next((reason[:REASON_CHARS] for _fov, field_status, reason in _untracked_fields(record) if field_status == status), "")
 
 
 def well_status(tracks: track_store.WellTracks) -> WellStatus:
@@ -91,7 +94,7 @@ def well_status(tracks: track_store.WellTracks) -> WellStatus:
         return WellStatus("unreadable", why)
     states = set(tracks.field_states.values())
     if states & {"tracked", "unverified"}:
-        return WellStatus("usable", "")
+        return WellStatus("usable", "", tuple((fov, reason) for fov, _status, reason in _untracked_fields(tracks.record or {})))
     if "stale" in states:
         return WellStatus("stale", "tracks are out of date")
     verb, status = ("failed", "failed") if "failed" in states or not states else ("skipped", "skipped")
@@ -186,9 +189,11 @@ def _well_cells(rows: pd.DataFrame, tracks: track_store.WellTracks, timepoints: 
     fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
     place = _links_by_key(rows, tracks.links)
     safe = np.maximum(place, 0)
+    # a whole-volume run's links also carry each cell's Z position and, when its record stated both scales, its 3-D step in µm
+    z_columns = [c for c in ("z_index", "step_um") if c in tracks.links.columns]
     corrected = {c: np.where(place >= 0, tracks.links[c].to_numpy(dtype="float64")[safe], np.nan)
                  if len(tracks.links) else np.full(len(rows), np.nan)
-                 for c in ("corrected_row_px", "corrected_col_px")}
+                 for c in ("corrected_row_px", "corrected_col_px", *z_columns)}
     index_of = {t: i for i, t in enumerate(timepoints)}
     tokens = text_column(rows, "timepoint").tolist() if "timepoint" in rows.columns else [""] * len(rows)
     index = np.array([index_of.get(t, -1) for t in tokens], dtype="int64")
@@ -207,6 +212,7 @@ def _well_cells(rows: pd.DataFrame, tracks: track_store.WellTracks, timepoints: 
         else pd.array([pd.NA] * len(rows), dtype="Int64"),
         "corrected_row_px": corrected["corrected_row_px"],
         "corrected_col_px": corrected["corrected_col_px"],
+        **{c: corrected[c] for c in z_columns},
         "step_px": _number(rows, "step_px"),
         "shape_centroid_row": _number(rows, "shape_centroid_row"),
         "shape_centroid_col": _number(rows, "shape_centroid_col"),
@@ -243,6 +249,11 @@ def _track_table(tracks: track_store.WellTracks, cells: pd.DataFrame, timepoints
     table["all_included"] = ids.map(all_in).fillna(False).astype(bool)
     table["any_included"] = ids.map(any_in).fillna(False).astype(bool)
     table["spans_movie"] = ids.map(spans).astype("boolean")
+    links = tracks.links
+    if "z_index" in links.columns:
+        # a whole-volume run's tracks: the planes each one spans, over all of its links (original plane indices)
+        by_track_z = links.groupby("track_id")["z_index"]
+        table["z_first"], table["z_last"] = ids.map(by_track_z.min()), ids.map(by_track_z.max())
     return table
 
 
@@ -259,13 +270,23 @@ def _well_data(ctx, well: str, tracks, status: WellStatus, column: str, acquisit
                               typed_min=provenance.get("frame_interval_min"))
     hours = well_hours(timepoints, recorded=recorded, labels=labels, interval=interval)
     pixel, pixel_why = units_compute.pixel_size_um(acquisition, timepoints, record_why=why)
+    scales = track_store.record_scales(record)
+    if pixel is not None and scales:
+        pixel = scales["um_per_px"]       # a volume run's 3-D micrometre columns were made with the record's: one pixel size for the page
+    parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
+    axes = parameters.get("drift_axes") or tt.DRIFT_AXES        # a record from before the key was written: XY, as every run does
+    reason = parameters.get("distances_3d_reason")
     cells = _well_cells(get_rows(ctx, well), tracks, timepoints, column)
     return WellData(
         status=status,
         timepoints=timepoints,
         hours=None if hours is None else tuple(hours),
         interval=interval,
-        units=units_compute.make_units(pixel, pixel_why, interval),
+        units=units_compute.make_units(
+            pixel, pixel_why, interval, volume=track_store.is_volume_record(record),
+            um_per_plane_index=track_store.record_z_scale(record),
+            distances_3d_reason=reason if isinstance(reason, str) and reason else None,
+            drift_axes=tuple(axes) if provenance.get("drift_correction") else None),
         drift_corrected=bool(provenance.get("drift_correction")),
         table=_track_table(tracks, cells, timepoints),
         cells=cells.drop(columns=["spans_movie"]),

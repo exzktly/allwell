@@ -147,7 +147,7 @@ def page_coverage(ctx) -> caption_compute.Coverage | None:
 
 def refresh_status(ctx) -> None:
     """Set the page's status line: the views' summary (``state.summary``) and the round trip's sentence, joined by
-    ``" · "`` when both are present, and in phone layout the note that editing needs the desk layout. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
+    ``" · "`` when both are present, in phone layout the note that editing needs the desk layout, and a whole-volume run's notes. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
     and ``RoundTrip`` emits ``status_changed``, which is connected here; neither sets the label."""
     st = _state(ctx)
     label = ctx.widgets.get_or_none("_tr_status")
@@ -156,7 +156,15 @@ def refresh_status(ctx) -> None:
     rt = ctx.widgets.get_or_none("_tr_roundtrip")
     session = rt.status_text() if rt is not None else ""
     note = _viewer_phone.editing_reason() or ""        # phone layout: the editor is for the desk (decision D12)
-    label.setText(" · ".join(t for t in (st.summary, session, note) if t))
+    label.setText(" · ".join(t for t in (st.summary, session, note, *_volume_notes(ctx, st)) if t))
+
+
+def _volume_notes(ctx, st) -> tuple[str, ...]:
+    """What a whole-volume run's wells on the page owe the reader: why distances are in X and Y only, and that drift is not
+    corrected in Z (``_units_page.page_notes``). Nothing for a 2-D dataset, and nothing before the wells are read."""
+    if st.data is None:
+        return ()
+    return units_page.page_notes(st.data[w] for w in collect.page_wells(ctx) if w in st.data)
 
 
 def _refresh_notice(ctx) -> None:
@@ -166,7 +174,7 @@ def _refresh_notice(ctx) -> None:
     if notice is None:
         return
     cover = page_coverage(ctx)
-    if cover is None or not cover.partial or tracking_empty_reason(ctx) is not None:
+    if cover is None or not cover.has_notice or tracking_empty_reason(ctx) is not None:
         notice.hide()
         return
     notice.setMessage(caption_compute.notice_lead(cover), caption_compute.notice_text(cover))

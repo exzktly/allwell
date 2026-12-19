@@ -8693,11 +8693,17 @@ dashboard a tracked run gains a **Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures
 
-When the images are Z stacks, the Tracking page draws every frame of a track (the films, the strip and the editor) from the
-plane or projection the run measured, whatever the Z bar's choice is for the other pages, and says so: the editor's frame
-chip's tooltip and the inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the
-same once for the whole track. There is no Z control on the page: the track and its outlines belong to the measured image. A dataset of
-flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
+When the images are Z stacks, a run that measured one image per field (a plane, a best-focus plane or a projection) is drawn
+from that image, whatever the Z bar's choice is for the other pages, and says so: the editor's frame chip's tooltip and the
+inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the same once for
+the whole track. A **whole-volume** run has no single image, so the films, the strip and the editor follow a **Z bar** (the same
+one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window). Tracking opens on the
+**middle plane the run measured**. On a plane each frame shows that plane and outlines the cell where it occupies the plane; a
+plane the run did not measure shows its image with no outlines. A *Max* or *Mean* projection draws each tracked cell's whole
+footprint with a **dashed** outline and is look-only: the editor's drawing tools are off with the note `Edit masks on a plane, in
+Image Browser ▸ Segmentation.`, while linking and cutting tracks still work. In the editor, on a plane, drawing, redrawing or
+erasing a cell changes that plane of the cell (erasing removes the whole cell). A dataset of flat (2-D) images shows no such
+words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded

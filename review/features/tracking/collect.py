@@ -68,20 +68,20 @@ class WellData:
     column: str = ""
 
 
-def _first_line(text: object) -> str:
+def _first_line(text: object, chars: int | None = REASON_CHARS) -> str:
     lines = str(text or "").strip().splitlines()
-    return lines[0].strip()[:REASON_CHARS] if lines else ""
+    return lines[0].strip()[:chars] if lines else ""
 
 
 def _untracked_fields(record: dict) -> list[tuple[str, str, str]]:
     """``(field, status, reason)`` of each field the record says was skipped or failed, the reason cut to its first line
-    (:func:`_first_line`). The reading is :func:`pipeline.tracking_launch.untracked_fields`, which the run log uses too."""
-    return [(fov, status, _first_line(reason)) for fov, status, reason in untracked_fields(record)]
+    but not shortened (:func:`_first_line`). The reading is :func:`pipeline.tracking_launch.untracked_fields`, which the run log uses too."""
+    return [(fov, status, _first_line(reason, None)) for fov, status, reason in untracked_fields(record)]
 
 
 def _field_reason(record: dict, status: str) -> str:
     """The first line of the reason of the first field (in field order) whose record status is *status*."""
-    return next((reason for _fov, field_status, reason in _untracked_fields(record) if field_status == status), "")
+    return next((reason[:REASON_CHARS] for _fov, field_status, reason in _untracked_fields(record) if field_status == status), "")
 
 
 def well_status(tracks: track_store.WellTracks) -> WellStatus:

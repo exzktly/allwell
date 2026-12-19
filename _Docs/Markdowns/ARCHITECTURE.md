@@ -13262,15 +13262,20 @@ returns a `(Z, n, n)` crop whose plane *k* is the blend of every tile's plane *k
 weights are geometry, the same for every plane, and the attribution, the disk fractions and the
 coverage are geometric too, so they are the same for every plane (a 2-D call is byte-identical to what it was, and so is each
 plane of a stack: `test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane` compares both
-with the earlier code). A 2-D crop keeps each tile's `u`, `v` and weight arrays from the weights' pass to the interpolation; a
-stack's are made again for each plane rather than held, because three float64 arrays of the crop's size per covering tile
-(96 bytes a pixel for four tiles) were the largest thing a seam blend held. The pixels
+with the earlier code, on square and on wide and tall tiles). A 2-D crop keeps each tile's `u`, `v` and weight arrays from the weights' pass to the interpolation; a
+stack keeps only each covering tile's weight (8 bytes a pixel a tile) and makes `u` and `v` again for each plane rather than
+holding them, because all three float64 arrays of the crop's size per covering tile (96 bytes a pixel for four tiles) were the
+largest thing a seam blend held (making the weight's edge distances again as well cost a quarter more time on a 2048² blend; `u`
+and `v` alone cost less than the interpolation they feed). The pixels
 are read one plane at a time (one plane of one tile is converted to float64, accumulated into that plane's float64 sum and
 written to the float32 crop), so what the blend holds above the tiles' own stacks is the float32 output (4 bytes a pixel a
-plane) and a working set of about 110 bytes a pixel that does not grow with the planes, not a float64 copy of every covering
-tile's whole stack. Measured with `tracemalloc` on the whole seam blend (`nanowell_seams._blended_loader`: four uint16
-2048² tiles and one 2048² seam tile) the peak above the inputs is 615 MiB at 11 planes and 775 MiB at 21 (its output 176 and
-336 MiB), against 871 and 1,031 MiB before the geometry was made again for each plane. (The 712 → 34 MiB once written here measured a
+plane) and a working set (`SEAM_BLEND_BYTES_PER_PX`, 150, measured at 117 to 134) that does not grow with the planes, not a float64 copy of every covering
+tile's whole stack. **Both are per pixel of the blend's square**: `nanowell_seams._blend` asks `fused_crop` for a square of the seam
+tile's longer side and cuts the tile's rectangle from it, so a 2048 × 1536 tile holds 2048² pixels of output and working set,
+plus one float32 copy of its own 2048 × 1536 planes while the square is still held (`_seam_blend_bytes` takes the tile's
+shape). Measured with `tracemalloc` on the whole seam blend (`nanowell_seams._blended_loader`: four uint16
+2048² tiles and one 2048² seam tile) the peak above the inputs is 642 MiB at 11 planes and 802 MiB at 21 (its output 176 and
+336 MiB), and the blend takes about 11 s and 19 s on the one machine, against 12 s and 25 s when the weights were made again too. (The 712 → 34 MiB once written here measured a
 100 × 100 nanowell crop, which is not a seam tile's size.) The positions the blend uses are the registered ones, solved **once**, on each tile's geometry image (its locating,
 best-focus plane), and used for every plane: registering each plane alone made tile pairs disagree by up to 6-8 px between
 planes of the same geometry, which the tiles' real layout cannot do (tracker M11, Q144). What that leaves unseen is a
@@ -14378,8 +14383,8 @@ counts**: the mean undercounts, a fixture well binning 0, 0, 0, 0, 3, 3, 6 and 7
 count is an upper bound and the sentence says "up to N tiles (P placed and up to S seam tiles) in W wells (T tiles a well ×
 Z planes)"; the seam surround both the run and this count bin by is one function, `nanowell_seams.seam_surround_um`. The tile
 threads' memory counts a seam blend (`nanowell_run._seam_blend_bytes`: up to four covering stacks as read, the blended output
-at 4 bytes a pixel a plane, and `SEAM_BLEND_BYTES_PER_PX` (110, measured: §*Fused crops of a volume*) of working set) once the
-timepoint holds a seam tile. It lives in
+at 4 bytes a pixel a plane, and `SEAM_BLEND_BYTES_PER_PX` (150, measured: §*Fused crops of a volume*) of working set, those two per pixel of the blend's
+square, with the rectangle's own copy added for a tile that is not square) once the timepoint holds a seam tile. It lives in
 `pipeline/` because both the Analyze form (`nanowell_preflight.seam_site_estimate`, the overlap warning's) and this cost call it
 and shared code may not import a pane; its answers are kept by tile layout. The array is taken to fill the tiles, so the counts are
 upper bounds. The time is `pipeline.zstack_volume`'s tile model, not a per-plane constant: native 3-D Cellpose takes the slower of

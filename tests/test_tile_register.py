@@ -897,14 +897,19 @@ def _fused_crop_as_it_was(site_xy_um, diameter_um, tiles, pixel_size_um, margin_
 
 
 @pytest.mark.parametrize("planes", [None, 1, 4])
+@pytest.mark.parametrize("shape", [(360, 360), (300, 420), (420, 300)])
 @pytest.mark.parametrize("site, pixel, uncovered", [((370.0, 370.0), 1.0, False), ((340.0, 20.0), 0.8, True),
                                                     ((-5.0, 700.0), 1.3, True)])
-def test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane(planes, site, pixel, uncovered):
-    """A 2-D crop, a one-plane stack and a stack, at a site four tiles meet at, at one on the top edge and at one off the
-    tiles (NaN where none covers it): the crop is the old whole-geometry blend's, including the bytes of the NaNs."""
+def test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane(planes, shape, site, pixel,
+                                                                                                  uncovered):
+    """A 2-D crop, a one-plane stack and a stack, of square and of wide and tall tiles (swapping a tile's width and height in the
+    sampling geometry would pass on square ones), at a site four tiles meet at, at one on the top edge and at one off the tiles
+    (NaN where none covers it): the crop is the old whole-geometry blend's, including the bytes of the NaNs. A stack keeps only
+    each tile's weight and makes the coordinates again for each plane."""
     rng = np.random.default_rng(3)
-    tiles = {f"t{i}": ((rng.integers(0, 60000, (360, 360), dtype=np.uint16) if planes is None
-                        else rng.integers(0, 60000, (planes, 360, 360), dtype=np.uint16)), float(left), float(top))
+    height, width = shape
+    tiles = {f"t{i}": ((rng.integers(0, 60000, (height, width), dtype=np.uint16) if planes is None
+                        else rng.integers(0, 60000, (planes, height, width), dtype=np.uint16)), float(left), float(top))
              for i, (left, top) in enumerate([(0, 0), (350, 0), (0, 350), (350, 350)])}
     now = fused_crop(site, 60.0, tiles, pixel, margin_um=4.0)
     expected = _fused_crop_as_it_was(site, 60.0, tiles, pixel, margin_um=4.0)

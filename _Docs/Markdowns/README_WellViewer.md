@@ -520,7 +520,7 @@ In `nanowells/`, per well:
   also say how far each plane sits from that focus plane (a stage drift the same in every tile), without moving the wells for it. Before Run the log says what the volume costs: the time to segment up to the number of nanowells the plate's tiles hold
   (those on a seam are included, each counted from a crop blended from the tiles that cover it), the tiles and planes behind it, and the GPU memory held at a time (the time is
   as measured on one NVIDIA L4, and the number of nanowells is an upper bound because the array is taken to fill the tiles).
-  With *Segment scope* set to the whole tile it counts tiles instead. A nanowell run takes *Whole volume* from the card and from the
+  With *Segment scope* set to the whole tile it counts tiles instead: the placed tiles and, at most, the seam tiles blended for the nanowells on a seam. A nanowell run takes *Whole volume* from the card and from the
   command line, with every segmenter control as in a plane run.
 - `<well>_identity.json`: whether each timepoint's addresses stayed on the same physical nanowells. It is
   missing when the check could not run; **Run identity check** on the Nanowells page's Identity or QC view runs it

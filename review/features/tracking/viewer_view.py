@@ -51,12 +51,16 @@ from PySide6.QtWidgets import (
 )
 
 from core.worker_bridge import run_off_thread
+from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry
 from review.data.cell_crop import normalise, outline
+from review.data.volume_mask import is_volume
+from review.domain.z_view import NO_MEASURED_IMAGE, ZView
 from review.features.tracking import _film_load, _viewer_phone, film_compute, link_state_compute
 from review.features.tracking._film_load import Loaded
 from review.features.tracking._page_reads import chosen
-from review.features.tracking.z_note_compute import measured_z_note
+from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ, follow_z_view, measured_z_note, track_z
 from ui import buttons, theme
+from ui.dash_mask import look_only_dash_mask
 from ui.controls import spec as control
 from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
@@ -81,6 +85,8 @@ _STRIP_GAP = theme.Spacing.xs
 _STRIP_EDGES = 2 * _STRIP_GAP
 
 EDIT_ROW_NAME = "TrackViewerEditRow"
+#: The film's Z bar (shown for a whole-volume run only).
+Z_BAR_KEY = "_tr_viewer_z_bar"
 CARD_NAME = "TrackRelativeCard"
 LEGEND_NAME = "TrackLinkLegend"
 _PLACE = control.card("Track viewer")
@@ -125,12 +131,13 @@ def link_ink(state: str) -> str:
     return getattr(theme.Colors, LINK_INKS[state])
 
 
-def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None) -> QImage:
+def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
+             dashed: bool = False) -> QImage:
     """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in the ink
     of its link *state* (``track_linked`` for a linked cell) over a dark halo when the mask is there, drawn *size* pixels
     a side (:func:`film_compute.draw_size`; the window's own size when not given). The only place a frame of the track on show becomes pixels, so a
     test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
-    return _paint(frame, crop, mask_crop, window, state, size)
+    return _paint(frame, crop, mask_crop, window, state, size, dashed)
 
 
 def _rgb(ink: str) -> list[int]:
@@ -138,17 +145,22 @@ def _rgb(ink: str) -> list[int]:
     return [int(ink[i:i + 2], 16) for i in (0, 2, 4)]
 
 
-def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None) -> QImage:
+def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
+           dashed: bool = False) -> QImage:
     """*crop* in grey against *window*, enlarged to *size* pixels a side with the screen's own smoothing, with the nucleus outlined
     in the ink of *state* when the mask is there. Every outline sits on a dark halo (``ink_dark``) one picture pixel
     wider on each side (:func:`film_compute.outline_and_halo`): the grey Linked ink is close to a bright cell's own
     grey, and the halo keeps it apart from the cell. The outline and halo are drawn at the size the picture is shown, so
-    the halo is one display pixel and is never smoothed into the cell by the screen."""
+    the halo is one display pixel and is never smoothed into the cell by the screen. A projection's footprint (*dashed*) is
+    look-only and is drawn on every other diagonal band, as every look-only outline in Review is (``ui.dash_mask``)."""
     k = int(size) if size else int(np.shape(crop)[0])
     grey = (film_compute.enlarge(normalise(crop, window), k) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)
     if mask_crop is not None and np.shape(mask_crop) == np.shape(crop):
         line, halo = film_compute.outline_and_halo(outline(mask_crop, frame.nucleus_id), k)
+        if dashed:
+            dash = look_only_dash_mask(k, k)
+            line, halo = line & dash, halo & dash
         rgb[halo] = _rgb(theme.Colors.ink_dark)
         rgb[line] = _rgb(link_ink(state))
     rgb = np.ascontiguousarray(rgb)
@@ -397,6 +409,9 @@ class TrackViewer(QWidget):
         self._card_bridge = None
         #: ``(fov, timepoint, nucleus_id)`` to a link state, for the field on show (:meth:`_read_link_states`).
         self._link_states: dict[tuple[str, str, int], str] = {}
+        #: Which image of its stack the frames are: the run's own, or for a whole volume the plane or projection of the shared Z
+        #: view (:func:`z_note_compute.track_z`, resolved on this thread when a load starts).
+        self._z: TrackZ = TRACKING_Z
         self._phone = _viewer_phone.is_phone()
         self._timer = QTimer(self)
         self._timer.setInterval(PLAY_MS)
@@ -492,6 +507,10 @@ class TrackViewer(QWidget):
         self._position.setProperty("textRole", "help")
         srow.addWidget(self._position)          # beside the slider at a desk, under it on a phone (_arrange)
         self._sections["scrub"] = scrub
+        # The Z bar, for a whole-volume run only (§6.14): the plane or projection the frames are, which the viewer reads with.
+        self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay)
+        self._syncing_z = False
+        follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 
         strip = QWidget(self)
         svert = QVBoxLayout(strip)
@@ -1000,14 +1019,14 @@ class TrackViewer(QWidget):
         if not need:
             self._paint_cards(known)
             return
-        request, ctx, well, source = self._request, self.ctx, self._well, self._source_name()
+        request, ctx, well, source, z = self._request, self.ctx, self._well, self._source_name(), self._z
         pending = [c for c in cards if c.frame in need]
 
         def job():
             cache: dict = {}                              # one dictionary for the job: a frame's mask finds what its frame left
             out: list[Loaded] = []
             for frame, side in need.items():
-                out += _film_load.load_frames(ctx, cache, well, [frame], channel, source, side)
+                out += _film_load.load_frames(ctx, cache, well, [frame], channel, source, side, z)
             return out
 
         def done(results) -> None:
@@ -1039,7 +1058,7 @@ class TrackViewer(QWidget):
                 card.problem = ""
                 card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window,
                                                             self.state_of(card.frame) or link_state_compute.NEITHER,
-                                                            self._icon_size(card.button, hit.crop)))))
+                                                            self._icon_size(card.button, hit.crop), hit.dashed))))
                 card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}\n{self.state_text(card.frame)}")
 
     def _remember(self, loaded: Loaded, side: int | None = None) -> None:
@@ -1297,7 +1316,7 @@ class TrackViewer(QWidget):
 
     def _key(self, frame, side: int | None = None) -> tuple:
         return (self._well, frame.fov, frame.timepoint, frame.nucleus_id, self._channel_name(), self._source_name(),
-                self._side if side is None else side)
+                self._side if side is None else side, self._z.view, self._z.plane)
 
     def _gaps(self) -> list[int]:
         return [i for i, f in enumerate(self._frames) if f is None]
@@ -1309,6 +1328,7 @@ class TrackViewer(QWidget):
         self._loaded = {}
         self._remaining = []
         self._in_flight = False
+        self._sync_z()
         self._missing = self._images_message()
         self._pop_btn.setEnabled(not self._missing or self._popout is not None)
         self._update_open_button()
@@ -1342,10 +1362,10 @@ class TrackViewer(QWidget):
         frames = [self._frames[i] for i in batch]
         request = self._request
         ctx, cache, well = self.ctx, self._frame_cache, self._well
-        channel, source, side = self._channel_name(), self._source_name(), self._side
+        channel, source, side, z = self._channel_name(), self._source_name(), self._side, self._z
 
         def job():
-            return _film_load.load_frames(ctx, cache, well, frames, channel, source, side)
+            return _film_load.load_frames(ctx, cache, well, frames, channel, source, side, z)
 
         def done(result) -> None:
             self._on_batch(request, batch, result)
@@ -1386,7 +1406,7 @@ class TrackViewer(QWidget):
                 if loaded is not None and loaded.crop is not None and i < len(self._thumbs):
                     image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window,
                                      self.state_of(loaded.frame) or link_state_compute.NEITHER,
-                                     self._icon_size(self._thumbs[i], loaded.crop))
+                                     self._icon_size(self._thumbs[i], loaded.crop), loaded.dashed)
                     self._thumbs[i].setIcon(QIcon(QPixmap.fromImage(image)))
         self._update_note()
         self._brightness_text()
@@ -1401,6 +1421,30 @@ class TrackViewer(QWidget):
         """The side a thumbnail's or a card's picture is drawn at: the size its icon is shown."""
         return film_compute.draw_size(np.shape(crop)[0], button.iconSize().width() * button.devicePixelRatioF())
 
+    def _sync_z(self) -> None:
+        """Resolve which image of its stack the frames are now (:func:`z_note_compute.track_z`) and put the Z bar in the state
+        that allows: shown for a whole-volume run only, holding the planes the files hold, with no *As measured* entry (a
+        volume has no single measured image, §6.14 rule 1)."""
+        self._syncing_z = True                      # opening on the middle plane sets the shared view, which this hears
+        try:
+            self._z = track_z(self.ctx)
+        finally:
+            self._syncing_z = False
+        volume = self._z.volume
+        self._z_bar.sync(stacks=volume, depth=self._z.depth if volume else 0, numbers=self._z.numbers, total=self._z.total)
+        sync_measured_entry(self._z_bar, None, reason=NO_MEASURED_IMAGE if volume else "", hidden=True)
+
+    def z_bar(self) -> ZBar:
+        """The Z bar (hidden unless the run measured whole volumes)."""
+        return self._z_bar
+
+    def _on_z_view(self, view: ZView) -> None:
+        """The shared Z view changed (a bar chose a plane or projection): read the track's frames again at it (the cache is
+        keyed on it, so stepping back is not a read)."""
+        if not self._syncing_z and is_volume(self.ctx) and self._frames and view != self._z.view:
+            self._bump()
+            self._start_load()
+
     def _z_note(self) -> str:
         """Which image of a stack the track's frames are (the run's, ``As measured · max of 11 planes``); empty for a 2-D
         dataset. Said from the frame on show, or the track's first, for the field the track lives in."""
@@ -1408,7 +1452,7 @@ class TrackViewer(QWidget):
         shown = on_show if on_show is not None else next((f for f in self._frames if f is not None), None)
         if shown is None or self._well is None or not self._channel_name():
             return ""
-        return measured_z_note(self.ctx, self._well, shown.fov, shown.timepoint, self._channel_name())
+        return measured_z_note(self.ctx, self._well, shown.fov, shown.timepoint, self._channel_name(), self._z)
 
     def _update_note(self) -> None:
         lines = []
@@ -1460,7 +1504,7 @@ class TrackViewer(QWidget):
             return
         state = self.state_of(loaded.frame)
         image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
-                         self._frame_size())
+                         self._frame_size(), loaded.dashed)
         bar = film_compute.scale_bar(self._um_per_px, self._side)
         caption = f"{tp} · {self._time_text(self._pos)}"
         if state is not None and state != link_state_compute.NEITHER:

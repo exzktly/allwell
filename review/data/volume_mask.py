@@ -24,10 +24,10 @@ import numpy as np
 from pipeline.zstack import held_planes, plane_index, plane_number
 from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
-from review.domain.z_view import ZRead, ZView, is_look_only, measured_read
+from review.domain.z_view import ZRead, ZView, is_look_only, measured_read, volume_default_plane
 
-__all__ = ["cell_plane_span", "clear_edited", "edited_stack", "footprints", "is_volume", "look_only", "plane_slice", "shown_plane",
-           "stack_of"]
+__all__ = ["cell_plane_span", "clear_edited", "edited_stack", "footprints", "is_volume", "look_only", "open_on_plane", "plane_slice",
+           "shown_plane", "stack_of"]
 
 _logger = logging.getLogger("review")
 
@@ -43,6 +43,18 @@ def look_only(ctx, view: ZView | None = None) -> bool:
     measured as an image per stack, a projection only of a whole volume, whose plane is the measured data (§6.14)."""
     shown = ctx.state.image_view.z_view if view is None else view
     return is_look_only(shown, volume=is_volume(ctx))
+
+
+def open_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
+    """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
+    view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it. The one
+    opening of every viewer of a volume (Segmentation and Tracking's film and editor)."""
+    from review.data.dataset_dims import measured_page
+
+    page = measured_page(volume_default_plane(z_block), depth, numbers)
+    view = ZView("plane", page if page is not None else 0)
+    ctx.state.image_view.set_z_view(view)
+    return view
 
 
 def shown_plane(read: ZRead | None, numbers: tuple[int, ...] | None = None) -> int | None:

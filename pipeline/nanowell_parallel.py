@@ -428,11 +428,13 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     segmented from a seam tile blended from the tiles that cover it, ``pipeline.nanowell_seams``): ``total`` of
     :func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's own ``ownership_report``, per placed (well,
     timepoint). Native 3-D Cellpose takes the slower of ``NATIVE_3D_SECONDS_PER_TILE`` for each of ``cellpose_3d_tiles`` network tiles of one crop (:func:`pipeline.nanowell_measure.crop_side_px`); under
-    ``--nanowell_segment_scope tile`` it segments each whole tile instead, and the tile is the unit. Plane stitching (no Z step to
+    ``--nanowell_segment_scope tile`` it segments each whole tile instead, and the tile is the unit: every placed tile, and every seam tile the run blends
+    for the sites on a seam (:func:`pipeline.nanowell_seams.seam_tile_estimate`). Plane stitching (no Z step to
     work an anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of
     plane. The method and anisotropy are the run's own (``plan_volume``)."""
     from pipeline.nanowell_run import plate_pitch_diameter
-    from pipeline.nanowell_measure import crop_side_px
+    from pipeline.nanowell_measure import crop_side_px, template_half
+    from pipeline.nanowell_seams import seam_tile_estimate
     from pipeline.tile_grid import seam_site_estimate
     from pipeline.zstack_volume import (
         NATIVE_3D_SECONDS_PER_TILE, STITCHED_SECONDS_PER_MEGAPIXEL_PLANE, VOLUME_GPU_PEAK_BYTES, cellpose_3d_tiles, plan_volume,
@@ -457,7 +459,10 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     for placed, size, pixel in plans:
         cell_px = cell_um / float(pixel["x"]) if resize else 0.0
         if scope == "tile":
-            rows, cols, count = int(size["y"]), int(size["x"]), len(placed.placements)
+            # Every real tile is segmented whole, and so is every seam tile the run blends for the sites on a seam.
+            surround = template_half(diameter / 2 / float(pixel["x"])) * float(pixel["x"]) + 0.5 * pitch
+            rows, cols = int(size["y"]), int(size["x"])
+            count = len(placed.placements) + seam_tile_estimate(placed, pitch, diameter, margin, surround)
         else:
             _seams, total = seam_site_estimate(placed, pitch, diameter, margin)
             rows = cols = crop_side_px(diameter / 2, float(pixel["x"]))

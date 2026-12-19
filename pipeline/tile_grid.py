@@ -495,11 +495,13 @@ def seam_site_estimate(plan: GridPlan, pitch_um: float, diameter_um: float, marg
     return _SEAM_ESTIMATES[key]
 
 
-def _seam_site_estimate(plan, rects, pitch: float, diameter: float, margin: float, phases: int) -> tuple[int, int]:
+def lattice_phases(rects, pitch: float, diameter: float, phases: int):
+    """The hexagonal lattice of *pitch* laid over the union of *rects* at *phases* different offsets, each as an ``(n, 2)``
+    array of site centres (a phase that holds no site is left out). The one lattice :func:`seam_site_estimate` and
+    ``pipeline.nanowell_seams.seam_tile_estimate`` both ask :func:`ownership_report` about."""
     left, top = min(r.left for r in rects), min(r.top for r in rects)
     right, bottom = max(r.right for r in rects), max(r.bottom for r in rects)
     step_y = pitch * math.sqrt(3) / 2
-    fused, totals = [], []
     for k in range(phases):
         shift_x, shift_y = pitch * k / phases, step_y * ((k * 3) % phases) / phases
         points = []
@@ -507,8 +509,14 @@ def _seam_site_estimate(plan, rects, pitch: float, diameter: float, margin: floa
             offset = pitch / 2 if j % 2 else 0.0
             points += [(x, y) for x in np.arange(left + diameter + offset + shift_x, right - diameter, pitch)]
         if points:
-            fused.append(len(ownership_report(plan, np.array(points), diameter, margin).fused_indices))
-            totals.append(len(points))
+            yield np.array(points)
+
+
+def _seam_site_estimate(plan, rects, pitch: float, diameter: float, margin: float, phases: int) -> tuple[int, int]:
+    fused, totals = [], []
+    for points in lattice_phases(rects, pitch, diameter, phases):
+        fused.append(len(ownership_report(plan, points, diameter, margin).fused_indices))
+        totals.append(len(points))
     if not totals:
         return 0, 0
     return int(round(float(np.mean(fused)))), int(round(float(np.mean(totals))))

@@ -829,3 +829,30 @@ def test_a_raw_stack_is_refused_loudly():
     message = str(caught.value)
     assert f"Tile F0 is a 3-D array of shape ({STACK_DEPTH}, " in message, message
     assert "geometry image" in message
+
+
+def _four_stack_tiles(planes, side=400):
+    rng = np.random.default_rng(4)
+    return {f"t{i}": (rng.integers(0, 60000, (planes, side, side), dtype=np.uint16), float(left), float(top))
+            for i, (left, top) in enumerate([(0, 0), (350, 0), (0, 350), (350, 350)])}
+
+
+def test_a_fused_stack_crop_is_each_planes_own_2d_crop_and_never_holds_every_plane_as_float64():
+    """Plane *k* of a stack's crop is byte-for-byte the 2-D crop of plane *k* alone, and blending a stack converts one plane of one
+    tile to float64 at a time, so its peak stays far under one float64 copy of the covering tiles' stacks (4 tiles x 11 planes:
+    ~56 MB of float64 here; the whole-stack conversion peaked above it)."""
+    import tracemalloc
+
+    tiles = _four_stack_tiles(11)
+    site = (370.0, 370.0)
+    tracemalloc.start()
+    tracemalloc.reset_peak()
+    stack_crop = fused_crop(site, 60.0, tiles, 1.0, margin_um=4.0)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    whole_stacks_as_float64 = sum(image.size for image, _l, _t in tiles.values()) * 8
+    assert peak < whole_stacks_as_float64 / 4, (peak, whole_stacks_as_float64)
+    assert stack_crop.crop.shape[0] == 11
+    for k in (0, 5, 10):
+        plane = fused_crop(site, 60.0, {n: (image[k], left, top) for n, (image, left, top) in tiles.items()}, 1.0, margin_um=4.0)
+        assert plane.crop.tobytes() == stack_crop.crop[k].tobytes()

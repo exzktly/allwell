@@ -168,6 +168,51 @@ def rectangles_of(plan, positions: dict) -> dict:
     return out
 
 
+def seam_tile_size(rectangles: dict) -> tuple[float, float]:
+    """The ``(width, height)`` µm of a seam tile: the size of a real tile (the median, so one odd tile does not set it)."""
+    return (float(np.median([r[2] - r[0] for r in rectangles.values()])),
+            float(np.median([r[3] - r[1] for r in rectangles.values()])))
+
+
+def seam_bins(blend_indices, centres, rectangles: dict, diameter_um: float, pitch_um: float, surround_um: float) -> dict:
+    """The blend sites grouped into the bins one seam tile each serves: ``bin key -> [site index]``. A bin is narrow
+    enough that its sites, their radius and *surround_um* fit in one tile's extent, and never narrower than a pitch."""
+    size = seam_tile_size(rectangles)
+    reach = 2 * (diameter_um / 2 + surround_um)
+    step = (max(size[0] - reach, pitch_um), max(size[1] - reach, pitch_um))
+    bins: dict = {}
+    for i in blend_indices:
+        x, y = centres[i]
+        bins.setdefault((math.floor(x / step[0]), math.floor(y / step[1])), []).append(i)
+    return bins
+
+
+#: ``seam_tile_estimate``'s answers by tile layout and lattice, as ``seam_site_estimate``'s are.
+_SEAM_TILE_ESTIMATES: dict[tuple, int] = {}
+
+
+def seam_tile_estimate(plan, pitch_um: float, diameter_um: float, margin_um: float, surround_um: float, *,
+                       phases: int = 8) -> int:
+    """How many seam tiles a run blends over *plan*, expected: the lattice of :func:`pipeline.tile_grid.seam_site_estimate`
+    at *phases* offsets, each asked of ``ownership_report`` for its blend sites and binned by :func:`seam_bins` (the
+    code :func:`seam_tiles` bins by), the mean count rounded. An upper bound for the bins a detection that finds fewer
+    sites makes, as that estimate is."""
+    from pipeline.tile_grid import lattice_phases, ownership_report
+
+    rects = [p.rectangle() for p in plan.placements]
+    rectangles = {p.tile_id: (r.left, r.top, r.right, r.bottom) for p, r in zip(plan.placements, rects)}
+    key = (tuple(rectangles.values()), pitch_um, diameter_um, margin_um, surround_um, phases)
+    if key not in _SEAM_TILE_ESTIMATES:
+        if len(_SEAM_TILE_ESTIMATES) > 256:
+            _SEAM_TILE_ESTIMATES.clear()
+        counts = []
+        for points in lattice_phases(rects, pitch_um, diameter_um, phases):
+            blend = ownership_report(plan, points, diameter_um, margin_um).blend_indices
+            counts.append(len(seam_bins(blend, points, rectangles, diameter_um, pitch_um, surround_um)))
+        _SEAM_TILE_ESTIMATES[key] = int(round(float(np.mean(counts)))) if counts else 0
+    return _SEAM_TILE_ESTIMATES[key]
+
+
 def seam_tiles(report, centres, rectangles: dict, images: dict, diameter_um: float, pitch_um: float,
                surround_um: float, pixel_size_um: float) -> SeamTiles:
     """Owners for *report*'s fused sites (*centres*: every site's centre, µm, the frame *rectangles* are in): an edge
@@ -186,15 +231,8 @@ def seam_tiles(report, centres, rectangles: dict, images: dict, diameter_um: flo
     if not report.blend_indices or not rectangles:
         out.owners = tuple(owners)
         return out
-    # A seam tile is the size of a real tile (the median, so one odd tile does not set it).
-    size = (float(np.median([r[2] - r[0] for r in rectangles.values()])),
-            float(np.median([r[3] - r[1] for r in rectangles.values()])))
-    reach = 2 * (radius + surround_um)
-    step = (max(size[0] - reach, pitch_um), max(size[1] - reach, pitch_um))
-    bins: dict = {}
-    for i in report.blend_indices:
-        x, y = centres[i]
-        bins.setdefault((math.floor(x / step[0]), math.floor(y / step[1])), []).append(i)
+    size = seam_tile_size(rectangles)
+    bins = seam_bins(report.blend_indices, centres, rectangles, diameter_um, pitch_um, surround_um)
     for n, key in enumerate(sorted(bins)):
         members = bins[key]
         xy = centres[members]

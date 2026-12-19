@@ -317,7 +317,6 @@ def test_each_thing_a_volume_measures_at_changes_the_reuse_key(changed):
 
 def test_the_rim_is_not_applied_on_a_volume_and_the_run_says_so():
     assert "stack as imaged" in nr.RIM_NOT_APPLIED_NOTE
-    assert "Whole volume" in nr.SEAM_NOT_MEASURED_NOTE
 
 
 # ── through run_well: the caller's sequence ──────────────────────────────────────────────────────────────────────
@@ -334,10 +333,10 @@ def _stacks(rendered, planes=(0, 1, 2), locating=1, blank_others=False):
 
 
 def _volume_run(rendered, record, settings, segmenter, *, planes=(0, 1, 2), locating=1, blank_others=False, note=None,
-                channels=None):
+                channels=None, stacks=None):
     from pipeline.nanowell_tiles import VolumeSource
 
-    stacks = _stacks(rendered, planes, locating, blank_others)
+    stacks = stacks if stacks is not None else _stacks(rendered, planes, locating, blank_others)
     source = VolumeSource(lambda tp, tile: stacks.get(tile), lambda tp, tile: (list(planes), locating))
     load = lambda tp, tile: None if stacks.get(tile) is None else stacks[tile][locating]      # noqa: E731
     return nr.run_well("A01", record, ["T0"], load, settings, segmenter=segmenter, volume=source, note=note,
@@ -410,21 +409,146 @@ def test_a_volume_run_on_the_tile_scope_segments_the_whole_tile_stack():
     assert out.cells and "volume_um3" in out.cells
 
 
-def test_a_site_on_a_seam_is_not_measured_in_a_volume_run_and_the_run_says_so():
+def _the_seam_site(rendered, diameter=100.0):
+    """The one site no tile holds whole in ``build_well(overlap=0.03)``, found from the rendering's true tile rectangles."""
+    reach, extent = diameter / 2, rendered.plan.extent_um
+    held = lambda s: any(l <= s[0] - reach and s[0] + reach <= l + extent[0] and t <= s[1] - reach     # noqa: E731
+                         and s[1] + reach <= t + extent[1] for l, t in rendered.true_left_top_um.values())
+    found = [s for s in rendered.sites_um if not held(s)]
+    assert len(found) == 1, "one site lies across the seams between the four tiles"
+    return found[0]
+
+
+def test_a_fused_site_in_a_volume_run_is_measured_once():
+    """A cell on the two lower planes at the one site no tile holds whole: counted once, for the site, with its planes as
+    imaged (two, not the three a blend of plane 0 broadcast would give), and its fluorescence the blended volume's."""
+    from tests._nanowell_run_fixture import build_well
+    from tests._nanowell_stack import paint_cell_3d
+
+    rendered, record = build_well(overlap=0.03)
+    site = _the_seam_site(rendered)
+    stacks = _stacks(rendered)
+    paint_cell_3d(rendered, stacks, site, slice(0, 2), amount=3.0)
+    gfp = {t: np.stack([np.full(st.shape[1:], 10.0 * (z + 1), dtype=np.float32) for z in range(3)])
+           for t, st in stacks.items()}
+    paint_cell_3d(rendered, gfp, site, slice(0, 2), amount=5.0)
+    lone = max(float((gfp[t][z] - 10.0 * (z + 1)).sum()) for t in gfp for z in range(2))
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2),
+                         stacks=stacks, channels={"GFP": lambda tp, tile: gfp.get(tile)})
+    counted = [r for r in out.sites if r["n_cells"]]
+    assert len(counted) == 1 and counted[0]["n_cells"] == 1 and counted[0]["fused"]
+    assert counted[0]["owner"] in {"F0", "F1", "F2", "F3"}, "the row names a real tile, never the seam tile"
+    assert len(out.cells["label"]) == 1, "one cell in the table, not one per tile that sees it"
+    assert out.cells["z_extent_planes"] == [2] and out.cells["centroid_z_um"] == [0.5]
+    # The planes' own floors are 10, 20, 30 and the cell adds 5 a pixel on the first two: summed over the blended volume.
+    assert counted[0]["GFP_integrated"] == pytest.approx(2 * lone, rel=0.06)
+    assert counted[0]["GFP_background"] == pytest.approx(20.0)
+
+
+def test_no_site_is_left_unmeasured_on_a_seam_in_a_volume_run():
     from tests._nanowell_run_fixture import build_well
 
     rendered, record = build_well(overlap=0.03)
     plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
-    stacks = _stacks(rendered)
-    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2),
-                         channels={"GFP": lambda tp, tile: stacks.get(tile)})
-    seam = [r for r in out.sites if r["fused"] and r["n_cells"] is None]
-    others = [r for r in out.sites if r["fused"] and r["n_cells"] is not None]
-    assert len(seam) == 1 and others, "one site lies across the seam between tiles; the others are held by a tile"
-    assert seam[0]["confluence"] is None and seam[0]["owner"] is None
-    assert [v for k, v in seam[0].items() if "GFP" in k and v is not None] == []
-    assert [v for r in others for k, v in r.items() if "GFP" in k and v is not None], "the held sites are measured"
-    assert f"1 nanowell(s) lie on a seam between tiles: {nr.SEAM_NOT_MEASURED_NOTE}" in out.timepoints["T0"]["notes"]
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2))
+    fused = [r for r in out.sites if r["fused"]]
+    assert fused and all(r["n_cells"] is not None and r["owner"] is not None for r in fused)
+    assert not any("seam" in n for n in out.timepoints["T0"]["notes"])
+
+
+def test_a_seam_tile_is_a_stack_measured_around_the_locating_plane_of_the_tile_its_sites_are_reported_under():
+    from pipeline.nanowell_seams import SeamTiles
+
+    rectangles = {"A": (0.0, 0.0, 100.0, 100.0), "B": (90.0, 0.0, 190.0, 100.0)}
+    stacks = {"A": np.stack([np.full((100, 100), float(k)) for k in range(3)]),
+              "B": np.stack([np.full((100, 100), 10.0 * k) for k in range(3)])}
+    planes = {"A": ([0, 1, 2], 0), "B": ([0, 1, 2], 2)}
+    seams = SeamTiles((), frames={"seam:0": ((95.0, 50.0), (100.0, 100.0))}, locating={"seam:0": "B"})
+    phase, located = seams.volume(lambda t: stacks[t], lambda t: planes[t], rectangles, 1.0)
+    assert located("seam:0") == planes["B"] and located("A") == planes["A"]
+    blended = phase("seam:0")
+    assert blended.shape == (3, 100, 100) and phase("B") is stacks["B"]
+    assert [float(np.median(blended[k])) for k in range(3)] == pytest.approx([0.0, 5.5, 11.0], abs=0.5), (
+        "plane k of the seam tile is made of plane k of both tiles")
+
+
+def test_a_seam_tile_s_locating_tile_is_the_one_most_of_its_sites_are_reported_under():
+    from pipeline.nanowell_seams import seam_tiles
+
+    rectangles = {"A": (0.0, 0.0, 200.0, 200.0), "B": (150.0, 0.0, 350.0, 200.0), "C": (300.0, 0.0, 500.0, 200.0)}
+    centres = np.array([[160.0, 100.0], [190.0, 60.0], [330.0, 100.0]])         # two of three straddle A | B, one B | C
+    images = {t: np.zeros((200, 200), dtype=np.float32) for t in rectangles}
+    report = type("R", (), {"owners": (None,) * 3, "edge_indices": (), "blend_indices": (0, 1, 2),
+                            "fused_indices": (0, 1, 2)})()
+    seams = seam_tiles(report, centres, rectangles, images, 40.0, 50.0, 10.0, 1.0)
+    assert seams.locating and set(seams.locating) == set(seams.positions)
+    for seam, tile in seams.locating.items():
+        reported = [seams.reported[i] for i in range(3) if seams.owners[i] == seam]
+        assert tile == max(sorted(set(reported)), key=lambda t: reported.count(t))
+
+
+# ── the planes' common drift from the focus plane is measured, stated, and does not move the wells ─────────────────
+def _drifting_run(drift, depth=3, focus=1):
+    """``(the run's output, the run log)`` of a two-tile well whose every tile's plane z is shifted by ``(z - focus) * drift`` px, the focus plane itself not at all."""
+    from tests._nanowell_run_fixture import build_well
+    from tests._nanowell_stack import stack_tiles
+
+    rendered, record = build_well(rows=1, cols=2, tile=(900, 900), overlap=0.1, cells=6)
+    stacks = stack_tiles(rendered, focus=focus, depth=depth, drift_px_per_plane=drift)
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    log = []
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=9e9),
+                         planes=tuple(range(depth)), locating=focus, stacks=stacks, note=log.append)
+    return out, log
+
+
+def test_each_planes_common_drift_from_the_focus_plane_is_recorded_and_stated():
+    from tests._nanowell_run_fixture import PX as rendered_px
+
+    out, log = _drifting_run((0.4, -0.3))
+    block = out.timepoints["T0"][nr.Z_DRIFT_KEY]
+    by_plane = {p["plane_index"]: p for p in block["planes"]}
+    assert block["focus_plane_index"] == 1 and block["tiles"] == block["tiles_measured"] == 2
+    assert by_plane[1]["shift_px"] == [0.0, 0.0]
+    # Plane z was shifted by (z - 1) * (0.4, -0.3) px in every tile.
+    assert by_plane[0]["shift_px"] == pytest.approx([-0.4, 0.3], abs=0.12)
+    assert by_plane[2]["shift_px"] == pytest.approx([0.4, -0.3], abs=0.12)
+    assert by_plane[2]["shift_um"] == pytest.approx([v * rendered_px for v in by_plane[2]["shift_px"]], abs=0.002)
+    sentence = nr.drift_sentence(block)
+    assert "from the focus plane (plane 2)" in sentence and "not moved for it" in sentence
+    assert sentence in out.timepoints["T0"]["notes"] and log.count(sentence) == 1
+
+
+def test_a_drifting_plane_does_not_move_the_wells():
+    """The tiles are registered once, on the focus plane: the drift is stated, and no site's position depends on it. (The
+    focus plane is the one image the drift does not touch, so a run that moved the wells for the drift, or registered each
+    plane alone, would place them differently from the run with none.)"""
+    still, _ = _drifting_run((0.0, 0.0))
+    moving, _ = _drifting_run((0.4, -0.3))
+    assert [(r["nw_q"], r["nw_r"], r["owner"]) for r in still.sites] == [(r["nw_q"], r["nw_r"], r["owner"]) for r in moving.sites]
+    assert still.sites, "the fixture holds nanowells"
+    assert [r["well_x_um"] for r in still.sites] == [r["well_x_um"] for r in moving.sites]
+    assert [r["well_y_um"] for r in still.sites] == [r["well_y_um"] for r in moving.sites]
+    assert still.timepoints["T0"][nr.Z_DRIFT_KEY]["max_shift_px"] == pytest.approx(0.0, abs=0.05)
+    assert moving.timepoints["T0"][nr.Z_DRIFT_KEY]["max_shift_px"] == pytest.approx(0.5, abs=0.12)
+
+
+def test_a_plane_no_tile_could_be_matched_to_is_unmeasured_not_zero():
+    block = {"focus_plane_index": 1, "tiles": 2, "tiles_measured": 2, "max_shift_px": 0.4, "max_shift_um": 0.3,
+             "planes": [{"plane_index": 0, "shift_px": None, "shift_um": None, "tiles": 0},
+                        {"plane_index": 1, "shift_px": [0.0, 0.0], "shift_um": [0.0, 0.0], "tiles": 2}]}
+    assert "1 plane(s) could not be matched to it and are left out" in nr.drift_sentence(block)
+    none = {**block, "max_shift_px": None, "max_shift_um": None}
+    assert "was not measured" in nr.drift_sentence(none)
+
+
+def test_the_plane_drift_survives_a_checkpoint(tmp_path):
+    block = {"focus_plane_index": 1, "tiles": 2, "tiles_measured": 2, "max_shift_px": 0.4, "max_shift_um": 0.3, "planes": []}
+    store = nt.TimepointCheckpoints(tmp_path / "staging", "key")
+    key = {"radius": 1.0}
+    store.save("T0", key, nr.Measured("T0", [], {}, {"source": "own"}, ["n"], z_drift=block))
+    assert store.load("T0", key).z_drift == block
 
 
 def test_the_empty_cell_table_of_a_volume_run_has_the_volume_columns(tmp_path):

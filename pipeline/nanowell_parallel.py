@@ -424,10 +424,10 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     """What segmenting *record*'s nanowells in a Whole volume run of *planes* planes costs under the form's *opts*, or ``None``
     when the record does not place its tiles or says too little (no pixel size, no format). Reads no image.
 
-    The nanowells a run measures are the sites of the array the tiles cover less those on a seam, which a volume run does not
-    measure (``SEAM_NOT_MEASURED_NOTE``): ``total - seams`` of :func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's
-    own ``ownership_report``, per placed (well, timepoint). Native 3-D Cellpose takes the slower of ``NATIVE_3D_SECONDS_PER_TILE``
-    for each of ``cellpose_3d_tiles`` network tiles of one crop (:func:`pipeline.nanowell_measure.crop_side_px`); under
+    The nanowells a run measures are every site of the array the tiles cover, those on a seam included (each is
+    segmented from a seam tile blended from the tiles that cover it, ``pipeline.nanowell_seams``): ``total`` of
+    :func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's own ``ownership_report``, per placed (well,
+    timepoint). Native 3-D Cellpose takes the slower of ``NATIVE_3D_SECONDS_PER_TILE`` for each of ``cellpose_3d_tiles`` network tiles of one crop (:func:`pipeline.nanowell_measure.crop_side_px`); under
     ``--nanowell_segment_scope tile`` it segments each whole tile instead, and the tile is the unit. Plane stitching (no Z step to
     work an anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of
     plane. The method and anisotropy are the run's own (``plan_volume``)."""
@@ -459,9 +459,9 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
         if scope == "tile":
             rows, cols, count = int(size["y"]), int(size["x"]), len(placed.placements)
         else:
-            seams, total = seam_site_estimate(placed, pitch, diameter, margin)
+            _seams, total = seam_site_estimate(placed, pitch, diameter, margin)
             rows = cols = crop_side_px(diameter / 2, float(pixel["x"]))
-            count = total - seams
+            count = total
         per_unit = (NATIVE_3D_SECONDS_PER_TILE[1] * cellpose_3d_tiles(planes, rows, cols, plan.scale.anisotropy, cell_px) if native
                     else STITCHED_SECONDS_PER_MEGAPIXEL_PLANE[1] * planes * rows * cols / 1e6)
         seconds += per_unit * count

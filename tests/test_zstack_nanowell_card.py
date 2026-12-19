@@ -79,12 +79,13 @@ def _sites_the_run_measures(record: dict, well="A01", timepoint="0h", pitch=172.
     return total - round(np.mean([f for _t, f in owned])), total
 
 
-PER_PLAN, ALL_SITES = _sites_the_run_measures(_record(11))
+_NO_SEAM, ALL_SITES = _sites_the_run_measures(_record(11))
+PER_PLAN = ALL_SITES                      # a seam site is measured too: from a seam tile blended from its covering tiles
 
 
-def test_the_fixture_has_seam_sites_the_run_does_not_measure():
-    """A count of every site of the lattice would be larger: the volume run measures no seam site."""
-    assert 0 < PER_PLAN < ALL_SITES
+def test_the_fixture_has_seam_sites_and_the_cost_counts_them():
+    """The lattice has sites on a seam, and the volume run measures them (each from a seam tile), so the cost counts every site."""
+    assert 0 < _NO_SEAM < ALL_SITES == PER_PLAN
 
 
 @pytest.mark.parametrize("planes", [5, 11])

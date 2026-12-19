@@ -51,6 +51,12 @@ class SeamTiles:
     #: seam tile id -> (centre µm, (width, height) µm): how to blend another channel onto the same pixels.
     frames: dict = field(default_factory=dict)
     reported: dict = field(default_factory=dict)       # site index -> the real tile a fused site's row names
+    #: seam tile id -> the real tile whose *locating plane* the seam tile is measured around in a Whole volume run: the
+    #: tile most of its sites are reported under (:attr:`reported`; ties to the lexically first id). Neighbouring tiles'
+    #: locating planes can differ (tracker M12 measures how often), so the seam tile's 2-D geometry image, blended in
+    #: 2-D from the tiles' locating images, can mix two focus planes; this is the plane its confluence, focus and area
+    #: estimate are read on and the plane its cells' outlines are kept on, as for any tile.
+    locating: dict = field(default_factory=dict)
 
     def channels(self, channels: dict | None, rectangles: dict, pixel_size_um: float) -> dict | None:
         """*channels* (``name -> f(tile id) -> image | None``) answering a seam tile id with that channel blended on
@@ -58,6 +64,22 @@ class SeamTiles:
         if not channels or not self.frames:
             return channels
         return {name: _blended_loader(load, self.frames, rectangles, pixel_size_um) for name, load in channels.items()}
+
+    def volume(self, phase, planes, rectangles: dict, pixel_size_um: float):
+        """``(phase, planes)`` for a Whole volume run. *phase* (``tile id -> (Z, Y, X)`` stack | ``None``) is wrapped to
+        answer a seam tile id with the covering tiles' stacks blended plane by plane, on the one set of pixels the 2-D
+        seam tile has (``tile_register.fused_crop`` takes its sampling coordinates and weights from the tiles'
+        registered positions, which were solved once on the geometry images and serve every plane). *planes*
+        (``tile id -> (the acquisition index of each plane, the position of the locating plane)``) is wrapped to answer
+        a seam tile id with the planes of its :attr:`locating` tile. A real tile's answers are *phase*'s and
+        *planes*' own."""
+        if not self.frames:
+            return phase, planes
+        blended = _blended_loader(phase, self.frames, rectangles, pixel_size_um)
+
+        def seam_planes(tile_id):
+            return planes(self.locating.get(tile_id, tile_id)) if is_seam_tile(tile_id) else planes(tile_id)
+        return blended, seam_planes
 
 
 def _blended_loader(load, frames: dict, rectangles: dict, pixel_size_um: float):
@@ -70,8 +92,13 @@ def _blended_loader(load, frames: dict, rectangles: dict, pixel_size_um: float):
             centre, size = frames[tile_id]
             tiles = _covering(centre, size, rectangles)
             images = {t: load(t) for t in tiles}
-            cache[tile_id] = None if any(v is None for v in images.values()) else _blend(
-                centre, size, {t: (images[t], *rectangles[t][:2]) for t in tiles}, pixel_size_um)[0]
+            if any(v is None for v in images.values()):
+                cache[tile_id] = None
+            else:
+                blended = _blend(centre, size, {t: (images[t], *rectangles[t][:2]) for t in tiles}, pixel_size_um)[0]
+                if blended.ndim != 2:                   # a stack is a tile's whole depth: read it again, never keep it
+                    return blended
+                cache[tile_id] = blended
         return cache[tile_id]
     return loader
 
@@ -90,18 +117,21 @@ def _pixels(extent_um: float, pixel_size_um: float) -> int:
 def _blend(centre, size, tiles: dict, pixel_size_um: float) -> tuple[np.ndarray, tuple[float, float]]:
     """``(image, (left, top) µm)``: the *size* ``(width, height)`` µm rectangle about *centre*, as many pixels as a
     tile of that size has, blended from *tiles*; a pixel no tile covers takes the image's median, so the measurement
-    downstream sees a flat floor there rather than a NaN."""
+    downstream sees a flat floor there rather than a NaN. *tiles* of ``(Z, Y, X)`` stacks give a ``(Z, Y, X)`` image
+    (``pipeline.tile_register.fused_crop`` blends every plane with one set of coordinates), and the median is then each
+    plane's own: a plane is its own image, with its own floor."""
     from pipeline.tile_register import fused_crop
 
     nw, nh = _pixels(size[0], pixel_size_um), _pixels(size[1], pixel_size_um)
     side = max(nw, nh) * pixel_size_um
     blended = fused_crop(centre, side, tiles, pixel_size_um)
     square = np.asarray(blended.crop, dtype=np.float32)
-    oy, ox = (square.shape[0] - nh) // 2, (square.shape[1] - nw) // 2
-    image = np.ascontiguousarray(square[oy:oy + nh, ox:ox + nw])
-    finite = np.isfinite(image)
-    if not finite.all():
-        image[~finite] = float(np.median(image[finite])) if finite.any() else 0.0
+    oy, ox = (square.shape[-2] - nh) // 2, (square.shape[-1] - nw) // 2
+    image = np.ascontiguousarray(square[..., oy:oy + nh, ox:ox + nw])
+    for plane in (image[None] if image.ndim == 2 else image):          # views: filling one fills the image
+        finite = np.isfinite(plane)
+        if not finite.all():
+            plane[~finite] = float(np.median(plane[finite])) if finite.any() else 0.0
     # fused_crop's origin is the centre of its pixel (0, 0); a tile's position is that pixel's corner.
     left = blended.origin_um[0] - pixel_size_um / 2 + ox * pixel_size_um
     top = blended.origin_um[1] - pixel_size_um / 2 + oy * pixel_size_um
@@ -180,5 +210,8 @@ def seam_tiles(report, centres, rectangles: dict, images: dict, diameter_um: flo
         for i in members:
             owners[i] = tile_id
             out.reported[i] = _most_covering(*centres[i], radius, rectangles)
+        named = [out.reported[i] for i in members if out.reported[i] is not None]
+        if named:
+            out.locating[tile_id] = min(sorted(set(named)), key=lambda t: (-named.count(t), t))
     out.owners = tuple(owners)
     return out

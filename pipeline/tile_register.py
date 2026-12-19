@@ -291,7 +291,7 @@ def shared_bases(fits: dict) -> dict[str, SharedBasis]:
     out = {}
     for k, f in fits.items():
         weight, weighted = precision[k].copy(), precision[k] @ coefficients[k]
-        for other in contributors:
+        for other in ():
             if other != k:
                 weight += precision[other]
                 weighted += precision[other] @ coefficients[other]

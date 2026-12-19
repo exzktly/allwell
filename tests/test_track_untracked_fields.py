@@ -99,7 +99,7 @@ def test_the_summary_lists_the_fields_not_tracked_beside_the_partial_block_and_d
     caplog.clear()
     assert run({"_track": {"mode": "greedy"}}) == []          # not affected: the run does not exit non-zero for it
     texts = [r.getMessage() for r in caplog.records]
-    block = texts.index("Wells with fields not tracked (measured in full; the reason is each field's record):")
+    block = texts.index("Wells with fields not tracked (their measurements are complete; each field's reason is in brackets):")
     assert texts[block + 1:block + 3] == [f"  Well A01: field 002 not tracked ({REASON}).",
                                           "  Well A01: field 003 not tracked (RuntimeError: linker blew up)."]
     assert not any("PARTIAL" in t for t in texts)
@@ -107,6 +107,25 @@ def test_the_summary_lists_the_fields_not_tracked_beside_the_partial_block_and_d
     caplog.clear()
     assert run({}) == []
     assert not any("not tracked" in r.getMessage() for r in caplog.records)
+
+
+def test_the_summary_also_lists_a_field_an_earlier_run_left_untracked(tmp_path, monkeypatch, caplog):
+    """An ``--incremental`` run that processes only A02 still lists A01's untracked fields: they are untracked in the
+    dataset the user holds, and a summary of only this run's wells would read as though the dataset were fully tracked."""
+    from tests.test_well_worker_pool import _FakeFuture, _patch
+
+    out = _mixed_record(tmp_path, well="A01")                     # a record written by an earlier run; A01 is not run now
+    _patch(monkeypatch)
+    monkeypatch.setattr(pm, "_report_worker_failure", lambda well, out_dir, exc: None)
+    with caplog.at_level(logging.INFO):
+        pm._run_well_worker_pool(
+            items=[("A02", Path("a02"))], output_dir=out, workers=1, force=False,
+            incremental=True, force_cpu=False, threads_per_worker=0, shared_kwargs_template={"_track": {"mode": "greedy"}},
+            mode_label="Test", stale_sweep=lambda o: None, output_exists=lambda w: False,
+            submit_task=lambda executor, well, path: _FakeFuture(([{"nuc": 1}], [])))
+    texts = [r.getMessage() for r in caplog.records]
+    assert f"  Well A01: field 002 not tracked ({REASON})." in texts
+    assert "  Well A01: field 003 not tracked (RuntimeError: linker blew up)." in texts
 
 
 def test_the_lines_are_read_from_the_records_for_the_wells_asked(tmp_path):

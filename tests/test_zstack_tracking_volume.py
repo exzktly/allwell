@@ -432,3 +432,122 @@ def test_link_runs_crops_images_and_labels_to_the_same_window(monkeypatch):
     assert len(seen) == 2
     assert np.array_equal(seen[0][0], images[..., 0:40]) and np.array_equal(seen[1][0], images[..., 24:64])
     assert seen[0][1].shape == (2, 5, 64, 40)
+
+
+# --- Streaming a field above the in-memory limit from the node's disk (row K15) -----------------------------------
+
+SCRATCH_PREFIX = "allwell_track_"
+#: Between the whole fixture field's linker cost (6 frames x 5 planes x 48 x 48 x 12 B = 829,440 B) and its
+#: ``field_memory_bytes`` figure (1,382,400 B), so the field is read from disk and linked whole.
+STREAM_LIMIT_BYTES = 1_000_000
+
+
+class _Watching:
+    """Wraps the stub linker: what each call was given, and whether it was given a file-backed array."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.seen: list[tuple[bool, np.ndarray, np.ndarray]] = []
+
+    def __call__(self, images, labels, **kwargs):
+        self.seen.append((isinstance(images, np.memmap) and isinstance(labels, np.memmap), np.array(images), np.array(labels)))
+        return self.inner(images, labels, **kwargs)
+
+
+def _run_volume(tmp_path, monkeypatch, *, limit: int, fail: bool = False, name: str = "run"):
+    """The real command (``trk.main``) on the volume fixture under a stack limit of *limit* bytes; the scratch root is
+    ``tmp_path/<name>_scratch``. Returns ``(exit code, watcher, scratch root, record)``."""
+    linker = wf.install_stubs(monkeypatch)
+    monkeypatch.setattr(trk, "stack_limit_bytes", lambda: limit)
+    watcher = _Watching(linker)
+    monkeypatch.setattr(trk, "link_stack", watcher)
+    if fail:
+        linker.raises[10] = RuntimeError("linker blew up")
+    scratch_root = tmp_path / f"{name}_scratch"
+    scratch_root.mkdir()
+    monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: scratch_root)
+    in_zip, out_zip = wf.build_well(tmp_path / f"{name}_well", stack_planes=5, label_planes=5, label_extent=(1, 3))
+    tracks = tmp_path / f"{name}_well" / "tracks"
+    code = trk.main(wf.argv(in_zip, out_zip, tracks, "--z_handling", "volume"))
+    import json
+
+    return code, watcher, scratch_root, json.loads(next(tracks.rglob("*record*.json")).read_text())
+
+
+def test_the_fixture_field_sits_between_the_two_figures_the_limit_is_chosen_from():
+    assert trk.field_memory_bytes(6, wf.SHAPE, 2, depth=5) == 1_382_400 > STREAM_LIMIT_BYTES
+    assert 6 * 5 * 48 * 48 * trk.LINK_BYTES_PER_VOXEL == 829_440 < STREAM_LIMIT_BYTES
+
+
+def test_a_field_over_the_limit_streams_from_disk(tmp_path, monkeypatch):
+    in_memory = _run_volume(tmp_path, monkeypatch, limit=1 << 40, name="memory")
+    monkeypatch.undo()
+    streamed = _run_volume(tmp_path, monkeypatch, limit=STREAM_LIMIT_BYTES, name="stream")
+    code, watcher, scratch_root, record = streamed
+    assert code == 0 and {e["status"] for e in record["fields"].values()} == {"tracked"}
+    # the linker received file-backed arrays, never a copy made in memory first (np.asarray(memmap) is not one)
+    assert watcher.seen and all(is_file_backed for is_file_backed, _, _ in watcher.seen)
+    assert not any(is_file_backed for is_file_backed, _, _ in in_memory[1].seen)
+    # and the same arrays the in-memory run gave it: streaming changes nothing tracked
+    assert len(watcher.seen) == len(in_memory[1].seen)
+    for (_, images, labels), (_, want_images, want_labels) in zip(watcher.seen, in_memory[1].seen):
+        assert images.shape == (6, 5, 48, 48) or images.shape[0] <= 6
+        assert np.array_equal(images, want_images) and np.array_equal(labels, want_labels)
+    assert {f: e["n_cells"] for f, e in record["fields"].items()} == {f: e["n_cells"] for f, e in in_memory[3]["fields"].items()}
+    assert list(scratch_root.iterdir()) == []                      # the disk is given back
+
+
+def test_the_disk_is_given_back_when_the_linker_raises(tmp_path, monkeypatch):
+    code, watcher, scratch_root, record = _run_volume(tmp_path, monkeypatch, limit=STREAM_LIMIT_BYTES, fail=True)
+    assert watcher.seen and record["fields"]["1"]["status"] == "failed"
+    assert record["fields"]["1"]["reason"] == "RuntimeError: linker blew up"
+    assert list(scratch_root.iterdir()) == []
+
+
+def test_a_field_whose_tile_cannot_fit_is_named_in_the_summary(tmp_path, monkeypatch, capsys):
+    limit = 100_000                        # one 5-plane, 6-frame window of the whole 48 x 48 field costs 829,440 B
+    code, watcher, scratch_root, record = _run_volume(tmp_path, monkeypatch, limit=limit)
+    reason = (
+        "too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need "
+        f"{trk._size_text(829_440)} to be linked and the limit here is {trk._size_text(limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
+    )
+    assert reason.startswith("too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need 1 MB")
+    assert watcher.seen == []              # nothing was linked
+    assert {f: (e["status"], e["reason"]) for f, e in record["fields"].items()}["1"] == ("skipped", reason)
+    assert f"Well A01 — PARTIAL tracking: field 1 was not tracked ({reason})" in capsys.readouterr().err.splitlines()
+    assert list(scratch_root.iterdir()) == []
+    # the page: a well none of whose fields could be tracked says why, in the sentence the step wrote
+    from review.features.tracking.collect import well_status
+    from review.data import track_store
+
+    tracks = track_store.load_well_tracks(tmp_path / "run_well", "A01", schema=wf.SCHEMA, sep=wf.SEP)
+    shown = well_status(tracks)
+    assert shown.kind == "failed" and shown.reason.startswith("tracking skipped (too large to track: ")
+
+
+def test_the_grid_of_a_streamed_field_is_made_fine_enough_for_one_window_to_fit_the_limit():
+    """The limit counts what is resident: one window of a streamed field, not the field."""
+    labels = np.zeros((2, 5, 400, 400), dtype=np.int32)
+    labels[:, :, 190:210, 190:210] = 1
+    centroids = trk.cell_centroids(labels)
+    per_px = 2 * 5 * trk.LINK_BYTES_PER_VOXEL
+    budget = trk.WindowBudget(limit=90_000 * per_px, bytes_per_px=per_px)
+    plan = trk.plan_tiles(centroids, (400, 400), budget=budget)
+    assert (plan.rows, plan.cols) == (2, 2)                            # (1, 2)'s 268 x 400 windows are 107,200 px
+    assert trk._largest_window_px(plan) == 268 * 268 <= budget.max_px
+    assert trk.plan_tiles(centroids, (400, 400)) is None               # with no budget the field is linked whole
+
+
+def test_the_corrected_stacks_of_a_streamed_field_are_files_with_the_same_pixels(tmp_path, monkeypatch):
+    labels = _blobs(3)
+    images = (labels * 7).astype(np.uint16)
+    drift = np.array([[0.0, 0.0], [2.0, -3.0], [-1.0, 4.0]])
+    stacks = trk.FieldStacks(fov="1", timepoints=("T1", "T2", "T3"), labels=labels, images=images, shape_px=(48, 48))
+    want = trk.correct_stacks(stacks, drift)
+    monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: tmp_path)
+    with trk.field_scratch() as scratch:
+        got = trk.correct_stacks(stacks, drift, scratch)
+        assert isinstance(got[0], np.memmap) and isinstance(got[1], np.memmap)
+        assert np.array_equal(got[0], want[0]) and np.array_equal(got[1], want[1]) and got[2] == want[2]
+        assert got[1].dtype == np.uint16
+    assert list(tmp_path.iterdir()) == []

@@ -8681,7 +8681,12 @@ is kept, and every other well is sent whole.
 
 A field with a missing timepoint is tracked on both sides of the gap and its tracks are split at it. Each field is tracked
 on its own, so a track never crosses from one field to another. A well that fails or is skipped is recorded as such, in its
-record and in the log, and does not stop the run or stop the well being sealed. On the run dashboard a tracked run gains a
+record and in the log, and does not stop the run or stop the well being sealed.
+A whole-volume field too big to hold in memory is still tracked: its images are kept on the computer's own disk while it is
+linked, in pieces if need be, and the disk is given back when the field is done. A field that cannot be tracked even so (a piece
+is still too large for the memory limit, or the disk has no room) is skipped, and the log names it with the reason: `Well A01 —
+PARTIAL tracking: field 1 was not tracked (too large to track: …)`. The Tracking page gives the reason for a well none of whose
+fields could be tracked. On the run dashboard a tracked run gains a
 **Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures

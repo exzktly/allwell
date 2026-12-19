@@ -120,6 +120,10 @@ class FieldStacks:
     plane_indices: tuple[int | None, ...] = ()
     z_planes: int = 1
     z_plane_indices: tuple[int, ...] | None = None
+    #: ``labels`` and ``images`` are ``np.memmap`` files on the node's local disk (:class:`FieldScratch`) because the
+    #: field is above the in-memory limit: only one frame is resident while they are read, and the linker is given
+    #: tiles sliced from them (:func:`track_field`).
+    streamed: bool = False
 
     @property
     def is_volume(self) -> bool:
@@ -450,7 +454,9 @@ def estimate_drift(labels: np.ndarray) -> tuple[np.ndarray, list[int]]:
     return np.round(drift, DRIFT_DECIMALS), not_estimated
 
 
-def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
+def correct_stacks(
+    stacks: FieldStacks, drift: np.ndarray, scratch: FieldScratch | None = None
+) -> tuple[np.ndarray, np.ndarray, int]:
     """Each frame's shift applied to its labels and its image, and how many cells it pushed out of the frame.
 
     *drift* holds numbers (:func:`estimate_drift`); the stacks move by whole pixels, so each shift is rounded
@@ -464,6 +470,9 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
     axes only (:func:`apply_shift`), so every plane of a volume frame moves together and **Z is never shifted**;
     ``drift`` has two columns, ``(row, col)``, for both shapes. A cell pushed out of the frame is counted once per
     frame, however many planes it had (the count is of ids, never of voxels).
+
+    With a *scratch* the corrected stacks are written to ``np.memmap`` files there, one frame at a time, instead of
+    being allocated in memory (a streamed field, :attr:`FieldStacks.streamed`).
     """
     if stacks.labels.ndim not in (3, 4) or stacks.images.shape != stacks.labels.shape:
         raise ValueError(
@@ -474,8 +483,11 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
     n_frames = stacks.labels.shape[0]
     if drift.shape != (n_frames, 2):
         raise ValueError(f"drift must be ({n_frames}, 2) for {n_frames} frames, not {drift.shape}")
-    labels = np.empty_like(stacks.labels)
-    images = np.empty_like(stacks.images)
+    if scratch is None:
+        labels, images = np.empty_like(stacks.labels), np.empty_like(stacks.images)
+    else:
+        labels = scratch.empty(stacks.labels.shape, stacks.labels.dtype)
+        images = scratch.empty(stacks.images.shape, stacks.images.dtype)
     shifted_out = 0
     for t in range(n_frames):
         d_row, d_col = int(np.rint(drift[t, 0])), int(np.rint(drift[t, 1]))
@@ -528,6 +540,93 @@ def stack_limit_bytes() -> int:
     if available is not None:
         limit = min(limit, available / 2)
     return int(limit)
+
+
+#: What the linker holds of one window it is given, per voxel: the label crop (``int32``, 4 bytes), the ``int32``
+#: ``np.zeros_like`` of it and the ``float32`` copy of the images that ``Trackastra.track`` allocates (4 + 4; Trackastra
+#: 0.5.3, as in :func:`field_memory_bytes`). Host memory for 4-D input has not been measured (tracker M6 recorded GPU
+#: memory only), so this is the allocations counted and not a measurement.
+LINK_BYTES_PER_VOXEL = 12
+
+
+@dataclass(frozen=True)
+class WindowBudget:
+    """What one window handed to the linker may cost: *limit* bytes, each pixel of the window costing *bytes_per_px*
+    (the run's frames, times the volume's depth, times :data:`LINK_BYTES_PER_VOXEL`)."""
+
+    limit: int
+    bytes_per_px: int
+
+    @property
+    def max_px(self) -> int:
+        """The largest window area, in pixels, that fits."""
+        return self.limit // self.bytes_per_px
+
+    def need(self, window_px: int) -> int:
+        return window_px * self.bytes_per_px
+
+
+class FieldScratch:
+    """Node-local disk for the stacks of one field that is above the in-memory limit.
+
+    :meth:`empty` returns an ``np.memmap`` in a folder made on first use under
+    :func:`pipeline.nanowell_tiles.local_temp_dir` (the node's own disk, never a network share or a RAM disk), and
+    :meth:`close` removes the folder; :func:`field_scratch` calls it in a ``finally``. Where the platform allows
+    (not Windows, which refuses to delete a mapped file) each file is unlinked as soon as it is mapped, so the disk
+    is returned even when the process is ended without running ``finally`` (the launcher stops a suspended step
+    with SIGTERM); the folder is removed either way. A field that never needs the disk never makes the folder.
+    """
+
+    def __init__(self) -> None:
+        self._folder: Path | None = None
+        self._count = 0
+
+    def _parent(self) -> Path:
+        from pipeline.nanowell_tiles import local_temp_dir
+
+        parent = local_temp_dir()
+        if parent is None:
+            raise FieldSkipped("this host has no local disk to hold the field's stacks while they are tracked")
+        return parent
+
+    def require(self, n_bytes: int) -> None:
+        """Raise :class:`FieldSkipped` unless the scratch disk has *n_bytes* free."""
+        import shutil
+
+        free = shutil.disk_usage(self._parent()).free
+        if n_bytes > free:
+            raise FieldSkipped(
+                f"the field's stacks need {_size_text(n_bytes)} of local disk and {_size_text(free)} is free"
+            )
+
+    def empty(self, shape: tuple[int, ...], dtype) -> np.memmap:
+        """A zero-filled ``np.memmap`` of *shape* and *dtype* in this scratch's folder."""
+        if self._folder is None:
+            self._folder = Path(tempfile.mkdtemp(prefix="allwell_track_", dir=self._parent()))
+        path = self._folder / f"stack{self._count}.dat"
+        self._count += 1
+        mapped = np.memmap(path, dtype=dtype, mode="w+", shape=tuple(int(n) for n in shape))
+        if os.name != "nt":
+            path.unlink()
+        return mapped
+
+    def close(self) -> None:
+        """Remove the folder and whatever is left in it; harmless when none was made."""
+        import shutil
+
+        folder, self._folder = self._folder, None
+        if folder is not None:
+            shutil.rmtree(folder)
+
+
+@contextlib.contextmanager
+def field_scratch() -> Iterator[FieldScratch]:
+    """A :class:`FieldScratch` that is closed on the way out, however the block ends."""
+    scratch = FieldScratch()
+    try:
+        yield scratch
+    finally:
+        scratch.close()
 
 
 def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str:
@@ -712,12 +811,26 @@ def _volume_frame_plan(label_data: bytes, raw_data: bytes, z_spec, label_member:
     return (rows, columns), ldepth, raw_dtype, indices, pages, raw_depth
 
 
-def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, limit: int) -> FieldStacks:
+def _read_volume_frame(labels_zip, raw_zip, member: str, raw: str, pages: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
+    """One frame of a whole-volume field: its label stack whole and, from the raw member, the planes at *pages*."""
+    from pipeline.zstack import open_stack, read_stack
+
+    labels = _as_int32(read_stack(labels_zip.read(member)), member)
+    with open_stack(raw_zip.read(raw)) as rst:
+        return labels, np.stack([rst.plane(page) for page in pages])
+
+
+def _read_volume_field(
+    labels_zip, raw_zip, fov, members, raw_members, z_spec, limit: int, scratch: FieldScratch | None = None
+) -> FieldStacks:
     """A whole-volume field's stacks, ``(T, Z, Y, X)``: each label stack whole and, from the raw member of its frame,
     the planes at the label planes' acquisition indices (:func:`_label_plane_indices`), paired by index and never by
-    position. Every header is read and the memory counted before any pixel."""
+    position. Every header is read and the memory counted before any pixel.
+
+    A field whose figure (:func:`field_memory_bytes`) is above *limit* is **streamed** when a *scratch* is given: its
+    two stacks are ``np.memmap`` files on the node's local disk and are filled one frame at a time, so one frame is
+    resident while they are read (:attr:`FieldStacks.streamed`). Without a *scratch* it is skipped, as it was before."""
     from pipeline.tiff_codecs import MissingCodecError
-    from pipeline.zstack import open_stack, read_stack
 
     plans = [
         _volume_frame_plan(labels_zip.read(f.member), raw_zip.read(raw), z_spec, f.member, raw)
@@ -738,35 +851,48 @@ def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, l
             )
     itemsize = max(plan[2].itemsize for plan in plans)
     need = field_memory_bytes(len(members), (shape[0], shape[1]), itemsize, depth=depth)
-    if need > limit:
+    streamed = need > limit
+    if streamed and scratch is None:
         raise FieldSkipped(
             f"the field's stacks need {_size_text(need)} and the limit here is {_size_text(limit)} "
             "(ALLWELL_TRACK_MAX_STACK_GB)"
         )
+    kept = (len(members), depth, int(shape[0]), int(shape[1]))
     labels: list[np.ndarray] = []
     images: list[np.ndarray] = []
     try:
-        for f, raw, plan in zip(members, raw_members, plans):
-            labels.append(_as_int32(read_stack(labels_zip.read(f.member)), f.member))
-            with open_stack(raw_zip.read(raw)) as rst:
-                images.append(np.stack([rst.plane(page) for page in plan[4]]))
+        if streamed:
+            dtypes = {plan[2] for plan in plans}
+            image_dtype = next(iter(dtypes)) if len(dtypes) == 1 else np.dtype(np.float32)
+            # the raw and the corrected stack of each, as they are written once and shifted once
+            scratch.require(2 * int(np.prod(kept)) * (4 + image_dtype.itemsize))
+            labels_out = scratch.empty(kept, np.int32)
+            images_out = scratch.empty(kept, image_dtype)
+            for t, (f, raw, plan) in enumerate(zip(members, raw_members, plans)):
+                labels_out[t], images_out[t] = _read_volume_frame(labels_zip, raw_zip, f.member, raw, plan[4])
+        else:
+            for f, raw, plan in zip(members, raw_members, plans):
+                frame_labels, frame_images = _read_volume_frame(labels_zip, raw_zip, f.member, raw, plan[4])
+                labels.append(frame_labels)
+                images.append(frame_images)
     except MissingCodecError:
         raise                       # an install problem, said as one, not a field to skip
     return FieldStacks(
         fov=fov,
         timepoints=tuple(f.timepoint for f in members),
-        labels=np.stack(labels),
-        images=_stack_images(images),
+        labels=labels_out if streamed else np.stack(labels),
+        images=images_out if streamed else _stack_images(images),
         shape_px=(int(shape[0]), int(shape[1])),
         plane_indices=(None,) * len(members),
         z_planes=max(plan[5] for plan in plans),
         z_plane_indices=indices,
+        streamed=streamed,
     )
 
 
 def read_field_stacks(
     in_zip: Path, out_zip: Path, frames: WellFrames, fov: str, *, max_bytes: int | None = None,
-    z_spec=None, phase: bool = False,
+    z_spec=None, phase: bool = False, scratch: FieldScratch | None = None,
 ) -> FieldStacks:
     """The stacks of one field: its label images and the raw nuclear images they were made from.
 
@@ -779,7 +905,8 @@ def read_field_stacks(
     A raw member of several planes is read as the run read it (:func:`_read_raw_plane`): *z_spec* is the run's Z
     request (``None`` reads plane 0, as a run with no handling measured) and *phase* says the nuclear channel is the
     run's phase channel, which takes its own best-focus plane under ``max``, ``mean`` and ``best_focus``. The
-    memory check counts the planes of the deepest member when a handling is set.
+    memory check counts the planes of the deepest member when a handling is set. A whole-volume field above the limit
+    is streamed from the *scratch* when one is given (:func:`_read_volume_field`) and skipped when it is not.
 
     Raises :class:`FieldSkipped` for a label image with no raw image, frames of two shapes, a frame that is not
     2-D, a member the reader will not guess at (axes it cannot read, such as a Z axis beside a channel axis), a
@@ -793,7 +920,7 @@ def read_field_stacks(
     limit = stack_limit_bytes() if max_bytes is None else max_bytes
     with _open_archive(out_zip) as labels_zip, _open_archive(in_zip) as raw_zip:
         if z_spec is not None and z_spec.handling == "volume":
-            return _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, limit)
+            return _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, limit, scratch)
         shape, _ = _header(labels_zip, members[0].member)
         itemsize = 0
         depth = 1
@@ -1029,8 +1156,18 @@ def _busiest_window(centroids: pd.DataFrame, plan: TilePlan) -> int:
     return busiest
 
 
+def _largest_window_px(plan: TilePlan) -> int:
+    """The area in pixels of the biggest window of *plan*, the one the linker is given at its most."""
+    areas = []
+    for index in range(plan.rows * plan.cols):
+        row0, row1, col0, col1 = plan.window(index)
+        areas.append((row1 - row0) * (col1 - col0))
+    return max(areas)
+
+
 def plan_tiles(
-    centroids: pd.DataFrame, shape_px: tuple[int, int], *, max_cells: int = tt.TILE_MAX_CELLS
+    centroids: pd.DataFrame, shape_px: tuple[int, int], *, max_cells: int = tt.TILE_MAX_CELLS,
+    budget: WindowBudget | None = None,
 ) -> TilePlan | None:
     """The grid that keeps every tile's busiest frame at or under *max_cells*; ``None`` for a field already under.
 
@@ -1040,28 +1177,40 @@ def plan_tiles(
     the next grid would make a core narrower than twice the overlap, on either side, the field is skipped with
     the numbers (the grid last tried, written ``rows × cols``, and its busiest tile), so a field is never
     linked whole above the threshold and never dropped without a reason.
+
+    With a *budget* (a streamed field, whose stacks are on disk and only the window is resident) the window must also
+    fit it: the grid goes on until the largest window costs no more than ``budget.limit``, and a field whose smallest
+    possible windows still cost more is skipped with that cost and the limit, in the same words the reader uses.
     """
     if len(centroids) == 0:
         return None
-    busiest = int(np.bincount(centroids["t"].to_numpy()).max())
-    if busiest <= max_cells:
-        return None
     height, width = int(shape_px[0]), int(shape_px[1])
+    busiest = int(np.bincount(centroids["t"].to_numpy()).max())
+    if busiest <= max_cells and (budget is None or height * width <= budget.max_px):
+        return None
     overlap = overlap_px(centroids)
     a = b = 1
     last = (1, 1)
+    last_px = height * width
     while True:
         a, b = _next_grid(a, b)
         rows, cols = (a, b) if width >= height else (b, a)
         plan = _make_plan(rows, cols, overlap, (height, width))
         narrowest = min(min(np.diff(plan.row_edges)), min(np.diff(plan.col_edges)))
         if narrowest < 2 * overlap:
+            if busiest <= max_cells:
+                raise FieldSkipped(
+                    f"too large to track: the smallest tiles it can be cut into ({last[0]} × {last[1]} grid) "
+                    f"still need {_size_text(budget.need(last_px))} to be linked and the limit here is "
+                    f"{_size_text(budget.limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
+                )
             raise FieldSkipped(
                 f"too dense to tile: a {last[0]} × {last[1]} grid still has {busiest} cells in one tile, "
                 f"and smaller tiles would be narrower than twice the {overlap} px overlap"
             )
         busiest = _busiest_window(centroids, plan)
-        if busiest <= max_cells:
+        last_px = _largest_window_px(plan)
+        if busiest <= max_cells and (budget is None or last_px <= budget.max_px):
             return plan
         last = (rows, cols)
 
@@ -1681,6 +1830,8 @@ def track_field(
     drift_correction: bool,
     device: str = "auto",
     max_cells: int = tt.TILE_MAX_CELLS,
+    scratch: FieldScratch | None = None,
+    limit: int | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """One field's link table (the key and stored columns, one row per mask) and its record entry.
 
@@ -1689,6 +1840,12 @@ def track_field(
     centroids plus the drift. For a volume field the drift is estimated on the projected masks and applied to
     every plane (XY only, :func:`_drift_masks`), and the volume is linked whole or tile by tile (:func:`link_stack`). :class:`FieldSkipped` (no cell at all, or too dense to tile) and
     :class:`pipeline.track_tables.TrackingRefused` (a nucleus id that does not fit a node id) propagate.
+
+    A *streamed* field (:attr:`FieldStacks.streamed`) has its stacks on disk: the drift-corrected stacks are written to
+    *scratch* (required) one frame at a time, and the linker is given windows sliced from the files. What is resident is
+    then one window's :data:`LINK_BYTES_PER_VOXEL`, so the grid is made fine enough that the largest window costs no
+    more than *limit* (:func:`stack_limit_bytes` when ``None``), or the field is skipped with the figure
+    (:func:`plan_tiles`).
     """
     n_frames = stacks.labels.shape[0]
     top = int(stacks.labels.max()) if stacks.labels.size else 0
@@ -1697,7 +1854,9 @@ def track_field(
         raise FieldSkipped(f"field {stacks.fov!r} has no cell in any of its frames")
     if drift_correction:
         drift, not_estimated = estimate_drift(_drift_masks(stacks.labels))
-        corrected_labels, corrected_images, shifted_out = correct_stacks(stacks, drift)
+        corrected_labels, corrected_images, shifted_out = correct_stacks(
+            stacks, drift, scratch if stacks.streamed else None
+        )
     else:
         drift, not_estimated = np.zeros((n_frames, 2)), []
         corrected_labels, corrected_images, shifted_out = stacks.labels, stacks.images, 0
@@ -1705,7 +1864,14 @@ def track_field(
     # a volume's also carries ``z`` (acquisition axis, as the per-cell CSV's centroid_z_index), which is stored as it is
     corrected_centroids = cell_centroids(corrected_labels, stacks.z_plane_indices)
     runs = split_at_gaps(stacks.timepoints, well_timepoints)
-    plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells)
+    budget = None
+    if stacks.streamed:
+        longest = max((len(run) for run in runs), default=1)
+        budget = WindowBudget(
+            stack_limit_bytes() if limit is None else limit,
+            max(longest, 1) * int(stacks.labels.shape[1]) * LINK_BYTES_PER_VOXEL,
+        )
+    plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells, budget=budget)
     edges, conflicts = _link_runs(
         stacks, corrected_labels, corrected_images, runs, plan, corrected_centroids,
         mode=mode, model=model, device=device,
@@ -2027,14 +2193,20 @@ def track_well(
             pieces.append(carried)
             continue
         try:
-            stacks = read_field_stacks(in_zip, out_zip, frames, fov, z_spec=z_spec, phase=z["phase_plane"])
-            rows, entry = track_field(
-                stacks, well_tps, mode=mode, model=model, drift_correction=drift_correction, device=device,
-                max_cells=tile_max_cells,
-            )
+            with field_scratch() as scratch:     # the disk a streamed field uses is returned however this ends
+                stacks = read_field_stacks(
+                    in_zip, out_zip, frames, fov, z_spec=z_spec, phase=z["phase_plane"], scratch=scratch
+                )
+                rows, entry = track_field(
+                    stacks, well_tps, mode=mode, model=model, drift_correction=drift_correction, device=device,
+                    max_cells=tile_max_cells, scratch=scratch,
+                )
         except TrackingUnavailable as err:
             return all_skipped(str(err), weights)
         except FieldSkipped as err:
+            # said in the run log (the launcher relays the step's output), and kept as the field's reason, which
+            # Review shows where the well has no track at all
+            print(f"Well {well} — PARTIAL tracking: field {fov} was not tracked ({err})", file=sys.stderr, flush=True)
             entries[fov] = tt.untracked_field("skipped", str(err), timepoints=listed[fov], labels_digest=digest)
         except tt.TrackingRefused as err:
             entries[fov] = tt.untracked_field("failed", str(err), timepoints=listed[fov], labels_digest=digest)

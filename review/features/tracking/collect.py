@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from pipeline import track_tables as tt
 from pipeline.tracking_launch import untracked_fields
 from review.data import track_join, track_store
 from review.features.tracking import units_compute
@@ -188,9 +189,11 @@ def _well_cells(rows: pd.DataFrame, tracks: track_store.WellTracks, timepoints: 
     fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
     place = _links_by_key(rows, tracks.links)
     safe = np.maximum(place, 0)
+    # a whole-volume run's links also carry each cell's Z position and, when its record stated both scales, its 3-D step in µm
+    z_columns = [c for c in ("z_index", "step_um") if c in tracks.links.columns]
     corrected = {c: np.where(place >= 0, tracks.links[c].to_numpy(dtype="float64")[safe], np.nan)
                  if len(tracks.links) else np.full(len(rows), np.nan)
-                 for c in ("corrected_row_px", "corrected_col_px")}
+                 for c in ("corrected_row_px", "corrected_col_px", *z_columns)}
     index_of = {t: i for i, t in enumerate(timepoints)}
     tokens = text_column(rows, "timepoint").tolist() if "timepoint" in rows.columns else [""] * len(rows)
     index = np.array([index_of.get(t, -1) for t in tokens], dtype="int64")
@@ -209,6 +212,7 @@ def _well_cells(rows: pd.DataFrame, tracks: track_store.WellTracks, timepoints: 
         else pd.array([pd.NA] * len(rows), dtype="Int64"),
         "corrected_row_px": corrected["corrected_row_px"],
         "corrected_col_px": corrected["corrected_col_px"],
+        **{c: corrected[c] for c in z_columns},
         "step_px": _number(rows, "step_px"),
         "shape_centroid_row": _number(rows, "shape_centroid_row"),
         "shape_centroid_col": _number(rows, "shape_centroid_col"),
@@ -245,6 +249,11 @@ def _track_table(tracks: track_store.WellTracks, cells: pd.DataFrame, timepoints
     table["all_included"] = ids.map(all_in).fillna(False).astype(bool)
     table["any_included"] = ids.map(any_in).fillna(False).astype(bool)
     table["spans_movie"] = ids.map(spans).astype("boolean")
+    links = tracks.links
+    if "z_index" in links.columns:
+        # a whole-volume run's tracks: the planes each one spans, over all of its links (original plane indices)
+        by_track_z = links.groupby("track_id")["z_index"]
+        table["z_first"], table["z_last"] = ids.map(by_track_z.min()), ids.map(by_track_z.max())
     return table
 
 
@@ -261,13 +270,23 @@ def _well_data(ctx, well: str, tracks, status: WellStatus, column: str, acquisit
                               typed_min=provenance.get("frame_interval_min"))
     hours = well_hours(timepoints, recorded=recorded, labels=labels, interval=interval)
     pixel, pixel_why = units_compute.pixel_size_um(acquisition, timepoints, record_why=why)
+    scales = track_store.record_scales(record)
+    if pixel is not None and scales:
+        pixel = scales["um_per_px"]       # a volume run's 3-D micrometre columns were made with the record's: one pixel size for the page
+    parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
+    axes = parameters.get("drift_axes") or tt.DRIFT_AXES        # a record from before the key was written: XY, as every run does
+    reason = parameters.get("distances_3d_reason")
     cells = _well_cells(get_rows(ctx, well), tracks, timepoints, column)
     return WellData(
         status=status,
         timepoints=timepoints,
         hours=None if hours is None else tuple(hours),
         interval=interval,
-        units=units_compute.make_units(pixel, pixel_why, interval),
+        units=units_compute.make_units(
+            pixel, pixel_why, interval, volume=track_store.is_volume_record(record),
+            um_per_plane_index=track_store.record_z_scale(record),
+            distances_3d_reason=reason if isinstance(reason, str) and reason else None,
+            drift_axes=tuple(axes) if provenance.get("drift_correction") else None),
         drift_corrected=bool(provenance.get("drift_correction")),
         table=_track_table(tracks, cells, timepoints),
         cells=cells.drop(columns=["spans_movie"]),

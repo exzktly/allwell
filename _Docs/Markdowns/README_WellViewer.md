@@ -8684,10 +8684,12 @@ on its own, so a track never crosses from one field to another. A well that fail
 record and in the log, and does not stop the run or stop the well being sealed.
 A whole-volume field too big to hold in memory is still tracked: its images are kept on the computer's own disk while it is
 linked, in pieces if need be, and the disk is given back when the field is done. A field that cannot be tracked even so (a piece
-is still too large for the memory limit, or the disk has no room) is skipped, and the log names it with the reason: `Well A01 —
-PARTIAL tracking: field 1 was not tracked (too large to track: …)`. The Tracking page gives the reason for a well none of whose
-fields could be tracked. On the run dashboard a tracked run gains a
-**Tracking** row.
+is still too large for the memory limit, or the disk has no room) is skipped, and the log names it with the reason: `Well A01:
+field 1 not tracked (too large to track: …)`. The run's closing summary lists these fields in a block of their own, **Wells with
+fields not tracked**, which is not the PARTIAL block: the well's measurements are whole, the run does not end with an error for
+it, and re-running with `--incremental` would not help. The Tracking page gives the reason for a well none of whose fields could
+be tracked, and for a well with some fields tracked its notice names each field that was not (`A01 field 2: …`). On the run
+dashboard a tracked run gains a **Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures
 

@@ -27,6 +27,8 @@ import logging
 import threading
 import zipfile
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -151,19 +153,14 @@ def read_label_frame(archive: Path, member: str, *, plane: int | None = None) ->
     ``--z_step_every`` run did not measure it, or a cut removed it) raises ``ValueError`` naming the planes it holds.
     A member with no record holds its pages as planes ``0 .. n-1``.
     """
-    from pipeline.zstack import open_stack
-
-    with zipfile.ZipFile(archive) as zf:
-        data = zf.read(member)
-    with open_stack(data) as st:
+    with _open_member(archive, member) as st:
         if plane is None:
             if st.depth != 1:
                 raise ValueError(f"{member} is a stack of {st.depth} planes; this view reads one plane.")
             return _one_plane(st, 0, member)
-        held = st.plane_indices
-        held = list(range(st.depth)) if held is None else held
+        held = _held_planes(st)
         if plane not in held:
-            raise ValueError(f"{member} holds the plane(s) {held}; plane {plane} was not measured.")
+            raise ValueError(f"{member} holds the plane(s) {list(held)}; plane {plane} was not measured.")
         return _one_plane(st, held.index(plane), member)
 
 
@@ -175,17 +172,34 @@ def read_label_stack(archive: Path, member: str) -> tuple[np.ndarray, tuple[int,
     The reader of a caller that works on every plane at once, which :func:`read_label_frame` refuses: the track store, which
     applies a well's mask edits to the whole volume and places a created cell in three dimensions. Each page must be a grey 2-D
     image, as in :func:`read_label_frame`."""
+    with _open_member(archive, member) as st:
+        if st.depth == 1:
+            return _one_plane(st, 0, member), None
+        held = _held_planes(st)
+        pages = [_one_plane(st, page, member) for page in range(st.depth)]
+    return np.stack(pages), tuple(held)
+
+
+@contextmanager
+def _open_member(archive: Path, member: str) -> Iterator:
+    """The label member *member* of *archive* opened as a stack, no pixel decoded: the one open of :func:`read_label_frame` and
+    :func:`read_label_stack`."""
     from pipeline.zstack import open_stack
 
     with zipfile.ZipFile(archive) as zf:
         data = zf.read(member)
     with open_stack(data) as st:
-        if st.depth == 1:
-            return _one_plane(st, 0, member), None
-        held = st.plane_indices
-        held = list(range(st.depth)) if held is None else held
-        pages = [_one_plane(st, page, member) for page in range(st.depth)]
-    return np.stack(pages), tuple(int(i) for i in held)
+        yield st
+
+
+def _held_planes(stack) -> tuple[int, ...]:
+    """The acquisition plane index of each page of the opened label *stack*: its own record
+    (``pipeline.zstack.held_planes``), else ``0 .. depth-1``. No kept-plane list is passed as the second argument: a label
+    member a run writes always carries its own record, and these readers know no dataset to take one from (the same reading
+    on both, so a page and its index never differ between the two)."""
+    from pipeline.zstack import held_planes
+
+    return held_planes(stack.plane_indices, None, stack.depth) or tuple(range(stack.depth))
 
 
 def _one_plane(stack, page: int, member: str) -> np.ndarray:

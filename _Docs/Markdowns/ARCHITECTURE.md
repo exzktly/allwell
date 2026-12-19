@@ -19097,7 +19097,7 @@ The Tracking page reads those columns through `units_compute.make_units(..., vol
 to `path_um`, `net_um`, `mean_step_um` and `msd_um2`; `Units.z_notes` (the record's `distances_3d_reason` verbatim, and `DRIFT_XY_ONLY` when
 drift was corrected without `z`) are appended to the status line by `controller.refresh_status`, because `Units.notes` is shown by no page.
 The table gains a **Planes** column (`table_compute.PLANES`, plane numbers from `z_first`/`z_last` that `collect._track_table` takes from the
-links' `z_index`), and the cell inspector a **Z position** row (`inspector_compute.z_position_of`, depth from `frame_load.dataset_depth`).
+links' `z_index`), and the cell inspector a **Z position** row (`inspector_compute.z_position_of`). Its `of N` is the planes *acquired*, the Z bar's rule (`z_view.acquired_total` over `frame_load.dataset_depth`, the planes the files hold, and `dataset_dims.source_planes`): a Subset-cut dataset of five pages that are planes 1, 3, 5, 7, 9 of ten reads `plane 6 of 10`, and a cut whose acquired count is unknown leaves `of N` out. A volume run whose record states both scales makes `collect._well_data` take the page's pixel size from the record (`track_store.record_scales`) rather than from the acquisition record, so the table's 3-D columns, the Motility speeds, the MSD and the paths all use the scale the run was made with.
 
 Everything in the Tracking feature that draws a mask reads the same frame through one function,
 `review/data/effective_mask.py::effective_frame(out_dir, well, fov, timepoint, original, *, schema=None, sep=None)`, which is Qt-free

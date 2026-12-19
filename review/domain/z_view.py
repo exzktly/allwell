@@ -425,6 +425,14 @@ def _total_against(held: int | None, kept, acquired: int | None) -> int | None:
     return _planes_total(acquired, tuple(kept) if cut else None, held, None)
 
 
+def acquired_total(held: int | None, kept, acquired: int | None) -> int | None:
+    """The plane count a sentence about a dataset's planes counts against, the Z bar's rule made public for a surface that is
+    given no frame: *held* is the planes the dataset's files hold (the run block's ``planes_total``), *kept* and *acquired* the
+    acquisition record's kept planes and acquired count (``dataset_dims.source_planes``). The acquired count of a cut, *held*
+    for a dataset no cut touched, ``None`` for a cut whose acquired count is unknown: ``plane 10 of 5`` is a false total."""
+    return _total_against(held, kept, acquired)
+
+
 def _of(total: int | None) -> str:
     return f" of {total}" if total else ""
 

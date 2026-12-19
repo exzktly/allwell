@@ -387,3 +387,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [21:50] N10 done b6578e9da; K5 done (pushed). Next unblocked: K6-K8 after K5.
 [21:52] USER: finish K6. k6_brief.md; Sonnet started.
 [21:58] USER: save work and stop. K6 worker stopped; WIP snapshotted; WIP loop stopped.
+[21:27 12-19] USER: complete priorities in order. N14 done 51f01046a (inline). Sonnet: K6, K7, G2 (round_brief.md). WIP loop started. UI lane (H15) starting ALLWELL_TEST_WORKERS=1. Restart trigger trig_014RaGx2sw3cmPKhmJDDDN9u 02:50Z.
+[21:33] K6 done 486a85e25 (worker pip-installed geff, upgraded numpy, then restored 1.24.4/2.2.3; brief now forbids). Opus K6 review started; Sonnet K15 started.
+[21:40] K6 Opus ACCEPT; review fix 97653193f on zstack/k6 (no null scales, plane warning silenced, 3 fake-geff tests red on old). Merge into pr-next AFTER the UI lane ends. Tracker note: spec item 3 (CTC ZYX masks) does not apply — export copies no masks.

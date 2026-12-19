@@ -19100,12 +19100,15 @@ its input.
 **Effective data.** `track_store.load_well_tracks` is the one place the corrections are applied, in a fixed order, so every reader
 (pages, viewer, editor, bundle, projector) sees the same thing:
 
-1. the field-frame's original label image is read from the archive (`effective_mask.frame_index`, `read_label_frame`);
+1. the field-frame's original label image is read from the archive (`effective_mask.frame_index`, `read_label_stack`: a 2-D run's member as `YX`, a whole-volume run's as `ZYX` with the acquisition plane index of each page);
 2. its mask corrections apply (`apply_mask_edits`), giving the **effective mask** and a `MaskEditReport`;
 3. the cell-set change follows from the report: cells **removed** (erased, merged away, emptied) leave the link table the way a track
    `delete` takes a cell out (their daughters become track starts), cells **created** (`add`, `paint` of a new label) get a row with
    no parent and a position (the pixel-mean centroid plus the record's drift for that timepoint; NaN, not zero, where the record
-   has no drift entry), cells **reshaped** (`redraw`, `paint`, pixels taken by a polygon) keep their links, and the `into` of a merge
+   has no drift entry; in a whole-volume run the operations apply to the whole volume, each pixel edit to the page of its `plane_index`,
+   and the centroid is `(row, col, z_index)`, the Z position in original plane indices by `track_tables.z_index_from_stack_position`, the
+   rule the tracking step's own centroids use, so a created row and a linked row speak one axis and the created row carries `z_index`;
+   a volume run's links file with no `z_index` column is `unreadable`, never read as a 2-D run), cells **reshaped** (`redraw`, `paint`, pixels taken by a polygon) keep their links, and the `into` of a merge
    is **detached**: its parent link is cut and its daughters become track starts, while its row stays so a track `link` can name it;
 4. the track corrections apply to that table (`apply_edits`). A track operation may therefore name a created cell, and nothing is
    ever relinked automatically: a created, split or merged cell starts unlinked until the user links it.
@@ -19121,9 +19124,19 @@ The store's memo is keyed on both corrections files, so it rebuilds after every 
 operations did. That is kept per frame (`track_store._edited_frame`): the report of `apply_mask_edits` and the pixel centre of each created
 cell, keyed on the archive file (path, size, modification time), the label member, the frame's checksum text and the frame's operations by
 content, ids included. The drift is added after, so it is not in the key. A save that leaves a frame's operations alone does not decode it
-again; a failed read is never kept; `clear_memo` drops them all. `apply_mask_edits` finds the reshaped cells in one pass over the pixels
+again; a failed read is never kept; `clear_memo` drops them all. When the record of a whole-volume run states both scales
+(`parameters["um_per_px"]` and `["um_per_plane_index"]`, the step's, from `util.acquisition_record.um_per_plane_index`; nothing in Review
+recomputes the Z step), the store hands them to `derive_track_columns` and `track_table`, so the links gain `step_um` and the
+per-track table `path_um`, `net_um` and `mean_step_um` in three dimensions (`track_store.record_scales`, `record_z_scale`). `apply_mask_edits` finds the reshaped cells in one pass over the pixels
 the edit changed and the labels of a 16-bit image with `bincount`, because a comparison of the whole image per label made one rebuild of 48
 edited 1024 x 1024 frames with about 400 cells each take 12 s.
+
+The Tracking page reads those columns through `units_compute.make_units(..., volume=, um_per_plane_index=, distances_3d_reason=, drift_axes=)`:
+`Units.distances_3d` (a volume run with both scales) switches the table's Path, Net and Speed, the motility speeds and the displacement curve
+to `path_um`, `net_um`, `mean_step_um` and `msd_um2`; `Units.z_notes` (the record's `distances_3d_reason` verbatim, and `DRIFT_XY_ONLY` when
+drift was corrected without `z`) are appended to the status line by `controller.refresh_status`, because `Units.notes` is shown by no page.
+The table gains a **Planes** column (`table_compute.PLANES`, plane numbers from `z_first`/`z_last` that `collect._track_table` takes from the
+links' `z_index`), and the cell inspector a **Z position** row (`inspector_compute.z_position_of`). Its `of N` is the planes *acquired*, the Z bar's rule (`z_view.acquired_total` over `frame_load.dataset_depth`, the planes the files hold, and `dataset_dims.source_planes`): a Subset-cut dataset of five pages that are acquisition indices 1, 3, 5, 7, 9 (planes 2, 4, 6, 8, 10) of ten reads `plane 6 of 10`, and a cut whose acquired count is unknown leaves `of N` out. A volume run whose record states both scales makes `collect._well_data` take the page's pixel size from the record (`track_store.record_scales`) rather than from the acquisition record, so the table's 3-D columns, the Motility speeds, the MSD and the paths all use the scale the run was made with.
 
 Everything in the Tracking feature that draws a mask reads the same frame through one function,
 `review/data/effective_mask.py::effective_frame(out_dir, well, fov, timepoint, original, *, schema=None, sep=None)`, which is Qt-free
@@ -19216,12 +19229,10 @@ numbers did. A whole-volume run (`handling == "volume"`) is read whole: `_correc
 (`remeasure_compute.correct_volume_frames`) and measures with `pipeline.zstack_quantify.quantify_volume`, the function the run
 called, with the scale of `plan_volume` re-derived from the sidecar's `execution_options` and the input's acquisition record
 (`remeasure_compute.volume_measure`, planned at the plate's depth the run's `z` block records as `planes_total`, or, when the block records none, with no depth so that `plan_volume` applies the run's own fallback to the record's held depth; carried on
-`QuantSettings.volume`); a label image that is not a stack is refused, never measured on one plane. No caller hands the reader a
-stack today: the mask projector's one
-call, `effective_mask.read_label_frame(archive, entry.member)` in `_mask_projector.py` (with `track_store._edited_frame`),
-passes no plane and so raises `ValueError` on a volume label archive. For the reader to be reached on a volume run, the
-projector and `track_store._edited_frame` would have to read a plane-less label frame as a `ZYX` stack; until they do, this path is
-exercised by its tests only. A seeded-watershed volume run keeps its focus
+`QuantSettings.volume`); a label image that is not a stack is refused, never measured on one plane. The track store does not use it on a volume: `track_store._edited_frame` reads the member whole through
+`effective_mask.read_label_stack` and applies the edits to the volume. The mask projector's one call,
+`effective_mask.read_label_frame(archive, entry.member)` in `_mask_projector.py`, still passes no plane and so raises `ValueError` on a
+volume label archive, until the film and editor read planes. A seeded-watershed volume run keeps its focus
 column: its focus is read over the cell labels (`zstack_quantify.centre_plane_focus`), not at seed nuclei, so
 `NO_FOCUS_SEEDS` applies to a 2-D run only. Tracking's own images follow the same rule: `_film_load.load_frames` and
 `editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW` in `review/features/tracking/z_note_compute.py`; no Tracking surface follows the shared Z view),

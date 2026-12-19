@@ -326,18 +326,18 @@ def fig_hill() -> str:
     for d in (0.15, 0.35, 0.6):
         v = float(np.interp(d, ds, ll))
         b.append(f'<circle cx="{f(X(d))}" cy="{f(Y(v))}" r="2.6" style="fill:var(--muted)"/>')
-    b.append(text(X(0) + 8, Y(l0) + 4, f'step 4: δ = 0, log L = −{-l0:.2f}', 'ax'))
-    b.append(text(X(A['delta']), Y(peak) - 8, f'step 3: δ = {A["delta"]:.2f}, log L = −{-peak:.2f}', 'lab', 'middle'))
+    b.append(text(X(0) + 8, Y(l0) + 4, f'fit without a gap: δ = 0, log L = −{-l0:.2f}', 'ax'))
+    b.append(text(X(A['delta']), Y(peak) - 8, f'best fit: δ = {A["delta"]:.2f}, log L = −{-peak:.2f}', 'lab', 'middle'))
     # right: what it says
     rx = 450
     b += [bold(rx, 40, 'Read upwards: the search'), text(rx, 53, 'start from a guess of α, δ and r,', 'ax'),
           text(rx, 64, 'nudge them the way log L rises,', 'ax'), text(rx, 75, 'stop when no nudge raises it', 'ax'),
-          text(rx, 88, f'climb from step 4 to step 3: {peak - l0:.2f}', 'ax'),
+          text(rx, 88, f'climb from no gap to the top: {peak - l0:.2f}', 'ax'),
           bold(rx, 110, 'Read sideways: the 95 % interval'),
           text(rx, 123, f'every δ above the dashed line: {lo_d:.2f} to {hi_d:.2f}', 'ax'),
           text(rx, 134, f'as odds ratios e^δ: {A["ci"][0]:.1f} to {A["ci"][1]:.1f}', 'ax'),
           text(rx, 145, '1.92 = 3.84 ÷ 2, and 3.84 = 1.96²: the test', 'ax'),
-          text(rx, 156, 'of step 5 run backwards, two-sided at 5 %', 'ax'),
+          text(rx, 156, 'run backwards, two-sided at 5 %', 'ax'),
           text(rx, 167, 'not symmetric: the hill is steeper on one side', 'ax')]
     return svg(206, 'The best log-likelihood at each value of the gap, for molecule A against control: a hill from '
                     f'−{-l0:.2f} at δ = 0 to −{-peak:.2f} at δ = {A["delta"]:.2f}; a dashed line 1.92 below its top '
@@ -349,8 +349,8 @@ def fig_beta() -> str:
     ex = json.loads((RES / 'example_plate.json').read_text())
     A, B = ex['A'], ex['B']
     cases = [('r = 0 (binomial)', A['mu0'], 0.0, 'var(--muted)', '4 3'),
-             (f'step 4 for A: π = {A["mu0"] * 100:.1f} %, r = {A["r0"]:.4f}', A['mu0'], A['r0'], 'var(--ink)', ''),
-             (f'B’s treated group: π = {B["mu_t"] * 100:.1f} %, r = {B["r1"]:.4f}', B['mu_t'], B['r1'], MOL_B, '')]
+             (f'A, fit without a gap: π = {A["mu0"] * 100:.1f} %, r = {A["r0"]:.4f}', A['mu0'], A['r0'], 'var(--ink)', ''),
+             (f'B’s treated group: π = {B["mu_t"] * 100:.1f} %, r = {B["r1"]:.3f}', B['mu_t'], B['r1'], MOL_B, '')]
     b = [bold(10, 12, '1. The beta: which rates πᵢ a well may have'), bold(360, 12, '2. The beta-binomial: which counts K follow')]
     # left panel: beta densities over 0..6 %
     x0, x1, y0, y1 = 40, 320, 30, 150
@@ -398,7 +398,7 @@ def fig_beta() -> str:
         b.append(text(72, 199 + i * 13, name, 'ax'))
     a0, b0 = A['mu0'] * (1 - A['r0']) / A['r0'], (1 - A['mu0']) * (1 - A['r0']) / A['r0']
     b.append(text(380, 199, f'πᵢ ~ Beta(a, b), a = π(1 − r) ÷ r, b = (1 − π)(1 − r) ÷ r', 'ax'))
-    b.append(text(380, 212, f'step 4 for A: a = {a0:.1f}, b = {b0:.0f}', 'ax'))
+    b.append(text(380, 212, f'A, fit without a gap: a = {a0:.1f}, b = {b0:.0f}', 'ax'))
     b.append(text(380, 225, 'as r → 0 the beta narrows to a spike at π and K becomes binomial', 'ax'))
     return svg(234, 'Left, two beta curves for a well’s own rate: a narrow one for step 4 of A’s test and a wide, '
                     'right-skewed one for B’s treated group. Right, the resulting chances of each count K: the binomial, '

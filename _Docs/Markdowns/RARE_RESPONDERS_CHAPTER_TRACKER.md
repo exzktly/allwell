@@ -1,0 +1,47 @@
+# Tracker: every slide's decisions, explanations and visuals in the rare-responders chapter
+
+The teaching deck (`_Docs/teaching/rare_responders/deck/project/slides/`, 40 slides) and the chapter
+(`_Docs/teaching/rare_responders/chapter/detecting-rare-responders.html`) were compared slide by slide against the
+chapter's full text. Each row below is something a slide states, decides or draws that the chapter lacks, states only
+in part, or contradicts. A row goes to `done` when the chapter carries it and, for a number, when
+`_Docs/teaching/rare_responders/check.py` checks the chapter quotes it; a new figure is `done` once it has been rendered
+and looked at. This file is deleted by the pull request that closes its last row.
+
+States: `todo`, `doing`, `done`, `declined` (with the reason).
+
+Counts are read from the rows: `grep -c '| done |'` and so on; they are not typed here.
+
+| # | Slides | What the chapter lacks | Where it goes | State | Evidence |
+|---|---|---|---|---|---|
+| 1 | 2 | The DC–T cell assay: a protein drug, dendritic cells presenting it on MHC, a matching CD4 T cell dividing, anti-drug antibodies in patients; the in-vitro assay and its literature (Jawa 2020, Joubert 2016, Siegel 2022, Delluc 2011); drug-specific T cells at 0.01–0.3 per million | §1, new opening subsection, with a figure | todo | |
+| 2 | 3 | Why a bulk culture hides responders: flow cytometry samples 20,000 of 63,500 cells and sees about 20 responder events; imaging the whole well counts all 64 but the total rises only 4 %; cytokines lift bystanders | §1 | todo | |
+| 3 | 4 | Dividing a well into nanowells isolates responders: each nanowell is its own co-culture, its walls keep cytokines in, cells stay in place so plain images count them with no dye | §1 | todo | |
+| 4 | 5, 39 | The plate design: six donors per plate, each a block of control and molecules A, B, C in four replicate wells; comparisons always within a donor | §1, with a plate-map figure | todo | |
+| 5 | 6, 7 | How a nanowell is seeded (one DC loaded with the well's molecule, zero to three T cells at random) and followed over time (nanowell 417, 2 → 8 T cells, FC 4; the midway image is not used) | §1, with a figure | todo | |
+| 6 | 8, 9 | The example plate drawn as beeswarms: one column per well, 1 blue dot = 10 nanowells, every nanowell past the cutoff drawn in orange; the cutoff pooled from all control nanowells; wells are never merged | §4 opening, new figure beside Figure 13 | todo | |
+| 7 | 9, 22, 24 | The example plate's three molecules A, B and C (B 9, 10, 64, 13; C 13, 15, 15, 14) as real molecules of one donor, with their results; the chapter's treated wells T1–T4 named as molecule A's | §4.1, §5 | todo | |
+| 8 | 10 | The well-level causes of r in this assay (which T-cell precursors a well happens to receive, each well's own batch of DCs, plate position, imaging); a count of 20 or more at r = 0.002 (6 % of untreated wells) beside 0.3 % and 15 % | §3.2, §3.3 | todo | |
+| 9 | 11, 20 | The algorithm as six steps on one page, run for A and for B side by side; only the gap δ is tested, r is never tested but decides the test | §4.1, new summary table | todo | |
+| 10 | 13 | The worked table from average count to rate, odds and log-odds for control and A | §4.1 step 3 | todo | |
+| 11 | 14 | One well scored under two guesses: P(K = 7) is 0.090 at 1.0 % and 0.00003 at 2.4 %; the one-rate guess with r = 0 scores log L = −32.3 | §4.1 step 5 | todo | |
+| 12 | 15, 38 | The log-likelihood hill against δ: step 3 at its top, step 4 at δ = 0, the climb of the search, and the 95 % interval read 1.92 below the top (δ 0.53 to 1.27, odds ratio 1.7 to 3.6) | §4.1, new figure | todo | |
+| 13 | 17 | The what-if fit with one rate and r forced to 0 (log L −32.3), and why step 3 then wins by 12.1 rather than 7.12 | §4.1 step 6 | todo | |
+| 14 | 19, 12 | A and B side by side: same average 24, B's r = 0.008, log L −29.78 and −30.22, D 0.89, z 0.95, p 0.17; fitted averages 13.3 and 20.8; B's 95 % range of 0 to about 53; one well with many responders is not evidence | §4.1, new subsection | todo | |
+| 15 | 22 | What the test assumes, listed; the odds ratio and interval for A, C and B; each A well's per-well p of 0.2 | §4.1 | todo | |
+| 16 | 22, 39 | Contradiction: the chapter says a plate term is added for wells on several plates; the slides decide no plate offset is fitted and a donor's wells on several plates are treated as one set | §4.1, rewrite | todo | |
+| 17 | 25 | The relabelling statistic for the exceedance test itself (mean count of the "treated" wells; A at 1/70) and the Fisher fallback below 3 + 2 wells, labelled anti-conservative | §4.6, §6 | todo | |
+| 18 | 24 | Benjamini–Hochberg worked on A, C and B (p 0.00008, 0.041, 0.17 → q 0.00024, 0.061, 0.17); 14 % family-wise for three null molecules; the correction runs within each donor | §5 | todo | |
+| 19 | 26 | Caution: a shift of the whole distribution also raises the count (made-up well, K = 35); check medians; the seeding look-alike; per-well normalisation is off | §4.5 | todo | |
+| 20 | 27 | Choosing the cutoff: the 95th / 99th / 99.9th trade-off table, declared in advance, the other two reported beside it | new §4.7 | todo | |
+| 21 | 28 | The precision of r from four wells: three simulated sets with true r = 0.01 giving 0.001, 0.005, 0.016; half the time below half the truth | §3.4 | todo | |
+| 22 | 29 | How precisely a group's rate is known: more nanowells levels off (±0.70, 0.52, 0.50) while more wells keeps shrinking (±0.74, 0.35, 0.26) | §3.5 | todo | |
+| 23 | 30 | Simpler tests on the example plate: pooled Fisher, Welch t-test and rank test against this test for A, C and B | §4.4 or new box | todo | |
+| 24 | 31 | How far to trust p: per-design false-call rates (4 + 4 to 8 + 8), z had to pass 1.91 for a true 5 %, C treated as not shown | §7 | todo | |
+| 25 | 32 | Molecule B's well at 64: two readings, what the test can and cannot say, what would tell them apart | §4.1, box | todo | |
+| 26 | 33 | The effect stated three ways (odds ratio 2.4, rate 1.0 → 2.4 %, about 14 extra nanowells per 1,000, roughly 7 to 25) and what it does not say; about 58 % of an A well's exceedances attributable | §4.1 | todo | |
+| 27 | 34 | The beta and beta-binomial drawn for step 4 of A and for B's fit, with a = π(1 − r)/r, b = (1 − π)(1 − r)/r and step 4's a = 6.4, b = 367 | §4.1 or §2.3, new figure | todo | |
+| 28 | 35 | Power against the true odds ratio for r = 0, 0.0027, 0.008 at 4 + 4 and 8 + 4 wells | §7, new figure | todo | |
+| 29 | 36 | One shared r or one per group: z and p for A, C, B both ways, and why the test shares one | §4.1, box | todo | |
+| 30 | 37 | Leave-one-out: variances 17 (pooled), 36 (leave-one-out), 25 (known cutoff); leave-one-out errs on the cautious side | §4.1 Going deeper | todo | |
+| 31 | 39 | Several donors and plates: within a donor, correction per donor, reading across donors | new §6 subsection | todo | |
+| 32 | 12, 40 | Symbols the slides use that the chapter writes differently (xᵢ for the well indicator, Kᵢ, P(Kᵢ given π, r)); the appendix to match | equation (20), appendix | todo | |

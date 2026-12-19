@@ -401,7 +401,7 @@ def _montage_to_common(point, montage) -> np.ndarray:
 #: The version of the registration step's algorithm (``tile_register`` and the per-tile lattice fits that feed it).
 #: It joins :func:`registration_key`, so positions an older algorithm solved are never taken for this one's. Raise it
 #: whenever a change there could move a tile.
-REGISTRATION_SCHEME = 3
+REGISTRATION_SCHEME = 4
 
 
 @dataclass(frozen=True)

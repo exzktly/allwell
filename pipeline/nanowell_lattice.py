@@ -260,6 +260,16 @@ class LatticeFit:
     length_ratio: float | None = None
     mirrored: bool = False
     mirror_axis: str | None = None
+    #: The scatter matrix of the inlier sites' lattice indices about their mean, ``(Sqq, Sqr, Srr)``: how far apart
+    #: the fitted sites lie, in lattice steps. A basis fitted to sites spread over a few steps is uncertain by the
+    #: residual over this spread, and a position read ``n`` steps from the fit's origin by ``n`` times that
+    #: (:func:`basis_covariance`). ``None`` when the fit was not made by :func:`fit_lattice`.
+    index_scatter: tuple[float, float, float] | None = None
+    #: The mean lattice index ``(q, r)`` of the inlier sites relative to :attr:`phase_origin` (which is the site nearest
+    #: their centroid, so each is within about half a step). The fit passes through the sites' centroid, which is
+    #: ``phase_origin + basis @ index_mean``: what is needed to read the same sites' phase through another basis
+    #: (:func:`reread_phase`).
+    index_mean: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -384,7 +394,52 @@ def _refine_lattice(points, basis):
     # the affine fit onto the exact site nearest the retained points' centroid.
     centre = points[keep].mean(axis=0)[None, :]
     nearest, _ = _nearest_sites(centre, basis, origin)
-    return basis, origin + basis @ nearest[0], keep, rms
+    return (basis, origin + basis @ nearest[0], keep, rms, _index_scatter(indices[keep]),
+            tuple(float(v) for v in indices[keep].mean(axis=0) - nearest[0]))
+
+
+def _index_scatter(indices) -> tuple[float, float, float]:
+    """``(Sqq, Sqr, Srr)``: the scatter matrix of *indices* (rows of ``(q, r)``) about their mean."""
+    centred = np.asarray(indices, dtype=float)
+    centred = centred - centred.mean(axis=0)
+    return (float((centred[:, 0] ** 2).sum()), float((centred[:, 0] * centred[:, 1]).sum()),
+            float((centred[:, 1] ** 2).sum()))
+
+
+def reread_phase(fit: LatticeFit, basis) -> np.ndarray:
+    """*fit*'s phase origin as it would be had the fit been made with *basis* (2 x 2, columns a1 and a2) instead of its
+    own: the same sites' centroid, ``phase_origin + own_basis @ index_mean``, held fixed and walked back to the
+    origin site through *basis*. A fit with no recorded mean index is returned as it is."""
+    origin = np.asarray(fit.phase_origin, dtype=float)
+    if fit.index_mean is None:
+        return origin
+    own = np.column_stack((fit.a1, fit.a2))
+    return origin + (own - np.asarray(basis, dtype=float)) @ np.asarray(fit.index_mean)
+
+
+def basis_precision(fit: LatticeFit, rms_floor: float = 0.0) -> np.ndarray:
+    """The 2 x 2 information about the basis in *fit* (um^-2 per axis): the indices' scatter over the residual variance.
+    ``inverse(precision)`` is the covariance of the basis' ``(q, r)`` coefficients on each axis. A fit without a
+    recorded scatter is taken to cover a compact block, whose scatter is N^2 / 12 along each index."""
+    n = max(sum(fit.inlier_mask), 4)
+    if fit.index_scatter is not None:
+        sqq, sqr, srr = fit.index_scatter
+        scatter = np.array([[sqq, sqr], [sqr, srr]])
+    else:
+        scatter = np.eye(2) * n * n / 12.0
+    rms = max(fit.rms_residual or 0.0, rms_floor)
+    variance = max(rms ** 2 * n / (2.0 * max(n - 3, 1)), 1e-12)
+    return scatter / variance
+
+
+def basis_covariance(fit: LatticeFit, rms_floor: float = 0.0) -> np.ndarray:
+    """The 2 x 2 matrix ``M`` with which a position read ``(nq, nr)`` lattice steps from the fit's origin carries a
+    variance of ``n @ M @ n`` (um^2, both axes together) from the fitted basis alone: twice the inverse of
+    :func:`basis_precision`, one inverse per axis."""
+    try:
+        return 2.0 * np.linalg.inv(basis_precision(fit, rms_floor))
+    except np.linalg.LinAlgError:
+        return np.full((2, 2), math.inf)
 
 
 def fit_lattice(points, *, expected_pitch=None, kind="hex", mirrored=False,
@@ -411,7 +466,7 @@ def fit_lattice(points, *, expected_pitch=None, kind="hex", mirrored=False,
         reflection = np.diag((-1., 1.) if mirror_axis == "x" else (1., -1.)) if mirrored else np.eye(2)
         unmirrored = observed @ reflection
         basis, selected = _seed_basis(unmirrored, expected_pitch, kind)
-        basis, origin, keep, rms = _refine_lattice(unmirrored, basis)
+        basis, origin, keep, rms, scatter, mean_index = _refine_lattice(unmirrored, basis)
         lengths = np.linalg.norm(basis, axis=0)
         basis_angle = math.degrees(math.acos(np.clip(np.dot(basis[:, 0], basis[:, 1]) / np.prod(lengths), -1, 1)))
         ideal_angle = 60 if selected == "hex" else 90
@@ -429,7 +484,7 @@ def fit_lattice(points, *, expected_pitch=None, kind="hex", mirrored=False,
         return LatticeFit(True, "", tuple(actual[:, 0]), tuple(actual[:, 1]),
                           float(lengths.mean()), angle, selected, tuple(reflection @ origin), rms,
                           tuple(map(bool, keep)), basis_angle, float(lengths[1] / lengths[0]),
-                          mirrored, mirror_axis)
+                          mirrored, mirror_axis, scatter, mean_index)
     except (ValueError, np.linalg.LinAlgError) as error:
         return LatticeFit(False, str(error))
 

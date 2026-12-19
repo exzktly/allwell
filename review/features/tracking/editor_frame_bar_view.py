@@ -127,6 +127,10 @@ class FrameBar(QWidget):
         else:
             self._row.removeWidget(self.jump_row)
 
+    def frame_row(self) -> QHBoxLayout:
+        """The row the step buttons, the slider, the key and the jumps are laid out in (the Z bar, when shown, is above it)."""
+        return self._row
+
     def set_z_bar(self, bar: QWidget) -> None:
         """Put the editor's Z bar (``review.core.z_bar_view.build_bar``) in a row of its own above the frame row, so the slider
         (and the lineage band's time axis, which is the slider's) keep the width they have."""

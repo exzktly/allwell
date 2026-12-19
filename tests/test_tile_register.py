@@ -856,3 +856,57 @@ def test_a_fused_stack_crop_is_each_planes_own_2d_crop_and_never_holds_every_pla
     for k in (0, 5, 10):
         plane = fused_crop(site, 60.0, {n: (image[k], left, top) for n, (image, left, top) in tiles.items()}, 1.0, margin_um=4.0)
         assert plane.crop.tobytes() == stack_crop.crop[k].tobytes()
+
+
+def _fused_crop_as_it_was(site_xy_um, diameter_um, tiles, pixel_size_um, margin_um=0.0):
+    """The blend as written before its sampling geometry was made again for each plane of a stack (the whole of it kept from the
+    first pass to the last): the oracle the present one is compared with, byte for byte."""
+    from scipy import ndimage
+
+    depth = None if all(np.ndim(t[0]) == 2 for t in tiles.values()) else np.shape(next(iter(tiles.values()))[0])[0]
+    planes = 1 if depth is None else depth
+    half = diameter_um / 2 + margin_um
+    n = int(math.ceil(2 * half / pixel_size_um))
+    cx, cy = float(site_xy_um[0]), float(site_xy_um[1])
+    xs = cx - half + (np.arange(n) + 0.5) * pixel_size_um
+    ys = cy - half + (np.arange(n) + 0.5) * pixel_size_um
+    gx, gy = np.meshgrid(xs, ys)
+    weight = np.zeros((n, n))
+    sampled = []
+    for name in sorted(tiles):
+        image, left, top = tiles[name]
+        stack = np.asarray(image).reshape(planes, *np.shape(image)[-2:])
+        height, width = stack.shape[1:]
+        u = (gx - left) / pixel_size_um - 0.5
+        v = (gy - top) / pixel_size_um - 0.5
+        inside = (u >= 0) & (u <= width - 1) & (v >= 0) & (v <= height - 1)
+        if not inside.any():
+            continue
+        ramp = np.minimum.reduce([u + 1, width - u, v + 1, height - v])
+        w = np.where(inside, np.maximum(ramp, 1e-3), 0.0)
+        sampled.append((stack, u, v, w))
+        weight += w
+    crop = np.full((planes, n, n), np.nan, dtype=np.float32)
+    ok = weight > 0
+    for k in range(planes):
+        total = np.zeros((n, n))
+        for stack, u, v, w in sampled:
+            total += ndimage.map_coordinates(np.asarray(stack[k], dtype=np.float64), [v, u], order=1, mode="nearest") * w
+        crop[k][ok] = (total[ok] / weight[ok]).astype(np.float32)
+    return crop[0] if depth is None else crop
+
+
+@pytest.mark.parametrize("planes", [None, 1, 4])
+@pytest.mark.parametrize("site, pixel, uncovered", [((370.0, 370.0), 1.0, False), ((340.0, 20.0), 0.8, True),
+                                                    ((-5.0, 700.0), 1.3, True)])
+def test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane(planes, site, pixel, uncovered):
+    """A 2-D crop, a one-plane stack and a stack, at a site four tiles meet at, at one on the top edge and at one off the
+    tiles (NaN where none covers it): the crop is the old whole-geometry blend's, including the bytes of the NaNs."""
+    rng = np.random.default_rng(3)
+    tiles = {f"t{i}": ((rng.integers(0, 60000, (360, 360), dtype=np.uint16) if planes is None
+                        else rng.integers(0, 60000, (planes, 360, 360), dtype=np.uint16)), float(left), float(top))
+             for i, (left, top) in enumerate([(0, 0), (350, 0), (0, 350), (350, 350)])}
+    now = fused_crop(site, 60.0, tiles, pixel, margin_um=4.0)
+    expected = _fused_crop_as_it_was(site, 60.0, tiles, pixel, margin_um=4.0)
+    assert now.crop.shape == expected.shape and now.crop.tobytes() == expected.tobytes()
+    assert np.isnan(expected).any() == uncovered                       # the sites off the tiles really have uncovered pixels

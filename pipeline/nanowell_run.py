@@ -1898,7 +1898,8 @@ def drift_sentence(drift: dict) -> str:
                 "it. The wells were registered once, on the focus plane, and serve every plane.")
     unmatched = sum(1 for p in drift["planes"] if p["shift_px"] is None)
     left_out = f" {unmatched} plane(s) could not be matched to it and are left out." if unmatched else ""
-    of_well = f" (of {drift['tiles_total']} in the well)" if drift.get("tiles_total") else ""
+    of_well = (f" (of {drift['tiles_total']} in the well)"
+               if drift.get("tiles_total") and drift["tiles_total"] != drift["tiles"] else "")
     return (f"The planes drift from the focus plane (plane {focus}) by up to {drift['max_shift_px']:.2f} px "
             f"({drift['max_shift_um']:.2f} µm), the median over {drift['tiles_measured']} of the {drift['tiles']} "
             f"tile(s) sampled{of_well}.{left_out} The wells were registered once, on the focus plane, and are not moved for it.")
@@ -1953,8 +1954,7 @@ def _with_seam_tiles(located: Located, images: dict, channels: dict | None, repo
     covering tiles' stacks blended plane by plane at the tiles' registered positions (``tile_register.fused_crop``), its
     planes are those of the tile its sites are reported under, and its 2-D geometry image (confluence, focus, the area
     estimate) is blended in 2-D as for any run. The returned *volume* answers a seam tile id with these."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_tiles
+    from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_surround_um, seam_tiles
 
     if not report.fused_indices:
         return located, images, channels, report, SeamTiles(report.owners), volume
@@ -1962,7 +1962,7 @@ def _with_seam_tiles(located: Located, images: dict, channels: dict | None, repo
     pitch = located.pitch_um or settings.pitch_um
     diameter = located.diameter_um or settings.diameter_um
     rectangles = rectangles_of(located.plan, located.positions)
-    surround = nm.template_half(diameter / 2 / px) * px + 0.5 * pitch
+    surround = seam_surround_um(diameter, pitch, px)
     seams = seam_tiles(report, centres, rectangles, images, diameter, pitch, surround, px)
     if seams.positions:
         located = replace(located, positions={**located.positions, **seams.positions})
@@ -2178,18 +2178,26 @@ def _stack_bytes(planes: int, pixels: int, itemsize: int = _STACK_PIXEL_BYTES) -
 #: layout. :func:`pipeline.nanowell_seams._blended_loader` holds each covering tile's whole stack while it blends them.
 SEAM_BLEND_TILES = 4
 
-#: What blending one plane of a seam tile holds beyond the covering tiles' stacks (``pipeline.tile_register.fused_crop``
-#: converts one plane of one tile to float64 at a time): that float64 plane.
-SEAM_BLEND_BYTES_PER_PX = 8
+#: What blending a seam tile holds a pixel, whatever its depth, beyond the covering tiles' stacks and the blended output: the
+#: sampling geometry of ``pipeline.tile_register.fused_crop`` (the crop's pixel centres, one tile's coordinates and weights,
+#: the accumulated weight, the plane being interpolated and what ``map_coordinates`` copies). Measured on four uint16 2048²
+#: tiles and one 2048² seam tile with ``tracemalloc``: 439 MiB above the inputs and the output at 1, 11 and 21 planes alike,
+#: 109.8 bytes a pixel.
+SEAM_BLEND_BYTES_PER_PX = 110
+
+#: The bytes a pixel of one blended plane takes: ``fused_crop`` makes ``float32`` whatever the tiles' dtype.
+SEAM_BLEND_OUTPUT_ITEMSIZE = 4
 
 
 def _seam_blend_bytes(planes: int, pixels: int, itemsize: int = _STACK_PIXEL_BYTES) -> int:
     """What a thread that blends a seam tile of *planes* planes holds on top of :func:`_stack_bytes`: the stacks of up to
-    ``SEAM_BLEND_TILES`` covering tiles, as read, and one float64 plane of one of them
-    (``SEAM_BLEND_BYTES_PER_PX``). ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
+    ``SEAM_BLEND_TILES`` covering tiles, as read (*itemsize* bytes a pixel), the blended output at
+    ``SEAM_BLEND_OUTPUT_ITEMSIZE`` a pixel a plane, and the blend's own working set (``SEAM_BLEND_BYTES_PER_PX`` a pixel).
+    ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
     if planes <= 1:
         return 0
-    return SEAM_BLEND_TILES * planes * pixels * itemsize + pixels * SEAM_BLEND_BYTES_PER_PX
+    return (SEAM_BLEND_TILES * planes * pixels * itemsize + planes * pixels * SEAM_BLEND_OUTPUT_ITEMSIZE
+            + pixels * SEAM_BLEND_BYTES_PER_PX)
 
 
 def _stack_read_bytes(record: dict, tp, itemsize: int = _STACK_PIXEL_BYTES) -> int:

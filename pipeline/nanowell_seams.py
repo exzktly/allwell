@@ -187,16 +187,28 @@ def seam_bins(blend_indices, centres, rectangles: dict, diameter_um: float, pitc
     return bins
 
 
+def seam_surround_um(diameter_um: float, pitch_um: float, pixel_size_um: float) -> float:
+    """How much image a seam tile keeps past each of its sites' disks, µm: the measurement's crop half-width
+    (``nanowell_measure.template_half`` of the site's radius in pixels, which leaves headroom for a site off its nominal
+    position) and half a pitch. The run (:func:`pipeline.nanowell_run`'s seam step) and the cost the card states
+    (``nanowell_parallel.nanowell_volume_cost``) bin the blend sites by this, so they call this one function."""
+    from pipeline.nanowell_measure import template_half
+
+    return template_half(diameter_um / 2 / pixel_size_um) * pixel_size_um + 0.5 * pitch_um
+
+
 #: ``seam_tile_estimate``'s answers by tile layout and lattice, as ``seam_site_estimate``'s are.
 _SEAM_TILE_ESTIMATES: dict[tuple, int] = {}
 
 
 def seam_tile_estimate(plan, pitch_um: float, diameter_um: float, margin_um: float, surround_um: float, *,
                        phases: int = 8) -> int:
-    """How many seam tiles a run blends over *plan*, expected: the lattice of :func:`pipeline.tile_grid.seam_site_estimate`
+    """How many seam tiles a run blends over *plan*, at most: the lattice of :func:`pipeline.tile_grid.seam_site_estimate`
     at *phases* offsets, each asked of ``ownership_report`` for its blend sites and binned by :func:`seam_bins` (the
-    code :func:`seam_tiles` bins by), the mean count rounded. An upper bound for the bins a detection that finds fewer
-    sites makes, as that estimate is."""
+    code :func:`seam_tiles` bins by), the largest count over the offsets. The count differs from offset to offset (a
+    plate whose lattice puts its sites at 0, 0, 0, 0, 3, 3, 6 and 7 bins gives 7, not their mean), so a cost stated from it
+    is stated conservatively; it is also an upper bound for the bins a detection that finds fewer sites makes, as that
+    estimate is."""
     from pipeline.tile_grid import lattice_phases, ownership_report
 
     rects = [p.rectangle() for p in plan.placements]
@@ -209,7 +221,7 @@ def seam_tile_estimate(plan, pitch_um: float, diameter_um: float, margin_um: flo
         for points in lattice_phases(rects, pitch_um, diameter_um, phases):
             blend = ownership_report(plan, points, diameter_um, margin_um).blend_indices
             counts.append(len(seam_bins(blend, points, rectangles, diameter_um, pitch_um, surround_um)))
-        _SEAM_TILE_ESTIMATES[key] = int(round(float(np.mean(counts)))) if counts else 0
+        _SEAM_TILE_ESTIMATES[key] = max(counts) if counts else 0
     return _SEAM_TILE_ESTIMATES[key]
 
 

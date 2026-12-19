@@ -13259,12 +13259,19 @@ by distance from each tile's edge; the site's cells belong to the tile holding t
 most of its disk (a tie goes to the lexically first id),
 and the crop reports the share of the disk no tile covers. **Fused crops of a volume.** Given stacks, `fused_crop`
 returns a `(Z, n, n)` crop whose plane *k* is the blend of every tile's plane *k*: each tile's sampling coordinates and
-weights are geometry, made once per tile and applied to every plane, and the attribution, the disk fractions and the
-coverage are geometric too, so they are the same for every plane (a 2-D call is byte-identical to what it was). The pixels
+weights are geometry, the same for every plane, and the attribution, the disk fractions and the
+coverage are geometric too, so they are the same for every plane (a 2-D call is byte-identical to what it was, and so is each
+plane of a stack: `test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane` compares both
+with the earlier code). A 2-D crop keeps each tile's `u`, `v` and weight arrays from the weights' pass to the interpolation; a
+stack's are made again for each plane rather than held, because three float64 arrays of the crop's size per covering tile
+(96 bytes a pixel for four tiles) were the largest thing a seam blend held. The pixels
 are read one plane at a time (one plane of one tile is converted to float64, accumulated into that plane's float64 sum and
-written to the float32 crop), so the peak above the tiles' own stacks is one plane's work and the crop, not a float64 copy of
-every covering tile's whole stack (4 tiles of 2048² at 11 planes: 712 MiB before, 34 MiB after; at 21 planes 1,346 MiB, 34 MiB). The
-positions the blend uses are the registered ones, solved **once**, on each tile's geometry image (its locating,
+written to the float32 crop), so what the blend holds above the tiles' own stacks is the float32 output (4 bytes a pixel a
+plane) and a working set of about 110 bytes a pixel that does not grow with the planes, not a float64 copy of every covering
+tile's whole stack. Measured with `tracemalloc` on the whole seam blend (`nanowell_seams._blended_loader`: four uint16
+2048² tiles and one 2048² seam tile) the peak above the inputs is 615 MiB at 11 planes and 775 MiB at 21 (its output 176 and
+336 MiB), against 871 and 1,031 MiB before the geometry was made again for each plane. (The 712 → 34 MiB once written here measured a
+100 × 100 nanowell crop, which is not a seam tile's size.) The positions the blend uses are the registered ones, solved **once**, on each tile's geometry image (its locating,
 best-focus plane), and used for every plane: registering each plane alone made tile pairs disagree by up to 6-8 px between
 planes of the same geometry, which the tiles' real layout cannot do (tracker M11, Q144). What that leaves unseen is a
 stage drift every tile shares, which tile-to-tile offsets cannot show; `plane_shifts(stack, focus)` measures it, one tile
@@ -14353,7 +14360,7 @@ subtracting its own shift of it, and a plane's shift is the median over the tile
 never zero). The focus plane is the reference (`(0, 0)` on every measured tile) and is not part of `max_shift_px`; a tile is
 `tiles_measured` only when it matched at least one *other* plane, and when none did on any tile the sentence says the drift was
 not measured instead of reporting 0.00 px. Only one tile's stack is read at a time, and only its shifts kept. The sentence names
-the sample, and the well: "the median over 7 of the 9 tile(s) sampled (of 25 in the well)" (`tiles_measured`, `tiles`,
+the sample, and the well: "the median over 7 of the 9 tile(s) sampled (of 25 in the well)" (the clause is left out when every tile of the well was sampled) (`tiles_measured`, `tiles`,
 `tiles_total`). The timepoint's grid block gets `z_drift` (`focus_plane_index`, `tiles`, `tiles_total`, `tiles_measured`, `planes` with
 `plane_index`, `shift_px`, `shift_um`, `tiles`, and `max_shift_px` / `max_shift_um`), the checkpoint keeps it, the
 sentence `drift_sentence` builds is in the timepoint's notes (Details), and the run log says the largest of the well's
@@ -14366,9 +14373,13 @@ crops (or, under `--nanowell_segment_scope tile`, tiles) they were made of. The 
 placed (well, timepoint): the estimator lays the format's lattice over the tiles at eight offsets and asks `ownership_report`,
 the run's own code, which sites sit on a seam; those are measured too, each from a seam tile. Under the tile scope each seam tile is
 segmented whole like a placed tile, so the unit count is the placed tiles plus `nanowell_seams.seam_tile_estimate` (the blend
-sites of the same eight lattices, binned by `seam_bins`, the function `seam_tiles` bins with) and the sentence says "seam tiles
-included". The tile threads' memory counts a seam blend (`nanowell_run._seam_blend_bytes`: up to four covering stacks as read and one
-float64 plane) once the timepoint holds a seam tile. It lives in
+sites of the same eight lattices, binned by `seam_bins`, the function `seam_tiles` bins with, **the largest of the eight
+counts**: the mean undercounts, a fixture well binning 0, 0, 0, 0, 3, 3, 6 and 7 seam tiles at its eight offsets), so the
+count is an upper bound and the sentence says "up to N tiles (P placed and up to S seam tiles) in W wells (T tiles a well ×
+Z planes)"; the seam surround both the run and this count bin by is one function, `nanowell_seams.seam_surround_um`. The tile
+threads' memory counts a seam blend (`nanowell_run._seam_blend_bytes`: up to four covering stacks as read, the blended output
+at 4 bytes a pixel a plane, and `SEAM_BLEND_BYTES_PER_PX` (110, measured: §*Fused crops of a volume*) of working set) once the
+timepoint holds a seam tile. It lives in
 `pipeline/` because both the Analyze form (`nanowell_preflight.seam_site_estimate`, the overlap warning's) and this cost call it
 and shared code may not import a pane; its answers are kept by tile layout. The array is taken to fill the tiles, so the counts are
 upper bounds. The time is `pipeline.zstack_volume`'s tile model, not a per-plane constant: native 3-D Cellpose takes the slower of

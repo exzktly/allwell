@@ -50,14 +50,20 @@ def nanowell_volume_sentence(cost) -> str:
     """The sentence a nanowell run in *Whole volume* is told before Run: the segmentation time over the record's wells (and
     timepoints, said when there is more than one), what it was worked from, and the GPU memory the run holds at a time. *cost* is
     :class:`pipeline.nanowell_parallel.NanowellVolumeCost`. The nanowells are an upper bound (the array is taken to fill the tiles),
-    so the sentence says "up to"; a run that segments whole tiles has no crops and says tiles, the seam tiles it blends for the nanowells on a seam among them. No host memory is stated: the
+    so the sentence says "up to"; a run that segments whole tiles has no crops and says tiles: the placed ones and, "up to", the seam tiles it blends for the nanowells on a seam. No host memory is stated: the
     measurement that set the time recorded none."""
     number, unit = _duration(cost.seconds)
     wells = f"{cost.wells} well" + ("" if cost.wells == 1 else "s")
     over = f" over {cost.timepoints} timepoints" if cost.timepoints > 1 else ""
-    what = (f"{cost.crops:,} tiles (seam tiles included) in {wells}{over}" if cost.scope == "tile" else f"up to {cost.crops:,} nanowells in {wells}{over}")
+    if cost.scope == "tile":
+        placed = cost.crops - cost.seam_tiles
+        split = (f"up to {cost.crops:,} tiles ({placed:,} placed and up to {cost.seam_tiles:,} seam tiles)" if cost.seam_tiles
+                 else f"{cost.crops:,} tiles")
+        what, shape = f"{split} in {wells}{over}", f"{cost.tiles} tiles a well \u00d7 {cost.planes} planes"
+    else:
+        what, shape = f"up to {cost.crops:,} nanowells in {wells}{over}", f"{cost.tiles} tiles \u00d7 {cost.planes} planes"
     segmenting = "segmentation of each whole tile" if cost.scope == "tile" else "segmentation"
-    return (f"About {number:g} {unit} for {what} ({cost.tiles} tiles \u00d7 {cost.planes} planes), {segmenting} on one GPU "
+    return (f"About {number:g} {unit} for {what} ({shape}), {segmenting} on one GPU "
             f"(measured on {MEASURED_ON_GPU}), and about {_bytes(cost.gpu_bytes)} of GPU memory at a time.")
 
 

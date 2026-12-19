@@ -1895,7 +1895,7 @@ def track_field(
         if resident >= total:
             raise FieldSkipped(
                 f"too large to track: the masks drift correction needs come to {_size_text(resident)} alone, and the "
-                f"limit here is {_size_text(total)} (ALLWELL_TRACK_MAX_STACK_GB); turn drift correction off to track it"
+                f"limit here is {_size_text(total)} (ALLWELL_TRACK_MAX_STACK_GB); with drift correction off those masks are not built"
             )
     if drift_correction:
         drift, not_estimated = estimate_drift(_drift_masks(stacks.labels))

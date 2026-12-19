@@ -701,7 +701,7 @@ def test_the_window_is_sized_after_the_masks_drift_correction_holds(tmp_path, mo
         assert isinstance(skipped, trk.FieldSkipped)
         assert str(skipped) == (
             f"too large to track: the masks drift correction needs come to {trk._size_text(resident)} alone, and the "
-            f"limit here is {trk._size_text(resident)} (ALLWELL_TRACK_MAX_STACK_GB); turn drift correction off to track it"
+            f"limit here is {trk._size_text(resident)} (ALLWELL_TRACK_MAX_STACK_GB); with drift correction off those masks are not built"
         )
         assert called == []
     finally:

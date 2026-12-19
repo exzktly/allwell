@@ -14,7 +14,7 @@ The published copies are claude.ai artifacts ("Nanowell DC–T cell assay (conde
 | `sims/` | One script per computation. Each states its design and settings at the top, uses a fixed seed, and writes its output to `results/`. |
 | `results/` | The outputs: JSON (with the settings, seed and Monte Carlo standard errors inside) and one `.npy` array. |
 | `deck/` | The deck. `build.py` regenerates slides 10 to 40 from `results/` with `gen_stats2.py`; slides 1 to 9 are drawn by hand in `project/slides/`. `project/` is the deck as published (`deck.json` gives the slide order). |
-| `chapter/` | The chapter, `detecting-rare-responders.html`, as published. It is edited by hand, so `check.py` confirms the values it quotes. |
+| `chapter/` | The chapter, `detecting-rare-responders.html`, as published. Its prose is edited by hand, so `check.py` confirms the values it quotes. Its data figures are drawn by `chapter/figures.py` from `results/` and written between `<!--fig:NAME-->` markers; run `python figures.py` after a result changes, and `check.py` fails while any marked figure differs from what the script draws. |
 | `check.py` | Confirms that the material still agrees with the code and the results. |
 
 ## The example plate
@@ -70,7 +70,7 @@ cd .. && python check.py           # about a minute; add --sims to rerun every s
   result that no longer reproduces.
 - **After changing a number in the deck**, change the script or result it comes from and rebuild; do not edit a
   generated slide by hand. `check.py` fails if a stored slide differs from what `build.py` produces.
-- **After changing the chapter**, run `check.py`; its `claims()` list names the values the chapter must quote.
+- **After changing the chapter**, run `check.py`; its `claims()` list names the values the chapter must quote. Change a marked figure in `chapter/figures.py`, never in the HTML.
   Add to it when the chapter quotes a new computed value.
 - **Simulated figures carry their uncertainty.** Each results file stores the number of plates and the standard
   error; quote a simulated rate with no more precision than that supports.

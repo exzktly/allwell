@@ -13158,7 +13158,15 @@ recorded position and says so; it never fails the solve.
 for one physical lattice `o_j - o_i == p_i - p_j` modulo a lattice vector, where
 `o` is a tile's origin. This uses every nanowell in the tile and is unaffected by
 a bubble in the overlap. Two fits whose bases differ by more than 5 % of a pitch
-are not treated as one lattice and give no constraint.
+are not treated as one lattice and give no constraint. Nor does a pair with a
+tile fitted from fewer than `MIN_LATTICE_INLIERS` (20) inlier sites: the
+constraint reaches across a whole step of 8 to 11 lattice vectors, which
+multiplies a fitted basis' error, and a tile in a corner the array barely
+covers has a basis and a phase origin whose error its own residual does not
+show. On rendered plates such constraints were off by 1 px or more (median 4.5 px
+below 12 sites) while claiming a quarter of a pixel; from 20 sites the worst was
+0.28 px. The pair is listed in `Registration.skipped` as "too few sites", and the
+tile is placed by its overlaps, or kept where the stage recorded it.
 
 *The whole-vector choice* (`choose_step`, recorded per pair as
 `PairConstraint.step_from` and `step_moved_um`). Which lattice vector is settled

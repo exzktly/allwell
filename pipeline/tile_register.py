@@ -62,6 +62,14 @@ NEAR_AMBIGUITY_FRACTION = 0.4
 #: fraction of a pitch are not one lattice (molding distortion, a bad fit):
 #: no phase constraint is made between them.
 BASIS_MISMATCH_FRACTION = 0.05
+#: Fewest inlier sites a tile's lattice fit may rest on for a lattice constraint to be made from it. A lattice
+#: constraint reaches across the whole step between two tiles (8 to 11 lattice vectors), so an error in the fitted
+#: basis is multiplied by that step, and a fit on a handful of sites (a corner the array barely covers) has a basis
+#: error and a phase origin biased by it that its own residual does not show: on rendered plates (tracker G5) every
+#: constraint with a fit on fewer than 16 inliers was off by 1 px or more (median 4.5 px below 12), claiming
+#: about 0.25 px, while from 20 inliers up the largest error was 0.28 px. Such a tile is placed by its overlaps with
+#: its neighbours, or kept where the stage recorded it, and the pair says why it has no lattice constraint.
+MIN_LATTICE_INLIERS = 20
 #: Floor on one tile's lattice-phase uncertainty (um); stops one exact fit dominating.
 _MIN_PHASE_SIGMA_UM = 0.05
 #: Allowance, in quadrature, for what the statistical sigma cannot see: a lattice that is not
@@ -205,6 +213,11 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
         if fi is None or fj is None or not fi.ok or not fj.ok:
             skipped.append(f"{i}-{j}: no lattice fit on "
                            f"{', '.join(n for n, f in ((i, fi), (j, fj)) if f is None or not f.ok)}")
+            continue
+        thin = [n for n, f in ((i, fi), (j, fj)) if sum(f.inlier_mask) < MIN_LATTICE_INLIERS]
+        if thin:
+            skipped.append(f"{i}-{j}: too few sites to fix the lattice step on {', '.join(thin)} "
+                           f"(fewer than {MIN_LATTICE_INLIERS} fitted)")
             continue
         bi = np.column_stack((fi.a1, fi.a2))
         bj = np.column_stack((fj.a1, fj.a2))

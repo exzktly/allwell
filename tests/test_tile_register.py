@@ -11,7 +11,7 @@ from pipeline.tile_register import (
     _AperiodicTiles,
     LATTICE, MIN_PEAK, OVERLAP, RECORDED, STEP_CHAINED, STEP_CONTENT, STEP_STAGE, STEP_TIMEPOINTS, PairConstraint, TileObservation,
     build_montage, correlate_overlap, fused_crop, lattice_phase_constraints, overlap_constraints, register_tiles,
-    search_radius_px, solve_placements,
+    search_radius_px, shared_bases, solve_placements,
 )
 from pipeline import nanowell_tiles
 from pipeline.io import load_2d_reduced
@@ -440,17 +440,54 @@ def test_lattice_and_overlap_disagreeing_about_a_pair_is_warned_about():
     assert len(warnings) == 1 and "A-B" in warnings[0] and "8.0 um" in warnings[0]
 
 
+def _hex_fit(n, scatter, *, a1=(40.0, 0.0), a2=(20.0, 34.64), rms=1.0, mean=(0.3, -0.2)):
+    """A fit on *n* sites whose lattice indices have the scatter matrix *scatter* ``(Sqq, Sqr, Srr)``."""
+    return LatticeFit(True, "", a1, a2, 40.0, 0.0, "hex", (5.0, 3.0), rms, (True,) * n, 60.0, 1.0, False, None,
+                      scatter, mean)
+
+
+def _sigma_between(fit_a, fit_b, gap_um):
+    tiles = [TileObservation("A", (0.0, 0.0), (1000.0, 1000.0), fit_a),
+             TileObservation("B", (gap_um, 0.0), (1000.0, 1000.0), fit_b)]
+    return lattice_phase_constraints(tiles)[0][0].sigma_um
+
+
 def test_a_lattice_uncertainty_shrinks_with_the_number_of_sites_fitted():
     def fit(n):
-        return LatticeFit(True, "", (40.0, 0.0), (20.0, 34.64), 40.0, 0.0, "hex", (0.0, 0.0), 2.0, (True,) * n)
-    sigmas = {}
-    for n in (100, 25):
-        tiles = [TileObservation("A", (0.0, 0.0), (100.0, 100.0), fit(n)),
-                 TileObservation("B", (60.0, 0.0), (100.0, 100.0), fit(n))]
-        sigmas[n] = lattice_phase_constraints(tiles)[0][0].sigma_um
-    # 0.25 um systematic allowance in quadrature with 2 * (2.0 um rms)^2 / n.
-    assert sigmas[100] == pytest.approx(math.sqrt(0.25 ** 2 + 2 * 4.0 / 100))
-    assert sigmas[25] == pytest.approx(math.sqrt(0.25 ** 2 + 2 * 4.0 / 25))
+        return _hex_fit(n, (n * n / 12.0, 0.0, n * n / 12.0), rms=2.0, mean=(0.0, 0.0))
+    # Two fits on 100 or 25 sites, 60 um apart (a step of two lattice vectors): the statistical phase term (2 * (2.0 um
+    # rms)^2 / n) and the stated 0.25 um allowance, in quadrature, plus what the basis adds over that step (under half a micrometre here).
+    sigmas = {n: _sigma_between(fit(n), fit(n), 60.0) for n in (100, 25)}
+    for n, sigma in sigmas.items():
+        assert math.sqrt(0.25 ** 2 + 2 * 4.0 / n) < sigma < math.sqrt(0.25 ** 2 + 2 * 4.0 / n + 0.5 ** 2)
+    assert sigmas[25] > 1.5 * sigmas[100]
+
+
+def test_a_thin_fit_claims_little_across_a_long_step_and_still_counts_across_a_short_one():
+    """Two fits on six sites in a clump of about one lattice vector have a basis uncertain by a micrometre a vector;
+    the constraint reaching 15 vectors multiplies it by 15, and the one reaching 1.5 does not."""
+    thin, good = _hex_fit(6, (6.0, -5.0, 8.0)), _hex_fit(400, (3000.0, 0.0, 3000.0))
+    short, long = _sigma_between(thin, thin, 60.0), _sigma_between(thin, thin, 600.0)
+    assert short == pytest.approx(1.34, abs=0.05)
+    assert long == pytest.approx(8.87, abs=0.1)
+    # The same step across two well-fitted tiles costs almost nothing: the sigma is the step's, not a flat cut's.
+    assert _sigma_between(good, good, 600.0) - _sigma_between(good, good, 60.0) < 0.1
+
+
+def test_a_thin_tile_reads_its_phase_through_the_basis_the_well_shares():
+    """Six sites cut by a tile's edge fit a basis 1.2 um a vector off the other tiles' (within the 5 % that still counts
+    as one lattice); read through the shared basis the thin tile takes theirs and its phase moves with it, while
+    a well-fitted tile does not move at all."""
+    good, thin = _hex_fit(400, (3000.0, 0.0, 3000.0)), _hex_fit(6, (6.0, -5.0, 8.0), a1=(40.0, -1.2), a2=(21.2, 33.4))
+    shared = shared_bases({"G1": good, "G2": good, "T": thin})
+    truth = np.column_stack((good.a1, good.a2))
+    assert np.abs(shared["T"].basis - truth).max() < 0.01
+    assert np.abs(np.column_stack((thin.a1, thin.a2)) - truth).max() > 1.0
+    assert shared["G1"].moved_um < 1e-3
+    # the phase moved by (own basis - shared basis) @ the sites' mean index: (-1.2 * 0 + ..., ...) read off directly.
+    expected = (np.column_stack((thin.a1, thin.a2)) - truth) @ np.array(thin.index_mean)
+    assert shared["T"].phase_um - np.array(thin.phase_origin) == pytest.approx(expected, abs=0.01)
+    assert shared["T"].moved_um == pytest.approx(float(np.linalg.norm(expected)), abs=0.01)
 
 
 def test_an_overlap_uncertainty_falls_as_the_correlation_rises():

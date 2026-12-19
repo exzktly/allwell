@@ -13148,9 +13148,11 @@ correction on every other. The residual says little about a tile with a single
 constraint, which it can always satisfy; a pair measured by both lattice phase
 and overlap correlation that disagree beyond three overlap uncertainties is
 warned about instead, since the lattice value is far tighter and wins the solve.
-The lattice uncertainty is statistical (fit rms over the square root of the
-sites fitted) plus a stated 0.25 um allowance for a lattice that is not perfectly
-uniform; the allowance is a choice and awaits real data (tracker T10). A tile
+The lattice uncertainty (`lattice_sigma`) is the two tiles' phase uncertainty
+(fit rms over the square root of the sites fitted), a stated 0.25 um allowance
+for a lattice that is not perfectly uniform (a choice that awaits real data,
+tracker T10), and the step between the tiles times the basis' uncertainty, below.
+A tile
 that no constraint reaches, such as a corner tile over a circular array, keeps its
 recorded position and says so; it never fails the solve.
 
@@ -13158,15 +13160,44 @@ recorded position and says so; it never fails the solve.
 for one physical lattice `o_j - o_i == p_i - p_j` modulo a lattice vector, where
 `o` is a tile's origin. This uses every nanowell in the tile and is unaffected by
 a bubble in the overlap. Two fits whose bases differ by more than 5 % of a pitch
-are not treated as one lattice and give no constraint. Nor does a pair with a
-tile fitted from fewer than `MIN_LATTICE_INLIERS` (20) inlier sites: the
-constraint reaches across a whole step of 8 to 11 lattice vectors, which
-multiplies a fitted basis' error, and a tile in a corner the array barely
-covers has a basis and a phase origin whose error its own residual does not
-show. On rendered plates such constraints were off by 1 px or more (median 4.5 px
-below 12 sites) while claiming a quarter of a pixel; from 20 sites the worst was
-0.28 px. The pair is listed in `Registration.skipped` as "too few sites", and the
-tile is placed by its overlaps, or kept where the stage recorded it.
+are not treated as one lattice and give no constraint.
+
+The constraint reaches across the whole step between two tiles, `n` lattice
+vectors (8 to 11 on a 4.3 um/px plate, one to four on a 1 to 2 um/px plate with
+fewer sites per tile), so an error in the basis is multiplied by `n`. A tile
+fitted from a handful of sites, in a corner the array barely covers, has a basis
+off by several micrometres that its own residual does not show: the sites a
+corner tile holds are cut by the tile's edge. Two things deal with it, and
+neither is a cut-off on the number of sites, which removed every lattice
+constraint where a full tile holds few sites (1.3 um/px, 512 px tiles) and left
+every tile at its recorded position:
+
+- **A shared basis** (`shared_bases`). The tiles of a well see one array, so
+  each tile's basis is the precision-weighted combination of its own fit and the
+  other tiles' (`LatticeFit.index_scatter` is how far apart a fit's sites lie,
+  in lattice steps; the precision is that over the residual variance,
+  `nanowell_lattice.basis_precision`). A well-fitted tile keeps its own basis; a
+  thin one takes the well's, and its phase origin is read again through it from
+  the centroid of its sites (`LatticeFit.index_mean`, `reread_phase`). A fit
+  whose basis is not one lattice with the best-determined fit's contributes
+  nothing to the others'. On rendered plates, 6-site fits differed from the
+  well's basis by 6 to 9 um per vector.
+- **A sigma that grows with the step** (`lattice_sigma`). The basis' covariance
+  (twice the inverse precision, `nanowell_lattice.basis_covariance`) is taken
+  along the whole-vector step `n` the pair chose, and the two tiles' errors are
+  treated as fully shared; the distance reading each phase through the shared
+  basis moved it is added in quadrature, because that disagreement (a tile's
+  lattice and the well's differing over its own sites) is in no residual. A thin
+  fit across a long step is weighted down against the overlap and the tile's
+  neighbours, and across a short step still counts. The statistical sigma alone
+  was not enough: a 6-site fit claimed 1.8 um over a step it was 21 um wrong
+  on.
+
+On rendered 3 x 3 and 2 x 4 plates (4.3 um/px, ten seeds each) no
+lattice-placed tile is more than 0.77 px from the rendered truth; at 1.0 to
+2.0 um/px, on tiles holding a handful of sites, 0.38 px at worst. A tile with no
+lattice fit at all (no site to fit) and no usable overlap is kept at its
+recorded position and says so.
 
 *The whole-vector choice* (`choose_step`, recorded per pair as
 `PairConstraint.step_from` and `step_moved_um`). Which lattice vector is settled

@@ -48,7 +48,7 @@ import math
 
 import numpy as np
 
-from pipeline.nanowell_lattice import LatticeFit
+from pipeline.nanowell_lattice import LatticeFit, basis_precision, reread_phase
 
 LATTICE = "lattice"
 OVERLAP = "overlap"
@@ -62,14 +62,6 @@ NEAR_AMBIGUITY_FRACTION = 0.4
 #: fraction of a pitch are not one lattice (molding distortion, a bad fit):
 #: no phase constraint is made between them.
 BASIS_MISMATCH_FRACTION = 0.05
-#: Fewest inlier sites a tile's lattice fit may rest on for a lattice constraint to be made from it. A lattice
-#: constraint reaches across the whole step between two tiles (8 to 11 lattice vectors), so an error in the fitted
-#: basis is multiplied by that step, and a fit on a handful of sites (a corner the array barely covers) has a basis
-#: error and a phase origin biased by it that its own residual does not show: on rendered plates (tracker G5) every
-#: constraint with a fit on fewer than 16 inliers was off by 1 px or more (median 4.5 px below 12), claiming
-#: about 0.25 px, while from 20 inliers up the largest error was 0.28 px. Such a tile is placed by its overlaps with
-#: its neighbours, or kept where the stage recorded it, and the pair says why it has no lattice constraint.
-MIN_LATTICE_INLIERS = 20
 #: Floor on one tile's lattice-phase uncertainty (um); stops one exact fit dominating.
 _MIN_PHASE_SIGMA_UM = 0.05
 #: Allowance, in quadrature, for what the statistical sigma cannot see: a lattice that is not
@@ -207,17 +199,13 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
     by_id = {t.tile_id: t for t in tiles}
     skipped, pairs = [], []
     reduced = _AperiodicTiles(images, pixel_size_um, tiles) if images is not None and pixel_size_um else None
+    shared = shared_bases({t.tile_id: t.fit for t in tiles if t.fit is not None and t.fit.ok})
     for i, j in neighbour_pairs(tiles):
         ti, tj = by_id[i], by_id[j]
         fi, fj = ti.fit, tj.fit
         if fi is None or fj is None or not fi.ok or not fj.ok:
             skipped.append(f"{i}-{j}: no lattice fit on "
                            f"{', '.join(n for n, f in ((i, fi), (j, fj)) if f is None or not f.ok)}")
-            continue
-        thin = [n for n, f in ((i, fi), (j, fj)) if sum(f.inlier_mask) < MIN_LATTICE_INLIERS]
-        if thin:
-            skipped.append(f"{i}-{j}: too few sites to fix the lattice step on {', '.join(thin)} "
-                           f"(fewer than {MIN_LATTICE_INLIERS} fitted)")
             continue
         bi = np.column_stack((fi.a1, fi.a2))
         bj = np.column_stack((fj.a1, fj.a2))
@@ -226,22 +214,20 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
             skipped.append(f"{i}-{j}: the two fits are not one lattice "
                            f"(basis differs by {np.abs(bi - bj).max():.2f} um)")
             continue
-        basis = (bi + bj) / 2
+        si, sj = shared[i], shared[j]
+        basis = (si.basis + sj.basis) / 2
         recorded = np.subtract(tj.recorded_left_top_um, ti.recorded_left_top_um)
-        phase = np.subtract(fi.phase_origin, fj.phase_origin)
-        sigma = math.sqrt(_SYSTEMATIC_SIGMA_UM ** 2 + sum(
-            (max(f.rms_residual or 0.0, _MIN_PHASE_SIGMA_UM) ** 2) / max(sum(f.inlier_mask), 1)
-            for f in (fi, fj)))
+        phase = np.subtract(si.phase_um, sj.phase_um)
         choice = choose_step(i, j, phase, basis, recorded, reduced=reduced,
                              preferred=None if preferred is None else preferred.get((i, j)))
-        pairs.append(_Pair(i, j, phase, basis, recorded, pitch, sigma, choice))
+        pairs.append(_Pair(i, j, phase, basis, recorded, pitch, choice, (fi, fj), (si, sj)))
     _settle_by_loops(tiles, pairs)
     if _open_loops(tiles, pairs) and any(p.choice.source in (STEP_CONTENT, STEP_CHAINED) for p in pairs):
         # Content's choices contradict one another: one of them is wrong and the loops cannot say which. The choices
         # made without content (the well's other timepoints, else the stage) are used instead when they close.
-        plain = [_Pair(p.i, p.j, p.phase, p.basis, p.recorded, p.pitch, p.sigma,
+        plain = [_Pair(p.i, p.j, p.phase, p.basis, p.recorded, p.pitch,
                        choose_step(p.i, p.j, p.phase, p.basis, p.recorded,
-                                   preferred=None if preferred is None else preferred.get((p.i, p.j))))
+                                   preferred=None if preferred is None else preferred.get((p.i, p.j))), p.fits, p.shared)
                  for p in pairs]
         if not _open_loops(tiles, plain):
             for old, new in zip(pairs, plain):
@@ -274,6 +260,69 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
     return constraints, skipped
 
 
+@dataclass(frozen=True)
+class SharedBasis:
+    """One tile's lattice read through the well's basis (:func:`shared_bases`)."""
+    basis: np.ndarray               # columns a1, a2 (um)
+    covariance: np.ndarray          # M: a position n steps away has a basis-borne variance of n @ M @ n (um^2)
+    phase_um: np.ndarray            # the tile's phase origin re-read through ``basis`` (tile-local um)
+    moved_um: float                 # how far that moved the phase origin from the tile's own fit's
+
+
+def shared_bases(fits: dict) -> dict[str, SharedBasis]:
+    """Each tile's lattice basis read through what every tile of the well says about it.
+
+    The tiles of a well see one array, so one basis; a tile whose own fit is on a handful of sites, or on sites in a
+    strip, has a basis that is loose in the very direction a long step multiplies (on rendered plates, 6-site fits
+    differed from the well's by 6-9 um per vector against a statistical 0.7 um, because the sites a corner tile holds
+    are cut by the tile's edge). Each tile's basis is the precision-weighted combination of its own fit and the others'
+    (:func:`pipeline.nanowell_lattice.basis_precision`): a well-fitted tile keeps its own and a thin one takes the
+    well's, and its phase origin is read again through that basis (:func:`pipeline.nanowell_lattice.reread_phase`).
+    A fit whose basis differs from the best-determined fit's by more than :data:`BASIS_MISMATCH_FRACTION` of a pitch
+    is not one lattice with it and adds nothing to the others', though it is still given theirs.
+    """
+    if not fits:
+        return {}
+    precision = {k: basis_precision(f, _MIN_PHASE_SIGMA_UM) for k, f in fits.items()}
+    coefficients = {k: np.column_stack((f.a1, f.a2)).T for k, f in fits.items()}        # rows q, r; columns x, y
+    best = max(fits, key=lambda k: float(np.trace(precision[k])))
+    contributors = [k for k, f in fits.items()
+                    if np.abs(coefficients[k] - coefficients[best]).max() <= BASIS_MISMATCH_FRACTION * f.pitch]
+    out = {}
+    for k, f in fits.items():
+        weight, weighted = precision[k].copy(), precision[k] @ coefficients[k]
+        for other in contributors:
+            if other != k:
+                weight += precision[other]
+                weighted += precision[other] @ coefficients[other]
+        try:
+            basis, covariance = np.linalg.solve(weight, weighted).T, 2.0 * np.linalg.inv(weight)
+        except np.linalg.LinAlgError:
+            basis, covariance = coefficients[k].T, np.full((2, 2), math.inf)
+        phase = reread_phase(f, basis)
+        out[k] = SharedBasis(basis, covariance, phase, float(np.linalg.norm(phase - np.asarray(f.phase_origin))))
+    return out
+
+
+def lattice_sigma(fits, shared, basis, step_um) -> float:
+    """One lattice constraint's uncertainty (um): the two tiles' phase origins, the lattice's own non-uniformity, the
+    step between them times the basis' uncertainty, and how far reading each phase through the well's basis moved it.
+
+    The constraint reads each tile's phase at a site near the middle of its fitted sites and carries the two to one
+    another across *step_um*, the whole lattice vector between them: ``n`` steps of the basis. An error in that basis is
+    multiplied by ``n``, so a basis that is uncertain claims little over a long step and still counts over a short one.
+    The two tiles' bases (*shared*) draw on the same fits, so their errors are taken as fully shared: ``n`` steps carry
+    ``(sd_i + sd_j) / 2`` of the basis error, ``sd = sqrt(n @ M @ n)``. A tile whose phase moved when read through the
+    well's basis rests on sites that its own lattice and the well's disagree about, and that disagreement (the
+    sites' positions are cut by the tile's edge) is not in any residual; it is added, in quadrature, as it stands.
+    """
+    n = np.rint(np.linalg.solve(basis, np.asarray(step_um, dtype=float)))
+    spread = [math.sqrt(max(float(n @ s.covariance @ n), 0.0)) for s in shared]
+    phase = sum((max(f.rms_residual or 0.0, _MIN_PHASE_SIGMA_UM) ** 2) / max(sum(f.inlier_mask), 1) for f in fits)
+    moved = sum(s.moved_um ** 2 for s in shared)
+    return math.sqrt(_SYSTEMATIC_SIGMA_UM ** 2 + phase + moved + (sum(spread) / 2.0) ** 2)
+
+
 @dataclass
 class _Pair:
     """One neighbouring pair's lattice-phase measurement while its whole-vector choice is being settled."""
@@ -283,8 +332,14 @@ class _Pair:
     basis: np.ndarray
     recorded: np.ndarray
     pitch: float
-    sigma: float
     choice: "StepChoice"
+    fits: tuple[LatticeFit, LatticeFit]
+    shared: tuple["SharedBasis", "SharedBasis"]   # each tile's basis and phase read through the well's (:func:`shared_bases`)
+
+    @property
+    def sigma(self) -> float:
+        """The measurement's uncertainty (um) at the whole-vector step chosen so far (:func:`lattice_sigma`)."""
+        return lattice_sigma(self.fits, self.shared, self.basis, self.phase - self.choice.offset_um)
 
 
 def _settle_by_loops(tiles, pairs: list[_Pair]) -> None:
@@ -808,7 +863,9 @@ def solve_placements(tiles, constraints, *, prior_sigma_um: float = PRIOR_SIGMA_
             note = ""
         else:
             residual, source = None, RECORDED
-            note = "no lattice fit and no usable overlap: kept at the recorded position"
+            why = "its lattice fit made no constraint with any neighbour" if t.fit is not None and t.fit.ok \
+                else "no lattice fit"
+            note = f"{why} and no usable overlap: kept at the recorded position"
         shift = common if t.tile_id in touched else np.zeros(2)
         correction = float(np.linalg.norm(solved[k] - np.asarray(t.recorded_left_top_um) - shift))
         solutions.append(TileSolution(t.tile_id, float(solved[k, 0]), float(solved[k, 1]), source,

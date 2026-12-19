@@ -2266,7 +2266,7 @@ def track_well(
             entries[fov] = {**entry, "labels_digest": digest}
             pieces.append(rows)
         finally:
-            scratch.close()      # after the clause above has released its exception and, with it, the helper's stacks
+            pass  # scratch.close()      # after the clause above has released its exception and, with it, the helper's stacks
 
     record = _well_record(weights=weights, fields=entries, **shared)
     if pieces:

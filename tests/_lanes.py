@@ -67,7 +67,6 @@ FULL_APP_OR_WHOLE_TREE = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
-    "test_the_rail_head_and_the_selected_row_are_one_width.py": "the grey dataset button and the blue selected page row on Review's rail, drawn in the same x range at the desk and in phone layout, measured in pixels",
     "test_a_band_summary_stands_level.py": "a picker's summary button the same height and level as a panel's on the band, measured in geometry under the theme",
     "test_tracking_fits_a_phone.py": "the Tracking page's Controls sheet, track viewer, notices, return surfaces and figures at a phone's size, measured in geometry, upright and sideways",
     "test_tracking_editor_strip_fits_a_desk.py": "the editor window with its three-frame strip on a 1440 x 900 desk: the window fits the screen and the middle frame is wider than the lone frame was, measured in geometry",

@@ -401,3 +401,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [22:10] G5 built 07aaedb50 (MIN_LATTICE_INLIERS=20, scheme 3->4); Opus G5 review started. Fixed pr-next: rail-width full-app test removed from UI roster (guard red). Opus: G2r2, G5. Sonnet: K7r2, K15r3.
 [22:13] G2 r2 Opus REJECT (R1 blend memory 871/1031 MiB vs 8 B/px modelled; R2 estimate is mean -> decided MAX + 'up to'; R3 dup surround). g2_fix2.md; Sonnet G2 r3 started.
 [22:17] K15 merged+done (inline wording soften 1c79a5837). K7 r2 46d168beb in Opus review. G2 r3 Sonnet running. G5 in Opus review.
+[22:19] G5 Opus REJECT (flat 20 cut drops lattice on sparse geometries -> recorded, silent; whole-vector warning lost). g5_fix.md (sigma ~ |n| x basis, shared basis if needed); Sonnet G5 r2 started.

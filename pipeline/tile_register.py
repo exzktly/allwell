@@ -1069,12 +1069,15 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     counts = {}
     covered_any = np.zeros((n, n), dtype=bool)
 
+    def coordinates(name) -> "tuple[np.ndarray, np.ndarray]":
+        """``(u, v)``: tile *name*'s pixel coordinates of the crop's pixels."""
+        _image, left, top = tiles[name]
+        return (gx - left) / pixel_size_um - 0.5, (gy - top) / pixel_size_um - 0.5
+
     def geometry(name) -> "tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None":
         """``(u, v, w, inside)`` of tile *name* at the crop's pixels, or ``None`` when the tile covers none of them."""
-        image, left, top = tiles[name]
-        height, width = np.shape(image)[-2:]
-        u = (gx - left) / pixel_size_um - 0.5
-        v = (gy - top) / pixel_size_um - 0.5
+        height, width = np.shape(tiles[name][0])[-2:]
+        u, v = coordinates(name)
         inside = (u >= 0) & (u <= width - 1) & (v >= 0) & (v <= height - 1)
         if not inside.any():
             return None
@@ -1086,9 +1089,11 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
         return u, v, w, inside
 
     # The sampling geometry is the crop's, so it is the same for every plane. A 2-D crop keeps it from the first pass to
-    # the second. A stack's is made again for each plane instead of being held: three float64 arrays of the crop's size per
-    # covering tile (96 bytes a pixel for four tiles) were the largest thing a seam tile's blend held, and making them costs
-    # less than the interpolation they feed. The arithmetic is the same either way, so the result is too.
+    # the second. A stack holds only each covering tile's weight (8 bytes a pixel a tile) and makes the coordinates ``u`` and
+    # ``v`` again for each plane: all three float64 arrays of the crop's size per covering tile (96 bytes a pixel for four
+    # tiles) were the largest thing a seam tile's blend held, and making two of them costs a few percent of the interpolation
+    # they feed (making all three, the weight's edge distances included, cost a quarter more). The arithmetic is the same
+    # either way, so the result is too.
     kept = {}
     sampled = []
     for name in sorted(tiles):
@@ -1100,15 +1105,17 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
         covered_any |= inside
         counts[name] = int((inside & disk).sum())
         sampled.append(name)
-        if depth is None:
-            kept[name] = (u, v, w)
+        kept[name] = (u, v, w) if depth is None else w
         del made, u, v, w, inside
     crop = np.full((planes, n, n), np.nan, dtype=np.float32)
     ok = weight > 0
     for k in range(planes):
         total = np.zeros((n, n))
         for name in sampled:
-            u, v, w = kept[name] if name in kept else geometry(name)[:3]
+            if depth is None:
+                u, v, w = kept[name]
+            else:
+                (u, v), w = coordinates(name), kept[name]
             image = tiles[name][0]
             stack = np.asarray(image).reshape(planes, *np.shape(image)[-2:])
             total += ndimage.map_coordinates(np.asarray(stack[k], dtype=np.float64), [v, u], order=1, mode="nearest") * w

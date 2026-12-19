@@ -366,7 +366,8 @@ def test_a_seam_tile_of_a_stack_costs_its_covering_stacks_in_the_tile_threads(mo
     prep.images["seam:0"] = np.zeros((100, 100), np.float32)
     held = 2 * sum(img.nbytes for img in prep.images.values())
     monkeypatch.setattr(run, "_thread_share", lambda: held + int(2.5 * per_thread))
-    assert run._seam_blend_bytes(11, pixels, 2) == 4 * 11 * pixels * 2 + 11 * pixels * 4 + pixels * 110
+    assert run._seam_blend_bytes(11, prep.images['F0'].shape, 2) == (4 * 11 * pixels * 2 + 11 * pixels * 4
+                                                                  + pixels * run.SEAM_BLEND_BYTES_PER_PX)
     assert run._tile_threads_why(prep)[0] == 1                       # a seam tile's blend is counted: not two
 
 
@@ -412,11 +413,12 @@ def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_fig
 
 
 
-@pytest.mark.parametrize("planes", [3, 9])
-def test_the_seam_blend_figure_covers_what_a_blend_holds_when_measured(planes):
+@pytest.mark.parametrize("planes, width, height", [(3, 600, 600), (9, 600, 600), (60, 600, 450), (11, 1024, 768)])
+def test_the_seam_blend_figure_covers_what_a_blend_holds_when_measured(planes, width, height):
     """``SEAM_BLEND_BYTES_PER_PX`` is a measurement, not a guess: blending a seam tile from four uint16 tiles with ``tracemalloc``
-    holds no more above the tiles' own stacks than ``_seam_blend_bytes`` states for the output and the working set (a constant
-    of 8 a pixel, the figure it had, is a fifteenth of what is held)."""
+    holds no more above the tiles' own stacks than ``_seam_blend_bytes`` states for the output and the working set, square and
+    non-square alike (the blend asks for a square of the longer side, and a rectangle is copied out of it; a figure counted on the
+    tile's own pixels held 614 MiB where it stated 462 at 2048 x 1536 and 11 planes)."""
     import tracemalloc
 
     import numpy as np
@@ -424,17 +426,30 @@ def test_the_seam_blend_figure_covers_what_a_blend_holds_when_measured(planes):
     import pipeline.nanowell_run as run
     from pipeline.nanowell_seams import _blended_loader
 
-    side = 600
     rng = np.random.default_rng(0)
-    rects = {f"t{i}": (float(x), float(y), float(x + side), float(y + side)) for i, (x, y) in enumerate([(0, 0), (500, 0), (0, 500), (500, 500)])}
-    stacks = {t: rng.integers(0, 60000, (planes, side, side), dtype=np.uint16) for t in rects}
-    load = _blended_loader(lambda t: stacks[t], {"seam:0": ((550.0, 550.0), (float(side), float(side)))}, rects, 1.0)
+    rects = {f"t{i}": (float(x), float(y), float(x + width), float(y + height))
+             for i, (x, y) in enumerate([(0, 0), (width - 100, 0), (0, height - 100), (width - 100, height - 100)])}
+    stacks = {t: rng.integers(0, 60000, (planes, height, width), dtype=np.uint16) for t in rects}
+    frames = {"seam:0": ((width - 50.0, height - 50.0), (float(width), float(height)))}
+    load = _blended_loader(lambda t: stacks[t], frames, rects, 1.0)
     tracemalloc.start()
     tracemalloc.reset_peak()
     out = load("seam:0")
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
-    assert out.shape == (planes, side, side) and out.dtype == np.float32
-    stated = run._seam_blend_bytes(planes, side * side, 2) - run.SEAM_BLEND_TILES * planes * side * side * 2
+    assert out.shape == (planes, height, width) and out.dtype == np.float32
+    stated = run._seam_blend_bytes(planes, (height, width), 2) - run.SEAM_BLEND_TILES * planes * width * height * 2
     assert peak <= stated, (peak, stated)
     assert peak > stated / 2, "the figure is far above what a blend holds: it would cap threads for memory they do not use"
+
+
+def test_a_non_square_seam_tile_is_counted_on_its_square_and_its_copy():
+    """The blend's square (the longer side squared) carries the output and the working set, and a rectangle adds the copy cut
+    from the square; a square tile adds none."""
+    import pipeline.nanowell_run as run
+
+    c, o = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE
+    assert run._seam_blend_bytes(11, (1536, 2048), 2) == 4 * 11 * 1536 * 2048 * 2 + 11 * 2048 ** 2 * o + 2048 ** 2 * c + 11 * 1536 * 2048 * o
+    assert run._seam_blend_bytes(11, (2048, 1536), 2) == run._seam_blend_bytes(11, (1536, 2048), 2)     # whichever way it lies
+    assert run._seam_blend_bytes(11, (1024, 1024), 2) == 4 * 11 * 1024 ** 2 * 2 + 11 * 1024 ** 2 * o + 1024 ** 2 * c
+    assert run._seam_blend_bytes(1, (1536, 2048), 2) == 0

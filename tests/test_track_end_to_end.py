@@ -51,7 +51,7 @@ class Run:
             e2e.render_volume_plate(root / "in")
             if kind != "volume_typed":      # "volume_typed" is the plate with the sizes typed and no record at all
                 e2e.write_acquisition_record(root, timepoints=e2e.TIMEPOINTS[:3], pixel_size_um=0.5, z_step_um=1.0)
-            # "volume_conflict" types a pixel size the record contradicts (the record states 0.5)
+            # "volume_conflict" types a pixel size (0.75) the record contradicts (it states 0.5)
             extra = ("--z_handling", "volume", "--z_step_um", "1",
                      "--pixel_size_um", "0.75" if kind == "volume_conflict" else "0.5")
         with pytest.MonkeyPatch.context() as patch:
@@ -210,10 +210,12 @@ def test_a_typed_pixel_size_reaches_the_tracking_record(runs):
     assert run.record["parameters"]["um_per_px"] == 0.5
 
 
-def test_a_typed_pixel_size_does_not_override_the_record(runs):
-    """The acquisition record wins over a typed value (the rule the Z step follows): 0.75 typed, 0.5 recorded."""
+def test_a_typed_pixel_size_wins_over_the_record_in_the_run_and_in_the_tracking_record_alike(runs):
+    """The Analyze field's tooltip: "Blank uses the one the acquisition record holds", so a typed 0.75 beats the recorded 0.5.
+    The run's own measurements and the tracking step must use the same size, never one each."""
     run = runs("volume_conflict")
-    assert run.record["parameters"]["um_per_px"] == 0.5
+    assert run.info["z"]["pixel_size_um"] == 0.75                     # what the run measured with
+    assert run.record["parameters"]["um_per_px"] == 0.75              # what the tracking step scaled with
     assert run.record["parameters"]["um_per_plane_index"] == 1.0
 
 

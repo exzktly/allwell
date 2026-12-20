@@ -256,14 +256,16 @@ def stated_scale(args, record) -> StatedScale:
     different one entered comes with the sentence that says so (:func:`util.acquisition_record.entered_z_step_note`). The
     pixel size is ``--pixel_size_um`` when given, else the record's."""
     from pipeline.zstack_record import z_step_of
-    from util.acquisition_record import dataset_pixel_size_um, entered_z_step_note, um_per_plane_index
+    from util.acquisition_record import (
+        dataset_pixel_size_um, entered_z_step_note, pixel_size_um_in_force, um_per_plane_index,
+    )
 
     recorded = z_step_of(record)
     entered = getattr(args, "z_step_um", None)
     states_a_step = recorded is not None or um_per_plane_index(record) is not None
     pixel = getattr(args, "pixel_size_um", None)
     return StatedScale(recorded if states_a_step else entered,
-                       pixel if pixel is not None else dataset_pixel_size_um(record)["x"],
+                       pixel_size_um_in_force(pixel, dataset_pixel_size_um(record)["x"]),
                        entered_z_step_note(record, entered))
 
 

@@ -734,16 +734,20 @@ def test_an_uneven_cut_with_a_typed_step_uses_the_acquired_step_in_both_tables(t
 # --- a typed pixel size reaches the step, and the record still wins -----------------------------------------
 
 
-def test_a_typed_pixel_size_is_used_only_when_the_record_states_none(tmp_path, monkeypatch):
-    """The pixel size follows the Z step's rule: 0.75 typed with no pixel size recorded is the scale; 0.75 typed against a
-    recorded 0.5 gives 0.5 (a typed value that won would say 0.75)."""
-    none_recorded = _launch_and_track(tmp_path / "a", monkeypatch, _record(pixel=None, acquired=2.0, planes=5),
-                                      "--pixel_size_um", "0.75")
-    assert none_recorded["um_per_px"] == 0.75
-    recorded = _launch_and_track(tmp_path / "b", monkeypatch, _record(pixel=0.5, acquired=2.0, planes=5),
-                                 "--pixel_size_um", "0.75")
-    assert recorded["um_per_px"] == 0.5
-    untyped = _launch_and_track(tmp_path / "c", monkeypatch, _record(pixel=None, acquired=2.0, planes=5))
+def test_a_typed_pixel_size_wins_over_the_record_as_in_the_run_s_own_scale(tmp_path, monkeypatch):
+    """0.75 typed beats a recorded 0.5, and the step's figure is the one ``stated_scale`` gives the run for the same arguments;
+    with none typed the record's is used, and with neither there is none."""
+    typed_only = _launch_and_track(tmp_path / "a", monkeypatch, _record(pixel=None, acquired=2.0, planes=5),
+                                   "--pixel_size_um", "0.75")
+    assert typed_only["um_per_px"] == 0.75
+    record = _record(pixel=0.5, acquired=2.0, planes=5)
+    both = _launch_and_track(tmp_path / "b", monkeypatch, record, "--pixel_size_um", "0.75")
+    from pipeline.zstack_volume import stated_scale
+
+    assert both["um_per_px"] == 0.75 == stated_scale(_volume_args(pixel_size_um=0.75), record).pixel_size_um
+    from_record = _launch_and_track(tmp_path / "c", monkeypatch, record)
+    assert from_record["um_per_px"] == 0.5 == stated_scale(_volume_args(), record).pixel_size_um
+    untyped = _launch_and_track(tmp_path / "d", monkeypatch, _record(pixel=None, acquired=2.0, planes=5))
     assert untyped["um_per_px"] is None and untyped["distances_3d_reason"] == NO_PIXEL_SIZE_SENTENCE
 
 
@@ -754,8 +758,7 @@ def test_the_launcher_hands_the_step_the_typed_pixel_size_and_no_flag_when_none_
 
 
 def test_a_typed_pixel_size_that_is_not_a_positive_number_counts_as_none():
-    from util.acquisition_record import square_pixel_size_um
+    from util.acquisition_record import pixel_size_um_in_force
 
-    empty = new_record()
-    assert [square_pixel_size_um(empty, entered=value) for value in (0.75, 0.0, -1.0, float("nan"), True, None)] == [
-        0.75, None, None, None, None, None]
+    assert [pixel_size_um_in_force(value, 0.5) for value in (0.75, 0.0, -1.0, float("nan"), True, None)] == [
+        0.75, 0.5, 0.5, 0.5, 0.5, 0.5]

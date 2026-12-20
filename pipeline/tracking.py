@@ -2066,7 +2066,8 @@ def well_scales(
     acquisition.json`` (``util.acquisition_record.read_record_file``). ``um_per_px`` is the one pixel size the record gives for
     every timepoint of the well (:func:`util.acquisition_record.square_pixel_size_um`, the number the Tracking page's units
     use too), ``None`` when there is no record, it cannot be read (said on standard error), or it states none and none was
-    entered: *entered_pixel_size_um*, the run's typed ``--pixel_size_um``, counts only when the record states none, as the Z step does.
+    entered. *entered_pixel_size_um*, the run's typed ``--pixel_size_um``, wins over the record's: the run's own rule
+    (:func:`util.acquisition_record.pixel_size_um_in_force`).
     ``um_per_plane_index`` is micrometres between two **original** plane indices
     (:func:`util.acquisition_record.um_per_plane_index`, given *entered_z_step_um*, the Z step the run used, which counts only when the
     record states none; the acquired spacing: ``z_index`` counts original planes, and
@@ -2078,8 +2079,8 @@ def well_scales(
     the micrometre columns are derived from these numbers on read, so a corrected pixel size takes effect without relinking.
     """
     from util.acquisition_record import (
-        PIXEL_SIZE_TOLERANCE, RECORD_FILENAME, AcquisitionRecordError, read_record_file, square_pixel_size_um,
-        um_per_plane_index,
+        PIXEL_SIZE_TOLERANCE, RECORD_FILENAME, AcquisitionRecordError, read_record_file, pixel_size_um_in_force,
+        square_pixel_size_um, um_per_plane_index,
     )
     from util.distances_3d_reason import reason_3d
 
@@ -2089,7 +2090,8 @@ def well_scales(
     except AcquisitionRecordError as err:
         print(f"the acquisition record {path.name} is not used for distances in micrometres: {err}", file=sys.stderr)
         record = None
-    pixel = square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE, entered=entered_pixel_size_um)
+    recorded = None if record is None else square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
+    pixel = pixel_size_um_in_force(entered_pixel_size_um, recorded)
     plane = um_per_plane_index(record, entered_z_step_um) if volume else None
     return {
         "um_per_px": pixel,
@@ -2535,8 +2537,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the Z step the run used, in micrometres between adjacent stored planes: taken only when the "
                              "acquisition record states none")
     parser.add_argument("--pixel_size_um", type=float, default=None,
-                        help="the XY pixel size the run used, in micrometres: taken only when the acquisition record states "
-                             "none")
+                        help="the XY pixel size the run used, in micrometres: it wins over the acquisition record's, as it "
+                             "does in the run's own measurements")
     parser.add_argument("--phase_token", default="",
                         help="the run's phase channel: when it is the nuclear channel it takes its own best plane")
     return parser

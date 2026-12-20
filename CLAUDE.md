@@ -1101,7 +1101,8 @@ time for work that one careful round could have done. Four habits make a row con
      group mode with a stale selection — never only the even, single, happy-path input;
    - no volume-sized or every-well work runs on the UI thread;
    - the guard family runs as a set, with the touched files and `ruff check .`;
-   - any new user-visible string is listed for approval rather than written into the code.
+   - any new user-visible string is listed in the report, so the reviewer reads it (this user has pre-approved wording, so
+     no row waits on an approval; another user may not have).
    Without the checklist a fix brief that says "fix findings 1 to 5" is read literally: the worker fixes exactly those
    five and never asks what its new code can break, and the second-order defect becomes the next round's finding.
 2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not

@@ -1724,6 +1724,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q197 | R31 strip brightness: one window per strip or per square | One window per strip (a dim edge plane reads dim); replaces the brief's per-square rule | R31 | user |
 | Q198 | R31 gaps: the flat-field Stage; a channel missing some planes; the control on a 2-D dataset | Flat field applied per plane as in side views; the count line says "<channel> has no image on planes 3, 7."; the control stays hidden on 2-D | R31 | user |
 | Q199 | R31 tile wording (square tooltips "Plane 5 of 11" / "Plane 5" / "… · this cell has no mask here", control tooltip, the count-line mode note, the shared stretch lines) | Approved as written | R31 | user |
+| Q200 | User-visible wording approvals | The user trusts the wording workers and the coordinator write and does not want to be asked again; new strings are still listed in reports and reviewed, but no row waits on approval | all | user |
+| Q201 | R17b: Playground strips on a corrected image | Apply the correction to every strip plane, as side views do; the shared raw-planes note only where it cannot be applied | R17b | user |
+| Q202 | R17b: Batch Export side views can write thousands of figures | Before a side-views export, say "This writes N figures." and ask to continue when N > 200 | R17b | user |
 
 ## 8b. Questions held for the user
 

@@ -54,35 +54,42 @@ def _write_tiles(in_dir, pages: int) -> None:
                 zf.writestr(f"exp-GFP-A01-{tile}-{tp}.tif", _stack(tile, "GFP", pages=pages))
 
 
-def write_stack_dataset(tmp_path):
-    """The montage dataset as a ``max`` run of three-plane tiles located on plane 2, as the pipeline records it on disk (the
-    ``z`` block of ``pipeline_info.json``, ``geometry_plane_index`` in each grid tile): ``(output folder, in folder)``.
-    The full-app test loads it into a real ``ReviewApp``."""
+def write_stack_dataset(tmp_path, z_block=None, located=LOCATED_PLANE):
+    """The montage dataset as a run of three-plane tiles, as the pipeline records it on disk (``record_z_block``): a ``max``
+    run located on plane 2 unless *z_block* and *located* say another (a whole-volume run's, say): ``(output folder, in
+    folder)``. The full-app tests load it into a real ``ReviewApp``."""
+    from tests._nanowell_stack import record_z_block
+
     out, in_dir = write_montage_dataset(tmp_path)
     _write_tiles(in_dir, 3)
-    info = json.loads((out / "pipeline_info.json").read_text())
-    info["z"] = dict(Z_MAX)
-    (out / "pipeline_info.json").write_text(json.dumps(info))
-    path = out / "nanowells" / "A01_grid.json"
-    grid = json.loads(path.read_text())
-    for block in grid["timepoints"].values():
-        for tile in block.get("tiles") or []:
-            tile["geometry_plane_index"] = LOCATED_PLANE
-    path.write_text(json.dumps(grid))
+    record_z_block(out, Z_MAX if z_block is None else z_block, located)
     return out, in_dir
 
 
-@pytest.fixture
-def stack_page(montage_page):
-    """The montage page, its raw tiles rewritten as three-plane phase and GFP stacks and its run recorded as ``max``."""
-    ctx, in_dir = montage_page
+def _record_and_reload(montage, z_block, located):
+    """The montage page's dataset rewritten as three-plane tiles of a run recorded as *z_block*, located on *located*, and the
+    page's own load run again, so the view it opens on is the page's decision."""
+    from pathlib import Path
+
+    from tests._nanowell_stack import record_z_block
+
+    ctx, in_dir = montage
     st = ctx.state.feature_slice("nanowell")
     _write_tiles(in_dir, 3)
-    st.data.z_block = dict(Z_MAX)
-    for block in st.data.grids["A01"].values():
-        for tile in block.get("tiles") or []:
-            tile["geometry_plane_index"] = LOCATED_PLANE
-    nwc._call(ctx, "_nw_refresh_controls")
+    record_z_block(Path(st.loaded_for[0]), z_block, located)
+    nwc.nw_on_dataset_loaded(ctx)
+    return ctx
+
+
+@pytest.fixture
+def stack_page(montage_page, qtbot):
+    """The montage page, its raw tiles rewritten as three-plane phase and GFP stacks and its run recorded as ``max``."""
+    from tests.test_nanowell_page import _loaded
+
+    ctx = _record_and_reload(montage_page, Z_MAX, LOCATED_PLANE)
+    _loaded(qtbot, ctx)
+    nwc.set_view(ctx, "array")
+    nwc.set_timepoint(ctx, "t_a")
     return ctx
 
 
@@ -338,17 +345,9 @@ VOLUME_CHIP = "Located on phase, best-focus plane \u00b7 showing GFP, plane {pla
 def volume_page(montage_page, qtbot):
     """The montage page loaded again from a dataset on disk whose run recorded ``handling: volume`` over three-plane tiles
     (the pipeline's own record, ``record_z_block``): the page's own load decides the view it opens on."""
-    from pathlib import Path
-
-    from tests._nanowell_stack import record_z_block
     from tests.test_nanowell_page import _loaded
 
-    ctx, in_dir = montage_page
-    st = ctx.state.feature_slice("nanowell")
-    out = Path(st.loaded_for[0])
-    _write_tiles(in_dir, 3)
-    record_z_block(out, Z_VOLUME, VOLUME_LOCATED)
-    nwc.nw_on_dataset_loaded(ctx)
+    ctx = _record_and_reload(montage_page, Z_VOLUME, VOLUME_LOCATED)
     _loaded(qtbot, ctx)
     nwc.set_view(ctx, "array")
     nwc.set_timepoint(ctx, "t_a")

@@ -1,6 +1,6 @@
 """The Z-stack measurements that need a GPU: run on a remote host, from Manage remote servers.
 
-The Z-stack plan (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4) rests on four questions that only a host with a GPU
+The Z-stack work rests on four questions that only a host with a GPU
 and the Cellpose environment can answer. This file asks them and prints what it found; it decides nothing.
 
 ``m2``   Does the installed Cellpose segment a ``(Z, Y, X)`` stack in 3-D, how long does it take, and how much GPU

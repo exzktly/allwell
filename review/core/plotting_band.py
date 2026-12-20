@@ -239,8 +239,7 @@ def build_z_line(ctx, band) -> QLabel:
     """The static line saying what the loaded dataset's plots were measured on (``_plotting_z_line``), one label in the band's
     help row (``_plotting_notes``), as the Observations band's cells-only sentence is. It is built once for the shared band,
     so every leaf in ``features.sub_leaves("Plotting")`` has it with no list of tabs; :func:`refresh_z_line` sets its text and
-    shows it only when :func:`review.core.z_note.measured_on_line` has something to say. It is never drawn on a canvas
-    (§6.4 rule 7)."""
+    shows it only when :func:`review.core.z_note.measured_on_line` has something to say. It is never drawn on a canvas."""
     label = QLabel("")
     label.setProperty("textRole", "help")
     label.setWordWrap(True)

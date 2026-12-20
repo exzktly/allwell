@@ -40,7 +40,7 @@ SMFISH_SUFFIX = "_smfish_count"
 #: The column a whole-volume run's smFISH counting writes beside ``_smfish_count``: connected spots, each counted once.
 SMFISH_SPOTS3D_SUFFIX = "_smfish_spots3d"
 
-#: What each smFISH count is, in a whole-volume dataset, for a Details line and the saved-plot note (row V9). Neither is
+#: What each smFISH count is, in a whole-volume dataset, for a Details line and the saved-plot note. Neither is
 #: presented as comparable with a 2-D run's pixel count.
 SMFISH_COUNT_VOLUME_NOTE = ("Counted in 3-D cells: voxels above the threshold, "
                             "not comparable with a 2-D run's pixel count.")

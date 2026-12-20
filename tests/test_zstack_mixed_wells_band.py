@@ -1,4 +1,4 @@
-"""The Z line follows the wells a figure draws, through the real wiring (row R15b).
+"""The Z line follows the wells a figure draws, through the real wiring.
 
 A02 and B03 were measured at page 0 by an earlier version. The line on the Plotting band, the note saved with a plot and the
 export header say so only for a figure that draws one of them; every test here drives the production seam that carries the

@@ -1821,11 +1821,11 @@ PLANE_DRIFT_TILES = 9
 
 
 def _plane_drift(images: dict, volume: VolumeInputs, px: float) -> dict | None:
-    """How far each plane of a Whole volume timepoint sits from the focus plane, for the record (tracker Q144).
+    """How far each plane of a Whole volume timepoint sits from the focus plane, for the record.
 
     The tiles are registered **once**, on their locating (best-focus) planes, and that layout is used for every plane:
     a stage drift shared by every tile is invisible to the tile-to-tile offsets registration solves for, and registering
-    each plane alone made tile pairs disagree by up to 6-8 px from plane to plane on the same geometry (tracker M11).
+    each plane alone made tile pairs disagree by up to 6-8 px from plane to plane on the same geometry.
     So the drift is measured here and stated, and the wells are not moved for it. Each sampled tile's planes are
     correlated against its own locating plane (:func:`pipeline.tile_register.plane_shifts`, the registration's own
     correlator); the *focus plane* is the median of the tiles' locating planes (an actual plane of the stack), and a tile

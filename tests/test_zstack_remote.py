@@ -1,4 +1,4 @@
-"""A remote run carries the Z options and the larger members (tracker row P6).
+"""A remote run carries the Z options and the larger members.
 
 The argv digest, the batch argv and the upload estimate need no Z rule of their own; tests 1, 3 and 4 pin that.
 The single-flag whitelist of the post-batch auto-threshold pass does, and the remote client's incremental refusal

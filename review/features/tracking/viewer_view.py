@@ -155,7 +155,7 @@ def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITH
     grey, and the halo keeps it apart from the cell. The outline and halo are drawn at the size the picture is shown, so
     the halo is one display pixel and is never smoothed into the cell by the screen. A projection's footprint (``DASHED``) is
     look-only and is drawn on every other diagonal band, as every look-only outline in Review is (``ui.dash_mask``). A *FAINT*
-    outline is the tracked cell's footprint on a plane its object does not occupy (the mark of where it is, §6.14): the
+    outline is the tracked cell's footprint on a plane its object does not occupy (the mark of where it is): the
     theme's ``track_off_plane`` ink in place of the link state's, dotted (:func:`faint_dot_mask`), on the same unbroken halo."""
     k = int(size) if size else int(np.shape(crop)[0])
     grey = (film_compute.enlarge(normalise(crop, window), k) * 255.0).astype(np.uint8)
@@ -514,7 +514,7 @@ class TrackViewer(QWidget):
         self._position.setProperty("textRole", "help")
         srow.addWidget(self._position)          # beside the slider at a desk, under it on a phone (_arrange)
         self._sections["scrub"] = scrub
-        # The Z bar, for a whole-volume run only (§6.14): the plane or projection the frames are, which the viewer reads with.
+        # The Z bar, for a whole-volume run only: the plane or projection the frames are, which the viewer reads with.
         self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
                                       band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY,
                                       stack_when_narrow=True)     # the inspector's 350 px column holds Show and a one-row slider 337 px wide
@@ -1433,7 +1433,7 @@ class TrackViewer(QWidget):
     def _sync_z(self) -> None:
         """Resolve which image of its stack the frames are now (:func:`z_note_compute.track_z`) and put the Z bar in the state
         that allows: shown for a whole-volume run only, holding the planes the files hold, with no *As measured* entry (a
-        volume has no single measured image, §6.14 rule 1)."""
+        volume has no single measured image)."""
         self._syncing_z = True                      # opening on the middle plane sets the shared view, which this hears
         try:
             self._z = track_z(self.ctx)

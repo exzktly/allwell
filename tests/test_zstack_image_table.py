@@ -1,4 +1,4 @@
-"""R6: the Image Table's *Plane* Fixed chip, its one ``_ROOT_DIMS``, and the ``Z:`` token on every export label.
+"""The Image Table's *Plane* Fixed chip, its one ``_ROOT_DIMS``, and the ``Z:`` token on every export label.
 
 No app is built, but the shelf is: the chip is made by the real ``_build_fixed`` on the real builder's host widget
 (CLAUDE.md §7.6). The five-plane fixture holds the disc value ``10 * (k + 1)`` over a background of ``BACKGROUNDS[k]``,
@@ -124,7 +124,7 @@ def test_the_chip_offers_the_show_choices_and_stores_a_token(monkeypatch):
     combos = host.findChildren(QComboBox)
     plane = combos[-1]
     labels = [plane.itemText(i) for i in range(plane.count())]
-    # a One plane run measured plane 2 only: the planes it did not use are marked (R16, §8a Q75)
+    # a One plane run measured plane 2 only: the planes it did not use are marked
     assert labels == ["As measured", "Max projection", "Mean projection", "1 (not measured)", "2",
                       "3 (not measured)", "4 (not measured)", "5 (not measured)"]
     assert spec.fixed["plane"] == "measured"

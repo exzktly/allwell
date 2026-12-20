@@ -1,8 +1,8 @@
-"""Nanowell mode with *Whole volume* on the Analyze card and the command line, and the cost its preflight states (row N7).
+"""Nanowell mode with *Whole volume* on the Analyze card and the command line, and the cost its preflight states.
 
 The card is the real ``AnalyzeTab`` with nanowell mode on and *Whole volume* chosen; what is asserted is what reached the run
 (the problems, the argv, the logged preflight line) and the cost function's own numbers against figures worked out here from
-M8's record, not read back from the code under test.
+``m8``'s record, not read back from the code under test.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ from tests.test_nanowell_cli import SCHEMA  # noqa: E402
 from tests.test_nanowell_form import _argv, _plate, _use_nanowell_schema  # noqa: E402
 from util.acquisition_record import new_record, new_timepoint, read_record_file, write_record_file  # noqa: E402
 
-#: M8 (tracker §4, an NVIDIA L4): 32 nanowell crops of 160 px at anisotropy 3 made Cellpose run 335 network tiles at 5 planes and 353
+#: ``m8`` (``pipeline/zstack_measure.py``, an NVIDIA L4): 32 nanowell crops of 160 px at anisotropy 3 made Cellpose run 335 network tiles at 5 planes and 353
 #: at 11 (17.3 s and 18.2 s a crop), and the slower measured time a tile is 0.052 s.
 M8_TILES = {5: 335, 11: 353}
 SECONDS_A_TILE = 0.052
-#: M8 read 1,506 MB for a crop at 5 and at 11 planes, but loading the model peaked at 2,345 MB, so a crop worker is budgeted the
-#: load's 2.35 GB (N14, Q152). A field's figure is 4.5 GB.
+#: ``m8`` read 1,506 MB for a crop at 5 and at 11 planes, but loading the model peaked at 2,345 MB, so a crop worker is budgeted the
+#: load's 2.35 GB. A field's figure is 4.5 GB.
 GPU_BYTES_CROPS = 2_350_000_000
 GPU_BYTES_FIELD = 4_500_000_000
 MOSAIC = [(0.0, 0.0), (630.0, 0.0), (0.0, 630.0), (630.0, 630.0)]     # 2 x 2 tiles of 700 px with the declared 10 % overlap
@@ -31,7 +31,7 @@ MOSAIC = [(0.0, 0.0), (630.0, 0.0), (0.0, 630.0), (630.0, 630.0)]     # 2 x 2 ti
 
 def _record(planes: int, *, wells=("A01", "A02"), timepoints=("0h",), step=2.25) -> dict:
     """A record of *wells* x a 2 x 2 mosaic of 700 px tiles at 0.75 um, 10 % overlap, whose stacks hold *planes* planes *step* um
-    apart (anisotropy 3 at 2.25, M8's)."""
+    apart (anisotropy 3 at 2.25, ``m8``'s)."""
     record = new_record(source_files=["a.czi"])
     for tp in timepoints:
         meta = new_timepoint()
@@ -45,9 +45,9 @@ def _record(planes: int, *, wells=("A01", "A02"), timepoints=("0h",), step=2.25)
     return record
 
 
-#: A custom format whose nanowell is 98.75 um across: a crop of it at 0.75 um is the 160 px M8 measured (2 x 1.2 x 49.375 / 0.75 =
+#: A custom format whose nanowell is 98.75 um across: a crop of it at 0.75 um is the 160 px ``m8`` measured (2 x 1.2 x 49.375 / 0.75 =
 #: 158 px, and the window's two inclusive pixels). 22.5 um over 0.75 um is the 30 px Cellpose's model scale, so the volume is not
-#: resampled and M8's tile counts hold.
+#: resampled and ``m8``'s tile counts hold.
 OPTS = {"nanowell_format": "custom", "nanowell_pitch_um": "172", "nanowell_diameter_um": "98.75",
         "nanowell_cell_diameter_um": "22.5", "z_handling": "volume"}
 
@@ -281,7 +281,7 @@ def test_whole_volume_with_nanowell_is_offered_and_runs_the_flags(tab, qtbot, tm
 
 def test_the_preflight_states_time_and_gpu_memory(tab, qtbot, tmp_path, monkeypatch):
     """The logged line, against figures worked here: the nanowells the run's ownership rule leaves to measure on the plate's own
-    layout, and M8's seconds a network tile over the tiles Cellpose runs for one crop (30 px at 4.3 um: ``ceil(2 x 1.2 x 50 /
+    layout, and ``m8``'s seconds a network tile over the tiles Cellpose runs for one crop (30 px at 4.3 um: ``ceil(2 x 1.2 x 50 /
     4.3) + 2``; 19.5 um cells at 4.3 um are 4.5 px, so the volume is resampled by 30 / 4.53 and anisotropy is 2.25 / 4.3)."""
     from math import ceil
 

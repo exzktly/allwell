@@ -1,4 +1,4 @@
-"""smFISH counts in a whole-volume run: two columns, each saying what it counts (tracker row V9, §8a Q34).
+"""smFISH counts in a whole-volume run: two columns, each saying what it counts.
 
 ``<channel>_smfish_count`` is the number of **voxels** above the threshold inside each 3-D cell (a spot is counted once per
 plane it appears on); ``<channel>_smfish_spots3d`` is the number of **connected spots** (each counted once). The counting

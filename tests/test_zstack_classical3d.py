@@ -1,4 +1,4 @@
-"""The classical segmenter as one 3-D watershed (tracker row V1c).
+"""The classical segmenter as one 3-D watershed.
 
 The fixtures are balls drawn in physical units, so a test can say what the scale should do: the right answer and the
 isotropic wrong one differ in ``test_anisotropy_changes_the_split``.
@@ -243,7 +243,7 @@ def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
 
 def _the_base_segment_classical(image):
     """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle; its threshold is
-    Li's, which the segmenter moved to from Otsu (tracker row P22), so that what it pins is still the extraction and nothing else."""
+    Li's, which the segmenter moved to from Otsu, so that what it pins is still the extraction and nothing else."""
     from scipy import ndimage as ndi
     from skimage.feature import peak_local_max
     from skimage.filters import threshold_li

@@ -1,5 +1,4 @@
-"""Test detection on a Z stack: it locates on the image the run locates on and counts on the image the run counts on
-(row N6, stage 1).
+"""Test detection on a Z stack: it locates on the image the run locates on and counts on the image the run counts on.
 
 Rendered tiles made into five-plane stacks whose tiles are sharp on *different* planes, with page 0 defocused
 (``tests/_nanowell_stack.py``, the fixture of ``test_zstack_nanowell_geometry``). The preview reads each member with the
@@ -158,7 +157,7 @@ def test_a_short_stack_is_a_refusal_not_a_crash(stacks, tmp_path):
     assert result.montage is None
 
 
-# -- Whole volume (row N6, stage 2) -------------------------------------------------------------------------------
+# -- Whole volume -------------------------------------------------------------------------------
 
 CELL_PLANES = slice(2, 5)                         # planes 3 to 5, as a person numbers them
 CELL_RADII_PX = (3.0, 3.0, 5.0)                   # the last plane's disc holds the others, and no tile is located on that plane (FOCUS)

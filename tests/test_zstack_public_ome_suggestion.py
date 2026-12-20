@@ -1,4 +1,4 @@
-"""Convert OME-TIFF suggests time-in-position for the public ``tubhiswt-4D`` file (public-data lane, tracker row I14).
+"""Convert OME-TIFF suggests time-in-position for the public ``tubhiswt-4D`` file (public-data lane).
 
 ``tubhiswt_C0_TP0.ome.tif`` read alone is one image ``CTZYX`` of 2 channels, 43 timepoints and 10 planes with no stage
 coordinates; its OME declares ``Experiment Type="TimeLapse"``.  At the page's defaults its 43 timepoints became 43 fields

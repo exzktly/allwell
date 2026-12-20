@@ -22,7 +22,7 @@ image: the neighbours of an edit are left as the run counted them, and only resh
 
 **Which plane it counts.** A multi-page output archive member would be counted at plane 0 (``count`` reads plane 0 through
 ``pipeline.zstack.read_plane(raw, 0)``), and nothing here refuses it: the run writes one plane of LoG output per field, and rejecting a multi-page output is the
-whole-volume rows' job (the tracker's Z-stack work), not this module's.
+whole-volume rows' job (the Z-stack work), not this module's.
 
 Qt-free and ``ctx``-free; it runs wherever the plan is built (a worker, through ``_mask_projector.prepare``). Which
 channels are counted is whatever the sidecar holds a threshold for; a channel with none is left exactly as before (the

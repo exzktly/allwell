@@ -1,7 +1,7 @@
-"""Linking a whole-volume run with a model that takes volumes (row K4, branch A).
+"""Linking a whole-volume run with a model that takes volumes.
 
 Trackastra 0.5.3 ships ``general_2d`` for 2-D data only (it raises ``ValueError: Expected 2D data, got 3D data`` on a
-volume, measured on ``Fluo-N3DH-CHO`` as tracker M6, ruled Q135) and ``ctc`` for 2-D and 3-D. A whole-volume run links with
+volume, measured on ``Fluo-N3DH-CHO`` by the ``m6`` case of ``pipeline/zstack_measure.py``) and ``ctc`` for 2-D and 3-D. A whole-volume run links with
 ``ctc`` whatever model the person chose, and says so. Trackastra is stubbed here (as ``tests/test_track_step.py`` stubs it),
 so the stubs cannot tell whether ``ctc`` uses Z: the last test does, and runs only where Trackastra and its ``ctc``
 weights are present.
@@ -277,7 +277,7 @@ def test_the_launch_guard_asks_for_the_volume_case_only_for_a_volume_run():
 
 def test_two_cells_overlapping_in_xy_but_apart_in_z_stay_two_tracks(tmp_path):
     """Needs Trackastra and the ``ctc`` weights (``python -m pipeline.tracking --fetch_weights``): the stubs above cannot say
-    whether the model reads Z, because the tracker's measurement M6 linked a projection and a volume of the same cells
+    whether the model reads Z, because the ``m6`` measurement linked a projection and a volume of the same cells
     and found equal counts for both. Two discs share one XY footprint, one on planes 1-4 and one on planes 8-11 of twelve,
     and swap labels at every frame, so the pairing the model returns is the Z order or nothing."""
     pytest.importorskip("trackastra", reason="Trackastra is not installed here; this test has not been run")

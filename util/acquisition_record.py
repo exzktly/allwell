@@ -359,7 +359,7 @@ def _stated_pixel_sizes(record, axis: str, timepoints) -> list:
 def dataset_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> dict:
     """The dataset-level XY pixel size in micrometres, ``{"x": ..., "y": ...}``: for each axis the value every timepoint states,
     or ``None`` where none does, where a timepoint states none, or where they disagree. The one reader of the record's
-    calibration for a run (the whole-volume path's anisotropy, tracker row V1b) and for the readers that follow it, so that
+    calibration for a run (the whole-volume path's anisotropy) and for the readers that follow it, so that
     "the pixel size of this dataset" has one meaning. A record with no timepoints reads as ``None`` on both axes.
 
     *timepoints* limits the reading to those tokens (every one of them must state a size); *tolerance* is how far apart,

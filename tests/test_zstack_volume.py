@@ -1,4 +1,4 @@
-"""The shared whole-volume path: plan, load, correct, segment, link, quantify (tracker row V1b).
+"""The shared whole-volume path: plan, load, correct, segment, link, quantify.
 
 The caller-sequence test runs ``process_microscopy.main`` over a plate whose cells are three and five planes deep, with the
 classical segmenter (no model to load), so the groups reach ``process_image_group`` the way a run's do.
@@ -314,7 +314,7 @@ def test_the_records_z_step_wins_over_an_entered_one_and_the_run_says_so(tmp_pat
     assert not [m for m in sentences if "images are not written" in m], "a volume run writes its images now"
     z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
     assert (z["z_step_um"], z["pixel_size_um"], z["volume_method"], z["smfish_filter_z"], z["outputs"]) == (
-        0.4, 0.65, "3d", None, "stacks")      # the record's 0.4, not the 0.5 typed (user ruling Q150)
+        0.4, 0.65, "3d", None, "stacks")      # the record's 0.4, not the 0.5 typed
 
 
 def test_the_record_scale_is_what_the_run_uses_when_nothing_is_entered_and_nothing_is_said(tmp_path, monkeypatch, caplog):
@@ -540,7 +540,7 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
     assert peak / group >= VOLUME_PEAK_FACTOR[key] / 4, "the constant is no longer near the measurement; re-measure it"
 
 
-# ── corrections are per plane with 2-D fields (tracker row V2) ───────────────────────────────────────────────────────
+# ── corrections are per plane with 2-D fields ───────────────────────────────────────────────────────
 
 
 def _correct_gaussian(nuclear: np.ndarray, fluor: np.ndarray):

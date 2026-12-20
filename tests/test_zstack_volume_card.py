@@ -1,4 +1,4 @@
-"""The Analyze form's *Whole volume (3-D)* choice and its rows (row V10), driven through the real ``AnalyzeTab``.
+"""The Analyze form's *Whole volume (3-D)* choice and its rows, driven through the real ``AnalyzeTab``.
 
 The card is built by the form's own builder and fed by the real input scan, as ``tests/test_zstack_card.py`` does. Controls
 are driven through their widgets (the *Measure on* pop-up, the segmentation method pop-up, the Z step box) and what is
@@ -637,7 +637,7 @@ _RESTORE_3D = {"z_handling": "volume", "z_volume_method": "3d", "smfish_filter_z
 
 
 def test_a_method_changed_while_the_restores_scan_is_pending_is_not_put_back(tab, qtbot, tmp_path):
-    """P1: restore with the input set, change the method row before the scan answers; the scan must leave it as changed."""
+    """Restore with the input set, change the method row before the scan answers; the scan must leave it as changed."""
     root = _bare_and_recorded(tmp_path)
     _method(tab, "classical_threshold")
     tab._apply_pipeline_info({"execution_options": {"input_dir": str(root), **_RESTORE_3D}})
@@ -657,7 +657,7 @@ def _browse(tab, monkeypatch, folder) -> None:
 
 
 def test_a_restore_that_never_scanned_does_not_reach_a_folder_chosen_instead(tab, qtbot, tmp_path, monkeypatch):
-    """P2: the restored input is not on this computer, so no scan answers; the person then sets the rows and browses to
+    """The restored input is not on this computer, so no scan answers; the person then sets the rows and browses to
     another folder. That folder's scan is not the restore's."""
     root = _bare_and_recorded(tmp_path)
     _method(tab, "classical_threshold")

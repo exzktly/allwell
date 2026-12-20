@@ -1,4 +1,4 @@
-"""Tracking on the public Fluo-N3DH-CHO sequence at the default Z handling, scored against the challenge's tracks (public-data lane, tracker row E6).
+"""Tracking on the public Fluo-N3DH-CHO sequence at the default Z handling, scored against the challenge's tracks (public-data lane).
 
 ``Fluo-N3DH-CHO/01`` becomes the one field ``f0`` of well ``A01`` (its first timepoints), is run through the real
 ``process_microscopy.py`` with ``--z_handling max --track greedy`` (the Trackastra ``general_2d`` model, the default; the volume case below asks for it too and is linked with ``ctc``),
@@ -6,12 +6,12 @@ and the links the run wrote (``tracks/A01_links.csv.gz``) are scored against ``0
 which knows nothing of the app. Detection follows the challenge's TRA rule (a marker is matched to the run object covering more
 than half of its pixels); the centroid rule's recall is printed beside it, labelled as the looser rule. **The score is a measurement, not a pass mark**: the test prints detection recall, link
 recall and link precision, and asserts only that the scorer ran over every timepoint it was given and found something
-to count. Where a number goes is the tracker's (E6 row and section 4a).
+to count. The expected numbers are those recorded for this dataset.
 
-**The volume case** (tracker row K11) is the same run at ``--z_handling volume``, scored against the same truth in three
+**The volume case** is the same run at ``--z_handling volume``, scored against the same truth in three
 dimensions: a marker is matched by the run object covering more than half of its *voxels*
-(``ctc.volume_detection_matches``) and the links are scored by the same ``ctc.link_scores``. It runs: a whole-volume run with tracking is linked with the ``ctc`` model whichever model is asked for (tracker
-row K4, ruling Q135; ``general_2d`` is 2-D only), so the test asks for ``general_2d`` as the 2-D case does, requires the ``ctc``
+(``ctc.volume_detection_matches``) and the links are scored by the same ``ctc.link_scores``. It runs: a whole-volume run with tracking is linked with the ``ctc`` model whichever model is asked for
+(``general_2d`` is 2-D only), so the test asks for ``general_2d`` as the 2-D case does, requires the ``ctc``
 weights, and asserts that the record names ``ctc`` as the model that linked and prints it. No pass mark exists for it: M6
 measured none, so the case prints its numbers and asserts only that the scorer ran. The centroid rule is a 2-D rule and is not reported for a volume.
 
@@ -109,7 +109,7 @@ def _measure(n: int, handling: str = HANDLING) -> dict:
     entry = record["fields"]["f0"]
     assert entry["status"] == "tracked", f"the run did not track: {entry['status']}: {entry['reason']}"
     linked_with = record["provenance"]["model"]
-    assert linked_with == ("ctc" if volume else MODEL), f"the run linked with {linked_with}"    # a volume is linked with ctc (Q135)
+    assert linked_with == ("ctc" if volume else MODEL), f"the run linked with {linked_with}"    # a volume is linked with ctc
     tracks, markers = _truth(n)
     labels = _run_labels(out, n)
     match = ctc.volume_detection_matches if volume else ctc.detection_matches

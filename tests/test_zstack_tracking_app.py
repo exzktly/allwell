@@ -1,4 +1,4 @@
-"""C1: a real ``ReviewApp`` builds the Tracking page on a whole-volume tracked dataset and what a person sees is checked as literal text.
+"""A real ``ReviewApp`` builds the Tracking page on a whole-volume tracked dataset and what a person sees is checked as literal text.
 
 The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant written with its raw stacks: one well ``A01``, one field,
 twelve half-hour frames, five stack positions that are acquisition indices ``CUT = (1, 3, 5, 7, 9)`` of ten (planes 2, 4, 6, 8,

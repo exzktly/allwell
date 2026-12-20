@@ -1,4 +1,4 @@
-"""Spatial in three dimensions (Z-stack tracker V7, ruling Q57): a whole-volume dataset's cells placed in space, in µm.
+"""Spatial in three dimensions: a whole-volume dataset's cells placed in space, in µm.
 
 Distances, nearest neighbours, local density and colonies use X, Y and Z; Ripley's L, hull areas and the radial profile
 stay in X and Y. The pure compute is tested on fixtures where the 2-D and the 3-D answers differ; the rest drives the
@@ -306,7 +306,7 @@ def test_distances_shows_only_on_a_volume_dataset_and_is_disabled_without_a_step
 
 
 def test_an_unevenly_cut_volume_is_placed_in_3d_when_the_record_states_its_step(qtbot, tmp_path):
-    """Q150: the record's acquired step is per original plane index, so planes 1, 2 and 5 (spaced 1 and then 3) still have
+    """The record's acquired step is per original plane index, so planes 1, 2 and 5 (spaced 1 and then 3) still have
     micrometres, as the cell table's ``centroid_z_um`` and the tracking record say for the same dataset."""
     from review.features.spatial import distances_compute as sp_dist
 

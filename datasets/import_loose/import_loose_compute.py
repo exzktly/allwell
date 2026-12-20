@@ -109,7 +109,7 @@ def plane_base(paths, schema: list[str], sep: str) -> int:
 
     A channel whose files carry one plane number only (a brightfield image taken once, named ``z1``) has no stack and
     does not vote (:func:`channel_bases`); a run with no stack at all falls back to asking every file. Plane indices
-    are 0-based in the original acquisition order (the tracker's §10.1), so a plane's index is its number minus this.
+    are 0-based in the original acquisition order, so a plane's index is its number minus this.
     It is asked of *every* file of the run, not of one well, so a well that happens to lack plane 0 is not numbered
     one off from its neighbours.
     """

@@ -186,7 +186,7 @@ class ConversionPlan:
     #: readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
     z_planes: int = 0
     z_import: str | None = None
-    #: The Z-plane cut the run makes (tracker I10b): the original indices kept (``None``: every plane), the
+    #: The Z-plane cut the run makes: the original indices kept (``None``: every plane), the
     #: stride and the number of planes picked that chose them, and the source's own spacing between adjacent
     #: planes (``None`` when it states none). The readout states them so a run that keeps part of a stack never
     #: reads like one that keeps all of it.

@@ -113,7 +113,7 @@ class VolumeSite(NamedTuple):
     shape: tuple[int, int]
 
 
-#: The one sentence both cell surfaces show for a cell with no pixels on its centre plane (the user's ruling, §8a Q113).
+#: The one sentence both cell surfaces show for a cell with no pixels on its centre plane.
 NO_CENTRE_PIXELS_NOTE = "This cell has no pixels on its centre plane; outline not drawn."
 
 #: What :func:`_field_sites` keeps for a field with no label stack.

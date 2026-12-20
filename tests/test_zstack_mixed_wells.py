@@ -1,4 +1,4 @@
-"""A dataset mixing wells an earlier version measured at page 0 with re-run wells says so (row R15).
+"""A dataset mixing wells an earlier version measured at page 0 with re-run wells says so.
 
 Qt-free: the rung is read off a light ctx whose selection is the app's real ``SelectionState``, and ``Show wells``
 goes through the real ``run_home_action`` and the real ``set_selected_wells``. No ``ReviewApp`` is built.
@@ -132,7 +132,7 @@ def test_the_old_well_chip():
     assert chip_text(ZView("max"), well="A02", **kw) == "Max of 11 planes · measured on plane 1"
 
 
-# ── R15b: Pipeline info's Measured on row, the Plotting band's line and the saved-plot note ─────────────────────────
+# ── Pipeline info's Measured on row, the Plotting band's line and the saved-plot note ─────────────────────────
 
 CLAUSE = "2 wells on plane 1 (earlier version)"
 
@@ -174,7 +174,7 @@ def test_the_line_of_an_unmixed_dataset_is_unchanged():
     assert measured_on_line(_ctx(z={**Z, "page0_wells": []})) == "Measured on: max projection (11 planes)"
 
 
-# ── R15b: only for the wells the figure draws ──────────────────────────────────────────────────────────────────────
+# ── only for the wells the figure draws ──────────────────────────────────────────────────────────────────────
 
 ONE_OLD = "Measured on: max projection (11 planes); 1 well on plane 1 (earlier version)"
 RERUN = "Measured on: max projection (11 planes)"

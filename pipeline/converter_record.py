@@ -68,7 +68,7 @@ class TileSource:
     #: every tile of one conversion.
     z_import: str | None = None
     #: The original Z indices the conversion kept of this tile's stack (a stride or a pick), ``None`` when it kept
-    #: every plane (the plane plan, tracker I10b).
+    #: every plane (the plane plan).
     z_plane_indices_kept: "tuple[int, ...] | None" = None
 
 
@@ -118,7 +118,7 @@ def _record_cut(meta: dict, sources, unstated: str | None = None) -> None:
     cuts = {s.z_plane_indices_kept for s in sources} - {None}
     deepest = max(cuts, key=lambda cut: (len(cut), cut)) if cuts else None
     # Called with no cut too: a kept stack whose source states no Z step records why its step is null whether or
-    # not planes were cut (tracker I15), and a record_plane_cut of "every plane" leaves the step as it is.
+    # not planes were cut, and a record_plane_cut of "every plane" leaves the step as it is.
     record_plane_cut(meta, None if deepest is None else list(deepest), z_import=meta["z_import"],
                      unstated=unstated)
 

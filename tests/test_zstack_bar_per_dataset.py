@@ -1,4 +1,4 @@
-"""H12 (Q91): the Z bar is offered per dataset by all three single-frame viewers, and the shown field only sets its state.
+"""The Z bar is offered per dataset by all three single-frame viewers, and the shown field only sets its state.
 
 Segmentation decided per dataset (``dataset_dims.dataset_has_stacks``); smFISH and the Playground decided per field
 (``handling or depth > 1``), so a dataset of stacks showed the bar on one field and hid it on the next. Each viewer is driven

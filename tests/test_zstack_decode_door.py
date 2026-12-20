@@ -147,7 +147,7 @@ def test_cache_false_stores_nothing(tmp_path):
 
 
 def test_a_stack_member_is_read_from_the_archive_once_for_every_plane(tmp_path, monkeypatch):
-    """M1: the member's bytes are cached, so stepping planes decodes a page and does not re-read the archive."""
+    """The member's bytes are cached, so stepping planes decodes a page and does not re-read the archive."""
     ref = _zip_member(tmp_path, _stack())
     reads = []
     real = D.read_member_bytes

@@ -1,4 +1,4 @@
-"""A run's thread limits count the transient decode of a Z stack, and say so (tracker row N2).
+"""A run's thread limits count the transient decode of a Z stack, and say so.
 
 The limits are sized from the acquisition record and the timepoint's images, never from running a read, so every case
 here is arithmetic: a stack tile costs its planes' bytes (planes x pixels x the file's bytes a pixel) and the reduction's

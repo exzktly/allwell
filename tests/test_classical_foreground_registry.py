@@ -1,4 +1,4 @@
-"""The classical segmenter's foreground is a registered, run-time-selectable method (tracker row P22, round 4, ruling Q127).
+"""The classical segmenter's foreground is a registered, run-time-selectable method.
 
 ``pipeline.classical_segment.FOREGROUND_METHODS`` is the one place a threshold is chosen. This file holds that, and that each
 method is reachable from the command line, recorded, keyed and driven by the Analyze form:

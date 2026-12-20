@@ -1,4 +1,4 @@
-"""What a whole-volume dataset adds to three pages fits where the same page holds a 2-D dataset (tracker row C3).
+"""What a whole-volume dataset adds to three pages fits where the same page holds a 2-D dataset.
 
 The every-page render test on the tracked whole-volume dataset found three layout defects, each a width a page held that
 its 2-D twin did not. Each is pinned here without the full app, in the widget the page builds:

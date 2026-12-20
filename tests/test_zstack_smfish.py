@@ -1,4 +1,4 @@
-"""R9: the smFISH page's two sources, through the real page builder in the minimal shell (CLAUDE.md §7.8 rule 3).
+"""The smFISH page's two sources, through the real page builder in the minimal shell (CLAUDE.md §7.8 rule 3).
 
 Under *As measured* the page draws the run's LoG output and counts spots on it. Under a plane or a projection it draws the
 smFISH channel's raw input at that view, with the outlines dashed and the spot tools off, because the run's LoG image of

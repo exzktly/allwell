@@ -1,4 +1,4 @@
-"""The Analyze input scan detects Z stacks (row P4): the probe, its readout sentence and the real input field.
+"""The Analyze input scan detects Z stacks: the probe, its readout sentence and the real input field.
 
 The last tests build a real ``AnalyzeTab`` (not a ``ReviewApp``), so they stay in the fast lane.
 """

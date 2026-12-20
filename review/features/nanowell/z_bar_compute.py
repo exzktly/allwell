@@ -1,4 +1,4 @@
-"""What the Nanowells page's Z bar offers, and the chip over its image (tracker N9). Qt-free.
+"""What the Nanowells page's Z bar offers, and the chip over its image. Qt-free.
 
 The bar is the page's **display** control, a look through the stack the wells were located on: it changes which plane of
 each raw tile the Array view's *Full resolution* layer draws, and nothing else on the page. The counts, the metrics, the
@@ -61,7 +61,7 @@ def plan(data, pages: int = 0) -> ZBarPlan:
 
     The depth is the run's ``planes_total``, or *pages* for a run with no handling. The numbering is the shared one
     (:func:`review.data.dataset_dims.original_numbers`, ``planes_of_record``), and the page the run measured is
-    :func:`review.data.dataset_dims.measured_page` (§10.18 A19), which every viewer's bar
+    :func:`review.data.dataset_dims.measured_page`, which every viewer's bar
     (Segmentation, smFISH and the Playground, through ``frame_load.resolve_frame``) uses too."""
     if not has_z(data, pages):
         return ZBarPlan()

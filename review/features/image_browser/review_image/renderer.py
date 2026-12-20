@@ -385,7 +385,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         return
     # A whole-volume dataset's label image is the stack of the measured planes: its plane view reads the page of the shown
     # plane (by its acquisition index, so a strided run's page is found through the stack's own plane list), a projection draws
-    # the union of the cells' footprints, and the corrections made on this plane are the ones applied (§6.14).
+    # the union of the cells' footprints, and the corrections made on this plane are the ones applied.
     volume = is_volume(ctx)
     volume_plane = shown_plane(zf.read) if volume else None
     # The "flatfield" stage and "raw" stage resolve the SAME raw file ref, so
@@ -600,7 +600,7 @@ def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
 
 
 def couple_stage_to_z_view(ctx, view) -> None:
-    """Stage and Z are one decision (§6.4 rule 4): Corrected and Flat-field images exist only as measured, so a plane or a
+    """Stage and Z are one decision: Corrected and Flat-field images exist only as measured, so a plane or a
     projection reads the raw image. Leaving *As measured* forces the stage to ``raw`` and keeps the user's stage in
     ``stage_before_look``; returning to it puts that stage back. The caller redraws; this changes the state only, and
     drops the channel's brightness range as a change of stage does (the ranges differ between stages)."""
@@ -710,7 +710,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
     phase = frame.phase
     if volume and view.kind == "measured":
-        view = open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
+        view = open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     if volume and view.kind == "plane" and read is not False:
         # A plane of a volume is read by its acquisition index, so the raw member, the corrected stack and the label stack, which
@@ -992,7 +992,7 @@ def _scan_shortfall_suffix(ctx) -> str:
 
 def binary_wanted(ctx) -> bool:
     """Whether the binary threshold render is asked for *and* allowed: the switch is on and the view is the measured one.
-    The threshold is a gate set on the measured pixels (§6.4 rule 3)."""
+    The threshold is a gate set on the measured pixels."""
     return bool(ctx.state.review_image.binary_mask) and not look_only(ctx)
 
 

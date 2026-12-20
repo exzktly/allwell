@@ -403,7 +403,7 @@ class ScatterCellViewer(QWidget):
         missing = [f"{c}: {why}" for c, why in crops.missing.items()]
         if missing:
             note += "\nNot shown — " + "; ".join(missing)
-        # On a stack dataset the first line says which image this is (the run's own, §6.4 rule 6), as every viewer's chip does.
+        # On a stack dataset the first line says which image this is (the run's own), as every viewer's chip does.
         if crops.note:
             note = f"{crops.note}\n{note}"
         self._window_note.setText(f"{chip}\n{note}" if chip else note)

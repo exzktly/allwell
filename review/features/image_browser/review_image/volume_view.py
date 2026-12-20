@@ -1,5 +1,5 @@
 """What a whole-volume dataset adds to Segmentation's page: which mask it draws, which plane it opens on, and what its cell
-tools say (§6.13, §6.14). The renderer and the controller call these; they decide nothing else.
+tools say. The renderer and the controller call these; they decide nothing else.
 
 Qt-free. Reads go through ``review.data.volume_mask`` (the label stack) and ``ImageRepository``.
 """

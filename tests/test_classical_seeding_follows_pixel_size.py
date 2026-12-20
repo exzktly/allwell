@@ -1,5 +1,4 @@
-"""The classical segmenter's seed spacing and smoothing are set in micrometres and converted with the dataset's pixel size
-(tracker row P21, ruling Q115).
+"""The classical segmenter's seed spacing and smoothing are set in micrometres and converted with the dataset's pixel size.
 
 The fixture is the case the old rule got wrong: two large, textured nuclei (26 um across, 0.202 um pixels, as in the public CHO
 stacks) which five-pixel seeding cut into dozens of objects. Counts are exact, so each assertion is a value a wrong

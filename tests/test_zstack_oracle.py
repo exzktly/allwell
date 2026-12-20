@@ -6,7 +6,7 @@ classical segmenter and the real auto-threshold pass.  The comparison is of the 
 every ``_labels`` and ``_tophat`` member, byte for byte; of the field-quality records, whole, once the three keys a Z
 handling adds are taken out (:data:`tests._zstack_oracle.KEYS_A_HANDLING_ADDS`); and, so that the comparison can fail, a
 third run of the kept plate with no Z flag (page 0) must *differ*.  The phase channel is the one place a kept run is
-meant to differ from a projected one (§8 Q9), and has a test of its own.
+meant to differ from a projected one, and has a test of its own.
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def test_ragged_czi_channels_agree_too(tmp_path, monkeypatch):
 
 
 def test_a_phase_channel_does_not_follow_max(tmp_path, monkeypatch):
-    """§8 Q9: under ``max`` a phase channel takes its own best-focus plane, so a kept run measures it differently."""
+    """Under ``max`` a phase channel takes its own best-focus plane, so a kept run measures it differently."""
     pytest.importorskip("nd2")
     read = []
 

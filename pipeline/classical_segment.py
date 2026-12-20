@@ -385,7 +385,7 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
     *seeds* is the seed rule (:data:`SEED_METHODS`; the ``spacing`` rule is :func:`_seeds`, below; ``None`` is :data:`DEFAULT_SEEDS`, a volume always knowing its scale). *foreground* is the method (:data:`FOREGROUND_METHODS`), one threshold over the whole volume whichever it is; the measurements
     below are of Li and of Otsu, which the default switches between (:data:`FOREGROUND_SWITCH_FRACTION`).
 
-    The threshold is Li's, not Otsu's (tracker row P22, ``tests/test_zstack_public_classical_seeding.py``). Measured on the public
+    The threshold is Li's, not Otsu's (``tests/test_zstack_public_classical_seeding.py`` holds the numbers). Measured on the public
     CHO stacks, the one Otsu threshold over the whole volume lost nuclei that fade with depth: sequence 01's nuclei average 73 on
     plane 0 and 24 on plane 4 against a background of about 7, Otsu's 39.7 lay above most of a deep nucleus, the foreground's
     intersection over union with the truth fell from 0.85 to 0.06, only 86,039 of the truth's 144,026 voxels were foreground, and 6 of

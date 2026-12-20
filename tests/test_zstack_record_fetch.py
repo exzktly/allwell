@@ -1,4 +1,4 @@
-"""A remote fetch keeps the page-0 wells of wells the host did not measure (tracker row P3).
+"""A remote fetch keeps the page-0 wells of wells the host did not measure.
 
 The host wrote its ``pipeline_info.json`` in a run folder that held only this run's wells, so its ``z`` block names
 none of the wells this computer kept from a build that read page 0. They are put back, except the wells the run sent.

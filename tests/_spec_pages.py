@@ -760,7 +760,7 @@ def _as_shown(c):
 #: ``module -> {spec id: reason}``: specs of a walked page that no view of the walk can offer, each with the test that
 #: drives it instead. A reason per spec, never a module-wide pass: the rest of the page is still walked.
 NOT_OFFERED_BY_THE_WALK = {
-    # The Distances choice is shown only on a whole-volume dataset (Z-stack tracker V7); the walk's mini dataset is 2-D.
+    # The Distances choice is shown only on a whole-volume dataset; the walk's mini dataset is 2-D.
     "review.features.spatial.controls": {
         "distances": "offered only on a whole-volume dataset, which the walk's mini dataset is not; "
                      "tests/test_zstack_spatial3d.py flips it through the real Spatial page and reads the numbers, the "
@@ -773,7 +773,7 @@ NOT_OFFERED_BY_THE_WALK = {
         for spec_id in ("nw_x", "nw_y", "nw_subset", "nw_baseline",
                         "agg_nw_x", "agg_nw_y", "agg_nw_subset", "agg_nw_baseline")
     },
-    # The "Z stacks" row is shown only once the chosen source holds Z stacks (Z-stack tracker I6); the walk's
+    # The "Z stacks" row is shown only once the chosen source holds Z stacks; the walk's
     # sources are flat, so the row is never offered to it. tests/test_zstack_converter_form.py drives it through
     # the real ND2, CZI and OME-TIFF pages with stacked sources, and checks its value reaches the conversion.
     "datasets.core.packed_form": {

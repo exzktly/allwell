@@ -32,7 +32,7 @@ def phase_stack(image, focus: int, depth: int = 5, drift_px_per_plane=(0.0, 0.0)
     """``ZYX`` float32: *image* sharp on plane *focus*, blurred in proportion to the distance from it elsewhere.
 
     The blur is ``BLUR_ABOVE`` / ``BLUR_BELOW`` pixels a plane on the two sides of *focus*, or, when
-    *sigma_px_per_plane* is given, that sigma a plane on both sides (the measurement model of tracker row M11). Away
+    *sigma_px_per_plane* is given, that sigma a plane on both sides (the measurement model: tile pairs of a stack disagree plane to plane). Away
     from *focus* the contrast about the plane's mean is scaled by ``max(0, 1 - contrast_per_plane * |z - focus|)``,
     and its sign is flipped more than *invert_beyond* planes away (phase contrast's halo inversion). *noise* adds
     Gaussian noise of that sigma to every plane, drawn from ``default_rng(seed)`` (per plane, so two planes do not
@@ -41,7 +41,7 @@ def phase_stack(image, focus: int, depth: int = 5, drift_px_per_plane=(0.0, 0.0)
     ``drift_px_per_plane`` is the sub-pixel lateral drift between planes, ``(dx, dy)`` pixels per plane: plane *z* is
     shifted by ``(z - origin) * drift`` after blurring, with *origin* the tile's own *focus* when *drift_origin* is
     ``None`` (the focus plane is then never shifted) or the given plane for every tile (``0``: the stage's drift from
-    the first plane, the same for every tile, which is tracker row M11's ``z * drift``). The default shifts nothing.
+    the first plane, the same for every tile, which is the stage's ``z * drift``). The default shifts nothing.
 
     With every option at its default, plane *focus* is *image* exactly.
     """

@@ -1,4 +1,4 @@
-"""Concatenate and Z stacks (I12a): the Z step joins the scale warning, a depth difference warns, a raw dataset's
+"""Concatenate and Z stacks: the Z step joins the scale warning, a depth difference warns, a raw dataset's
 depth is read from its images, and the merged record and sidecar claim only what holds for both datasets.
 
 The page test builds the real ``ConcatenateController`` page, so it builds a ``QApplication`` but no ``ReviewApp``.

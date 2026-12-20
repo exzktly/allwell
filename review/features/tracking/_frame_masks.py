@@ -131,7 +131,7 @@ def shown_mask(ctx, cache: dict, well: str, fov: str, timepoint: str, z: TrackZ 
         return ShownMask(stack.max(axis=0), stack)
     if z.plane in planes:
         return ShownMask(stack[planes.index(z.plane)], elsewhere=stack)
-    return ShownMask(np.zeros(stack.shape[1:], dtype=stack.dtype))          # a plane the run did not measure: no outlines (§6.14 rule 5)
+    return ShownMask(np.zeros(stack.shape[1:], dtype=stack.dtype))          # a plane the run did not measure: no outlines
 
 
 def footprint_labels(stack: np.ndarray, label: int) -> np.ndarray:

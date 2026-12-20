@@ -41,7 +41,7 @@ _QUIET.propagate = False
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
 _UNOFFERED = {"planes": "each plane separately"}
-#: The handlings whose phase channel is measured on its own best-focus plane (§8 Q9); *One plane* applies to it too.
+#: The handlings whose phase channel is measured on its own best-focus plane; *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
 
 NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}

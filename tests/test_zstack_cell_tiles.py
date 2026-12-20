@@ -1,4 +1,4 @@
-"""R7: cell tiles (the Scatter popup's crop and the Cell Browser's thumbnails) are always the measured image.
+"""Cell tiles (the Scatter popup's crop and the Cell Browser's thumbnails) are always the measured image.
 
 No app is built. A five-plane member is served through the real decode door; plane *k* of it holds the disc value
 ``10 * (k + 1)``, so plane 3 (a best-focus field's recorded plane) reads 40 and the plane the shared Z view asks for
@@ -255,7 +255,7 @@ def test_the_popup_chip_for_a_projection_run(ctx, qtbot, monkeypatch):
 
 
 def test_the_popup_chip_for_a_stack_from_before_the_z_work(ctx, qtbot, monkeypatch):
-    """No ``z`` block and a 5-plane member: it was measured on plane 1 (Q76), and the popup says so."""
+    """No ``z`` block and a 5-plane member: it was measured on plane 1, and the popup says so."""
     from review.data import dataset_dims
 
     ctx.state.dataset.pipeline_info = {"z": {"handling": None}}      # the shape read_pipeline_info always yields

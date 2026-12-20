@@ -1,6 +1,6 @@
-"""V8: in a whole-volume dataset the debris gate's size bound and the size classes judge the cell's volume.
+"""In a whole-volume dataset the debris gate's size bound and the size classes judge the cell's volume.
 
-The three volume columns reach the shape pickers by the catalogue alone (V3); what V8 adds is that the size bound and the
+The three volume columns reach the shape pickers by the catalogue alone; what is added here is that the size bound and the
 size classes read the volume (µm³, or voxels without a calibration) with the unit on every bound, while a 2-D dataset keeps
 judging area in pixels with the same numbers, and ``AREA_COLS`` — the nanowell cell area and the population gate's
 input — keeps its meaning. The panel test goes through the shipped ``build_qc_gate_controls`` (``test_focus_gate._stub_row``).
@@ -89,7 +89,7 @@ def test_the_population_gate_s_area_columns_are_unchanged_and_the_nanowell_cell_
 
     assert AREA_COLS == ("shape_area", "area_px")
     # The nanowell page's size classes judge ``size_column`` of the cell table, so the table it reads for the crops carries
-    # the volume columns too (tracker N10); before, they were read as the footprint area only and a µm³ rule never classified.
+    # the volume columns too; before, they were read as the footprint area only and a µm³ rule never classified.
     assert collect.CELL_SIZE_COLUMNS is SIZE_COLS
     assert SIZE_COLS == ("volume_um3", "volume_vox", "shape_area", "area_px")
     # The population gate reads every column a class may be judged on; for a 2-D rule that is the area columns' order.

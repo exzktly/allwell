@@ -342,7 +342,7 @@ def test_unavailable_says_why(qtbot):
     assert bar.isEnabled() and bar.show_combo.toolTip() == "" and bar.scrubber.back_button.toolTip().startswith("Previous plane")
 
 
-# ── R22 (user ruling Q94): the bar's Show is drawn bare, and says so ───────────────────────────────────────────────────
+# ── the bar's Show is drawn bare, and says so ───────────────────────────────────────────────────
 
 
 def _bar_page(qtbot) -> _Page:

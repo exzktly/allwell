@@ -1,9 +1,9 @@
-"""Segmentation's maximum and mean projection of a whole volume carry the saved mask corrections, plane by plane (Z-stack row R27).
+"""Segmentation's maximum and mean projection of a whole volume carry the saved mask corrections, plane by plane.
 
 The page is the real Segmentation panel (``tests.test_zstack_segmentation._World``) on a whole-volume dataset whose label member is
 a stack of five planes; a stand-in mask source (the seam the Tracking feature registers its own through,
 ``review.data.mask_source``) holds one correction, cell 9 drawn on acquisition plane 3 only. At ``max`` the page must show that
-cell, labelled and outlined by its own footprint, as the Image Table (row R24) does through the same reader
+cell, labelled and outlined by its own footprint, as the Image Table does through the same reader
 (``review.data.volume_mask.projection``); on plane 3 it is the plane's own page of the edited stack, as before, and on another
 plane it is absent.
 """

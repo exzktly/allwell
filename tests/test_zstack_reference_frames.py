@@ -1,4 +1,4 @@
-"""R23: the frames a flat-field or a background is estimated from are read as the run reads them, not at page 0.
+"""The frames a flat-field or a background is estimated from are read as the run reads them, not at page 0.
 
 The oracle is ``pipeline.io.load_2d_reduced`` itself, which the run's blank loader and BaSiC sampler call: the array Review
 decodes (``frame_load.reference_array``, through the real decode door from a real zip member) must equal the oracle's byte
@@ -35,7 +35,7 @@ SLOPE = (1, 3, 5, 9, 2)
 SHARP = 3
 X = np.arange(W, dtype=np.float64)[None, :] * np.ones((H, 1))
 
-#: ``(label, z block)``: every handling, a range, and a range holding an even number of planes (the upper middle, Q46).
+#: ``(label, z block)``: every handling, a range, and a range holding an even number of planes (the upper middle).
 BLOCKS = [
     ("max", {"handling": "max", "planes_total": 5}),
     ("mean", {"handling": "mean", "planes_total": 5}),

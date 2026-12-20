@@ -1,5 +1,5 @@
 """The Image Table outlines the plane or the projection its Plane chip names on a whole-volume dataset, with the saved mask
-corrections, as Segmentation does (Z-stack row R24).
+corrections, as Segmentation does.
 
 No app is built: the label stack is a real TIFF read through the real loaders (``image_compose._load_mask_array``), the Plane
 chip is the table's own state, and the saved corrections are a stand-in mask source registered through

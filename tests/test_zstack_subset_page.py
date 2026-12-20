@@ -1,4 +1,4 @@
-"""Subset's page and queue cut Z-planes: the tick list, the run gate, the job spec and the queue's refusals (I11c).
+"""Subset's page and queue cut Z-planes: the tick list, the run gate, the job spec and the queue's refusals.
 
 Every test builds the page through ``SubsetController`` (the constructor the Datasets pane calls) and drives the
 real boxes. The 6-plane source is ``tests/test_zstack_subset_raw._raw``: two wells holding a six-plane GFP stack

@@ -73,7 +73,7 @@ def test_back_at_the_desk_the_slider_shares_the_chevrons_row_and_show_returns(qt
     assert sc.slider.maximumWidth() < PHONE.width() * 2 and sc.slider.width() <= sc.slider.maximumWidth()
 
 
-# ── R14: what appears only once a plane is pressed (the pages are built in tests/_zstack_phone_pages.py) ──────────────
+# ── what appears only once a plane is pressed (the pages are built in tests/_zstack_phone_pages.py) ──────────────
 
 def _page_content(window) -> tuple[int, str]:
     """The width the page's own content asks for, and the widget that asks for most: the widest least width of any visible
@@ -152,7 +152,7 @@ def _status_line_reads_its_first_sentence(page) -> None:
     assert label.wordWrap() or need <= PHONE.width(), f"smFISH: the status line is one line of {need} px on a {PHONE.width()} px phone: {text!r}"
 
 
-# ── R20: held sideways, height is what the page lacks ─────────────────────────────────────────────────────────────────
+# ── held sideways, height is what the page lacks ─────────────────────────────────────────────────────────────────
 
 def _grid_row(scrubber, widget) -> int:
     """The grid row the scrubber put *widget* in: geometry would not do, Qt squeezes a second row up under the first."""

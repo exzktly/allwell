@@ -508,8 +508,8 @@ TRACKASTRA_BYTES_PER_VOXEL = 4 + 4
 
 #: What the linker holds of one window it is given, per voxel: the label crop it is handed (``int32``, 4 bytes) and its own
 #: :data:`TRACKASTRA_BYTES_PER_VOXEL`. This counts those allocations and nothing else, so it is a **floor** and not a
-#: measurement: host memory for 4-D input has not been measured (tracker M6 recorded GPU memory only), and the
-#: interpreter, Torch and Trackastra's passes over the window are not in it (:func:`track_field` says what else is left
+#: measurement: the whole-process host memory measured for 4-D input (1.4 GB on the CHO volumes, :func:`field_memory_bytes`)
+#: cannot be split per voxel, and the interpreter, Torch and Trackastra's passes over the window are not in it (:func:`track_field` says what else is left
 #: out).
 LINK_BYTES_PER_VOXEL = 4 + TRACKASTRA_BYTES_PER_VOXEL
 
@@ -527,9 +527,10 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
 
     A whole-volume field holds ``depth`` planes of every frame in both stacks, raw and corrected, and Trackastra's two
     copies, so each of those terms is multiplied by ``depth`` (the voxel count); the single-member transient above is
-    a 2-D reduction's and is not. **Host memory for 4-D input has not been measured**: tracker M6 recorded GPU memory only
-    (0.7 GB for the CHO volumes), so the figure is derived from the allocations Trackastra 0.5.3 makes, scaled by the voxel
-    count, and is the formula's and not a measurement."""
+    a 2-D reduction's and is not. **Host memory for 4-D input is a formula, not a per-voxel measurement**: the ``m6`` case of ``pipeline/zstack_measure.py``
+    on the CHO volumes measured 0.7 GB of GPU memory and 1.4 GB of host memory for the whole process (interpreter and Torch
+    included), a total that cannot be split per voxel, so the figure is derived from the allocations Trackastra 0.5.3 makes,
+    scaled by the voxel count."""
     rows, cols = shape_px
     need = depth * n_frames * rows * cols * (2 * (4 + image_itemsize) + TRACKASTRA_BYTES_PER_VOXEL)
     if stack_planes > 1:
@@ -1878,8 +1879,8 @@ def track_field(
     **The figure is a floor.** It counts the allocations that can be counted from the shape: the window's
     :data:`LINK_BYTES_PER_VOXEL` and the drift masks. It does not count the per-frame transient of :func:`cell_centroids`
     (about 69 bytes for each foreground voxel of a frame), Trackastra's own passes over the window, or the interpreter and
-    Torch, which tracker M6's re-run on the CHO volumes put at 1.4 GB of host memory with the interpreter and Torch
-    included. A field the figure admits can therefore still run a host out of memory when ``ALLWELL_TRACK_MAX_STACK_GB``
+    Torch (together 1.4 GB of host memory for the whole process on the CHO volumes, :func:`field_memory_bytes`). A field the
+    figure admits can therefore still run a host out of memory when ``ALLWELL_TRACK_MAX_STACK_GB``
     is set near what the host has; the default takes half of what is available.
     """
     n_frames = stacks.labels.shape[0]

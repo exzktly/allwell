@@ -1713,6 +1713,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q186 | K9: a returned cell whose edit would leave it in three or more pieces was told it "would be split in two" | Count-free: "cell 1 at 00h30m would be split apart (planes 1, 3, 5); edit it one plane at a time in Motile Tracker" | K9 | user |
 | Q187 | Cell Browser: a criteria row whose column vanishes without a load (ratio deleted or renamed, wells lacking the column) is silently retargeted to the first property | Removed, and the page says "Criterion on <column> removed: that column no longer exists." Fixed within R32 | R32 | user |
 | Q188 | Side views in a projected run whose chosen Stage is Flat-field: a plane view forces Raw, so the strips are raw beside a raw image, with no note (the Corrected case has the raw-planes note) | Leave as is: the strips match the image beside them; no new wording | R17a | user |
+| Q189 | Cell Browser sort rows silently fall back to "sort by Well" when their field is gone, and survive a dataset load | Same rules as criteria: a load clears them; a gone field's row is removed and the status line says "Sort on <field> removed: that column no longer exists." (joined with any criteria sentences) | R32 | user |
+| Q190 | What "gone" means for a criteria or sort row's column | No well in the whole dataset has it; hiding groups or narrowing the selection never deletes a row | R32 | user |
+| Q191 | Split View: a well-selection change applies the criteria without the gone-column check, so the gallery can empty with no message | Fixed within R32: the selection change runs the same check first | R32 | user |
 
 ## 8b. Questions held for the user
 

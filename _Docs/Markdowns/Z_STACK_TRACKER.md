@@ -1716,6 +1716,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q189 | Cell Browser sort rows silently fall back to "sort by Well" when their field is gone, and survive a dataset load | Same rules as criteria: a load clears them; a gone field's row is removed and the status line says "Sort on <field> removed: that column no longer exists." (joined with any criteria sentences) | R32 | user |
 | Q190 | What "gone" means for a criteria or sort row's column | No well in the whole dataset has it; hiding groups or narrowing the selection never deletes a row | R32 | user |
 | Q191 | Split View: a well-selection change applies the criteria without the gone-column check, so the gallery can empty with no message | Fixed within R32: the selection change runs the same check first | R32 | user |
+| Q192 | R30 inspector wording (buttons Save to Saved Plots, Channel, the turn and timepoint arrows, Inspect cell; the notices listed in the R30 report) | Approved in house style: plane lists by the shared plane_list form, "Z spacing unknown: planes drawn ×N" as in side views | R30 | user |
+| Q193 | R30 on the flat-field Stage | Apply the flat field per plane exactly as side views do; the raw-planes note is dropped | R30 | user |
+| Q194 | R30 "Show in Scatter" link | Build it within R30, with a Scatter service that selects and highlights one cell | R30 | user |
 
 ## 8b. Questions held for the user
 

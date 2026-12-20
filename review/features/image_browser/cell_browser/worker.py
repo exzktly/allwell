@@ -18,8 +18,9 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
+from review.features.image_browser.cell_browser.tiles_compute import Layer, burn_outline, paint, widen_extents, window_over
 from widgets.lut_cmaps import resolve_channel_tint
-from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, display_window, normalise, outline, volume_site
+from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, normalise, volume_site
 from review.data.frame_load import field_label, load_frame_array, load_mask_array, plane_view
 from review.data.mask_source import edit_frame_mask
 from review.data.volume_mask import is_volume
@@ -36,8 +37,7 @@ def _bbox_for(mask_arr, nucleus_id: int, pad: int) -> tuple | None:
 def _norm01(crop, bounds: tuple | None = None) -> np.ndarray:
     """Scale a 2-D float crop to 0..1 by the shared window, else the crop's 1–99th percentile
     (``review/data/cell_crop.display_window`` — the rule the Scatter cell popup uses too)."""
-    window, _rule = display_window(crop, bounds)
-    return normalise(crop, window)
+    return normalise(crop, window_over(crop, bounds))
 
 
 def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
@@ -113,8 +113,7 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
         shape, mask_crop = mask_full.shape[:2], mask_full[box[0]:box[2], box[1]:box[3]]
     r0, c0, r1, c1 = box
 
-    rgb = np.zeros((r1 - r0, c1 - c0, 3), dtype=np.float32)
-    painted = False
+    layers: list[Layer] = []
     for i, arr in enumerate(chan_arrays):
         if arr is None:
             continue
@@ -122,25 +121,15 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
         if arr.ndim != 2 or arr.shape[:2] != tuple(shape):
             continue
         key = str(channels[i]).strip().lower()
-        bounds = lut_by_channel.get(key)
         crop = arr[r0:r1, c0:c1]
-        if extents is not None:
-            finite = np.asarray(crop, dtype=np.float64)
-            finite = finite[np.isfinite(finite)]
-            if finite.size:
-                old = extents.get(key)
-                lo, hi = float(finite.min()), float(finite.max())
-                extents[key] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
-        norm = _norm01(crop, bounds=bounds)
-        tint = resolve_channel_tint(channels[i], i, tint_by_channel)
-        rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))
-        painted = True
-    if not painted:
+        widen_extents(extents, key, crop)
+        layers.append(Layer(crop, window_over(crop, lut_by_channel.get(key)), resolve_channel_tint(channels[i], i, tint_by_channel)))
+    if not layers:
         return None
 
-    out = (np.clip(rgb, 0.0, 1.0) * 255.0).astype(np.uint8)
+    out = paint((r1 - r0, c1 - c0), layers)
     if show_boundaries:
-        out[outline(mask_crop, nid)] = (255, 255, 0)
+        burn_outline(out, mask_crop, nid)
     return out
 
 

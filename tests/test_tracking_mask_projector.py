@@ -93,7 +93,7 @@ def _cell(frame: pd.DataFrame, nucleus: int, timepoint: str = FIRST) -> pd.Serie
     return hit.iloc[0]
 
 
-def _build(tmp_path: Path) -> World:
+def _build(tmp_path: Path, **dataset) -> World:
     from review.core.app_runtime import AppRuntime
     from review.core.app_state import AppState
     from review.core.event_bus import EventBus
@@ -106,7 +106,7 @@ def _build(tmp_path: Path) -> World:
     from pipeline.zstack_volume import resolve_background_radius
 
     ds = build_tracked_dataset(tmp_path / "ds", wells=(WELL,), fovs=("001",), n_timepoints=4, gap_fov=None,
-                               with_images=True)
+                               with_images=True, **dataset)
     # the sidecar says how the run measured: nothing corrected, so a cell's numbers are its pixels' own
     args = build_parser().parse_args([
         "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
@@ -115,6 +115,8 @@ def _build(tmp_path: Path) -> World:
     info_path = ds.out_dir / "pipeline_info.json"
     info = json.loads(info_path.read_text())
     info["fluor_tokens"] = ["GFP"]
+    if dataset.get("depth"):                          # a whole-volume run: its ``z`` block, as the tracked-dataset fixture writes none
+        info["z"] = {"handling": "volume", "planes_total": dataset["depth"], "plane_indices": list(range(dataset["depth"]))}
     info["execution_options"] = json.loads(json.dumps(vars(args), default=str))
     info_path.write_text(json.dumps(info))
     csv = ds.out_dir / f"measurements_{WELL}.csv"
@@ -148,6 +150,17 @@ def world(tmp_path):
     track_store.clear_memo()
     _mask_projector.forget()
     yield _build(tmp_path)
+    track_store.clear_memo()
+    _mask_projector.forget()
+
+
+@pytest.fixture
+def volume_world(tmp_path):
+    from review.features.tracking import _mask_projector
+
+    track_store.clear_memo()
+    _mask_projector.forget()
+    yield _build(tmp_path, depth=5, z_step_um=1.0, pixel_size_um=0.75)
     track_store.clear_memo()
     _mask_projector.forget()
 
@@ -600,3 +613,50 @@ def test_the_narrow_read_of_a_redrawn_cell_carries_the_re_measured_values_not_th
     world.ctx.state.dataset.cache.clear()
     cell = _cell(narrow, 2)
     assert cell["area_px"] == 9 and cell[VALUE] == 1000.0         # the 3 x 3 counted by hand, not the 25-pixel square
+
+
+# -- a whole-volume run's stacks ----------------------------------------------------------------------------------------
+
+
+def test_a_volume_run_reads_the_whole_label_stack_and_plans_each_page_at_its_own_plane(volume_world):
+    """``_labels`` on a volume: the original is the ``ZYX`` stack (every page, not page 0) and the effective one has a plane edit at
+    that plane only."""
+    from review.features.tracking import _mask_projector
+
+    world = volume_world
+    original, effective, why = _mask_projector._labels(world.ctx, WELL, "001", FIRST)
+    assert why == "" and original.ndim == 3 and original.shape[0] == 5
+    assert (original[2] == 2).sum() == 25
+    world.write(world.op("redraw", label=2, polygon=INSIDE_NUCLEUS_2, plane_index=2))
+    original, effective, why = _mask_projector._labels(world.ctx, WELL, "001", FIRST)
+    assert why == ""
+    changed = [p for p in range(5) if not np.array_equal(original[p], effective[p])]
+    assert changed == [2] and (effective[2] == 2).sum() == 9 and (effective[1] == 2).sum() == 25
+
+
+def test_a_volume_plan_measures_the_edited_cell_in_3d_and_names_what_it_could_not_count(volume_world):
+    """``_build_plan`` on a stack: the redrawn cell is re-measured (a row, not ``unmeasured``), and a saved smFISH threshold, whose
+    image is one plane, is a named shortfall (the stack is not the image's shape) rather than a count in the wrong cell or a raise."""
+    import io
+    import zipfile
+
+    import tifffile
+
+    from review.features.tracking import _mask_projector
+    from review.persistence import smfish as smfish_persist
+
+    world = volume_world
+    image = np.zeros((64, 64), dtype=np.float32)
+    image[22, 10] = 9000
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, image)
+    with zipfile.ZipFile(world.out_dir / f"{WELL}_out.zip", "a") as archive:
+        archive.writestr(f"exp_W3CY5_{WELL}_001_{FIRST}_smfish.tif", buf.getvalue())
+    smfish_persist.save_threshold(world.ctx, "w3cy5", 5000.0)
+    world.write(world.op("redraw", label=2, polygon=INSIDE_NUCLEUS_2, plane_index=2))
+    plan = _mask_projector.plan_for(world.ctx, WELL)
+    assert plan is not None and ("1", FIRST, 2) in plan.reshaped
+    assert not plan.unmeasured, plan.unmeasured                     # the edited cell was measured, whole-volume
+    assert ("1", FIRST, 2) in plan.measured
+    assert plan.shortfalls["w3cy5_smfish_count"].endswith("(64, 64) but the label image is (5, 64, 64)"), plan.shortfalls
+    assert "w3cy5_smfish_count" not in plan.measured[("1", FIRST, 2)]

@@ -19426,7 +19426,11 @@ two features share live in `review/data/smfish_frames.py` (Qt-free, in every bui
 `make_classifier` (finding a frame's smFISH image and label image in `<WELL>_out.zip`), `fov_tp_extractor` (reading the field and
 timepoint out of a member name from the sidecar), `saved_thresholds` (the one reader of the sidecar block, which
 `persistence/smfish.py` also uses) and `spot_counts`, the counting rule, which the apply-global worker calls too, so the CSV and the
-overlay count the same way. A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
+overlay count the same way. On a whole-volume run the plan builder is handed the field-frame's `ZYX` label stack (`_mask_projector._labels`),
+the edited cell is re-measured in 3-D, and the overlay's smFISH image is still the member's plane 0, so `Overlay.count` meets a `YX` image and a
+`ZYX` label image of another shape: it counts nothing and says so (`the <channel> smFISH image for field …, timepoint … is (64, 64) but the label
+image is (5, 64, 64)`, a `MaskPlan.shortfalls` entry the pages state), never a count in the wrong cell; counting spots in a volume's edited
+cells is not built (`tests/test_tracking_mask_projector.py::test_a_volume_plan_measures_the_edited_cell_in_3d_and_names_what_it_could_not_count`). A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
 from the raw frame and the top-hat alone and never from the masks; so a cell no edit touched has the same count in the edited label
 image as in the original, and the neighbours of an edit are left as the CSV counts them (only reshaped and created cells are counted;
 `tests/test_tracking_mask_smfish_overlay.py` compares both label images). The counted columns are the channels the sidecar holds a

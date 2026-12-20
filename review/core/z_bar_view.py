@@ -48,7 +48,6 @@ from ui import text_roles, theme
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
-from core import phone_layout
 from widgets import form_registry, touch_glyph
 from widgets.step_scrubber import WHEEL_NOTCH, StepScrubber, WheelStepper
 
@@ -138,8 +137,7 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
             sync_phone_show(shown, bar_ref())     # shown only on a phone and only for a dataset that holds stacks
 
     ctx.widgets.register(key, item)
-    form_registry.register(item, apply)
-    apply(phone_layout.is_on())     # the shell adapts a declared widget on its first Show only: a page built after the switch asks now
+    form_registry.register(item, apply, adapt_on_register=True)     # hidden until the bar is shown, so never adapted on a Show
     if shared:
         follow(ctx.state.image_view.z_view)
         ctx.state.image_view.add_z_view_listener(follow)

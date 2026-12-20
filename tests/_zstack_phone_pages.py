@@ -86,6 +86,16 @@ def _playground(qtbot, tmp_path):
 BUILDERS = {"Segmentation": _segmentation, "smFISH": _smfish, "Playground": _playground}
 
 
+def _release_the_bands_width(window) -> None:
+    """On a phone a page's control band is the Controls sheet's, not the page's; this minimal shell leaves it in the page,
+    where its least width (533 px at the phone's type) holds the window wider than the phone and the image is fitted to
+    that width. Hiding it puts the window at the phone's width, which is what a person's page is."""
+    from widgets.control_band import ControlBand
+
+    for band in window.findChildren(ControlBand):
+        band.hide()
+
+
 @pytest.fixture(params=PAGES)
 def phone_page(request, qtbot, qapp, tmp_path, monkeypatch):
     """The page, in a window of the phone's size, in the phone's touch sizing and with the bar in its phone form."""
@@ -101,6 +111,10 @@ def phone_page(request, qtbot, qapp, tmp_path, monkeypatch):
     qtbot.waitExposed(page.window)
     with touch_sizes(qapp, PHONE, [page.window]):
         form_registry.custom_apply(page.bar)(True)
+        # After the touch sizing, which is what puts the band's least width up; then the window is put at the phone's width.
+        _release_the_bands_width(page.window)
+        qapp.processEvents()
+        page.window.resize(PHONE.width(), PHONE.height())
         qapp.processEvents()
         yield page
 

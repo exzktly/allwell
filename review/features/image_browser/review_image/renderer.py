@@ -717,7 +717,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
         # hold different pages of the same planes, each find it through their own plane list.
         from review.data.dataset_dims import source_planes
 
-        read = measured_read(ZRead("plane", shown_plane(ZRead("plane", view.plane_index), numbers)), source_planes(ctx)[0])
+        read = measured_read(ZRead("plane", frame_load.acquisition_plane(view.plane_index, numbers)), source_planes(ctx)[0])
     placeholder = ""
     if read is False:
         # A best-focus field with no recorded plane: page 0 would be a plane the run did not measure. Only the raw member

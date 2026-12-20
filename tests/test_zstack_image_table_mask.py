@@ -143,6 +143,36 @@ def test_a_plane_edit_is_drawn_at_its_plane_only(tmp_path):
         assert 9 not in _ids(_at(ctx, cache)), other
 
 
+def _with_a_deeper_gfp(tmp_path):
+    """The reviewer's measured case: the record cut DAPI to acquisition planes 0, 2, 4 (3 pages), a GFP member the run did not cut holds
+    all 5 pages, the label stack holds all 5 planes, and the table is on the chip ``plane:2``."""
+    ctx, cache = _world(tmp_path, plane="plane:2", kept=(0, 2, 4), cut=True)
+    write_stack(tmp_path / "A01_DAPI_F001_0_labels.tif", _labels((0, 1, 2, 3, 4)), z_step_um=None, plane_indices=[0, 1, 2, 3, 4])
+    gfp = tmp_path / "A01_GFP_F001_0.tif"
+    write_stack(gfp, np.zeros((5, H, W), np.uint16), z_step_um=None)
+    D.invalidate_decode_cache()
+    cache[("A01", "gfp", "raw")] = {("F001", "0"): D.ImgRef(disk_path=gfp)}
+    ctx.state.dataset.pipeline_info["fluor_tokens"] = ["DAPI", "GFP"]
+    return ctx, cache
+
+
+def test_a_row_reads_the_mask_at_the_plane_its_own_channels_page_is(tmp_path):
+    ctx, cache = _with_a_deeper_gfp(tmp_path)
+    read = {chan: _ids(IC._load_mask_array(ctx, cache, "A01", "0", "F001", chan)) for chan in ("GFP", "DAPI", "gfp (mask)", None)}
+    # Page 2 of the 5-page GFP member is acquisition plane 2 (cells 1 and 2); page 2 of the cut DAPI member is plane 4 (cell 2)
+    assert read == {"GFP": [1, 2], "DAPI": [2], "gfp (mask)": [1, 2], None: [2]}
+
+
+def test_a_thumbnail_outlines_the_mask_of_the_plane_its_own_channels_page_is(tmp_path):
+    ctx, cache = _with_a_deeper_gfp(tmp_path)
+    drawn = {}
+    for chan in ("GFP", "DAPI"):
+        ctx.state.image_table.channel_opts[chan] = {"render": "raw", "boundary": True}
+        rgb = IC.cell_display_rgb(ctx, cache, {"well": "A01", "chan": chan, "tp": "0", "fov": "F001"}, 0, None, np.full((H, W), 5.0, np.float32))
+        drawn[chan] = np.all(rgb == 255, axis=-1)
+    assert drawn["GFP"][_disc(8, 8)].any() and not drawn["DAPI"][_disc(8, 8)].any()          # cell 1 is on plane 2, not on plane 4
+
+
 def test_dropping_the_excluded_cells_leaves_the_kept_edited_stack_alone(tmp_path, monkeypatch):
     from review.data import inclusion
 
@@ -157,7 +187,7 @@ def test_dropping_the_excluded_cells_leaves_the_kept_edited_stack_alone(tmp_path
 def test_a_projection_is_the_maximum_with_each_cells_own_footprint_outlined(tmp_path):
     ctx, cache = _world(tmp_path, plane="max")
     ref = cache[("A01", "__mask__", "raw")][("F001", "0")]
-    segmentation_labels, segmentation_outline = volume_mask.footprints(ref, None)        # what Segmentation draws on a projection
+    segmentation_labels, segmentation_outline = volume_mask.projection(ctx, ref, "A01", "F001", "0")        # what Segmentation draws on a projection (no corrections are registered here)
     assert np.array_equal(_at(ctx, cache), segmentation_labels) and _ids(segmentation_labels) == [1, 2]
     outline = IC._load_mask_outline(ctx, cache, "A01", "0", "F001")
     assert outline.dtype == bool and np.array_equal(outline, segmentation_outline) and outline.any()
@@ -220,8 +250,6 @@ def _white(ctx, cache):
 
 
 def test_the_thumbnail_outlines_a_plane_solid_and_a_projection_by_footprint_dashed(tmp_path):
-    from review.data.volume_mask import footprints
-
     ctx, cache = _world(tmp_path, plane="plane:0")
     labels = _at(ctx, cache)
     padded = np.pad(labels, 1)
@@ -230,7 +258,7 @@ def test_the_thumbnail_outlines_a_plane_solid_and_a_projection_by_footprint_dash
     assert np.array_equal(_white(ctx, cache), boundary) and boundary.any()          # a plane of a volume is measured data: solid
 
     ctx, cache = _world(tmp_path, plane="max")
-    outline = footprints(cache[("A01", "__mask__", "raw")][("F001", "0")], None)[1]
+    outline = volume_mask.projection(ctx, cache[("A01", "__mask__", "raw")][("F001", "0")], "A01", "F001", "0")[1]
     drawn = _white(ctx, cache)
     assert drawn.any() and not (drawn & ~outline).any() and drawn.sum() < outline.sum()   # the footprint outline, dashed
 

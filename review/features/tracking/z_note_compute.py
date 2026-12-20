@@ -23,9 +23,9 @@ from dataclasses import dataclass
 
 import shiboken6
 
-from review.data.frame_load import dataset_depth, field_chip
-from review.data.volume_mask import is_volume, open_on_plane, shown_plane
-from review.domain.z_view import ZRead, ZView
+from review.data.frame_load import acquisition_plane, dataset_depth, field_chip
+from review.data.volume_mask import is_volume, open_on_plane
+from review.domain.z_view import ZView
 
 #: The sentence the mask tools are disabled with in a projection of a volume (§6.13): a projection has no mask of its own.
 PROJECTION_EDIT = "Edit masks on a plane, in Image Browser \u25b8 Segmentation."
@@ -74,7 +74,7 @@ def track_z(ctx) -> TrackZ:
     view = ctx.state.image_view.z_view
     if view.kind == "measured":
         view = open_on_plane(ctx, z_block, depth, numbers)
-    plane = shown_plane(ZRead("plane", view.plane_index), numbers) if view.kind == "plane" else None
+    plane = acquisition_plane(view.plane_index, numbers) if view.kind == "plane" else None
     return TrackZ(True, view, plane, depth, numbers, total)
 
 

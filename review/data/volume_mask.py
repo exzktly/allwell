@@ -8,7 +8,7 @@ the plane's index whenever a range, a stride or a cut was used. Every read here 
 (``review.data.zip_members``); nothing here counts pages to find a plane.
 
 What the pages are worth: a plane's slice is the measured data (§6.14 rule 3) and is drawn as it is; a projection has no mask
-of its own, so what it is drawn over is the union of every cell's footprint (:func:`footprints`), outlined cell by cell so two
+of its own, so what it is drawn over is the union of every cell's footprint (:func:`projection`), outlined cell by cell so two
 cells stacked in Z whose footprints overlap are both outlined.
 
 Qt-free. Reads go through ``ImageRepository`` (the one door, ``tests/test_one_image_reader.py``).
@@ -26,7 +26,7 @@ from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import ZRead, ZView, is_look_only, measured_read, volume_default_plane
 
-__all__ = ["PROJECTION_CACHE_KEY", "cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "footprints", "is_volume", "look_only", "open_on_plane", "plane_slice", "projection",
+__all__ = ["PROJECTION_CACHE_KEY", "cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "is_volume", "look_only", "open_on_plane", "plane_slice", "projection",
            "shown_plane", "stack_of"]
 
 _logger = logging.getLogger("review")
@@ -102,16 +102,8 @@ def stack_of(ref, kept: tuple[int, ...] | None = None) -> tuple[np.ndarray, tupl
     return np.stack(pages), (held if held is not None else tuple(range(depth)))
 
 
-def footprints(ref, kept: tuple[int, ...] | None = None) -> tuple[np.ndarray, np.ndarray] | None:
-    """``(labels, outlines)`` for a projection of *ref*'s stack: the maximum of the labels over the planes (one id per pixel,
-    for hovering and for which cell is at a pixel) and the boolean ``YX`` outline of **every cell's own footprint**
-    (``pipeline.zstack_cells.footprint_outlines``). ``None`` when the stack does not decode."""
-    found = stack_of(ref, kept)
-    return None if found is None else _projected(found[0])
-
-
 def _projected(stack: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """``(labels, outlines)`` of a ``ZYX`` *stack* under a projection (:func:`footprints`)."""
+    """``(labels, outlines)`` of a ``ZYX`` *stack* under a projection (:func:`projection`)."""
     from pipeline.zstack_cells import footprint_outlines
 
     return stack.max(axis=0), footprint_outlines(stack)
@@ -203,7 +195,7 @@ def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | Non
 
 
 def projection(ctx, mask_ref, well: str, fov, tp, drop=()) -> tuple[np.ndarray, np.ndarray] | None:
-    """``(labels, outlines)`` for a maximum or mean projection of *mask_ref*'s stack, as :func:`footprints` gives them, with the
+    """``(labels, outlines)`` for a maximum or mean projection of *mask_ref*'s stack, as a projection draws them, with the
     saved mask corrections applied to the whole stack first when the well has any (:func:`edited_stack`), and the labels in *drop*
     removed from every plane (the cells the inclusion rules leave out, so neither the labels nor an outline carries them);
     ``None`` when the stack does not decode. A well with no corrections file reads the stack as it is, as :func:`edit_mask` does."""

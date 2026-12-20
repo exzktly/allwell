@@ -119,7 +119,7 @@ def test_moving_across_cells_of_one_well_builds_the_index_once(reads, monkeypatc
     mask = np.zeros((4, 4), dtype=np.int32)
     mask[1, 2] = 4
     monkeypatch.setattr(_hover_mfi, "_load_mask_array",
-                        lambda ctx, cache, well, tp, fov: mask)
+                        lambda ctx, cache, well, tp, fov, chan=None: mask)
     monkeypatch.setattr(_hover_mfi, "_submit_mfi", lambda job, **_k: job())
     ctx = _ctx()
     first, second = SimpleNamespace(), SimpleNamespace()
@@ -142,7 +142,7 @@ def test_a_new_generation_drops_the_index_and_disowns_old_cells(reads, monkeypat
     mask = np.zeros((4, 4), dtype=np.int32)
     mask[1, 2] = 4
     monkeypatch.setattr(_hover_mfi, "_load_mask_array",
-                        lambda ctx, cache, well, tp, fov: mask)
+                        lambda ctx, cache, well, tp, fov, chan=None: mask)
     queued: list = []
     monkeypatch.setattr(_hover_mfi, "_submit_mfi", lambda job, **_k: queued.append(job))
     ctx, old_cell, queued_cell = _ctx(), SimpleNamespace(), SimpleNamespace()
@@ -169,7 +169,7 @@ def test_the_mouse_handler_never_reads_the_disk_itself(reads, monkeypatch):
     the MFI is loading instead of blocking — or silently showing no MFI."""
     loads: list = []
 
-    def _mask(ctx, cache, well, tp, fov):
+    def _mask(ctx, cache, well, tp, fov, chan=None):
         loads.append(well)
         return np.full((4, 4), 4, dtype=np.int32)
 

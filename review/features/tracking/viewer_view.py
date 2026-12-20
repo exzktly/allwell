@@ -134,6 +134,20 @@ def link_ink(state: str) -> str:
     return getattr(theme.Colors, LINK_INKS[state])
 
 
+FAINT_DOT_PX = 2
+"""The off-plane mark's pattern, the one number to change: its outline is drawn on diagonal bands this many display pixels wide, every
+other one, so along a line it is *FAINT_DOT_PX* pixels of ink and *FAINT_DOT_PX* of gap. That is far finer than the look-only dash
+(``ui.dash_mask``, a twenty-fifth of the picture), so the two read apart, and it puts less ink on the picture than a link state's
+solid outline in a brighter colour."""
+
+
+def faint_dot_mask(h: int, w: int) -> np.ndarray:
+    """Where the off-plane mark's outline is painted: the pixels on every other diagonal band *FAINT_DOT_PX* wide, so an outline of any
+    direction is broken into dots."""
+    yy, xx = np.indices((h, w))
+    return ((yy + xx) // FAINT_DOT_PX) % 2 == 0
+
+
 def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
              style: str = SOLID) -> QImage:
     """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in the ink
@@ -157,7 +171,7 @@ def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITH
     the halo is one display pixel and is never smoothed into the cell by the screen. A projection's footprint (``DASHED``) is
     look-only and is drawn on every other diagonal band, as every look-only outline in Review is (``ui.dash_mask``). A *FAINT*
     outline is the tracked cell's footprint on a plane its object does not occupy (the mark of where it is, §6.14): the
-    theme's ``track_off_plane`` ink in place of the link state's, on the same halo."""
+    theme's ``track_off_plane`` ink in place of the link state's, dotted (:data:`FAINT_DOT_PX`), on the same unbroken halo."""
     k = int(size) if size else int(np.shape(crop)[0])
     grey = (film_compute.enlarge(normalise(crop, window), k) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)
@@ -166,6 +180,8 @@ def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITH
         if style == DASHED:
             dash = look_only_dash_mask(k, k)
             line, halo = line & dash, halo & dash
+        if style == FAINT:
+            line = line & faint_dot_mask(k, k)                  # the halo stays whole: the dots sit on a dark band they can be read on
         ink = theme.Colors.track_off_plane if style == FAINT else link_ink(state)
         rgb[halo] = _rgb(theme.Colors.ink_dark)
         rgb[line] = _rgb(ink)

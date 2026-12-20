@@ -26,7 +26,16 @@ from tests.fixtures.tracked_dataset import timepoint_token  # noqa: E402
 from tests.test_tracking_editor import _press_correct, _shown  # noqa: E402
 from tests.test_tracking_editor_tools import _draw, _rect  # noqa: E402
 from tests.test_tracking_viewer import _focus  # noqa: E402
-from tests.test_zstack_tracking_film import CUT, _Driver, _mask_ref, _open_volume, _until, clean_memo, desk  # noqa: E402, F401
+from tests.test_zstack_tracking_film import (  # noqa: E402
+    CUT,
+    _Driver,
+    _mask_ref,
+    _open_volume,
+    _until,
+    clean_memo,  # noqa: F401
+    desk,  # noqa: F401
+    show_the_two_overlapping_cells,
+)
 
 TP0 = timepoint_token(0)
 
@@ -132,6 +141,35 @@ def test_a_projection_is_outlined_in_the_editor_on_the_look_only_dash(qtbot, tmp
     drawn = np.array([[editor.outline_ink_at(r, c) is not None for c in range(width)] for r in range(height)])
     assert solid.any() and (solid & ~dash).any()                                 # the premise: the dash leaves out part of the footprint outline
     assert np.array_equal(drawn, solid & dash)                                   # drawn on exactly the dash, over exactly the footprints
+
+
+def test_the_projection_outlines_a_cell_whole_whatever_cell_lies_over_it(qtbot, tmp_path, monkeypatch):
+    """Two cells overlap in the max projection (``tests/test_zstack_tracking_film.py``'s: label 3 on rows 18 to 22, columns 10 to 14 of pages 0
+    to 2, label 8, the higher, on rows 20 to 24, columns 12 to 16 of page 3). The editor draws each one's whole 5 x 5 footprint, on the
+    look-only dash: the outline pixels are the two squares' perimeters, written out by hand, and not the 16 pixels of label 3 that the
+    max projection leaves visible (whose outline has no pixel on rows 20 to 22 of column 14 or on row 22 of columns 12 to 14)."""
+    from ui.dash_mask import look_only_dash_mask
+
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    show_the_two_overlapping_cells(ctx, monkeypatch)
+    editor = _press_correct(ctx)
+    _shown(qtbot, editor, TP0)
+    editor.z_bar().set_view(ZView("max"))
+    _until(qtbot, lambda: editor.projection() and editor.mask() is not None and set(np.unique(editor.mask())) == {0, 3, 8},
+           "the editor does not show the max projection of the two cells")
+    shape = editor.mask().shape
+    lower_only = np.zeros(shape, dtype=bool)
+    lower_only[18:23, 10:15] = True
+    lower_only[19:22, 11:14] = False                              # the lower cell's own perimeter, by hand: 16 pixels
+    upper_only = np.zeros(shape, dtype=bool)
+    upper_only[20:25, 12:17] = True
+    upper_only[21:24, 13:16] = False                              # the upper cell's: 16 pixels
+    expected = (lower_only | upper_only) & look_only_dash_mask(*shape)
+    assert lower_only.sum() == 16 and upper_only.sum() == 16
+    assert expected[22, 13] and not (upper_only[22, 13])          # the premise: a pixel of the lower cell's perimeter that the upper cell covers
+    drawn = np.array([[editor.outline_ink_at(r, c) is not None for c in range(shape[1])] for r in range(shape[0])])
+    assert np.array_equal(drawn, expected), (f"{int((drawn & ~expected).sum())} outline pixels drawn that are no cell's footprint, "
+                                             f"{int((expected & ~drawn).sum())} of the footprints' outlines missing")
 
 
 def test_erasing_a_cell_on_a_volume_says_it_leaves_every_plane_in_segmentations_words(qtbot, tmp_path):

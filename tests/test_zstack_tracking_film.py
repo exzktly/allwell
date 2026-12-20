@@ -193,6 +193,12 @@ def _painted_frames(monkeypatch):
     return painted
 
 
+def _rgb_of(image) -> np.ndarray:
+    """The ``(height, width, 3)`` pixels of the QImage *image*, without the padding at the end of each row."""
+    arr = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(image.height(), image.bytesPerLine())[:, : image.width() * 3]
+    return arr.reshape(image.height(), image.width(), 3).copy()
+
+
 def _pixels_of(image, ink: str) -> int:
     """How many pixels of the QImage *image* are exactly the ``#RRGGBB`` *ink*."""
     want = [int(ink.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
@@ -226,7 +232,8 @@ def _assert_the_mark_is_the_footprint(ctx, viewer, painted_frame, ink: str, name
         return (arr.reshape(picture.height(), picture.width(), 3) == want).all(axis=-1)
 
     drawn = pixels(image) & ~pixels(bare)
-    assert np.array_equal(drawn, line), (f"{name}: the faint mark is not the footprint's outline at the frame's centre "
+    line = line & viewer_view.faint_dot_mask(*line.shape)                  # dotted: the outline's pixels on the dots
+    assert np.array_equal(drawn, line), (f"{name}: the faint mark is not the footprint's dotted outline at the frame's centre "
                                          f"({int((drawn & ~line).sum())} pixels off it, {int((line & ~drawn).sum())} of it missing)")
 
 
@@ -260,6 +267,80 @@ def test_the_cell_is_marked_faintly_where_it_is_on_a_plane_its_object_does_not_o
     assert painted and not any(_ink_added(p, faint_ink) or _link_ink_added(p) for p in painted)
 
 
+# The lower cell (label 3, the one track 6 follows) holds rows 18 to 22, columns 10 to 14 on pages 0 to 2; the upper cell (label 8, the higher
+# label) holds rows 20 to 24, columns 12 to 16 on page 3 alone, so in the max projection it covers rows 20 to 22, columns 12 to 14 of the
+# lower cell's footprint. Written out by hand: no expected value below is read back through a function that draws a footprint.
+LOWER, UPPER = 3, 8
+LOWER_BOX, UPPER_BOX = (slice(18, 23), slice(10, 15)), (slice(20, 25), slice(12, 17))
+
+
+def hand_footprint(box, shape=(64, 64)) -> np.ndarray:
+    """The whole footprint of the cell in *box*: every pixel of the box."""
+    out = np.zeros(shape, dtype=bool)
+    out[box] = True
+    return out
+
+
+def the_two_overlapping_cells(shape) -> np.ndarray:
+    """The five-page ``ZYX`` label stack of the two cells above, by hand (*shape* is the field's ``(rows, cols)``)."""
+    stack = np.zeros((5, *shape), dtype=np.int32)
+    stack[0:3, LOWER_BOX[0], LOWER_BOX[1]] = LOWER
+    stack[3, UPPER_BOX[0], UPPER_BOX[1]] = UPPER
+    return stack
+
+
+def show_the_two_overlapping_cells(ctx, monkeypatch) -> None:
+    """Make the edited label stack of every field-frame the hand-made one (``UNEVEN``'s five planes), the one place both the film and
+    the editor read it from (``volume_mask.edited_stack``): the pipeline's own fixture cells never overlap on different planes."""
+    tp = timepoint_token(0)
+    real, _planes = volume_mask.edited_stack(ctx, _mask_ref(ctx, tp), "A01", "001", tp)
+    stack = the_two_overlapping_cells(real.shape[1:])
+    monkeypatch.setattr(volume_mask, "edited_stack", lambda *_a, **_k: (stack, UNEVEN))
+
+
+def test_a_cell_is_drawn_whole_whatever_cell_lies_over_it_in_the_projection_and_off_its_planes(qtbot, tmp_path, monkeypatch):
+    """The lower cell's whole footprint (25 pixels) is outlined, in the film's dashed frame under the max projection and in its faint mark on
+    a measured plane it does not occupy, although the upper cell (the higher label) lies over 9 of them in the max projection. A film that
+    outlined the max projection's label 3 (the 16 pixels the upper cell leaves it), or a footprint found from it, draws a notch."""
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    show_the_two_overlapping_cells(ctx, monkeypatch)
+    calls: list = []
+    real = viewer_view._paint
+
+    def spy(frame, crop, mask_crop, window, *state, **kw):
+        image = real(frame, crop, mask_crop, window, *state, **kw)
+        calls.append((frame, crop, window, state, kw, image))
+        return image
+
+    monkeypatch.setattr(viewer_view, "_paint", spy)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    shape = viewer._loaded[next(iter(viewer._loaded))].mask_crop.shape
+    assert shape == (viewer._side, viewer._side)
+    whole = hand_footprint(LOWER_BOX).astype(np.int32) * LOWER
+    covered = np.where(hand_footprint(UPPER_BOX), UPPER, whole)                # the max projection's labels: the upper cell wins where they meet
+    assert (whole == LOWER).sum() == 25 and (covered == LOWER).sum() == 16     # the premise: the max projection holds 16 of the cell's 25 pixels
+    for page, style, name in ((None, DASHED, "the max projection"), (3, FAINT, "page 3 (the upper cell's)"), (4, FAINT, "page 4 (empty)")):
+        calls.clear()
+        viewer.z_bar().set_view(ZView("max") if page is None else ZView("plane", page))
+        _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.style == style for v in viewer._loaded.values())
+               and any(_style_of(c[3], c[4]) == style for c in calls), f"{name}: the film's frames are not drawn in the {style!r} style")
+        for i, loaded in viewer._loaded.items():
+            frame = viewer._frames[i]
+            expected = film_compute.centred_crop(whole, frame.centre_rc, viewer._side, fill=0)
+            wrong = film_compute.centred_crop(covered, frame.centre_rc, viewer._side, fill=0)
+            assert np.array_equal(loaded.mask_crop, expected), f"{name}: frame {i}'s label crop is not the cell's whole footprint"
+            assert not np.array_equal(expected, wrong)
+            ours = [c for c in calls if c[0] is frame and _style_of(c[3], c[4]) == style]
+            assert ours, f"{name}: frame {i} was never painted in the {style!r} style"
+            f, crop, window, state, kw, image = ours[-1]
+            drawn = _rgb_of(image)
+            for mask, whole_footprint in ((expected, True), (wrong, False)):
+                again = _rgb_of(real(f, crop, mask, window, *state, **kw))
+                assert np.array_equal(drawn, again) == whole_footprint, (
+                    f"{name}: frame {i}'s picture {'is not' if whole_footprint else 'is'} the outline of the "
+                    f"{'whole' if whole_footprint else 'covered'} footprint")
+
+
 def test_the_faint_mark_reads_on_a_mid_grey_crop_because_it_sits_on_the_dark_halo():
     """On a crop of one mid grey (the case a bare line cannot read on: the old blue-grey ink was ~1.05:1 against it), the faint line
     has a ring of ``ink_dark`` pixels on both sides of it, exactly the pixels a link ink's halo covers, and its own contrast with that
@@ -279,9 +360,58 @@ def test_the_faint_mark_reads_on_a_mid_grey_crop_because_it_sits_on_the_dark_hal
     def at(ink):
         return (arr == [int(ink.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]).all(axis=-1)
 
-    assert np.array_equal(at(theme.Colors.track_off_plane), line)
+    assert np.array_equal(at(theme.Colors.track_off_plane), line & viewer_view.faint_dot_mask(48, 48))      # the line's dots, not all of it
     assert np.array_equal(at(theme.Colors.ink_dark), halo) and halo.any()
     assert contrast(theme.Colors.track_off_plane, theme.Colors.ink_dark) >= 3.0
+
+
+def _runs(row: np.ndarray) -> list[tuple[bool, int]]:
+    """``[(value, length)]``: the runs of equal values along a one-dimensional bool array."""
+    out: list[tuple[bool, int]] = []
+    for value in row.tolist():
+        if out and out[-1][0] == value:
+            out[-1] = (value, out[-1][1] + 1)
+        else:
+            out.append((value, 1))
+    return out
+
+
+def is_dotted(drawn: np.ndarray, line: np.ndarray) -> bool:
+    """Whether *drawn* is *line* broken into dots: along the outline's long straight stretch (its widest row of pixels), ink and gap
+    alternate in runs that are each one fixed length, at least two gaps and two dots between the two ends, and nothing is drawn off the line."""
+    if (drawn & ~line).any() or not drawn.any():
+        return False
+    row = int(np.argmax(line.sum(axis=1)))                                    # the row holding the most outline: a horizontal side
+    stretch = np.flatnonzero(line[row])
+    runs = _runs(drawn[row, stretch[0]: stretch[-1] + 1])[1:-1]               # the ends are cut by where the stretch stops
+    dots, gaps = {n for v, n in runs if v}, {n for v, n in runs if not v}
+    return len(runs) >= 4 and len(dots) == 1 and len(gaps) == 1 and False not in {v != w for (v, _), (w, _) in zip(runs, runs[1:])}
+
+
+def test_the_faint_mark_is_a_dotted_line_not_a_solid_one():
+    """On a mid grey crop the off-plane mark's pixels are the outline's pixels at a regular rhythm of ink and gap along a side of the square (so
+    its weight is below the solid link outlines'), where a solid line of the same ink would fail the same check and so would a rhythm that
+    changes along the side."""
+    from types import SimpleNamespace
+    from ui import theme
+
+    crop = np.full((12, 12), 100.0, dtype=np.float32)
+    mask = np.zeros((12, 12), dtype=np.int32)
+    mask[3:9, 3:9] = 1
+    frame = SimpleNamespace(nucleus_id=1)
+    line, _halo = film_compute.outline_and_halo(viewer_view.outline(mask, 1), 96)
+
+    def drawn_in_ink(style):
+        image = viewer_view._paint(frame, crop, mask, (0.0, 200.0), viewer_view.link_state_compute.NEITHER, 96, style)
+        return (_rgb_of(image) == [int(theme.Colors.track_off_plane.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]).all(axis=-1)
+
+    faint, solid = drawn_in_ink(FAINT), drawn_in_ink(SOLID)
+    assert not solid.any()                                                    # (a solid frame is in the link ink, never this one)
+    assert is_dotted(faint, line) and 0.3 < faint.sum() / line.sum() < 0.7    # drawn, and about half of the line
+    assert not is_dotted(line, line)                                          # a solid mark of the same ink fails it
+    uneven = faint.copy()
+    uneven[:, 40:56] = line[:, 40:56]
+    assert not is_dotted(uneven, line)                                        # and so does one that is solid for part of its length
 
 
 def test_a_projection_draws_dashed_footprints_and_the_editor_disables_its_mask_tools(qtbot, tmp_path, monkeypatch):

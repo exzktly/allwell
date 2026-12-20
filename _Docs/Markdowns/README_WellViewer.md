@@ -8700,7 +8700,7 @@ inspector's frame summary say, for example, `As measured · max of 11 planes`, a
 the whole track. A **whole-volume** run has no single image, so the films, the strip and the editor follow a **Z bar** (the same
 one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window; on a phone the *Show* choice, which the bar has no room for, is in the page's Controls sheet). Tracking opens on the
 **middle plane the run measured**. On a plane each frame shows that plane and outlines the cell in its link colour where its object occupies
-the plane; on a plane it does not occupy, the film marks where the cell is with one thin **faint** sand-coloured outline (on the same dark edge as the link colours) of its
+the plane; on a plane it does not occupy, the film marks where the cell is with a thin dotted sand-coloured outline (on the same dark edge as the link colours) of its
 footprint, so the track can still be followed through the planes; a plane the run did not measure shows its image with no
 outlines at all. A *Max* or *Mean* projection draws each tracked cell's whole
 footprint with a **dashed** outline and is look-only: the editor's drawing tools are off with the note `Edit masks on a plane, in

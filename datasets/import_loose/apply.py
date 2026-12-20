@@ -284,7 +284,8 @@ def convert_to_new_destination(
     lacking: dict[str, tuple[int, ...]] = {}
     base = 1
     if stacking:
-        every = [p for files in by_well.values() for p in files]
+        # Well order, then name: the order the preview probes in, so both name the same file.
+        every = [p for _w, files in sorted(by_well.items()) for p in sorted(files)]
         _refuse_unstackable(every, schema, filename_sep)
         base = plane_base(every, schema, filename_sep)
         merged: dict[str, list[Path]] = {}
@@ -674,7 +675,7 @@ def convert_in_place(
         # written.)
         loose, _unreadable = group_files_by_well_counting(
             search_dir, filename_schema=filename_schema, filename_sep=filename_sep)
-        _refuse_unstackable([p for files in loose.values() for p in files], parsed_schema, filename_sep)
+        _refuse_unstackable([p for _w, files in sorted(loose.items()) for p in sorted(files)], parsed_schema, filename_sep)
     pre_existing = existing_well_folders(Path(search_dir))
     if pre_existing:
         emit(

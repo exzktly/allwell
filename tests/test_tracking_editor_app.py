@@ -210,9 +210,8 @@ def test_a_mask_edit_made_in_the_editor_reaches_every_page(viewer_app, qtbot, tm
     assert np.array_equal(seg == NEW, _rectangle()) and np.array_equal(seg * (seg != NEW), before_seg)
     assert status == f"{before_status}  ·  {NOTICE}"
     table, outline, generated = _image_table(ctx, monkeypatch, page)
-    if not volume:                       # a volume's Image Table outlines are page 0 of the unedited stack: the test below
-        assert np.array_equal(table == NEW, _rectangle()) and np.array_equal(table * (table != NEW), before_table)
-        assert np.array_equal(outline & _rectangle(), _perimeter()) and int(outline.sum()) == int(before_outline.sum()) + 20
+    assert np.array_equal(table == NEW, _rectangle()) and np.array_equal(table * (table != NEW), before_table)
+    assert np.array_equal(outline & _rectangle(), _perimeter()) and int(outline.sum()) == int(before_outline.sum()) + 20
     assert generated == f"{before_generated} {NOTICE}"
     tile, count = _cell_browser(ctx)
     assert tile is not None and tile.shape == (32, 32, 3)
@@ -227,10 +226,6 @@ def test_a_mask_edit_made_in_the_editor_reaches_every_page(viewer_app, qtbot, tm
                    ["A01", "001", "5", "", "5", "0", "0.0", "0.0", "1", "first frame", "left the field", "", "", "0.0", "0.0", "", "yes"])
 
 
-@pytest.mark.xfail(strict=True, reason="the Image Table's label image on a whole-volume run is page 0 of the unedited stack: "
-                   "frame_load.load_mask_array reads it with no plane and image_compose._load_mask_array applies the corrections "
-                   "with no plane_indices, so neither its Plane chip nor a saved plane edit reaches its outlines, while its Generate "
-                   "line says it includes the edited cells")
 def test_the_image_table_outlines_follow_its_plane_chip_on_a_volume(viewer_app, qtbot, tmp_path, monkeypatch):
     """A cell drawn on the second page of the stack is on the second page of the stack: the Image Table's Plane chip, set to that
     page, draws it, as Segmentation's Z bar does."""

@@ -1,0 +1,222 @@
+"""The Image Table outlines the plane or the projection its Plane chip names on a whole-volume dataset, with the saved mask
+corrections, as Segmentation does (Z-stack row R24).
+
+No app is built: the label stack is a real TIFF read through the real loaders (``image_compose._load_mask_array``), the Plane
+chip is the table's own state, and the saved corrections are a stand-in mask source registered through
+``review.data.mask_source`` (the seam the Tracking feature registers its own through). The cells: cell 1 is on acquisition planes
+0-2 and cell 2 on planes 2-4, so no two planes hold the same ids and page 0 (what the table read for every plane) holds cell 1 only.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from pipeline.zstack import write_stack
+from review.core.dataset_state import DatasetState
+from review.data import image_discovery as D
+from review.data import mask_source, volume_mask
+from review.features.image_browser.image_table import image_compose as IC
+from review.features.image_browser.image_table.state import ImageTableState
+
+H, W = 24, 30
+EDIT = (slice(2, 5), slice(2, 5))                    # where the stand-in corrections draw cell 9 (its outer outline is in rows 1 and 5, columns 1-5)
+
+
+def _disc(row, col, radius=4):
+    yy, xx = np.indices((H, W))
+    return (yy - row) ** 2 + (xx - col) ** 2 <= radius**2
+
+
+def _labels(kept):
+    stack = np.zeros((len(kept), H, W), np.int32)
+    for page, plane in enumerate(kept):
+        if plane <= 2:
+            stack[page][_disc(8, 8)] = 1
+        if plane >= 2:
+            stack[page][_disc(14, 20)] = 2
+    return stack
+
+
+def _ids(array):
+    return sorted(int(v) for v in np.unique(array) if v)
+
+
+def _world(tmp_path, *, plane=None, kept=(0, 1, 2, 3, 4), volume=True, cut=False):
+    """``(ctx, cache)``: one field's label stack of acquisition planes *kept*, and a table whose Plane chip holds *plane*."""
+    D.invalidate_decode_cache()
+    volume_mask.clear_edited()
+    path = tmp_path / "A01_DAPI_F001_0_labels.tif"
+    write_stack(path, _labels(kept), z_step_um=None, plane_indices=list(kept))
+    cache = {("A01", "__mask__", "raw"): {("F001", "0"): D.ImgRef(disk_path=path)}}
+    ds = DatasetState()
+    ds.pipeline_info = {"z": {"handling": "volume" if volume else "plane", "planes_total": 5, "plane_indices": list(kept),
+                              "plane_index": 1, "page0_wells": []}}
+    ds.acquisition_record = ({"timepoints": {"0": {"z_planes": 5, "z_plane_indices_kept": list(kept)}}} if cut else None)
+    ds.data_dir = tmp_path
+    table = ImageTableState()
+    table.fixed_vals = {"plane": plane} if plane else {}
+    return SimpleNamespace(state=SimpleNamespace(dataset=ds, image_table=table)), cache
+
+
+@pytest.fixture(autouse=True)
+def _no_curation_and_no_source(monkeypatch):
+    """Nothing excluded, and no mask source left registered by (or for) another test."""
+    from review.data import inclusion
+
+    monkeypatch.setattr(inclusion, "excluded_nids_for_frame", lambda *a, **k: frozenset())
+    saved = mask_source._SOURCE
+    mask_source._SOURCE = None
+    yield
+    mask_source._SOURCE = saved
+    volume_mask.clear_edited()
+
+
+def _register_plane_edit(plane: int):
+    """A stand-in for the saved corrections: cell 9 drawn on acquisition plane *plane* only. Asked a whole stack (with the planes'
+    indices) it draws on that plane's page; asked a single label image (what a page-0 read passes) it draws nothing."""
+    def edit(ctx, well, fov, tp, original, plane_indices=None):
+        if plane_indices is None:
+            return original
+        out = np.array(original)
+        out[tuple(plane_indices).index(plane)][EDIT] = 9
+        return out
+
+    mask_source.register_mask_source(edit, lambda ctx, well: "edited")
+
+
+def _at(ctx, cache):
+    return IC._load_mask_array(ctx, cache, "A01", "0", "F001")
+
+
+def test_the_plane_chip_picks_the_plane_the_outlines_are_read_from(tmp_path):
+    shown = {}
+    for plane in range(5):
+        ctx, cache = _world(tmp_path, plane=f"plane:{plane}")
+        shown[plane] = _ids(_at(ctx, cache))
+    assert shown == {0: [1], 1: [1], 2: [1, 2], 3: [2], 4: [2]}
+
+
+def test_a_cell_on_planes_two_to_four_is_there_at_plane_two_and_not_at_plane_zero(tmp_path):
+    ctx, cache = _world(tmp_path, plane="plane:2")
+    assert np.array_equal(_at(ctx, cache) == 2, _disc(14, 20))
+    ctx, cache = _world(tmp_path, plane="plane:0")
+    assert not (_at(ctx, cache) == 2).any()
+
+
+def test_a_cut_stack_is_read_by_the_acquisition_plane_of_the_page_the_chip_names(tmp_path):
+    shown = {}
+    for page in range(3):
+        ctx, cache = _world(tmp_path, plane=f"plane:{page}", kept=(0, 2, 4), cut=True)
+        shown[page] = _ids(_at(ctx, cache))
+    assert shown == {0: [1], 1: [1, 2], 2: [2]}          # pages 0, 1, 2 are acquisition planes 0, 2, 4
+
+
+def test_a_plane_the_run_did_not_measure_has_no_label_image(tmp_path):
+    ctx, cache = _world(tmp_path, plane="plane:3", kept=(0, 2, 4))        # no record of the cut: the page is plane 3, which is not held
+    assert _at(ctx, cache) is None
+
+
+def test_a_plane_edit_is_drawn_at_its_plane_only(tmp_path):
+    _register_plane_edit(3)
+    ctx, cache = _world(tmp_path, plane="plane:3")
+    edited = _at(ctx, cache)
+    assert np.array_equal(edited == 9, np.isin(np.indices((H, W))[0], range(2, 5)) & np.isin(np.indices((H, W))[1], range(2, 5)))
+    assert _ids(edited) == [2, 9]
+    for other in (0, 1, 2, 4):
+        ctx, cache = _world(tmp_path, plane=f"plane:{other}")
+        assert 9 not in _ids(_at(ctx, cache)), other
+
+
+def test_dropping_the_excluded_cells_leaves_the_kept_edited_stack_alone(tmp_path, monkeypatch):
+    from review.data import inclusion
+
+    _register_plane_edit(2)
+    ctx, cache = _world(tmp_path, plane="plane:2")
+    monkeypatch.setattr(inclusion, "excluded_nids_for_frame", lambda *a, **k: frozenset({2}))
+    assert _ids(_at(ctx, cache)) == [1, 9]
+    stack, planes = volume_mask.edited_stack(ctx, cache[("A01", "__mask__", "raw")][("F001", "0")], "A01", "F001", "0")
+    assert _ids(stack[planes.index(2)]) == [1, 2, 9]
+
+
+def test_a_projection_is_the_maximum_with_each_cells_own_footprint_outlined(tmp_path):
+    ctx, cache = _world(tmp_path, plane="max")
+    ref = cache[("A01", "__mask__", "raw")][("F001", "0")]
+    segmentation_labels, segmentation_outline = volume_mask.footprints(ref, None)        # what Segmentation draws on a projection
+    assert np.array_equal(_at(ctx, cache), segmentation_labels) and _ids(segmentation_labels) == [1, 2]
+    outline = IC._load_mask_outline(ctx, cache, "A01", "0", "F001")
+    assert outline.dtype == bool and np.array_equal(outline, segmentation_outline) and outline.any()
+    rgb = IC._compose_image_table_rgb(np.full((H, W), 5.0, np.float32), _at(ctx, cache), lo=0.0, hi=10.0, cmap_name="Greys",
+                                      is_overlay=False, show_boundaries=True, outline=outline)
+    assert np.array_equal(np.all(rgb == 255, axis=-1), outline)
+
+
+def test_a_projection_outlines_the_footprint_of_a_cell_another_lies_over(tmp_path):
+    ctx, cache = _world(tmp_path, plane="max")
+    ref = cache[("A01", "__mask__", "raw")][("F001", "0")]
+    stack = _labels((0, 1, 2, 3, 4))
+    stack[4][_disc(8, 8)] = 3                                  # cell 3 lies over cell 1's footprint on the last plane
+    write_stack(ref.disk_path, stack, z_step_um=None, plane_indices=[0, 1, 2, 3, 4])
+    D.invalidate_decode_cache()
+    from pipeline.zstack_cells import footprint_outlines
+
+    assert np.array_equal(IC._load_mask_outline(ctx, cache, "A01", "0", "F001"), footprint_outlines(stack))
+    assert not np.array_equal(IC._load_mask_outline(ctx, cache, "A01", "0", "F001"), np.zeros((H, W), bool))
+
+
+def test_a_projection_carries_the_saved_corrections_and_the_exclusions(tmp_path, monkeypatch):
+    from review.data import inclusion
+
+    _register_plane_edit(1)
+    ctx, cache = _world(tmp_path, plane="mean")
+    assert _ids(_at(ctx, cache)) == [1, 2, 9]
+    assert IC._load_mask_outline(ctx, cache, "A01", "0", "F001")[1:4, 1:6].any()
+    monkeypatch.setattr(inclusion, "excluded_nids_for_frame", lambda *a, **k: frozenset({9}))
+    assert _ids(_at(ctx, cache)) == [1, 2]
+    assert not IC._load_mask_outline(ctx, cache, "A01", "0", "F001")[1:4, 1:6].any()
+
+
+def test_a_projection_is_dashed_only_as_a_look_only_view(tmp_path):
+    from review.data.volume_mask import is_volume
+    from review.domain.z_view import is_look_only
+
+    for chip, dashed in (("plane:2", False), ("max", True), ("mean", True)):
+        ctx, _cache = _world(tmp_path, plane=chip)
+        assert is_look_only(IC.pinned_z_view(ctx), volume=is_volume(ctx)) is dashed, chip
+
+
+def test_a_dataset_of_2d_images_reads_the_mask_exactly_as_before(tmp_path):
+    from review.data.frame_load import load_mask_array
+
+    for chip in (None, "plane:2", "max"):
+        ctx, cache = _world(tmp_path, plane=chip, volume=False)
+        got = _at(ctx, cache)
+        assert np.array_equal(got, load_mask_array(ctx, cache, "A01", "0", "F001")) and got.dtype == np.int32
+        assert _ids(got) == [1]                                              # page 0, whatever the chip says
+        assert IC._load_mask_outline(ctx, cache, "A01", "0", "F001") is None
+
+
+def _white(ctx, cache):
+    """The pixels the cell's thumbnail paints white (its outlines), composed through the table's own ``cell_display_rgb``."""
+    ctx.state.image_table.channel_opts["DAPI"] = {"render": "raw", "boundary": True}
+    cell = {"well": "A01", "chan": "DAPI", "tp": "0", "fov": "F001"}
+    rgb = IC.cell_display_rgb(ctx, cache, cell, 0, None, np.full((H, W), 5.0, np.float32))
+    return np.all(rgb == 255, axis=-1)
+
+
+def test_the_thumbnail_outlines_a_plane_solid_and_a_projection_by_footprint_dashed(tmp_path):
+    from review.data.volume_mask import footprints
+
+    ctx, cache = _world(tmp_path, plane="plane:0")
+    labels = _at(ctx, cache)
+    padded = np.pad(labels, 1)
+    boundary = (labels > 0) & ((labels != padded[:-2, 1:-1]) | (labels != padded[2:, 1:-1])
+                               | (labels != padded[1:-1, :-2]) | (labels != padded[1:-1, 2:]))
+    assert np.array_equal(_white(ctx, cache), boundary) and boundary.any()          # a plane of a volume is measured data: solid
+
+    ctx, cache = _world(tmp_path, plane="max")
+    outline = footprints(cache[("A01", "__mask__", "raw")][("F001", "0")], None)[1]
+    drawn = _white(ctx, cache)
+    assert drawn.any() and not (drawn & ~outline).any() and drawn.sum() < outline.sum()   # the footprint outline, dashed

@@ -1234,7 +1234,12 @@ after it moves, long before Generate, so `image_table_generate` snapshots it fir
 caches) and `pinned_plane_token` / `pinned_z_view` read the snapshot once one exists. The
 hover's frame cache is keyed on it. A restore that clamped a saved plane also leaves
 `ImageTableState.plane_clamp`, which Generate's status line repeats
-(`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
+(`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. On a whole-volume dataset the label image follows the pin too: `image_compose._load_mask_array` reads a plane as Segmentation does
+(the page of the chip's acquisition plane, `frame_load.load_mask_array(plane=)`, then `volume_mask.edit_mask` for the saved corrections) and a
+projection through `volume_mask.projection` (the maximum of the edited stack's planes for the labels, and each cell's own footprint as the
+outline, which `_load_mask_outline` hands `_compose_image_table_rgb(outline=)`), with the excluded cells removed from the stack before the
+outline is found; a plane the run did not measure has no label image. A pinned plane or projection is look-only (displayed against
+measured, as on the Segmentation page; on a whole-volume dataset only a projection, `z_view.is_look_only(volume=)`): the
 boundary overlay is dashed with `ui.dash_mask.look_only_dash_mask`, the hover's
 MFI is prefixed `measured:`, and `cell_z_token` defaults to the pinned view, so
 `cell_identity_label` (the burned-in label, the PNG title and the pptx frame name) ends
@@ -19127,7 +19132,7 @@ its input.
   2-D frame handed plane-addressed edits comes back untouched with a stated problem. A plane is shown by taking its page of the
   edited stack, never by editing the page as a one-page volume, which would drop the other planes `split_check` and the cell's
   existence depend on: a redraw may grow a cell onto a plane it was not on, and an erase that cuts it is refused whichever plane
-  is shown. `volume_mask.edited_stack` does that and keeps the edited stack per label file (its path, modification time and size), field, timepoint and corrections-file state, at most four stacks, and drops them whenever the frame cache is invalidated (`volume_view.edit_mask` is Segmentation's caller; the cell tiles are the other)
+  is shown. `volume_mask.edited_stack` does that and keeps the edited stack per label file (its path, modification time and size), field, timepoint and corrections-file state, at most four stacks, and drops them whenever the frame cache is invalidated (`volume_mask.edit_mask` is Segmentation's and the Image Table's caller; the cell tiles are the other)
   (`mask_source.edit_frame_mask(..., plane_indices=)` is the seam). The file is written `format_version: 2` only
   when an operation carries a `plane_index` and `1` otherwise, so a dataset of 2-D images keeps a file an older build reads; a build
   that knows only format 1 refuses a format 2 file as one a newer All-Well wrote. `mask_signature(ctx, well, plane)` returns the

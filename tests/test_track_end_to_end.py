@@ -70,12 +70,14 @@ class Run:
                                             sep=self.info.get("separator"))
 
     def review_cells(self, column: str = "area_px"):
-        """``collect.collect_wells`` on this dataset, with the per-cell table read and joined the way the app's loader
-        does it (the CSV through ``read_well_frame``, the tracks through ``track_join``'s projector)."""
+        """``collect.collect_wells`` on this dataset, with the per-cell table read the way the app's loader does it
+        (``read_well_frame``) and the tracks joined by the function the app registers as its cache projector,
+        ``track_join.apply_tracks_to_cache``."""
         frame = data_loading.read_well_frame(self.out / f"measurements_{e2e.WELL}.csv.gz")
-        assert track_join._project_one(frame, self.review_tracks()) == ""
-        dataset = SimpleNamespace(data_dir=str(self.out), pipeline_info=self.info)
+        dataset = SimpleNamespace(data_dir=str(self.out), pipeline_info=self.info, cache={e2e.WELL: frame})
         ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset))
+        assert track_join.apply_tracks_to_cache(ctx, e2e.WELL) == []
+        frame = dataset.cache[e2e.WELL]
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(data_loading, "get_rows", lambda _ctx, _well: frame)
             return collect.collect_wells(ctx, [e2e.WELL], column)[e2e.WELL]
@@ -128,6 +130,10 @@ def test_the_run_records_a_tracked_well_linked_by_the_stand_in_with_one_call_per
 def test_every_disc_is_one_track_of_five_cells_with_stable_ids(runs):
     links = tt.read_links(runs("2d").tracks_dir / f"{e2e.WELL}_links.csv.gz")
     assert _paths(links) == WALKED
+    # the first two discs of field 1 pass each other's row at T3, so their segmenter labels swap there: a link made on the wrong id
+    # column joins them to each other's earlier selves
+    ids = {(str(f), int(t)): [int(i) for i in g.sort_values("timepoint")["nucleus_id"]] for (f, t), g in links.groupby(["fov", "track_id"])}
+    assert ids[("1", 1)] == [1, 1, 2, 2, 2] and ids[("1", 2)] == [2, 2, 1, 1, 1] and ids[("1", 3)] == [3] * 5
     assert len(links) == 30 and set(links["track_n_cells"]) == {5}
     assert set(links["generation"]) == {0} and links["parent_track_id"].isna().all()
     # each cell's step is the three pixels its disc walked (its first cell has none)
@@ -176,7 +182,9 @@ def test_under_max_the_linker_is_given_the_projected_two_d_frames(runs):
     for call, fov in zip(run.calls, ("1", "2")):
         for t in range(5):
             cells = [e2e.centre(d, t) for d in e2e.FIELD_DISCS[fov]]
-            # the maximum over planes of 400, 1000 and 600, never page 0 (400) or the last plane (600)
+            stack = e2e.plane_stack(cells, 3)           # disc k is brightest on plane k, so no plane holds all three at 1000
+            assert not any(np.array_equal(stack[p], stack.max(axis=0)) for p in range(3))
+            assert np.array_equal(call.images[t], stack.max(axis=0)), (fov, t)
             assert np.array_equal(call.images[t], e2e.plane_image(cells, 1000)), (fov, t)
     links = tt.read_links(run.tracks_dir / f"{e2e.WELL}_links.csv.gz")
     assert _paths(links) == WALKED
@@ -187,6 +195,8 @@ def test_under_max_the_linker_is_given_the_projected_two_d_frames(runs):
 
 #: The mean acquisition plane of the lower and the upper cylinder as the classical 3-D segmenter masks them.
 Z_LOW, Z_HIGH = 0.908, 3.514
+#: The same for the cylinder that appears at the second timepoint (``e2e.LATE_CYLINDER``, planes 0 and 1).
+Z_LATE = 0.824
 
 
 def test_under_volume_two_cylinders_that_differ_only_in_depth_stay_two_tracks(runs):
@@ -198,10 +208,15 @@ def test_under_volume_two_cylinders_that_differ_only_in_depth_stay_two_tracks(ru
     assert run.record["parameters"]["um_per_px"] == 0.5 and run.record["parameters"]["um_per_plane_index"] == 1.0
     links = tt.read_links(run.tracks_dir / f"{e2e.WELL}_links.csv.gz")
     walk = [tuple(float(v) for v in e2e.centre(e2e.FIELD_DISCS["1"][0], t)) for t in range(3)]
-    assert _paths(links, e2e.TIMEPOINTS[:3]) == {("1", 1): walk, ("1", 2): walk}       # the same footprint, twice
+    late = [tuple(float(v) for v in e2e.LATE_CYLINDER)] * 2
+    # the same footprint, twice; and a third cylinder that is there from T2 and begins its own track
+    assert _paths(links, e2e.TIMEPOINTS[:3]) == {("1", 1): walk, ("1", 2): walk, ("1", 3): late}
     by_track = {int(t): [round(float(z), 3) for z in g.sort_values("timepoint")["z_index"]] for t, g in links.groupby("track_id")}
-    assert by_track == {1: [Z_LOW] * 3, 2: [Z_HIGH] * 3}
-    assert set(links["track_n_cells"]) == {3}
+    assert by_track == {1: [Z_LOW] * 3, 2: [Z_HIGH] * 3, 3: [Z_LATE] * 2}
+    # the segmenter's label of each cell differs from frame to frame (the late cylinder takes label 1 at T2), and the links follow it
+    ids = {int(t): [int(i) for i in g.sort_values("timepoint")["nucleus_id"]] for t, g in links.groupby("track_id")}
+    assert ids == {1: [1, 2, 2], 2: [2, 3, 3], 3: [1, 1]}
+    assert sorted(links["track_n_cells"]) == [2, 2, 3, 3, 3, 3, 3, 3]
 
 
 def test_a_typed_pixel_size_reaches_the_tracking_record(runs):
@@ -223,8 +238,8 @@ def test_review_reads_each_volume_cell_with_its_own_depth(runs):
     run = runs("volume")
     data = run.review_cells()
     cells = data.cells
-    assert len(cells) == 6 and "z_index" in cells.columns
+    assert len(cells) == 8 and "z_index" in cells.columns
     assert {int(t): sorted(set(round(float(z), 3) for z in g["z_index"])) for t, g in cells.groupby("track_id")} == {
-        1: [Z_LOW], 2: [Z_HIGH]}
+        1: [Z_LOW], 2: [Z_HIGH], 3: [Z_LATE]}
     tracks = run.review_tracks()
     assert track_store.is_volume_record(tracks.record) and track_store.record_z_scale(tracks.record) == 1.0

@@ -136,10 +136,13 @@ def argv(in_zip: Path, out_zip: Path, tracks: Path, *extra: str) -> list[str]:
 
 @dataclass
 class Linker:
-    """A stand-in for ``link_stack``: each disc of a frame to the nearest disc of the frame before, within 6 px.
+    """A stand-in for ``link_stack``: each disc of a frame to the nearest disc of the frame before, within 6 px (the Z
+    distance counts too when the labels are a volume's, whose centroids have a ``z``).
 
     Records one entry per call: ``(field_first_row, frames, mode, shape)``. ``raises`` maps a first row to an
-    exception to raise instead of linking.
+    exception to raise instead of linking. With *log_dir* each call also writes ``call<N>.npz`` (the frames and labels it was
+    given) and ``call<N>.json`` (``mode``, ``model``, ``volume``), which is how a linker running in another process
+    (``tests/_track_e2e``'s interpreter) tells the test what it received.
     """
 
     calls: list[tuple[int, int, str, tuple[int, ...]]] = field(default_factory=list)
@@ -148,13 +151,19 @@ class Linker:
     #: The model each call was given, in the same order as ``calls``.
     models: list[str] = field(default_factory=list)
     raises: dict[int, Exception] = field(default_factory=dict)
+    log_dir: Path | None = None
 
     def __call__(self, images, labels, *, mode, model, device="auto"):
         from pipeline import tracking as trk
 
         cells = trk.cell_centroids(labels)
+        volume = "z" in cells.columns
         first = cells[cells["t"] == 0]
         key = int(round(float(first["row"].min()))) if len(first) else -1
+        if self.log_dir is not None:
+            index = len(self.calls)
+            np.savez(self.log_dir / f"call{index}.npz", images=np.asarray(images), labels=np.asarray(labels))
+            (self.log_dir / f"call{index}.json").write_text(json.dumps({"mode": mode, "model": model, "volume": volume}))
         self.calls.append((key, int(labels.shape[0]), mode, tuple(images.shape)))
         self.images.append(np.array(images))
         self.models.append(model)
@@ -166,7 +175,10 @@ class Linker:
             for _, cell in now.iterrows():
                 if len(before) == 0:
                     continue
-                dist = np.hypot(before["row"] - cell["row"], before["col"] - cell["col"]).to_numpy()
+                gap = (before["row"] - cell["row"]) ** 2 + (before["col"] - cell["col"]) ** 2
+                if volume:
+                    gap = gap + (before["z"] - cell["z"]) ** 2
+                dist = np.sqrt(gap.to_numpy())
                 nearest = int(np.argmin(dist))
                 if dist[nearest] <= MAX_LINK_PX:
                     rows.append((t - 1, int(before["nucleus_id"].iloc[nearest]), t, int(cell["nucleus_id"]), 1.0))
@@ -203,15 +215,21 @@ def stub_write_geff(graph, store_path, *, extra, **axes) -> None:
     )
 
 
-def install_stubs(monkeypatch) -> Linker:
-    """Patch ``link_stack``, ``weights_hash``, ``linker_versions`` and the GEFF writer, and return the linker."""
+def apply_stubs(setter, linker: Linker) -> Linker:
+    """Replace ``link_stack`` (with *linker*), ``stack_limit_bytes``, the GEFF writer, ``weights_hash`` and ``linker_versions`` on
+    ``pipeline.tracking`` by ``setter(module, name, value)``: ``monkeypatch.setattr`` in a test, plain ``setattr`` in the
+    interpreter ``tests/_track_e2e`` writes for a subprocess. The one list of what stands in for Torch and Trackastra."""
     from pipeline import tracking as trk
 
-    linker = Linker()
-    monkeypatch.setattr(trk, "link_stack", linker)
+    setter(trk, "link_stack", linker)
     # the real limit is half the memory the container has left, which a busy or small one makes a few MB
-    monkeypatch.setattr(trk, "stack_limit_bytes", lambda: 1 << 40)
-    monkeypatch.setattr(trk, "_write_geff", stub_write_geff)
-    monkeypatch.setattr(trk, "weights_hash", lambda model: "0123456789abcdef0123")
-    monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
+    setter(trk, "stack_limit_bytes", lambda: 1 << 40)
+    setter(trk, "_write_geff", stub_write_geff)
+    setter(trk, "weights_hash", lambda model: "0123456789abcdef0123")
+    setter(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
     return linker
+
+
+def install_stubs(monkeypatch) -> Linker:
+    """Patch ``link_stack``, ``weights_hash``, ``linker_versions`` and the GEFF writer, and return the linker."""
+    return apply_stubs(monkeypatch.setattr, Linker())

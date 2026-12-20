@@ -453,3 +453,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [10:49] C3 merged (a0036db0d) after inline verify of r3 (70 passed); tracker C3 done.
 [10:49] D1, D2 stage-2 passes started (Sonnet).
 [10:49] D1, D2 stage-2 passes started (Sonnet).
+[11:30] D2 done eb0303529 (README only); worker ran a whole fast lane (rule break): its run recorded test_progress_on_a_short_screen failing AGAIN after c37c37208 + test_tracking_style error -> recheck in next lane. Opus D2 review started. Killed my stale lane pid 20055 + workers.

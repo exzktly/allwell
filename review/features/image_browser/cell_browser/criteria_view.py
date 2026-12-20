@@ -238,7 +238,41 @@ def _refresh_source_items(ctx) -> None:
     finally:
         cb.blockSignals(blocked)
     if cb.findData(current) < 0:
-        _on_source_changed(ctx)
+        # The chosen set is gone. Re-collect only when a gallery is showing (it would otherwise go on showing the set
+        # that is gone); with nothing generated, a fallback must not be an unasked Generate.
+        st = getattr(ctx.runtime.cell_browser, "state", None)
+        if st is not None and st.generated:
+            _on_source_changed(ctx)
+        else:
+            _set_criteria_enabled(ctx, True)
+
+
+def reset_sidebar_for_dataset(ctx) -> None:
+    """A dataset was loaded: the filters described the previous one, so start them afresh.
+
+    Source goes back to Criteria (signals blocked, so nothing is generated), the criteria rows are removed (a row's
+    column and bounds named the old dataset's properties, and re-targeting it to the new dataset's first property
+    would keep its bounds on a different measurement), and the gate picker is hidden. A sidebar not built has nothing
+    to reset.
+    """
+    cb = ctx.runtime.cell_browser
+    if getattr(cb, "source_cb", None) is not None:
+        blocked = cb.source_cb.blockSignals(True)
+        try:
+            cb.source_cb.setCurrentIndex(max(0, cb.source_cb.findData("criteria")))
+        finally:
+            cb.source_cb.blockSignals(blocked)
+    for entry in list(cb.criteria_rows or []):
+        row = entry[0].parentWidget()
+        if row is not None:
+            row.setParent(None)
+            row.deleteLater()
+    if cb.criteria_rows is not None:
+        cb.criteria_rows = []
+    _set_criteria_enabled(ctx, True)
+    for w in (getattr(cb, "gate_pick_row", None), getattr(cb, "gate_hint", None)):
+        if w is not None:
+            w.setVisible(False)
 
 
 def _on_source_changed(ctx) -> None:

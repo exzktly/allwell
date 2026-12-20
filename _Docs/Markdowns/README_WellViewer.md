@@ -9739,6 +9739,7 @@ actually looks like at the single-cell level.
   crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.
+- **Loading another dataset starts the page afresh.** The gallery is emptied (nothing is generated until you press **Generate**), the Source goes back to *Criteria* and the criteria rows are removed, because they described the previous dataset's properties; the display controls you set (boundaries, Raw/Corrected, spot counts, page size) are kept.
 - **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
   run measured, never a plane or projection chosen elsewhere in Review, and the count
   label says so on a second line, for example "Tiles show the measured image (max of

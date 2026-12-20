@@ -221,7 +221,9 @@ def reset_for_dataset(ctx) -> None:
     of a page never generated, the buttons are enabled, and nothing collects until Generate. A page in flight is
     superseded (the loader is cancelled and the generation moves on) so its tiles are dropped, not added to the new
     gallery. What the user staged on the display controls (``want_*``: boundaries, Raw/Corrected, spot counts, per page)
-    is a preference, not a fact about the dataset, and is kept; the next Generate applies it as before. A page not built
+    is a preference, not a fact about the dataset, and is kept; the Source goes back to Criteria and the criteria rows
+    are removed (they named the old dataset's properties, and a row re-targeted to the new dataset's first property would
+    keep its bounds on a different measurement); the next Generate applies it as before. A page not built
     yet has nothing to reset.
     """
     cb = ctx.runtime.cell_browser
@@ -239,6 +241,8 @@ def reset_for_dataset(ctx) -> None:
     cb.extent_by_channel = {}
     from review.core.cell_sets import set_browsing
     set_browsing(ctx, None)
+    from review.features.image_browser.cell_browser.criteria_view import reset_sidebar_for_dataset
+    reset_sidebar_for_dataset(ctx)
     _clear_grid(ctx)
     _set_apply_busy(ctx, False)
     _update_count(ctx)

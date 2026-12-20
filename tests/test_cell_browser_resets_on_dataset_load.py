@@ -475,7 +475,6 @@ def test_a_load_forgets_the_kept_columns(qtbot, world, monkeypatch):
     """A column kept for a row of the old dataset is not offered in the new one before the page refreshes (a criterion
     added in between would otherwise be offered a column the new dataset may not have). The wrong implementation: a
     reset that clears the rows and leaves ``kept_fields``."""
-    from review.features.image_browser.cell_browser import controller as ctl_mod
     from review.features.image_browser.cell_browser import criteria_view as V
 
     ctx = _page(qtbot, world, "Cell Browser")
@@ -483,7 +482,7 @@ def test_a_load_forgets_the_kept_columns(qtbot, world, monkeypatch):
     _row_on(ctx, "shape_solidity", "Solidity")
     _refresh(ctx)
     assert "shape_solidity" in dict(V.page_properties(ctx))
-    ctl_mod.reset_for_dataset(ctx)
+    V.reset_for_dataset(ctx)
     assert "shape_solidity" not in dict(V.page_properties(ctx))
 
 
@@ -587,3 +586,78 @@ def test_a_split_view_selection_change_removes_a_criterion_on_a_deleted_ratio(qt
     assert selection_changed() == baseline, "the deleted ratio's criterion emptied the gallery"
     assert cb.criteria_rows == []
     assert f"Criterion on {label} removed: that column no longer exists." in said
+
+
+# -- Round 7: a kept criterion the selected wells all lack (user ruling Q195) -----------------------------------------
+
+_NO_SOLIDITY = "No cells match: the selected wells have no Solidity column."
+
+
+def _kept_criterion_on_solidity(ctx, monkeypatch, *, selected, bound="0.1"):
+    """A1 lacks ``shape_solidity``, B1 has it; a criteria row on it, kept (B1 is loaded), with *bound* as its minimum.
+    The collect is stubbed empty: what is measured is what the page says about it."""
+    _plate(ctx, monkeypatch, selected=selected, groups=None)
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: [])
+    _row_on(ctx, "shape_solidity", "Solidity")
+    ctx.runtime.cell_browser.criteria_rows[-1][1].setText(bound)
+    said: list[str] = []
+    ctx.notify.set_status = said.append
+    return said
+
+
+def _split_selection_changed(ctx) -> None:
+    from review.features.registry import _sel_cell_browser
+
+    ctx.runtime.split.active = True
+    _sel_cell_browser(ctx)
+
+
+def test_a_split_view_selection_lacking_a_kept_column_says_why_the_gallery_is_empty(qtbot, world, monkeypatch):
+    """Q195: the selected wells (A1) have no Solidity column, so the criterion matches nothing. The row is kept (B1 has
+    the column) and the status line, last written, names the reason. The wrong implementations: removing the row (the
+    Q190 rule judged on the selection), and the generic "No cells match the current filters" hint (no sentence, or a
+    sentence set before the re-collect's hint replaces it)."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
+    _split_selection_changed(ctx)
+    assert [r[0].currentData() for r in ctx.runtime.cell_browser.criteria_rows] == ["shape_solidity"]
+    assert said and said[-1] == _NO_SOLIDITY
+
+
+@pytest.mark.parametrize("selected, bound, source", [
+    pytest.param(["A1", "B1"], "0.1", "criteria", id="a-selected-well-has-it"),
+    pytest.param(["A1"], "", "criteria", id="the-row-sets-no-bound"),
+    pytest.param(["A1"], "0.1", "gates", id="the-source-ignores-the-criteria"),
+])
+def test_the_reason_is_not_said_when_it_is_not_the_reason(qtbot, world, monkeypatch, selected, bound, source):
+    """The sentence appears only when the column's absence is what empties the gallery. The wrong implementation: saying
+    it for every kept criterion, whatever the selection, the bounds or the Source."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=selected, bound=bound)
+    cb = ctx.runtime.cell_browser
+    cb.source_cb.blockSignals(True)
+    cb.source_cb.setCurrentIndex(cb.source_cb.findData(source))
+    cb.source_cb.blockSignals(False)
+    _split_selection_changed(ctx)
+    _refresh(ctx)
+    assert not any("selected wells have no" in m for m in said), said
+
+
+def test_the_page_refresh_joins_the_reason_between_the_criteria_and_sort_removals(qtbot, world, monkeypatch):
+    """Q195 on a page refresh, with a removed criterion and a removed sort key beside it: one status line, criteria
+    sentences first (the removal, then the reason), then the sort removal."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
+    _row_on(ctx, "shape_eccentricity", "Eccentricity")
+    _sort_on(ctx, "shape_extent", "Extent")
+    said = _refresh(ctx)
+    assert said == ["Criterion on Eccentricity removed: that column no longer exists. " + _NO_SOLIDITY
+                    + " Sort on Extent removed: that column no longer exists."]
+
+
+def test_generate_on_wells_lacking_a_kept_column_says_why(qtbot, world, monkeypatch):
+    """Generate's empty gallery names the same reason ahead of the generic hint."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
+    C.apply_filters(ctx)
+    assert said and said[-1] == _NO_SOLIDITY

@@ -147,18 +147,6 @@ def _num(text: str) -> float | None:
 
 # ── run / page ───────────────────────────────────────────────────────────────
 
-def apply_for_selection(ctx) -> None:
-    """The Split View re-collect on a well-selection change (``registry._sel_cell_browser``).
-
-    The rows are checked first (``criteria_view.refresh_rows``, user ruling Q191): a criterion or sort key on a column
-    no loaded well has, or a ratio no longer defined, is removed and said, rather than applied to values that are all
-    missing, which empties the gallery with nothing to say why.
-    """
-    from review.features.image_browser.cell_browser.criteria_view import refresh_rows
-    refresh_rows(ctx)
-    apply_filters(ctx, live_sync=True)
-
-
 def apply_filters(ctx, *, live_sync: bool = False) -> None:
     """Collect the filtered cell set and load the first page of thumbnails.
 
@@ -216,7 +204,10 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         # include-list default), so the commonest reason for an empty gallery is
         # "nothing picked yet". Name the exact next click rather than leaving a
         # blank grid with no explanation.
-        _set_status(ctx, _empty_gallery_hint(st))
+        # A criterion on a column none of the selected wells has (Q195) is the reason, named, ahead of the guesses.
+        # (``criteria_view`` registers the sentence builder: it imports this module, so this one cannot import it.)
+        absent = getattr(ctx.runtime.cell_browser, "absent_column_sentences", None)
+        _set_status(ctx, " ".join(absent(ctx) if absent is not None else []) or _empty_gallery_hint(st))
         _set_apply_busy(ctx, False)
         return
     _set_apply_busy(ctx, True)
@@ -225,6 +216,9 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
 
 def reset_for_dataset(ctx) -> None:
     """A dataset was loaded: the gallery is the previous dataset's, so make the page a fresh one.
+
+    The gallery half; ``criteria_view.reset_for_dataset`` (the registered ``on_dataset_loaded`` hook) runs this and
+    then resets the sidebar's rows.
 
     ``CellBrowserState`` is built once, with the tab, so without this a load left the old cells, their count, the
     criteria, pickers, sort and source of the last Generate, and ``generated`` standing, and an edit landing in the new
@@ -253,8 +247,6 @@ def reset_for_dataset(ctx) -> None:
     cb.extent_by_channel = {}
     from review.core.cell_sets import set_browsing
     set_browsing(ctx, None)
-    from review.features.image_browser.cell_browser.criteria_view import reset_sidebar_for_dataset
-    reset_sidebar_for_dataset(ctx)
     _clear_grid(ctx)
     _set_apply_busy(ctx, False)
     _update_count(ctx)

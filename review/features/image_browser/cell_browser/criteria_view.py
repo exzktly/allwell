@@ -199,6 +199,9 @@ def build_cell_browser_sidebar(ctx, parent: QWidget) -> None:
     # N1: let the scatter gating module drive a live re-collect when a gate is
     # drawn / edited / cleared (only acts in gate mode + when this tab is
     # visible — see controller.cell_browser_sync_scatter_gates).
+    # Generate's empty-gallery hint names a criterion's absent column (Q195); the controller cannot import this module.
+    ctx.runtime.cell_browser.absent_column_sentences = absent_column_sentences
+
     ctx.runtime.cell_browser.gates_changed_cb = (
         lambda _app=ctx: (_refresh_gate_choices(_app),
                           ctl.cell_browser_sync_scatter_gates(_app)))
@@ -250,6 +253,28 @@ def _refresh_source_items(ctx) -> None:
             _on_source_changed(ctx)
         else:
             _set_criteria_enabled(ctx, True)
+
+
+def reset_for_dataset(ctx) -> None:
+    """The Cell Browser's ``on_dataset_loaded`` hook: the gallery's reset (``controller.reset_for_dataset``), then the
+    sidebar's (:func:`reset_sidebar_for_dataset`). Here rather than in the controller because this module imports the
+    controller, so the controller could reach this one only through a function-local import."""
+    ctl.reset_for_dataset(ctx)
+    if getattr(ctx.runtime.cell_browser, "state", None) is not None:
+        reset_sidebar_for_dataset(ctx)
+
+
+def apply_for_selection(ctx) -> None:
+    """The Split View re-collect on a well-selection change (``registry._sel_cell_browser``).
+
+    The rows are checked first (``criteria_view.refresh_rows``, user ruling Q191): a criterion or sort key on a column
+    no loaded well has, or a ratio no longer defined, is removed and said, rather than applied to values that are all
+    missing, which empties the gallery with nothing to say why.
+    """
+    said = refresh_rows(ctx, say=False)
+    ctl.apply_filters(ctx, live_sync=True)
+    if said:                                # after the re-collect, whose empty-gallery hint would replace it
+        ctl._set_status(ctx, " ".join(said))
 
 
 def reset_sidebar_for_dataset(ctx) -> None:
@@ -453,7 +478,7 @@ def _sort_key(s: str):
     return fov_sort_key(s)
 
 
-def refresh_rows(ctx) -> None:
+def refresh_rows(ctx, *, say: bool = True) -> list[str]:
     """Remove the criteria and sort rows whose column is gone, rebuild every row's menu, and say what was removed.
 
     Called by the sidebar refresh (page shown) and before a Split View re-collect (``controller.apply_filters`` with
@@ -464,8 +489,10 @@ def refresh_rows(ctx) -> None:
     column (``collect.dataset_columns``). Hiding groups or narrowing the selection never removes a row. A row on a
     column the picker's one probed well lacks but another loaded well has is kept, and its field is recorded in
     ``kept_fields`` so ``collect.page_properties`` offers it in every criteria row, a new criteria row and the sort
-    picker. Every row is decided before any menu is rebuilt. One status line carries every sentence, criteria first,
-    since a second call would replace the first. A row is never re-targeted to another field: keeping it on the first
+    picker. A kept criterion with a bound whose column no well the gallery draws from has (Source Criteria) is said,
+    "No cells match: the selected wells have no <column label> column." (user ruling Q195), and kept. Every row is
+    decided before any menu is rebuilt. One status line carries every sentence, criteria first, since a second call
+    would replace the first. A row is never re-targeted to another field: keeping it on the first
     entry would keep its bounds (or its order) on a different measurement.
     """
     rt = ctx.runtime.cell_browser
@@ -474,12 +501,14 @@ def refresh_rows(ctx) -> None:
     ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     in_dataset: set[str] | None = None              # read lazily, and never for a ratio
     kept: dict[str, str] = {}
-    said: list[str] = []
+    removed: dict[str, list[str]] = {"criteria_rows": [], "sort_rows": []}
     for rows_name, noun in (("criteria_rows", "Criterion"), ("sort_rows", "Sort")):
         for entry in list(getattr(rt, rows_name, None) or []):
             combo = entry[0]
             cur = combo.currentData()
-            if not cur or cur in offered or cur in kept:
+            if not cur or cur in offered:
+                continue
+            if cur in kept:
                 continue
             if is_ratio_key(cur):
                 exists = cur in ratios
@@ -493,15 +522,50 @@ def refresh_rows(ctx) -> None:
             if exists:                              # another loaded well has it: keep the row on its column
                 kept[cur] = combo.currentText() or str(cur)
                 continue
-            said.append(f"{noun} on {combo.currentText() or str(cur)} removed: that column no longer exists.")
+            removed[rows_name].append(
+                f"{noun} on {combo.currentText() or str(cur)} removed: that column no longer exists.")
             _remove_row(ctx, entry, rows_name)
     rt.kept_fields = kept
     props = page_properties(ctx)
     for combo, _lo, _hi in (rt.criteria_rows or []):
         _refill_combo(combo, props)
     cell_browser_sort_refresh(ctx)
-    if said:
+    said = removed["criteria_rows"] + absent_column_sentences(ctx, offered) + removed["sort_rows"]
+    if said and say:
         ctl._set_status(ctx, " ".join(said))
+    return said
+
+
+def absent_column_sentences(ctx, offered: set | None = None) -> list[str]:
+    """User ruling Q195: one "No cells match: the selected wells have no <column label> column." per criteria row
+    that empties the gallery because no well the gallery draws from has its column. Only a row that filters (a bound
+    set), on a measured column (a ratio is a definition the picker always offers), with the Source on Criteria (a gate
+    or a saved set ignores the criteria) and a gallery that draws from at least one well. *offered* is the picker's
+    fields (``sort_field_options``), which describe the first of the gallery's wells: a column offered there is in a
+    gallery well, so the gallery wells' columns are read (``well_column_names``, schemas) only for a row off the
+    picker. The row is kept; this only says why the gallery is empty."""
+    source = getattr(ctx.runtime.cell_browser, "source_cb", None)
+    if source is not None and str(source.currentData() or "criteria") != "criteria":
+        return []
+    if offered is None:
+        offered = {col for col, _label in sort_field_options(ctx)}
+    gallery: set[str] | None = None
+    out: list[str] = []
+    for combo, lo, hi in list(ctx.runtime.cell_browser.criteria_rows or []):
+        cur = combo.currentData()
+        if not cur or cur in offered or is_ratio_key(cur):
+            continue
+        if ctl._num(lo.text()) is None and ctl._num(hi.text()) is None:
+            continue
+        if gallery is None:
+            from review.data.narrow_rows import well_column_names
+            wells = cell_browser_source_wells(ctx)
+            if not wells:
+                return []
+            gallery = set().union(*(well_column_names(ctx, w) for w in wells))
+        if cur not in gallery:
+            out.append(f"No cells match: the selected wells have no {combo.currentText() or str(cur)} column.")
+    return out
 
 
 def _refill_combo(combo, options) -> None:

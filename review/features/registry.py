@@ -936,7 +936,7 @@ def _loaded_image_browser(ctx) -> None:
         pv.clear_caches()
 
 
-_loaded_cell_browser = _lazy_hook("review.features.image_browser.cell_browser.controller", "reset_for_dataset")
+_loaded_cell_browser = _lazy_hook("review.features.image_browser.cell_browser.criteria_view", "reset_for_dataset")
 
 
 def _loaded_playground(ctx) -> None:
@@ -1010,7 +1010,7 @@ def _sel_cell_browser(ctx) -> None:
     # selection change doesn't trigger a heavy re-composite unprompted.
     if not ctx.runtime.split.active:
         return
-    from review.features.image_browser.cell_browser.controller import (
+    from review.features.image_browser.cell_browser.criteria_view import (
         apply_for_selection,
     )
     apply_for_selection(ctx)

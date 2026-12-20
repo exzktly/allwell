@@ -43,7 +43,7 @@ import pytest
 
 from tests._layout_checks import Finding
 from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
-from tests._page_datasets import DATASETS, public_data_missing
+from tests._page_datasets import DATASETS, TRACKED_KINDS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
@@ -119,8 +119,9 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("cho", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH_CHO,
                  **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
-        ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
-                     "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),
+        *[(tracked, {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
+                      "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES})
+          for tracked in TRACKED_KINDS],
     )
 }
 

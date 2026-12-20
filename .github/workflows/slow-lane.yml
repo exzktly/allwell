@@ -77,7 +77,7 @@ jobs:
           - { name: "5/6", shard: 5, artifact: "shard-5", job_minutes: 75, batch_seconds: 1800 }
           - { name: "6/6", shard: 6, artifact: "shard-6", job_minutes: 75, batch_seconds: 1800 }
           # tests/test_every_page_renders.py is not dealt to a shard (scripts/test_slow.sh leaves it
-          # out): 6 datasets x 7 screens is 42 app constructions, each in a process of its own, about
+          # out): 7 datasets x 7 screens is 49 app constructions, each in a process of its own, about
           # 78 minutes on four CPUs three at a time, and a shard's batch cap is 30 minutes — it
           # ended `no report written (exit 124)` there twice. So each dataset is a runner of its
           # own, selected by `-k` on the case ids (`<dataset>-<screen>`), and each runs its cases
@@ -92,13 +92,17 @@ jobs:
           # three, two and two: one wave of ~12 minutes each. The caps are deliberately generous, about
           # three times those figures (2,400 s batch / 50 min job for a dataset, 3,000 s / 60 min for a
           # `cho` slice), because a case is a subprocess whose cost varies with the runner it lands on;
-          # tighten them only with a stated margin.
+          # tighten them only with a stated margin. `tracked-volume` (the tracked dataset as a whole-volume run) was measured
+          # at 558 s for its seven cases on four CPUs, three at a time, so its cap is about three times that (1,800 s batch,
+          # 40 min job). The `tracked` runner's `-k` leaves `tracked-volume-` out, because `tracked-` is a substring of those
+          # case ids.
           # Each `every_page_k` is the whole `-k` expression the run step passes unchanged.
           - { name: "every page: mini", artifact: "mini", every_page_k: "(mini-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
           - { name: "every page: nanowell", artifact: "nanowell", every_page_k: "(nanowell-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
           - { name: "every page: images", artifact: "images", every_page_k: "(images-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
           - { name: "every page: stacks", artifact: "stacks", every_page_k: "(stacks-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
-          - { name: "every page: tracked", artifact: "tracked", every_page_k: "(tracked-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: tracked", artifact: "tracked", every_page_k: "(tracked-) and not tracked-volume- and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: tracked-volume", artifact: "tracked-volume", every_page_k: "(tracked-volume-) and not design_pending", job_minutes: 40, batch_seconds: 1800 }
           - { name: "every page: cho 1/3", artifact: "cho-1-3", every_page_k: "(cho-desk or cho-phone-upright or cho-phone-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
           - { name: "every page: cho 2/3", artifact: "cho-2-3", every_page_k: "(cho-phone-duo-upright or cho-phone-duo-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
           - { name: "every page: cho 3/3", artifact: "cho-3-3", every_page_k: "(cho-phone-duo-folded or cho-phone-tablet-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }

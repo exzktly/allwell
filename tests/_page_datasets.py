@@ -34,7 +34,15 @@ from pathlib import Path
 from tests._track_build import in_this_build
 
 #: ``tracked`` exists for the Tracking page alone, so a build without the feature does not render it.
-DATASETS = ("mini", "nanowell", "images", "stacks", "cho") + (("tracked",) if in_this_build() else ())
+DATASETS = ("mini", "nanowell", "images", "stacks", "cho") + (("tracked", "tracked-volume") if in_this_build() else ())
+
+#: The datasets that carry tracks, for the Tracking page and its film: the 2-D one and the whole-volume one.
+TRACKED_KINDS = ("tracked", "tracked-volume")
+
+#: The depth of the ``tracked-volume`` dataset (``tests/fixtures/tracked_dataset.py``'s ``depth=``) and the readout its
+#: tour stop reads: the film opens on the middle page (page 3 of 5, measured) and ``.`` steps it to page 4.
+TRACKED_VOLUME_PLANES = 5
+TRACKED_VOLUME_READOUT = f"4 / {TRACKED_VOLUME_PLANES}"
 
 #: The depth of the ``stacks`` dataset's members, and the readout its tour stops press ``.`` to reach (plane 2 of 11).
 STACK_PLANES = 11
@@ -45,7 +53,7 @@ CHO_PLANES = 5
 CHO_READOUT = f"2 / {CHO_PLANES}"
 
 #: The datasets whose members are Z stacks, with the readout the tour's pressed stop reads on each.
-STACK_READOUTS = {"stacks": STACK_READOUT, "cho": CHO_READOUT}
+STACK_READOUTS = {"stacks": STACK_READOUT, "cho": CHO_READOUT, "tracked-volume": TRACKED_VOLUME_READOUT}
 
 
 def build(kind: str, root: Path) -> tuple[Path, set[str]]:
@@ -72,6 +80,12 @@ def build(kind: str, root: Path) -> tuple[Path, set[str]]:
 
         wells = ("A01", "A02")
         return build_tracked_dataset(root / "tracked", wells=wells, copies={}, with_images=True).out_dir, set(wells)
+    if kind == "tracked-volume":
+        from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+        wells = ("A01", "A02")
+        return build_tracked_dataset(root / "tracked-volume", wells=wells, copies={}, with_images=True, pixel_size_um=0.75,
+                                     depth=TRACKED_VOLUME_PLANES, z_step_um=1.0).out_dir, set(wells)
     raise ValueError(kind)
 
 
@@ -313,7 +327,7 @@ def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
              "y_col": "area", "name": "Gate 2", "wells": []}]
         cg.use_scatter_gates, cg.gating_choices = True, {"Gate 1"}
         refresh(ctx)
-    elif kind == "tracked" and page.startswith("Tracking/"):
+    elif kind in TRACKED_KINDS and page.startswith("Tracking/"):
         # The viewer is in the inspector's Detail tab, and shows nothing until a track is focused (decision 17).
         import time
 

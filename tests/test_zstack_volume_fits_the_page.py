@@ -177,6 +177,14 @@ def test_a_volume_dataset_s_cutoff_table_fits_a_phone_viewport(qtbot, qapp):
     assert sorted(captions) == sorted(
         ["ON >\n(ThreshFracOn, per-cell MFI)", "ON >\n(ThreshCountOn, voxel count)",
          "ON >\n(ThreshSpots3DOn, 3-D spot count)"] * 2)
+    # And each caption has its edit (or its n/a cell) beside it, visible, to its right: a stacked form that hid every
+    # edit would leave six captions and a table that fits a phone.
+    cells = set(on._cells.values())
+    shown = [w for w in cells if w.isVisibleTo(on)]
+    for caption in [w for ws in lines.values() for w in ws if hasattr(w, "text") and w.text().startswith("ON >")]:
+        beside = [w for w in shown if abs(w.geometry().top() - caption.geometry().top()) <= 4
+                  and w.geometry().left() >= caption.geometry().right()]
+        assert len(beside) == 1, (caption.text(), [type(w).__name__ for w in beside])
 
 
 def test_a_2d_dataset_keeps_its_columns_on_a_phone_and_a_volume_one_keeps_them_on_the_desk(qtbot, qapp):
@@ -184,3 +192,24 @@ def test_a_2d_dataset_keeps_its_columns_on_a_phone_and_a_volume_one_keeps_them_o
     assert [t.is_stacked() for t in two_d] == [False, False]
     desk, _ = _tables(qtbot, qapp, volume=True, phone=False)
     assert [t.is_stacked() for t in desk] == [False, False]
+
+
+def test_a_table_leaving_the_stacked_form_shows_no_old_caption_and_keeps_what_its_owner_hid(qtbot, qapp):
+    from PySide6.QtWidgets import QLabel
+
+    from widgets import form_registry
+
+    tables, page = _tables(qtbot, qapp, volume=True, phone=True)
+    on = next(t for t in tables if t._columns() >= 3)
+    cell = on._cells[(1, 1)]
+    kept = on._cells[(1, 2)]
+    form_registry.custom_apply(on)(False)    # the desk form
+    kept.setVisible(False)                   # a cell its owner hid on the desk
+    form_registry.custom_apply(on)(True)     # the stacked one: the captions are made anew
+    form_registry.custom_apply(on)(False)
+    # No DeferredDelete is processed here: a caption copy removed from the grid must already be hidden, not left on screen.
+    shown_captions = [lb for lb in on.findChildren(QLabel) if lb.isVisibleTo(on) and lb.text().startswith("ON >")]
+    assert [lb.text() for lb in shown_captions] == [
+        lb.text() for lb in on._cells.values() if isinstance(lb, QLabel) and lb.isVisibleTo(on) and lb.text().startswith("ON >")]
+    assert cell.isVisibleTo(on)
+    assert not kept.isVisibleTo(on) and kept.isHidden(), "the desk form puts back what its owner hid, not every cell shown"

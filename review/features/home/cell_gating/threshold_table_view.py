@@ -35,6 +35,9 @@ class ThresholdTable(QWidget):
         self._grid.setVerticalSpacing(theme.Spacing.xs)
         self._cells: dict[tuple[int, int], QWidget] = {}
         self._copies: list[QLabel] = []
+        #: Which cells were hidden by their owner when the table went stacked, which hides some of its own; the desk form
+        #: puts each cell back as it was, as ``widgets.form_grid.FormGrid._arrange`` does for its entries.
+        self._hidden_before_stacking: dict[tuple[int, int], bool] = {}
         self._stacked = False
         form_registry.register(self, self._apply_phone)
 
@@ -61,6 +64,8 @@ class ThresholdTable(QWidget):
     def _apply_phone(self, phone: bool) -> None:
         stacked = self._wants_stacked(phone)
         if stacked != self._stacked:
+            if stacked:
+                self._hidden_before_stacking = {key: w.isHidden() for key, w in self._cells.items()}
             self._stacked = stacked
             self._arrange()
 
@@ -70,12 +75,14 @@ class ThresholdTable(QWidget):
             grid.removeWidget(widget)
         for copy in self._copies:
             grid.removeWidget(copy)
+            copy.hide()                 # deleteLater is deferred: until then the old copy would still be on screen
             copy.deleteLater()
         self._copies = []
         if not self._stacked:
             for (row, column), widget in self._cells.items():
                 grid.addWidget(widget, row, column)
-                widget.show()
+                widget.setHidden(self._hidden_before_stacking.get((row, column), False))
+            self._hidden_before_stacking = {}
             return
         heads = {column: widget for (row, column), widget in self._cells.items() if row == 0 and column > 0}
         for widget in list(self._cells.values()):
@@ -86,7 +93,7 @@ class ThresholdTable(QWidget):
             name = self._cells.get((row, 0))
             if name is not None:
                 grid.addWidget(name, line, 0, 1, 2)
-                name.show()
+                name.setHidden(self._hidden_before_stacking.get((row, 0), False))
                 line += 1
             for column in sorted(heads):
                 cell = self._cells.get((row, column))
@@ -95,7 +102,7 @@ class ThresholdTable(QWidget):
                 caption = self._caption_for(heads[column])
                 grid.addWidget(caption, line, 0)
                 grid.addWidget(cell, line, 1)
-                cell.show()
+                cell.setHidden(self._hidden_before_stacking.get((row, column), False))
                 line += 1
 
     def _caption_for(self, head: QWidget) -> QLabel:

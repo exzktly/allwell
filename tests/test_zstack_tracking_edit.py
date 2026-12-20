@@ -17,6 +17,7 @@ import pytest
 from PySide6.QtCore import Qt
 
 pytest.importorskip("tifffile")
+pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
 
 from review.data import volume_mask  # noqa: E402
 from review.domain.z_view import ZView  # noqa: E402

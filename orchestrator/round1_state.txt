@@ -449,3 +449,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [09:53] orderfix c37c37208 merged (H16 done). Tracker H17-H19 added c2cef9e30. Sonnet H17+H18 started.
 [09:53] Sonnet H19 (lane worker memory) started.
 [10:03] C3 r2 done (66af456b6,1d166779c,5b22a3f17), merged pr-next -> babb6f032; 54 passed. Opus review next.
+[10:31] C3 review REJECT (tour crashes stacks/cho; zstack_bar_phone Segmentation regression from labeled_combo; cutoff-table test gap; stale captions). c3_fix2.md, Sonnet round 3.

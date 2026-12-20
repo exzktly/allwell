@@ -9208,7 +9208,10 @@ puts the crosshair on the cell you select. On a whole-volume run each cell the c
 at true scale; where that would make a strip thinner than 96 pixels it is stretched by the smallest whole factor that reaches 96, and the
 corner says so (`Z stretched ×3`, `true: 2.0 µm per plane`). A dataset that does not record its Z step is stretched the same way from one
 plane per pixel row, and the corner says `Z spacing unknown: planes drawn ×6`. The strips are cut from the Stage the image shows
-(the corrected stack where the run wrote one, else the raw stack). In *Max* mode the status line says which region the brightest value
+(the corrected stack where the run wrote one that holds the planes; on the flat-field Stage the same flat-field the image divides out is
+divided out of every raw plane). Where the strips cannot be the Stage's — a projection, a run that kept one corrected plane or a strided
+set of planes, any Stage with no corrected stack — they show the raw planes and the corner and the status line say `Strips show the raw
+planes: this run kept no corrected stack.` Every included cell the cut passes through is outlined, on whichever plane it lies. In *Max* mode the status line says which region the brightest value
 is over, counting pixels from 1 (`x 1–48`). While the stack is read the figure and the status line say `Reading the stack…`; a stack
 that will not decode says `This field's stack could not be read.` (and is not tried again until you change field), one that is not the
 image's size says `The stack does not match the image shown.`, and a dataset cut to planes that are not evenly spaced shows no strips and

@@ -203,3 +203,77 @@ def test_a_load_clears_the_criteria_rows_rather_than_retargeting_them(qtbot, wor
     V.cell_browser_sidebar_refresh(ctx)
     assert cb.criteria_rows == []
     assert cb.criteria_host.count() == 1, "the row's widget is still in the layout (only the trailing stretch remains)"
+
+
+# -- Round 3 ------------------------------------------------------------------------------------------------------
+
+
+def test_a_load_resets_a_gates_source_to_criteria(qtbot, world):
+    """Scatter gates never falls back by itself (``_refresh_source_items`` finds it in the menu), so only the load's
+    reset can put it back. The wrong implementation: no reset, which leaves the gate picker and Source on the old
+    dataset's choice."""
+    from review.features.image_browser.cell_browser.criteria_view import cell_browser_sidebar_refresh
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    cb.source_cb.blockSignals(True)
+    cb.source_cb.setCurrentIndex(cb.source_cb.findData("gates"))
+    cb.source_cb.blockSignals(False)
+    assert cb.source_cb.currentData() == "gates"
+    _fire_dataset_loaded(ctx)
+    cell_browser_sidebar_refresh(ctx)
+    assert cb.source_cb.currentData() == "criteria"
+
+
+def test_a_deleted_saved_set_with_a_gallery_showing_re_collects_once_on_criteria(qtbot, world, monkeypatch):
+    """The fallback's re-collect branch: the gallery would otherwise go on showing the set that is gone. The wrong
+    implementation: a fallback that never re-collects (the guard's other half, ``generated`` false, is the test above)."""
+    from review.core import cell_sets
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    collected: list = []
+    monkeypatch.setattr(C, "collect_cells", lambda _c, criteria, *_a, **_k: collected.append(1) or [_cell()])
+    monkeypatch.setattr(C, "read_criteria", lambda _ctx: [])
+    assert cell_sets.add_set(ctx, [(WELL, "001", "00h00m", "2")], name="mine") is not None
+    _choose_source(ctx, "set:mine")
+    qtbot.waitUntil(lambda: not cb.state.loading_page, timeout=10000)
+    assert cb.state.generated and len(collected) == 1
+    cell_sets.delete_set(ctx, "mine")
+    qtbot.waitUntil(lambda: not cb.state.loading_page, timeout=10000)
+    assert cell_sets.find(ctx, "mine") is None
+    assert len(collected) == 2, "exactly one re-collect"
+    assert cb.source_cb.currentData() == "criteria"
+
+
+def test_a_criterion_on_a_deleted_ratio_is_removed_and_the_page_says_so(qtbot, world):
+    """User ruling Q187. The wrong implementation: the row is kept and its combo falls to index 0, so "ratio >= 1.5"
+    reads "<first property> >= 1.5"."""
+    from review.core.channel_state_controller import set_ratio_metrics
+    from review.domain.ratio_models import RatioMetric
+    from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.image_browser.cell_browser.controller import read_criteria
+    from review.features.registry import _activate_cell_browser
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    chans = list(ctx.state.channel.fluor_channels or ["GFP"])
+    ratio = RatioMetric(name="R", numerator_channel=chans[0], numerator_metric="mean_intensity",
+                        denominator_channel=chans[0], denominator_metric="mean_intensity")
+    set_ratio_metrics(ctx, [ratio])
+    _activate_cell_browser(ctx)
+    key = next(c for c, _l in V.enumerate_properties(ctx) if c.startswith("ratio"))
+    label = dict(V.enumerate_properties(ctx))[key]
+    V._add_row(ctx, key)
+    cb.criteria_rows[0][1].setText("1.5")
+    assert cb.criteria_rows[0][0].currentData() == key
+    assert any(c.column == key for c in read_criteria(ctx))
+
+    said: list[str] = []
+    ctx.notify.set_status = said.append
+    set_ratio_metrics(ctx, [])
+    _activate_cell_browser(ctx)
+    assert cb.criteria_rows == []
+    assert cb.criteria_host.count() == 1, "the row's widget is still in the layout"
+    assert said == [f"Criterion on {label} removed: that column no longer exists."]
+    assert all(c.column != key for c in read_criteria(ctx))

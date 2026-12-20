@@ -40,8 +40,9 @@ class _SourceCombo(QComboBox):
 
     Registered under one of ``cell_sets.REFRESH_KEYS``, so a set saved, renamed
     or deleted elsewhere reaches the menu at once: a renamed set stays chosen
-    under its new name, and a deleted one falls back to Criteria and
-    re-collects, rather than the gallery going on showing a set that is gone.
+    under its new name, and a deleted one falls back to Criteria; when a gallery
+    was generated it re-collects, rather than going on showing a set that is gone,
+    and with nothing generated the fallback is not an unasked Generate.
     """
 
     def __init__(self, ctx, parent: QWidget) -> None:
@@ -212,7 +213,7 @@ def _refresh_source_items(ctx) -> None:
     Keeps the current choice. A chosen set renamed since keeps being chosen
     under its new name (``cell_sets`` renames the set the gallery shows along
     with it); one that no longer exists falls back to Criteria, which
-    re-collects.
+    re-collects only when a gallery was generated (the gallery would otherwise go on showing the set that is gone).
     """
     from review.core.cell_sets import find, sets
 
@@ -263,16 +264,22 @@ def reset_sidebar_for_dataset(ctx) -> None:
         finally:
             cb.source_cb.blockSignals(blocked)
     for entry in list(cb.criteria_rows or []):
-        row = entry[0].parentWidget()
-        if row is not None:
-            row.setParent(None)
-            row.deleteLater()
-    if cb.criteria_rows is not None:
-        cb.criteria_rows = []
+        _remove_row(ctx, entry)
     _set_criteria_enabled(ctx, True)
     for w in (getattr(cb, "gate_pick_row", None), getattr(cb, "gate_hint", None)):
         if w is not None:
             w.setVisible(False)
+
+
+def _remove_row(ctx, entry) -> None:
+    """Take one criteria row (``(combo, lo, hi)``) out of the list and the layout."""
+    rows = ctx.runtime.cell_browser.criteria_rows
+    if rows is not None and entry in rows:
+        rows.remove(entry)
+    row = entry[0].parentWidget()
+    if row is not None:
+        row.setParent(None)
+        row.deleteLater()
 
 
 def _on_source_changed(ctx) -> None:
@@ -444,8 +451,17 @@ def cell_browser_sidebar_refresh(ctx) -> None:
     _refresh_source_items(ctx)
     # property combos
     props = enumerate_properties(ctx)
-    for combo, _lo, _hi in (ctx.runtime.cell_browser.criteria_rows or []):
+    present = {col for col, _label in props}
+    removed: list[str] = []
+    for entry in list(ctx.runtime.cell_browser.criteria_rows or []):
+        combo = entry[0]
         cur = combo.currentData()
+        if cur and cur not in present:
+            # The row's column no longer exists (a ratio deleted or renamed, a selection whose wells lack it). Keeping
+            # the row would re-target it to the first property and keep its bounds on a different measurement.
+            removed.append(combo.currentText() or str(cur))
+            _remove_row(ctx, entry)
+            continue
         combo.blockSignals(True)
         combo.clear()
         for col, label in props:
@@ -455,6 +471,8 @@ def cell_browser_sidebar_refresh(ctx) -> None:
             if idx >= 0:
                 combo.setCurrentIndex(idx)
         combo.blockSignals(False)
+    for label in removed:
+        ctl._set_status(ctx, f"Criterion on {label} removed: that column no longer exists.")
 
     # sort-key field combos (well / timepoint / fov / metrics)
     cell_browser_sort_refresh(ctx)

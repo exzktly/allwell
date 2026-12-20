@@ -9740,6 +9740,7 @@ actually looks like at the single-cell level.
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.
 - **Loading another dataset starts the page afresh.** The gallery is emptied (nothing is generated until you press **Generate**), the Source goes back to *Criteria* and the criteria rows are removed, because they described the previous dataset's properties; the display controls you set (boundaries, Raw/Corrected, spot counts, page size) are kept.
+- **A criterion whose column is gone is removed.** If a ratio is deleted or renamed in the Ratios editor, or the wells you select lack a column a criterion uses, that criterion is removed and the status line says "Criterion on <column label> removed: that column no longer exists." It is never switched to another property.
 - **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
   run measured, never a plane or projection chosen elsewhere in Review, and the count
   label says so on a second line, for example "Tiles show the measured image (max of

@@ -305,9 +305,27 @@ class ReturnOffer:
             for (timepoint, label), reason in bad.items():
                 if (timepoint, label) not in named:
                     named.add((timepoint, label))
-                    sentences.append(f"cell {label} at {timepoint}, {reason[:1].lower() + reason[1:].rstrip('.')}")
+                    sentences.append(cls._why(kept, timepoint, label, reason))
             kept = [op for op in kept if cls._cell_of(op) not in bad]
         return kept, sentences
+
+    @staticmethod
+    def _why(ops: list[dict], timepoint: str, label: int, reason: str) -> str:
+        """The sentence for one refused cell. A split (the 3-D editor's own refusal, whose advice is for a hand erase) is worded for
+        a return: the planes the cell leaves and the planes it was drawn onto, original plane numbers by the shared list rule.
+        Any other refusal keeps the preview's text."""
+        from pipeline.zstack import plane_number
+        from review.domain.z_view import split_refusal
+        from util.z_words import plane_list
+
+        if reason == split_refusal(label):
+            mine = [op for op in ops if (op["timepoint"], op["label"]) == (timepoint, label)]
+            before = plane_list((plane_number(op["plane_index"]) for op in mine if op["op"] == "delete"), words=False)
+            after = plane_list((plane_number(op["plane_index"]) for op in mine if op["op"] == "paint"), words=False)
+            where = " and ".join(part for part in (before, after) if part)
+            return (f"cell {label} would be split in two (planes {where}); "
+                    "edit it one plane at a time in Motile Tracker")
+        return f"cell {label} at {timepoint}, {reason[:1].lower() + reason[1:].rstrip('.')}"
 
     @staticmethod
     def _cell_of(op: dict) -> tuple[str, int]:

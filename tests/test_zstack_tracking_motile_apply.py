@@ -79,8 +79,9 @@ def test_a_cell_moved_in_z_with_a_gap_is_refused_whole_and_the_notice_says_why(q
     notice.action_button().click()
     assert read_mask_edits(ds.out_dir, "A01") == []                   # nothing was written: the cell is untouched
     text = rt.status_text()
-    assert text.startswith("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 at ")
-    assert "this would split cell 1 into two objects" in text
+    assert text == ("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 would be "
+                    "split in two (planes 1 to 3 and 5); edit it one plane at a time in Motile Tracker. "
+                    "Discard the return to dismiss it.")                # acquisition indices 0 to 2 and 4 are planes 1 to 3 and 5
     assert rt.state == "returned"                                     # the notice and folder stay: Discard is the way out
 
 

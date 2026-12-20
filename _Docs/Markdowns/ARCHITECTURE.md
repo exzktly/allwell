@@ -29054,10 +29054,13 @@ you're in before you type the command.
     bound (0.01 s measured for 148 cells, 0.5 s allowed, the oracle 45 s).
     `tests/test_zstack_nanowell_volume_run.py` runs a Whole volume well of
     rendered seven-plane stacks, with cells painted by it, through
-    `process_microscopy.main` with a 3-D threshold segmenter in Cellpose's place,
-    and asserts counts, integrated fluorescence, volumes, Z centres, and
-    confluence and focus on the locating plane against what was painted (about
-    30 s). A painted cell adds only 1.0 to the phase stack because a stronger
+    `process_microscopy.main` with a stand-in at `pipeline.cellpose.segment_volume`
+    that labels as Cellpose does under each method (voxels joined in 3-D for
+    `3d`; planes labelled and joined by half-union overlap for `linked`), and
+    asserts counts, integrated fluorescence, volumes, Z centres, and
+    confluence and focus on the locating plane against what was painted, the
+    two methods' different counts (the seam cell 1 against 3, the leaning
+    cell 1 against 5), and the `no Z step` fallback to `linked` (about 80 s). A painted cell adds only 1.0 to the phase stack because a stronger
     one, painted on a blurred plane, has sharp edges that move a tile's best
     focus off the real focus plane.
   - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~1,030 tests in sixty-three

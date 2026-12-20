@@ -1712,6 +1712,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q185 | A Cell Browser criteria row whose column the newly loaded dataset lacks (today silently retargeted to the first property, keeping its bounds) | A dataset load clears the criteria rows | R32 | user |
 | Q186 | K9: a returned cell whose edit would leave it in three or more pieces was told it "would be split in two" | Count-free: "cell 1 at 00h30m would be split apart (planes 1, 3, 5); edit it one plane at a time in Motile Tracker" | K9 | user |
 | Q187 | Cell Browser: a criteria row whose column vanishes without a load (ratio deleted or renamed, wells lacking the column) is silently retargeted to the first property | Removed, and the page says "Criterion on <column> removed: that column no longer exists." Fixed within R32 | R32 | user |
+| Q188 | Side views in a projected run whose chosen Stage is Flat-field: a plane view forces Raw, so the strips are raw beside a raw image, with no note (the Corrected case has the raw-planes note) | Leave as is: the strips match the image beside them; no new wording | R17a | user |
 
 ## 8b. Questions held for the user
 

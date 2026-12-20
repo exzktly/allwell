@@ -29,7 +29,11 @@ def main(argv: list[str]) -> int:
     min_tests = 0
     if "--min-tests" in argv:
         at = argv.index("--min-tests")
-        min_tests = int(argv[at + 1])
+        try:
+            min_tests = int(argv[at + 1])
+        except (IndexError, ValueError):
+            print("usage: junit_gate.py <report.xml> [--fail-on-skip] [--min-tests N]  (--min-tests needs a whole number)")
+            return 2
         del argv[at:at + 2]
     report = Path(argv[1] if len(argv) > 1 else ".pytest-report.xml")
     if not report.exists():

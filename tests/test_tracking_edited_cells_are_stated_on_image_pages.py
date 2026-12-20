@@ -300,3 +300,58 @@ def test_a_saved_set_lists_a_member_that_failed_qc_but_not_one_the_editor_erased
     ctx.runtime.cell_browser.state.saved_cells = "Pair"
     listed = C.collect_cells(ctx, [], None, None, None, live_sync=True)
     assert sorted(str(c.nucleus_id) for c in listed) == ["2"], [str(c.nucleus_id) for c in listed]
+
+
+def _only_nucleus_1_at_the_first_timepoint(monkeypatch):
+    from review.features.image_browser.cell_browser import collect as K
+    from review.features.image_browser.cell_browser import controller as C
+
+    monkeypatch.setattr(C, "read_criteria", lambda ctx: [K.Criterion("nucleus_id", 1, 1)])
+    monkeypatch.setattr(C, "read_timepoints", lambda ctx: [0.0])
+
+
+def test_an_erase_that_empties_the_gallery_is_undone_by_its_withdrawal_and_the_buttons_come_back(
+        qtbot, world, monkeypatch):
+    """The gallery lists one cell. Erasing it leaves the gallery empty (with the removal named and Generate usable, not
+    stuck on "Loading…"); withdrawing the erase brings it back. Judging the early returns on the list before the
+    re-collect, as the first version did, never brought it back and dropped the notice from the count line."""
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    _only_nucleus_1_at_the_first_timepoint(monkeypatch)
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    assert _first_timepoint_ids(ctx) == ["1"]
+    cb = ctx.runtime.cell_browser
+    erase = _op(world, "delete", label=1)
+    cb.generate_btn.setEnabled(False)                 # a page was being composed when the landing arrived
+    cb.generate_btn.setText("Loading…")
+    trc.apply_mask_ops(ctx, WELL, [erase])
+    qtbot.waitUntil(lambda: cb.state.cells == [], timeout=20000)
+    assert cb.generate_btn.isEnabled() and cb.generate_btn.text() == "Generate"
+    assert cb.state.loading_page is False
+    assert ctx.widgets.get("_cell_browser_count_label").text().endswith("  ·  " + NOTICE_REMOVED)
+
+    assert trc.withdraw_mask_ops(ctx, WELL, [erase["id"]]) == 1
+    qtbot.waitUntil(lambda: bool(loader.asked) and loader.asked[-1] == ["1"], timeout=20000)
+    assert _first_timepoint_ids(ctx) == ["1"]
+    assert ctx.widgets.get("_cell_browser_count_label").text() == "Showing 1 / 1 cells"
+
+
+def test_erasing_a_cell_listed_past_the_loaded_tiles_leaves_the_loaded_count_alone(qtbot, world, monkeypatch):
+    """Two of the first timepoint's four cells are loaded (1 and 2). Erasing nucleus 8, which is listed after them,
+    leaves two tiles; erasing nucleus 1, which is one of them, leaves one. Crediting the shorter list to the loaded
+    tiles takes a tile away in both."""
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    st = ctx.runtime.cell_browser.state
+    ids = [str(c.nucleus_id) for c in st.cells]
+    assert ids[:4] == ["1", "2", "7", "8"], ids
+    st.loaded = 2
+    trc.apply_mask_ops(ctx, WELL, [_op(world, "delete", label=8)])
+    qtbot.waitUntil(lambda: len(st.cells) == len(ids) - 1, timeout=20000)
+    assert st.loaded == 2 and loader.asked[-1] == ["1", "2"]
+    trc.apply_mask_ops(ctx, WELL, [_op(world, "delete", label=1)])
+    qtbot.waitUntil(lambda: len(st.cells) == len(ids) - 2, timeout=20000)
+    assert st.loaded == 1 and loader.asked[-1] == ["2"]

@@ -475,6 +475,12 @@ def _source_wells(ctx, set_cells) -> list:
     return sorted({c[0] for c in set_cells} & set(ctx.state.dataset.well_paths or ()), key=parse_rc)
 
 
+def gallery_source_wells(ctx, st) -> list:
+    """The wells the gallery draws from as it is set now (its saved set's, or the plate selection's)."""
+    set_cells = None if st.scatter_gate_mode else _saved_set_cells(ctx, getattr(st, "saved_cells", None))
+    return _source_wells(ctx, set_cells)
+
+
 def _saved_set_cells(ctx, name) -> frozenset | None:
     """The usable cells of the saved set *name* (``None`` when no set is the source).
 

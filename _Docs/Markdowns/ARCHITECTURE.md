@@ -29999,6 +29999,31 @@ covers previously had *no* automated coverage anywhere, so a test could sit red
 indefinitely with nothing to report it — several did, each one a `ctx`-taking
 function called with the raw app from the day that function migrated.
 
+**The real tracking linker has a job of its own, `real-linker`.** Trackastra, Torch, Motile and the model weights are in no
+other job's environment, so every test that links with the real thing skips on GitHub unless this job runs it. It lives in
+`slow-lane.yml`, so it runs only when the slow lane does (a dispatch or a `slow-lane/*` push), never on a pull request
+push. It builds one virtualenv, `~/.allwell-track-venv`, holding the test stack (`tests/requirements-dev.txt`) and the
+tracking stack together, because three of its four files import Torch inside pytest's own process: Torch 2.4.1 from
+PyTorch's CPU wheel index, then `requirements-remote-tracking.txt` (`trackastra[ilp]==0.5.3`, `motile==0.4.0`, held to the
+Cellpose file's pins by `-c`), the way a remote host's tracking environment is installed. The weights (`general_2d` and
+`ctc`) are fetched by `python -m pipeline.tracking --fetch_weights` into `ALLWELL_TRACK_WEIGHTS`
+(`~/.allwell-models/trackastra`, `pipeline.tracking.weights_root`) and restored from `actions/cache` keyed on the Trackastra
+version and the model names; the public CHO archive comes from the same cache key `ci.yml`'s public-data job uses. The job
+sets `ALLWELL_TRACK_PYTHON` to that venv's interpreter (the tracking step of `tests/test_zstack_public_tracking.py` runs in
+it) and runs exactly the tests marked `real_linker` (registered in `pyproject.toml`): every test that asks
+`tests/_track_real.py` whether the linker is usable (the two real-Trackastra tests and the self-test in
+`tests/test_track_step.py`, the Z-order test in `tests/test_zstack_tracking_link.py`, and all of
+`tests/test_zstack_public_tracking.py`), through `scripts/test.sh <the three files> -m real_linker`, gated on the JUnit
+report by `scripts/junit_gate.py <report> --fail-on-skip --min-tests N`. **A skip there is a failure**, twice over:
+`tests/_track_real.py` is the one helper that decides whether such a test skips, and `ALLWELL_TRACK_REQUIRED=1` (set by the
+job) makes that decision a failure carrying the same reason, through `tests/_skip_or_fail.py`, which
+`tests/_public_data.py` calls too for `ALLWELL_PUBLIC_DATA_REQUIRED=1`; and the gate fails the job on any skipped test or on
+fewer than `N` tests. `tests/test_the_real_linker_job_cannot_skip.py` (fast lane) holds that every test function that reaches
+the helper, directly or through a function of its file, carries the marker (found by syntax tree, so a new unmarked one fails),
+that the job selects the marker, sets the variable, names the interpreter and has a cap, and that `N` equals the number of
+tests the marker collects. The weights cache is keyed on the hash of `requirements-remote-tracking.txt`, the pip cache on it
+and the Torch pins (`.github/requirements-real-linker-torch.txt`). The job's cap is 40 minutes.
+
 **The every-page test has runners of its own.** `tests/test_every_page_renders.py` is
 49 app constructions (seven datasets × seven screens), about 87 minutes of wall time at three cases at a time on four
 CPUs, more than a shard's 30-minute batch cap (`SLOW_BATCH_TIMEOUT`), so

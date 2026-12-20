@@ -18,6 +18,7 @@ import tifffile
 
 from pipeline import track_tables as tt
 from pipeline import tracking as trk
+from tests import _track_real as real_linker
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
 SEP = "_"
@@ -1879,18 +1880,12 @@ def test_an_unknown_mode_is_refused_before_anything_is_imported(monkeypatch):
         trk.link_stack(*arrays, mode="greedy", model="general_2d", device="tpu")
 
 
+@pytest.mark.real_linker
 @pytest.mark.parametrize("mode", ["greedy", "ilp"])
 def test_link_stack_links_synthetic_discs_with_the_real_trackastra(mode):
     """Needs Trackastra, Torch and weights on this host (a bootstrapped one), and motile for ``ilp``: skips
     everywhere else, with the reason. The frames are this test's own; A5's self-test frames are not built yet."""
-    pytest.importorskip("torch")
-    pytest.importorskip("trackastra")
-    if mode == "ilp":
-        pytest.importorskip("motile")
-    try:
-        trk.weights_path("general_2d")
-    except trk.TrackingUnavailable as err:
-        pytest.skip(str(err))
+    real_linker.require_real_linker("general_2d", motile=mode == "ilp")
     yy, xx = np.mgrid[:128, :128]
     centres = {1: (30, 30), 2: (30, 90), 3: (90, 60)}
     frames = []
@@ -1904,7 +1899,7 @@ def test_link_stack_links_synthetic_discs_with_the_real_trackastra(mode):
     try:
         got = trk.link_stack(images, labels, mode=mode, model="general_2d", device="cpu")
     except (FileNotFoundError, trk.TrackingUnavailable) as err:  # a malformed weights folder, or a broken solver
-        pytest.skip(f"this host's tracking install is not usable: {err}")
+        real_linker.unavailable(f"this host's tracking install is not usable: {err}")
     pairs = sorted(tuple(int(v) for v in row) for row in got[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
     assert pairs == [(0, 1, 1, 1), (0, 2, 1, 2), (0, 3, 1, 3)]
 
@@ -2085,14 +2080,9 @@ def test_linker_versions_are_empty_for_what_is_not_installed(monkeypatch):
     assert trk.linker_versions() == {"trackastra": "0.5.3", "motile": "", "torch": "2.4.1"}
 
 
+@pytest.mark.real_linker
 def test_the_real_linker_passes_the_self_test():
-    pytest.importorskip("torch")
-    pytest.importorskip("trackastra")
-    pytest.importorskip("motile")
-    try:
-        trk.weights_path("general_2d")
-    except trk.TrackingUnavailable as err:
-        pytest.skip(str(err))
+    real_linker.require_real_linker("general_2d", motile=True)
     assert trk.self_test() == {"greedy": "ok", "ilp": "ok"}
 
 

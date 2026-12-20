@@ -41,8 +41,11 @@ import tifffile
 
 from pipeline import tracking as trk
 from tests import _ctc_score as ctc
+from tests import _track_real as real_linker
 from tests._public_data import require
 from tests.test_zstack_public_cho import _Plate
+
+pytestmark = pytest.mark.real_linker
 
 SHORT_TIMEPOINTS = 5
 FULL_TIMEPOINTS = 20
@@ -63,20 +66,17 @@ def _tracking_python() -> str:
     named = os.environ.get("ALLWELL_TRACK_PYTHON", "").strip()
     if named:
         if not Path(named).is_file():
-            pytest.skip(f"ALLWELL_TRACK_PYTHON={named} is not a file")
+            real_linker.unavailable(f"ALLWELL_TRACK_PYTHON={named} is not a file")
         return named
     if importlib.util.find_spec("torch") and importlib.util.find_spec("trackastra"):
         return sys.executable
-    pytest.skip("no tracking interpreter: set ALLWELL_TRACK_PYTHON to one with Torch and Trackastra, "
-                "or run this test under one")
+    real_linker.unavailable("no tracking interpreter: set ALLWELL_TRACK_PYTHON to one with Torch and Trackastra, "
+                            "or run this test under one")
     raise AssertionError("unreachable")
 
 
 def _require_weights(model: str = MODEL) -> None:
-    try:
-        trk.weights_path(model)
-    except trk.TrackingUnavailable as err:
-        pytest.skip(str(err))
+    real_linker.require_weights(model)
 
 
 def _truth(n: int) -> tuple[dict[int, tuple[int, int, int]], dict[int, np.ndarray]]:

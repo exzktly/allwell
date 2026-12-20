@@ -777,8 +777,9 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 #: not on ``PATH`` (the slow lane's job installs the test stack without it; lint is its own job), which has nothing to do with
 #: the build under test. ``tests/test_zstack_public_tracking.py`` skips with "no tracking interpreter" wherever no interpreter
 #: with Torch and Trackastra is found (``ALLWELL_TRACK_PYTHON``), which is the same missing package in another wording and
-#: holds in every build. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff|stardist)'|no band control of this page|Trackastra is not installed here|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
+#: holds in every build; the wordings of ``tests/_track_real.py`` (a package, the weights, the interpreter or the install not usable,
+#: for the tests marked ``real_linker``) are the same absence and are listed beside it. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff|stardist)'|no band control of this page|Trackastra is not installed here|(?:torch|trackastra|motile) is not installed here; this test has not been run|the (?:general_2d|ctc) weights are not on this host|ALLWELL_TRACK_PYTHON=.* is not a file|this host's tracking install is not usable|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:

@@ -212,8 +212,8 @@ jobs:
     # development container built its own `~/.allwell-track-venv`. tests/test_zstack_public_tracking.py also
     # starts the tracking step as a subprocess, which reads ALLWELL_TRACK_PYTHON: the same interpreter.
     #
-    # ALLWELL_TRACK_REQUIRED=1 turns a skip into a failure (tests/_track_real.py), and the last step fails the
-    # job on any skip in the report all the same, so a job that ran nothing real cannot read as green.
+    # ALLWELL_TRACK_REQUIRED=1 turns a skip into a failure (tests/_track_real.py), and the gate's --fail-on-skip fails
+    # the job on any skip in the report all the same, so a job that ran nothing real cannot read as green.
     name: pytest (real tracking linker)
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -233,14 +233,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: real-linker-pip-${{ hashFiles('requirements-remote-tracking.txt', 'requirements-remote-cellpose.txt', 'tests/requirements-dev.txt') }}
+          key: real-linker-pip-${{ hashFiles('requirements-remote-tracking.txt', 'requirements-remote-cellpose.txt', 'tests/requirements-dev.txt', '.github/requirements-real-linker-torch.txt') }}
       - name: Install the tracking virtualenv
         run: |
           python -m venv ~/.allwell-track-venv
           ~/.allwell-track-venv/bin/python -m pip install --upgrade pip
           ~/.allwell-track-venv/bin/pip install -r tests/requirements-dev.txt
-          ~/.allwell-track-venv/bin/pip install torch==2.4.1+cpu torchvision==0.19.1+cpu \
-            --extra-index-url https://download.pytorch.org/whl/cpu
+          ~/.allwell-track-venv/bin/pip install -r .github/requirements-real-linker-torch.txt
           ~/.allwell-track-venv/bin/pip install -r requirements-remote-tracking.txt
           ~/.allwell-track-venv/bin/pip freeze | grep -i -E '^(torch|torchvision|trackastra|motile|ilpy|numpy)=='
       # The weights are fetched once per set of versions (the fetch is the one function that downloads, and the
@@ -250,7 +249,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.allwell-models/trackastra
-          key: trackastra-weights-0.5.3-general_2d-ctc
+          key: trackastra-weights-${{ hashFiles('requirements-remote-tracking.txt') }}-general_2d-ctc
       - name: Fetch the Trackastra weights (general_2d and ctc)
         if: steps.weights.outputs.cache-hit != 'true'
         run: |
@@ -271,26 +270,13 @@ jobs:
         # Gated on the JUnit report, not the exit code, as ci.yml's jobs are (scripts/junit_gate.py).
         run: |
           source ~/.allwell-track-venv/bin/activate
+          # The tests are the ones marked `real_linker` (tests/_track_real.py); the files are named so that
+          # collection reads three files, not the tree. A skip fails the job (--fail-on-skip), and so does a
+          # selection smaller than the marked tests (--min-tests, which the guard holds equal to their count).
           scripts/test.sh \
-            tests/test_track_step.py::test_link_stack_links_synthetic_discs_with_the_real_trackastra \
-            tests/test_track_step.py::test_the_real_linker_passes_the_self_test \
-            tests/test_zstack_tracking_link.py::test_two_cells_overlapping_in_xy_but_apart_in_z_stay_two_tracks \
-            tests/test_zstack_public_tracking.py -m "" \
-            --junitxml=.pytest-real-linker.xml || true
-          python scripts/junit_gate.py .pytest-real-linker.xml
-      - name: Fail on any skipped test
-        run: |
-          python - <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          root = ET.parse(".pytest-real-linker.xml").getroot()
-          skipped = [f"{c.get('classname')}::{c.get('name')}: {c.find('skipped').get('message')}"
-                     for c in root.iter("testcase") if c.find("skipped") is not None]
-          tests = sum(1 for _ in root.iter("testcase"))
-          print(f"{tests} tests, {len(skipped)} skipped")
-          print(*skipped, sep="\n")
-          sys.exit(1 if skipped or tests < 7 else 0)
-          PY
+            tests/test_track_step.py tests/test_zstack_tracking_link.py tests/test_zstack_public_tracking.py \
+            -m real_linker --junitxml=.pytest-real-linker.xml || true
+          python scripts/junit_gate.py .pytest-real-linker.xml --fail-on-skip --min-tests 7
       - name: Upload JUnit report
         if: always()
         uses: actions/upload-artifact@v4

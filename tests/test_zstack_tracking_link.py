@@ -276,6 +276,7 @@ def test_the_launch_guard_asks_for_the_volume_case_only_for_a_volume_run():
 # Z is used ------------------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.real_linker
 def test_two_cells_overlapping_in_xy_but_apart_in_z_stay_two_tracks(tmp_path):
     """Needs Trackastra and the ``ctc`` weights (``python -m pipeline.tracking --fetch_weights``): the stubs above cannot say
     whether the model reads Z, because the ``m6`` measurement linked a projection and a volume of the same cells

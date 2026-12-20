@@ -19,6 +19,7 @@ import numpy as np
 import numpy as _np
 import pandas as pd
 
+from review.core.frame_render import tint_rgb  # noqa: F401  (the page's tint rule lives in core; re-exported for the renderer)
 from review.data.data_loading import VERDICT_LAYERS, df_included_mask, get_rows, resolve_value_series
 from review.data.image_resolver import normalize_numeric_token
 from review.data.image_resolver import resolve_ref_by_fov_tp as _resolve_ref_by_fov_tp

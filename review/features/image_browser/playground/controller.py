@@ -69,18 +69,15 @@ def _st(ctx):
 
 
 def _dataset_pixel_size_um(ctx) -> float | None:
-    """The open dataset's XY pixel size in micrometres, in the order a run states it (``pipeline.zstack_volume.stated_scale``):
-    the one the run was given (the sidecar's ``z`` block, when a whole-volume run was entered one), else the acquisition
-    record's, else ``None``."""
+    """The open dataset's XY pixel size in micrometres, in the order a run states it (``dataset_dims.stated_pixel_size_um``):
+    the one the run was given, else the acquisition record's, else ``None``."""
+    from review.data.dataset_dims import stated_pixel_size_um
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import recorded_pixel_size_um
 
     dataset = ctx.state.dataset
-    stated = ((getattr(dataset, "pipeline_info", None) or {}).get("z") or {}).get("pixel_size_um")
-    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
-        return float(stated)
     data_dir = getattr(dataset, "data_dir", None)
-    return recorded_pixel_size_um(read_acquisition_record(data_dir)[0] if data_dir is not None else None)
+    return stated_pixel_size_um((getattr(dataset, "pipeline_info", None) or {}).get("z"),
+                                read_acquisition_record(data_dir)[0] if data_dir is not None else None)
 
 
 def settle_default_radius(ctx) -> None:

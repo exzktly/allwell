@@ -1,0 +1,219 @@
+"""The side-views figure: the XY image, a YZ strip to its right and an XZ strip under it, in one matplotlib figure.
+
+Pure matplotlib and numpy (no Qt), in ``core`` because the Segmentation page, the Tracking film and Batch Export (removable features) all draw it, so the page's canvas, a Batch Export of it and a headless report all call
+:func:`draw_side_views`. What is drawn, and why:
+
+* **XY** is the page's own composed image (``ctx.runtime.review_image.base_rgb``, outlines and all: cells on the shown plane
+  solid, a cell's footprint dashed on a plane it is not on, the focused cell in its own ink), cropped to the shown region.
+* **XZ** (under XY, same x scale) and **YZ** (right of XY, same y scale) are the strips of :func:`review.domain.side_views.side_cuts`,
+  in the page's brightness range and tint. Where the run left a 3-D label volume, each cell's cut is outlined solid in the
+  app's outline ink and the focused cell's in the accent, 2 px.
+* A **crosshair** in the accent ink with a small gap at its centre (the pixel under it stays visible), and the plane line in
+  both strips.
+* A **corner text block**: the Z stretch and the true plane spacing (words, never colour alone), then the crosshair's x / y and
+  the plane. On a phone only the XZ strip is drawn, with that text in its corner.
+
+Z is drawn at true micrometre aspect, stretched by the smallest whole factor that brings a strip to ``MIN_STRIP_PX`` screen
+pixels when true scale is thinner (``review.domain.side_views.plan_stretch``, Q161). Colours are ``ui.theme`` tokens.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from review.domain import side_views as sv
+from ui import theme
+
+#: Pixels of margin around the axes, of the gap between the XY image and a strip, and the width the XZ tick labels take.
+_PAD = 6
+_GAP = 8
+_TICK_W = 26
+#: The crosshair's gap at its centre, in screen pixels, and its line width.
+_CROSS_GAP_PX = 6
+_LINE_PX = 1
+_FOCUS_PX = 2
+
+
+@dataclass(frozen=True)
+class SideInputs:
+    """Everything one drawing needs."""
+
+    rgb: np.ndarray                      # the composed XY image (full field)
+    cuts: sv.SideCuts | None             # ``None`` while the stack is still being read: XY alone is drawn
+    depth: int
+    plane: int | None                    # the shown page of the stack, ``None`` when no single plane is shown
+    plane_numbers: tuple[int, ...] | None  # the acquisition's number of each page, ``None``: 1..depth
+    aspect: float | None                 # ``side_views.plane_aspect``; ``None``: scale not recorded
+    um_per_plane: float | None
+    lut: tuple[float, float]
+    tint: tuple[int, int, int]
+    included: frozenset | None = None    # label ids drawn in a strip (``None``: all)
+    focused: int | None = None           # the focused cell's label id
+    phone: bool = False                  # XZ only
+
+
+def _px(points_dpi: float, px: float) -> float:
+    return px * 72.0 / points_dpi
+
+
+def layout(width_px: float, height_px: float, region: sv.Region, depth: int, aspect: float | None,
+           um_per_plane: float | None, phone: bool) -> dict:
+    """Where everything goes, in pixels of a *width_px* x *height_px* figure, and the stretch that fits: ``scale`` (screen
+    pixels to an image pixel), ``plan`` (:class:`~review.domain.side_views.StretchPlan`), and the ``xy`` / ``xz`` / ``yz``
+    rectangles ``(left, top, width, height)`` from the figure's top-left. The stretch is chosen with the scale the figure ends
+    up at, so a strip that the figure shrinks is stretched again until it is at least the minimum thick (three passes)."""
+    left = _PAD + _TICK_W
+    uw = max(1.0, width_px - left - _PAD)
+    uh = max(1.0, height_px - 2 * _PAD)
+    rw, rh = max(1, region.width), max(1, region.height)
+    scale = min(0.75 * uw / rw, 0.75 * uh / rh)
+    plan = sv.plan_stretch(depth, aspect, scale, um_per_plane)
+    for _ in range(3):
+        strip = depth * plan.aspect
+        scale = min(uw / rw, (uh - _GAP) / (rh + strip)) if phone else min((uw - _GAP) / (rw + strip), (uh - _GAP) / (rh + strip))
+        plan = sv.plan_stretch(depth, aspect, scale, um_per_plane)
+    strip = depth * plan.aspect
+    xy = (left, _PAD, rw * scale, rh * scale)
+    xz = (left, _PAD + rh * scale + _GAP, rw * scale, strip * scale)
+    yz = None if phone else (left + rw * scale + _GAP, _PAD, strip * scale, rh * scale)
+    return {"scale": scale, "plan": plan, "xy": xy, "xz": xz, "yz": yz}
+
+
+def _rect(fig_w: float, fig_h: float, box: tuple) -> list[float]:
+    left, top, width, height = box
+    return [left / fig_w, 1.0 - (top + height) / fig_h, width / fig_w, height / fig_h]
+
+
+def _normalised(arr: np.ndarray, lut: tuple[float, float], tint) -> np.ndarray:
+    from review.core.frame_render import tint_rgb
+
+    lo, hi = lut
+    if hi <= lo:
+        hi = lo + 1.0
+    base = ((np.clip(np.asarray(arr, dtype=np.float32), lo, hi) - lo) / (hi - lo) * 255).astype(np.uint8)
+    return tint_rgb(base, tint)
+
+
+def _outline(ax, cols, rows, labels: np.ndarray, *, included, focused, dpi: float, colour: str, focus_colour: str) -> None:
+    """Outline each label of the 2-D label cut *labels* (columns at the coordinates *cols*, rows at *rows*) solid, the focused one in
+    its own ink and 2 px. Contours of each cell's own mask, so the line stays one pixel thin however Z is stretched."""
+    ids = [int(i) for i in np.unique(labels) if i > 0 and (included is None or int(i) in included)]
+    if focused is not None and focused in np.unique(labels) and focused not in ids:
+        ids.append(int(focused))                        # the focused cell is always drawn: it is what the user asked about
+    for nid in sorted(ids, key=lambda i: i == focused):
+        mask = (labels == nid).astype(float)
+        if mask.shape[0] < 2 or mask.shape[1] < 2:
+            continue
+        is_focus = nid == focused
+        ax.contour(cols, rows, mask, levels=[0.5], colors=[focus_colour if is_focus else colour],
+                   linewidths=_px(dpi, _FOCUS_PX if is_focus else _LINE_PX))
+
+
+def _style(ax, *, ticks: bool) -> None:
+    ax.set_facecolor(theme.Colors.plot_bg)
+    for spine in ax.spines.values():
+        spine.set_color(theme.Colors.hairline)
+    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=8, length=2)
+    if not ticks:
+        ax.set_xticks([])
+        ax.set_yticks([])
+
+
+def _cross(ax, x: int, y: int, region: sv.Region, gap: float, colour: str, lw: float) -> None:
+    """The crosshair over the XY axes: two lines through ``(x, y)`` that leave a gap of *gap* image pixels at the centre."""
+    for xs, ys in (((region.x0 - 0.5, x - gap / 2), (y, y)), ((x + gap / 2, region.x1 - 0.5), (y, y)),
+                   ((x, x), (region.y0 - 0.5, y - gap / 2)), ((x, x), (y + gap / 2, region.y1 - 0.5))):
+        ax.plot(xs, ys, color=colour, linewidth=lw, solid_capstyle="butt")
+
+
+def corner_text(inp: SideInputs, plan: sv.StretchPlan) -> list[str]:
+    """The lines of the corner block: the Z stretch and the true spacing, then the crosshair and the plane."""
+    cuts = inp.cuts
+    lines = sv.stretch_lines(plan)
+    if cuts is not None:
+        number = None
+        if inp.plane is not None:
+            numbers = inp.plane_numbers
+            number = int(numbers[inp.plane]) if numbers is not None and 0 <= inp.plane < len(numbers) else inp.plane + 1
+        lines += sv.readout(cuts.x, cuts.y, number)
+    return lines
+
+
+def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> dict:
+    """Draw the side views into *fig* (cleared first) and return what was drawn: ``{"xy", "xz", "yz"}`` axes (``None`` for a
+    strip not drawn), the ``layout`` and the corner ``text`` lines, for the page's click mapping and for tests."""
+    fig.clear()
+    dpi = float(fig.dpi)
+    fw, fh = fig.get_size_inches() * dpi
+    fig.patch.set_facecolor(theme.Colors.plot_bg)
+    h, w = inp.rgb.shape[:2]
+    cuts = inp.cuts
+    region = (cuts.region if cuts is not None else region) or sv.whole(w, h)
+    lay = layout(fw, fh, region, max(1, inp.depth), inp.aspect, inp.um_per_plane, inp.phone)
+    plan, scale = lay["plan"], lay["scale"]
+    accent, ink = theme.Colors.accent, theme.Colors.cell_outline
+
+    ax_xy = fig.add_axes(_rect(fw, fh, lay["xy"]))
+    ax_xy.imshow(inp.rgb, extent=(-0.5, w - 0.5, h - 0.5, -0.5), interpolation="nearest", aspect="auto")
+    ax_xy.set_xlim(region.x0 - 0.5, region.x1 - 0.5)
+    ax_xy.set_ylim(region.y1 - 0.5, region.y0 - 0.5)
+    _style(ax_xy, ticks=False)
+    ax_xz = ax_yz = None
+    if cuts is not None:
+        d = max(1, inp.depth)
+        a = plan.aspect
+        zs = (np.arange(d) + 0.5) * a
+        ticks = [0, d // 2, d - 1] if d > 2 else list(range(d))
+        labels = [str(int(inp.plane_numbers[i]) if inp.plane_numbers is not None and i < len(inp.plane_numbers) else i + 1) for i in ticks]
+        xs = np.arange(region.x0, region.x1)
+        ys = np.arange(region.y0, region.y1)
+        ax_xz = fig.add_axes(_rect(fw, fh, lay["xz"]), sharex=ax_xy)
+        ax_xz.imshow(_normalised(cuts.xz, inp.lut, inp.tint), extent=(region.x0 - 0.5, region.x1 - 0.5, d * a, 0),
+                     interpolation="nearest", aspect="auto")
+        ax_xz.set_xlim(region.x0 - 0.5, region.x1 - 0.5)
+        ax_xz.set_ylim(d * a, 0)
+        _style(ax_xz, ticks=True)
+        ax_xz.set_xticks([])
+        ax_xz.set_yticks([zs[i] for i in ticks])
+        ax_xz.set_yticklabels(labels)
+        if cuts.xz_labels is not None:
+            _outline(ax_xz, xs, zs, cuts.xz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
+        ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _LINE_PX))
+        if inp.plane is not None:
+            ax_xz.axhline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _LINE_PX))
+        if lay["yz"] is not None:
+            ax_yz = fig.add_axes(_rect(fw, fh, lay["yz"]), sharey=ax_xy)
+            ax_yz.imshow(_normalised(cuts.yz, inp.lut, inp.tint), extent=(0, d * a, region.y1 - 0.5, region.y0 - 0.5),
+                         interpolation="nearest", aspect="auto")
+            ax_yz.set_xlim(0, d * a)
+            ax_yz.set_ylim(region.y1 - 0.5, region.y0 - 0.5)
+            _style(ax_yz, ticks=True)
+            ax_yz.set_yticks([])
+            ax_yz.xaxis.tick_top()
+            ax_yz.set_xticks([zs[i] for i in ticks])
+            ax_yz.set_xticklabels(labels)
+            if cuts.yz_labels is not None:
+                _outline(ax_yz, zs, ys, cuts.yz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
+            ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _LINE_PX))
+            if inp.plane is not None:
+                ax_yz.axvline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _LINE_PX))
+        _cross(ax_xy, cuts.x, cuts.y, region, _CROSS_GAP_PX / scale, accent, _px(dpi, _LINE_PX))
+    text = corner_text(inp, plan)
+    if cuts is not None:
+        _draw_text(fig, ax_xz, lay, text, fw, fh)
+    return {"xy": ax_xy, "xz": ax_xz, "yz": ax_yz, "layout": lay, "text": text}
+
+
+def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float) -> None:
+    """The corner block: in the empty cell right of the XZ strip on a desk, inside the XZ strip's top-right corner on a phone
+    (which has no YZ strip, so no empty cell)."""
+    if lay["yz"] is not None:
+        left, top, _w, _h = lay["xz"]
+        x = fw - _PAD
+        y = 1.0 - (top + 4) / fh
+        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=8.5, linespacing=1.4)
+    else:
+        ax_xz.text(0.99, 0.95, "\n".join(sv.stretch_lines(lay["plan"])), transform=ax_xz.transAxes, ha="right", va="top",
+                   color=theme.Colors.text_secondary, fontsize=8)

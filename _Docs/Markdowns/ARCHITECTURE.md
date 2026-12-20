@@ -2487,7 +2487,8 @@ review/
 │   │                                    to a full-width Drawer over the page and gives it back (§2)
 │   ├── feature_registry.py           ← FeatureDescriptor + build_feature_registry (§5.3)
 │   ├── lazy.py                       ← call-time proxy so core never imports a feature
-│   ├── frame_render.py               ← build_frame_rgb: one frame + label mask → RGB
+│   ├── frame_render.py               ← build_frame_rgb: one frame + label mask → RGB; tint_rgb (the Tint rule)
+│   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it)
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -2557,6 +2558,7 @@ review/
 │   ├── size_classes.py               ← two labelled cell-size classes (Cell Gating's rule: outlined in
 │   │                                    Segmentation, counted per nanowell, §6.2j)
 │   ├── channel_roles.py              ← which channel is phase: listed last, never the default plot channel
+│   ├── side_views.py                 ← side views' pure half: XZ / YZ cuts of a stack, the Z stretch rule, the status words
 │   ├── z_view.py                     ← ZView (what the user chose along Z), ZRead (the concrete, hashable read the decode
 │   │                                    door performs, and its cache key), resolve (the one place a z block + field record
 │   │                                    + phase flag become a plane), tiles_note (the sentence under a
@@ -2609,7 +2611,10 @@ review/
 │   │   │                  the scoped region delete + the override writer;
 │   │   │                  volume_view.py = what a whole-volume run adds to
 │   │   │                  Segmentation: which mask is drawn, the plane it
-│   │   │                  opens on, what its cell tools say)
+│   │   │                  opens on, what its cell tools say;
+│   │   │                  _side_views_page.py = the Side views controls, the
+│   │   │                  stack read off the UI thread and the canvas that
+│   │   │                  replaces the image's while on)
 │   │   ├── image_table/  controller.py, tab_view.py, builder_view.py,
 │   │   │                 state.py, grid_layout.py, grid_ops.py,
 │   │   │                 picker_view.py, image_compose.py, facet_view.py,
@@ -19196,6 +19201,20 @@ its input.
   a member does not hold is a stated note, not a decode failure. The Cell Browser's tile tooltip carries the identity token
   (`field_label(..., centre=True)`, `Z:center 6/11`), its count line `tiles_note`'s `VOLUME_TILES_NOTE`, and the popup's first
   line the shared chip of that plane marked as the centre (`field_chip(..., centre=True)`, `Centre plane 7 of 11 · measured as a whole volume`). No projection is offered for a tile.
+- **Side views on the Segmentation page.** A checkable *Side views* button on the tool row (none for a dataset of 2-D images; disabled with
+  the Z bar's `ONE_PLANE` sentence for a field of one plane) swaps the image's scroll area for one matplotlib canvas
+  (`review/core/side_views_figure.py`, Qt-free, in `core` so the Tracking film and Batch Export can draw it too) holding the page's own
+  composed image (`base_rgb`), an XZ strip under it and a YZ strip beside it, sharing its scales. `review/domain/side_views.py` makes
+  the cuts (`side_cuts`: *Cut through the crosshair*, or *Max over the shown region*) from the field's whole raw stack
+  (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; read off the UI thread by
+  `review_image/_side_views_page.py` and kept in `ReviewImageState.side_data`) over the region zoom leaves, centred on the crosshair; the
+  label volume (`volume_mask.label_stack`, the corrections applied) is cut alike in *Cut* mode and each included cell's cut is outlined
+  (focused cell: accent, 2 px). The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
+  smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: … µm per plane` /
+  `Z at true scale` printed in the corner, and `Z spacing unknown: one plane per pixel row` (one plane one pixel tall, no stretch) when the
+  step or pixel size is not recorded. A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
+  receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
+  XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `projection`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines` over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true

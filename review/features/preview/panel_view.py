@@ -77,6 +77,7 @@ review_image_zoom_fit = _lazy(_RI_RENDER, "review_image_zoom_fit")
 review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")
 toggle_selected_review_cell = _lazy(_RI_RENDER, "toggle_selected_review_cell")
 set_on_cutoff = _lazy("review.core.channel_state_controller", "set_on_cutoff")
+build_side_views = _lazy("review.features.image_browser.review_image._side_views_page", "build")
 
 
 def build_review_image_panel(ctx, parent: QWidget) -> None:
@@ -414,6 +415,8 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     label.setFocusPolicy(Qt.ClickFocus)                  # a click on the image puts the Z bar's keys (, and .) in this page
     canvas.setWidget(label)
     il.addWidget(canvas, 1)
+    # Side views: a button on the tool row, two controls in the band, and a canvas that stands in for the image's while on.
+    build_side_views(ctx, inner_layout=il, image_canvas=canvas, tools_row=tools_row, band=ctrl, parent=inner)
 
     # The Z bar: its own row directly under the image, above the tool row (the tool row is an OverflowRow, which would move a
     # stretching slider into its ⋯ menu). Hidden until a refresh finds the dataset holds stacks, so a dataset of 2-D images

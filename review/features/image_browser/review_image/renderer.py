@@ -39,7 +39,9 @@ from review.features.image_browser.review_image.collect import (
     review_collect_timepoints,
     review_norm_fov,
     review_resolve_image_refs,
+    tint_rgb,
 )
+from review.features.image_browser.review_image import _side_views_page as side_views_page
 from review.features.image_browser.review_image import volume_view
 from review.features.image_browser.review_image.worker import request_decode
 
@@ -749,6 +751,7 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
     sync_measured_entry(bar, ctx.widgets.get_or_none("_review_image_phone_show"),
                         reason=NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
     sync_phone_show(ctx)
+    side_views_page.sync(ctx, zf)
 
 
 def sync_phone_show(ctx) -> None:
@@ -865,7 +868,7 @@ def on_z_view_changed(ctx, view) -> None:
     if binder is not None:
         binder.refresh()
     label = ctx.runtime.review_image.label
-    if label is None or not label.isVisible():
+    if label is None or not (label.isVisible() or side_views_page.is_shown(ctx)):      # the side views stand in for the image
         return
     shown = _shown_field(ctx)
     if shown is None:
@@ -1093,18 +1096,7 @@ def draw_review_image(
             above_mask = _np.isin(center, above_arr)
             rgb[above_mask] = _np.array([255, 255, 255], dtype=_np.uint8)
     else:
-        tint = state.review_image.tint_color
-        tr, tg, tb = (max(0, min(255, int(c))) for c in tint)
-        rgb = _np.empty((h, w, 3), dtype=_np.uint8)
-        if (tr, tg, tb) == (255, 255, 255):
-            rgb[..., 0] = base
-            rgb[..., 1] = base
-            rgb[..., 2] = base
-        else:
-            base_f = base.astype(_np.float32)
-            rgb[..., 0] = _np.clip(base_f * (tr / 255.0), 0, 255).astype(_np.uint8)
-            rgb[..., 1] = _np.clip(base_f * (tg / 255.0), 0, 255).astype(_np.uint8)
-            rgb[..., 2] = _np.clip(base_f * (tb / 255.0), 0, 255).astype(_np.uint8)
+        rgb = tint_rgb(base, state.review_image.tint_color)
 
         included_ids = [int(nid) for nid, inc in include_by_nid.items() if inc]
         if included_ids:
@@ -1145,6 +1137,7 @@ def draw_review_image(
         rgb[focus if dash is None else focus & dash] = sel_color
 
     _draw_crop_outline(ctx, rgb)
+    state.review_image.side_included = frozenset(int(nid) for nid, inc in include_by_nid.items() if inc)
     ctx.runtime.review_image.base_rgb = _np.ascontiguousarray(rgb)
     state.review_image.base_pil = (
         _PILImage.fromarray(rgb, mode="RGB") if _PIL_AVAILABLE else None
@@ -1153,11 +1146,11 @@ def draw_review_image(
         state.review_image.zoom = 1.0
         state.review_image.pan_x = 0.0
         state.review_image.pan_y = 0.0
-    render_review_image_display(ctx)
     label = ctx.runtime.review_image.label
     if label is not None:
         label._mask_arr = None if unmeasured else center      # no mask: the hover and a click find no cell
         label._raw_arr = arr
+    render_review_image_display(ctx)
     apply_review_image_cursor(ctx)
     suffix = f"  ·  highlighted nucleus {sel_nid}" if sel_nid is not None else ""
     status = ctx.widgets.get_or_none("_review_image_status")
@@ -1180,7 +1173,7 @@ def draw_review_image(
             text = (
                 f"Showing channel {state.channel.active_image_channel.upper()} with included cell boundaries.{suffix}"
             )
-        text = f"{text}{_scan_shortfall_suffix(ctx)}{_edit_notice_suffix(ctx)}"
+        text = side_views_page.say(ctx, f"{text}{_scan_shortfall_suffix(ctx)}{_edit_notice_suffix(ctx)}")
         legend = _exclusion_legend_html(
             ctx, exclusion_reasons,
             on=bool(getattr(state.review_image, "show_exclusion_layers", False)))
@@ -1367,6 +1360,7 @@ def render_review_image_display(ctx, *, pan_only: bool = False) -> None:
         if vp is not None:
             vp.repaint()
     refresh_review_image_zoom_label(ctx)
+    side_views_page.redraw(ctx)               # the side views' region follows the zoom
     if _debug_flags.review_image_channel_switch_debug_enabled():
         _logger.debug(
             "[RI-CHSW step 7] render_review_image_display done img=%sx%s shown=%sx%s scale=%.4f rebuild=%s",
@@ -2012,3 +2006,6 @@ def next_zoom_step(cur: float, direction: int) -> float:
         return below[-1] if below else _ZOOM_STEPS[0]
     return cur
 
+
+side_views_page.bind(shown_field=_shown_field, focused_nucleus=_focused_nucleus_here, resolve_lut=review_image_resolve_lut,
+                     refresh=refresh_review_image_ctx, zoom_step=review_image_zoom_step)

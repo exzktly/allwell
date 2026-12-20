@@ -661,6 +661,23 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
     return read
 
 
+def field_stack(ref, *, convert=None) -> np.ndarray | None:
+    """*ref*'s whole stack as ``ZYX``, each page decoded through the decode door (one page at a time, so the decode cache holds
+    the planes the Z bar steps through), each passed through *convert* when given; ``None`` when a page does not decode or the
+    member holds none. The one reader of a member's every plane: the label stack and the side views' intensity stack."""
+    import numpy as np
+
+    from review.data.image_repository import ImageRepository
+
+    pages = []
+    for page in range(ImageRepository.page_count(ref)):
+        arr = ImageRepository.array(ref, greyscale=True, z=ZRead("plane", page))
+        if arr is None:
+            return None
+        pages.append(convert(arr) if convert is not None else np.asarray(arr))
+    return np.stack(pages) if pages else None
+
+
 def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | None:
     """One reference frame as the run reduces it, greyscale at native depth.
 

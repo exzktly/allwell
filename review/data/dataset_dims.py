@@ -206,6 +206,38 @@ def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int |
     return kept, (total if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else None)
 
 
+def stated_pixel_size_um(z_block: dict | None, record: dict | None) -> float | None:
+    """The XY pixel size in micrometres, in the order a run states it (``pipeline.zstack_volume.stated_scale``): the one the
+    run was given (the sidecar's ``z`` block, when a whole-volume run was entered one), else the acquisition *record*'s, else
+    ``None``."""
+    from util.acquisition_record import recorded_pixel_size_um
+
+    stated = (z_block or {}).get("pixel_size_um")
+    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
+        return float(stated)
+    return recorded_pixel_size_um(record)
+
+
+def dataset_scale(ctx) -> tuple[float | None, float | None]:
+    """``(um_per_px, um_per_plane)`` of the open dataset, each ``None`` when the run and the acquisition record do not state it:
+    the XY pixel size (:func:`stated_pixel_size_um`) and the micrometres between two **stored** planes, which is
+    ``util.acquisition_record.um_per_plane_index`` (between two acquired planes, the one conversion every Z distance in the app
+    is made with) times the acquired planes between neighbouring stored ones (a file a converter cut: 1 when none is cut, and
+    ``None`` for a cut whose kept planes are not evenly spaced, which no one number describes). The acquisition record is the
+    dataset's loaded copy (:func:`source_planes`)."""
+    from util.acquisition_record import effective_z_step, um_per_plane_index
+
+    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}
+    z_block = info.get("z") or {}
+    record = getattr(ctx.state.dataset, "acquisition_record", None)
+    entered = z_block.get("z_step_um")
+    entered = float(entered) if isinstance(entered, (int, float)) and not isinstance(entered, bool) and entered > 0 else None
+    per_index = um_per_plane_index(record, entered)
+    kept = source_planes(ctx)[0]
+    gap, _reason = effective_z_step(per_index, kept) if per_index is not None else (None, None)
+    return stated_pixel_size_um(z_block, record), gap
+
+
 def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...] | None:
     """The plane *numbers* (from 1, the acquisition's own) of a file's *depth* pages, or ``None`` when the file's own order
     is the acquisition's (no cut, or a cut whose record does not describe a file of this depth)."""

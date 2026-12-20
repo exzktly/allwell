@@ -9199,6 +9199,18 @@ showing another image: the plane the channel does not have, a file that is corru
 installation cannot decode, a field whose input folder is missing (`Planes need the dataset's in/ folder.`), or a field stored as one
 page (the bar is greyed with that reason).
 
+**Side views.** On a dataset of stacks, press **Side views** (on the tool row under the image) to see the stack from the side: a
+strip under the image shows the planes down and x across (XZ), and a strip to its right shows y down and the planes across (YZ),
+cut through a crosshair. Click the image to move the crosshair; the Z bar's plane is drawn as a line in both strips; zoom narrows the
+region the strips cover. **Side views show** chooses *Cut through the crosshair* (the row and column through it) or *Max over the shown
+region* (the brightest value over the region, which shows every cell in it but outlines none). **Follow selected cell** (on by default)
+puts the crosshair on the cell you select. On a whole-volume run each cell the cut passes through is outlined in the strips. Z is drawn
+at true scale; where that would make a strip thinner than 96 pixels it is stretched by the smallest whole factor that reaches 96, and the
+corner says so (`Z stretched ×3`, `true: 2 µm per plane`). A dataset that does not record its Z step is drawn one plane per pixel row
+and says `Z spacing unknown: one plane per pixel row`. While Side views are on, the image's own cell tools (Delete cell, Crop cells,
+click-to-select) are not available; turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
+one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
+
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
 measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
 **Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys

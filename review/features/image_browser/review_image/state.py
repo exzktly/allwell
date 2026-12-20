@@ -112,6 +112,28 @@ class ReviewImageState:
     z_decode_seq: int = 0
     #: The bridges of the Z step's workers still running. A garbage-collected bridge never delivers, so they are held here.
     z_bridges: list = field(default_factory=list)
+    #: Side views (an XZ strip under the image and a YZ strip to its right, cut at a crosshair): whether the page shows them, which
+    #: of ``review.domain.side_views.MODES`` they cut by, whether the crosshair follows the focused cell, and where it is (an image
+    #: pixel; ``None`` until the first click or follow, when it is the image's centre). ``side_followed_nid`` is the cell the
+    #: crosshair last centred on, so a click that moves it is not undone by the next redraw. Session-only.
+    side_views: bool = False
+    side_mode: str = "cut"
+    side_follow: bool = True
+    side_x: int | None = None
+    side_y: int | None = None
+    side_followed_nid: int | None = None
+    #: Whether the page is in its phone form (XZ strip only), which the strip control's declared form sets.
+    side_phone: bool = False
+    #: ``(key, stack, labels)``: the shown field's whole stack (``ZYX``) and its label volume (``None`` for a dataset of one mask
+    #: per image), and the key they were read for. The bridges of the workers reading one (a garbage-collected bridge never
+    #: delivers), the key a read is under way for, the ids of the included cells and the plane frame of the last refresh.
+    side_data: tuple | None = None
+    side_loading: object = None
+    side_bridges: list = field(default_factory=list)
+    side_included: frozenset | None = None
+    side_zf: object = None
+    #: The status line's text before the side-views sentence replaced its first sentence, so a click can say it again.
+    side_base_text: str = ""
     # Per-(channel, flatfield-mode) cache of the recomputed mean-1 flat-field
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
@@ -174,6 +196,9 @@ class ReviewImageState:
         self.has_stacks = None
         self.source_planes = None
         self.z_warm.clear()
+        self.side_data = None
+        self.side_loading = None
+        self.side_x = self.side_y = self.side_followed_nid = None
 
 
 @dataclass

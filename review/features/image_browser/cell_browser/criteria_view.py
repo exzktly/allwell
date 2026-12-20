@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from core.safe import swallowed
 from review.features.image_browser.cell_browser import controller as ctl
+from review.domain.ratio_models import is_ratio_key
 from review.features.image_browser.cell_browser.collect import (
     cell_browser_source_wells,
     enumerate_properties,
@@ -450,27 +451,42 @@ def cell_browser_sidebar_refresh(ctx) -> None:
     """Repopulate criteria property combos + timepoint/FOV options from the
     current dataset + selection (called on tab show / dataset load)."""
     _refresh_source_items(ctx)
-    # property combos
+    # property combos. Decide every row first, then rebuild: a column kept because another of the gallery's wells has
+    # it is offered in every row's menu, not only in the rows after the one that found it.
     props = enumerate_properties(ctx)
     present = {col for col, _label in props}
-    ratio_keys = set(getattr(ctx.state.channel, "ratio_index", None) or {})
-    in_selection: set[str] | None = None            # read lazily: only a column the first well lacks needs it
-    removed: list[str] = []
-    for entry in list(ctx.runtime.cell_browser.criteria_rows or []):
+    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    in_wells: set[str] | None = None                # read lazily, and never for a ratio
+    rows = list(ctx.runtime.cell_browser.criteria_rows or [])
+    gone: list = []
+    for entry in rows:
         combo = entry[0]
         cur = combo.currentData()
-        if cur and cur not in present and cur not in ratio_keys:
-            if in_selection is None:
-                in_selection = source_columns(ctx)
-            if cur in in_selection:                 # another selected well has it: keep the row on its column
-                present = present | {cur}
-                props = [*props, (cur, combo.currentText() or str(cur))]
-        if cur and cur not in present:
-            # The row's column no longer exists (a ratio deleted or renamed, a selection whose wells lack it). Keeping
-            # the row would re-target it to the first property and keep its bounds on a different measurement.
-            removed.append(combo.currentText() or str(cur))
-            _remove_row(ctx, entry)
+        if not cur or cur in present:
             continue
+        if is_ratio_key(cur):
+            # A ratio is a definition, not a column of any well: it exists exactly while it is defined.
+            if cur not in ratios:
+                gone.append(entry)
+            continue
+        if in_wells is None:
+            in_wells = source_columns(ctx)
+        if cur in in_wells:                         # another of the gallery's wells has it: keep the row on its column
+            present.add(cur)
+            props.append((cur, combo.currentText() or str(cur)))
+        else:
+            gone.append(entry)
+    removed: list[str] = []
+    for entry in gone:
+        # The row's column no longer exists (a ratio deleted or renamed, wells that lack it). Keeping the row would
+        # re-target it to the first property and keep its bounds on a different measurement.
+        removed.append(entry[0].currentText() or str(entry[0].currentData()))
+        _remove_row(ctx, entry)
+    for entry in rows:
+        if entry in gone:
+            continue
+        combo = entry[0]
+        cur = combo.currentData()
         combo.blockSignals(True)
         combo.clear()
         for col, label in props:

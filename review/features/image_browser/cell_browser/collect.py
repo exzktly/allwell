@@ -110,12 +110,21 @@ class CellDescriptor:
     spot_count: int | None = None
 
 
+def _probe_wells(ctx) -> list[str]:
+    """The wells whose columns describe the page: the gallery's own wells, else every loaded well.
+
+    One rule for every question about which columns the Cell Browser can filter on (``_sample_df``,
+    :func:`source_columns`), and it is the gallery's: :func:`cell_browser_source_wells` follows the visible groups in
+    group mode and the plate selection otherwise, so a stale ``selected_wells`` under groups cannot decide which
+    properties are offered. It falls back to every loaded well when that is empty (every group hidden), so the picker
+    still describes the dataset.
+    """
+    return cell_browser_source_wells(ctx) or list(ctx.state.dataset.well_paths.keys())
+
+
 def _sample_df(ctx) -> pd.DataFrame | None:
-    """The first selected (else first loaded) well's frame, for column probing."""
-    sel = [lbl for lbl in ctx.state.selection.selected_wells
-           if lbl in ctx.state.dataset.well_paths]
-    order = sel or list(ctx.state.dataset.well_paths.keys())
-    for lbl in order:
+    """The first of :func:`_probe_wells` with rows, for column probing."""
+    for lbl in _probe_wells(ctx):
         df = get_rows(ctx, lbl)
         if df is not None and not df.empty:
             return df
@@ -123,16 +132,16 @@ def _sample_df(ctx) -> pd.DataFrame | None:
 
 
 def source_columns(ctx) -> set[str]:
-    """Every column present in any selected (else any loaded) well's frame.
+    """Every column present in any of :func:`_probe_wells`.
 
-    ``_sample_df`` probes the first well only; a column that exists in a later selected well is still a column of the
-    selection, so a criterion on it must not be called gone."""
-    sel = [lbl for lbl in ctx.state.selection.selected_wells if lbl in ctx.state.dataset.well_paths]
+    ``_sample_df`` probes one well; a column that exists in another of the gallery's wells is still a column of the
+    page, so a criterion on it must not be called gone. Read through ``narrow_rows.well_column_names``: a held frame's
+    columns, else the Parquet schema, so asking this of a large plate reads no rows when the caches are current."""
+    from review.data.narrow_rows import well_column_names
+
     cols: set[str] = set()
-    for lbl in sel or list(ctx.state.dataset.well_paths.keys()):
-        df = get_rows(ctx, lbl)
-        if df is not None and not df.empty:
-            cols.update(str(c) for c in df.columns)
+    for lbl in _probe_wells(ctx):
+        cols |= well_column_names(ctx, lbl)
     return cols
 
 

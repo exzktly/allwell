@@ -316,32 +316,143 @@ def test_two_removed_criteria_are_said_in_one_line(qtbot, world):
     assert said == [" ".join(f"Criterion on {props[k]} removed: that column no longer exists." for k in keys)]
 
 
-def test_a_column_only_a_later_selected_well_has_keeps_its_row(qtbot, world, monkeypatch):
-    """``enumerate_properties`` probes the first selected well only. The wrong implementation: removing the row
-    because that first well lacks the column."""
+# -- Round 5: which wells decide that a column exists, and what that costs ----------------------------------------
+#
+# Two wells, A1 without ``shape_solidity`` and B1 with it. Every fixture below is built so that the right well set
+# and a wrong one give different answers: a stale ``selected_wells`` naming A1 while the gallery's groups show B1,
+# no selection at all, every group hidden.
+
+
+def _plate(ctx, monkeypatch, *, selected, groups):
+    """Two wells; *groups* ``None`` means no sample-definition groups, else the wells the visible groups hold."""
+    from types import SimpleNamespace
+
     import pandas as pd
 
+    from review.data import narrow_rows
     from review.features.image_browser.cell_browser import collect as K
+
+    frames = {"A1": pd.DataFrame({"shape_area": [1.0]}),
+              "B1": pd.DataFrame({"shape_area": [1.0], "shape_solidity": [0.5]})}
+    read: list[str] = []
+    monkeypatch.setattr(ctx.state.dataset, "well_paths", {"A1": "a", "B1": "b"})
+    monkeypatch.setattr(ctx.state.selection, "selected_wells", list(selected))
+    monkeypatch.setattr(ctx.state.selection, "selections", {"g": object()} if groups is not None else {})
+    monkeypatch.setattr(K, "plot_replicate_sets", lambda _c: [SimpleNamespace(wells=list(groups or []))])
     from review.features.image_browser.cell_browser import criteria_view as V
 
-    ctx = _page(qtbot, world, "Cell Browser")
-    cb = ctx.runtime.cell_browser
-    frames = {"A1": pd.DataFrame({"area": [1.0]}), "B1": pd.DataFrame({"area": [1.0], "solidity": [0.5]})}
-    monkeypatch.setattr(ctx.state.dataset, "well_paths", {"A1": "a", "B1": "b"})
-    monkeypatch.setattr(ctx.state.selection, "selected_wells", ["A1", "B1"])
     monkeypatch.setattr(K, "get_rows", lambda _c, w: frames[w])
-    monkeypatch.setattr(V, "get_rows", lambda _c, w: frames[w])
-    V._add_row(ctx, "area")
-    combo = cb.criteria_rows[0][0]
-    combo.addItem("solidity", userData="solidity")
-    combo.setCurrentIndex(combo.findData("solidity"))
+    monkeypatch.setattr(V, "get_rows", lambda _c, w: frames[w])     # the FOV list later in the same refresh
+    monkeypatch.setattr(narrow_rows, "well_column_names", lambda _c, w: read.append(w) or set(frames[w].columns))
+    return read
+
+
+def _row_on(ctx, column: str, label: str):
+    from review.features.image_browser.cell_browser import criteria_view as V
+
+    V._add_row(ctx, "shape_area")
+    combo = ctx.runtime.cell_browser.criteria_rows[-1][0]
+    if combo.findData(column) < 0:
+        combo.addItem(label, userData=column)
+    combo.setCurrentIndex(combo.findData(column))
+    return combo
+
+
+def _refresh(ctx) -> list[str]:
+    from review.features.image_browser.cell_browser import criteria_view as V
+
     said: list[str] = []
     ctx.notify.set_status = said.append
-    monkeypatch.setattr(V, "enumerate_properties", lambda _c: [("area", "area")])    # the first well's picker
     V.cell_browser_sidebar_refresh(ctx)
-    assert len(cb.criteria_rows) == 1 and cb.criteria_rows[0][0].currentData() == "solidity"
-    assert said == []
+    return said
 
-    monkeypatch.setattr(ctx.state.selection, "selected_wells", ["A1"])               # now no selected well has it
-    V.cell_browser_sidebar_refresh(ctx)
-    assert cb.criteria_rows == [] and said == ["Criterion on solidity removed: that column no longer exists."]
+
+@pytest.mark.parametrize("selected, groups", [
+    pytest.param(["A1"], ["B1"], id="groups-with-a-stale-selection"),
+    pytest.param([], None, id="no-selection"),
+    pytest.param(["A1"], [], id="every-group-hidden"),
+])
+def test_a_column_one_of_the_gallery_s_wells_has_keeps_its_row(qtbot, world, monkeypatch, selected, groups):
+    """A row on ``shape_solidity`` (B1 only) is kept whenever B1 is among the wells the gallery draws from. The wrong
+    implementations: probing the plate selection (the stale A1) instead of the gallery's wells, and no fallback to every
+    loaded well when every group is hidden."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    _plate(ctx, monkeypatch, selected=selected, groups=groups)
+    _row_on(ctx, "shape_solidity", "Solidity")
+    said = _refresh(ctx)
+    rows = ctx.runtime.cell_browser.criteria_rows
+    assert [r[0].currentData() for r in rows] == ["shape_solidity"] and said == []
+
+
+def test_a_column_none_of_the_gallery_s_wells_has_is_removed(qtbot, world, monkeypatch):
+    """The other side: the groups show A1 only, and a stale selection names B1, which has the column. The wrong
+    implementation (probing the selection) keeps a row on a column no well in the gallery has."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    _plate(ctx, monkeypatch, selected=["B1"], groups=["A1"])
+    _row_on(ctx, "shape_solidity", "Solidity")
+    said = _refresh(ctx)
+    assert ctx.runtime.cell_browser.criteria_rows == []
+    assert said == ["Criterion on Solidity removed: that column no longer exists."]
+
+
+def test_the_property_picker_describes_the_gallery_s_wells_not_a_stale_selection(qtbot, world, monkeypatch):
+    """``_sample_df`` shares the well rule: with groups showing B1 and a stale selection naming A1, the picker offers
+    B1's Solidity. The wrong implementation: ``_sample_df`` probing ``selected_wells`` first."""
+    from review.features.image_browser.cell_browser.collect import enumerate_properties
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    _plate(ctx, monkeypatch, selected=["A1"], groups=["B1"])
+    assert "shape_solidity" in dict(enumerate_properties(ctx))
+
+
+def test_a_kept_column_is_offered_in_every_row_not_only_the_rows_after_it(qtbot, world, monkeypatch):
+    """Two rows, the first on Area, the second on Solidity (kept because B1 has it). Both menus offer Solidity. The
+    wrong implementation: rebuilding each menu inside the loop that discovers the extra column, so the first row's
+    menu was built before Solidity was added."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    _plate(ctx, monkeypatch, selected=["A1", "B1"], groups=None)
+    first = _row_on(ctx, "shape_area", "Area")
+    _row_on(ctx, "shape_solidity", "Solidity")
+    _refresh(ctx)
+    assert first.findData("shape_solidity") >= 0 and first.currentData() == "shape_area"
+
+
+def test_a_deleted_ratio_reads_no_well(qtbot, world, monkeypatch):
+    """A ratio is a definition, not a column of any well, so judging a deleted one reads nothing: on a large plate
+    with nothing selected a scan reloads every well on the UI thread. The wrong implementation: sending a ratio key
+    that is no longer defined to the well scan, which removes it too, but only after reading the plate."""
+    from review.core.channel_state_controller import set_ratio_metrics
+    from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.registry import _activate_cell_browser
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    _two_ratios(ctx)
+    _activate_cell_browser(ctx)
+    for key in [k for k, _l in V.enumerate_properties(ctx) if k.startswith("ratio")]:
+        V._add_row(ctx, key)
+    assert len(ctx.runtime.cell_browser.criteria_rows) == 2
+    scanned: list = []
+    monkeypatch.setattr(V, "source_columns", lambda c: scanned.append(1) or set())
+    set_ratio_metrics(ctx, [])
+    said = _refresh(ctx)
+    assert ctx.runtime.cell_browser.criteria_rows == [] and len(said) == 1
+    assert scanned == [], "a deleted ratio was judged by scanning the wells"
+
+
+def test_well_column_names_reads_the_schema_not_the_rows(qtbot, world, monkeypatch):
+    """A well not in the row cache is answered from its Parquet cache's schema: no ``get_rows``, nothing put back in
+    the row cache. The wrong implementation: reading the whole frame to learn its column names."""
+    from review.data import data_loading
+    from review.data.narrow_rows import well_column_names
+    from tests.test_tracking_mask_projector import WELL
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cache = ctx.state.dataset.cache
+    held = {str(c) for c in cache[WELL].columns}
+    assert well_column_names(ctx, WELL) == held                     # held: the frame's own columns
+    del cache[WELL]
+    read: list = []
+    monkeypatch.setattr(data_loading, "get_rows", lambda *_a, **_k: read.append(1))
+    names = well_column_names(ctx, WELL)
+    assert read == [] and WELL not in cache
+    assert names and names <= held

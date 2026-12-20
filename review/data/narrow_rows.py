@@ -206,3 +206,30 @@ def narrow_rows(ctx, label: str, want: Iterable[str] | None) -> pd.DataFrame:
         return get_rows(ctx, label)
     run_projectors(_detached(ctx, label, frame), label)
     return frame
+
+
+def well_column_names(ctx, label: str) -> set[str]:
+    """The column names of well *label*'s frame, read as cheaply as the well allows.
+
+    The held frame's columns when the row cache has the well; else the names in its current Parquet cache's schema
+    (no rows read, nothing put in or evicted from the row cache); else (no current cache, or no pyarrow) the whole
+    frame through :func:`get_rows`, which also writes that cache. A question about which columns exist never needs
+    the rows, so a caller asking it of every well of a large plate pays a schema read per well rather than a frame.
+    The names are the measurement table's: the verdict columns the projectors add to a loaded frame appear only when
+    the frame is held or read whole.
+    """
+    from review.data.data_loading import get_rows
+    from review.data.parquet_cache import cached_column_names
+
+    dataset = ctx.state.dataset
+    cache = getattr(dataset, "cache", None)
+    held = cache.get(label) if cache is not None else None
+    if held is not None:
+        return {str(c) for c in held.columns}
+    path = (getattr(dataset, "well_paths", None) or {}).get(label)
+    if path is not None:
+        names = cached_column_names(Path(path))
+        if names is not None:
+            return set(names)
+    df = get_rows(ctx, label)
+    return set() if df is None else {str(c) for c in df.columns}

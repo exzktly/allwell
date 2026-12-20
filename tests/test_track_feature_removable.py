@@ -398,6 +398,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                         "``review.data.effective_mask``) only through ``pytest.importorskip`` in three helpers "
                                         "the tests that address edits by plane call first, which skip those tests when the feature "
                                         "is absent; the loader, signature and page tests do not name it",
+    "tests/test_track_end_to_end.py": "reaches the tracking feature's ``collect`` only through a module-level "
+                                      "``pytest.importorskip``, which skips the whole file when the feature is absent",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",

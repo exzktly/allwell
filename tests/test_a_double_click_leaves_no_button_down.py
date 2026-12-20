@@ -10,6 +10,7 @@ import ast
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
@@ -27,6 +28,17 @@ class _Hover(QWidget):
 
     def enterEvent(self, event):
         self.entered += 1
+
+
+def _pointer_state() -> str:
+    """What Qt's process-wide pointer state is right now, for a failure message that names what an earlier test left.
+
+    Read only, never reset: resetting at the start of the test would hide the leak this file exists to catch.
+    """
+    popup, grabber = QApplication.activePopupWidget(), QWidget.mouseGrabber()
+    visible = [type(w).__name__ for w in QApplication.topLevelWidgets() if w.isVisible()]
+    return (f"buttons held={QGuiApplication.mouseButtons()}, cursor at {QCursor.pos()}, open popup={popup}, "
+            f"mouse grabber={grabber}, visible top-level windows={visible}")
 
 
 def _a_later_window_sees_the_pointer_arrive(qtbot, click) -> bool:
@@ -53,7 +65,8 @@ def _a_later_window_sees_the_pointer_arrive(qtbot, click) -> bool:
 
 
 def test_a_window_shown_after_a_double_click_still_sees_the_pointer_arrive(qtbot):
-    assert _a_later_window_sees_the_pointer_arrive(qtbot, double_click)
+    before = _pointer_state()
+    assert _a_later_window_sees_the_pointer_arrive(qtbot, double_click), f"pointer state on entry: {before}"
 
 
 def test_the_raw_double_click_is_the_one_that_does_not(qtbot):
@@ -78,6 +91,49 @@ def raw_double_clicks(tree: ast.AST) -> list[int]:
         elif isinstance(n, ast.ImportFrom) and any(a.name == "mouseDClick" for a in n.names):
             lines.append(n.lineno)
     return lines
+
+
+def unreleased_presses(tree: ast.AST) -> list[tuple[str, int]]:
+    """``(function name, line)`` of each function in *tree* that calls ``mousePress`` more often than ``mouseRelease``.
+
+    Qt's process-wide button state is set by ``QTest.mousePress`` / ``qtbot.mousePress`` and cleared only by a
+    ``mouseRelease`` (a ``mouseClick`` does both). A test that presses and, because an assertion raised in between,
+    never releases leaves a button down for every later test in the worker -- the failure that
+    ``test_a_window_shown_after_a_double_click_still_sees_the_pointer_arrive`` reports.
+
+    Decidable: the count of the two attribute names (any receiver, so ``QTest``, an alias and ``qtbot`` all count) inside
+    one function body, nested functions counted with their own. Not decidable here, and not claimed: whether the release
+    sits in a ``finally`` (a release after an assert still counts as paired, and an assert that raises first skips it),
+    a press or release reached through a helper in another function, and events built by hand with ``QMouseEvent`` and
+    sent straight to a widget (those never reach Qt's button state, so they leak nothing).
+    """
+    found = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        own, stack = [], list(fn.body)
+        while stack:
+            n = stack.pop()
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                continue
+            own.append(n)
+            stack.extend(ast.iter_child_nodes(n))
+        attrs = [n for n in own if isinstance(n, ast.Attribute)]
+        presses = [n.lineno for n in attrs if n.attr == "mousePress"]
+        releases = [n for n in attrs if n.attr == "mouseRelease"]
+        if len(presses) > len(releases):
+            found.append((fn.name, presses[0]))
+    return found
+
+
+def test_no_test_presses_a_button_it_does_not_release():
+    here = Path(__file__).parent
+    offenders = []
+    for path in sorted(here.glob("*.py")):
+        if path.name == Path(__file__).name:
+            continue
+        offenders += [f"{path.name}:{ln} ({name})" for name, ln in unreleased_presses(parse_source(path))]
+    assert offenders == [], f"a press with no release in the same function leaves a button down: {offenders}"
 
 
 def test_no_test_calls_the_raw_double_click():

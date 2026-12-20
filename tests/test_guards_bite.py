@@ -8313,3 +8313,29 @@ def test_raw_double_click_guard_clears_the_helper_and_a_single_click():
     body = ("from PySide6.QtTest import QTest\nfrom tests._qt_input import double_click\n\n"
             "def t(w):\n    double_click(w, 1, 0, None)\n    QTest.mouseClick(w, 1)\n")
     assert raw_double_clicks(ast.parse(body)) == []
+
+
+@pytest.mark.parametrize("body", [
+    "from PySide6.QtTest import QTest\n\ndef t(w):\n    QTest.mousePress(w, 1)\n    assert w.armed\n",
+    "def t(qtbot, w):\n    qtbot.mousePress(w, 1)\n",
+    "from PySide6.QtTest import QTest as T\n\ndef t(w):\n    T.mousePress(w, 1)\n    T.mousePress(w, 2)\n    T.mouseRelease(w, 1)\n",
+    "def outer(qtbot, w):\n    def inner():\n        qtbot.mouseRelease(w, 1)\n    qtbot.mousePress(w, 1)\n",
+], ids=["no-release", "qtbot", "two-presses-one-release", "release-only-in-a-nested-function"])
+def test_unreleased_press_guard_catches_each_shape(body):
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import unreleased_presses
+
+    assert len(unreleased_presses(ast.parse(body))) == 1
+
+
+def test_unreleased_press_guard_clears_a_pair_a_click_and_hand_built_events():
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import unreleased_presses
+
+    body = ("from PySide6.QtTest import QTest\n\n"
+            "def paired(w):\n    QTest.mousePress(w, 1)\n    QTest.mouseRelease(w, 1)\n"
+            "def clicked(w):\n    QTest.mouseClick(w, 1)\n"
+            "def by_hand(w, ev):\n    w.mousePressEvent(ev)\n")
+    assert unreleased_presses(ast.parse(body)) == []

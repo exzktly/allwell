@@ -186,6 +186,7 @@ UI_LANE_FILES: dict[str, str] = {
 NANOWELL_E2E_FILES = {
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
     "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks (tracker N1), and a run under One plane through the task that watches its opens, its tile cache and its thread sizing (tracker N2); about 80 s",
+    "test_zstack_nanowell_volume_run.py": "a Whole volume run on rendered seven-plane stacks with known answers, end to end through process_microscopy.main: counts per nanowell (a cell over three planes, a stacked pair, a seam cell, a leaning cell), integrated fluorescence, volumes and Z centres, confluence and focus on the locating plane, and the 2-D path unchanged (tracker N12); about 30 s",
     "test_zstack_nanowell_preview.py": "Test detection on rendered stacks: locates on the run's geometry images, counts on the named plane, says which planes, refuses a short stack, and under Whole volume counts a 3-D cell once and outlines its footprint (tracker N6); about 150 s",
     "test_nanowell_empty_well_background_run.py": "fluorescence above the empty well's floor, through the real run; 200 s",
     "test_nanowell_confluence_reference_run.py": "confluence read against a named empty well, through the real run",

@@ -28966,6 +28966,22 @@ you're in before you type the command.
     for byte, and a remembered render against a fresh one, with each caller
     handed its own arrays; then each against a time bound its slow form
     overshoots several times over.
+    The Z-stack work's stacks have a 3-D painter held the same way:
+    `tests/_nanowell_stack.paint_cell_3d` adds an ellipsoid (an XY radius in
+    pixels, a Z radius in planes, a centre between planes if need be) to every
+    tile stack that sees it, optionally with a known per-voxel excess into the
+    same voxels of a fluorescence stack, and returns the voxels it painted per
+    tile. It tests only each ellipsoid's bounding box, and the cheapness file
+    holds it to an oracle that tests every voxel of every stack and to a time
+    bound (0.006 s measured for 100 cells, 0.5 s allowed, the oracle 30 s).
+    `tests/test_zstack_nanowell_volume_run.py` runs a Whole volume well of
+    rendered seven-plane stacks, with cells painted by it, through
+    `process_microscopy.main` with a 3-D threshold segmenter in Cellpose's place,
+    and asserts counts, integrated fluorescence, volumes, Z centres, and
+    confluence and focus on the locating plane against what was painted (about
+    30 s). A painted cell adds only 1.0 to the phase stack because a stronger
+    one, painted on a blurred plane, has sharp edges that move a tile's best
+    focus off the real focus plane.
   - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~1,030 tests in sixty-three
     files). Every other nanowell test: the Analyze form's Nanowells section, the
     Nanowells page and its views, the Playground's array search, Review's

@@ -102,7 +102,7 @@ def paint_cell_planes(rendered, stacks: dict, site_um, planes: slice, *, dx_um=0
 
 
 def paint_cell_3d(rendered, stacks: dict, site_um, *, z_centre: float, z_radius_planes: float, dx_um=0.0, dy_um=0.0,
-                  radius_px=4.0, amount=3.0, fluor: dict | None = None, fluor_amount=5.0) -> dict:
+                  radius_px=4.0, amount=0.35, fluor: dict | None = None, fluor_amount=5.0) -> dict:
     """Add a bright ellipsoid to the tiles of *stacks* (``tile id -> ZYX``, from :func:`stack_tiles`) that see
     ``site_um + (dx, dy)``, and return ``tile id -> the voxels it painted there`` (0 for a tile that does not see it).
 

@@ -163,7 +163,7 @@ def test_stack_tiles_focus_plane_is_the_rendered_tile():
 
 
 def _paint_3d_by_whole_stack(rendered, stacks, site_um, *, z_centre, z_radius_planes, dx_um=0.0, dy_um=0.0,
-                             radius_px=4.0, amount=3.0, fluor=None, fluor_amount=5.0):
+                             radius_px=4.0, amount=0.35, fluor=None, fluor_amount=5.0):
     """The 3-D painter as first written: every voxel of every stack tested. The oracle for ``paint_cell_3d``."""
     cx, cy = site_um[0] + dx_um, site_um[1] + dy_um
     counts = {}

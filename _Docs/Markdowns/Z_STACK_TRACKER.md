@@ -1710,6 +1710,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q183 | Side views where the strips cannot match the Stage (projected, one-plane or strided runs; a Stage with no corrected stack) | Apply what can be applied (flat field per plane); otherwise draw the raw planes and say "Strips show the raw planes: this run kept no corrected stack." on the figure and in the status line | R17a | user |
 | Q184 | K9 Apply notice wording | The split sentence names the timepoint ("cell 1 at 00h30m would be split in two …"); "<track problem> Also not applied: <refusals>." approved | K9 | user |
 | Q185 | A Cell Browser criteria row whose column the newly loaded dataset lacks (today silently retargeted to the first property, keeping its bounds) | A dataset load clears the criteria rows | R32 | user |
+| Q186 | K9: a returned cell whose edit would leave it in three or more pieces was told it "would be split in two" | Count-free: "cell 1 at 00h30m would be split apart (planes 1, 3, 5); edit it one plane at a time in Motile Tracker" | K9 | user |
 
 ## 8b. Questions held for the user
 

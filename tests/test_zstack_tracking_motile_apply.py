@@ -242,6 +242,31 @@ def test_a_split_is_counted_over_the_stacks_pages_on_a_strided_volume(monkeypatc
         "cell 1 at 00h00m would be split apart (planes 1, 5, 7); edit it one plane at a time in Motile Tracker")
 
 
+def test_a_split_is_counted_over_the_stacks_pages_on_an_uneven_cut(monkeypatch):
+    """Rules out rescaling plane gaps by a stride: an uneven cut (planes 1, 2, 3, 7, 8) has no single step. A cell on page 0
+    that paints planes 3 and 7 and deletes plane 1 ends on pages 2 and 3, one object, so the editor refuses it as a split of
+    the whole move and the sentence gives 1, 3 and 7."""
+    from review.domain.mask_edits import apply_mask_edits, encode_rle
+    from review.domain.z_view import split_refusal
+    from review.features.tracking import _frame_masks
+    from review.features.tracking._return_controller import ReturnOffer
+
+    idx = (0, 1, 2, 6, 7)
+    stack = np.zeros((5, 8, 8), np.int32)
+    stack[0, 2:5, 2:5] = 1
+    footprint = np.zeros((8, 8), bool)
+    footprint[2:5, 2:5] = True
+    base = {"timepoint": "00h00m", "label": 1, "fov": "001", "frames": {}, "cell": 1, "well": "A01"}
+    ops = [{"id": "p3", "op": "paint", "rle": encode_rle(footprint), "plane_index": 2, **base},
+           {"id": "p7", "op": "paint", "rle": encode_rle(footprint), "plane_index": 6, **base},
+           {"id": "d1", "op": "delete", "plane_index": 0, **base}]
+    _out, report = apply_mask_edits(stack, ops, None, plane_indices=idx)
+    reason = dict(report.not_applicable)["p3"]
+    assert reason == split_refusal(1)                                  # the editor really refuses it, as a split
+    monkeypatch.setattr(_frame_masks, "edited_stack", lambda *a, **k: (stack, idx))
+    assert ReturnOffer._why(None, "A01", ops, "00h00m", 1, reason, {}) == (
+        "cell 1 at 00h00m would be split apart (planes 1, 3, 7); edit it one plane at a time in Motile Tracker")
+
 def test_track_corrections_that_raise_after_every_cell_was_refused_still_give_the_refusals(qtbot, tmp_path, monkeypatch):
     """The exception path of the same notice: the write raises (rather than reporting a problem), nothing was saved, and
     the refused cell is still named after the error."""

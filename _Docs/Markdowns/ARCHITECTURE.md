@@ -19328,7 +19328,8 @@ empty label image (its image, no outlines, no faint mark), and a
 projection is the maximum of the planes' labels plus the stack itself, from which each cell's own footprint
 (`pipeline.zstack_cells.cell_footprints`) is drawn **dashed** with the shared look-only rule (`ui.dash_mask.look_only_dash_mask`;
 `Loaded.dashed` in the film, `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`
-(`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the editor's sits in a row of its own above its frame bar,
+(`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the film's puts its *Show* choice in the page's control band, which `tab_view` registers under
+`viewer_view.BAND_KEY`, as `viewer_view.PHONE_SHOW_KEY`, shown in the phone's Controls sheet only, and the editor, a desk window, has none; the editor's sits in a row of its own above its frame bar,
 `FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor
 edits the plane on show through V5's API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
 cell's label is minted against the whole original stack (`_frame_masks.original_stack`), the preview judges the whole edited stack

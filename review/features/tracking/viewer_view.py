@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.worker_bridge import run_off_thread
-from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry
+from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_phone_show
 from review.data.cell_crop import normalise, outline
 from review.data.volume_mask import is_volume
 from review.domain.z_view import NO_MEASURED_IMAGE, ZView
@@ -87,6 +87,9 @@ _STRIP_EDGES = 2 * _STRIP_GAP
 EDIT_ROW_NAME = "TrackViewerEditRow"
 #: The film's Z bar (shown for a whole-volume run only).
 Z_BAR_KEY = "_tr_viewer_z_bar"
+#: The page's control band (registered by ``tab_view``), where the film's Z bar's *Show* choice goes on a phone, and that item's key.
+BAND_KEY = "_tr_control_band"
+PHONE_SHOW_KEY = "_tr_viewer_phone_show"
 CARD_NAME = "TrackRelativeCard"
 LEGEND_NAME = "TrackLinkLegend"
 _PLACE = control.card("Track viewer")
@@ -513,7 +516,8 @@ class TrackViewer(QWidget):
         srow.addWidget(self._position)          # beside the slider at a desk, under it on a phone (_arrange)
         self._sections["scrub"] = scrub
         # The Z bar, for a whole-volume run only (§6.14): the plane or projection the frames are, which the viewer reads with.
-        self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay)
+        self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
+                                      band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY)
         self._syncing_z = False
         follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 
@@ -1438,6 +1442,7 @@ class TrackViewer(QWidget):
         volume = self._z.volume
         self._z_bar.sync(stacks=volume, depth=self._z.depth if volume else 0, numbers=self._z.numbers, total=self._z.total)
         sync_measured_entry(self._z_bar, None, reason=NO_MEASURED_IMAGE if volume else "", hidden=True)
+        sync_phone_show(self.ctx.widgets.get_or_none(PHONE_SHOW_KEY), self._z_bar)      # *Show* in the phone's Controls sheet
 
     def z_bar(self) -> ZBar:
         """The Z bar (hidden unless the run measured whole volumes)."""

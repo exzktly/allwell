@@ -8698,7 +8698,7 @@ When the images are Z stacks, a run that measured one image per field (a plane, 
 from that image, whatever the Z bar's choice is for the other pages, and says so: the editor's frame chip's tooltip and the
 inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the same once for
 the whole track. A **whole-volume** run has no single image, so the films, the strip and the editor follow a **Z bar** (the same
-one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window). Tracking opens on the
+one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window; on a phone the *Show* choice, which the bar has no room for, is in the page's Controls sheet). Tracking opens on the
 **middle plane the run measured**. On a plane each frame shows that plane and outlines the cell in its link colour where its object occupies
 the plane; on a plane it does not occupy, the film marks where the cell is with one thin **faint** blue-grey outline of its
 footprint, so the track can still be followed through the planes; a plane the run did not measure shows its image with no

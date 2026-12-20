@@ -360,7 +360,7 @@ def _pixel_record(*sizes):
     ],
 )
 def test_units_and_the_step_read_one_pixel_size(sizes, expected):
-    units = pytest.importorskip("review.features.tracking.units_compute")
+    units = pytest.importorskip("review.features.tracking.units_compute", reason="the Tracking feature is not in this build")
     PIXEL_TOLERANCE, pixel_size_um = units.PIXEL_TOLERANCE, units.pixel_size_um
 
     record = _pixel_record(*sizes)

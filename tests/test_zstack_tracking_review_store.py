@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 pytest.importorskip("tifffile")
-pytest.importorskip("review.features.tracking.units_compute")      # the whole file skips when the feature is absent
+pytest.importorskip("review.features.tracking.units_compute", reason="the Tracking feature is not in this build")      # the whole file skips when the feature is absent
 
 from pipeline import track_tables as tt  # noqa: E402
 from pipeline import tracking as trk  # noqa: E402

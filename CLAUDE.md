@@ -166,7 +166,16 @@ the container**:
   running it.
 - **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 78
   minutes at its default of three cases at a time, slow lane. The file is one module, so it runs on one xdist worker
-  whatever the worker count; its parallelism is `PARALLEL_CASES`. The first five datasets' 35 cases are documented at
+  whatever the worker count; its parallelism is `PARALLEL_CASES`. On GitHub it is not dealt to a round-robin shard
+  (a shard's batch cap is 30 minutes): `slow-lane.yml` gives it eight runners of its own, one per dataset and `cho`'s
+  seven cases in three, each selecting its cases with `-k` on the ids (`scripts/test_slow.sh --only
+  tests/test_every_page_renders.py`), sized from a measurement: runs 47494156249 and 47477362440 ran the every-page batch (18 cases, three at a time) on
+  GitHub's two-vCPU runner in 986 s and 993 s, against ~1,140 s locally on four CPUs (about 0.87x), and the caps are
+  about three times the resulting per-runner estimates; `tests/test_the_slow_lane_splits_the_page_tour.py` holds that they
+  cover every case once and that each runner selects at least one. The one test that reads every case together
+  (`design_pending`) runs only in a whole local run (`scripts/test.sh tests/test_every_page_renders.py -m ""`);
+  `DESIGN_PENDING` is empty today, so that loses nothing yet, but once an entry is added that local command is where it
+  is checked. The first five datasets' 35 cases are documented at
   about 7,500 s of work, which is ~42 minutes three at a time and ~62 two at a time (not re-measured); the sixth's
   (`cho`, the public CHO stacks, skipped where the archive is not cached) were measured at 2,142 s for its seven cases
   run three at a time. 42 + 36 is the 78; run two at a time, expect about 100): six datasets × desk / phone upright / phone sideways /

@@ -128,13 +128,15 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
 
 def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:
     """``((field, per_plane), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the Segmentation
-    page's side views use (``review_image.collect.flatfield_for_strips``). *pending* is true while the page's field is being built on a
-    worker (*on_ready* runs when it lands); with *wait* (the report, which has no event loop) the field is built on the calling thread
-    instead, so a caller never draws an uncorrected plane for a corrected one. Call it on the GUI thread unless *wait*."""
-    from review.features.image_browser.review_image import collect as ri_collect
-
-    _token, field, per_plane, pending = ri_collect.flatfield_for_strips(ctx, channel, cell.tp, cell.well, on_ready)
+    page's side views use (the Image Browser's ``image_browser.flatfield_for_strips`` service). *pending* is true while the page's field
+    is being built on a worker (*on_ready* runs when it lands); with *wait* (the report, which has no event loop) the field is built on
+    the calling thread instead, so a caller never draws an uncorrected plane for a corrected one. Call it on the GUI thread unless
+    *wait*. ``(None, False)`` in a build without the Image Browser, which has no flat-field to apply."""
+    got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, default=None)
+    if got is None:
+        return None, False
+    _token, field, per_plane, pending = got
     if pending and wait:
-        field = ri_collect.flatfield_field_for(ctx, channel, None, cell.tp, cell.well)
+        field = ctx.features.query("image_browser.flatfield_field_for", ctx, channel, None, cell.tp, cell.well, default=None)
         pending = False
     return (field, per_plane), bool(pending)

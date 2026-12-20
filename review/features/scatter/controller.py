@@ -23,7 +23,9 @@ from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current, figure_prefs, style_legend
-from review.features.scatter._cell_rings import store_interaction_points
+from review.core.cell_focus import focus_cell
+from review.domain.fold_change_scopes import plots_held
+from review.features.scatter._cell_rings import paint_focus_ring, store_interaction_points
 from review.features.scatter.collect import (  # re-export
     collect_scatter_agg_data,
     collect_scatter_data,
@@ -692,3 +694,24 @@ def update_tp_selection_display(ctx) -> None:
     if tp_button is not None:
         refresh_face(tp_button, multiselect_button_text(
             "Timepoints", ctx.runtime.scatter.agg_tp_selections or {}))
+
+
+#: The sentence for a cell the Scatter did not draw (``scatter.show_cell``). The cell is still focused.
+NOT_PLOTTED = "This cell is not plotted in Scatter: it is filtered out, or its well is not selected."
+
+
+def show_cell(ctx, well: str, fov, tp, nucleus_id) -> str:
+    """Service ``scatter.show_cell``, the inspector's *Show in Scatter*: focus the cell, show it on the Scatter and ring it; ``""`` when it is on the plot, else the sentence saying it is not."""
+    if focus_cell(ctx, well, fov, tp, nucleus_id) is None:
+        return NOT_PLOTTED
+    outer = getattr(ctx.window, "_notebook", None)
+    if outer is not None:
+        outer.setCurrentByName("Plotting")
+    plotting = getattr(ctx.window, "_plotting_notebook", None)
+    if plotting is not None:
+        plotting.setCurrentByName("Scatter Plot")
+    if ctx.state.scatter.mode == "aggregate" and ctx.runtime.scatter.set_mode is not None:
+        ctx.runtime.scatter.set_mode("cells")                   # an aggregate plot has no cells to ring
+    if not plots_held(ctx):
+        redraw_scatter_orchestrate(ctx)
+    return "" if paint_focus_ring(ctx) else NOT_PLOTTED

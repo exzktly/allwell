@@ -612,7 +612,7 @@ def _scatter(world, monkeypatch, cells_drawn):
     from PySide6.QtWidgets import QWidget
 
     from review.core.cell_picking import PlottedCells
-    from review.features.scatter import tab_view
+    from review.features.scatter import controller as tab_view
     from widgets.page_stack import NamedPageStack as PageStack
 
     outer, plotting = PageStack(world.window), PageStack(world.window)
@@ -626,7 +626,7 @@ def _scatter(world, monkeypatch, cells_drawn):
                          wells=np.array([c[0] for c in cells_drawn], dtype=object), fovs=np.array([c[1] for c in cells_drawn], dtype=object),
                          tps=np.array([c[2] for c in cells_drawn], dtype=object), nids=np.array([c[3] for c in cells_drawn], dtype=np.int64))
     drawn = []
-    monkeypatch.setattr(tab_view, "scatter_redraw_active", lambda ctx: (drawn.append(1), setattr(
+    monkeypatch.setattr(tab_view, "redraw_scatter_orchestrate", lambda ctx: (drawn.append(1), setattr(
         ctx.runtime.scatter, "interaction_cache", {"cells": [(ax, cells)]})))
     return ax, outer, plotting, drawn
 
@@ -649,7 +649,7 @@ def test_show_in_scatter_rings_the_cell_on_the_plot_the_page_drew(world, monkeyp
 
 
 def test_show_in_scatter_says_so_when_the_plot_did_not_draw_the_cell(world, monkeypatch):
-    from review.features.scatter.show_cell import NOT_PLOTTED
+    from review.features.scatter.controller import NOT_PLOTTED
 
     ax, _outer, _plotting, _drawn = _scatter(world, monkeypatch, [("A01", "F001", "0", 2), ("B02", "F001", "0", 1)])
     card = _open(world)

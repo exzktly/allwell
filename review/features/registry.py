@@ -1396,7 +1396,12 @@ def _features() -> list[FeatureDescriptor]:
                       # sub-tab no profile removes, so the service survives
                       # every build that ships Image Browser at all.
                       "image_browser.show_field": _svc_image_browser_show_field,
-                      "image_browser.show_cell": _svc_image_browser_show_cell},
+                      "image_browser.show_cell": _svc_image_browser_show_cell,
+                      # The flat-field the side views divide each plane by, for the cell inspector's flat-field Stage.
+                      "image_browser.flatfield_for_strips": lambda: _import_attr(
+                          "review.features.image_browser.review_image.collect", "flatfield_for_strips"),
+                      "image_browser.flatfield_field_for": lambda: _import_attr(
+                          "review.features.image_browser.review_image.collect", "flatfield_field_for")},
         ),
         FeatureDescriptor(
             name="Review CSV", group="Inspect", on_phone=False, icon="file-spreadsheet",
@@ -1522,7 +1527,7 @@ def _features() -> list[FeatureDescriptor]:
             # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
             services={"scatter.reset_view": lambda: _import_attr(
                 "review.features.scatter.view_state_io", "reset_scatter"),
-                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.show_cell", "show_cell")},
+                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.controller", "show_cell")},
             view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),

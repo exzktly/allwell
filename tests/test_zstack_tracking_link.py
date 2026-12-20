@@ -20,6 +20,7 @@ import pytest
 
 from pipeline import track_tables as tt
 from pipeline import tracking as trk
+from tests import _track_real as real_linker
 from services.remote_conda import (
     _TRACK_MARKER_PY, TRACK_VOLUME, TRACK_VOLUME_SELFTEST_MODE, _conda_env_guard, tracking_need,
 )
@@ -275,17 +276,13 @@ def test_the_launch_guard_asks_for_the_volume_case_only_for_a_volume_run():
 # Z is used ------------------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.real_linker
 def test_two_cells_overlapping_in_xy_but_apart_in_z_stay_two_tracks(tmp_path):
     """Needs Trackastra and the ``ctc`` weights (``python -m pipeline.tracking --fetch_weights``): the stubs above cannot say
     whether the model reads Z, because the ``m6`` measurement linked a projection and a volume of the same cells
     and found equal counts for both. Two discs share one XY footprint, one on planes 1-4 and one on planes 8-11 of twelve,
     and swap labels at every frame, so the pairing the model returns is the Z order or nothing."""
-    pytest.importorskip("trackastra", reason="Trackastra is not installed here; this test has not been run")
-    pytest.importorskip("torch", reason="Torch is not installed here; this test has not been run")
-    try:
-        trk.weights_path("ctc")
-    except trk.TrackingUnavailable as err:
-        pytest.skip(f"the ctc weights are not on this host ({err}); this test has not been run")
+    real_linker.require_real_linker("ctc")
     rows, cols = np.mgrid[0:64, 0:64]
     disc = (rows - 32) ** 2 + (cols - 32) ** 2 <= 8 ** 2
     labels = np.zeros((3, 12, 64, 64), np.int32)

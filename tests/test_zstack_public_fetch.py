@@ -120,8 +120,9 @@ def test_require_fails_when_the_data_is_required(served, monkeypatch):
     fetcher, source, cache = served
     _refused(fetcher, monkeypatch)
     monkeypatch.setenv(REQUIRED_VAR, "1")
-    with pytest.raises(pytest.fail.Exception) as caught:
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as caught:
         require("fake")
+    assert caught.type is pytest.fail.Exception, "a required archive that cannot be fetched must fail, not skip"
     assert str(caught.value).startswith("fake not cached and the download failed: 127.0.0.1:9: ")
 
 

@@ -30,7 +30,7 @@ BASE = 1_000_000
 VOLUME = dict(n_timepoints=5, depth=5, z_step_um=2.0, pixel_size_um=0.65)
 
 
-def _returned(qtbot, tmp_path, edit):
+def _returned(qtbot, tmp_path, edit, links_edit=None):
     """The page open on a volume dataset, a session sent, and *edit* (called with the returned node-id labels) sent back."""
     ctx, _st, ds = _open(qtbot, tmp_path, **VOLUME)
     _synchronous()
@@ -47,6 +47,8 @@ def _returned(qtbot, tmp_path, edit):
     returned = np.where(labels > 0, labels + offset, 0)
     edit(returned)
     links = pd.read_csv(bundle / "links.csv")[["node_id", "t", "parent_node_id"]].astype("Int64")
+    if links_edit is not None:
+        links_edit(links)
     folder = bundle / "returned"
     folder.mkdir()
     links.to_csv(folder / "links.csv", index=False)
@@ -120,3 +122,106 @@ def test_a_volume_sent_with_its_scale_does_not_say_voxels(qtbot, tmp_path):
     text, manifest = _sent_status(qtbot, tmp_path)
     assert manifest["scale"] == [1.0, 2.0, 0.65, 0.65]
     assert text == "A01 · field 001 is open in Motile Tracker. Press Send back to All-Well there when you are done."
+
+
+def _gained_a_plane_and_kept_its_planes(returned):
+    """Cell 1 at index 0 keeps positions 0 to 2 and gains position 4: nothing is erased, so the cell's own deletes are none."""
+    cell = returned[0] == 1
+    returned[0][4][cell.any(axis=0)] = 1
+
+
+def _left_a_plane_and_gained_one_with_a_gap(returned):
+    """Cell 1 at index 0 leaves position 0, keeps 1 and 2 and gains 4: it ends on positions 1, 2 and 4."""
+    cell = returned[0] == 1
+    footprint = cell.any(axis=0)
+    returned[0][0][footprint] = 0
+    returned[0][4][footprint] = 1
+
+
+def _refused_text(qtbot, tmp_path, edit, **kwargs):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, edit, **kwargs)
+    notice.action_button().click()
+    return ctx, rt, ds, rt.status_text()
+
+
+def test_a_cell_that_keeps_its_planes_and_gains_a_distant_one_names_both_pieces(qtbot, tmp_path):
+    """Rules out naming the pieces from the operations alone: the cell only gains plane 5, so its one paint is the only plane
+    an ops-based sentence has, and it said ``(planes 5)`` for a cell that keeps planes 1 to 3."""
+    ctx, rt, ds, text = _refused_text(qtbot, tmp_path, _gained_a_plane_and_kept_its_planes)
+    assert read_mask_edits(ds.out_dir, "A01") == []
+    assert text == ("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 would be "
+                    "split in two (planes 1 to 3 and 5); edit it one plane at a time in Motile Tracker. "
+                    "Discard the return to dismiss it.")
+
+
+def test_the_pieces_of_a_split_cell_are_the_planes_it_would_end_on(qtbot, tmp_path):
+    """Rules out naming the planes it has now plus the ones it gains (``1 to 3 and 5``): the cell leaves plane 1, so the
+    pieces it would end in are planes 2 to 3 and 5."""
+    ctx, rt, ds, text = _refused_text(qtbot, tmp_path, _left_a_plane_and_gained_one_with_a_gap)
+    assert read_mask_edits(ds.out_dir, "A01") == []
+    assert "cell 1 would be split in two (planes 2 to 3 and 5);" in text
+
+
+def _cell_two_loses_its_middle_plane(returned):
+    """Cell 2 at index 0 is on positions 1 to 3; position 2 is erased, leaving planes 2 and 4 (positions 1 and 3)."""
+    returned[0][2][returned[0][2] == 2] = 0
+
+
+def test_a_return_with_one_cell_applied_and_one_refused_says_both(qtbot, tmp_path):
+    """Rules out a sentence that counts only what was written (it must also say what was left, and why) and one that reports
+    the refusal and drops the cell that was applied: cell 1 moves up one plane and is written whole; cell 2 would be split."""
+    def both(returned):
+        _moved_one_plane(returned)
+        _cell_two_loses_its_middle_plane(returned)
+
+    ctx, rt, ds, text = _refused_text(qtbot, tmp_path, both)
+    assert {op["label"] for op in read_mask_edits(ds.out_dir, "A01")} == {1}
+    assert text == ("1 correction applied to A01 · field 001 (1 cell redrawn). 1 could not be applied: cell 2 would be split "
+                    "in two (planes 2 and 4); edit it one plane at a time in Motile Tracker.")
+
+
+def test_track_corrections_that_all_fail_after_every_cell_was_refused_still_give_the_refusals(qtbot, tmp_path, monkeypatch):
+    """Rules out a notice that gives only the track problem: the person would then fix the links and press Apply again,
+    never learning the cell was refused too."""
+    from types import SimpleNamespace
+
+    from review.features.tracking import controller
+
+    def cut_a_link(links):
+        row = links.index[links["parent_node_id"].notna()][0]
+        links.loc[row, "parent_node_id"] = pd.NA
+
+    monkeypatch.setattr(controller, "apply_track_ops",
+                        lambda ctx, well, ops: SimpleNamespace(applied=(), problem="The tracks could not be written."))
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, _moved_with_a_gap, links_edit=cut_a_link)
+    notice.action_button().click()
+    assert read_mask_edits(ds.out_dir, "A01") == []
+    assert rt.status_text() == ("The tracks could not be written. Also not applied: cell 1 would be split in two "
+                                "(planes 1 to 3 and 5); edit it one plane at a time in Motile Tracker.")
+
+
+def test_dropping_a_cell_that_makes_another_inapplicable_is_followed_to_the_end(monkeypatch):
+    """The repeat loop of ``_whole_cells_only``. Rules out one pass: the first preview refuses cell 1 only; with its operations
+    gone the next preview refuses cell 2 as well (an operation judged after another's effect), and a single pass would hand
+    the writer cell 2's operations to be half applied. No real return was found where one cell's operations change the
+    verdict on another's, so the previewer is stood in for by one that does."""
+    from types import SimpleNamespace
+
+    from review.features.tracking import controller
+    from review.features.tracking._return_controller import ReturnOffer
+
+    def op(i, label):
+        return {"id": f"op{i}", "op": "delete", "timepoint": "T1", "label": label, "plane_index": 0}
+
+    ops = [op(1, 1), op(2, 2), op(3, 3)]
+
+    def preview(ctx, well, kept):
+        labels = {o["label"] for o in kept}
+        bad = {1: "Cell 1 is not there."} if 1 in labels else {2: "Cell 2 is not there."} if 2 in labels else {}
+        return SimpleNamespace(not_applicable=[(o["id"], bad[o["label"]]) for o in kept if o["label"] in bad],
+                               stale=(), unknown=())
+
+    monkeypatch.setattr(controller, "preview_mask_ops", preview)
+    kept, sentences = ReturnOffer._whole_cells_only(None, "A01", ops)
+    assert [o["label"] for o in kept] == [3]
+    assert sentences == ["cell 1 at T1, cell 1 is not there", "cell 2 at T1, cell 2 is not there"]

@@ -257,7 +257,8 @@ class ReturnOffer:
                 log.warning("Apply the return for %s: %s", where, exc)
                 written = self._written(well, track_ops)
                 if not written and not saved_masks:
-                    rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+                    rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}."
+                            + (f" Also not applied: {'; '.join(refused)}." if refused else ""))
                     return
                 # the write went through and the refresh after it did not: the corrections are saved, so the return is done
                 if written:
@@ -271,9 +272,12 @@ class ReturnOffer:
             n_track = sum(1 for op in track_ops if op["id"] in held)
             if n_track == 0 and not saved_masks:
                 problem = track_report.problem or controller.preview_track_ops(rt.ctx, well, track_ops).problem
-                rt._say(problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
-                                    "written: the images may have changed since they were sent. Discard the return to "
-                                    "dismiss it."))
+                said = problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
+                                   "written: the images may have changed since they were sent. Discard the return to "
+                                   "dismiss it.")
+                if refused:       # the cells refused before the write are part of why nothing was applied
+                    said += f" Also not applied: {'; '.join(refused)}."
+                rt._say(said)
                 return
         n = self._whole_cells(every_mask_op, saved_masks) + n_track
         sentence = f"{_corrections(n)} applied to {where}"
@@ -294,7 +298,7 @@ class ReturnOffer:
         (``controller.preview_mask_ops``, which judges each operation after the one before it) and drops the cells that
         pass refused, until a pass refuses none: dropping a cell can change what a later operation of another is judged
         against. The sentence is ``cell <label> at <timepoint>, <the reason>``, the reason being the preview's own."""
-        kept, sentences, named = list(mask_ops), [], set()
+        kept, sentences, named, cache = list(mask_ops), [], set(), {}
         for _ in range(len({cls._cell_of(op) for op in mask_ops}) + 1):
             report = controller.preview_mask_ops(ctx, well, kept)
             why = dict(report.not_applicable)
@@ -305,27 +309,56 @@ class ReturnOffer:
             for (timepoint, label), reason in bad.items():
                 if (timepoint, label) not in named:
                     named.add((timepoint, label))
-                    sentences.append(cls._why(kept, timepoint, label, reason))
+                    sentences.append(cls._why(ctx, well, kept, timepoint, label, reason, cache))
             kept = [op for op in kept if cls._cell_of(op) not in bad]
         return kept, sentences
 
-    @staticmethod
-    def _why(ops: list[dict], timepoint: str, label: int, reason: str) -> str:
-        """The sentence for one refused cell. A split (the 3-D editor's own refusal, whose advice is for a hand erase) is worded for
-        a return: the planes the cell leaves and the planes it was drawn onto, original plane numbers by the shared list rule.
-        Any other refusal keeps the preview's text."""
-        from pipeline.zstack import plane_number
+    @classmethod
+    def _why(cls, ctx, well: str, ops: list[dict], timepoint: str, label: int, reason: str, cache: dict) -> str:
+        """The sentence for one refused cell. A split (the 3-D editor's own refusal, whose advice is for a hand erase) is worded
+        for a return, naming the pieces the cell would be in, as original plane numbers by the shared list rule. Any other
+        refusal keeps the preview's text."""
         from review.domain.z_view import split_refusal
-        from util.z_words import plane_list
 
         if reason == split_refusal(label):
-            mine = [op for op in ops if (op["timepoint"], op["label"]) == (timepoint, label)]
-            before = plane_list((plane_number(op["plane_index"]) for op in mine if op["op"] == "delete"), words=False)
-            after = plane_list((plane_number(op["plane_index"]) for op in mine if op["op"] == "paint"), words=False)
-            where = " and ".join(part for part in (before, after) if part)
+            pieces = cls._pieces(ctx, well, ops, timepoint, label, cache)
+            where = ", ".join(pieces[:-1]) + (" and " if len(pieces) > 1 else "") + pieces[-1] if pieces else ""
             return (f"cell {label} would be split in two (planes {where}); "
                     "edit it one plane at a time in Motile Tracker")
         return f"cell {label} at {timepoint}, {reason[:1].lower() + reason[1:].rstrip('.')}"
+
+    @classmethod
+    def _pieces(cls, ctx, well: str, ops: list[dict], timepoint: str, label: int, cache: dict) -> list[str]:
+        """The runs of consecutive planes (``plane_list``'s words, original plane numbers) the refused cell would be in.
+
+        The cell's planes after the edit (the planes it has now, less the ones the return deletes, plus the ones it paints)
+        when those are in two or more runs. When they are one run (a cell moved across a gap: the editor judges the paint
+        before the deletes, so it is refused while the cell is on its old planes and its new one together), the planes it
+        has now and the ones it paints, which are what the editor refused."""
+        from pipeline.zstack import plane_number
+        from review.features.tracking import _frame_masks
+        from util.z_words import plane_list
+
+        mine = [op for op in ops if cls._cell_of(op) == (timepoint, label)]
+        have: set[int] = set()
+        found = _frame_masks.edited_stack(ctx, cache, well, mine[0]["fov"], timepoint)
+        if found is not None:
+            stack, indices = found
+            have = {plane_number(int(i)) for page, i in zip(stack, indices) if (page == label).any()}
+        deleted = {plane_number(op["plane_index"]) for op in mine if op["op"] == "delete" and "plane_index" in op}
+        painted = {plane_number(op["plane_index"]) for op in mine if op["op"] == "paint" and "plane_index" in op}
+
+        def runs(numbers: set[int]) -> list[str]:
+            ordered, groups = sorted(numbers), []
+            for n in ordered:
+                if groups and n == groups[-1][-1] + 1:
+                    groups[-1].append(n)
+                else:
+                    groups.append([n])
+            return [plane_list(group, words=False) for group in groups]
+
+        after = runs((have - deleted) | painted)
+        return after if len(after) > 1 else runs(have | painted)
 
     @staticmethod
     def _cell_of(op: dict) -> tuple[str, int]:

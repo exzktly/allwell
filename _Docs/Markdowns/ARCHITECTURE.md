@@ -2195,6 +2195,8 @@ allwell/
 │   ├── app_settings.py         ← the one QSettings wrapper
 │   ├── profile.py              ← reads ALLWELL_PROFILE and resolves profiles/<name>.toml
 │   ├── debug_flags.py          ← the per-tab debug toggles, all shipping off
+│   ├── weak_slot.py            ← weak_ctx_slot / connect_for_window_life: a signal's callable
+│   │                              that names the window's context without keeping the window
 │   ├── worker_bridge.py        ← run_off_thread, the one-shot queued-signal bridge
 │   │                              (+ progress / stage reporting), and GuiLogRelay,
 │   │                              which puts a worker's log lines on the GUI thread
@@ -29826,6 +29828,21 @@ help while `qtbot` still holds the app).
    the thirty desk cases of `test_a_spec_page_fits_once_its_row_is_pressed.py` the worker's resident memory fell from
    706 MB to 533 MB, and over the file's ninety cases from 1,239 MB to 767 MB. A new weak-keyed registry holds its
    values weakly too, or holds only values that cannot reach the key.
+
+   **A connection Qt holds is a root the collector cannot see.** A callable connected to a signal is kept by the signal's
+   owner's C++ side, so whatever it closes over lives as long as that owner does. When the owner is reachable from the
+   window's `ViewerContext` — a worker kept on `ctx.runtime`, a job thread in the runner's set, the `EventBus`, a widget no
+   parent owns (the inspector, a page's mode bar) — a callable that names the context (`partial(handler, ctx)`,
+   `lambda: handler(ctx)`) keeps the closed window's whole Python side for the process. `core/weak_slot.py` has the two
+   fixes: `weak_ctx_slot(ctx, handler)` runs `handler(ctx, *args)` while the context lives and names it weakly, and
+   `connect_for_window_life(ctx, signal, handler)` is for a handler that must close over widgets that reach the context
+   (the focus ring's repaint over a canvas): its gate lets the handler go when the window's `destroyed` fires. A job thread's
+   `finished` is connected to a bound method of the runner (a `QObject`, which Qt holds weakly), never to a lambda that names
+   the thread. `core.worker_bridge.run_off_thread` empties its callbacks once the result is delivered, because Qt keeps its
+   two delivery functions after the connections are dropped. `tests/test_a_closed_window_is_not_kept_by_its_signals.py`
+   builds each of these through its real entry, deletes the window and requires the context to be collected. Not every
+   connection of this shape is converted: a handler connected to a signal of a widget that the window deletes goes with
+   that widget, and only the connections found by measuring a window that survived its test have been changed.
 
    A run started inside a test (the harness's own tests drive the script
    against a stand-in repository, with `PYTEST_CURRENT_TEST` inherited from

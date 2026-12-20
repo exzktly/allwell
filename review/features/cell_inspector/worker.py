@@ -43,9 +43,9 @@ def track_of(ctx, cell) -> tuple[tuple | None, int | None]:
     return tuple(frames), (here[0] if here else None)
 
 
-def load(ctx, cell, channel: str, *, stage: str = "raw", with_track: bool = True) -> Loaded | str:
+def load(ctx, cell, channel: str, *, stage: str = "raw", with_track: bool = True, flat: tuple | None = None) -> Loaded | str:
     """The cell's data, surface, neighbours and track, or the sentence saying why it cannot be shown."""
-    data = collect.read_cell(ctx, cell, channel, stage=stage)
+    data = collect.read_cell(ctx, cell, channel, stage=stage, flat=flat)
     if isinstance(data, str):
         return data
     mesh = ic.mesh_of(data.mask, data.um_per_px, data.um_per_plane)

@@ -46,7 +46,8 @@ def test_no_pixel_size_gives_areas_in_pixels_and_says_so():
 
 def test_the_skip_sentence_for_one_and_for_several_planes():
     assert ic.skip_sentence((5,)) == "This cell skips plane 5. Check the stitching."
-    assert ic.skip_sentence((5, 6, 8)) == "This cell skips planes 5, 6 and 8. Check the stitching."
+    assert ic.skip_sentence((8, 5, 6)) == "This cell skips planes 5 to 6, 8. Check the stitching."   # the shared plane_list: a run, then a gap
+    assert ic.skip_sentence((4, 6, 8)) == "This cell skips planes 4, 6, 8. Check the stitching."
     assert ic.skip_sentence(()) == ""
 
 
@@ -77,9 +78,16 @@ def test_an_unknown_scale_draws_unit_voxels_and_says_so():
     d = fx.cell(um_per_px=None)
     mesh = ic.mesh_of(d.mask, d.um_per_px, d.um_per_plane)
     assert not mesh.known
-    assert ic.scale_caption(None, None).startswith("Z spacing unknown")
-    assert ic.scale_caption(0.65, 2.0) == "True scale · 0.65 µm per pixel, 2.0 µm per plane"
-    assert ic.scale_caption(0.65, None).startswith("Z spacing unknown")      # either size missing is unknown
+    from matplotlib.figure import Figure
+
+    from review.features.cell_inspector import renderer
+    from review.core.side_views_figure import SideInputs  # noqa: F401  (the strips' own drawing is what is read)
+
+    fig = Figure(figsize=(3.6, 9.0), dpi=100)
+    out = renderer.draw_inspector(fig, renderer.InspectorInputs(data=d, mesh=mesh, neighbours=(), left_out=0))
+    plan = out["triplet"]["layout"]["plan"]
+    assert not plan.known and plan.factor != 1                               # a fixture where "×1" (the old caption) is the wrong number
+    assert any(t.get_text().count(f"Z spacing unknown: planes drawn ×{plan.factor}") for t in fig.findobj(__import__("matplotlib").text.Text))
 
 
 def test_the_mesh_is_reduced_to_the_face_budget_and_stays_closed():

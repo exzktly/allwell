@@ -16,7 +16,7 @@ import io
 
 from review.core.focus_state import FocusedCell
 from review.features.cell_inspector import inspector_compute as ic
-from review.features.cell_inspector import renderer, worker
+from review.features.cell_inspector import collect, renderer, worker
 from review.features.cell_inspector.inspector_view import CellInspectorCard
 
 KEY = "_cell_inspector_card"
@@ -64,7 +64,9 @@ def render_saved(ctx, rec) -> tuple[bytes, bytes, str]:
         return b"", b"", "the saved record does not name a cell"
     if not can_inspect(ctx):
         return b"", b"", "the open dataset is not a whole volume"
-    loaded = worker.load(ctx, cell, str(p.get("channel") or ""), stage=str(p.get("stage") or "raw"), with_track=False)
+    stage, channel = str(p.get("stage") or "raw"), str(p.get("channel") or "")
+    flat = collect.flat_for(ctx, cell, channel, lambda: None, wait=True)[0] if stage == "flatfield" else None
+    loaded = worker.load(ctx, cell, channel, stage=stage, with_track=False, flat=flat)
     if isinstance(loaded, str):
         return b"", b"", loaded
     fig = Figure(figsize=SAVED_SIZE_IN, dpi=SAVED_DPI)

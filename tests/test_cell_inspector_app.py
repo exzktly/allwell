@@ -294,10 +294,7 @@ def test_the_corrected_stage_without_a_corrected_stack_draws_raw_planes_and_says
     world.ctx.state.review_image.image_source = "corrected"
     card = _open(world)
     assert any(sv.RAW_STRIPS in t for t in _texts(card))
-    world.ctx.state.review_image.image_source = "flatfield"
-    card.reload()
-    from review.features.cell_inspector.collect import FLATFIELD_NOTE
-    _until(world, lambda: any(FLATFIELD_NOTE in t for t in _texts(card)), "the flat-field note")
+
 
 
 def test_inspect_cell_replaces_the_scatter_popup_and_back_puts_it_back(world):
@@ -542,3 +539,65 @@ def test_a_right_click_on_a_nucleus_in_segmentation_opens_the_inspector_and_a_le
     card = ctx.widgets.get("_cell_inspector_card")
     _until(world, lambda: card._drawn is not None, "the inspector drew")
     assert "Cell 1" in _texts(card)
+
+
+def _flat_world(world, monkeypatch, pending_first=False):
+    """The flat-field Stage with a field that differs from pixel to pixel; ``flatfield_for_strips`` is the page's one source."""
+    from review.features.image_browser.review_image import collect as ri_collect
+
+    field = np.linspace(0.5, 2.0, H5 * W5, dtype=np.float32).reshape(H5, W5)
+    calls = []
+
+    def fake(ctx, channel, tp, well, on_ready):
+        calls.append(on_ready)
+        wait = pending_first and len(calls) == 1
+        return ("field", 1, 1), (None if wait else field), False, wait
+
+    monkeypatch.setattr(ri_collect, "flatfield_for_strips", fake)
+    world.ctx.state.review_image.image_source = "flatfield"
+    return field, calls
+
+
+def test_the_flat_field_stage_divides_the_field_out_of_each_plane_as_side_views_do(world, monkeypatch):
+    import pipeline.flatfield as ffc
+    from review.core.frame_render import lut_to_u8, tint_rgb
+
+    field, _calls = _flat_world(world, monkeypatch)
+    card = _open(world)
+    assert card._drawn is not None, card.message.text()
+    raw = np.stack([np.full((H5, W5), k, np.uint16) for k in range(5)])
+    for k in range(5):
+        raw[k][DISC5] = 10 * (k + 1)
+    flat = np.stack([ffc.apply_flatfield(raw[k].astype(np.float32), field) for k in range(5)])
+    from review.domain import side_views as sv
+
+    row = sv.cell_centre(_labels(), 1)[1]                                   # the cut's row: the field varies by row, so it must be the cell's
+    assert not np.allclose(flat[:, row, 2:50], raw[:, row, 2:50])             # the planes differ, so a raw read is the wrong answer
+    xz = np.asarray(card._drawn["triplet"]["xz"].images[0].get_array())
+    want = tint_rgb(lut_to_u8(flat[:, row, 2:50], *LUT_0_100), (255, 255, 255))
+    assert np.array_equal(xz, want), (xz.shape, want.shape, int(np.abs(xz.astype(int) - want).max()) if xz.shape == want.shape else None)
+    assert not any("flat-field image is not drawn" in t for t in _texts(card))
+
+
+def test_the_flat_field_stage_waits_for_the_field_and_draws_when_it_lands(world, monkeypatch):
+    field, calls = _flat_world(world, monkeypatch, pending_first=True)
+    assert world.ctx.features.query("cell_inspector.open", world.ctx, CELL, default=False)
+    card = world.ctx.widgets.get("_cell_inspector_card")
+    assert card._drawn is None and card.message.text()                      # nothing drawn from an unbuilt field
+    calls[0]()                                                              # the page's build landed
+    _until(world, lambda: card._drawn is not None, "the flat-fielded cell")
+    assert len(calls) == 2
+
+
+def test_a_saved_flat_field_figure_is_drawn_with_the_field_by_the_report(world, monkeypatch):
+    from review.features.cell_inspector import controller
+    from review.features.image_browser.review_image import collect as ri_collect
+    from types import SimpleNamespace
+
+    field, calls = _flat_world(world, monkeypatch, pending_first=True)
+    built = []
+    monkeypatch.setattr(ri_collect, "flatfield_field_for", lambda *a, **k: built.append(a) or field)
+    rec = SimpleNamespace(params={"well": CELL.well, "fov": CELL.fov, "tp": CELL.tp, "nucleus_id": CELL.nucleus_id,
+                                  "channel": "gfp", "stage": "flatfield"})
+    png, svg, reason = controller.render_saved(world.ctx, rec)
+    assert reason == "" and png and built                                   # pending on a worker is not waited for here: built in place

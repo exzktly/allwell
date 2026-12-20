@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QScroll
 from review.core.focus_state import FocusedCell
 from review.features.cell_inspector import inspector_compute as ic
 from review.features.cell_inspector import renderer, worker
-from review.features.cell_inspector.collect import channels_of
+from review.features.cell_inspector import collect
 from ui import buttons, theme
 from widgets import form_registry
 from widgets.canvas import make_canvas, pin_min_height
@@ -159,7 +159,7 @@ class CellInspectorCard(QWidget):
     # ── showing a cell ──────────────────────────────────────────────────────
 
     def _fill_channels(self) -> None:
-        chans = channels_of(self.ctx)
+        chans = collect.channels_of(self.ctx)
         want = self.st.channel or str(self.ctx.state.channel.active_image_channel or "")
         blocked = self.channel_box.blockSignals(True)
         try:
@@ -195,6 +195,11 @@ class CellInspectorCard(QWidget):
         self._loaded = None
         self.message.setText(READING)
         self.message.setVisible(True)
+        flat = None
+        if stage == "flatfield":
+            flat, pending = collect.flat_for(ctx, cell, channel, lambda: self._flat_ready(request))
+            if pending:
+                return                      # the page's field is being built; _flat_ready asks again when it lands
 
         def _done(result, _request=request):
             if _request != self.st.request or not shiboken6.isValid(self):
@@ -207,7 +212,11 @@ class CellInspectorCard(QWidget):
             _logger.debug("cell inspector: read failed: %s", text)
             self._landed(f"The cell could not be read: {text}")
 
-        self._bridge = run_off_thread(lambda: worker.load(ctx, cell, channel, stage=stage), on_done=_done, on_failed=_failed)
+        self._bridge = run_off_thread(lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat), on_done=_done, on_failed=_failed)
+
+    def _flat_ready(self, request: int) -> None:
+        if request == self.st.request and shiboken6.isValid(self):
+            self.reload()
 
     def _landed(self, result) -> None:
         if isinstance(result, str):

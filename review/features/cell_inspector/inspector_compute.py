@@ -114,15 +114,11 @@ def area_per_plane(mask: np.ndarray, plane_numbers: tuple[int, ...], um_per_px: 
 
 
 def skip_sentence(numbers: tuple[int, ...]) -> str:
-    """``This cell skips plane 5. Check the stitching.``, and for several ``This cell skips planes 5 and 6.`` / ``planes 5, 6
-    and 8``; ``""`` when it skips none."""
-    nums = sorted(int(n) for n in numbers)
-    if not nums:
-        return ""
-    if len(nums) == 1:
-        return f"This cell skips plane {nums[0]}. Check the stitching."
-    listed = ", ".join(str(n) for n in nums[:-1]) + f" and {nums[-1]}"
-    return f"This cell skips planes {listed}. Check the stitching."
+    """``This cell skips plane 5. Check the stitching.``; several are listed by the one plane-list rule
+    (``util.z_words.plane_list``): ``This cell skips planes 5 to 6, 8. Check the stitching.``; ``""`` when it skips none."""
+    from util.z_words import plane_list
+
+    return f"This cell skips {plane_list(numbers)}. Check the stitching." if numbers else ""
 
 
 # ── the surface ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -214,15 +210,6 @@ def title(nucleus_id: int) -> str:
 def subtitle(channel: str, fov: str, tp: str) -> str:
     """``C04 · field 3 · t 12`` is the mock-up's shape: the well, the field and the timepoint."""
     return " · ".join(p for p in (channel, f"field {fov}" if fov else "", f"t {tp}" if tp else "") if p)
-
-
-def scale_caption(um_per_px: float | None, um_per_plane: float | None) -> str:
-    """``True scale · 0.65 µm per pixel, 2.0 µm per plane``; the unknown-scale sentence when either is not recorded."""
-    if spacing_of(um_per_px, um_per_plane)[1]:
-        return f"True scale · {um_per_px:g} µm per pixel, {um_per_plane:.1f} µm per plane"
-    from review.domain.side_views import SPACING_UNKNOWN
-
-    return f"{SPACING_UNKNOWN}1"
 
 
 def hint(buttons_only: bool) -> str:

@@ -430,3 +430,7 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [07:26] C4 r2 62a264f0f verified inline (3 passed), merged, done.
 [07:32] C2 built ae34b98ed (2 pass + strict xfail for Image Table volume defect → new row R24). Opus C2 review + Sonnet R24 (worktree r24 from zstack/c2) started.
 [07:38] C1 review REJECT (literal z block; film shown not asserted). c1_fix.md; Sonnet r2.
+[07:43] R24 built 563c86db8 (on C2). Opus review started. Noted pre-existing: test_zstack_cell_crop then test_idle_memory fails (order dependence) — check later.
+[07:51] C1 r2 e830baafd verified inline (3+75 passed), merged, done. C3 Sonnet started (worktree c3).
+[07:52] C2 review REJECT (8 findings; real-app test refreshes pages itself; 2 app defects → R25 include cache, R26 Cell Browser created cell + Q156). R25 Sonnet started. C2 r2 waits for R24 review (same test file).
+[07:56] R26 declined (created cell is listed, on page 2); Q156 reworded to the erased-cell question. R25 merged locally + roster row; removable test running (b658ttcb5).

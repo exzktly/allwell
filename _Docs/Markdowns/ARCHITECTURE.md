@@ -19321,13 +19321,14 @@ page's own opening). The film (`_film_load.load_frames`) and the editor (`editor
 `_frame_masks.frame_image` (`frame_load.load_frame_array` at the plane, by acquisition index) and the mask through
 `_frame_masks.shown_mask`: a plane is the page of the **edited whole stack** (`volume_mask.edited_stack`, the one Segmentation reads, so
 both draw the same plane of the same cell; `ShownMask.elsewhere` carries the whole stack so that, on a measured plane the tracked
-cell's object does not occupy, the film draws its footprint there in the one faint ink `Colors.track_off_plane` — `Loaded.faint`,
-one thin line, no halo — and not nothing, which would read like a plane with no mask at all; occupancy is read from the voxels of the
-edited stack, as `volume_mask.cell_plane_span` reads it, not from the cell table's centroid), a plane the run did not measure is an
+cell's object does not occupy, the film draws its footprint there in the one off-plane ink `Colors.track_off_plane` — `Loaded.style == FAINT`,
+one thin line on the same `ink_dark` halo as every link ink, held CIEDE2000 18 or more from each of them under every simulated vision by
+`tests/test_tracking_link_inks_are_colour_blind_safe.py` — and not nothing, which would read like a plane with no mask at all; occupancy is read from the voxels of the
+edited stack, as `volume_mask.cell_plane_span` reads it, not from the cell table's centroid or the store's Z range; the editor draws no off-plane mark), a plane the run did not measure is an
 empty label image (its image, no outlines, no faint mark), and a
 projection is the maximum of the planes' labels plus the stack itself, from which each cell's own footprint
 (`pipeline.zstack_cells.cell_footprints`) is drawn **dashed** with the shared look-only rule (`ui.dash_mask.look_only_dash_mask`;
-`Loaded.dashed` in the film, `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`
+`Loaded.style == DASHED` in the film (`_film_load`'s one `SOLID` / `DASHED` / `FAINT` value, which `viewer_view._paint` takes), `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`
 (`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the film's puts its *Show* choice in the page's control band, which `tab_view` registers under
 `viewer_view.BAND_KEY`, as `viewer_view.PHONE_SHOW_KEY`, shown in the phone's Controls sheet only, and the editor, a desk window, has none; the editor's sits in a row of its own above its frame bar,
 `FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor

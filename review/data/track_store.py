@@ -198,6 +198,16 @@ def _stated_scale(record: Mapping | None, key: str) -> float | None:
     return float(value) if is_volume_record(record) else None
 
 
+def record_pixel_size(record: Mapping | None) -> float | None:
+    """The XY pixel size in micrometres the tracking step scaled this well with (the record's ``parameters["um_per_px"]``), in a 2-D
+    run as in a whole-volume one; ``None`` when it states none, or it is not a finite positive number."""
+    parameters = record.get("parameters") if isinstance(record, Mapping) else None
+    value = parameters.get("um_per_px") if isinstance(parameters, Mapping) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        return None
+    return float(value)
+
+
 def record_z_scale(record: Mapping | None) -> float | None:
     """Micrometres between two original plane indices, as a whole-volume run's record states it (``None``: it states none, or
     the run was 2-D). The step wrote it through ``util.acquisition_record.um_per_plane_index``; nothing here recomputes it."""

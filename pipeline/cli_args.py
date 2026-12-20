@@ -746,7 +746,7 @@ def build_parser() -> argparse.ArgumentParser:
     zstack.add_argument("--pixel_size_um", type=float, default=None,
                         help=("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a "
                               "whole-volume run (--z_handling volume), robust_mesh's default background radius, and the "
-                              "classical segmenter's seed spacing."))
+                              "classical segmenter's seed spacing, and the micrometre lengths of the tracking step."))
 
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
@@ -892,7 +892,8 @@ def tracking_options_from_args(args, error) -> dict | None:
             # the Z step as the run resolved it (the record's, else the one typed): the step uses it only when its own
             # reading of the acquisition record finds none (util.acquisition_record.um_per_plane_index)
             "z_step_um": None if getattr(args, "z_step_um", None) is None else float(args.z_step_um),
-            # likewise the XY pixel size: the step uses it only when the record states none
+            # the XY pixel size as the run resolved it (the one typed, else the record's): the step uses it in preference to the
+            # record's (util.acquisition_record.pixel_size_um_in_force), as the run's own measurements do
             "pixel_size_um": None if getattr(args, "pixel_size_um", None) is None else float(args.pixel_size_um)}
 
 

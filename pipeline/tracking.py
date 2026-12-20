@@ -2064,10 +2064,10 @@ def well_scales(
 
     ``{"um_per_px", "um_per_plane_index", "distances_3d_reason"}``, read once per well from ``<in_zip's folder>/
     acquisition.json`` (``util.acquisition_record.read_record_file``). ``um_per_px`` is the one pixel size the record gives for
-    every timepoint of the well (:func:`util.acquisition_record.square_pixel_size_um`, the number the Tracking page's units
-    use too), ``None`` when there is no record, it cannot be read (said on standard error), or it states none and none was
-    entered. *entered_pixel_size_um*, the run's typed ``--pixel_size_um``, wins over the record's: the run's own rule
-    (:func:`util.acquisition_record.pixel_size_um_in_force`).
+    every timepoint of the well (:func:`util.acquisition_record.recorded_pixel_size_um`, which the run's own scale reads too), unless
+    the run's typed ``--pixel_size_um`` (*entered_pixel_size_um*) is given, which **wins** over the record's
+    (:func:`util.acquisition_record.pixel_size_um_in_force`, the run's own rule); ``None`` when there is no record (it cannot be
+    read: said on standard error), it states none and none was entered. The Tracking page reads this number back from the record.
     ``um_per_plane_index`` is micrometres between two **original** plane indices
     (:func:`util.acquisition_record.um_per_plane_index`, given *entered_z_step_um*, the Z step the run used, which counts only when the
     record states none; the acquired spacing: ``z_index`` counts original planes, and
@@ -2079,8 +2079,8 @@ def well_scales(
     the micrometre columns are derived from these numbers on read, so a corrected pixel size takes effect without relinking.
     """
     from util.acquisition_record import (
-        PIXEL_SIZE_TOLERANCE, RECORD_FILENAME, AcquisitionRecordError, read_record_file, pixel_size_um_in_force,
-        square_pixel_size_um, um_per_plane_index,
+        RECORD_FILENAME, AcquisitionRecordError, read_record_file, pixel_size_um_in_force,
+        recorded_pixel_size_um, um_per_plane_index,
     )
     from util.distances_3d_reason import reason_3d
 
@@ -2090,7 +2090,7 @@ def well_scales(
     except AcquisitionRecordError as err:
         print(f"the acquisition record {path.name} is not used for distances in micrometres: {err}", file=sys.stderr)
         record = None
-    recorded = None if record is None else square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
+    recorded = recorded_pixel_size_um(record, well_timepoints)
     pixel = pixel_size_um_in_force(entered_pixel_size_um, recorded)
     plane = um_per_plane_index(record, entered_z_step_um) if volume else None
     return {

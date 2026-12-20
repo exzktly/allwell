@@ -270,9 +270,11 @@ def _well_data(ctx, well: str, tracks, status: WellStatus, column: str, acquisit
                               typed_min=provenance.get("frame_interval_min"))
     hours = well_hours(timepoints, recorded=recorded, labels=labels, interval=interval)
     pixel, pixel_why = units_compute.pixel_size_um(acquisition, timepoints, record_why=why)
-    scales = track_store.record_scales(record)
-    if pixel is not None and scales:
-        pixel = scales["um_per_px"]       # a volume run's 3-D micrometre columns were made with the record's: one pixel size for the page
+    tracked_with = track_store.record_pixel_size(record)
+    if tracked_with is not None:
+        # the pixel size the tracks were computed with (the run's own, a typed one included), 2-D or volume: one size for the page,
+        # the run and the tracks; the acquisition record's is the fallback when the tracking record states none
+        pixel, pixel_why = tracked_with, ""
     parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
     axes = parameters.get("drift_axes") or tt.DRIFT_AXES        # a record from before the key was written: XY, as every run does
     reason = parameters.get("distances_3d_reason")

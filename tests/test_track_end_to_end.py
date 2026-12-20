@@ -47,6 +47,11 @@ class Run:
         elif kind == "max":
             e2e.render_plate(root / "in", planes=3)
             extra = ("--z_handling", "max")
+        elif kind == "2d_conflict":     # 0.75 typed over a recorded 0.5, on the 2-D plate
+            e2e.render_plate(root / "in")
+            e2e.write_acquisition_record(root, timepoints=e2e.TIMEPOINTS, pixel_size_um=0.5, z_step_um=1.0,
+                                         fields=tuple(e2e.FIELD_DISCS))
+            extra = ("--pixel_size_um", "0.75")
         else:
             e2e.render_volume_plate(root / "in")
             if kind != "volume_typed":      # "volume_typed" is the plate with the sizes typed and no record at all
@@ -194,9 +199,9 @@ def test_under_max_the_linker_is_given_the_projected_two_d_frames(runs):
 # --- a whole-volume plate ------------------------------------------------------------------------------------
 
 #: The mean acquisition plane of the lower and the upper cylinder as the classical 3-D segmenter masks them.
-Z_LOW, Z_HIGH = 0.908, 3.514
+Z_LOW, Z_HIGH = 0.486, 3.514
 #: The same for the cylinder that appears at the second timepoint (``e2e.LATE_CYLINDER``, planes 0 and 1).
-Z_LATE = 0.824
+Z_LATE = 0.486
 
 
 def test_under_volume_two_cylinders_that_differ_only_in_depth_stay_two_tracks(runs):
@@ -219,6 +224,21 @@ def test_under_volume_two_cylinders_that_differ_only_in_depth_stay_two_tracks(ru
     assert sorted(links["track_n_cells"]) == [2, 2, 3, 3, 3, 3, 3, 3]
 
 
+def test_the_volume_segmentation_labels_no_plane_that_holds_no_cylinder(runs):
+    """At T2 the two cylinders of planes 0-1 have 145 and 137 voxels there and none on the empty plane 2 (a plane with no signal
+    is not labelled); the one of planes 3-4 has 137 and 145."""
+    import io
+    import zipfile
+
+    import tifffile
+
+    run = runs("volume")
+    with zipfile.ZipFile(run.out / f"{e2e.WELL}_out.zip") as archive:
+        labels = tifffile.imread(io.BytesIO(archive.read(f"exp_DAPI_{e2e.WELL}_1_T2_labels.tif")))
+    assert {int(i): [int((labels[p] == i).sum()) for p in range(5)] for i in np.unique(labels) if i} == {
+        1: [145, 137, 0, 0, 0], 2: [145, 137, 0, 0, 0], 3: [0, 0, 0, 137, 145]}
+
+
 def test_a_typed_pixel_size_reaches_the_tracking_record(runs):
     run = runs("volume_typed")
     assert run.record["parameters"]["um_per_plane_index"] == 1.0     # the typed Z step does reach it
@@ -232,6 +252,21 @@ def test_a_typed_pixel_size_wins_over_the_record_in_the_run_and_in_the_tracking_
     assert run.info["z"]["pixel_size_um"] == 0.75                     # what the run measured with
     assert run.record["parameters"]["um_per_px"] == 0.75              # what the tracking step scaled with
     assert run.record["parameters"]["um_per_plane_index"] == 1.0
+
+
+def test_the_page_the_run_and_the_tracks_use_the_typed_pixel_size_in_a_volume_run_with_no_record(runs):
+    """The size typed, no acquisition record at all: the Tracking page shows micrometres at 0.5 and 3-D distances."""
+    units = runs("volume_typed").review_cells().units
+    assert units.length == "µm" and units.um_per_px == 0.5 and units.distances_3d
+    assert runs("volume_typed").record["parameters"]["um_per_px"] == 0.5
+
+
+def test_the_page_the_run_and_the_tracks_use_one_pixel_size_in_a_2d_run_where_the_typed_size_beats_the_record(runs):
+    run = runs("2d_conflict")
+    assert run.info["classical_seeding"]["pixel_size_um"] == 0.75         # what the run segmented with
+    assert run.record["parameters"]["um_per_px"] == 0.75                  # what the tracking step scaled with
+    units = run.review_cells().units
+    assert units.length == "µm" and units.um_per_px == 0.75               # what the page shows (the record says 0.5)
 
 
 def test_review_reads_each_volume_cell_with_its_own_depth(runs):

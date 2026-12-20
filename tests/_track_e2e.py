@@ -110,8 +110,9 @@ def render_volume_plate(input_dir: Path, *, depth: int = 5, fields: tuple[str, .
     write_well(input_dir / f"{WELL}.zip", members)
 
 
-def write_acquisition_record(dataset_dir: Path, *, timepoints: tuple[str, ...], pixel_size_um: float, z_step_um: float) -> None:
-    """``<dataset_dir>/in/acquisition.json``, the file the tracking step reads its micrometre scales from first (a typed size counts only when it states none):
+def write_acquisition_record(dataset_dir: Path, *, timepoints: tuple[str, ...], pixel_size_um: float, z_step_um: float,
+                             fields: tuple[str, ...] = ("1",)) -> None:
+    """``<dataset_dir>/in/acquisition.json``, the file the tracking step reads its micrometre scales from (a typed ``--pixel_size_um`` wins over its pixel size, a typed Z step is used only when it states none):
     every timepoint states the pixel size and the Z step."""
     from util import acquisition_record
 
@@ -122,8 +123,9 @@ def write_acquisition_record(dataset_dir: Path, *, timepoints: tuple[str, ...], 
         meta["tile_size_px"] = {"x": SIZE, "y": SIZE}
         meta["z_step_um"] = z_step_um
         record["timepoints"][timepoint] = meta
-        record["tiles"].append({"well": WELL, "field": "1", "timepoint": timepoint, "mosaic_xy_px": [0, 0],
-                                "stage_xy_um": None})
+        for field in fields:
+            record["tiles"].append({"well": WELL, "field": field, "timepoint": timepoint, "mosaic_xy_px": [0, 0],
+                                    "stage_xy_um": None})
     acquisition_record.write_record(dataset_dir, record)
 
 

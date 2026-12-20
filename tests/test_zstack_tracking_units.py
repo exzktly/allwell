@@ -731,7 +731,7 @@ def test_an_uneven_cut_with_a_typed_step_uses_the_acquired_step_in_both_tables(t
     assert um_per_plane_index(record, 3.0) == 2.0
 
 
-# --- a typed pixel size reaches the step, and the record still wins -----------------------------------------
+# --- a typed pixel size reaches the step, and wins over the record -----------------------------------------
 
 
 def test_a_typed_pixel_size_wins_over_the_record_as_in_the_run_s_own_scale(tmp_path, monkeypatch):
@@ -762,3 +762,39 @@ def test_a_typed_pixel_size_that_is_not_a_positive_number_counts_as_none():
 
     assert [pixel_size_um_in_force(value, 0.5) for value in (0.75, 0.0, -1.0, float("nan"), True, None)] == [
         0.75, 0.5, 0.5, 0.5, 0.5, 0.5]
+
+
+def _px_record(*sizes):
+    """A record whose timepoint *k* states the pixel ``(x, y)`` ``sizes[k]``, for the well's timepoints in order."""
+    record = _record(pixel=None, acquired=2.0, planes=5)
+    for token, (x, y) in zip(wf.WELL_TIMEPOINTS, sizes):
+        record["timepoints"][token]["pixel_size_um"] = {"x": x, "y": y}
+    return record
+
+
+def _both_pixel_sizes(tmp_path, record, entered=None):
+    """``(the run's, the tracking step's)`` pixel size for one record, through ``stated_scale`` and ``well_scales``."""
+    from pipeline.zstack_volume import stated_scale
+
+    folder = tmp_path / "px"
+    folder.mkdir(exist_ok=True)
+    _write_record(folder, record)
+    run = stated_scale(_volume_args(pixel_size_um=entered), record).pixel_size_um
+    step = trk.well_scales(folder / "A01.zip", list(wf.WELL_TIMEPOINTS), volume=True, entered_pixel_size_um=entered)["um_per_px"]
+    return run, step
+
+
+def test_a_record_that_is_not_square_gives_the_run_and_the_step_no_pixel_size(tmp_path):
+    """0.5 x 0.6: no one size, so neither reads 0.5 (the run's old x-only reading did)."""
+    sizes = [(0.5, 0.6)] * len(wf.WELL_TIMEPOINTS)
+    assert _both_pixel_sizes(tmp_path, _px_record(*sizes)) == (None, None)
+    assert _both_pixel_sizes(tmp_path, _px_record(*sizes), entered=0.75) == (0.75, 0.75)
+
+
+def test_timepoints_that_differ_by_jitter_give_the_run_and_the_step_the_first_ones_size(tmp_path):
+    """0.5 and 0.5002 agree within 0.1%, so both read the first timepoint's 0.5 (the run's old exact reading said none); 0.5 and
+    0.6 disagree, so both say none."""
+    jitter = [(0.5, 0.5)] + [(0.5002, 0.5002)] * (len(wf.WELL_TIMEPOINTS) - 1)
+    assert _both_pixel_sizes(tmp_path, _px_record(*jitter)) == (0.5, 0.5)
+    apart = [(0.5, 0.5)] + [(0.6, 0.6)] * (len(wf.WELL_TIMEPOINTS) - 1)
+    assert _both_pixel_sizes(tmp_path, _px_record(*apart)) == (None, None)

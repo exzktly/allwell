@@ -378,7 +378,8 @@ def dataset_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) ->
 def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> float | None:
     """The one XY pixel size of a movie, in micrometres: :func:`dataset_pixel_size_um`'s ``x`` when ``y`` is stated and agrees
     with it within *tolerance*, else ``None`` (a pixel that is not square has no one size). The number the Tracking page's
-    units and the tracking step's record both take, so a µm column and the record's ``um_per_px`` cannot differ."""
+    units and the tracking step's record both take, so a µm column and the record's ``um_per_px`` cannot differ. Callers that
+    state a run's size go through :func:`recorded_pixel_size_um`, which fixes the tolerance."""
     both = dataset_pixel_size_um(record, timepoints, tolerance=tolerance)
     x, y = both["x"], both["y"]
     if x is None or y is None or abs(x - y) > tolerance * max(x, y):
@@ -386,12 +387,21 @@ def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> 
     return x
 
 
+def recorded_pixel_size_um(record, timepoints=None) -> float | None:
+    """The one XY pixel size the acquisition *record* states over *timepoints* (every timepoint it holds when ``None``), within
+    :data:`PIXEL_SIZE_TOLERANCE`: :func:`square_pixel_size_um`, so a pixel that is not square, or sizes that disagree, give ``None``.
+    The one reader of the record's size for a run (``pipeline.zstack_volume.stated_scale``, whose volume scale assumes y == x) and for
+    the tracking step (``pipeline.tracking.well_scales``, over the well's timepoints); the two then agree on every record."""
+    return None if record is None else square_pixel_size_um(record, timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
+
+
 def pixel_size_um_in_force(entered: float | None, recorded: float | None) -> float | None:
     """The XY pixel size a run uses: the typed ``--pixel_size_um`` when there is one, else the size the acquisition record
-    holds (*recorded*, as its reader gives it), ``None`` when neither states one. The one rule for the run's own measurements
-    (``pipeline.zstack_volume.stated_scale``) and for the tracking step's scale (``pipeline.tracking.well_scales``), so the two
-    cannot use different pixel sizes. Unlike the Z step, a typed pixel size wins over the record (the Analyze field's tooltip:
-    "Blank uses the one the acquisition record holds."). A typed value that is not a positive finite number counts as none."""
+    holds (*recorded*, :func:`recorded_pixel_size_um`), ``None`` when neither states one. The one rule for the run's own
+    measurements (``pipeline.zstack_volume.stated_scale``) and for the tracking step's scale (``pipeline.tracking.well_scales``), so
+    the two cannot use different pixel sizes, and the Tracking page reads the size the step recorded. Unlike the Z step, a typed
+    pixel size **wins** over the record (the Analyze field's tooltip: "Blank uses the one the acquisition record holds."). A typed
+    value that is not a positive finite number counts as none."""
     usable = isinstance(entered, (int, float)) and not isinstance(entered, bool) and math.isfinite(entered) and entered > 0
     return float(entered) if usable else recorded
 

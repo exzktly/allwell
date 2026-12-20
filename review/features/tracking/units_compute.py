@@ -75,8 +75,10 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
 
     Every timepoint must state a finite ``x`` and ``y`` above zero, all timepoints must agree within a relative
     0.1%, and ``x`` and ``y`` must agree within 0.1%; the size is then the first timepoint's ``x``. The number is
-    :func:`util.acquisition_record.square_pixel_size_um`'s, the reader the tracking step records ``um_per_px`` with; the
-    words below only say which of the conditions failed.
+    :func:`util.acquisition_record.square_pixel_size_um`'s, the reader the tracking step records ``um_per_px`` with when no
+    size was typed; the words below only say which of the conditions failed. This is the **acquisition record's** size: the page
+    prefers the one the tracking record states (``collect._well_data``, ``track_store.record_pixel_size``), a typed one included,
+    and falls back to this only when the tracking record states none.
 
     *record_why* is the reason ``review.domain.acquisition_time.read_acquisition_record`` gave for returning no
     record; a record that exists but could not be read is thereby told apart from one that is absent, and the

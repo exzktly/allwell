@@ -19335,7 +19335,7 @@ page's own opening). The film (`_film_load.load_frames`) and the editor (`editor
 `_frame_masks.shown_mask`: a plane is the page of the **edited whole stack** (`volume_mask.edited_stack`, the one Segmentation reads, so
 both draw the same plane of the same cell; `ShownMask.elsewhere` carries the whole stack so that, on a measured plane the tracked
 cell's object does not occupy, the film draws its footprint there in the one off-plane ink `Colors.track_off_plane` — `Loaded.style == FAINT`,
-one thin dotted line (`viewer_view.FAINT_DOT_PX` pixels of ink and as many of gap, on diagonal bands, finer than the look-only dash) on the same unbroken `ink_dark` halo as every link ink, held CIEDE2000 18 or more from each of them under every simulated vision by
+one thin dotted line (`viewer_view.faint_dot_mask`, two pixels of ink and as many of gap, on diagonal bands, finer than the look-only dash) on the same unbroken `ink_dark` halo as every link ink, held CIEDE2000 18 or more from each of them under every simulated vision by
 `tests/test_tracking_link_inks_are_colour_blind_safe.py` — and not nothing, which would read like a plane with no mask at all; occupancy is read from the voxels of the
 edited stack, as `volume_mask.cell_plane_span` reads it, not from the cell table's centroid or the store's Z range; the editor draws no off-plane mark), a plane the run did not measure is an
 empty label image (its image, no outlines, no faint mark), and a

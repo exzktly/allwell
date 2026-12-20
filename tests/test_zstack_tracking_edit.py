@@ -53,6 +53,14 @@ def _editor_on_page(qtbot, tmp_path, page: int):
     return ctx, ds, editor, _Driver(qtbot, editor)
 
 
+def _the_one_saved(ds, editor) -> dict:
+    """The single operation the editor saved, or an ``AssertionError`` that says how many and what the editor said (a refused edit
+    saves none; a bare unpack of it is a ``ValueError`` that names neither)."""
+    ops = _saved(ds)
+    assert len(ops) == 1, f"{len(ops)} operations saved ({ops!r}); the editor said {editor.message_text()!r}"
+    return ops[0]
+
+
 def _redraw_cell_1(driver, editor) -> None:
     """Redraw cell 1 (clicked at its centre, row 8, column 8) as the 4 x 2 rectangle at rows 6 to 8, columns 6 to 10, and confirm."""
     driver.tool("Redraw")
@@ -67,7 +75,7 @@ def test_a_redraw_on_a_volume_is_saved_for_the_plane_on_show_and_changes_that_pl
     before, planes = _stack(ctx)
     assert planes == CUT and (before[1] == 1).sum() == 25
     _redraw_cell_1(driver, editor)
-    (op,) = _saved(ds)
+    op = _the_one_saved(ds, editor)
     assert (op["op"], op["label"], op["plane_index"]) == ("redraw", 1, 3), f"saved {op!r}; the editor said {editor.message_text()!r}"
     after, _planes = _stack(ctx)
     changed = [p for p in range(after.shape[0]) if not np.array_equal(after[p], before[p])]
@@ -92,7 +100,7 @@ def test_a_new_cell_is_labelled_beyond_every_label_of_the_stack_not_only_of_the_
     assert set(np.unique(before[0])) == {0, 1} and before.max() == 8             # the fixture's premise: the other labels live on other planes
     _draw(driver, _rect(50, 50, 58, 54))
     qtbot.keyClick(editor.canvas(), Qt.Key_Return)
-    (op,) = _saved(ds)
+    op = _the_one_saved(ds, editor)
     assert (op["op"], op["plane_index"], op["label"]) == ("add", CUT[0], 9), f"saved {op!r}"
     after, _planes = _stack(ctx)
     assert (after[0] == 9).sum() == 8 * 4 and not (after[1:] == 9).any()
@@ -132,7 +140,7 @@ def test_erasing_a_cell_on_a_volume_says_it_leaves_every_plane_in_segmentations_
     assert [p for p in range(5) if (before[p] == 1).any()] == [0, 1, 2]            # cell 1: acquisition planes 1, 3 and 5, numbered 2 to 6
     driver.tool("Erase cell")
     driver.click(8.5, 8.5)
-    (op,) = _saved(ds)
+    op = _the_one_saved(ds, editor)
     assert (op["op"], op["label"]) == ("delete", 1) and "plane_index" not in op     # the whole cell, on no plane
     assert editor.message_text() == "Erased cell 1. Delete removes the cell from every plane (2 to 6). Cell 1 was removed."     # the editor's own report follows
     assert volume_mask.delete_note(ctx, _mask_ref(ctx, TP0), 1).strip() in editor.message_text()      # Segmentation's own sentence

@@ -9030,7 +9030,8 @@ inside its new outline with the threshold the last **Apply global threshold** us
 **Discard corrections** brings the original counts back). The cells around an edit keep the counts the run wrote, since a cell's spots
 depend only on its own pixels. Until **Apply global threshold** has been used there is no threshold to count with, so an edited cell's
 count stays blank; the same happens, with the reason in the plots' note, when a field has no smFISH image in the well's archive or the
-cell could not be re-measured. Apply global threshold counts the edited cells again at the new threshold, in the background, before
+cell could not be re-measured. On a whole-volume run an edited cell's spots are not counted at all (the plots' note says *counting smFISH
+spots in a whole volume's edited cells is not done*). Apply global threshold counts the edited cells again at the new threshold, in the background, before
 the plots refresh.
 
 **Cells beside an edit.** The `qc_region_area` column of a cell is read from the whole label image of its frame, so drawing, redrawing or

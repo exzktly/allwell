@@ -635,8 +635,9 @@ def test_a_volume_run_reads_the_whole_label_stack_and_plans_each_page_at_its_own
 
 
 def test_a_volume_plan_measures_the_edited_cell_in_3d_and_names_what_it_could_not_count(volume_world):
-    """``_build_plan`` on a stack: the redrawn cell is re-measured (a row, not ``unmeasured``), and a saved smFISH threshold, whose
-    image is one plane, is a named shortfall (the stack is not the image's shape) rather than a count in the wrong cell or a raise."""
+    """``_build_plan`` on a stack: the redrawn cell is re-measured (a row, not ``unmeasured``), and a saved smFISH threshold is a
+    named shortfall (counting a volume's spots is not done), said by the sentence a figure draws, rather than a count in the wrong
+    cell, a raise, or a reason about array shapes."""
     import io
     import zipfile
 
@@ -658,5 +659,11 @@ def test_a_volume_plan_measures_the_edited_cell_in_3d_and_names_what_it_could_no
     assert plan is not None and ("1", FIRST, 2) in plan.reshaped
     assert not plan.unmeasured, plan.unmeasured                     # the edited cell was measured, whole-volume
     assert ("1", FIRST, 2) in plan.measured
-    assert plan.shortfalls["w3cy5_smfish_count"].endswith("(64, 64) but the label image is (5, 64, 64)"), plan.shortfalls
+    assert plan.shortfalls["w3cy5_smfish_count"] == "counting smFISH spots in a whole volume's edited cells is not done", plan.shortfalls
     assert "w3cy5_smfish_count" not in plan.measured[("1", FIRST, 2)]
+    from review.features.tracking import _mask_notice
+
+    page = _mask_notice.edit_notice(world.ctx)                      # the sentence a figure draws; no word about array shapes
+    assert ("The w3cy5_smfish_count of A01's edited cells is not measured: counting smFISH spots in a whole volume's edited "
+            "cells is not done.") in page, page
+    assert "(64, 64)" not in page and "label image" not in page

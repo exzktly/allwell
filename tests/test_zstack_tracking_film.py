@@ -329,6 +329,7 @@ def test_an_edit_on_plane_5_changes_plane_5_of_the_effective_stack_only(qtbot, t
     saved = ds.out_dir / "tracks" / "A01_mask_corrections.json"
     assert saved.exists(), f"the add was not saved: {editor.message_text()!r}"
     ops = json.loads(saved.read_text())["ops"]
+    assert len(ops) == 1, f"{len(ops)} operations saved ({ops!r}); the editor said {editor.message_text()!r}"
     (op,) = ops
     assert (op["op"], op["timepoint"], op["plane_index"]) == ("add", tp, 5)
     after, _ = volume_mask.edited_stack(ctx, ref, "A01", "001", tp)

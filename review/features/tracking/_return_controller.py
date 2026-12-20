@@ -303,7 +303,10 @@ class ReturnOffer:
             report = controller.preview_mask_ops(ctx, well, kept)
             why = dict(report.not_applicable)
             why.update({i: "the image changed since the return was sent" for i in (*report.stale, *report.unknown)})
-            bad = {cls._cell_of(op): why[op["id"]] for op in kept if op["id"] in why}
+            bad: dict[tuple[str, int], str] = {}
+            for op in kept:
+                if op["id"] in why:      # the first reason an operation of the cell was refused for is the one named
+                    bad.setdefault(cls._cell_of(op), why[op["id"]])
             if not bad:
                 break
             for (timepoint, label), reason in bad.items():
@@ -319,25 +322,24 @@ class ReturnOffer:
         for a return, naming the pieces the cell would be in, as original plane numbers by the shared list rule. Any other
         refusal keeps the preview's text."""
         from review.domain.z_view import split_refusal
+        from util.z_words import plane_list
 
         if reason == split_refusal(label):
-            pieces = cls._pieces(ctx, well, ops, timepoint, label, cache)
-            where = ", ".join(pieces[:-1]) + (" and " if len(pieces) > 1 else "") + pieces[-1] if pieces else ""
-            return (f"cell {label} would be split in two (planes {where}); "
+            planes = cls._pieces(ctx, well, ops, timepoint, label, cache)
+            return (f"cell {label} at {timepoint} would be split apart ({plane_list(planes)}); "
                     "edit it one plane at a time in Motile Tracker")
         return f"cell {label} at {timepoint}, {reason[:1].lower() + reason[1:].rstrip('.')}"
 
     @classmethod
-    def _pieces(cls, ctx, well: str, ops: list[dict], timepoint: str, label: int, cache: dict) -> list[str]:
-        """The runs of consecutive planes (``plane_list``'s words, original plane numbers) the refused cell would be in.
+    def _pieces(cls, ctx, well: str, ops: list[dict], timepoint: str, label: int, cache: dict) -> set[int]:
+        """The original plane numbers the refused cell would be on, for the sentence's ``plane_list``.
 
         The cell's planes after the edit (the planes it has now, less the ones the return deletes, plus the ones it paints)
-        when those are in two or more runs. When they are one run (a cell moved across a gap: the editor judges the paint
-        before the deletes, so it is refused while the cell is on its old planes and its new one together), the planes it
-        has now and the ones it paints, which are what the editor refused."""
+        when those are not one run of consecutive planes. When they are one run (a cell moved across a gap: the editor
+        judges the paint before the deletes, so it is refused while the cell is on its old planes and its new one together),
+        the planes it has now and the ones it paints, which are what the editor refused."""
         from pipeline.zstack import plane_number
         from review.features.tracking import _frame_masks
-        from util.z_words import plane_list
 
         mine = [op for op in ops if cls._cell_of(op) == (timepoint, label)]
         have: set[int] = set()
@@ -347,18 +349,8 @@ class ReturnOffer:
             have = {plane_number(int(i)) for page, i in zip(stack, indices) if (page == label).any()}
         deleted = {plane_number(op["plane_index"]) for op in mine if op["op"] == "delete" and "plane_index" in op}
         painted = {plane_number(op["plane_index"]) for op in mine if op["op"] == "paint" and "plane_index" in op}
-
-        def runs(numbers: set[int]) -> list[str]:
-            ordered, groups = sorted(numbers), []
-            for n in ordered:
-                if groups and n == groups[-1][-1] + 1:
-                    groups[-1].append(n)
-                else:
-                    groups.append([n])
-            return [plane_list(group, words=False) for group in groups]
-
-        after = runs((have - deleted) | painted)
-        return after if len(after) > 1 else runs(have | painted)
+        after = (have - deleted) | painted
+        return after if after and max(after) - min(after) + 1 > len(after) else have | painted
 
     @staticmethod
     def _cell_of(op: dict) -> tuple[str, int]:

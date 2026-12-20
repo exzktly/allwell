@@ -81,8 +81,8 @@ def test_a_cell_moved_in_z_with_a_gap_is_refused_whole_and_the_notice_says_why(q
     notice.action_button().click()
     assert read_mask_edits(ds.out_dir, "A01") == []                   # nothing was written: the cell is untouched
     text = rt.status_text()
-    assert text == ("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 would be "
-                    "split in two (planes 1 to 3 and 5); edit it one plane at a time in Motile Tracker. "
+    assert text == ("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 at 00h00m would be "
+                    "split apart (planes 1 to 3, 5); edit it one plane at a time in Motile Tracker. "
                     "Discard the return to dismiss it.")                # acquisition indices 0 to 2 and 4 are planes 1 to 3 and 5
     assert rt.state == "returned"                                     # the notice and folder stay: Discard is the way out
 
@@ -149,8 +149,8 @@ def test_a_cell_that_keeps_its_planes_and_gains_a_distant_one_names_both_pieces(
     an ops-based sentence has, and it said ``(planes 5)`` for a cell that keeps planes 1 to 3."""
     ctx, rt, ds, text = _refused_text(qtbot, tmp_path, _gained_a_plane_and_kept_its_planes)
     assert read_mask_edits(ds.out_dir, "A01") == []
-    assert text == ("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 would be "
-                    "split in two (planes 1 to 3 and 5); edit it one plane at a time in Motile Tracker. "
+    assert text == ("None of the corrections for A01 · field 001 could be applied, so nothing was written: cell 1 at 00h00m would be "
+                    "split apart (planes 1 to 3, 5); edit it one plane at a time in Motile Tracker. "
                     "Discard the return to dismiss it.")
 
 
@@ -159,7 +159,7 @@ def test_the_pieces_of_a_split_cell_are_the_planes_it_would_end_on(qtbot, tmp_pa
     pieces it would end in are planes 2 to 3 and 5."""
     ctx, rt, ds, text = _refused_text(qtbot, tmp_path, _left_a_plane_and_gained_one_with_a_gap)
     assert read_mask_edits(ds.out_dir, "A01") == []
-    assert "cell 1 would be split in two (planes 2 to 3 and 5);" in text
+    assert "cell 1 at 00h00m would be split apart (planes 2 to 3, 5);" in text
 
 
 def _cell_two_loses_its_middle_plane(returned):
@@ -176,8 +176,8 @@ def test_a_return_with_one_cell_applied_and_one_refused_says_both(qtbot, tmp_pat
 
     ctx, rt, ds, text = _refused_text(qtbot, tmp_path, both)
     assert {op["label"] for op in read_mask_edits(ds.out_dir, "A01")} == {1}
-    assert text == ("1 correction applied to A01 · field 001 (1 cell redrawn). 1 could not be applied: cell 2 would be split "
-                    "in two (planes 2 and 4); edit it one plane at a time in Motile Tracker.")
+    assert text == ("1 correction applied to A01 · field 001 (1 cell redrawn). 1 could not be applied: cell 2 at 00h00m would be split "
+                    "apart (planes 2, 4); edit it one plane at a time in Motile Tracker.")
 
 
 def test_track_corrections_that_all_fail_after_every_cell_was_refused_still_give_the_refusals(qtbot, tmp_path, monkeypatch):
@@ -196,8 +196,61 @@ def test_track_corrections_that_all_fail_after_every_cell_was_refused_still_give
     ctx, rt, ds, notice = _returned(qtbot, tmp_path, _moved_with_a_gap, links_edit=cut_a_link)
     notice.action_button().click()
     assert read_mask_edits(ds.out_dir, "A01") == []
-    assert rt.status_text() == ("The tracks could not be written. Also not applied: cell 1 would be split in two "
-                                "(planes 1 to 3 and 5); edit it one plane at a time in Motile Tracker.")
+    assert rt.status_text() == ("The tracks could not be written. Also not applied: cell 1 at 00h00m would be split "
+                                "apart (planes 1 to 3, 5); edit it one plane at a time in Motile Tracker.")
+
+
+def _three_pieces(returned):
+    """Cell 1 at index 0 on positions 0 to 2; position 1 is erased and position 4 painted: it ends on positions 0, 2 and 4."""
+    cell = returned[0] == 1
+    footprint = cell.any(axis=0)
+    returned[0][1][footprint] = 0
+    returned[0][4][footprint] = 1
+
+
+def test_a_cell_that_would_be_in_three_pieces_is_refused_without_a_count(qtbot, tmp_path):
+    """Rules out the sentence saying ``in two`` (or any count) for a cell the edit leaves on planes 1, 3 and 5."""
+    ctx, rt, ds, text = _refused_text(qtbot, tmp_path, _three_pieces)
+    assert read_mask_edits(ds.out_dir, "A01") == []
+    assert "cell 1 at 00h00m would be split apart (planes 1, 3, 5); edit it one plane at a time in Motile Tracker." in text
+    assert "in two" not in text
+
+
+def test_track_corrections_that_raise_after_every_cell_was_refused_still_give_the_refusals(qtbot, tmp_path, monkeypatch):
+    """The exception path of the same notice: the write raises (rather than reporting a problem), nothing was saved, and
+    the refused cell is still named after the error."""
+    from review.features.tracking import controller
+
+    def cut_a_link(links):
+        row = links.index[links["parent_node_id"].notna()][0]
+        links.loc[row, "parent_node_id"] = pd.NA
+
+    def boom(ctx, well, ops):
+        raise ValueError("the edits file is locked.")
+
+    monkeypatch.setattr(controller, "apply_track_ops", boom)
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, _moved_with_a_gap, links_edit=cut_a_link)
+    notice.action_button().click()
+    assert read_mask_edits(ds.out_dir, "A01") == []
+    assert rt.status_text() == ("The corrections of A01 · field 001 could not be applied: the edits file is locked. "
+                                "Also not applied: cell 1 at 00h00m would be split apart (planes 1 to 3, 5); "
+                                "edit it one plane at a time in Motile Tracker.")
+
+
+def test_a_cell_refused_for_two_reasons_names_the_first(monkeypatch):
+    """Rules out the last reason winning: the first of a cell's operations is refused for one reason and a later one for
+    another; the sentence gives the first."""
+    from types import SimpleNamespace
+
+    from review.features.tracking import controller
+    from review.features.tracking._return_controller import ReturnOffer
+
+    ops = [{"id": f"op{i}", "op": "delete", "timepoint": "T1", "label": 1, "plane_index": i} for i in (1, 2)]
+    monkeypatch.setattr(controller, "preview_mask_ops", lambda ctx, well, kept: SimpleNamespace(
+        not_applicable=[("op1", "First reason."), ("op2", "Second reason.")], stale=(), unknown=()))
+    kept, sentences = ReturnOffer._whole_cells_only(None, "A01", ops)
+    assert kept == []
+    assert sentences == ["cell 1 at T1, first reason"]
 
 
 def test_dropping_a_cell_that_makes_another_inapplicable_is_followed_to_the_end(monkeypatch):

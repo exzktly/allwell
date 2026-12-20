@@ -94,8 +94,9 @@ def runs(tmp_path_factory):
 def _paths(links, timepoints=e2e.TIMEPOINTS) -> dict[tuple[str, int], list[tuple[float, float]]]:
     """Each track as the corrected ``(row, col)`` of its cells in timepoint order, by ``(fov, track_id)``."""
     out: dict[tuple[str, int], list[tuple[float, float]]] = {}
+    order = {t: i for i, t in enumerate(timepoints)}
     for (fov, track), rows in links.groupby(["fov", "track_id"]):
-        rows = rows.set_index("timepoint").loc[list(timepoints[: len(rows)])]
+        rows = rows.iloc[np.argsort([order[t] for t in rows["timepoint"]], kind="stable")]
         out[(str(fov), int(track))] = [(float(r), float(c)) for r, c in zip(rows["corrected_row_px"],
                                                                             rows["corrected_col_px"])]
     return out
@@ -103,6 +104,12 @@ def _paths(links, timepoints=e2e.TIMEPOINTS) -> dict[tuple[str, int], list[tuple
 
 def _disc_path(fov: str, index: int, frames: int = 5) -> list[tuple[float, float]]:
     return [tuple(float(v) for v in e2e.centre(e2e.FIELD_DISCS[fov][index], t)) for t in range(frames)]
+
+
+#: Every disc's track, by ``(field, track id)``: the discs of a field are numbered from the top of its first frame, and track
+#: ids run on across the well's fields.
+WALKED = {("1", 1): _disc_path("1", 0), ("1", 2): _disc_path("1", 1), ("1", 3): _disc_path("1", 2),
+          ("2", 4): _disc_path("2", 0), ("2", 5): _disc_path("2", 1), ("2", 6): _disc_path("2", 2)}
 
 
 # --- a 2-D plate ---------------------------------------------------------------------------------------------
@@ -118,10 +125,7 @@ def test_the_run_records_a_tracked_well_linked_by_the_stand_in_with_one_call_per
 
 def test_every_disc_is_one_track_of_five_cells_with_stable_ids(runs):
     links = tt.read_links(runs("2d").tracks_dir / f"{e2e.WELL}_links.csv.gz")
-    paths = _paths(links)
-    # the discs of a field are numbered from the top of its first frame; track ids run on across the well's fields
-    assert paths == {("1", 1): _disc_path("1", 0), ("1", 2): _disc_path("1", 1), ("1", 3): _disc_path("1", 2),
-                     ("2", 4): _disc_path("2", 0), ("2", 5): _disc_path("2", 1), ("2", 6): _disc_path("2", 2)}
+    assert _paths(links) == WALKED
     assert len(links) == 30 and set(links["track_n_cells"]) == {5}
     assert set(links["generation"]) == {0} and links["parent_track_id"].isna().all()
     # each cell's step is the three pixels its disc walked (its first cell has none)
@@ -145,7 +149,7 @@ def test_review_reads_the_same_tracks_for_the_well(runs):
     tracks = run.review_tracks()
     assert collect.well_status(tracks).kind == "usable"
     assert tracks.field_states == {"1": "tracked", "2": "tracked"}
-    assert _paths(tracks.links) == _paths(tt.read_links(run.tracks_dir / f"{e2e.WELL}_links.csv.gz"))
+    assert _paths(tracks.links) == WALKED
     data = run.review_cells()
     assert data.status.kind == "usable" and data.timepoints == e2e.TIMEPOINTS
     cells = data.cells
@@ -173,7 +177,7 @@ def test_under_max_the_linker_is_given_the_projected_two_d_frames(runs):
             # the maximum over planes of 400, 1000 and 600, never page 0 (400) or the last plane (600)
             assert np.array_equal(call.images[t], e2e.plane_image(cells, 1000)), (fov, t)
     links = tt.read_links(run.tracks_dir / f"{e2e.WELL}_links.csv.gz")
-    assert _paths(links) == _paths(tt.read_links(runs("2d").tracks_dir / f"{e2e.WELL}_links.csv.gz"))
+    assert _paths(links) == WALKED
     assert set(run.review_cells().cells["value"]) == {float(DISC_AREA)}
 
 

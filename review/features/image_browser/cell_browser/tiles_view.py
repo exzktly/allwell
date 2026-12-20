@@ -44,6 +44,9 @@ def square_tip(number: int, total: int | None, kind: str) -> str:
 class _Tile(QWidget):
     """A tile that focuses its cell when pressed, with an optional caption (the spot count) under its picture."""
 
+    #: What a press does (the controller sets it to focus the cell: this module imports no controller).
+    on_click = None
+
     def __init__(self, ctx, desc, parent=None) -> None:
         super().__init__(parent)
         self._ctx = ctx
@@ -62,9 +65,8 @@ class _Tile(QWidget):
         self.fit_width(self.width() or self.natural_width())
 
     def mousePressEvent(self, ev) -> None:  # Qt override
-        from review.features.image_browser.cell_browser.controller import on_cell_clicked
-
-        on_cell_clicked(self._ctx, self._desc)
+        if self.on_click is not None:
+            self.on_click()
         super().mousePressEvent(ev)
 
     def natural_width(self) -> int:

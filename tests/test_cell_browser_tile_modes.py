@@ -487,7 +487,7 @@ def _cells():
 
 def test_flat_plans_are_made_only_for_strips_and_side_views_on_the_flat_field_stage(monkeypatch):
     field = np.ones((4, 4), np.float32)
-    monkeypatch.setattr("review.features.image_browser.review_image.collect.flatfield_for_strips",
+    monkeypatch.setattr(C, "flatfield_for_strips",
                         lambda ctx, channel, tp, well, on_ready: (("field", 1, 1), field, False, False))
     ctx, _ = _cb_ctx("flatfield")
     assert C.flat_plans(ctx, _cells(), lambda: None) == {("A01", "0", "gfp"): (field, False)}
@@ -498,7 +498,7 @@ def test_flat_plans_are_made_only_for_strips_and_side_views_on_the_flat_field_st
 
 def test_a_page_waits_for_the_flat_field_it_divides_out_and_loads_when_it_lands(monkeypatch):
     landed = []
-    monkeypatch.setattr("review.features.image_browser.review_image.collect.flatfield_for_strips",
+    monkeypatch.setattr(C, "flatfield_for_strips",
                         lambda ctx, channel, tp, well, on_ready: (landed.append(on_ready) or ("field", 1, 0), None, False, True))
     ctx, st = _cb_ctx("flatfield")
     loads = []
@@ -509,7 +509,7 @@ def test_a_page_waits_for_the_flat_field_it_divides_out_and_loads_when_it_lands(
 
 
 def test_a_flat_field_that_cannot_be_built_is_said_after_the_count(monkeypatch):
-    monkeypatch.setattr("review.features.image_browser.review_image.collect.flatfield_for_strips",
+    monkeypatch.setattr(C, "flatfield_for_strips",
                         lambda ctx, channel, tp, well, on_ready: (("field", 1, 0), None, False, False))
     ctx, st = _cb_ctx("flatfield")
     assert C.flat_plans(ctx, _cells(), lambda: None) == {} and st.flat_failed

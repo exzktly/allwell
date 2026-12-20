@@ -23,10 +23,11 @@ from review.features.image_browser.cell_browser.collect import (
     collect_cells,
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
-from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, TILE_MODES, shared_stretch
+from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, TILE_MODES, StripTile, shared_stretch
 from review.features.image_browser.cell_browser._tiles_load import gap_sentences
 from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget, rgb_to_pixmap
 from review.features.image_browser.review_image._navigate import show_in_segmentation
+from review.features.image_browser.review_image.collect import flatfield_for_strips
 from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
@@ -58,10 +59,9 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
     pixels on its centre plane (``cell_crop.NO_CENTRE_PIXELS_NOTE``), added under it. *tile* is the composed strip
     (``tiles_compute.StripTile``) or side view (``SideTile``) of the *Planes strip* and *Side view* choices, drawn in place of the
     Centre plane thumbnail (*rgb* is then ``None``)."""
-    from review.features.image_browser.cell_browser.tiles_compute import StripTile
-
     if tile is not None:
         thumb = (StripTileWidget(ctx, desc, tile) if isinstance(tile, StripTile) else SideTileWidget(ctx, desc, tile, THUMB_PX))
+        thumb.on_click = lambda: on_cell_clicked(ctx, desc)
         spot = getattr(desc, "spot_count", None)
         if spot is not None:
             thumb.set_caption(f"{spot} spot" + ("" if spot == 1 else "s"))
@@ -444,8 +444,6 @@ def flat_plans(ctx, cells, resume) -> dict | None:
     st.flat_failed = False
     if st.tile_mode == CENTRE or st.use_tophat or ctx.state.review_image.image_source != "flatfield":
         return {}
-    from review.features.image_browser.review_image.collect import flatfield_for_strips
-
     plans: dict = {}
     pending = False
     for well, tp in sorted({(c.well, str(c.tp_token)) for c in cells}):

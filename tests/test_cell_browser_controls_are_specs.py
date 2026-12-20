@@ -30,7 +30,7 @@ def tab(qtbot, mini_dataset, monkeypatch):
     build_cell_browser_tab(ctx, frame)
     loads: list[dict] = []
     ctx.runtime.cell_browser.loader.load_page = (
-        lambda page, start, channels, boundaries, gen, use_tophat=False, tile_mode="centre", fit_px=0: loads.append(
+        lambda page, start, channels, boundaries, gen, use_tophat=False, tile_mode="centre", fit_px=0, flat=None: loads.append(
             {"n": len(page), "boundaries": boundaries, "tophat": use_tophat}))
     monkeypatch.setattr(ctl, "collect_cells", lambda *a, **k: list(range(120)))
     for name in ("read_criteria", "read_timepoints", "read_fovs", "read_sort_keys"):

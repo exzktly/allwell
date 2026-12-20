@@ -9785,7 +9785,11 @@ actually looks like at the single-cell level.
   stretch when every tile of the page shares one). Like the other display controls the choice is applied when you press
   **Generate**; **Load next** keeps drawing the gallery as it was generated. **Image**, **Brightness** (one window per channel across a strip's
   squares, so a dim plane stays dim), colours, **Boundaries** and **Spot counts** (one caption under the tile) apply to every square.
-  Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." Clicking a tile, a
+  On the flat-field Stage (raw planes, not the corrected image) the strips and side views divide the flat field out of every plane, as the XY image
+  and the Side views do; while that field is still being built the page waits (the status line says so) rather than draw
+  undivided planes, and a field that cannot be built is said after the count. A channel whose image lacks some of the planes a
+  tile shows is said there too (`GFP has no image on planes 3, 7.`) and its squares on those planes are black.
+  Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." on the count's line, after a `·`. Clicking a tile, a
   square included, selects the cell in Segmentation and leaves the Z bar alone. The tiles flow to the window's width, so a strip
   is as wide as its squares and wraps onto a second row when the window is narrower. The Scatter cell popup and the Saved Cells
   list are unchanged.

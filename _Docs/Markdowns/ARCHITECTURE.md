@@ -28973,7 +28973,7 @@ you're in before you type the command.
     same voxels of a fluorescence stack, and returns the voxels it painted per
     tile. It tests only each ellipsoid's bounding box, and the cheapness file
     holds it to an oracle that tests every voxel of every stack and to a time
-    bound (0.006 s measured for 100 cells, 0.5 s allowed, the oracle 30 s).
+    bound (0.01 s measured for 148 cells, 0.5 s allowed, the oracle 45 s).
     `tests/test_zstack_nanowell_volume_run.py` runs a Whole volume well of
     rendered seven-plane stacks, with cells painted by it, through
     `process_microscopy.main` with a 3-D threshold segmenter in Cellpose's place,

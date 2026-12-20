@@ -21,8 +21,8 @@ was rendered as.
 
 The 3-D painter (``paint_cell_3d``, tracker row N12) is held to the same two things: an oracle that tests every voxel of
 every stack (voxels and returned counts equal, on the phase and the fluorescence stack) and a time bound. It tests the
-bounding box of each ellipsoid only: 100 cells into the seven-plane stacks of a 2 x 2 well took 0.006 s measured against
-0.5 s allowed, where the whole-stack oracle took 30 s for the same cells, so a painter that has gone back to whole
+bounding box of each ellipsoid only: 148 cells into the seven-plane stacks of a 2 x 2 well took 0.01 s measured against
+0.5 s allowed, where the whole-stack oracle took 45 s for the same cells, so a painter that has gone back to whole
 stacks fails the bound by two orders of magnitude and a loaded runner does not flake it.
 """
 
@@ -38,8 +38,8 @@ from tests._nanowell_run_fixture import PX, build_well, paint_cell
 from tests._nanowell_stack import paint_cell_3d, stack_tiles
 
 #: Tracker row M11's stack model at its stated values (``stack_tiles``' spec), noise off unless a test turns it on.
-#: ``paint_cell_3d``: 100 ellipsoids of 7-plane stacks on a 2 x 2 well, measured (this container) and allowed.
-PAINT_3D_SECONDS_MEASURED, PAINT_3D_SECONDS_ALLOWED = 0.006, 0.5
+#: ``paint_cell_3d``: 148 ellipsoids into the seven-plane stacks of a 2 x 2 well (``_cells(n=100)``), measured in this container and allowed.
+PAINT_3D_SECONDS_MEASURED, PAINT_3D_SECONDS_ALLOWED = 0.01, 0.5
 
 M11_MODEL = dict(sigma_px_per_plane=1.5, contrast_per_plane=0.15, invert_beyond=3)
 
@@ -190,6 +190,10 @@ def test_paint_cell_3d_paints_exactly_the_voxels_the_whole_stack_painter_paints(
     mine_fluor, oracle_fluor = copy.deepcopy(zeros), copy.deepcopy(zeros)
     cells = [(site, float(rng.uniform(-1.0, 7.0)), float(rng.uniform(0.4, 3.5)), radius)
              for site, radius in _cells(rendered, n=20)]
+    # Cells on a plane exactly (an integer centre), whose widest disc has pixels exactly on its edge: the bounding box must
+    # include them, which a cell between planes (whose every disc is smaller than its widest) never tests.
+    cells += [((left + k * PX / 2, top + k * PX / 4), 2.0, 1.5, 4.0)
+              for left, top in rendered.true_left_top_um.values() for k in range(-6, 6)]
     for site, z_centre, z_radius, radius in cells:
         options = dict(z_centre=z_centre, z_radius_planes=z_radius, radius_px=radius, fluor_amount=2.0)
         got = paint_cell_3d(rendered, mine, site, fluor=mine_fluor, **options)

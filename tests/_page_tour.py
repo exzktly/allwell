@@ -14,8 +14,9 @@ from collections.abc import Iterator
 
 from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
 
-from tests._page_datasets import STACK_READOUT, STACK_READOUTS, prepare
+from tests._page_datasets import STACK_READOUT, STACK_READOUTS, TRACKED_KINDS, prepare
 from tests._screens import pump
+from tests._track_build import in_this_build
 
 
 def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: bool = False) -> Iterator[str]:
@@ -59,7 +60,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             # On the nanowell and tracked datasets only: on the others the Nanowells and Tracking pages show their
             # empty states, and the pages opened over them would be measured as pages with nothing to show. Not where
             # the sheet's own walk runs, which opens these pages and every other page's besides.
-            if kind in ("nanowell", "tracked") and opened is None:
+            if kind in ("nanowell", *TRACKED_KINDS) and opened is None:
                 yield from _inspector_pages(review, qapp, name, seen.setdefault(name.split("/")[0], set()))
     if kind == "mini":
         win._on_titlebar_mode_seg(2)
@@ -115,8 +116,17 @@ def _z_bar_keys() -> dict[str, str]:
     from review.features.image_browser.playground import zbar_view as playground
     from review.features.smfish import zbar_view as smfish
 
-    return {"Image Browser/Segmentation": "_review_image_z_bar", "Image Browser/Playground": playground.BAR_KEY,
+    keys = {"Image Browser/Segmentation": "_review_image_z_bar", "Image Browser/Playground": playground.BAR_KEY,
             "smFISH": smfish.BAR_KEY}
+    if in_this_build():
+        # The Tracking film's bar is in the inspector's Detail tab beside the film, which ``prepare`` focuses on the page's first
+        # view (Traces): the inspector opens only when the focused track changes, and the tour closes it after each page, so on
+        # the views after it the film is not on screen to step.
+        from review.features.tracking import state as tracking_state
+        from review.features.tracking import viewer_view
+
+        keys[f"Tracking/{tracking_state.VIEW_LABELS[tracking_state.VIEWS[0]]}"] = viewer_view.Z_BAR_KEY
+    return keys
 
 
 def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
@@ -135,9 +145,22 @@ def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     if kind == "cho" and name == "smFISH":
         # The CHO run measured no spots, so the smFISH page shows its empty state and has no Z bar to step.
         return
+    if kind == "tracked-volume" and not name.startswith("Tracking/"):
+        # This dataset steps the Tracking film's bar only (``STACK_READOUTS`` holds the film's readout, which is not the
+        # image pages'); its smFISH page shows its empty state and has no bar, and the image pages are measured as opened.
+        return
     shell = win._phone
     ctx = win._review._ctx
     bar = ctx.widgets.get_or_none(key)
+    if kind == "tracked-volume" and (bar is None or not bar.isVisible()):
+        # The film is in the inspector's Detail tab, which the page's ⚙ Controls sheet (yielded just before this) closed on a
+        # phone: focusing the track again opens it, as a person pressing the track's row does.
+        from review.features.tracking import controller as tracking
+
+        tracking.clear_focus(ctx)
+        tracking.set_focus(ctx, "A01", 6)
+        pump(qapp, 20, 450)
+        bar = ctx.widgets.get_or_none(key)
     assert bar is not None and bar.isVisible(), f"{name}: the Z bar is not on the page, so there is no plane to step to"
     press_period(win, qapp, name, bar, STACK_READOUTS[kind])
     stop = name + PLANE_STOP

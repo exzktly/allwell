@@ -164,10 +164,10 @@ the container**:
   touch the UI. A test that drives a control and asserts what reached a spec,
   argv, state or file is *behaviour* and must not join the roster, or CI stops
   running it.
-- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 78
+- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 87
   minutes at its default of three cases at a time, slow lane. The file is one module, so it runs on one xdist worker
   whatever the worker count; its parallelism is `PARALLEL_CASES`. On GitHub it is not dealt to a round-robin shard
-  (a shard's batch cap is 30 minutes): `slow-lane.yml` gives it eight runners of its own, one per dataset and `cho`'s
+  (a shard's batch cap is 30 minutes): `slow-lane.yml` gives it nine runners of its own, one per dataset and `cho`'s
   seven cases in three, each selecting its cases with `-k` on the ids (`scripts/test_slow.sh --only
   tests/test_every_page_renders.py`), sized from a measurement: runs 47494156249 and 47477362440 ran the every-page batch (18 cases, three at a time) on
   GitHub's two-vCPU runner in 986 s and 993 s, against ~1,140 s locally on four CPUs (about 0.87x), and the caps are
@@ -178,11 +178,12 @@ the container**:
   is checked. The first five datasets' 35 cases are documented at
   about 7,500 s of work, which is ~42 minutes three at a time and ~62 two at a time (not re-measured); the sixth's
   (`cho`, the public CHO stacks, skipped where the archive is not cached) were measured at 2,142 s for its seven cases
-  run three at a time. 42 + 36 is the 78; run two at a time, expect about 100): six datasets × desk / phone upright / phone sideways /
+  run three at a time; `tracked-volume` (the `tracked` dataset as a whole-volume run, five planes) adds 558 s for its seven cases three at a
+  time, 116 s to 270 s a case alone (desk 116, phone upright 270, sideways 189, Duo upright 224, Duo sideways 204, folded 197, tablet 192). 42 + 36 + 9 is the 87; run two at a time, expect about 110): seven datasets × desk / phone upright / phone sideways /
   iPhone Duo unfolded upright / unfolded sideways / folded / a 16:9 tablet sideways (1280×720), each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It
-  cannot see what appears only once a control is pressed — §7.10 — except the `stacks` and `cho` datasets' Z bar, which the tour steps
+  cannot see what appears only once a control is pressed — §7.10 — except the `stacks`, `cho` and `tracked-volume` datasets' Z bar (on `tracked-volume`, the Tracking film's), which the tour steps
   to plane 2 with the `.` key (`"<page> ▸ plane 2"`). Run it with `scripts/test.sh
   tests/test_every_page_renders.py -m ""` whenever a page's layout or a plot's
   fit changes; `ALLWELL_PAGE_SHOTS=<dir>` saves a PNG per page. ARCHITECTURE.md

@@ -29279,9 +29279,10 @@ you're in before you type the command.
   1.9 s took 69–88 s. The app's own event loop (`QApplication.exec`) releases the GIL
   and has no such cost. `tests/test_screens_wait_frees_workers.py` fails if the wait
   holds the GIL again.
-  The file runs six datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
-  `images`, `stacks`, `cho`, and `tracked`, which fills the Tracking page) on those seven screens,
-  forty-two cases, each in a **subprocess of its own**
+  The file runs seven datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
+  `images`, `stacks`, `cho`, `tracked`, which fills the Tracking page, and `tracked-volume`, the same tracked dataset as a
+  five-plane whole-volume run with its `z` block, so the Tracking film's Z bar and the image pages on stacked labels are on screen) on those seven screens,
+  forty-nine cases, each in a **subprocess of its own**
   (`python -m tests._page_render_case <dataset> <screen> <out.json>`, three at a
   time), because a process that builds nine full apps slows to minutes a page.
   Each case first gives the application the bundled fonts every launch uses
@@ -29312,7 +29313,11 @@ you're in before you type the command.
   its written reason (`KNOWN` holds only the Z-stack findings named below) — all of this after
   `_page_datasets.prepare` has given each page the choices that make it draw data
   (a heat map's cells, the Statistics groups, Multivariate's features, a saved
-  plot, an Image Table). `stacks` is the `images` plate with every `in/` member an
+  plot, an Image Table). `tracked-volume` is `tests/fixtures/tracked_dataset.py` built with `depth=5`, `pixel_size_um=0.75` and `z_step_um=1.0`; on it the tour
+  presses `.` on the Tracking film's Z bar (`_page_tour._z_bar_keys`, the film's `viewer_view.Z_BAR_KEY`, on the Traces view where the
+  film is focused and opened), waits for it to read `4 / 5` (the film opens on its middle page, 3), and measures `"Tracking/Traces ▸ plane 2"`,
+  re-focusing the track first when a phone's Controls sheet closed the inspector that holds the film. Its seven cases take 558 s three
+  at a time and 116 s to 270 s alone. `stacks` is the `images` plate with every `in/` member an
   eleven-plane minisblack `ZYX` stack, the `out/` frames its max projection, the
   sidecar's `z` block written by `pipeline.zstack_record.z_block_for_run`, and GFP the
   smFISH channel (`image_plate(planes=, handling=)`); on it the tour presses the `.` key
@@ -29875,12 +29880,12 @@ indefinitely with nothing to report it — several did, each one a `ctx`-taking
 function called with the raw app from the day that function migrated.
 
 **The every-page test has runners of its own.** `tests/test_every_page_renders.py` is
-42 app constructions (six datasets × seven screens), about 78 minutes of work on four
+49 app constructions (seven datasets × seven screens), about 87 minutes of work on four
 CPUs, more than a shard's 30-minute batch cap (`SLOW_BATCH_TIMEOUT`), so
 `scripts/test_slow.sh` leaves it out of the round-robin (`SEPARATE_FILES`) and runs it
 through `--only tests/test_every_page_renders.py -k <cases>`. `slow-lane.yml`'s matrix
-has one entry per dataset (`mini`, `nanowell`, `images`, `stacks`, `tracked`: seven cases
-each) and three for `cho` (three, two and two cases), each with its own batch and job
+has one entry per dataset (`mini`, `nanowell`, `images`, `stacks`, `tracked`, `tracked-volume`: seven cases
+each; `tracked`'s `-k` leaves `tracked-volume-` out, which `tracked-` would otherwise select) and three for `cho` (three, two and two cases), each with its own batch and job
 cap. The caps rest on a measurement: runs 47494156249 and 47477362440 ran the every-page batch (18 cases, three
 at a time) on GitHub's two-vCPU runner in 986 s and 993 s, against ~1,140 s locally on four CPUs (about 0.87x), so a
 dataset's three waves of three cases are ~11 minutes and `cho`'s widest slice ~12, and the caps are about three times
@@ -29889,7 +29894,7 @@ step passes it unchanged; the guard evaluates that same string. The selection is
 dataset or screen added to `tests/_page_datasets.py` / `tests/_screens.py` needs an entry;
 `tests/test_the_slow_lane_splits_the_page_tour.py` fails until every case is selected by
 exactly one runner, every runner selects at least one case (the tracked runner's check is skipped only in a build without
-Tracking, where `DATASETS` has no `tracked`), the expression deselects the design test, and a batch cap leaves room for the
+Tracking, where `DATASETS` has neither `tracked` nor `tracked-volume`), the expression deselects the design test, and a batch cap leaves room for the
 job's setup. Matching ignores case, as pytest's does. The runners set
 `ALLWELL_PUBLIC_DATA_REQUIRED=1`, so a `cho` archive that cannot be fetched fails rather
 than skips. `test_the_design_pending_findings_still_fire` reads every case at once and so

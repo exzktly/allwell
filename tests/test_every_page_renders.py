@@ -5,7 +5,7 @@ puts the app on a real screen — a 1640×980 desktop, a phone held upright (432
 sideways (936×432), the iPhone Duo unfolded upright (939×1335) and sideways (1335×939), where the page's
 Controls are docked beside it, and folded (699×1017), and a 16:9 tablet held sideways in phone layout (1280×720) — loads a dataset that carries data for the pages it covers, visits every page
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
-(``tests/_layout_checks.py``). Six datasets, seven screens: forty-two app constructions, each in a
+(``tests/_layout_checks.py``). Seven datasets, seven screens: forty-nine app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
 slowed from seconds per page to minutes per page), ``PARALLEL_CASES`` at a time (169 tests). The first five datasets
 are about 7,500 s of work, forty-two minutes three at a time and about sixty-two two at a time; ``cho`` adds about
@@ -43,7 +43,7 @@ import pytest
 
 from tests._layout_checks import Finding
 from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
-from tests._page_datasets import DATASETS, public_data_missing
+from tests._page_datasets import DATASETS, TRACKED_KINDS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
@@ -119,8 +119,9 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("cho", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH_CHO,
                  **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
-        ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
-                     "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),
+        *[(tracked, {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
+                      "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES})
+          for tracked in TRACKED_KINDS],
     )
 }
 
@@ -228,6 +229,8 @@ def test_the_tour_reaches_every_page_the_screen_offers(rendered):
     # The Datasets tools and Analyze's views are toured once, with the mini dataset.
     missing = [name for name in offered if name not in visited]
     assert not missing, f"{kind} on {screen}: the tour never reached {missing}"
+    if kind == "tracked-volume":
+        assert f"Tracking/Traces{PLANE_STOP}" in result, f"{kind} on {screen}: the tour never stepped the Tracking film's Z bar"
     if kind == "mini":
         assert any(p.startswith("datasets/") for p in result) and any(p.startswith("analyze/") for p in result)
     if screen == SHEET_PAGES_SCREEN:

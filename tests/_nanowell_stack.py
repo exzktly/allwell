@@ -186,6 +186,30 @@ def threshold_volume_segmenter(level: float):
     return segment
 
 
+def stand_in_segment_volume(level: float, calls: list | None = None):
+    """A stand-in for ``pipeline.cellpose.segment_volume``, the one call both Cellpose volume methods go through, that
+    answers differently for the two as the real one does: ``native_3d=True`` labels the voxels above *level* as 3-D
+    objects (voxels joined across planes), and ``native_3d=False`` labels each plane in 2-D and then joins a plane's object
+    to the previous plane's whose overlap is at least ``STITCH_THRESHOLD`` of their union (Cellpose's stitching), (``pipeline.zstack_link.link_planes``, the plane linker the StarDist and classical paths use), so two
+    discs that touch on neighbouring planes but overlap by less than that stay two cells. *calls*, when given, collects
+    ``(native_3d, anisotropy)`` for each call."""
+    from pipeline.zstack_link import link_planes
+    from pipeline.zstack_volume import STITCH_THRESHOLD
+
+    def segment_volume(stack, *, anisotropy, native_3d=True, **_ignored):
+        if calls is not None:
+            calls.append((bool(native_3d), anisotropy))
+        if native_3d and anisotropy is None:
+            # As the real engine refuses (pipeline/cellpose.py), so a run that asks for 3-D with no scale cannot pass here.
+            raise ValueError("Cellpose's 3-D mode needs the Z spacing and the pixel size (anisotropy).")
+        mask = np.asarray(stack) > level
+        if native_3d:
+            return ndimage.label(mask)[0].astype(np.int32)
+        # Each plane labelled in 2-D, then stitched by overlap with the app's own plane linker.
+        return link_planes([ndimage.label(plane)[0] for plane in mask], min_iou=STITCH_THRESHOLD).astype(np.int32)
+    return segment_volume
+
+
 def record_z_block(out_dir, z_block: dict, located) -> None:
     """Record a run's Z handling on disk as the pipeline writes it, so a real load reads it back: the ``z`` block of
     ``pipeline_info.json`` and, in every timepoint of every well's grid, each tile's ``geometry_plane_index`` (the plane its

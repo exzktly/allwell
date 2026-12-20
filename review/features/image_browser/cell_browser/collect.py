@@ -300,9 +300,13 @@ def collect_cells(
     descending). When empty/None the cells keep their natural per-well row
     order. Cells with no measurable value for a key sort **last** for that key.
 
-    Criteria-only filtering per the feature spec (the ctx-wide Included/QC/Crop
-    inclusion is intentionally NOT applied to the *criteria* path). In **scatter-
-    gate mode**, though, the gate must mirror the scatter cloud, which is drawn
+    Criteria-only filtering per the feature spec: the ctx-wide Included/QC/Crop
+    inclusion verdicts are intentionally NOT applied to the *criteria* path, so a cell
+    that failed one of those is still listed. The one verdict that is applied, in every
+    source, is ``MaskEdit_Pass`` (a cell erased in the track editor has no mask left to
+    cut a tile from, and it is the only thing that writes that column), so an erased cell
+    is never a tile; the count line's edit notice still says how many were removed. In **scatter-
+    gate mode**, the gate must mirror the scatter cloud, which is drawn
     only over ``df_included_mask``-passing cells — so that path additionally
     intersects the gate with QC/crop/cell-gating inclusion.
     """
@@ -387,6 +391,7 @@ def collect_cells(
         mask = _source_mask(df, well, gate_mode=gate_mode, gates=gates, ratios=ratios,
                             nanowell_values=nanowell_values, set_cells=set_cells,
                             criteria=criteria)
+        mask &= _not_erased(df)
         if target is not None and "timepoint_hours" in df.columns:
             if target.size == 0:
                 mask &= False  # options exist, none selected → no cells
@@ -504,6 +509,19 @@ def _source_mask(df, well, *, gate_mode, gates, ratios, nanowell_values, set_cel
             return np.zeros(len(df), dtype=bool)
         return keys_of.map(lambda k: (well, *k) in set_cells).to_numpy(dtype=bool)
     return _passes_criteria(df, criteria, ratios)
+
+
+#: The verdict the track editor writes for a cell it erased (``features/tracking/mask_projection_compute.MASK_PASS``;
+#: the Cell Browser may not import a sibling feature, and the column is also named in ``data_loading.VERDICT_LAYERS``).
+_ERASED_VERDICT = "MaskEdit_Pass"
+
+
+def _not_erased(df) -> np.ndarray:
+    """True for each row whose cell was not erased in the track editor (``MaskEdit_Pass`` 0 is an erased cell; an
+    absent or unreadable column reads as all-pass, like every verdict)."""
+    if _ERASED_VERDICT not in df.columns:
+        return np.ones(len(df), dtype=bool)
+    return pd.to_numeric(df[_ERASED_VERDICT], errors="coerce").fillna(1).to_numpy() != 0
 
 
 def _apply_sort(ctx, out, keys: list[SortKey], sort_cols: list[list]):

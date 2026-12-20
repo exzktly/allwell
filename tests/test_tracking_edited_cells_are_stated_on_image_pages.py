@@ -187,3 +187,44 @@ def test_without_the_feature_registered_no_page_says_anything(qtbot, world):
     _edit(world, ctx, world.op("delete", label=1))
     mask_source.clear_mask_source()
     assert _count_label(ctx) == "Showing 1 / 1 cells"
+
+
+# -- an erased cell is not a tile (question Q156, row R29) -----------------------------------------------------------
+
+
+def _first_timepoint_ids(ctx) -> list[str]:
+    return sorted(c.nucleus_id for c in ctx.runtime.cell_browser.state.cells if c.tp_token == "00h00m")
+
+
+def test_a_cell_erased_in_the_track_editor_is_not_a_tile_but_a_cell_that_failed_another_verdict_is(qtbot, world,
+                                                                                                    monkeypatch):
+    """The Cell Browser lists cells by criteria and ignores the QC / crop / gating verdicts on purpose, so a cell that
+    failed QC is still a tile. A cell the editor erased has no mask left, and is not. A fixture where nucleus 2 fails
+    ``QC_Pass`` (kept) and nucleus 1 is erased (dropped) separates the two wrong answers: listing both leaves 1 in,
+    and dropping every failed verdict takes 2 out."""
+    from review.features.image_browser.cell_browser import controller as C
+
+    def _every_tile_shown(ctx) -> None:
+        # which cells are listed is decided by ``apply_filters``; cutting their pictures (a worker thread) is not under
+        # test, so the page counts every listed cell as shown, which is what makes the count line name their wells
+        ctx.runtime.cell_browser.state.loaded = len(ctx.runtime.cell_browser.state.cells)
+        C._update_count(ctx)
+
+    monkeypatch.setattr(C, "load_next_page", _every_tile_shown)
+    ctx = _page(qtbot, world, "Cell Browser")
+    frame = dl.get_rows(ctx, WELL)
+    frame["QC_Pass"] = 1
+    frame.loc[frame["nucleus_id"].astype(str) == "2", "QC_Pass"] = 0
+    C.apply_filters(ctx, live_sync=True)
+    before = _first_timepoint_ids(ctx)
+    assert "1" in before and "2" in before, before
+
+    _edit(world, ctx, world.op("delete", label=1))
+    frame = dl.get_rows(ctx, WELL)
+    frame["QC_Pass"] = 1
+    frame.loc[frame["nucleus_id"].astype(str) == "2", "QC_Pass"] = 0
+    C.apply_filters(ctx, live_sync=True)
+    after = _first_timepoint_ids(ctx)
+    assert "1" not in after, f"nucleus 1 was erased in the track editor and is still a tile: {after}"
+    assert after == [i for i in before if i != "1"], after
+    assert "(1 removed; well A01)" in ctx.widgets.get("_cell_browser_count_label").text()

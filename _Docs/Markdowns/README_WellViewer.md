@@ -3704,6 +3704,8 @@ The image pages that draw the edited outlines say it too, for the wells they sho
 status line, the Image Table at the end of its status line after Generate, and the Cell Browser after the "Showing n / m cells"
 count. A page showing only unedited wells says nothing.
 
+A cell erased in the track editor is not a tile in the Cell Browser: the gallery leaves it out whichever source it lists from (criteria, scatter gates or a saved set), while the count line still says how many cells were removed ("1 removed"). Cells that failed only a quality, crop or gating check are still listed, as before.
+
 To change the budget, set the environment variable `ALLWELL_ROW_CACHE_MB` before
 starting the app, for example `ALLWELL_ROW_CACHE_MB=8192 python allwell.py` for
 8 GB. `python tests/perf/bench_large_plate.py --dir <folder> --wells 24` writes a

@@ -16274,6 +16274,9 @@ figure that once asked for a `bottom` at or above the panels' `top`, which matpl
 top` — the page went undrawn. Every one of those adjustments goes through `renderer._adjust`, which holds `bottom` at
 least `_MIN_PANEL_SHARE` (0.12 of the figure) below the top; the footer keeps all its lines and is drawn over the
 panels' lowest part instead (`test_nanowell_window_page.py::test_a_short_figure_with_a_subset_s_footer_still_draws`).
+The Array view's one axes is held the same way (`renderer._array_axes` clamps its `bottom` to `_MIN_PANEL_SHARE` below its
+`top`): on a canvas about 89 px tall the title, key and footer rooms, kept in points, crossed and `add_axes` raised on a
+negative height (`tests/test_nanowell_array_short_canvas.py`, at dpi 100 and 200).
 `_adjust` also drops a layout engine an earlier style pass left on the figure before it adjusts: phone layout puts
 constrained layout on the canvas's figure, `fig.clear()` keeps it, and under it matplotlib ignores `subplots_adjust`,
 so `fig.subplotpars` would keep the margins of the view drawn before the phone was entered — and the phone pass reads

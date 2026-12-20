@@ -2168,7 +2168,12 @@ def _hover_label(scene, prefix: str = ""):
 
 
 def _array_axes(fig, scene, image, region, *, right: float, bottom: float, top: float = 0.92) -> ArrayDrawn:
-    """The axes, looking at *region* (or at everything drawn) widened to their shape, so pixels stay square."""
+    """The axes, looking at *region* (or at everything drawn) widened to their shape, so pixels stay square.
+
+    *bottom* is held at least :data:`_MIN_PANEL_SHARE` below *top*, as ``_adjust`` holds the other views' panels: on a
+    figure too short for the title, the key and the footer, the footer is drawn over the array's lowest part rather
+    than ``add_axes`` refusing a negative height and the page being left undrawn."""
+    bottom = min(bottom, top - _MIN_PANEL_SHARE)
     ax = fig.add_axes([0.03, bottom, right - 0.03, top - bottom])
     ax.set_axis_off()
     # A map in the well frame, with its own zoom: an axis range, log scale or tick choice typed in Properties is the

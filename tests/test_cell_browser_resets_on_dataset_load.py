@@ -585,7 +585,12 @@ def test_a_split_view_selection_change_removes_a_criterion_on_a_deleted_ratio(qt
     set_ratio_metrics(ctx, [])                            # deleted in the Ratios editor; no page refresh follows
     assert selection_changed() == baseline, "the deleted ratio's criterion emptied the gallery"
     assert cb.criteria_rows == []
-    assert f"Criterion on {label} removed: that column no longer exists." in said
+    # The finished page's count must not replace the sentence: the last line says both, once.
+    st = cb.state
+    assert label == "R (ratio)"
+    assert said[-1] == (f"Showing {st.loaded} / {len(st.cells)} cells. "
+                        "Criterion on R (ratio) removed: that column no longer exists.")
+    assert st.pending_note == ""
 
 
 # -- Round 7: a kept criterion the selected wells all lack (user ruling Q195) -----------------------------------------
@@ -639,15 +644,16 @@ def test_the_reason_is_not_said_when_it_is_not_the_reason(qtbot, world, monkeypa
     cb.source_cb.setCurrentIndex(cb.source_cb.findData(source))
     cb.source_cb.blockSignals(False)
     _split_selection_changed(ctx)
-    _refresh(ctx)
+    said += _refresh(ctx)
     assert not any("selected wells have no" in m for m in said), said
 
 
 def test_the_page_refresh_joins_the_reason_between_the_criteria_and_sort_removals(qtbot, world, monkeypatch):
-    """Q195 on a page refresh, with a removed criterion and a removed sort key beside it: one status line, criteria
-    sentences first (the removal, then the reason), then the sort removal."""
+    """Q195 on a page refresh after a Generate, with a removed criterion and a removed sort key beside it: one status
+    line, criteria sentences first (the removal, then the reason), then the sort removal."""
     ctx = _page(qtbot, world, "Cell Browser")
     _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
+    C.apply_filters(ctx)                                  # a gallery was collected, and came up empty
     _row_on(ctx, "shape_eccentricity", "Eccentricity")
     _sort_on(ctx, "shape_extent", "Extent")
     said = _refresh(ctx)
@@ -661,3 +667,89 @@ def test_generate_on_wells_lacking_a_kept_column_says_why(qtbot, world, monkeypa
     said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
     C.apply_filters(ctx)
     assert said and said[-1] == _NO_SOLIDITY
+
+
+# -- Round 8: a sentence a drawing page would overwrite, and Q195 only for a collected gallery -------------------------
+
+_RATIO_GONE = "Criterion on R (ratio) removed: that column no longer exists."
+
+
+def _criterion_on_a_deleted_ratio(ctx):
+    from review.core.channel_state_controller import set_ratio_metrics
+    from review.domain.ratio_models import RatioMetric
+    from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.registry import _activate_cell_browser
+
+    chan = list(ctx.state.channel.fluor_channels or ["GFP"])[0]
+    set_ratio_metrics(ctx, [RatioMetric(name="R", numerator_channel=chan, numerator_metric="mean_intensity",
+                                        denominator_channel=chan, denominator_metric="mean_intensity")])
+    _activate_cell_browser(ctx)
+    V._add_row(ctx, "ratio:R")
+    assert ctx.runtime.cell_browser.criteria_rows[0][0].currentData() == "ratio:R"
+    set_ratio_metrics(ctx, [])
+
+
+def test_a_refresh_while_a_page_draws_says_the_removal_after_the_count(qtbot, world, monkeypatch):
+    """The page refresh removes a row while a page is still being composed: the finished page writes the count, which
+    would replace the sentence, so it writes "<count>. <sentence>" once. The wrong implementation: saying the sentence
+    only at the moment of the refresh."""
+    from review.features.image_browser.cell_browser import criteria_view as V
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    _criterion_on_a_deleted_ratio(ctx)
+    cb.state.loading_page = True                          # a page is drawing
+    said: list[str] = []
+    ctx.notify.set_status = said.append
+    V.cell_browser_sidebar_refresh(ctx)
+    assert said == [_RATIO_GONE]
+    C.on_page_finished(ctx, {"gen": cb.gen or 0})
+    assert said[-1] == f"{C.count_text(cb.state)}. {_RATIO_GONE}"
+    C.on_page_finished(ctx, {"gen": cb.gen or 0})         # the next page: the count alone
+    assert said[-1] == f"{C.count_text(cb.state)}."
+
+
+def test_a_load_drops_a_pending_sentence(qtbot, world):
+    """A sentence held for a page of the previous dataset is not said in the new one. The wrong implementation: carrying
+    it across the reset with the display preferences."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    ctx.runtime.cell_browser.state.pending_note = _RATIO_GONE
+    _fire_dataset_loaded(ctx)
+    assert ctx.runtime.cell_browser.state.pending_note == ""
+
+
+def test_opening_the_page_before_any_generate_does_not_say_why_a_gallery_is_empty(qtbot, world, monkeypatch):
+    """Q195 explains an empty gallery; before a Generate there is none. The selected wells lack the kept criterion's
+    column, the page is opened, nothing is said. The wrong implementation: saying it on every refresh."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
+    assert ctx.runtime.cell_browser.state.generated is False
+    said += _refresh(ctx)
+    assert not any("selected wells have no" in m for m in said), said
+    assert [r[0].currentData() for r in ctx.runtime.cell_browser.criteria_rows] == ["shape_solidity"]
+
+
+def test_an_edit_landing_that_empties_the_gallery_says_why(qtbot, world, monkeypatch):
+    """``redraw_outlines`` re-collects a generated gallery; when that comes up empty because the selected wells lack a
+    criterion's column, it names the reason, not the generic hint."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1"])
+    C.apply_filters(ctx)
+    said.clear()
+    C.redraw_outlines(ctx, "A1")
+    assert said and said[-1] == _NO_SOLIDITY
+
+
+def test_a_gallery_showing_cells_is_not_called_empty(qtbot, world, monkeypatch):
+    """Generate found cells (B1 has the column); the selection then narrows to A1 without a re-collect and the page is
+    opened. The gallery still shows B1's cells, so "No cells match" would be false. The wrong implementation: judging
+    the current selection whatever the gallery holds."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=["A1", "B1"])
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: [_cell()])
+    C.apply_filters(ctx)
+    qtbot.waitUntil(lambda: not ctx.runtime.cell_browser.state.loading_page, timeout=10000)
+    assert ctx.runtime.cell_browser.state.cells
+    monkeypatch.setattr(ctx.state.selection, "selected_wells", ["A1"])
+    said += _refresh(ctx)
+    assert not any("selected wells have no" in m for m in said), said

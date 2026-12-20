@@ -185,6 +185,51 @@ def page_properties(ctx) -> list[tuple[str, str]]:
     return out
 
 
+def no_match_sentence(label: str) -> str:
+    """User ruling Q195's sentence for a criterion whose column no well the gallery draws from has."""
+    return f"No cells match: the selected wells have no {label} column."
+
+
+def absent_criteria(ctx, criteria) -> list[str]:
+    """The labels of the *criteria* (``Criterion`` list) that match nothing because no well the gallery draws from has
+    their column (user ruling Q195), in order.
+
+    Only a criterion that filters (a bound set: ``_passes_criteria`` ignores one with neither), on a measured column (a
+    ratio is a definition the picker always offers), with at least one well in the gallery. The caller decides that the
+    Source is Criteria (a gate or a saved set ignores the criteria). A column the picker offers is in its probed well,
+    the first of the gallery's, so the gallery wells' column names (``narrow_rows.well_column_names``: held frames,
+    else Parquet schemas) are read only for a criterion off the picker. Labels are the picker's
+    (:func:`page_properties`), else :func:`property_label` when a selection changed since the last refresh."""
+    from review.domain.ratio_models import is_ratio_key
+
+    asked = [c for c in criteria if (c.lo is not None or c.hi is not None) and not is_ratio_key(c.column)]
+    if not asked:
+        return []
+    props = page_properties(ctx)
+    offered = {col for col, _label in enumerate_properties(ctx)}
+    asked = [c for c in asked if c.column not in offered]
+    if not asked:
+        return []
+    wells = cell_browser_source_wells(ctx)
+    if not wells:
+        return []
+    from review.data.narrow_rows import well_column_names
+
+    present = set().union(*(well_column_names(ctx, w) for w in wells))
+    labels = dict(props)
+    return [labels.get(c.column) or property_label(c.column) for c in asked if c.column not in present]
+
+
+def property_label(col: str) -> str:
+    """The picker's label for a measured column it does not list now (the probed well lacks it): the same naming
+    :func:`enumerate_properties` gives each family."""
+    if col.startswith("shape_"):
+        from review.domain.size_classes import shape_column_label
+        return shape_column_label(col)
+    parts = split_metric_col(col)
+    return parts[2] if parts else col
+
+
 def cell_browser_channels(ctx) -> list[str]:
     """Fluorescence channels for the Cell Browser chips.
 

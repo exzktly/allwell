@@ -21,8 +21,10 @@ from core.safe import swallowed
 from review.features.image_browser.cell_browser.collect import (
     Criterion,
     SortKey,
+    absent_criteria,
     collect_cells,
     gallery_source_wells,
+    no_match_sentence,
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX, CellBrowserState
 from review.features.image_browser.review_image._navigate import show_in_segmentation
@@ -147,13 +149,17 @@ def _num(text: str) -> float | None:
 
 # ── run / page ───────────────────────────────────────────────────────────────
 
-def apply_filters(ctx, *, live_sync: bool = False) -> None:
+def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) -> None:
     """Collect the filtered cell set and load the first page of thumbnails.
 
     ``live_sync`` marks the automatic Split-View / gate re-collect paths (vs the
     explicit Generate button): on those, an empty timepoint/FOV include-list
     relaxes to "all" so a selection change isn't met with a silently-blank
-    gallery (see ``collect_cells``)."""
+    gallery (see ``collect_cells``).
+
+    *removed* is the sentences of the rows ``criteria_view.refresh_rows`` has just removed (``{"criteria_rows": [...],
+    "sort_rows": [...]}``), said with this collect's result (``rows_note``): on an empty gallery in place of the
+    generic hint, else after the count once the page has drawn (``say_note``)."""
     st = ctx.runtime.cell_browser.state
     if not live_sync:
         # Generate and the sidebar's Apply filters are hand-built buttons, not ACTION specs, so the binder does not
@@ -204,14 +210,12 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         # include-list default), so the commonest reason for an empty gallery is
         # "nothing picked yet". Name the exact next click rather than leaving a
         # blank grid with no explanation.
-        # A criterion on a column none of the selected wells has (Q195) is the reason, named, ahead of the guesses.
-        # (``criteria_view`` registers the sentence builder: it imports this module, so this one cannot import it.)
-        absent = getattr(ctx.runtime.cell_browser, "absent_column_sentences", None)
-        _set_status(ctx, " ".join(absent(ctx) if absent is not None else []) or _empty_gallery_hint(st))
+        _set_status(ctx, rows_note(ctx, st, removed) or _empty_gallery_hint(st))
         _set_apply_busy(ctx, False)
         return
     _set_apply_busy(ctx, True)
     load_next_page(ctx)
+    say_note(ctx, rows_note(ctx, st, removed))
 
 
 def reset_for_dataset(ctx) -> None:
@@ -302,7 +306,9 @@ def on_page_finished(ctx, payload: dict) -> None:
     # clobber the empty-gallery hint on the no-cells path, which never gets here.)
     st = ctx.runtime.cell_browser.state
     # The same sentence as the count label, so the two cannot disagree about the total.
-    _set_status(ctx, count_text(st) + ".")
+    # A note that arrived while the page was drawing (a removed row, ``say_note``) is said after the count, once.
+    note, st.pending_note = st.pending_note, ""
+    _set_status(ctx, count_text(st) + "." + (" " + note if note else ""))
     st.loading_page = False
     refresh_controls(ctx)
     _set_apply_busy(ctx, False)
@@ -430,7 +436,7 @@ def redraw_outlines(ctx, well: str) -> None:
         # Nothing to compose, so no page is coming to re-enable the buttons or to say why the grid is empty.
         st.loading_page = False
         _set_apply_busy(ctx, False)
-        _set_status(ctx, _empty_gallery_hint(st))
+        _set_status(ctx, rows_note(ctx, st, None) or _empty_gallery_hint(st))
         _sync_empty_state(ctx)
         return
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
@@ -521,6 +527,33 @@ def count_text(st) -> str:
     if matched > kept:
         return f"Showing {st.loaded} / {kept} cells (the first {kept:,} of {matched:,} matching, in sort order)"
     return f"Showing {st.loaded} / {kept} cells"
+
+
+def rows_note(ctx, st, removed: dict | None) -> str:
+    """The one status line about the rows: the criteria removals, then user ruling Q195's sentence per criterion on a
+    column no gallery well has, then the sort removals.
+
+    Q195 explains an empty gallery, so it is judged on what was collected: the criteria the last collect applied
+    (``st.criteria``, empty until a Generate, so a page opened before any Generate says nothing), only while that
+    collect left no cells (a gallery still showing cells is not empty, whatever the selection is now), and only with
+    the Source on Criteria (a gate or a saved set ignores the criteria)."""
+    removed = removed or {}
+    absent: list[str] = []
+    if not st.cells and not st.scatter_gate_mode and not st.saved_cells:
+        absent = [no_match_sentence(label) for label in absent_criteria(ctx, st.criteria)]
+    return " ".join([*removed.get("criteria_rows", ()), *absent, *removed.get("sort_rows", ())])
+
+
+def say_note(ctx, note: str) -> None:
+    """Put *note* on the status line now and, while a page is drawing, again after the count the finished page writes
+    (``on_page_finished``), which would otherwise replace it. Held on the state, so a dataset load (a fresh state)
+    drops it."""
+    if not note:
+        return
+    _set_status(ctx, note)
+    st = getattr(ctx.runtime.cell_browser, "state", None)
+    if st is not None and st.loading_page:
+        st.pending_note = note
 
 
 def _set_status(ctx, msg: str) -> None:

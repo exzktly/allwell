@@ -115,8 +115,6 @@ def _build(tmp_path: Path, **dataset) -> World:
     info_path = ds.out_dir / "pipeline_info.json"
     info = json.loads(info_path.read_text())
     info["fluor_tokens"] = ["GFP"]
-    if dataset.get("depth"):                          # a whole-volume run: its ``z`` block, as the tracked-dataset fixture writes none
-        info["z"] = {"handling": "volume", "planes_total": dataset["depth"], "plane_indices": list(range(dataset["depth"]))}
     info["execution_options"] = json.loads(json.dumps(vars(args), default=str))
     info_path.write_text(json.dumps(info))
     csv = ds.out_dir / f"measurements_{WELL}.csv"

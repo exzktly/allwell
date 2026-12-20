@@ -538,8 +538,11 @@ def build_tracked_dataset(
     if volume is not None:
         # the ``z`` block a whole-volume run writes (``pipeline.zstack_record.z_block_for_run``): the stacks it measured whole, the
         # planes the files hold, the acquisition index of each, and the acquired spacing
-        info["z"] = {"handling": "volume", "planes_total": volume.depth, "plane_indices": list(volume.plane_indices),
-                     "z_step_um": volume.z_step_um}
+        from pipeline.zstack_record import z_block_for_run
+
+        info["z"] = z_block_for_run({"z_handling": "volume", "outputs": "stacks", "pixel_size_um": pixel_size_um},
+                                    planes_total=volume.depth, z_step_um=volume.z_step_um,
+                                    plane_kept=list(volume.plane_indices))
     (out_dir / "pipeline_info.json").write_text(json.dumps(info))
 
     expected: dict[str, dict] = {}

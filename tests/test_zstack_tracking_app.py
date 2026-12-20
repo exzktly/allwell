@@ -109,6 +109,8 @@ def test_show_track_from_scatter_opens_the_volume_film_on_its_measured_plane_and
     assert bar.isVisibleTo(viewer) and bar.view() == ZView("plane", 2) and bar.scrubber.readout.text() == "6 / 10"
     assert viewer._note.text() == MEASURED_NOTE
     assert _cell_values(viewer) == {i: 1000.0 + 100 * i + 20 for i in range(12)}
+    assert viewer._frame.has_image() and viewer._frame._caption == "02h00m · 2 h"
+    assert (viewer._lo_edit.text(), viewer._hi_edit.text()) == ("120", "2120")      # the contrast range the film was read in
 
     # `.` with the keyboard focus in the page steps one plane on: page 3, plane 8
     viewer._play_btn.setFocus()
@@ -118,6 +120,8 @@ def test_show_track_from_scatter_opens_the_volume_film_on_its_measured_plane_and
     _until(qtbot, lambda: viewer.loaded_count() == 12 and "Loading frames" not in viewer._note.text()
            and _cell_values(viewer) != {i: 1000.0 + 100 * i + 20 for i in range(12)}, "the film still shows page 2 after the step")
     assert viewer._note.text() == "Plane 8 of 10 · measured as a whole volume"
+    assert viewer._frame.has_image() and viewer._frame._caption == "02h00m · 2 h"
+    assert (viewer._lo_edit.text(), viewer._hi_edit.text()) == ("130", "2130")      # every pixel of plane 8 is 10 brighter
     assert _cell_values(viewer) == {i: 1000.0 + 100 * i + 30 for i in range(12)}
     assert ctx.state.image_view.z_view == ZView("plane", 3)
     _no_builder_raised(caplog)

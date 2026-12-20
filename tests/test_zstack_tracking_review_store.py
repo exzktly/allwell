@@ -275,16 +275,6 @@ def test_a_2d_dataset_s_cell_has_no_z_position_line(tmp_path):
     assert [m.name for m in cell.measures] == []
 
 
-def _say_z_block(ds, planes_total=5, plane_indices=CUT):
-    """Write the ``z`` block a whole-volume run puts in ``pipeline_info.json``: its ``planes_total`` is the planes the files HOLD."""
-    import json
-
-    path = ds.out_dir / "pipeline_info.json"
-    info = json.loads(path.read_text())
-    info["z"] = {"handling": "volume", "planes_total": planes_total, "plane_indices": list(plane_indices)}
-    path.write_text(json.dumps(info))
-
-
 def _z_position_line(qtbot, ds, tracks):
     from review.features.tracking import editor_inspector_view as view
 
@@ -299,7 +289,6 @@ def test_the_editors_inspector_counts_a_cut_datasets_planes_against_the_acquired
     acquisition indices 1, 3, 5, 7, 9 (planes 2, 4, 6, 8, 10) of ten, so a cell on plane 6 reads ``plane 6 of 10``; ``of 5`` would be the held pages, the false total
     the Z bar never prints. The scale is the record's the store holds."""
     ds = _volume(tmp_path, z_step_um=2.5)
-    _say_z_block(ds)
     tracks = _load(ds)
     ctx, editor, cls = _z_position_line(qtbot, ds, tracks)
     assert cls._z_position(editor, "02h00m", 1) == "12.5 µm (plane 6 of 10)"
@@ -309,7 +298,6 @@ def test_the_editors_inspector_counts_a_cut_datasets_planes_against_the_acquired
 
 def test_the_editors_inspector_counts_an_uncut_datasets_planes_against_its_held_pages(qtbot, tmp_path):
     ds = _volume(tmp_path, plane_indices=None, z_step_um=2.5)
-    _say_z_block(ds, plane_indices=range(5))
     tracks = _load(ds)
     _ctx, editor, cls = _z_position_line(qtbot, ds, tracks)
     assert cls._z_position(editor, "02h00m", 1) == "5.0 µm (plane 3 of 5)"

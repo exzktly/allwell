@@ -1,7 +1,7 @@
 """K8: the film and the mask editor on a whole-volume run: a plane by default, projections look-only.
 
 The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant (K11) written with its raw stacks (``with_images``) and the
-``z`` block a whole-volume run puts in ``pipeline_info.json`` (the fixture writes none). Its raw and corrected images hold
+``z`` block a whole-volume run puts in ``pipeline_info.json`` (the fixture writes it). Its raw and corrected images hold
 ``100 + 10 * page`` on the background and ``1000 + 100 * i + 10 * page`` on a cell (``i`` the timepoint index, ``page`` the stack
 position), so the page a frame was read from is the number in its pixels. ``UNEVEN`` holds acquisition planes 1, 2, 4, 5 and 9 of ten: the middle of the planes *measured* is acquisition plane 4 (page 2 of
 those five). The default-plane test also puts a sixth, unmeasured plane (7) in the raw files, so they hold planes 1, 2, 4, 5, 7, 9:
@@ -109,10 +109,9 @@ def _open_volume(qtbot, tmp_path, plane_indices=UNEVEN, unmeasured_plane=None):
                                pixel_size_um=0.75, depth=len(plane_indices), z_step_um=1.0, plane_indices=plane_indices)
     path = ds.out_dir / "pipeline_info.json"
     info = json.loads(path.read_text())
-    held = len(plane_indices) + (unmeasured_plane is not None)
-    info["z"] = {"handling": "volume", "planes_total": held, "plane_indices": list(plane_indices)}
-    path.write_text(json.dumps(info))
-    if unmeasured_plane is not None:
+    if unmeasured_plane is not None:            # the files hold one plane more than the run measured
+        info["z"]["planes_total"] = len(plane_indices) + 1
+        path.write_text(json.dumps(info))
         _add_raw_plane(ds.in_dir / "A01.zip", max(i for i, p in enumerate(plane_indices) if p < unmeasured_plane), unmeasured_plane)
         _record_kept(ds.out_dir.parent, sorted((*plane_indices, unmeasured_plane)))
     write_recoverable_settings(ds.out_dir)

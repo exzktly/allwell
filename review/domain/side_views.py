@@ -190,6 +190,21 @@ def stretch_lines(plan: StretchPlan) -> list[str]:
     return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
 
 
+def flatfielded(stack: np.ndarray, field: np.ndarray | None, per_plane: bool) -> np.ndarray:
+    """*stack* (``ZYX``) with the flat-field divided out of every plane, as the XY image does on the flat-field Stage
+    (``pipeline.flatfield.apply_flatfield``): by *field* when there is one, by each plane's own Gaussian estimate when *per_plane*,
+    and not at all (the stack as given) otherwise. A field of another shape leaves a plane as it was, which ``apply_flatfield`` warns of."""
+    import pipeline.flatfield as ffc
+
+    if field is None and not per_plane:
+        return stack
+    out = np.empty(stack.shape, np.float32)
+    for k in range(stack.shape[0]):
+        plane = np.asarray(stack[k], dtype=np.float32)
+        out[k] = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane) if per_plane else field)
+    return out
+
+
 # ── the words ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def status_line(cuts: SideCuts) -> str:
@@ -204,6 +219,8 @@ def status_line(cuts: SideCuts) -> str:
 
 # ── the strip area's missing states (Q180) ───────────────────────────────────────────────────────────────────────
 
+#: Said on the figure and the status line when the strips are the raw planes while the Stage asks for the corrected image.
+RAW_STRIPS = "Strips show the raw planes: this run kept no corrected stack."
 READING = "Reading the stack…"
 UNREADABLE = "This field's stack could not be read."
 MISMATCH = "The stack does not match the image shown."

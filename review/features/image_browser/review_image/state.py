@@ -135,6 +135,9 @@ class ReviewImageState:
     side_sentence: str = ""
     side_bridges: list = field(default_factory=list)
     side_included: frozenset | None = None
+    #: ``(key, ids)``: the ids of the included cells over the whole label volume, for the strips (``side_included`` is those on the
+    #: shown plane only, and a cell the cut passes through on other planes is not among them).
+    side_volume_included: tuple | None = None
     side_zf: object = None
     #: The status line's text before the side-views sentence replaced its first sentence, so a click can say it again.
     side_base_text: str = ""
@@ -203,6 +206,7 @@ class ReviewImageState:
         self.side_data = None
         self.side_loading = None
         self.side_failed = None
+        self.side_volume_included = None
         self.side_sentence = ""
         self.side_x = self.side_y = self.side_followed_nid = None
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 
 import shiboken6
 from PySide6.QtWidgets import QCheckBox, QLabel
@@ -221,70 +222,109 @@ def sync(ctx, zf) -> None:
 
 # ── the data ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _fields(ctx) -> tuple | None:
-    """``(well, fov, tp, stack_ref, mask_ref)`` of the shown frame, ``None`` when there is none to cut.
+@dataclass(frozen=True)
+class _Fields:
+    """What the strips are cut from: the shown frame (``well``, ``fov``, ``tp``), the stack member (``stack_ref``) and the label
+    member (``mask_ref``), whether the stack is the raw member (``raw``), and whether that is a shortfall against the Stage the user
+    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes)."""
 
-    *stack_ref* is the member the strips are cut from, the one the XY image is read from: the Stage's own stack where it holds
-    the same planes as the raw member (a run that wrote a corrected stack), else the raw member."""
+    well: str
+    fov: str
+    tp: str
+    stack_ref: object
+    mask_ref: object
+    raw: bool
+    raw_note: bool
+
+
+def _fields(ctx) -> _Fields | None:
+    """The frame to cut, ``None`` when there is none.
+
+    The strips follow the Stage: the stack read is the one the XY image is read from, the Stage's own stack where it holds the
+    same planes as the raw member (a run that wrote a corrected stack), else the raw member. Where that is the raw member while
+    the Stage the user chose is the corrected image (a projection, a one-plane or strided run, a run that kept no corrected stack)
+    the strips say so (:data:`~review.domain.side_views.RAW_STRIPS`)."""
     from review.data.image_repository import ImageRepository
 
-    zf = ctx.state.review_image.side_zf
+    ri = ctx.state.review_image
+    zf = ri.side_zf
     shown = _HOOKS["shown_field"](ctx)
     if shown is None or zf is None or zf.raw_ref is None or zf.depth <= 1:
         return None
     well, fov, tp = shown
     fluor_ref, mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)
     stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == zf.depth
-    return well, fov, tp, fluor_ref if stage else zf.raw_ref, mask_ref
+    stack_ref = fluor_ref if stage else zf.raw_ref
+    raw = getattr(stack_ref, "full_path_str", None) == getattr(zf.raw_ref, "full_path_str", None)
+    chosen = ri.stage_before_look or ri.image_source        # a projection or plane forces Raw, remembering what was chosen
+    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected")
 
 
-def _key(ctx, well, fov, tp, stack_ref, mask_ref) -> tuple:
+def _flat_plan(ctx, f: _Fields) -> tuple:
+    """``(token, field, per_plane, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
+    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``."""
+    from review.features.image_browser.review_image.collect import flatfield_for_strips
+
+    if ctx.state.review_image.image_source != "flatfield" or not f.raw:
+        return None, None, False, False
+    channel = str(ctx.state.channel.active_image_channel or "")
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx))
+
+
+def _on_flat_ready(ctx) -> None:
+    """The flat-field the strips wait for was built: draw them."""
+    if ctx.state.review_image.side_views:
+        _redraw_page(ctx)
+
+
+def _key(ctx, f: _Fields, flat_token) -> tuple:
     from review.data.image_discovery import source_stamp
     from review.data.mask_source import mask_signature
     from review.data.volume_mask import is_volume
 
-    volume = is_volume(ctx) and mask_ref is not None
-    return (getattr(stack_ref, "full_path_str", id(stack_ref)), source_stamp(stack_ref),
-            (getattr(mask_ref, "full_path_str", id(mask_ref)), source_stamp(mask_ref), mask_signature(ctx, well)) if volume else None,
-            well, fov, tp)
+    volume = is_volume(ctx) and f.mask_ref is not None
+    return (getattr(f.stack_ref, "full_path_str", id(f.stack_ref)), source_stamp(f.stack_ref),
+            (getattr(f.mask_ref, "full_path_str", id(f.mask_ref)), source_stamp(f.mask_ref), mask_signature(ctx, f.well)) if volume else None,
+            f.well, f.fov, f.tp, flat_token)
 
 
-def _assemble(ctx, stack_ref, mask_ref, volume: bool, well, fov, tp) -> tuple | None:
-    """Worker thread: ``(stack, labels)`` of the field, every page decoded through the decode door and stacked, so the UI thread
-    only draws. ``None`` when the stack does not decode; ``labels`` is ``None`` for a dataset of one mask per image."""
+def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
+    """Worker thread: ``(stack, labels)`` of the field, every page decoded through the decode door, stacked and (on the flat-field
+    Stage) flat-fielded, so the UI thread only draws. ``None`` when the stack does not decode; ``labels`` is ``None`` for a
+    dataset of one mask per image."""
     from review.data import volume_mask
     from review.data.frame_load import field_stack
 
-    stack = field_stack(stack_ref)
+    stack = field_stack(f.stack_ref)
     if stack is None:
         return None
+    stack = sv.flatfielded(stack, flat[1], flat[2])
     labels = None
     if volume:
-        found = volume_mask.label_stack(ctx, mask_ref, well, fov, tp)
+        found = volume_mask.label_stack(ctx, f.mask_ref, f.well, f.fov, f.tp)
         labels = found[0] if found is not None else None
     return stack, labels
 
 
-def _data(ctx) -> tuple | str | None:
+def _data(ctx, f: _Fields) -> tuple | str | None:
     """``(stack, labels)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
-    saying why not while they are being read or cannot be; ``None`` when there is no field to cut. A read is started once per
-    key: the redraw it ends with finds the result (or the failure, remembered in ``side_failed``) and starts nothing."""
+    saying why not while they are being read or cannot be. A read is started once per key: the redraw it ends with finds the
+    result (or the failure, remembered in ``side_failed``) and starts nothing."""
     from core.worker_bridge import run_off_thread
     from review.data import volume_mask
 
     ri = ctx.state.review_image
-    fields = _fields(ctx)
-    if fields is None:
-        return None
-    well, fov, tp, stack_ref, mask_ref = fields
-    key = _key(ctx, well, fov, tp, stack_ref, mask_ref)
+    flat = _flat_plan(ctx, f)
+    if flat[3]:
+        return sv.READING                               # the flat-field is being built (it redraws when it lands)
+    key = _key(ctx, f, flat[0])
     if ri.side_data is not None and ri.side_data[0] == key:
         return ri.side_data[1], ri.side_data[2]
     if ri.side_failed == key:
         return sv.UNREADABLE
     if ri.side_loading == key:
         return sv.READING
-    volume = volume_mask.is_volume(ctx) and mask_ref is not None
+    volume = volume_mask.is_volume(ctx) and f.mask_ref is not None
     ri.side_loading = key
     bridge = None
 
@@ -303,7 +343,7 @@ def _data(ctx) -> tuple | str | None:
         if ri.side_views:
             _redraw_page(ctx)
 
-    bridge = run_off_thread(lambda: _assemble(ctx, stack_ref, mask_ref, volume, well, fov, tp), on_done=landed, on_failed=landed)
+    bridge = run_off_thread(lambda: _assemble(ctx, f, volume, flat), on_done=landed, on_failed=landed)
     ri.side_bridges.append(bridge)
     return sv.READING
 
@@ -343,7 +383,8 @@ def _inputs(ctx) -> tuple | None:
         return None
     h, w = rgb.shape[:2]
     message = sv.uneven_planes(source_planes(ctx)[0])
-    data = None if message else _data(ctx)
+    fields = None if message else _fields(ctx)
+    data = _data(ctx, fields) if fields is not None else None
     if isinstance(data, str):
         message, data = data, None
     stack, labels = data if data is not None else (None, None)
@@ -351,6 +392,9 @@ def _inputs(ctx) -> tuple | None:
         stack, labels, message = None, None, sv.MISMATCH  # not this image's stack (a nanowell montage): nothing to cut
     if labels is not None and labels.shape != stack.shape:
         labels = None
+    included = ri.side_included
+    if labels is not None and fields is not None:
+        included = _volume_included(ctx, fields, labels)
     sel = _HOOKS["focused_nucleus"](ctx)
     _follow(ctx, sel, labels, getattr(rt.label, "_mask_arr", None))
     x, y = sv.clamp_point(ri.side_x if ri.side_x is not None else w // 2, ri.side_y if ri.side_y is not None else h // 2, w, h)
@@ -366,8 +410,26 @@ def _inputs(ctx) -> tuple | None:
     lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
     inp = SideInputs(rgb=rgb, cuts=cuts, depth=depth, plane=_plane(ctx, depth) if cuts is not None else None,
                      plane_numbers=getattr(zf, "numbers", None), aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane,
-                     lut=lut, tint=ri.tint_color, included=ri.side_included, focused=sel, phone=ri.side_phone, message=message)
+                     lut=lut, tint=ri.tint_color, included=included, focused=sel, phone=ri.side_phone,
+                     note=sv.RAW_STRIPS if cuts is not None and fields is not None and fields.raw_note else "", message=message)
     return inp, region
+
+
+def _volume_included(ctx, f: _Fields, labels) -> frozenset:
+    """The ids of the included cells over the whole label volume. The page's own map is built from the shown plane's labels, so a
+    cell the cut passes through on other planes would be missing from it and not outlined in a strip; the same verdicts
+    (``review_build_include_map``, one derivation for the overlay and the readout) are asked of every label of the volume, once per
+    field and edit."""
+    from review.features.image_browser.review_image.collect import review_build_include_map
+
+    ri = ctx.state.review_image
+    key = (ri.side_data[0] if ri.side_data is not None else None, ri.override_version)
+    if ri.side_volume_included is not None and ri.side_volume_included[0] == key:
+        return ri.side_volume_included[1]
+    found = review_build_include_map(ctx, labels, f.well, f.fov, f.tp)
+    ids = frozenset(int(nid) for nid, inc in found.items() if inc)
+    ri.side_volume_included = (key, ids)
+    return ids
 
 
 def _follow(ctx, sel, labels, mask2d) -> None:
@@ -422,7 +484,7 @@ def _say(ctx, inp) -> None:
     """Put the side-views sentence (the cuts' status line, or the reason there are none) on the page's status line, and keep it
     for :func:`say`."""
     ri = ctx.state.review_image
-    ri.side_sentence = inp.message if inp.cuts is None else sv.status_line(inp.cuts)
+    ri.side_sentence = inp.message if inp.cuts is None else " ".join(filter(None, (sv.status_line(inp.cuts), inp.note)))
     status = ctx.widgets.get_or_none("_review_image_status")
     if status is None or not ri.side_sentence:
         return

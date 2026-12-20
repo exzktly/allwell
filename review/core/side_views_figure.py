@@ -52,6 +52,7 @@ class SideInputs:
     included: frozenset | None = None    # label ids drawn in a strip (``None``: all)
     focused: int | None = None           # the focused cell's label id
     phone: bool = False                  # XZ only
+    note: str = ""                       # said in the corner beside the strips (they are the raw planes, not the Stage's)
     message: str = ""                    # drawn in the strips' place while they cannot be (reading, unreadable, mismatch, uneven)
 
 
@@ -135,6 +136,8 @@ def corner_text(inp: SideInputs, plan: sv.StretchPlan) -> list[str]:
             numbers = inp.plane_numbers
             number = int(numbers[inp.plane]) if numbers is not None and 0 <= inp.plane < len(numbers) else inp.plane + 1
         lines += sv.readout(cuts.x, cuts.y, number)
+    if inp.note:
+        lines.append(inp.note)
     return lines
 
 
@@ -203,11 +206,11 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
                  color=theme.Colors.text_secondary, fontsize=9, wrap=True)
     text = corner_text(inp, plan)
     if cuts is not None:
-        _draw_text(fig, ax_xz, lay, text, fw, fh)
+        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note)
     return {"xy": ax_xy, "xz": ax_xz, "yz": ax_yz, "layout": lay, "text": text}
 
 
-def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float) -> None:
+def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "") -> None:
     """The corner block: in the empty cell right of the XZ strip on a desk, inside the XZ strip's top-right corner on a phone
     (which has no YZ strip, so no empty cell)."""
     if lay["yz"] is not None:
@@ -216,5 +219,5 @@ def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float) -> 
         y = 1.0 - (top + 4) / fh
         fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=8.5, linespacing=1.4)
     else:
-        ax_xz.text(0.99, 0.95, "\n".join(sv.stretch_lines(lay["plan"])), transform=ax_xz.transAxes, ha="right", va="top",
+        ax_xz.text(0.99, 0.95, "\n".join(sv.stretch_lines(lay["plan"]) + ([note] if note else [])), transform=ax_xz.transAxes, ha="right", va="top",
                    color=theme.Colors.text_secondary, fontsize=8)

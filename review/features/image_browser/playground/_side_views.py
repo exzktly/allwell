@@ -1,0 +1,332 @@
+"""Side views on the Playground: the controls' predicates, the data the strips are cut from, and the canvas that replaces the image's.
+
+The Playground's image is a ``QLabel`` pixmap in a scroll area (zoom, pan, hover). With **Side views** ticked, that scroll area gives
+way to one matplotlib canvas holding the same composed image (``PlaygroundState.base_rgb``: the live correction, the LUT, the tint,
+every outline the tab draws), an XZ strip under it and a YZ strip beside it (``review.core.side_views_figure``, the figure Segmentation,
+the Tracking film and Batch Export share). The cuts are made by ``review.domain.side_views`` from the field's whole stack, which is
+read off the UI thread (``review.core.side_views_load.StackReader``) and kept for as long as the field is shown.
+
+**What the strips are.** The Playground corrects *one plane* live, so the strips are the **raw planes** of the field (the member
+``PlaygroundZ.ref``, which the tab corrects from), cut through the crosshair, in the tab's LUT and tint. With the stage above Raw the
+figure says so (:data:`RAW_STRIPS`): a strip that looked corrected and was not would be a silent substitution.
+
+**Outlines.** The strips carry none. The tab's *live* segmentation is of the one plane shown: it has no side view, and the corner says
+so (:data:`LIVE_NO_VOLUME`) rather than drawing an outline in a strip that nothing computed. The pipeline's 3-D label volume would be
+outlined in them, but the tab cannot show a whole-volume run's frame yet (``frame_load`` refuses it: "whole-volume Review is not built
+yet"), so no field it shows has a label volume; when it can, ``review.data.volume_mask.label_stack`` is the reader to add here.
+
+**A loose file** has no run, so its Z spacing is whatever the file states, and this tab reads none (it opens the file through the
+pipeline's own 2-D readers, which keep no metadata): its strips print ``Z spacing unknown`` and are never drawn at a scale nobody stated.
+
+The crosshair is a click on the image; zoom narrows the shown region around it; the Z bar's plane is the plane line. Qt lives here and
+only here: the figure is pure matplotlib and the cuts are pure numpy.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import shiboken6
+from PySide6.QtWidgets import QLabel
+
+from core.safe import swallow
+from review.domain import side_views as sv
+
+_logger = logging.getLogger("review")
+
+CANVAS_KEY = "_playground_side_canvas"
+NOTE_KEY = "_playground_side_note"
+
+#: Said in the figure's corner when the stage is above Raw: the strips are the field's raw planes, the correction is of the one plane shown.
+RAW_STRIPS = "Strips show the raw planes: the correction is applied to the plane shown only."
+#: Said in the corner when the tab's live segmentation is on: it is of one plane, so it has no side view.
+LIVE_NO_VOLUME = "The live segmentation is one plane, so it has no side view."
+
+TIP = ("Show the XZ and YZ views through a crosshair: an XZ strip under the image and a YZ strip beside it. "
+       "Click the image to move the crosshair.")
+
+
+# ── what the controls offer ──────────────────────────────────────────────────────────────────────────────────────
+
+def offered(ctx) -> bool:
+    """Whether the shown frame is a stack the strips could be cut from (a dataset of 2-D images, or a frame with none, has none)."""
+    z = ctx.state.playground.z_frame
+    return z is not None and bool(z.stacks)
+
+
+def unavailable_reason(ctx) -> str | None:
+    """Why the **Side views** box is greyed (a field of one plane has nothing to cut), else ``None``."""
+    from review.core.z_bar_view import ONE_PLANE
+
+    z = ctx.state.playground.z_frame
+    return ONE_PLANE if z is not None and z.stacks and z.depth <= 1 else None
+
+
+def active(ctx) -> bool:
+    """Whether the strips are drawn now: the box is ticked, the frame is a stack and it holds more than one plane."""
+    z = ctx.state.playground.z_frame
+    return bool(ctx.state.playground.side_views and z is not None and z.stacks and z.depth > 1)
+
+
+def reader(ctx):
+    """The tab's one stack reader (made on first use: the state module holds it as an object, and imports nothing)."""
+    from review.core.side_views_load import StackReader
+
+    st = ctx.state.playground
+    if st.side_reader is None:
+        st.side_reader = StackReader()
+    return st.side_reader
+
+
+def sync(ctx) -> None:
+    """Re-read the dock's controls when what they offer changed (the frame turned into a stack, or out of one, or to one plane):
+    the *Side views* boxes' ``visible`` and ``disabled`` are predicates of the shown frame, which is resolved after the dock was drawn."""
+    from review.features.image_browser.playground.controller import refresh_controls
+
+    st = ctx.state.playground
+    now = (offered(ctx), unavailable_reason(ctx), bool(st.side_views))
+    if now != st.side_offer:
+        st.side_offer = now
+        refresh_controls(ctx)
+
+
+# ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> None:
+    """Build the canvas (in *column_layout* just under *scroll*, the XY scroll area it replaces while on) and the phone's note (in
+    *note_layout*, the dock's)."""
+    from matplotlib.figure import Figure
+
+    from widgets import form_registry
+    from widgets.canvas import make_canvas
+
+    reg = ctx.widgets
+    st = ctx.state.playground
+    canvas = make_canvas(Figure(), parent)
+    canvas.hide()
+    column_layout.insertWidget(column_layout.indexOf(scroll) + 1, canvas, 1)
+    reg.register(CANVAS_KEY, canvas)
+
+    note = QLabel(sv.PHONE_NOTE, note_parent)
+    note.setProperty("textRole", "help")
+    note.setWordWrap(True)
+    note.hide()
+    note_layout.addWidget(note)
+    reg.register(NOTE_KEY, note)
+
+    def phone_form(phone: bool) -> None:
+        st.side_phone = bool(phone)
+        note.setVisible(bool(phone) and st.side_views)
+        if st.side_views and active(ctx):
+            with swallow("Side views: redrawing for the phone form failed", level=logging.WARNING):
+                redraw(ctx)
+
+    form_registry.register(note, phone_form, adapt_on_register=True)
+    canvas.mpl_connect("button_press_event", lambda event: _on_click(ctx, event))
+    canvas.mpl_connect("scroll_event", lambda event: _on_scroll(ctx, event))
+    canvas.mpl_connect("resize_event", lambda _event: redraw(ctx) if active(ctx) else None)
+
+
+def is_shown(ctx) -> bool:
+    """Whether the side-views canvas is on screen in the image's place."""
+    canvas = ctx.widgets.get_or_none(CANVAS_KEY)
+    return canvas is not None and shiboken6.isValid(canvas) and canvas.isVisible()
+
+
+def show(ctx, on: bool) -> None:
+    """Show the canvas in place of the XY image's scroll area (*on*), or put the image back."""
+    canvas = ctx.widgets.get_or_none(CANVAS_KEY)
+    if canvas is None or not shiboken6.isValid(canvas):
+        return
+    scroll = getattr(ctx.window, "_playground_image_canvas", None)
+    canvas.setVisible(on)
+    if scroll is not None and shiboken6.isValid(scroll):
+        scroll.setVisible(not on)
+    note = ctx.widgets.get_or_none(NOTE_KEY)
+    if note is not None and shiboken6.isValid(note):
+        note.setVisible(on and ctx.state.playground.side_phone)
+
+
+# ── the data ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class _Field:
+    """What the strips are cut from: a dataset member (``ref``) or a loose file (``path``)."""
+
+    well: str | None
+    fov: str | None
+    tp: str | None
+    ref: object
+    path: str | None
+    depth: int
+
+
+def _field(ctx) -> _Field | None:
+    st = ctx.state.playground
+    z = st.z_frame
+    loose = str(st.loose_image_path or "").strip()
+    if loose:
+        return _Field(None, None, None, None, loose, z.depth)
+    if z.ref is None:
+        return None
+    return _Field(st.well, st.fov, st.timepoint, z.ref, None, z.depth)
+
+
+def _key(f: _Field) -> tuple:
+    """Everything that makes the stack read different: the member and its stamp, and the field (a loose file: its path and stamp)."""
+    from review.data.image_discovery import source_stamp
+
+    if f.path is not None:
+        try:
+            stat = Path(f.path).stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            stamp = (0, 0)
+        return ("loose", f.path, stamp, f.depth)
+    return (getattr(f.ref, "full_path_str", id(f.ref)), source_stamp(f.ref), f.well, f.fov, f.tp)
+
+
+def _assemble(f: _Field) -> tuple | None:
+    """Worker thread: ``(stack, None, None)``: every plane through the decode door (a loose file: through its own reader).
+    ``None`` when the stack does not decode."""
+    from review.data.frame_load import field_stack
+
+    if f.path is not None:
+        from pipeline.zstack import read_plane
+
+        pages = [np.asarray(read_plane(Path(f.path), k)) for k in range(f.depth)]
+        if any(p.ndim != 2 for p in pages):
+            return None                                    # a colour page is not a plane to cut
+        return np.stack(pages), None, None
+    stack = field_stack(f.ref)
+    if stack is None:
+        return None
+    return stack, None, None
+
+
+def _data(ctx, f: _Field) -> tuple | str:
+    """``(stack, None, None)`` when read; else the sentence saying why not (reading, or could not be)."""
+    return reader(ctx).get(_key(f), lambda: _assemble(f), lambda: _landed(ctx))
+
+
+def _landed(ctx) -> None:
+    """A read ended: draw again through the tab's own redraw (which also says it on the status line)."""
+    from review.features.image_browser.playground.controller import playground_on_change
+
+    if active(ctx):
+        playground_on_change(ctx)
+
+
+# ── drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _plane(ctx, depth: int) -> int | None:
+    """The page of the stack the plane line marks: the plane the Z bar chose, else the plane the run measured this field on (none
+    under a projection, which is no one plane)."""
+    z = ctx.state.playground.z_frame
+    index = z.view.plane_index if z.view.kind == "plane" else (z.measured_index if z.view.kind == "measured" else None)
+    return None if index is None else max(0, min(depth - 1, int(index)))
+
+
+def _inputs(ctx) -> tuple | None:
+    """``(SideInputs, Region)`` for the shown frame, or ``None`` when the image is not drawn."""
+    from review.core.side_views_figure import SideInputs
+    from review.data.dataset_dims import dataset_scale, source_planes
+    from review.features.image_browser.playground.controller import _resolve_lut
+
+    st = ctx.state.playground
+    rgb = st.base_rgb
+    if rgb is None:
+        return None
+    h, w = rgb.shape[:2]
+    z = st.z_frame
+    f = _field(ctx)
+    loose = f is not None and f.path is not None
+    message = "" if loose else sv.uneven_planes(source_planes(ctx)[0])
+    data = _data(ctx, f) if f is not None and not message else None
+    if isinstance(data, str):
+        message, data = data, None
+    stack = data[0] if data is not None else None
+    if stack is not None and stack.shape[1:] != (h, w):
+        stack, message = None, sv.MISMATCH
+    x, y = sv.clamp_point(st.side_x if st.side_x is not None else w // 2, st.side_y if st.side_y is not None else h // 2, w, h)
+    region = sv.visible_region(w, h, st.zoom, (x, y))
+    um_px, um_plane = (None, None) if loose else dataset_scale(ctx)
+    cuts = sv.side_cuts(stack, x, y, region, st.side_mode) if stack is not None else None
+    depth = stack.shape[0] if stack is not None else 1
+    arr = st.display_arr
+    notes = []
+    if cuts is not None:
+        if st.source != "raw":
+            notes.append(RAW_STRIPS)
+        if st.seg_live:
+            notes.append(LIVE_NO_VOLUME)
+    inp = SideInputs(rgb=rgb, cuts=cuts, depth=depth, plane=_plane(ctx, depth) if cuts is not None else None,
+                     plane_numbers=z.numbers, aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane,
+                     lut=_resolve_lut(ctx, arr) if arr is not None else (0.0, 1.0), tint=tuple(st.tint_color),
+                     included=None, focused=None, phone=st.side_phone, note="\n".join(notes), message=message)
+    return inp, region
+
+
+def sentence(ctx) -> str:
+    """The first sentence of the status line while side views are drawn (the cuts' own, or the reason there are none); ``""`` when they are off."""
+    st = ctx.state.playground
+    return st.side_sentence if active(ctx) else ""
+
+
+def redraw(ctx) -> dict | None:
+    """Draw the side-views figure from the tab's current image and state. Returns what the figure drew
+    (``review.core.side_views_figure.draw_side_views``), ``None`` when side views are off or there is nothing to draw."""
+    from review.core.side_views_figure import draw_side_views
+
+    st = ctx.state.playground
+    canvas = ctx.widgets.get_or_none(CANVAS_KEY)
+    if not active(ctx) or canvas is None or not shiboken6.isValid(canvas):
+        return None
+    st.side_sentence = ""
+    made = _inputs(ctx)
+    if made is None:
+        return None
+    inp, region = made
+    drawn = draw_side_views(canvas.figure, inp, region)
+    canvas.draw_idle()
+    canvas._side_drawn = drawn
+    canvas._side_inputs = inp
+    st.side_sentence = inp.message if inp.cuts is None else sv.status_line(inp.cuts)
+    return drawn
+
+
+# ── the pointer ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _on_click(ctx, event) -> None:
+    """A click on the XY axes moves the crosshair there."""
+    from review.features.image_browser.playground.controller import playground_on_change
+
+    canvas = ctx.widgets.get_or_none(CANVAS_KEY)
+    drawn = getattr(canvas, "_side_drawn", None)
+    st = ctx.state.playground
+    if drawn is None or event.inaxes is not drawn["xy"] or event.xdata is None or event.ydata is None or st.base_rgb is None:
+        return
+    h, w = st.base_rgb.shape[:2]
+    st.side_x, st.side_y = sv.clamp_point(event.xdata + 0.5, event.ydata + 0.5, w, h)
+    playground_on_change(ctx)
+
+
+def _on_scroll(ctx, event) -> None:
+    """Shift + wheel steps the plane (as over the image); the plain wheel zooms."""
+    from review.core.z_bar_view import scrub_from_scroll, shift_held
+    from review.features.image_browser.playground import zbar_view
+    from review.features.image_browser.playground.controller import playground_on_change
+
+    if event.button not in ("up", "down"):
+        return
+    bar = ctx.widgets.get_or_none(zbar_view.BAR_KEY)
+    if shift_held(event):
+        if bar is not None:
+            scrub_from_scroll(bar, event)
+        return
+    st = ctx.state.playground
+    st.zoom = max(0.1, min(8.0, st.zoom * (1.25 if event.button == "up" else 1 / 1.25)))
+    playground_on_change(ctx)

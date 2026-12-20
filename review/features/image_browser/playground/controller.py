@@ -62,6 +62,7 @@ from pipeline.io import load_2d_gray, load_2d_reduced
 from pipeline.zstack import ZSpec, plane_number
 from review.domain.z_view import ZRead, is_look_only, ragged_text
 from review.features.image_browser.playground import zbar_view as _zbar
+from review.features.image_browser.playground import _side_views as _side
 
 
 def _st(ctx):
@@ -470,6 +471,7 @@ def _status_text(ctx, frame_lbl: str, ff_mode: str, bg_method: str,
     correction = ("no correction applied on this stage" if st.source == "raw"
                   else _correction_text(st, ff_mode, bg_method))
     lines = [f"Frame: {frame_lbl}",
+             *([side_line] if (side_line := _side.sentence(ctx)) else []),
              *([tuning] if (tuning := _zbar.tuning_line(ctx)) else []),
              f"Stage: {stage} — {correction}",
              f"Image: {_range_text(st.display_arr)}",
@@ -776,6 +778,7 @@ def playground_on_change(ctx) -> None:
 
     raw, frame_lbl, frame_key = _resolve_frame(ctx)
     _zbar.sync_z(ctx)               # the bar, the chip and the phone's Show follow the frame (hidden for a 2-D frame)
+    _side.sync(ctx)                 # so do the Side views boxes
     if raw is None:
         st.raw_arr = None
         # Nothing is rendered on this path, so the facts from the previous frame

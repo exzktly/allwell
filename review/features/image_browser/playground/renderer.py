@@ -43,6 +43,15 @@ def render_playground_display(ctx) -> None:
             label.clear()
         return
     st.canvas_message = ""
+    from review.features.image_browser.playground import _side_views as side
+
+    if side.active(ctx):
+        # Side views replace the blit: one canvas holding the composed image and its strips. The hover mapping is of the blit, so it is off.
+        side.show(ctx, True)
+        win._playground_disp = None
+        side.redraw(ctx)
+        return
+    side.show(ctx, False)
     rgb = np.ascontiguousarray(rgb)
     ih, iw = rgb.shape[:2]
     vp = canvas.viewport()

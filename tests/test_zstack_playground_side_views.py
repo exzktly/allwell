@@ -1,0 +1,307 @@
+"""Side views on the Playground, through the real tab builder (CLAUDE.md §7.6, §7.8).
+
+``build_playground_tab`` builds the tab; a test ticks **Side views** the way a person does, clicks the image through the axes' own
+transform, presses ``.`` and reads what the figure drew. The fixture is built so that right and wrong differ: plane *k*'s disc holds
+``10 * (k + 1)`` over a ramp, and one bright voxel (1000) sits at row 2, column 2 on every plane, off the row the crosshair is put on, so a
+*cut* and a *max* of the same field are different pictures, and a strip made by stretching the shown 2-D plane is none of them.
+"""
+from __future__ import annotations
+
+import io
+import json
+import re
+import types
+import zipfile
+
+import numpy as np
+import pytest
+import tifffile
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+from review.core.dataset_state import DatasetState
+from review.core.image_view_state import ImageViewState
+from review.core.widget_registry import WidgetRegistry
+from review.data import frame_load
+from review.data import image_discovery as D
+from review.domain import side_views as sv
+from review.domain.viewer_state import read_pipeline_info
+from review.features.image_browser.playground import _side_views as side
+from review.features.image_browser.playground import controller as C
+from review.features.image_browser.playground import tab_view as T
+from review.features.image_browser.playground import zbar_view
+from review.features.image_browser.playground.state import PlaygroundState
+from ui import theme
+
+H, W = 64, 64
+DISC = (slice(20, 40), slice(20, 40))
+DEPTH = 5
+
+
+def _record(z_step, pixel=0.65) -> dict:
+    return {"format_version": 1, "source_files": [], "tiles": [], "timepoints": {"0": {
+        "pixel_size_um": {"x": pixel, "y": pixel}, "z_step_um": z_step, "z_step_acquired_um": z_step, "z_planes": DEPTH,
+        "z_import": "kept", "z_plane_indices_kept": None, "z_step_reason": None if z_step else "not stated"}}}
+
+
+def _stack() -> np.ndarray:
+    ramp = np.tile(np.linspace(0, 30, W, dtype=np.float32), (H, 1))
+    stack = np.zeros((DEPTH, H, W), np.uint16)
+    for k in range(DEPTH):
+        stack[k] = ramp
+        stack[k][DISC] += 10 * (k + 1)
+        stack[k][2, 2] = 1000
+    return stack
+
+
+class World:
+    def __init__(self, qtbot, tmp_path, monkeypatch, *, z=None, record=0.2, depth=DEPTH, handling_volume=False):
+        self.qtbot = qtbot
+        self.stack = _stack()[:depth]
+        buf = io.BytesIO()
+        tifffile.imwrite(buf, self.stack, photometric="minisblack", metadata={"axes": "ZYX"})
+        zp = tmp_path / "A01.zip"
+        with zipfile.ZipFile(zp, "w", zipfile.ZIP_STORED) as zf:
+            zf.writestr("A01_GFP_F001_0.tif", buf.getvalue())
+        self.ref = D.ImgRef(zip_path=zp, zip_member="A01_GFP_F001_0.tif")
+        monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): self.ref})
+        monkeypatch.setattr(T, "playground_repopulate_dropdowns", lambda *_a: None)
+        z = z or {"handling": "plane", "planes_total": DEPTH, "plane_index": 1, "plane_indices": [1], "page0_wells": []}
+        out = tmp_path / "out"
+        out.mkdir(exist_ok=True)
+        (out / "pipeline_info.json").write_text(json.dumps({"fluor_tokens": ["GFP"], "z": z}))
+        win = types.SimpleNamespace()
+        state = types.SimpleNamespace(playground=PlaygroundState(), dataset=DatasetState(), image_view=ImageViewState())
+        self.ctx = ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(), state=state,
+                                               runtime=types.SimpleNamespace(playground=types.SimpleNamespace()))
+        win._ctx, win._app_state = ctx, state
+        state.dataset.data_dir = tmp_path
+        state.dataset.pipeline_info = read_pipeline_info(out, check_parent=False)[3]
+        state.dataset.acquisition_record = _record(record) if record is not None else None
+        self.frame = QWidget()
+        QHBoxLayout(self.frame)
+        self.frame.setStyleSheet(theme.qss())
+        self.frame.resize(1100, 800)
+        T.build_playground_tab(ctx, self.frame)
+        self.frame.show()
+        qtbot.addWidget(self.frame)
+        st = state.playground
+        st.well, st.channel, st.timepoint, st.fov = "A01", "GFP", "0", "F001"
+        st.source = "raw"
+        C.playground_on_change(ctx)
+
+    @property
+    def st(self):
+        return self.ctx.state.playground
+
+    @property
+    def canvas(self):
+        return self.ctx.widgets.get(side.CANVAS_KEY)
+
+    def tick(self, on=True):
+        box = self.ctx.widgets.get("_playground_side_cb")
+        if box.isChecked() != on:
+            box.click()
+        self.qtbot.waitUntil(lambda: getattr(self.canvas, "_side_drawn", None) is not None
+                             and self.canvas._side_drawn["xz"] is not None, timeout=10000)
+        self.qtbot.wait(30)
+
+    def click_image(self, x, y):
+        px, py = self.canvas._side_drawn["xy"].transData.transform((x, y))
+        QTest.mouseClick(self.canvas, Qt.LeftButton, Qt.NoModifier, QPoint(int(round(px)), int(round(self.canvas.height() - py))))
+        self.qtbot.wait(30)
+
+    @property
+    def drawn(self):
+        return self.canvas._side_drawn
+
+    def text(self):
+        return "\n".join(self.drawn["text"])
+
+    def status(self):
+        return self.ctx.window._playground_status.text()
+
+    def expected_strip(self, plane_rows, lo=None, hi=None):
+        from review.core.frame_render import lut_to_u8, tint_rgb
+
+        arr = self.st.display_arr
+        lo = float(arr.min()) if lo is None else lo
+        hi = float(arr.max()) if hi is None else hi
+        return tint_rgb(lut_to_u8(np.asarray(plane_rows, np.float32), lo, hi), (255, 255, 255))
+
+
+@pytest.fixture
+def world(qtbot, tmp_path, monkeypatch):
+    D.invalidate_decode_cache()
+    w = World(qtbot, tmp_path, monkeypatch)
+    yield w
+    from PySide6.QtWidgets import QApplication
+
+    if w.st.side_reader is not None:
+        w.st.side_reader.wait()
+    QApplication.processEvents()
+    D.invalidate_decode_cache()
+
+
+def test_side_views_off_is_the_blit_as_it_was(world):
+    w = world
+    assert not w.canvas.isVisible() and world.ctx.window._playground_image_canvas.isVisible()
+    disp = w.ctx.window._playground_disp
+    assert disp is not None and (disp["iw"], disp["ih"]) == (W, H), "the hover mapping of the blit is still set"
+    assert getattr(w.canvas, "_side_drawn", None) is None, "nothing was drawn into the side canvas"
+
+
+def test_ticking_swaps_the_image_for_the_figure_and_the_strips_are_the_cut_through_the_click(world):
+    w = world
+    w.tick()
+    assert w.canvas.isVisible() and not w.ctx.window._playground_image_canvas.isVisible()
+    assert w.ctx.window._playground_disp is None
+    w.click_image(10, 30)                                   # a row the disc does not reach on the left, and not the bright voxel's row 2
+    xz = np.asarray(w.drawn["xz"].images[0].get_array())
+    assert xz.shape[:2] == (DEPTH, W)
+    stack = w.stack
+    assert np.array_equal(xz, w.expected_strip(stack[:, 30, :])), "the XZ strip is the plane stack's row 30, plane by plane"
+    yz = np.asarray(w.drawn["yz"].images[0].get_array())
+    assert np.array_equal(yz, w.expected_strip(stack[:, :, 10].T))
+    # The bright voxel is on row 2: a cut at row 30 must not show it, a strip made of the shown plane repeated would not differ per plane.
+    assert xz[:, 2, 0].max() < 255 and len({int(xz[k, 25, 0]) for k in range(DEPTH)}) == DEPTH
+    assert w.status().splitlines()[1].startswith("Side views cut through x 10, y 30.")
+
+
+def test_max_mode_is_chosen_in_the_combo_and_shows_the_brightest_value_over_the_region(world):
+    w = world
+    w.tick()
+    w.click_image(10, 30)
+    combo = w.ctx.widgets.get("_playground_side_mode_cb")
+    assert [combo.itemText(i) for i in range(combo.count())] == ["Cut through the crosshair", "Max over the shown region"]
+    combo.setCurrentIndex(1)
+    w.qtbot.wait(50)
+    xz = np.asarray(w.drawn["xz"].images[0].get_array())
+    assert np.array_equal(xz, w.expected_strip(w.stack.max(axis=1))), "the max over every row, not the row of the crosshair"
+    assert xz[0, 2, 0] == 255, "the bright voxel off the crosshair's row is in a max strip"
+    assert w.status().splitlines()[1].startswith(f"Side views show the brightest value over x 1–{W}, y 1–{H}.")
+
+
+def test_the_dot_key_steps_the_plane_line(world):
+    w = world
+    w.tick()
+    top = w.drawn["xz"].get_ylim()[0]
+    line = lambda: [float(l.get_ydata()[0]) for l in w.drawn["xz"].lines if len(set(l.get_ydata())) == 1 and len(set(l.get_xdata())) > 1][0]  # noqa: E731
+    before = line()
+    bar = w.ctx.widgets.get(zbar_view.BAR_KEY)
+    w.frame.activateWindow()
+    bar.setFocus()
+    QTest.keyClick(bar, Qt.Key_Period)
+    w.qtbot.waitUntil(lambda: abs(line() - before) > 1e-9, timeout=5000)
+    assert line() == pytest.approx(before + top / DEPTH), "the plane line moved down one plane"
+
+
+def test_the_stretch_is_printed_and_is_the_picture_s(world):
+    w = world
+    w.tick()
+    match = re.search(r"Z stretched ×(\d+)", w.text())
+    assert match, w.text()
+    factor = int(match.group(1))
+    thick = w.drawn["xz"].get_window_extent().height
+    assert factor > 1 and thick / factor * factor >= 96 - 1 and thick / factor * (factor - 1) < 96
+    assert "true: 0.2 µm per plane" in w.text()
+
+
+def test_a_dataset_with_no_pixel_size_says_the_spacing_is_unknown(qtbot, tmp_path, monkeypatch):
+    w = World(qtbot, tmp_path, monkeypatch, record=None)
+    try:
+        w.tick()
+        assert "Z spacing unknown: planes drawn ×" in w.text() and "µm" not in w.text() and "true scale" not in w.text()
+    finally:
+        w.st.side_reader.wait()
+
+
+def test_the_stage_above_raw_says_the_strips_are_raw_and_the_live_segmentation_has_no_side_view(world):
+    w = world
+    w.st.source = "flatfield"
+    w.st.seg_live = True
+    w.tick()
+    assert sv.PHONE_NOTE not in w.text()
+    assert side.RAW_STRIPS in w.text() and side.LIVE_NO_VOLUME in w.text()
+    w.st.source, w.st.seg_live = "raw", False
+    C.playground_on_change(w.ctx)
+    w.qtbot.wait(30)
+    assert side.RAW_STRIPS not in w.text() and side.LIVE_NO_VOLUME not in w.text()
+
+
+def test_a_projected_frame_has_no_plane_line_and_keeps_the_strips(world):
+    from review.domain.z_view import ZView
+
+    w = world
+    w.tick()
+    w.ctx.state.image_view.set_z_view(ZView("max"))
+    w.qtbot.waitUntil(lambda: not re.search(r"plane \d", w.text()), timeout=5000)
+    ys = [l for l in w.drawn["xz"].lines if len(set(l.get_ydata())) == 1 and len(set(l.get_xdata())) > 1]
+    assert ys == [], "a projection is no one plane: no plane line"
+    assert w.drawn["xz"].images[0].get_array().shape[0] == DEPTH
+
+
+def test_a_loose_stack_with_no_stated_scale_prints_unknown_spacing(world, tmp_path):
+    w = world
+    path = tmp_path / "loose.tif"
+    tifffile.imwrite(str(path), w.stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    C.playground_open_loose_image(w.ctx, str(path))
+    w.tick()
+    assert "Z spacing unknown: planes drawn ×" in w.text(), "a loose file is never drawn at a scale nobody stated, whatever the dataset says"
+    assert "µm" not in w.text()
+
+
+def test_an_unevenly_cut_dataset_shows_no_strips_and_says_why(qtbot, tmp_path, monkeypatch):
+    rec = _record(0.2)
+    rec["timepoints"]["0"]["z_plane_indices_kept"] = [2, 4, 7, 8, 9]
+    w = World(qtbot, tmp_path, monkeypatch, z={"handling": "plane", "planes_total": 10, "plane_index": 4, "plane_indices": [2, 4, 7, 8, 9]})
+    try:
+        w.ctx.state.dataset.acquisition_record = rec
+        C.playground_on_change(w.ctx)
+        w.ctx.widgets.get("_playground_side_cb").click()
+        w.qtbot.waitUntil(lambda: getattr(w.canvas, "_side_drawn", None) is not None, timeout=10000)
+        assert w.drawn["xz"] is None
+        assert w.status().splitlines()[1].startswith("Side views need evenly spaced planes")
+    finally:
+        if w.st.side_reader is not None:
+            w.st.side_reader.wait()
+
+
+def test_a_field_of_one_plane_has_the_box_greyed_with_the_bars_sentence(qtbot, tmp_path, monkeypatch):
+    from review.core.z_bar_view import ONE_PLANE
+
+    w = World(qtbot, tmp_path, monkeypatch, depth=1)
+    box = w.ctx.widgets.get("_playground_side_cb")
+    assert not box.isEnabled() and not box.isHidden()
+    assert ONE_PLANE in (box.toolTip() or box.parentWidget().toolTip()), "the box says why it is greyed"
+
+
+def test_a_2d_dataset_has_no_side_views_box(qtbot, tmp_path, monkeypatch):
+    w = World(qtbot, tmp_path, monkeypatch, depth=1)
+    w.ctx.state.playground.z_frame = zbar_view.PlaygroundZ(False, 0, w.ctx.state.image_view.z_view, None)
+    side.sync(w.ctx)
+    assert w.ctx.widgets.get("_playground_side_cb").isHidden()
+
+
+def test_a_phone_draws_the_xz_strip_only_and_the_note_is_shown(world):
+    w = world
+    note = w.ctx.widgets.get(side.NOTE_KEY)
+    from widgets import form_registry
+
+    form_registry.custom_apply(note)(True)
+    w.tick()
+    assert w.drawn["xz"] is not None and w.drawn["yz"] is None
+    assert note.text() == sv.PHONE_NOTE and not note.isHidden()
+    form_registry.custom_apply(note)(False)
+    assert note.isHidden()
+
+
+def test_no_outline_is_drawn_in_a_strip_for_the_live_result(world):
+    w = world
+    w.st.seg_live = True
+    w.tick()
+    assert [c for c in w.drawn["xz"].collections] == [] and side.LIVE_NO_VOLUME in w.text()

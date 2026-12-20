@@ -19,6 +19,7 @@ pixels when true scale is thinner (``review.domain.side_views.plan_stretch``, Q1
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -81,6 +82,36 @@ def layout(width_px: float, height_px: float, region: sv.Region, depth: int, asp
     xz = (left, _PAD + rh * scale + _GAP, rw * scale, strip * scale)
     yz = None if phone else (left + rw * scale + _GAP, _PAD, strip * scale, rh * scale)
     return {"scale": scale, "plan": plan, "xy": xy, "xz": xz, "yz": yz}
+
+
+def fitted_height(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+                  phone: bool) -> int:
+    """How tall a figure *width_px* wide must be to hold *region*'s image and its strips with nothing left over: what a surface
+    that is sized by its width (the Tracking film's frame) asks for before it draws. The width alone decides the scale, so the
+    height is that of the layout drawn into a figure far taller than it needs."""
+    lay = layout(width_px, 8.0 * max(width_px, 1.0), region, max(1, depth), aspect, um_per_plane, phone)
+    _left, top, _w, height = lay["xz"]
+    return int(math.ceil(top + height + _PAD))
+
+
+def xy_width(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+             phone: bool) -> float:
+    """The width, in pixels, the XY image is drawn at in a figure *width_px* wide (at the height :func:`fitted_height` gives)."""
+    return layout(width_px, 8.0 * max(width_px, 1.0), region, max(1, depth), aspect, um_per_plane, phone)["xy"][2]
+
+
+def render_rgba(inp: SideInputs, width_px: int, height_px: int, region: sv.Region | None = None, dpi: float = 100.0) -> tuple:
+    """Draw *inp* with :func:`draw_side_views` into an off-screen figure of *width_px* x *height_px* pixels and return ``(rgba, drawn)``:
+    the ``(height, width, 4)`` ``uint8`` picture and what the figure drew. Matplotlib's Agg canvas alone, so a Qt surface that is not
+    a matplotlib canvas (the film's frame label) can show the figure."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(width_px / dpi, height_px / dpi), dpi=dpi)
+    canvas = FigureCanvasAgg(fig)
+    drawn = draw_side_views(fig, inp, region)
+    canvas.draw()
+    return np.asarray(canvas.buffer_rgba()).copy(), drawn
 
 
 def _rect(fig_w: float, fig_h: float, box: tuple) -> list[float]:

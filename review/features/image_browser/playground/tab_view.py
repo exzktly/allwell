@@ -442,7 +442,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     cmap_row.layout().addWidget(cmap)
     app._playground_cmap_cb = cmap
 
-    _form("threshold", "qc_min", "qc_max", "binary", "colors", "overlay")
+    _form("threshold", "qc_min", "qc_max", "binary", "colors", "overlay", "side_views", "side_mode")
+    side_note_host = controls_panel          # the phone's one-line note under the Side views boxes (``_side_views.build`` adds it)
 
     # Zoom buttons
     zoom_row = QWidget(controls_panel)
@@ -501,6 +502,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     canvas.setWidget(label)
     column_layout.addWidget(canvas, 1)
     zbar_view.attach(ctx, z_bar, column_layout, canvas, label)
+    from review.features.image_browser.playground import _side_views
+    _side_views.build(ctx, column_layout=column_layout, scroll=canvas, parent=canvas_column, note_parent=side_note_host, note_layout=cl)
     body.layout().addWidget(canvas_column, 1)
     body.layout().addWidget(dock)
     ctx.state.image_view.add_z_view_listener(zbar_view.z_view_listener(ctx, label, playground_on_change))

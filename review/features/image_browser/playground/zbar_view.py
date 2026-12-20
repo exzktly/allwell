@@ -210,8 +210,11 @@ def z_view_listener(ctx, label: QWidget, redraw):
     ref = weakref.ref(label)
 
     def _changed(_view) -> None:
+        from review.features.image_browser.playground import _side_views
+
         shown = ref()
-        if shown is None or not shiboken6.isValid(shown) or not shown.isVisible():
+        # The image's label is hidden while the side-views canvas stands in its place: the page is on screen all the same.
+        if shown is None or not shiboken6.isValid(shown) or not (shown.isVisible() or _side_views.is_shown(ctx)):
             return
         request = _decode_request(ctx)
         if request is None:

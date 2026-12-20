@@ -59,10 +59,13 @@ from PySide6.QtWidgets import (
 
 from core.worker_bridge import run_off_thread
 from domain.image_identity import normalize_fov
-from review.data import frame_load, track_join
-from review.features.tracking.z_note_compute import TRACKING_Z_VIEW, measured_z_note
+from review.data import track_join
+from review.core.z_bar_view import build_bar, sync_measured_entry
+from review.domain.z_view import NO_MEASURED_IMAGE
+from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ, follow_z_view, measured_z_note, track_z
+from ui.dash_mask import look_only_dash_mask
 from review.data.cell_crop import normalise
-from review.features.tracking import _viewer_phone, editor_compute, editor_lineage_compute, overlay_compute, strip_compute
+from review.features.tracking import _frame_masks, _viewer_phone, editor_compute, editor_lineage_compute, overlay_compute, strip_compute
 from review.features.tracking import editor_items_view as items
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import controller as trc
@@ -122,6 +125,7 @@ NOTICE_LINES = 2
 IDLE_HINT = "Hover a cell to read it, click it to pin it, or pick a tool to edit."
 #: The notice while a cell is pinned with no tool armed (row U77): which cell, and how to let it go.
 PINNED_HINT = "Cell {label} is pinned. Esc or a click on empty space lets it go."
+Z_BAR_KEY = "_tr_editor_z_bar"
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -156,22 +160,30 @@ class EditorFrame:
     timepoint: str
     mask: np.ndarray | None
     grey: np.ndarray | None
+    #: The ``ZYX`` label stack under a projection, which each cell's own footprint is outlined from; ``None`` for a plane and for
+    #: a run of one image per field.
+    footprints: np.ndarray | None = None
 
 
-def read_frame(ctx, cache: dict, well: str, fov: str, timepoint: str, channel: str) -> EditorFrame:
-    """Read one field-frame: its effective label image and its raw frame in *channel* scaled to 8-bit grey."""
-    mask = trc.frame_mask(ctx, well, fov, timepoint, cache=cache)
+def read_frame(ctx, cache: dict, well: str, fov: str, timepoint: str, channel: str, z: TrackZ = TRACKING_Z) -> EditorFrame:
+    """Read one field-frame: its label image and its frame in *channel* scaled to 8-bit grey, as *z* shows them: the run's
+    measured image for a run of one image per field (its effective label image), the plane or the projection the Z bar names
+    for a whole-volume run (``_frame_masks.shown_mask`` and ``frame_image``)."""
+    footprints = None
+    if z.volume:
+        shown = _frame_masks.shown_mask(ctx, cache, well, fov, timepoint, z)
+        mask, footprints = (None, None) if shown is None else (shown.labels, shown.footprints)
+    else:
+        mask = trc.frame_mask(ctx, well, fov, timepoint, cache=cache)
     grey = None
-    image = (frame_load.load_frame_array(ctx, cache, well, channel.upper(), timepoint, fov, use_tophat=False,
-                                         z_view=TRACKING_Z_VIEW)       # §6.4 rule 6: the track is the measured image's
-             if channel else None)
+    image = _frame_masks.frame_image(ctx, cache, well, channel, timepoint, fov, z) if channel else None
     if image is not None:
         image = np.asarray(image, dtype=np.float32)
         finite = image[np.isfinite(image)]
         if finite.size:
             lo, hi = np.percentile(finite, GREY_PERCENTILES)
             grey = (normalise(image, (lo, hi)) * 255.0).astype(np.uint8)
-    return EditorFrame(timepoint, mask, grey)
+    return EditorFrame(timepoint, mask, grey, footprints)
 
 
 class _Canvas(QGraphicsView):
@@ -409,6 +421,7 @@ class TrackEditor(QDialog):
         self._texts: dict[int, QGraphicsSimpleTextItem] = {}
         self._links = pd.DataFrame()
         self._frames: dict[str, EditorFrame] = {}
+        self._z: TrackZ = TRACKING_Z            # the plane or projection the frames on show were read at (the shared Z view)
         self._hover_label = 0
         self._by_track = False                # outlines coloured by track rather than by link state (per window, not stored)
         self._peek = False                    # PEEK_KEY is held
@@ -509,6 +522,9 @@ class TrackEditor(QDialog):
         self._frame_bar.stepRequested.connect(self.step)
         self._frame_bar.positionChosen.connect(self.set_position)
         # The strip's column (strip, band, bar) and the inspector's (the inspector, the jumps under it): editor_layout_view.
+        self._z_bar = build_bar(self.ctx, Z_BAR_KEY, self._frame_bar, page=self, margins=(0, 0, 0, theme.Spacing.xs))
+        self._frame_bar.set_z_bar(self._z_bar)
+        follow_z_view(self.ctx, self, TrackEditor._on_z_view)
         self._body = EditorBody(self._strip, self._inspector, self._band, self._frame_bar, self)
         lay.addWidget(self._body, 1)
         # The band folds from the handle on its top edge (row U65); the body places the handle.
@@ -874,7 +890,43 @@ class TrackEditor(QDialog):
         timepoint = self.current_timepoint()
         if self.well is None or self.fov is None or timepoint is None:
             return ""
-        return measured_z_note(self.ctx, self.well, self.fov, timepoint, self._channel)
+        return measured_z_note(self.ctx, self.well, self.fov, timepoint, self._channel, self._z)
+
+    # ── the plane on show (the shared Z view) ───────────────────────────────────────────────────────────────
+
+    def z(self) -> TrackZ:
+        """The plane or projection the frames are read at now (``TRACKING_Z`` for a run of one image per field)."""
+        return self._z
+
+    def z_bar(self):
+        """The editor's Z bar (``review.core.z_bar_view.ZBar``), hidden for a run of one image per field."""
+        return self._z_bar
+
+    def projection(self) -> bool:
+        """Whether a projection is on show: its outlines are footprints, drawn dashed, and the mask tools are off."""
+        return self._z.projection
+
+    def _sync_z(self) -> bool:
+        """Read the shared Z view (GUI thread) and show it on the Z bar; ``True`` when the frames already read are for another
+        plane (they are dropped, and the mask tools are judged again: a projection is look-only)."""
+        z = track_z(self.ctx)
+        volume = z.volume
+        self._z_bar.sync(stacks=volume, depth=z.depth, numbers=z.numbers, total=z.total)
+        sync_measured_entry(self._z_bar, None, reason=NO_MEASURED_IMAGE if volume else "", hidden=True)
+        changed = (z.view, z.plane, z.volume) != (self._z.view, self._z.plane, self._z.volume)
+        self._z = z
+        if changed:
+            self._frames = {}
+            self._tools.refresh_availability()
+        return changed
+
+    def _on_z_view(self, _view=None) -> None:
+        """The shared Z view changed (this bar, the film's or the Image Browser's): read the frame on show at the new plane."""
+        if self.well is None or self.fov is None or not self.isVisible() or not self._sync_z():
+            return
+        self._request += 1
+        self._wanted = self._pos
+        self._start_load()               # a read already running lands first and then starts this one
 
     def _update_scrub(self) -> None:
         count = len(self._timepoints)
@@ -888,6 +940,8 @@ class TrackEditor(QDialog):
         if self._in_flight or self._wanted is None or self.well is None or self.fov is None:
             return
         index, self._wanted = self._wanted, None
+        self._sync_z()
+        z = self._z
         timepoint, request = self._timepoints[index], self._request
         ctx, cache, well, fov, channel = self.ctx, self._cache, self.well, self.fov, self._channel
         around = [t for t in strip_compute.neighbours(self._timepoints, index) if t is not None]
@@ -896,13 +950,13 @@ class TrackEditor(QDialog):
         def job() -> dict[str, EditorFrame]:
             # The frame being edited first (its failure is the window's, as before); a neighbour that cannot be read is a
             # blank pane, said in the log, never a missing middle frame.
-            out = {timepoint: known.get(timepoint) or read_frame(ctx, cache, well, fov, timepoint, channel)}
+            out = {timepoint: known.get(timepoint) or read_frame(ctx, cache, well, fov, timepoint, channel, z)}
             for other in around:
                 if other in known:
                     out[other] = known[other]
                     continue
                 try:
-                    out[other] = read_frame(ctx, cache, well, fov, other, channel)
+                    out[other] = read_frame(ctx, cache, well, fov, other, channel, z)
                 except Exception as err:  # noqa: BLE001 - a neighbour is for reading; its failure must not lose the middle frame
                     log.warning("Tracking editor: neighbouring frame %s of %s could not be read: %s", other, well, err)
                     out[other] = EditorFrame(other, None, None)
@@ -962,7 +1016,7 @@ class TrackEditor(QDialog):
             self._picture.setPixmap(QPixmap())
         self._cell_state = editor_compute.cell_states(mask, self.fov, frame.timepoint, self._link_states, self._bounds)
         ink_state, ink_of = self._scheme(mask, frame.timepoint)
-        self._rgba = editor_compute.outline_rgba(mask, ink_state, ink_of)
+        self._rgba = self._outline_image(frame, ink_state, ink_of)
         self._set_outlines()
         self._write_ids(mask, ink_state, ink_of)
         notes = []
@@ -1061,7 +1115,7 @@ class TrackEditor(QDialog):
         mask, tp = self.mask(), self.shown_timepoint()
         if mask is not None and tp is not None:
             ink_state, ink_of = self._scheme(mask, tp)
-            self._rgba = editor_compute.outline_rgba(mask, ink_state, ink_of)
+            self._rgba = self._outline_image(self._frame, ink_state, ink_of)
             self._set_outlines()
             for label, item in self._texts.items():
                 item.set_ink(ink_of(ink_state.get(label, states.NEITHER)))
@@ -1069,6 +1123,14 @@ class TrackEditor(QDialog):
             if pane.mask() is not None and pane.timepoint() is not None:
                 state, ink_of = self._scheme(pane.mask(), pane.timepoint())
                 pane.set_inks(state, ink_of)
+
+    def _outline_image(self, frame: EditorFrame, ink_state: dict[int, str], ink_of) -> np.ndarray:
+        """The outlines of *frame* as an RGBA image: each cell's boundary on a plane or in a run of one image per field, each
+        cell's **footprint** dashed under a projection (look-only: ``ui.dash_mask``)."""
+        if frame.footprints is None:
+            return editor_compute.outline_rgba(frame.mask, ink_state, ink_of)
+        height, width = frame.mask.shape
+        return editor_compute.footprint_rgba(frame.footprints, ink_state, ink_of, look_only_dash_mask(height, width))
 
     def _set_outlines(self) -> None:
         rgba = np.ascontiguousarray(self._rgba)

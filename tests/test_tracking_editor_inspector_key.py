@@ -149,7 +149,7 @@ def test_with_the_inspector_folded_the_key_is_a_caption_line_on_the_band_s_head_
     assert all(lab.property("textRole") == "help" for lab in labels)
     band.set_open(False)                                              # the band folded: the line goes to the frame bar's row
     bar = editor.frame_bar()
-    assert legend.parent() is bar and bar.layout().indexOf(legend) > bar.layout().indexOf(bar.slider)
+    assert legend.parent() is bar and bar.frame_row().indexOf(legend) > bar.frame_row().indexOf(bar.scrubber)
     assert legend.isVisibleTo(editor)
     band.set_open(True)
     assert legend.parent() is band and bar.layout().indexOf(legend) == -1 and legend.isVisibleTo(editor)

@@ -23,6 +23,7 @@ from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
+from review.data.volume_mask import is_volume
 from review.domain.mask_edits import MaskEditReport
 from review.domain.track_edits import EditReport, apply_edits
 from review.persistence import mask_edits as mask_file
@@ -1194,10 +1195,20 @@ def preview_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = No
             frozenset(), frozenset(), frozenset())
     cache = {} if cache is None else cache
     read = _checksum_reader(sums)
-    return mask_preview_compute.preview(
-        ops,
-        lambda fov, timepoint: _frame_masks.frame_mask(ctx, cache, well, fov, timepoint),
-        read, mask_file.op_problem)
+    planes: dict[tuple[str, str], tuple[int, ...]] = {}
+    volume = is_volume(ctx)
+
+    def mask_of(fov: str, timepoint: str) -> np.ndarray | None:
+        if not volume:
+            return _frame_masks.frame_mask(ctx, cache, well, fov, timepoint)
+        found = _frame_masks.edited_stack(ctx, cache, well, fov, timepoint)      # the whole stack and each page's plane
+        if found is None:
+            return None
+        planes[(fov, timepoint)] = found[1]
+        return found[0]
+
+    return mask_preview_compute.preview(ops, mask_of, read, mask_file.op_problem,
+                                        lambda fov, timepoint: planes.get((fov, timepoint)))
 
 
 def apply_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = None) -> MaskEditReport:

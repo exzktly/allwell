@@ -2137,7 +2137,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
-    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
+    is refused until it is built, and `--z_handling volume` with Cellpose or tracking (a nanowell run is allowed). A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the
@@ -8218,7 +8218,9 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     is not saved with the page. A chip over the figure says what the wells were located on beside what you are looking
     at (*Located on phase, best-focus plane · showing GFP, plane 6 of 11*). Only the picture changes: the wells
     stay where they were registered, **no count, value or table changes with the bar**, and while you are looking at a
-    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. The bar is absent on
+    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. On a whole-volume run the bar is offered too, as in Segmentation: there is no single measured image, so the bar has no *As
+    measured*, the page opens on the middle plane the run measured, and every view is a plane or a projection of the volume (the
+    hover value, the footer and the crops' note say so, and the chip ends *… · measured as a whole volume*). The bar is absent on
     the run montage, on the other views and on a dataset with no Z handling, and is greyed with *This field has one plane.*
     when the tiles hold one plane. The crops (Extremes, the window, the site detail) are cut at the bar's plane too, and
     their note says so in the chip's words; the Image Table's fluorescence montage follows the table's own **Plane**.
@@ -8694,11 +8696,20 @@ dashboard a tracked run gains a **Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures
 
-When the images are Z stacks, the Tracking page draws every frame of a track (the films, the strip and the editor) from the
-plane or projection the run measured, whatever the Z bar's choice is for the other pages, and says so: the editor's frame
-chip's tooltip and the inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the
-same once for the whole track. There is no Z control on the page: the track and its outlines belong to the measured image. A dataset of
-flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
+When the images are Z stacks, a run that measured one image per field (a plane, a best-focus plane or a projection) is drawn
+from that image, whatever the Z bar's choice is for the other pages, and says so: the editor's frame chip's tooltip and the
+inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the same once for
+the whole track. A **whole-volume** run has no single image, so the films, the strip and the editor follow a **Z bar** (the same
+one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window; on a phone the *Show* choice, which the bar has no room for, is in the page's Controls sheet). Tracking opens on the
+**middle plane the run measured**. On a plane each frame shows that plane and outlines the cell in its link colour where its object occupies
+the plane; on a plane it does not occupy, the film marks where the cell is with a thin dotted sand-coloured outline (on the same dark edge as the link colours) of its
+footprint, so the track can still be followed through the planes; a plane the run did not measure shows its image with no
+outlines at all. A *Max* or *Mean* projection draws each tracked cell's whole
+footprint with a **dashed** outline and is look-only: the editor's drawing tools are off with the note `Edit masks on a plane, in
+Image Browser ▸ Segmentation.`, while linking and cutting tracks still work. In the editor, on a plane, drawing or redrawing a
+cell changes that plane of the cell; erasing a cell removes it from every plane, and the editor says so as Segmentation does
+(`Delete removes the cell from every plane (4 to 8).`). A dataset of flat (2-D) images shows no such
+words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
@@ -9021,7 +9032,8 @@ inside its new outline with the threshold the last **Apply global threshold** us
 **Discard corrections** brings the original counts back). The cells around an edit keep the counts the run wrote, since a cell's spots
 depend only on its own pixels. Until **Apply global threshold** has been used there is no threshold to count with, so an edited cell's
 count stays blank; the same happens, with the reason in the plots' note, when a field has no smFISH image in the well's archive or the
-cell could not be re-measured. Apply global threshold counts the edited cells again at the new threshold, in the background, before
+cell could not be re-measured. On a whole-volume run an edited cell's spots are not counted at all (the plots' note says *counting smFISH
+spots in a whole volume's edited cells is not done*). Apply global threshold counts the edited cells again at the new threshold, in the background, before
 the plots refresh.
 
 **Cells beside an edit.** The `qc_region_area` column of a cell is read from the whole label image of its frame, so drawing, redrawing or
@@ -9175,7 +9187,7 @@ installation cannot decode, a field whose input folder is missing (`Planes need 
 page (the bar is greyed with that reason).
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
-measured* image to return to: a plane is the measured data. **Show: Plane** draws that plane's cells with solid outlines, and
+measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
 **Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys
 those controls with `Switch Show to Plane to edit.` A plane the run did not measure has no outlines and reads `not measured (run
 used planes 3 to 9)`. **Stage** can be Raw or Corrected in every view. The chip ends `measured as a whole volume`. Arming Delete

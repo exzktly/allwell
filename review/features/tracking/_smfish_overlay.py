@@ -48,6 +48,8 @@ from review.data.zip_members import read_member_bytes
 from review.features.tracking import _remeasure_reads as reads
 
 COLUMN_SUFFIX = "_smfish_count"
+VOLUME_COUNT_NOT_DONE = "counting smFISH spots in a whole volume's edited cells is not done"
+"""Why a whole-volume run's edited cells have no smFISH count: the overlay counts one image's spots inside a ``YX`` label image."""
 
 
 def column_of(channel: str) -> str:
@@ -102,7 +104,8 @@ class Overlay:
 
         *counts* maps a column to ``{label: spots}`` for every label in the image; *reasons* maps a column that could
         not be counted in this frame to why (no smFISH image for it in the archive, one that cannot be read, one of
-        another size than the label image). A column is in exactly one of the two.
+        another size than the label image, or a whole volume's ``ZYX`` stack, which is not counted: :data:`VOLUME_COUNT_NOT_DONE`).
+        A column is in exactly one of the two.
 
         The smFISH image counted is plane 0 of the run's measured output, and a stage-1 run writes one plane per field, so
         plane 0 is the whole image. It needs no Z view and has no control: the outlines and the counts belong to the
@@ -115,6 +118,9 @@ class Overlay:
         where = f"field {fov}, timepoint {timepoint}"
         for channel, threshold in sorted(self.thresholds.items()):
             column = column_of(channel)
+            if np.ndim(labels) == 3:                 # a whole-volume run's ``ZYX`` stack: its spots are counted in 3-D, which this is not
+                reasons[column] = VOLUME_COUNT_NOT_DONE
+                continue
             ref = self._image_map(channel).get((normalize_fov(fov), normalize_tp(timepoint)))
             if ref is None:
                 reasons[column] = f"the label archive holds no {channel} smFISH image for {where}"

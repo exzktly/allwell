@@ -16000,7 +16000,8 @@ measured view that goes through a handling or a located plane (the phase plane, 
 over `plane_indices`) is marked by `frame_load.measured_read(read, data.z_kept)` (`acquisition=True`, `kept=data.z_kept`; the Review frame marks its reads through the same function), and the door maps the index to the page that
 holds it in a stack a Subset or converter cut; only page 0 (no handling, or a well in `page0_wells`) is read as a page.
 `TileStore(source, view, *, data)` takes the dataset as a required keyword, so a store built without it fails at
-construction rather than reading page 0. A whole-volume handling and a malformed block (`resolve` raises
+construction rather than reading page 0. An *As measured* read of a whole-volume handling (which `resolve` refuses: no page is the measured image, and the bar never holds that view
+on such a run) and a malformed block (`resolve` raises
 `NotImplementedError` and `ValueError`) are caught where the tile is read and become a stated refusal, never an
 exception out of a crop or a tile load. The sentence that says it, `z_view.nanowell_z_sentence(z_block, channel,
 acquisition)`, is built from the same `LOCATED_ON_WORDS` and `measured_on_sentence` as Pipeline info and the plot line
@@ -16029,7 +16030,16 @@ bar (`build_bar`, synced by `ZBar.sync`), the chip and the Shift + wheel hook (`
 registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call. *Show* is in the phone's Controls sheet
 through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
 over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on
-beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). The bar changes only the
+beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). A whole-volume run is offered the bar
+(`z_bar_compute.SHOWN_HANDLINGS` holds `volume`), and it follows the app's whole-volume rule (§6.14 rule 1): a volume has no single
+measured image, so the bar's *As measured* entry is left out (`review.core.z_bar_view.sync_measured_entry(..., hidden=True)`,
+as Segmentation leaves it out, with the shared `NO_MEASURED_IMAGE` reason) and the page opens on the middle measured plane
+(`z_bar_compute.opening_view`, the one function that chooses the opening view, which `z_bar_compute.open_on` applies when a load lands
+and the page is still on its first view; `z_view.volume_default_plane`, never restored from disk). Every view of a volume run is
+therefore a plane or a projection and so a look (`is_look_only`): the hover value, the footer and the Extremes and Distribution crop
+note follow without a special case, and the chip words it through `chip_text`'s volume tail
+(`… · showing GFP, plane 3 of 5 · measured as a whole volume`). Phase is drawn at the chosen plane too, as Segmentation draws it on
+a volume run; the located plane (`geometry_plane_index`) is only what *As measured* of any other handling reads. The bar changes only the
 picture. No count, metric, table or observation on the page depends on it (those are the run's); while the view is a plane or
 a projection the figure's footer says so in the chip's words, and a nanowell's hover value (the readout chip and the card)
 is led by `measured: ` (`array_hover_compute.MEASURED_PREFIX`, `render_array(look_only=)`). The nanowell rings keep
@@ -16274,6 +16284,9 @@ figure that once asked for a `bottom` at or above the panels' `top`, which matpl
 top` — the page went undrawn. Every one of those adjustments goes through `renderer._adjust`, which holds `bottom` at
 least `_MIN_PANEL_SHARE` (0.12 of the figure) below the top; the footer keeps all its lines and is drawn over the
 panels' lowest part instead (`test_nanowell_window_page.py::test_a_short_figure_with_a_subset_s_footer_still_draws`).
+The Array view's one axes is held the same way (`renderer._array_axes` clamps its `bottom` to `_MIN_PANEL_SHARE` below its
+`top`): on a canvas about 89 px tall the title, key and footer rooms, kept in points, crossed and `add_axes` raised on a
+negative height (`tests/test_nanowell_array_short_canvas.py`, at dpi 100 and 200).
 `_adjust` also drops a layout engine an earlier style pass left on the figure before it adjusts: phone layout puts
 constrained layout on the canvas's figure, `fig.clear()` keeps it, and under it matplotlib ignores `subplots_adjust`,
 so `fig.subplotpars` would keep the margins of the view drawn before the phone was entered — and the phone pass reads
@@ -19147,10 +19160,10 @@ its input.
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`; `cell_plane_span`; `look_only`, true
   for a projection). `review/features/image_browser/review_image/volume_view.py` holds the Segmentation page's volume decisions
-  (`decode_mask`, `open_on_plane`, `armed_note`, `delete_note`) so `renderer.py` and `controller.py` stay inside their budgets. A
+  (`decode_mask`, `armed_note`, `delete_note`; `open_on_plane` lives in `review.data.volume_mask`, which Tracking's film and editor open on too) so `renderer.py` and `controller.py` stay inside their budgets. A
   volume dataset opens on its middle measured plane (`z_view.volume_default_plane`, which takes the middle from
   `pipeline.zstack.middle_plane`, the rule `pipeline.io.load_2d_reduced` uses for a blank field); the Show list has no *As measured*
-  for it (`review.core.z_bar_view.sync_measured_entry` greys the entry with `volume_view.NO_MEASURED_IMAGE` and leaves it out of the
+  for it (`review.core.z_bar_view.sync_measured_entry` greys the entry with `z_view.NO_MEASURED_IMAGE` and leaves it out of the
   list, the same function that greys it for a loose file in the Playground); a page picked by the user becomes an acquisition plane
   only through `pipeline.zstack.plane_index` / `plane_number`; *Plane* draws the plane's solid outlines and
   keeps the tools, a projection draws dashed footprints and greys the tools with `z_view.EDIT_PROJECTION`, and a plane the run did
@@ -19308,13 +19321,36 @@ numbers did. A whole-volume run (`handling == "volume"`) is read whole: `_correc
 called, with the scale of `plan_volume` re-derived from the sidecar's `execution_options` and the input's acquisition record
 (`remeasure_compute.volume_measure`, planned at the plate's depth the run's `z` block records as `planes_total`, or, when the block records none, with no depth so that `plan_volume` applies the run's own fallback to the record's held depth; carried on
 `QuantSettings.volume`); a label image that is not a stack is refused, never measured on one plane. The track store does not use it on a volume: `track_store._edited_frame` reads the member whole through
-`effective_mask.read_label_stack` and applies the edits to the volume. The mask projector's one call,
-`effective_mask.read_label_frame(archive, entry.member)` in `_mask_projector.py`, still passes no plane and so raises `ValueError` on a
-volume label archive, until the film and editor read planes. A seeded-watershed volume run keeps its focus
+`effective_mask.read_label_stack` and applies the edits to the volume. The mask projector reads the same way
+(`_mask_projector._labels`: `read_label_stack`, then `effective_frame(..., plane_indices=)`), so the plan it measures is the
+whole volume's, each saved edit applied at its own plane. A seeded-watershed volume run keeps its focus
 column: its focus is read over the cell labels (`zstack_quantify.centre_plane_focus`), not at seed nuclei, so
-`NO_FOCUS_SEEDS` applies to a 2-D run only. Tracking's own images follow the same rule: `_film_load.load_frames` and
-`editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW` in `review/features/tracking/z_note_compute.py`; no Tracking surface follows the shared Z view),
-and `z_note_compute.measured_z_note` (`frame_load.field_chip` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
+`NO_FOCUS_SEEDS` applies to a 2-D run only. Tracking's own images follow one rule, held by `review/features/tracking/z_note_compute.py`. A run of one image per field
+(`TRACKING_Z`, `ZView.MEASURED`) is read at the run's measured image and the Z bars stay hidden. A whole-volume run follows the
+**shared Z view** (`track_z(ctx)`, resolved on the GUI thread into a `TrackZ`: the view, the acquisition plane the page is, the
+depth and the file's numbering; `follow_z_view` is the weak listener that reloads the film and the editor when any bar or the
+Image Browser's Segmentation page changes it). It opens on the middle measured plane (`volume_mask.open_on_plane`, the Segmentation
+page's own opening). The film (`_film_load.load_frames`) and the editor (`editor_view.read_frame`) read the frame through
+`_frame_masks.frame_image` (`frame_load.load_frame_array` at the plane, by acquisition index) and the mask through
+`_frame_masks.shown_mask`: a plane is the page of the **edited whole stack** (`volume_mask.edited_stack`, the one Segmentation reads, so
+both draw the same plane of the same cell; `ShownMask.elsewhere` carries the whole stack so that, on a measured plane the tracked
+cell's object does not occupy, the film draws its footprint there in the one off-plane ink `Colors.track_off_plane` — `Loaded.style == FAINT`,
+one thin dotted line (`viewer_view.FAINT_DOT_PX` pixels of ink and as many of gap, on diagonal bands, finer than the look-only dash) on the same unbroken `ink_dark` halo as every link ink, held CIEDE2000 18 or more from each of them under every simulated vision by
+`tests/test_tracking_link_inks_are_colour_blind_safe.py` — and not nothing, which would read like a plane with no mask at all; occupancy is read from the voxels of the
+edited stack, as `volume_mask.cell_plane_span` reads it, not from the cell table's centroid or the store's Z range; the editor draws no off-plane mark), a plane the run did not measure is an
+empty label image (its image, no outlines, no faint mark), and a
+projection is the maximum of the planes' labels plus the stack itself, from which each cell's own footprint
+(`pipeline.zstack_cells.cell_footprints`) is drawn **dashed** with the shared look-only rule (`ui.dash_mask.look_only_dash_mask`;
+`Loaded.style == DASHED` in the film (`_film_load`'s one `SOLID` / `DASHED` / `FAINT` value, which `viewer_view._paint` takes), `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`
+(`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the film's puts its *Show* choice in the page's control band, which `tab_view` registers under
+`viewer_view.BAND_KEY`, as `viewer_view.PHONE_SHOW_KEY`, shown in the phone's Controls sheet only, and the editor, a desk window, has none; the editor's sits in a row of its own above its frame bar,
+`FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor
+edits the plane on show through V5's API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
+cell's label is minted against the whole original stack (`_frame_masks.original_stack`), the preview judges the whole edited stack
+with each page's acquisition plane (`mask_preview_compute.preview(..., planes_of)`), an erase sends a `delete` with no plane (it removes the cell from every plane) and says so with `volume_mask.delete_note`, the sentence Segmentation's delete says (`_frame_masks.delete_note`), and under a projection the mask tools are
+disabled with `z_note_compute.PROJECTION_EDIT` (the link tools stay). `film_compute.enlarge` and `outline_and_halo` stay two-dimensional:
+they are given one plane's crop.
+`z_note_compute.measured_z_note` (`frame_load.field_chip` for the view shown, given the acquisition record's numbering of a cut dataset and the
 depth of a stack from before Z handling (`frame_load.dataset_depth`), and empty, logged once per dataset, for a block the other viewers draw no chip for) is the tooltip of the
 editor's frame chip, one line of the inspector's frame summary (`SummaryState.z_note`) and, once per page, a line of the film page's note;
 the chip's own words, and so the toolbar's width, are the 2-D words. A phase nuclear channel (a label-free run) reads its own best-focus plane, as
@@ -19405,7 +19441,11 @@ two features share live in `review/data/smfish_frames.py` (Qt-free, in every bui
 `make_classifier` (finding a frame's smFISH image and label image in `<WELL>_out.zip`), `fov_tp_extractor` (reading the field and
 timepoint out of a member name from the sidecar), `saved_thresholds` (the one reader of the sidecar block, which
 `persistence/smfish.py` also uses) and `spot_counts`, the counting rule, which the apply-global worker calls too, so the CSV and the
-overlay count the same way. A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
+overlay count the same way. On a whole-volume run the plan builder is handed the field-frame's `ZYX` label stack (`_mask_projector._labels`),
+the edited cell is re-measured in 3-D, but its smFISH spots are not counted: `Overlay.count` meets a `ZYX` label stack, gives
+that column no count and says why (`_smfish_overlay.VOLUME_COUNT_NOT_DONE`, *counting smFISH spots in a whole volume's edited cells is
+not done*, a `MaskPlan.shortfalls` entry the pages state through `_mask_notice.edit_notice`), never a count in the wrong cell
+(`tests/test_tracking_mask_projector.py::test_a_volume_plan_measures_the_edited_cell_in_3d_and_names_what_it_could_not_count`). A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
 from the raw frame and the top-hat alone and never from the masks; so a cell no edit touched has the same count in the edited label
 image as in the original, and the neighbours of an edit are left as the CSV counts them (only reshaped and created cells are counted;
 `tests/test_tracking_mask_smfish_overlay.py` compares both label images). The counted columns are the channels the sidecar holds a
@@ -25753,8 +25793,8 @@ per-field checkpoints, resume). The path, in order:
   sidecar, else its parent's), read once per pass; the pass's log line then says `N cells (whole volume, one mean per 3-D cell)`. `review.data.effective_mask.read_label_frame(archive,
   member, *, plane=None)` reads through `open_stack`: with no plane a one-page member is returned as before and a stack raises
   `<member> is a stack of N planes; this view reads one plane.`; with a plane (an **acquisition (original) plane index**, the number the member's plane tag holds and the Z index in a cell's row
-  uses) it maps through the member's plane indices and returns that page, or raises naming the planes the member holds. Tracking passes no plane, so a
-  volume dataset's tracking is still refused until the tracking rows lift it. `track_tables.label_frames` lists a stacked
+  uses) it maps through the member's plane indices and returns that page, or raises naming the planes the member holds. Tracking's mask projector reads a volume member whole
+  (`read_label_stack`), and its film and editor read a plane of the edited stack, not a plane of this function. `track_tables.label_frames` lists a stacked
   member from the zip directory without opening it. Nothing in `services/` decodes a `_labels` member (the fetch and zipper move
   bytes); the remote readers that list `<well>_out.zip` and the in-stream fetcher require an archive, which a volume run now writes.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
@@ -29584,7 +29624,7 @@ help while `qtbot` still holds the app).
 4. **Long runs will be interrupted.** A single `pytest` invocation that takes many
    minutes is at risk of a container recycle. Keep each invocation short; if you
    need broad coverage, script several small invocations rather than one large one.
-5. **To run the whole slow lane, use `scripts/test_slow.sh`.** It applies rules 1,
+5. **To run the slow lane, use `scripts/test_slow.sh`.** It leaves `tests/test_every_page_renders.py` out (it is too long for a batch cap; run it with `scripts/test.sh tests/test_every_page_renders.py -m ""`, and the script prints that when it leaves it out). It applies rules 1,
    2 and 4 for you: it discovers the lane from pytest's own `slow` marker (the
    fixture closure in `conftest.py` is the only thing that knows the real
    membership), runs it as many short pytest processes a couple of files each,
@@ -29823,15 +29863,39 @@ help while `qtbot` still holds the app).
    against each copy.
 
 **The slow lane runs on demand, not on PRs and not on a schedule** —
-`.github/workflows/slow-lane.yml`, six sharded runners, dispatched by hand from
+`.github/workflows/slow-lane.yml`, six round-robin shards plus eight runners for the
+every-page test (below), dispatched by hand from
 the Actions tab or started by pushing a commit to a `slow-lane/<name>` branch
 (the route for a session that may push but may not dispatch workflows; no
-ordinary branch matches it); `scripts/test_slow.sh` runs the same lane locally. It is not a
+ordinary branch matches it); `scripts/test_slow.sh` runs the same lane locally, except the every-page test, which is run with `scripts/test.sh tests/test_every_page_renders.py -m ""` (below). It is not a
 PR gate because it takes minutes rather than seconds and its per-test memory
 profile is fragile under parallel load. It exists because the ~270 tests it
 covers previously had *no* automated coverage anywhere, so a test could sit red
 indefinitely with nothing to report it — several did, each one a `ctx`-taking
 function called with the raw app from the day that function migrated.
+
+**The every-page test has runners of its own.** `tests/test_every_page_renders.py` is
+42 app constructions (six datasets × seven screens), about 78 minutes of work on four
+CPUs, more than a shard's 30-minute batch cap (`SLOW_BATCH_TIMEOUT`), so
+`scripts/test_slow.sh` leaves it out of the round-robin (`SEPARATE_FILES`) and runs it
+through `--only tests/test_every_page_renders.py -k <cases>`. `slow-lane.yml`'s matrix
+has one entry per dataset (`mini`, `nanowell`, `images`, `stacks`, `tracked`: seven cases
+each) and three for `cho` (three, two and two cases), each with its own batch and job
+cap. The caps rest on a measurement: runs 47494156249 and 47477362440 ran the every-page batch (18 cases, three
+at a time) on GitHub's two-vCPU runner in 986 s and 993 s, against ~1,140 s locally on four CPUs (about 0.87x), so a
+dataset's three waves of three cases are ~11 minutes and `cho`'s widest slice ~12, and the caps are about three times
+that. Each matrix entry's `every_page_k` is the whole `-k` expression, `and not design_pending` included, and the run
+step passes it unchanged; the guard evaluates that same string. The selection is by case id (`<dataset>-<screen>`), so a
+dataset or screen added to `tests/_page_datasets.py` / `tests/_screens.py` needs an entry;
+`tests/test_the_slow_lane_splits_the_page_tour.py` fails until every case is selected by
+exactly one runner, every runner selects at least one case (the tracked runner's check is skipped only in a build without
+Tracking, where `DATASETS` has no `tracked`), the expression deselects the design test, and a batch cap leaves room for the
+job's setup. Matching ignores case, as pytest's does. The runners set
+`ALLWELL_PUBLIC_DATA_REQUIRED=1`, so a `cho` archive that cannot be fetched fails rather
+than skips. `test_the_design_pending_findings_still_fire` reads every case at once and so
+cannot run on a slice; the runners deselect it, and a whole local run (`scripts/test.sh tests/test_every_page_renders.py
+-m ""`) is where it runs. `DESIGN_PENDING` is empty today, so deselecting it on GitHub loses nothing yet; once an entry is
+added, that local command is the only place the entry is checked.
 
 It used to also fire on a 04:00 UTC cron, which is where "run it by hand" came
 from being advice rather than the only route. Six shards of up to 75 minutes ran

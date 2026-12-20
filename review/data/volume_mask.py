@@ -24,10 +24,10 @@ import numpy as np
 from pipeline.zstack import held_planes, plane_index, plane_number
 from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
-from review.domain.z_view import ZRead, ZView, is_look_only, measured_read
+from review.domain.z_view import ZRead, ZView, is_look_only, measured_read, volume_default_plane
 
-__all__ = ["cell_plane_span", "clear_edited", "edited_stack", "footprints", "is_volume", "look_only", "plane_slice", "shown_plane",
-           "stack_of"]
+__all__ = ["cell_plane_span", "clear_edited", "delete_note", "edited_stack", "footprints", "is_volume", "look_only", "open_on_plane", "plane_slice",
+           "shown_plane", "stack_of"]
 
 _logger = logging.getLogger("review")
 
@@ -43,6 +43,18 @@ def look_only(ctx, view: ZView | None = None) -> bool:
     measured as an image per stack, a projection only of a whole volume, whose plane is the measured data (§6.14)."""
     shown = ctx.state.image_view.z_view if view is None else view
     return is_look_only(shown, volume=is_volume(ctx))
+
+
+def open_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
+    """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
+    view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it. The one
+    opening of every viewer of a volume (Segmentation and Tracking's film and editor)."""
+    from review.data.dataset_dims import measured_page
+
+    page = measured_page(volume_default_plane(z_block), depth, numbers)
+    view = ZView("plane", page if page is not None else 0)
+    ctx.state.image_view.set_z_view(view)
+    return view
 
 
 def shown_plane(read: ZRead | None, numbers: tuple[int, ...] | None = None) -> int | None:
@@ -111,6 +123,20 @@ def cell_plane_span(ref, label: int, kept: tuple[int, ...] | None = None) -> tup
     if not here:
         return None
     return plane_number(min(here)), plane_number(max(here))
+
+
+def delete_note(ctx, mask_ref, nid: int) -> str:
+    """`` Delete removes the cell from every plane (4 to 8).`` for cell *nid* of the field-frame *mask_ref* names, in a whole-volume
+    dataset (``""`` elsewhere, and for a stack that does not decode or holds no voxel of the cell). The planes are the cell's voxels'
+    in the label stack, not the cell table's ``z_extent_planes``, so the sentence and the table cannot disagree about where the cell
+    is. Segmentation's and Tracking's delete both say it through this one function."""
+    from review.data.dataset_dims import source_planes
+    from review.domain.z_view import delete_notice
+
+    if not is_volume(ctx) or mask_ref is None:
+        return ""
+    span = cell_plane_span(mask_ref, int(nid), source_planes(ctx)[0])
+    return "" if span is None else " " + delete_notice(*span)
 
 
 _EDITED: OrderedDict[tuple, tuple[np.ndarray, tuple[int, ...]]] = OrderedDict()

@@ -103,8 +103,12 @@ def plane_clamp_clause(ctx) -> str:
 
 def measured_mfi_suffix(ctx, suffix: str) -> str:
     """The hover readout's MFI suffix, led with ``measured:`` while the table is pinned to a plane or projection: the cell's
-    value belongs to the image the run measured, not to the plane the pixel beside it was read from."""
-    if not suffix or pinned_z_view(ctx).kind == "measured":
+    value belongs to the image the run measured, not to the plane the pixel beside it was read from. On a whole volume a plane
+    **is** the measured data (``is_look_only(view, volume=)``, the rule the dashed outline follows), so only a projection is led."""
+    from review.data.volume_mask import is_volume
+    from review.domain.z_view import is_look_only
+
+    if not suffix or not is_look_only(pinned_z_view(ctx), volume=is_volume(ctx)):
         return suffix
     return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
 
@@ -175,7 +179,6 @@ def _volume_labels(ctx, cache, well, tp, fov, view, drop=frozenset()):
     import numpy as np
 
     from review.data import volume_mask
-    from review.data.dataset_dims import original_numbers, source_planes
     from review.data.frame_load import mask_ref
     from review.data.inclusion import drop_excluded_labels
     from review.data.mask_source import mask_signature
@@ -185,8 +188,7 @@ def _volume_labels(ctx, cache, well, tp, fov, view, drop=frozenset()):
     if ref is None:
         return None, None
     if view.kind == "plane":
-        kept = source_planes(ctx)[0]
-        plane = volume_mask.shown_plane(ZRead("plane", view.plane_index), original_numbers(kept, len(kept)) if kept else None)
+        plane = volume_mask.shown_plane(ZRead("plane", view.plane_index), _page_numbers(ctx, cache, well, tp, fov))
         arr = load_mask_array(ctx, cache, well, tp, fov, plane=plane)
         if arr is None:
             return None, None
@@ -201,6 +203,23 @@ def _volume_labels(ctx, cache, well, tp, fov, view, drop=frozenset()):
 
 
 _PROJECTION_KEY = ("", "__projection__", "raw")
+
+
+def _page_numbers(ctx, cache, well, tp, fov) -> tuple[int, ...] | None:
+    """The acquisition's number of each page of the field's raw member, which the chip's plane is a page of: the shared numbering
+    step (:func:`~review.data.dataset_dims.source_numbering`) asked with the member's own page count, as Segmentation's chip and
+    the tile's label ask it. The member is the first fluorescence channel's (the chip pages every channel of a field alike, and
+    the mask reader is not handed a row's channel); ``None`` (the file's own order is the acquisition's) when the field has no
+    such member."""
+    from review.data.dataset_dims import source_numbering
+    from review.data.frame_load import member_depth
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    for token in info.get("fluor_tokens") or ():
+        depth = member_depth(ctx, cache, well, str(token).strip().lower(), fov, tp)
+        if depth:
+            return source_numbering(ctx, depth)[0]
+    return None
 
 
 def _load_mask_array(ctx, cache, well, tp, fov):

@@ -44,15 +44,19 @@ def _ids(array):
     return sorted(int(v) for v in np.unique(array) if v)
 
 
-def _world(tmp_path, *, plane=None, kept=(0, 1, 2, 3, 4), volume=True, cut=False):
-    """``(ctx, cache)``: one field's label stack of acquisition planes *kept*, and a table whose Plane chip holds *plane*."""
+def _world(tmp_path, *, plane=None, kept=(0, 1, 2, 3, 4), volume=True, cut=False, raw_depth=None):
+    """``(ctx, cache)``: one field's label stack of acquisition planes *kept*, and a table whose Plane chip holds *plane*. The
+    field's raw DAPI member holds *raw_depth* pages (default: one per kept plane, the file the converter cut)."""
     D.invalidate_decode_cache()
     volume_mask.clear_edited()
     path = tmp_path / "A01_DAPI_F001_0_labels.tif"
     write_stack(path, _labels(kept), z_step_um=None, plane_indices=list(kept))
-    cache = {("A01", "__mask__", "raw"): {("F001", "0"): D.ImgRef(disk_path=path)}}
+    raw = tmp_path / "A01_DAPI_F001_0.tif"
+    write_stack(raw, np.zeros((len(kept) if raw_depth is None else raw_depth, H, W), np.uint16), z_step_um=None)
+    cache = {("A01", "__mask__", "raw"): {("F001", "0"): D.ImgRef(disk_path=path)},
+             ("A01", "dapi", "raw"): {("F001", "0"): D.ImgRef(disk_path=raw)}}
     ds = DatasetState()
-    ds.pipeline_info = {"z": {"handling": "volume" if volume else "plane", "planes_total": 5, "plane_indices": list(kept),
+    ds.pipeline_info = {"fluor_tokens": ["DAPI"], "z": {"handling": "volume" if volume else "plane", "planes_total": 5, "plane_indices": list(kept),
                               "plane_index": 1, "page0_wells": []}}
     ds.acquisition_record = ({"timepoints": {"0": {"z_planes": 5, "z_plane_indices_kept": list(kept)}}} if cut else None)
     ds.data_dir = tmp_path
@@ -112,6 +116,15 @@ def test_a_cut_stack_is_read_by_the_acquisition_plane_of_the_page_the_chip_names
         ctx, cache = _world(tmp_path, plane=f"plane:{page}", kept=(0, 2, 4), cut=True)
         shown[page] = _ids(_at(ctx, cache))
     assert shown == {0: [1], 1: [1, 2], 2: [2]}          # pages 0, 1, 2 are acquisition planes 0, 2, 4
+
+
+def test_a_member_the_record_does_not_describe_is_paged_by_its_own_order(tmp_path):
+    """The record says the cut kept planes 0, 2, 4, but this field's raw member holds all five pages: page 2 is acquisition plane
+    2 (cells 1 and 2), not plane 4 as numbering by the record alone (``len(kept)`` pages assumed) would read."""
+    ctx, cache = _world(tmp_path, plane="plane:2", kept=(0, 2, 4), cut=True, raw_depth=5)
+    assert _ids(_at(ctx, cache)) == [1, 2]
+    ctx, cache = _world(tmp_path, plane="plane:2", kept=(0, 2, 4), cut=True)
+    assert _ids(_at(ctx, cache)) == [2]                  # a cut member: page 2 is plane 4
 
 
 def test_a_plane_the_run_did_not_measure_has_no_label_image(tmp_path):
@@ -220,3 +233,18 @@ def test_the_thumbnail_outlines_a_plane_solid_and_a_projection_by_footprint_dash
     outline = footprints(cache[("A01", "__mask__", "raw")][("F001", "0")], None)[1]
     drawn = _white(ctx, cache)
     assert drawn.any() and not (drawn & ~outline).any() and drawn.sum() < outline.sum()   # the footprint outline, dashed
+
+
+def test_the_hover_leads_with_measured_only_where_the_outline_is_dashed(tmp_path):
+    """The hover's ``measured:`` and the dashed outline are one rule (``is_look_only(view, volume=)``): on a volume a plane is the
+    measured data, so its hover is unprefixed; a projection is led; a dataset of 2-D images leads on any pinned view."""
+    suffix = "  MFI:12.0"
+    for chip, volume, expected in (("plane:2", True, suffix), ("max", True, "  measured: MFI:12.0"),
+                                   ("mean", True, "  measured: MFI:12.0"), (None, True, suffix),
+                                   ("plane:2", False, "  measured: MFI:12.0"), ("max", False, "  measured: MFI:12.0"),
+                                   (None, False, suffix)):
+        ctx, _cache = _world(tmp_path, plane=chip, volume=volume)
+        if not volume:
+            ctx.state.dataset.pipeline_info["z"]["handling"] = "plane"
+        assert IC.measured_mfi_suffix(ctx, suffix) == expected, (chip, volume)
+    assert IC.measured_mfi_suffix(ctx, "") == ""

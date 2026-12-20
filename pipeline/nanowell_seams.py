@@ -53,7 +53,7 @@ class SeamTiles:
     reported: dict = field(default_factory=dict)       # site index -> the real tile a fused site's row names
     #: seam tile id -> the real tile whose *locating plane* the seam tile is measured around in a Whole volume run: the
     #: tile most of its sites are reported under (:attr:`reported`; ties to the lexically first id). Neighbouring tiles'
-    #: locating planes can differ (tracker M12 measures how often), so the seam tile's 2-D geometry image, blended in
+    #: locating planes can differ, so the seam tile's 2-D geometry image, blended in
     #: 2-D from the tiles' locating images, can mix two focus planes; this is the plane its confluence, focus and area
     #: estimate are read on and the plane its cells' outlines are kept on, as for any tile.
     locating: dict = field(default_factory=dict)

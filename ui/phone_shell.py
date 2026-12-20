@@ -1235,7 +1235,11 @@ class PhoneShell(QObject):
         """A widget declared its form — from inside its constructor, so it is
         not finished: only watch it. It is adapted on its first Show, as a
         widget built after the switch always was."""
-        if not phone_layout.is_on() or widget.property(_P_WATCHED):
+        if not phone_layout.is_on():
+            return
+        if form_registry.adapts_on_register(widget):      # a finished widget that may never be shown: adapt it now
+            self.adapt(widget, True)
+        if widget.property(_P_WATCHED):
             return
         widget.setProperty(_P_SEEN, True)
         widget.installEventFilter(self._filter)

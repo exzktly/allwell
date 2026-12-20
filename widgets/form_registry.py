@@ -85,15 +85,24 @@ def declare(widget: QWidget, kind: str) -> None:
             aw_safe.swallowed("a form-registry listener failed")
 
 
-def register(widget: QWidget, apply: Callable[[bool], None]) -> None:
+#: The Qt property :func:`register` sets for a widget that asked to be handed the current mode at once.
+ADAPT_ON_REGISTER_PROPERTY = "adaptOnRegister"
+
+
+def register(widget: QWidget, apply: Callable[[bool], None], *, adapt_on_register: bool = False) -> None:
     """Give *widget* a form of its own: ``apply(True)`` puts it in the alternate
-    form, ``apply(False)`` back in the default one. Kind :data:`CUSTOM`."""
+    form, ``apply(False)`` back in the default one. Kind :data:`CUSTOM`.
+
+    A listener adapts a declared widget on its first Show, which a widget that starts hidden never has. One that is
+    registered fully built, and may be built after the alternate layout is already on, passes ``adapt_on_register=True``:
+    the listener then hands it the current mode as it is registered, so the widget's own code never reads the layout."""
     # A bound method of *widget* itself (``FormGrid._arrange``) is held weakly too: stored as it is, the value
     # would hold its own key and the weak dictionary would keep every such widget alive for the process.
     import inspect
     if inspect.ismethod(apply) and apply.__self__ is widget:
         apply = weakref.WeakMethod(apply)
     _custom[widget] = apply
+    widget.setProperty(ADAPT_ON_REGISTER_PROPERTY, bool(adapt_on_register))
     declare(widget, CUSTOM)
 
 
@@ -112,6 +121,14 @@ def custom_apply(widget: QWidget) -> Callable[[bool], None] | None:
     if isinstance(apply, weakref.WeakMethod):
         apply = apply()
     return apply
+
+
+def adapts_on_register(widget: QWidget) -> bool:
+    """Whether :func:`register` was told to have *widget* adapted as it is registered."""
+    try:
+        return widget.property(ADAPT_ON_REGISTER_PROPERTY) is True
+    except RuntimeError:                      # the C++ widget is gone
+        return False
 
 
 def declared(kind: str | None = None) -> list[QWidget]:

@@ -48,7 +48,6 @@ from ui import text_roles, theme
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
-from core import phone_layout
 from widgets import form_registry, touch_glyph
 from widgets.step_scrubber import WHEEL_NOTCH, StepScrubber, WheelStepper
 
@@ -104,8 +103,8 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
     (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it. The item is
     registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does. A page built
-    while the phone layout is already on is put in its phone form here, once the item is in place: the shell adapts a declared widget
-    on its first Show only, and this item is hidden until the bar is shown."""
+    while the phone layout is already on has the item put in its phone form when it is registered (``adapt_on_register``): the shell
+    otherwise adapts a declared widget on its first Show only, and this item is hidden until the bar is shown."""
     from widgets.labeled_combo import unlabelled
 
     box = unlabelled("Show")
@@ -138,8 +137,7 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
             sync_phone_show(shown, bar_ref())     # shown only on a phone and only for a dataset that holds stacks
 
     ctx.widgets.register(key, item)
-    form_registry.register(item, apply)
-    apply(phone_layout.is_on())     # the shell adapts a declared widget on its first Show only: a page built after the switch asks now
+    form_registry.register(item, apply, adapt_on_register=True)     # hidden until the bar is shown, so never adapted on a Show
     if shared:
         follow(ctx.state.image_view.z_view)
         ctx.state.image_view.add_z_view_listener(follow)

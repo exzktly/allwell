@@ -35,7 +35,7 @@ def test_a_compact_box_is_never_asked_to_be_as_wide_as_its_widest_entry(qtbot):
 
 
 def test_the_tracking_property_choice_is_the_box_that_sizes_to_its_entry():
-    controls = pytest.importorskip("review.features.tracking.controls")   # the Tracking feature can be deleted
+    controls = pytest.importorskip("review.features.tracking.controls", reason="the Tracking feature is not in this build")
 
     spec = next(s for s in controls.SPECS if s.id == "metric")
     assert spec.label == "Property" and spec.compact is True

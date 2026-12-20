@@ -1707,6 +1707,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q180 | R17a: the strips' missing states, and an unevenly cut volume | "Reading the stack…", "This field's stack could not be read.", "The stack does not match the image shown." on the figure and the status line; an uneven cut shows no strips: "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8." | R17a | user |
 | Q181 | R17a: unknown Z step, and the brightest-value status line | Planes stretched by the 96 px rule, the corner saying "Z spacing unknown: planes drawn ×N"; the brightest-value line drops the click sentence and gives inclusive ranges counted from 1 | R17a | user |
 | Q182 | K9: the reason given when a returned paint would split a cell | Return-specific: "1 could not be applied: cell 1 would be split in two (planes 2 to 4 and 6); edit it one plane at a time in Motile Tracker."; when none applies: "None of the corrections for A01 · field 001 could be applied, so nothing was written: <reasons>. Discard the return to dismiss it." | K9 | user |
+| Q183 | Side views where the strips cannot match the Stage (projected, one-plane or strided runs; a Stage with no corrected stack) | Apply what can be applied (flat field per plane); otherwise draw the raw planes and say "Strips show the raw planes: this run kept no corrected stack." on the figure and in the status line | R17a | user |
+| Q184 | K9 Apply notice wording | The split sentence names the timepoint ("cell 1 at 00h30m would be split in two …"); "<track problem> Also not applied: <refusals>." approved | K9 | user |
+| Q185 | A Cell Browser criteria row whose column the newly loaded dataset lacks (today silently retargeted to the first property, keeping its bounds) | A dataset load clears the criteria rows | R32 | user |
 
 ## 8b. Questions held for the user
 

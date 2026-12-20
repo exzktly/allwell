@@ -182,6 +182,7 @@ _state_smfish = _lazy_state("review.features.smfish.state", "SmfishState")
 _state_stats = _lazy_state("review.features.stats.state", "StatsState")
 _state_multivariate = _lazy_state("review.features.multivariate.state", "MultivariateState")
 _state_spatial = _lazy_state("review.features.spatial.state", "SpatialState")
+_state_view_3d = _lazy_state("review.features.view_3d.state", "View3dState")
 _state_nanowell = _lazy_state("review.features.nanowell.state", "NanowellState")
 _state_review_image = _lazy_state("review.features.image_browser.review_image.state", "ReviewImageState")
 _state_preview = _lazy_state("review.features.image_browser.review_image.state", "PreviewState")
@@ -616,6 +617,19 @@ def _svc_image_browser_show_field():
 def _svc_image_browser_show_cell():
     from review.features.image_browser.review_image._navigate import show_cell
     return show_cell
+
+
+def _svc_side_views(attr: str):
+    """A lazy factory for one of the side views' stack functions (``_side_views_page``), which the 3-D view reads through."""
+    def make():
+        return _import_attr("review.features.image_browser.review_image._side_views_page", attr)
+    return make
+
+
+def _svc_view_3d(attr: str):
+    def make():
+        return _import_attr("review.features.view_3d.controller", attr)
+    return make
 
 
 def _svc_cell_browser_browse():
@@ -1383,7 +1397,12 @@ def _features() -> list[FeatureDescriptor]:
                       # sub-tab no profile removes, so the service survives
                       # every build that ships Image Browser at all.
                       "image_browser.show_field": _svc_image_browser_show_field,
-                      "image_browser.show_cell": _svc_image_browser_show_cell},
+                      "image_browser.show_cell": _svc_image_browser_show_cell,
+                      # The shown field's whole stack, read as the side views read it: the 3-D view's only way to a
+                      # stack, so the app keeps one stack reader.
+                      "image_browser.stack_source": _svc_side_views("stack_source"),
+                      "image_browser.read_stack": _svc_side_views("read_stack"),
+                      "image_browser.included_ids": _svc_side_views("included_ids")},
         ),
         FeatureDescriptor(
             name="Review CSV", group="Inspect", on_phone=False, icon="file-spreadsheet",
@@ -1422,6 +1441,18 @@ def _features() -> list[FeatureDescriptor]:
             build=_build_batch_export,
             sheet="review.features.batch_export._group_card_qss",
             on_activate=_activate_batch_export,
+        ),
+
+        # ── The 3-D view: a window, no rail entry ──────────────────────────
+        # Reached only through its service: the Segmentation page's tool row and
+        # the track viewer build their 3-D control only when ``view_3d.open``
+        # exists, so a build without the package shows no control at all.
+        FeatureDescriptor(
+            name="3-D View",
+            states=(StateSpec("view_3d", _state_view_3d),),
+            services={"view_3d.open": _svc_view_3d("open_view"),
+                      "view_3d.can_open": _svc_view_3d("can_open"),
+                      "view_3d.phone_note": _svc_view_3d("phone_note")},
         ),
 
         # ── Plotting sub-leaves (no rail entry; dispatch hooks only) ───────

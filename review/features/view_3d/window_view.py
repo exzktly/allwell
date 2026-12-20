@@ -1,0 +1,302 @@
+"""The 3-D view's window: its controls, the lines under the canvas, and the *Checking* and fallback pages. No vispy here.
+
+One window per app, non-modal, owned by the app's window and shown, never ``exec()``-ed (the track viewer's pop-out is the
+pattern). It holds three pages: *Checking* while the graphics check runs; the fallback (why there is no 3-D view, what shows the
+field in depth instead, *Check again*, *Copy details*); and the view itself. The canvas (``canvas_view``, the one module that
+imports vispy) is imported inside :meth:`View3dWindow._ensure_canvas`, which runs only once a passing verdict is known: at
+construction when the session's verdict already passed (so the canvas is built in ``__init__``, which avoids vispy #2489's flash
+on context creation), else when the verdict lands.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+
+import shiboken6
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout,
+                               QWidget)
+
+from core.safe import swallow
+from review.features.view_3d import volume_compute as vc
+from ui import buttons, theme
+
+_logger = logging.getLogger("review")
+
+CHECKING, FALLBACK, VIEW = 0, 1, 2
+
+
+def _help(text: str, parent) -> QLabel:
+    label = QLabel(text, parent)
+    label.setWordWrap(True)
+    label.setProperty("textRole", "help")
+    label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    return label
+
+
+class View3dWindow(QDialog):
+    """The window. ``src`` is the field it shows (``image_browser.stack_source``'s ``StackSource``), ``prepared`` what the canvas
+    holds (``collect.Prepared``), ``canvas`` the vispy canvas (``None`` until a passing verdict)."""
+
+    def __init__(self, parent, ctx, *, passing: bool = False) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.src = None
+        self.prepared = None
+        self.canvas = None
+        self.verdict = None
+        self.frame_ms = None
+        self._message = ""
+        self.setModal(False)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
+        if sys.platform == "darwin":
+            # vispy #2724: the green full-screen button crashed a SceneCanvas (SIGSEGV) on Apple Silicon. Off, so the button
+            # zooms instead, until the Mac checklist's M5 shows it does not crash with PySide6.
+            self.setWindowFlag(Qt.WindowFullscreenButtonHint, False)
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
+        self.setWindowTitle(vc.BUTTON)
+        self.resize(900, 720)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(theme.Spacing.md, theme.Spacing.md, theme.Spacing.md, theme.Spacing.md)
+        lay.setSpacing(theme.Spacing.sm)
+        self.pages = QStackedWidget(self)
+        lay.addWidget(self.pages, 1)
+
+        checking = QWidget(self.pages)
+        cl = QVBoxLayout(checking)
+        self.checking_label = _help(vc.CHECKING, checking)
+        cl.addWidget(self.checking_label)
+        cl.addStretch(1)
+        self.pages.addWidget(checking)
+
+        fallback = QWidget(self.pages)
+        fl = QVBoxLayout(fallback)
+        self.fallback_label = QLabel("", fallback)
+        self.fallback_label.setWordWrap(True)
+        self.fallback_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        fl.addWidget(self.fallback_label)
+        row = QHBoxLayout()
+        self.check_btn = buttons.default("Check again", fallback)
+        self.check_btn.clicked.connect(self._check_again)
+        self.copy_btn = buttons.default("Copy details", fallback)
+        self.copy_btn.clicked.connect(self._copy_details)
+        row.addWidget(self.check_btn)
+        row.addWidget(self.copy_btn)
+        row.addStretch(1)
+        fl.addLayout(row)
+        fl.addStretch(1)
+        self.pages.addWidget(fallback)
+
+        view = QWidget(self.pages)
+        vl = QVBoxLayout(view)
+        vl.setContentsMargins(0, 0, 0, 0)
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Show", view))
+        self.show_combo = QComboBox(view)
+        for key, text in vc.SHOW_CHOICES:
+            self.show_combo.addItem(text, key)
+        controls.addWidget(self.show_combo)
+        controls.addSpacing(theme.Spacing.md)
+        controls.addWidget(QLabel("Z stretch", view))
+        self.stretch_combo = QComboBox(view)
+        for k in vc.Z_STRETCHES:
+            self.stretch_combo.addItem("×1 (true scale)" if k == 1 else f"×{k}", k)
+        controls.addWidget(self.stretch_combo)
+        controls.addSpacing(theme.Spacing.md)
+        self.reset_btn = buttons.default("Reset view", view)
+        self.reset_btn.clicked.connect(self._reset_view)
+        controls.addWidget(self.reset_btn)
+        controls.addStretch(1)
+        vl.addLayout(controls)
+        self.canvas_host = QWidget(view)
+        self.canvas_layout = QVBoxLayout(self.canvas_host)
+        self.canvas_layout.setContentsMargins(0, 0, 0, 0)
+        vl.addWidget(self.canvas_host, 1)
+        self.info = _help("", view)
+        vl.addWidget(self.info)
+        self.pages.addWidget(view)
+
+        st = ctx.state.view_3d
+        self.show_combo.setCurrentIndex(max(0, self.show_combo.findData(st.show)))
+        self.stretch_combo.setCurrentIndex(max(0, self.stretch_combo.findData(st.stretch)))
+        self.show_combo.currentIndexChanged.connect(self._show_changed)
+        self.stretch_combo.currentIndexChanged.connect(self._stretch_changed)
+
+        from core.weak_slot import connect_for_window_life
+        from widgets import form_registry
+
+        connect_for_window_life(ctx, ctx.bus.focused_cell_changed, self._focus_changed)
+        # Desk only: a switch to phone layout closes the window (the page's Controls sheet then says why there is none).
+        form_registry.register(self, self._phone_form, adapt_on_register=False)
+        if passing:
+            self._ensure_canvas()
+
+    # ── pages ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    def target(self, src) -> None:
+        """Show *src*'s field (a new open, or a re-target of the open window)."""
+        self.src = src
+        self.prepared = None
+        if self.canvas is not None:
+            self.canvas.clear()
+        self.setWindowTitle(vc.title(src.well, src.fov, src.tp, src.channel.upper()))
+
+    def show_checking(self) -> None:
+        self.pages.setCurrentIndex(CHECKING)
+
+    def show_fallback(self, verdict, sentence: str) -> None:
+        self.verdict = verdict
+        self.fallback_label.setText(sentence)
+        self.pages.setCurrentIndex(FALLBACK)
+
+    def show_canvas(self, verdict) -> None:
+        self.verdict = verdict
+        self._ensure_canvas()
+        self.pages.setCurrentIndex(VIEW)
+        self._update_info()
+
+    def show_message(self, text: str) -> None:
+        """A line in place of the picture's lines: reading, a refusal, a failure."""
+        self._message = text
+        self._update_info()
+
+    def show_prepared(self, prepared) -> None:
+        """Upload *prepared* (``collect.Prepared``) and state its limits."""
+        self.prepared = prepared
+        self._message = ""
+        if self.canvas is None:
+            return
+        st = self.ctx.state.view_3d
+        self.canvas.set_data(prepared, tint=self.src.tint, scale=self._scale(), focused=self._focused_here(),
+                             show=st.show)
+        self._update_info()
+
+    def _ensure_canvas(self) -> None:
+        if self.canvas is not None:
+            return
+        from review.features.view_3d.canvas_view import VolumeCanvas
+
+        self.canvas = VolumeCanvas(self.canvas_host, on_pick=self._picked, on_frame=self._frame,
+                                   cell_colour=theme.get_color("cell_outline"), focus_colour=theme.get_color("accent"))
+        self.canvas_layout.addWidget(self.canvas.native)
+
+    # ── the lines under the canvas ───────────────────────────────────────────────────────────────────────────────
+
+    def _scale(self) -> tuple[float, float, float]:
+        from review.data.dataset_dims import dataset_scale
+
+        um_px, um_plane = dataset_scale(self.ctx)
+        stride = self.prepared.stride if self.prepared is not None else 1
+        return vc.voxel_scale(um_px, um_plane, stride, self.ctx.state.view_3d.stretch)
+
+    def lines(self) -> list[str]:
+        """Every line under the canvas, each present only when it applies (R18's S-W lines)."""
+        from review.data.dataset_dims import dataset_scale
+
+        out: list[str] = []
+        verdict = self.verdict
+        if verdict is not None and getattr(verdict, "software", False):
+            out.append(vc.software_line(verdict.renderer))
+        if self._message:
+            out.append(self._message)
+            return out
+        p = self.prepared
+        if p is None:
+            return out
+        st = self.ctx.state.view_3d
+        out.append(vc.stride_line(p.stride, p.limit))
+        if p.meshes is None:
+            out.append(vc.NO_VOLUME_MASKS)
+        elif st.show != vc.IMAGE:
+            out.append(vc.masks_line(p.meshes))
+            out.append(vc.small_line(p.meshes))
+        um_px, um_plane = dataset_scale(self.ctx)
+        out.append(vc.scale_line(um_px, um_plane, st.stretch))
+        out.append(self._elsewhere())
+        out.append(vc.HONEST)
+        if p.meshes is not None:
+            out.append(vc.HOW_TO)
+        if self.frame_ms is not None:
+            out.append(vc.frame_line(self.frame_ms))
+        return [line for line in out if line]
+
+    def _update_info(self) -> None:
+        self.info.setText("\n".join(self.lines()))
+
+    def _elsewhere(self) -> str:
+        from review.core.cell_focus import focused_cell, same_frame
+
+        cell = focused_cell(self.ctx)
+        if cell is None or self.src is None or same_frame(cell, self.src.well, self.src.fov, self.src.tp):
+            return ""
+        return vc.elsewhere_line(cell.well, cell.fov, cell.tp)
+
+    def _focused_here(self) -> int | None:
+        from review.core.cell_focus import focused_nucleus_in
+
+        if self.src is None:
+            return None
+        return focused_nucleus_in(self.ctx, self.src.well, self.src.fov, self.src.tp)
+
+    # ── events ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    def _show_changed(self, _index: int) -> None:
+        self.ctx.state.view_3d.show = str(self.show_combo.currentData())
+        if self.canvas is not None:
+            self.canvas.set_show(self.ctx.state.view_3d.show)
+        self._update_info()
+
+    def _stretch_changed(self, _index: int) -> None:
+        self.ctx.state.view_3d.stretch = int(self.stretch_combo.currentData())
+        if self.canvas is not None and self.prepared is not None:
+            self.canvas.set_scale(self._scale())
+            self.canvas.reset_view()
+        self._update_info()
+
+    def _reset_view(self) -> None:
+        if self.canvas is not None:
+            self.canvas.reset_view()
+
+    def _check_again(self) -> None:
+        from review.features.view_3d.controller import check
+
+        check(self.ctx)
+
+    def _copy_details(self) -> None:
+        if self.verdict is not None:
+            QApplication.clipboard().setText(self.verdict.details)
+
+    def _picked(self, nid) -> None:
+        from review.features.view_3d.controller import picked
+
+        picked(self.ctx, nid)
+
+    def _frame(self, ms: float) -> None:
+        self.frame_ms = ms
+        if shiboken6.isValid(self.info):
+            self._update_info()
+
+    def _focus_changed(self, *_args) -> None:
+        if not shiboken6.isValid(self):
+            return
+        if self.canvas is not None:
+            self.canvas.recolour(self._focused_here())
+        self._update_info()
+
+    def _phone_form(self, phone: bool) -> None:
+        if phone:
+            self.close()
+
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        with swallow("3-D view: closing the canvas failed", level=logging.WARNING):
+            if self.canvas is not None:
+                self.canvas.close()
+                self.canvas = None
+        self.prepared = None
+        self.src = None
+        st = self.ctx.state.view_3d
+        if st.window is self:
+            st.window = None
+        super().closeEvent(event)

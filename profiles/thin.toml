@@ -3,7 +3,8 @@
 # FULL tree as thin with ALLWELL_PROFILE=thin, and produce a physically-stripped
 # tree with scripts/derive_profile.py.
 name = "thin"
-features = ["Plotting", "Statistics", "Home", "Image Browser"]
+# The 3-D view opens from the Segmentation page this build keeps (Q172: on in every build that can reach it).
+features = ["Plotting", "Statistics", "Home", "Image Browser", "3-D View"]
 
 # Narrows the Image Browser to just these sub-tabs (a parent omitted here keeps
 # all of its sub-tabs). Read by the runtime filter AND the offline generator.

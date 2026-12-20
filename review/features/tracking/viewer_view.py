@@ -579,6 +579,15 @@ class TrackViewer(QWidget):
             self._open_btn = buttons.default("Open in Segmentation", actions)
             self._open_btn.clicked.connect(self.open_in_segmentation)
             actions.add(self._open_btn, keep=True)
+        # The frame in three dimensions (tracker row R18): in a build that has both the Segmentation page's service and the
+        # 3-D view, which opens on the field Segmentation shows, so the button goes there first. Desk only.
+        self._open_3d_btn = None
+        self._actions = actions
+        if self._open_btn is not None and self.ctx.features.service("view_3d.open") is not None:
+            self._open_3d_btn = buttons.default("Open in 3-D view", actions)
+            self._open_3d_btn.setToolTip("Open the frame on show in a window you can turn")
+            self._open_3d_btn.clicked.connect(self.open_in_3d)
+            actions.add(self._open_3d_btn)
         self._pop_btn = buttons.default("Pop out", actions)
         self._pop_btn.setToolTip("Show this viewer in a window of its own")
         self._pop_btn.clicked.connect(self.pop_out)
@@ -1526,12 +1535,17 @@ class TrackViewer(QWidget):
 
     def _update_open_button(self) -> None:
         """*Open in Segmentation* is for a cell under the scrubber, whose images are there: at a gap, with no track on show
-        and with the images missing it is disabled, and its tooltip says which."""
+        and with the images missing it is disabled, and its tooltip says which. *Open in 3-D view* follows it, and is not
+        offered in phone layout."""
         btn = self._open_btn
         if btn is None:
             return
         cell = self.current_cell()
         btn.setEnabled(cell is not None and not self._missing)
+        if self._open_3d_btn is not None:
+            desk = bool(self.ctx.features.query("view_3d.can_open", self.ctx, default=False))
+            self._actions.set_offered(self._open_3d_btn, desk)
+            self._open_3d_btn.setEnabled(cell is not None and not self._missing)
         if cell is None:
             tip = "There is no cell at this frame to open."
         elif self._missing:
@@ -1551,6 +1565,18 @@ class TrackViewer(QWidget):
         shown = self.ctx.features.query("image_browser.show_cell", self.ctx, self._well, fov, timepoint, str(nucleus_id), default=False)
         if not shown:
             self.ctx.notify.set_status("The cell could not be opened in Segmentation.")
+
+    def open_in_3d(self) -> None:
+        """Open the frame on show in the 3-D view: Segmentation is put on the field with the cell focused (the
+        ``image_browser.show_cell`` service), and the 3-D view opens on what Segmentation shows (``view_3d.open``)."""
+        cell = self.current_cell()
+        if cell is None or self._well is None:
+            return
+        fov, timepoint, nucleus_id = cell
+        shown = self.ctx.features.query("image_browser.show_cell", self.ctx, self._well, fov, timepoint, str(nucleus_id), default=False)
+        opened = shown and self.ctx.features.query("view_3d.open", self.ctx, default=False)
+        if not opened:
+            self.ctx.notify.set_status("The cell could not be opened in the 3-D view.")
 
     def pop_out(self) -> None:
         """Move the viewer into a non-modal window of its own; closing the window puts it back in the Detail tab."""

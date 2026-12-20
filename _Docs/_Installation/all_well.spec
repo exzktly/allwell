@@ -661,6 +661,27 @@ if _dep_included("umap"):
 if _dep_included("pynndescent"):
     hiddenimports += collect_submodules("pynndescent")
 
+# vispy + PyOpenGL — the 3-D view (review/features/view_3d). Each item below was a
+# run-time failure of a frozen test app, found one at a time (R18's build
+# measurement, §2.2): vispy picks its Qt backend by a computed import, so the
+# backend is a hidden import; its shaders (``glsl/``), fonts and data are package
+# data no hook collects (vispy issue #1643); and PyOpenGL 4.0 keeps its
+# declaration table ``GL.dat`` as package data that contrib's hook-OpenGL does not
+# collect. freetype-py ships its own hook. ``AllWell --run-gl-probe`` draws every
+# visual the window uses, so it is the frozen app's smoke test for all of this.
+if _dep_included("vispy", "OpenGL"):
+    import importlib.util as _ilu
+    _missing_gl = [n for n in ("vispy", "OpenGL") if _ilu.find_spec(n) is None]
+    if _missing_gl:
+        # collect_data_files on a missing package returns nothing, so the build
+        # would succeed and the 3-D view would fail at run time on every machine:
+        # degraded output that looks like a good build. Stop instead.
+        raise SystemExit(
+            "The 3-D view needs " + ", ".join(_missing_gl) + " installed to build: "
+            "pip install -r requirements.txt (vispy and PyOpenGL are pinned there).")
+    hiddenimports += ["vispy.app.backends._pyside6", "vispy.app.backends._qt"]
+    datas       += collect_data_files("vispy") + collect_data_files("OpenGL")
+
 # setuptools — TF's eager import of tensorflow._api.v2.compat.v1.lite
 # walks through tensorflow.lite.python.convert, which pulls in
 # setuptools._distutils.spawn and setuptools._distutils.errors. In
@@ -763,8 +784,11 @@ _dead_ml_excludes = [
     "cvxopt", "fastapi", "uvicorn", "starlette", "sentry_sdk",
 ]
 
-# Qt/PySide6 module trimming — always on. The app imports only QtCore, QtGui,
-# QtWidgets and QtSvg (verified across the tree), so the entire pyside6-addons
+# Qt/PySide6 module trimming — always on. The app's own code imports only QtCore,
+# QtGui, QtWidgets and QtSvg (verified across the tree); the 3-D view's vispy
+# backend also imports QtOpenGL, QtOpenGLWidgets (its QOpenGLWidget) and QtTest
+# (``vispy/app/backends/_qt.py``), so those three are bundled in every build and
+# are not in this list. Otherwise the entire pyside6-addons
 # payload (QtWebEngine, Qt3D, QtQuick3D, QtMultimedia, QtPdf, QtCharts,
 # QtDataVisualization, QtVirtualKeyboard, QtDesigner, …) and the QML/Quick
 # runtime are dead weight — hundreds of MB. PyInstaller's PySide6 hook drops the
@@ -788,8 +812,8 @@ _qt_excludes = [
     "PySide6.QtSerialPort", "PySide6.QtSerialBus", "PySide6.QtBluetooth",
     "PySide6.QtNfc", "PySide6.QtRemoteObjects", "PySide6.QtScxml",
     "PySide6.QtStateMachine", "PySide6.QtTextToSpeech",
-    "PySide6.QtVirtualKeyboard", "PySide6.QtSql", "PySide6.QtTest",
-    "PySide6.QtNetworkAuth", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets",
+    "PySide6.QtVirtualKeyboard", "PySide6.QtSql",
+    "PySide6.QtNetworkAuth",
 ]
 
 # Collect data files

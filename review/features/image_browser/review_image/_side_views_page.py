@@ -105,6 +105,10 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
 
     reg.register(ITEM_KEYS[0], mode_item)
     reg.register(ITEM_KEYS[1], follow_item)
+    # The 3-D view's button sits beside this one (the field in depth, in a window of its own), in a build that has it.
+    from review.features.image_browser.review_image import _view_3d_entry
+
+    _view_3d_entry.build(ctx, tools_row=tools_row, band=band, parent=parent)
 
     def toggled(on: bool) -> None:
         ri.side_views = bool(on)
@@ -201,8 +205,11 @@ def sync(ctx, zf) -> None:
     a dataset of 2-D images, a disabled one with the Z bar's sentence for a field of one plane."""
     from review.core.z_bar_view import ONE_PLANE
 
+    from review.features.image_browser.review_image import _view_3d_entry
+
     ri = ctx.state.review_image
     ri.side_zf = zf
+    _view_3d_entry.sync(ctx, zf)
     btn = ctx.widgets.get_or_none(BUTTON_KEY)
     if btn is None or not shiboken6.isValid(btn):
         return
@@ -348,6 +355,56 @@ def _data(ctx, f: _Fields) -> tuple | str | None:
     bridge = run_off_thread(lambda: _assemble(ctx, f, volume, flat), on_done=landed, on_failed=landed)
     ri.side_bridges.append(bridge)
     return sv.READING
+
+
+@dataclass(frozen=True)
+class StackSource:
+    """What another viewer needs to read the shown field's whole stack the way the strips do (the ``image_browser.stack_source``
+    service, which the 3-D view calls): the frame, the stack and label members, whether the run made whole-volume masks
+    (``volume``), the page's channel, its brightness window (``lut``) and tint, and the focused cell when it is in this field."""
+
+    well: str
+    fov: str
+    tp: str
+    stack_ref: object
+    mask_ref: object
+    volume: bool
+    channel: str
+    lut: tuple
+    tint: tuple
+    focused: int | None
+    fields: _Fields
+
+
+def stack_source(ctx) -> StackSource | None:
+    """The field the Segmentation page shows, as a :class:`StackSource`; ``None`` when no stack of two or more planes is shown.
+    Runs on the GUI thread and decodes nothing: the brightness window is the page's own for the channel (the one it drew with)."""
+    from review.data import volume_mask
+
+    f = _fields(ctx)
+    if f is None:
+        return None
+    ri = ctx.state.review_image
+    arr = ri.last_fluor_arr
+    lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
+    return StackSource(f.well, f.fov, f.tp, f.stack_ref, f.mask_ref, volume_mask.is_volume(ctx) and f.mask_ref is not None,
+                       str(ctx.state.channel.active_image_channel or ""), tuple(lut), tuple(ri.tint_color),
+                       _HOOKS["focused_nucleus"](ctx), f)
+
+
+def read_stack(ctx, src: StackSource) -> tuple | None:
+    """Worker thread: ``(stack, labels, ids)`` of *src*, read exactly as the strips read theirs (:func:`_assemble`, no
+    flat-field: the 3-D view draws the Stage's stack)."""
+    return _assemble(ctx, src.fields, src.volume, (None, None, False, False))
+
+
+def included_ids(ctx, src: StackSource, ids) -> frozenset:
+    """GUI thread: which of the label volume's *ids* are included cells, by the verdicts the page's overlay and the strips use
+    (``review_build_include_map``)."""
+    from review.features.image_browser.review_image.collect import review_build_include_map
+
+    found = review_build_include_map(ctx, ids, src.well, src.fov, src.tp)
+    return frozenset(int(nid) for nid, inc in found.items() if inc)
 
 
 def wait_for_reads(ctx, timeout_s: float = 10.0) -> None:

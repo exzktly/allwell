@@ -1,0 +1,270 @@
+"""The 3-D view's limits, computed without Qt or OpenGL (``review/features/view_3d/volume_compute.py``, ``collect.py``).
+
+Each test names the wrong implementation it rules out. The fixtures are built so that the right answer and the wrong one differ:
+a bright pixel on an odd row and column (a stride from 0 skips it), two adjacent ids whose mean is a third id, a focused cell that
+is the largest (sorting by size would draw it last), two cells on one ray with the back one larger (most voxels would pick it).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from review.features.view_3d import collect
+from review.features.view_3d import volume_compute as vc
+
+
+# ── shrinking to the texture limit ──────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("h, w, limit, want", [
+    (2048, 2048, 2048, 1),
+    (4097, 4097, 2048, 3),          # floor division gives 2: a 2049-px texture the driver refuses
+    (1000, 5000, 2048, 3),          # the height alone gives 1
+    (5000, 1000, 2048, 3),
+    (10, 10, 2048, 1),
+])
+def test_the_stride_fits_the_longest_axis_rounding_up(h, w, limit, want):
+    assert vc.xy_stride(h, w, limit) == want
+    assert -(-max(h, w) // want) <= limit
+
+
+def test_shrinking_the_image_keeps_a_one_pixel_bright_spot_at_its_full_value():
+    stack = np.zeros((2, 5, 5), np.uint16)
+    stack[1, 3, 3] = 9000                       # odd row and column: [::2, ::2] never reads it
+    stack[0, 0, 0] = 10
+    out = vc.shrink_image(stack, 2)
+    assert out.shape == (2, 3, 3)               # the edge's part block is kept, not cropped
+    assert out[1, 1, 1] == 9000                 # a block mean would give 2250
+    assert out[0, 0, 0] == 10
+    assert out.dtype == np.uint16
+
+
+def test_shrinking_the_labels_never_invents_an_id():
+    labels = np.zeros((1, 4, 4), np.int32)
+    labels[0, :, 0::2] = 1
+    labels[0, :, 1::2] = 3                      # 1 and 3 side by side: their mean is 2
+    out = vc.shrink_labels(labels, 2)
+    assert set(np.unique(out)) <= {0, 1, 3}
+    assert out.shape == vc.shrink_image(labels.astype(np.uint16), 2).shape
+
+
+# ── the surfaces and the face budget ────────────────────────────────────────────────────────────────────────────────
+
+def _balls(radii, depth=12, size=64):
+    """A label volume holding one ball per radius, on a row, and each ball's centre (z, y, x)."""
+    zz, yy, xx = np.mgrid[:depth, :size, :size]
+    labels = np.zeros((depth, size, size), np.int32)
+    centres = {}
+    x = 0
+    for nid, r in enumerate(radii, 1):
+        x += r + 2
+        c = (depth // 2, size // 2, x)
+        labels[((zz - c[0]) * 2) ** 2 + (yy - c[1]) ** 2 + (xx - c[2]) ** 2 <= r * r] = nid
+        centres[nid] = c
+        x += r + 1
+    return labels, centres
+
+
+class _Counting:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, box, step):
+        self.calls += 1
+        return vc._cell_mesh(box, step)
+
+
+def test_the_budget_stops_the_build_and_draws_the_focused_cell_first_even_the_largest():
+    labels, _c = _balls([3, 4, 5, 6, 8])
+    alone = {nid: len(vc.build_meshes(labels, [nid], budget=10**9).faces) for nid in range(1, 6)}
+    assert all(alone.values())
+    # Room for the largest (5, focused) and two more: by distance from it, 4 then 3.
+    budget = alone[5] + alone[4] + alone[3] + alone[2] // 2
+    counter = _Counting()
+    m = vc.build_meshes(labels, [1, 2, 3, 4, 5], focused=5, budget=budget, mesher=counter)
+    assert m.drawn == (5, 4, 3)                 # sorting by size would also start at 5, but then by size drops 3 for 4…
+    assert m.left_out == (2, 1)
+    assert len(m.faces) <= budget
+    assert counter.calls == len(m.drawn) + 1    # building every cell then trimming would call it five times
+    assert vc.masks_line(m) == f"Masks: 3 of 5 cells drawn (limit {budget:,} faces)."
+
+
+def test_a_small_focused_cell_is_drawn_first_not_dropped_by_size():
+    labels, _c = _balls([3, 6, 8])
+    alone = {nid: len(vc.build_meshes(labels, [nid], budget=10**9).faces) for nid in range(1, 4)}
+    m = vc.build_meshes(labels, [1, 2, 3], focused=1, budget=alone[1] + alone[2])
+    assert m.drawn == (1, 2)
+    assert m.left_out == (3,)
+
+
+def test_with_nothing_focused_the_order_is_from_the_field_centre():
+    labels = np.zeros((6, 21, 61), np.int32)
+    labels[2:4, 9:12, 2:5] = 1                  # left edge
+    labels[2:4, 9:12, 29:32] = 2                # the middle
+    labels[2:4, 9:12, 45:48] = 3                # right of the middle
+    order, _boxes = vc.build_order(labels, [1, 2, 3], None)
+    assert order == [2, 3, 1]                   # by id, or from the corner, would start at 1
+
+
+def test_a_cell_with_no_surface_is_counted_as_too_small_not_as_drawn():
+    labels, _c = _balls([5, 5])
+    labels[0, 0, 0] = 7                         # one voxel: no surface at step 2
+    m = vc.build_meshes(labels, [1, 2, 7], budget=10**9)
+    assert 7 not in m.drawn
+    assert m.too_small == (7,)
+    assert set(m.drawn) == {1, 2}
+    assert vc.small_line(m) == "1 cell is too small to draw at this size."
+    assert vc.masks_line(m) == ""               # nothing was left out by the budget
+
+
+def test_the_small_line_counts_in_the_plural():
+    m = vc.Meshes(np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0), (), (), (4, 9, 12), 3, 10)
+    assert vc.small_line(m) == "3 cells are too small to draw at this size."
+
+
+def test_a_cell_asked_for_but_gone_after_shrinking_is_counted():
+    labels, _c = _balls([5])
+    m = vc.build_meshes(labels, [1, 42], budget=10**9)
+    assert m.too_small == (42,)
+    assert m.total == 2
+
+
+def test_every_face_carries_the_label_of_the_cell_it_lies_in():
+    labels, _c = _balls([4, 5, 6])
+    labels[2:4, 2:4, 2:4] = 9
+
+    def mesher(box, step):                      # cell 9 (box of 2 × 2 × 2) yields no surface, between cells that do
+        return None if box.sum() == 8 else vc._cell_mesh(box, step)
+
+    m = vc.build_meshes(labels, [1, 9, 2, 3], budget=10**9, mesher=mesher)
+    assert m.too_small == (9,)
+    centroids = m.vertices[m.faces].mean(axis=1)            # (x, y, z)
+    for nid in (1, 2, 3):
+        mine = centroids[m.face_label == nid]
+        assert len(mine)
+        zz, yy, xx = np.nonzero(labels == nid)
+        # Every face of a cell lies within a voxel of that cell's own extent (offsets not reset after the cell with no
+        # surface would put one cell's faces on another's vertices).
+        assert mine[:, 0].min() >= xx.min() - 1 and mine[:, 0].max() <= xx.max() + 1
+        assert mine[:, 1].min() >= yy.min() - 1 and mine[:, 1].max() <= yy.max() + 1
+        assert mine[:, 2].min() >= zz.min() - 1 and mine[:, 2].max() <= zz.max() + 1
+
+
+def test_the_focused_cell_is_recoloured_alone():
+    face_label = np.array([1, 1, 2, 3, 2])
+    out = vc.face_colours(face_label, 2, (1, 0, 0, 1), (0, 0, 1, 1))
+    assert out[[2, 4]].tolist() == [[0, 0, 1, 1]] * 2
+    assert out[[0, 1, 3]].tolist() == [[1, 0, 0, 1]] * 3
+
+
+# ── picking ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_ray_through_two_cells_picks_the_front_one_even_when_the_back_one_is_larger():
+    labels = np.zeros((10, 20, 40), np.int32)
+    labels[3:6, 8:12, 5:8] = 1                   # front: 36 voxels on the ray's side
+    labels[1:9, 4:16, 20:38] = 2                 # back, much larger
+    start, end = (0, 10, 4), (39, 10, 4)          # along x at y 10, z 4
+    assert vc.first_label_along(labels, start, end) == 1
+    assert vc.first_label_along(labels, end, start) == 2    # from the other side the other cell is in front
+
+
+def test_a_ray_that_misses_is_none_and_one_that_starts_inside_is_that_cell():
+    labels = np.zeros((10, 20, 40), np.int32)
+    labels[3:6, 8:12, 5:8] = 1
+    labels[3:6, 8:12, 20:30] = 2
+    assert vc.first_label_along(labels, (0, 0, 0), (39, 0, 0)) is None
+    assert vc.first_label_along(labels, (25, 10, 4), (0, 10, 4)) == 2
+    assert vc.first_label_along(labels, (-50, 10, 4), (-40, 10, 4)) is None   # pointing away from the volume
+
+
+# ── scale and spacing ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_scale_is_micrometres_with_the_stride_and_stretch():
+    # 2.0 µm between stored planes is dataset_scale's (a cut keeping every second 1.0 µm plane is already in it).
+    assert vc.voxel_scale(0.65, 2.0, 2, 1) == pytest.approx((1.3, 1.3, 2.0))
+    assert vc.voxel_scale(0.65, 2.0, 2, 4) == pytest.approx((1.3, 1.3, 8.0))
+    assert vc.scale_line(0.65, 2.0, 1) == "Z at true scale · 2.0 µm per plane"
+    assert vc.scale_line(0.65, 2.0, 4) == "Z stretched ×4 · true: 2.0 µm per plane"
+
+
+@pytest.mark.parametrize("um_px, um_plane", [(None, 2.0), (0.65, None), (None, None), (0.0, 2.0)])
+def test_an_unknown_spacing_is_drawn_one_plane_per_pixel_and_said(um_px, um_plane):
+    assert vc.voxel_scale(um_px, um_plane, 2, 1) == (2.0, 2.0, 1.0)
+    assert vc.scale_line(um_px, um_plane, 1) == "Z spacing unknown: planes drawn ×1"
+    assert vc.scale_line(um_px, um_plane, 8) == "Z spacing unknown: planes drawn ×8"
+
+
+def test_the_scale_line_reuses_the_side_views_words():
+    from review.domain import side_views as sv
+
+    assert vc.scale_line(None, None, 1).startswith(sv.SPACING_UNKNOWN)
+    assert vc.scale_line(1.0, 1.0, 1).startswith(sv.TRUE_SCALE)
+
+
+def test_an_even_cut_is_drawn_and_an_uneven_one_is_refused_with_the_planes():
+    assert vc.uneven_refusal((1, 3, 5)) == ""          # kept 2, 4, 6
+    assert vc.uneven_refusal(None) == ""
+    assert vc.uneven_refusal((2, 4, 7)) == ("This field cannot be drawn in 3-D: its planes were kept unevenly "
+                                            "(planes 3, 5, 8), so there is no single plane spacing.")
+
+
+def test_the_dataset_scale_of_an_even_cut_includes_the_gap():
+    """The stored-plane spacing the window multiplies into Z is ``dataset_dims.dataset_scale``'s, and for a cut keeping planes
+    2, 4 and 6 of an acquisition 1.0 µm apart it is 2.0 (ignoring the gap would draw the stack half as deep)."""
+    from types import SimpleNamespace
+
+    from review.data.dataset_dims import dataset_scale
+
+    record = {"timepoints": {"00h00m": {"z_planes": 6, "z_plane_indices_kept": [1, 3, 5], "z_step_acquired_um": 1.0}}}
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(pipeline_info={"z": {"pixel_size_um": 0.65}},
+                                                                        acquisition_record=record)))
+    um_px, um_plane = dataset_scale(ctx)
+    assert (um_px, um_plane) == (0.65, pytest.approx(2.0))
+    assert vc.voxel_scale(um_px, um_plane, 2, 1) == pytest.approx((1.3, 1.3, 2.0))
+
+
+def test_a_stack_deeper_than_the_limit_is_refused():
+    assert vc.too_deep(11, 2048) == ""
+    assert vc.too_deep(3000, 2048) == "This field has 3000 planes, more than this computer can draw (2,048)."
+
+
+# ── the sentences ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_stride_line_only_when_shrunk():
+    assert vc.stride_line(1, 2048) == ""
+    assert vc.stride_line(2, 1024) == "XY shown at 1/2: this computer draws at most 1,024 pixels a side."
+
+
+def test_the_other_field_and_title_lines():
+    assert vc.elsewhere_line("C04", "3", "12") == "The selected cell is in another field (C04 · field 3 · t 12)."
+    assert vc.title("C04", "3", "12") == "3-D view: C04 · field 3 · t 12"
+    assert vc.phone_note() == "3-D view needs a desk-sized window. Side views show this field in depth on a phone."
+    assert vc.phone_note(True) == ("3-D view needs a desk-sized window. Side views and the cell inspector show this field in "
+                                   "depth on a phone.")
+
+
+def test_the_segmentation_button_words_match_the_feature_s():
+    from review.features.image_browser.review_image import _view_3d_entry as entry
+
+    assert (entry.BUTTON, entry.BUTTON_TIP) == (vc.BUTTON, vc.BUTTON_TIP)
+
+
+# ── prepare: what the canvas is handed ──────────────────────────────────────────────────────────────────────────────
+
+def test_prepare_applies_the_stride_to_both_image_and_labels_and_draws_only_included_cells():
+    labels, _c = _balls([4, 5, 6], size=64)
+    stack = (labels > 0).astype(np.uint16) * 1000
+    p = collect.prepare(stack, labels, {1, 3}, max_3d=32, focused=None, lut=(0, 1000))
+    assert p.stride == 2
+    assert p.image.shape == (labels.shape[0], 32, 32)
+    assert p.labels.shape == p.image.shape
+    assert set(p.meshes.drawn) == {1, 3}         # cell 2 is excluded: never drawn
+    assert p.meshes.total == 2
+    assert p.clim == (0.0, 1000.0)
+
+
+def test_prepare_without_labels_draws_the_image_only():
+    stack = np.ones((3, 10, 10), np.uint16)
+    p = collect.prepare(stack, None, (), max_3d=2048, focused=None, lut=(5, 5))
+    assert p.meshes is None and p.labels is None
+    assert p.clim[1] > p.clim[0]                 # a flat window is widened rather than drawn as a division by zero

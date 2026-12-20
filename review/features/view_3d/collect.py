@@ -1,0 +1,48 @@
+"""The 3-D view's data: the field's stack and label volume read through the side views' own reader, then shrunk to the
+graphics card's limit and turned into the cells' surfaces. No Qt; the two worker steps the controller runs off the GUI thread.
+
+Nothing here reads a file itself. The stack and the label volume (corrections applied) come from the Segmentation page's
+``image_browser.stack_source`` / ``image_browser.read_stack`` services, which are ``review.data.frame_load.field_stack`` and
+``review.data.volume_mask.label_stack`` exactly as the side views read them, so there is one stack reader in the app.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from review.features.view_3d import volume_compute as vc
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """What the canvas uploads: the shrunk ``image`` (``ZYX`` float32) and its display range, the ``meshes`` of the included
+    cells (``None`` with no label volume), the XY ``stride``, the limit it was computed for, and the shrunk ``labels`` (kept for
+    picking; ``None`` with no label volume)."""
+
+    image: np.ndarray
+    clim: tuple[float, float]
+    meshes: vc.Meshes | None
+    labels: np.ndarray | None
+    stride: int
+    limit: int
+
+
+def prepare(stack: np.ndarray, labels: np.ndarray | None, included, *, max_3d: int, focused: int | None,
+            lut: tuple, budget: int = vc.FACE_BUDGET) -> Prepared:
+    """Worker thread: shrink *stack* and *labels* to *max_3d* pixels a side (the image by block maximum, the labels by taking
+    every stride-th pixel) and build the surfaces of the *included* cells within *budget* faces, the *focused* cell first. The
+    display range is the page's (*lut*), so the 3-D view is as bright as the image beside it."""
+    stride = vc.xy_stride(stack.shape[1], stack.shape[2], max_3d)
+    image = vc.shrink_image(np.asarray(stack), stride).astype(np.float32, copy=False)
+    lo, hi = float(lut[0]), float(lut[1])
+    if not hi > lo:
+        lo, hi = float(image.min()), float(image.max())
+        hi = hi if hi > lo else lo + 1.0
+    shrunk = None
+    meshes = None
+    if labels is not None and labels.shape == stack.shape:
+        shrunk = np.ascontiguousarray(vc.shrink_labels(labels, stride))
+        meshes = vc.build_meshes(shrunk, included, focused=focused, budget=budget)
+    return Prepared(np.ascontiguousarray(image), (lo, hi), meshes, shrunk, stride, int(max_3d))

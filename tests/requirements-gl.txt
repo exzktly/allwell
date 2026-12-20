@@ -1,0 +1,6 @@
+# The GL lane (scripts/test.sh --gl): the test stack plus the 3-D view's drawing packages, pinned as requirements.txt pins
+# them. Kept out of requirements-dev.txt on purpose: the fast lane tests the 3-D view's compute and its fallback without
+# them, and every CI job would otherwise install GL packages it never uses.
+-r requirements-dev.txt
+vispy==0.17.0
+PyOpenGL==4.0.0

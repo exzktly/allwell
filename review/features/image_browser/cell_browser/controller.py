@@ -43,6 +43,11 @@ class _CellThumb(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setCursor(Qt.PointingHandCursor)
         self.setObjectName("CellThumb")
+        self.setProperty("focused", is_focused(ctx, desc))
+
+    @property
+    def desc(self):
+        return self._desc
 
     def mousePressEvent(self, ev) -> None:  # Qt override
         on_cell_clicked(self._ctx, self._desc)
@@ -308,6 +313,40 @@ def _set_apply_busy(ctx, busy: bool) -> None:
         gen_btn.setText("Loading…" if busy else "Generate")
     if busy:
         _set_status(ctx, "Loading cells…")
+
+
+def is_focused(ctx, desc) -> bool:
+    """Whether *desc* is the app's focused cell (``review/core/cell_focus.py``), however it was focused: a tile here, a plot,
+    the Segmentation page or the 3-D view."""
+    from review.core.cell_focus import focused_cell, same_frame
+
+    cell = focused_cell(ctx)
+    if cell is None:
+        return False
+    try:
+        nid = int(float(desc.nucleus_id))
+    except (TypeError, ValueError):
+        return False
+    return nid == cell.nucleus_id and same_frame(cell, desc.well, desc.fov, desc.tp_token)
+
+
+def ring_focused(ctx) -> int:
+    """Ring the focused cell's tile (and un-ring the one that was): the ``focused`` property the theme's ``#CellThumb`` rule
+    draws an accent border for. Called on ``focused_cell_changed``, so a cell selected anywhere is marked here, which makes the
+    Cell Browser two-way with the plots and the 3-D view. Returns how many tiles are ringed."""
+    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    if grid is None or not shiboken6.isValid(grid):
+        return 0
+    host = grid.parentWidget()
+    ringed = 0
+    for thumb in (host.findChildren(_CellThumb) if host is not None else []):
+        on = is_focused(ctx, thumb.desc)
+        ringed += int(on)
+        if bool(thumb.property("focused")) != on:
+            thumb.setProperty("focused", on)
+            thumb.style().unpolish(thumb)
+            thumb.style().polish(thumb)
+    return ringed
 
 
 def on_cell_clicked(ctx, desc) -> None:

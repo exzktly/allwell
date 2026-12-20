@@ -2064,7 +2064,7 @@ def well_scales(
 
     ``{"um_per_px", "um_per_plane_index", "distances_3d_reason"}``, read once per well from ``<in_zip's folder>/
     acquisition.json`` (``util.acquisition_record.read_record_file``). ``um_per_px`` is the one pixel size the record gives for
-    every timepoint of the well (:func:`util.acquisition_record.recorded_pixel_size_um`, which the run's own scale reads too), unless
+    every timepoint of the well (:func:`util.acquisition_record.recorded_pixel_size_um`, the reading the run's own scale makes), unless
     the run's typed ``--pixel_size_um`` (*entered_pixel_size_um*) is given, which **wins** over the record's
     (:func:`util.acquisition_record.pixel_size_um_in_force`, the run's own rule); ``None`` when there is no record (it cannot be
     read: said on standard error), it states none and none was entered. The Tracking page reads this number back from the record.

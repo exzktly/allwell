@@ -73,14 +73,14 @@ def _dataset_pixel_size_um(ctx) -> float | None:
     the one the run was given (the sidecar's ``z`` block, when a whole-volume run was entered one), else the acquisition
     record's, else ``None``."""
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_pixel_size_um
+    from util.acquisition_record import recorded_pixel_size_um
 
     dataset = ctx.state.dataset
     stated = ((getattr(dataset, "pipeline_info", None) or {}).get("z") or {}).get("pixel_size_um")
     if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
         return float(stated)
     data_dir = getattr(dataset, "data_dir", None)
-    return dataset_pixel_size_um(read_acquisition_record(data_dir)[0] if data_dir is not None else None)["x"]
+    return recorded_pixel_size_um(read_acquisition_record(data_dir)[0] if data_dir is not None else None)
 
 
 def settle_default_radius(ctx) -> None:

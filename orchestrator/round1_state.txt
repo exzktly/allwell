@@ -464,3 +464,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [12:20] H19 partial merged (602dbf60c), row stays open with remainder.
 [12:20] H19 round 2 Sonnet (context leaks) started.
 [12:38] d3refs merged (290f7e1c4 + nanowell_seams M12): no code/test/doc refers to the Z tracker; tracking memory contradiction fixed. Left: other trackers' ids (I5 acquisition.json, M7 spec page, M11 nanowell counts = other trackers).
+[12:46] order2 done (f0ee3e5d4 conftest module fixture restores app sheet; 04dc559d3 double_click helper). Opus review.
+[12:49] H19b done (f2fe146c6, 17874bfc4): Qt-connection closures over ctx held windows; core/weak_slot.py; 5 files 0 contexts. Opus review.

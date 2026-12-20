@@ -410,6 +410,48 @@ def test_a_cell_the_results_leave_out_is_not_outlined_in_a_strip(volume_world):
     assert _outlines(_drawn(w)["xz"]) == {theme.Colors.cell_outline.lower(): 1}, "cell 1 only"
 
 
+def test_a_cell_deleted_while_side_views_are_on_loses_its_strip_outline(volume_world):
+    """The included verdicts are kept per field and edit (``override_version``). Wrong implementation: verdicts kept per field only,
+    so a cell deleted elsewhere stays outlined in the strips."""
+    w = volume_world
+    _two_cells_on_one_row(w)
+    _turn_on(w)
+    _click_image(w, 25, 20)
+    assert sum(_outlines(_drawn(w)["xz"]).values()) == 2
+    ri = w.ctx.state.review_image
+    w.ctx.runtime.review.included_overrides = {("A01", "F001", "0", "2"): 0}
+    ri.override_version += 1
+    w.refresh()
+    w.qtbot.wait(60)
+    assert sum(_outlines(_drawn(w)["xz"]).values()) == 1, "cell 2 was deleted: only cell 1 is outlined"
+
+
+def test_the_ui_thread_never_walks_the_label_volume(volume_world, monkeypatch):
+    """The distinct ids of the label volume are found on the worker and kept with the stack; a pass over every voxel on the UI thread
+    froze the page for a second and more on a real volume. Wrong implementation: ``np.unique`` of the volume in the redraw."""
+    import threading
+
+    w = volume_world
+    _two_cells_on_one_row(w)
+    seen = []
+    real = np.unique
+
+    def unique(arr, *a, **k):
+        if threading.current_thread() is threading.main_thread() and np.ndim(arr) >= 3:
+            seen.append(np.shape(arr))
+        return real(arr, *a, **k)
+
+    monkeypatch.setattr(np, "unique", unique)
+    _turn_on(w)
+    _click_image(w, 25, 20)
+    w.ctx.state.review_image.override_version += 1
+    w.refresh()
+    w.qtbot.wait(60)
+    assert seen == [], f"np.unique over a volume on the UI thread: {seen}"
+    assert list(w.ctx.state.review_image.side_data[3]) == [0, 1, 2], "the ids came with the stack"
+    assert sum(_outlines(_drawn(w)["xz"]).values()) == 2
+
+
 # ── what the strip area says when it has no strips (Q180) ────────────────────────────────────────────────────────
 
 def _say_in_figure(w):
@@ -727,28 +769,71 @@ def _flatfield_world(volume_world, mode):
     return w
 
 
-def _flat_row_matches_the_image(w):
-    _turn_on(w)
-    _click_image(w, 25, 20)
-    strip_row = _strip(_drawn(w)["xz"])[2]                         # the plane line is plane index 2
-    keep = [x for x in range(W5) if not 18 <= x <= 33]
-    image_row = w.ctx.runtime.review_image.base_rgb[20]
+def _flat_row_matches_the_image(w, y=20, turn_on=True):
+    """The strip row at the plane line (plane index 2) against the XY image's row *y*: whole, for a row the cell's outline is not
+    drawn over (*y* outside the disc's rows), else without the columns the outline is on."""
+    if turn_on:
+        _turn_on(w)
+    _click_image(w, 25, y)
+    strip_row = _strip(_drawn(w)["xz"])[2]
+    keep = list(range(W5)) if not 15 <= y <= 24 else [x for x in range(W5) if not 18 <= x <= 33]
+    image_row = w.ctx.runtime.review_image.base_rgb[y]
     assert strip_row.shape == image_row.shape
     assert np.array_equal(strip_row[keep], image_row[keep]), "the strip row at the plane line is the XY image's row"
     return strip_row
 
 
-def test_on_the_flat_field_stage_the_strip_row_at_the_plane_line_is_the_image_row_gaussian(volume_world):
-    w = _flatfield_world(volume_world, "gaussian")
-    _flat_row_matches_the_image(w)
-    # The division was made: the strips' plane 2 is not the raw plane the file holds (a strip that skipped it, beside an image that
-    # did not, would also match above, so the pixels are checked, not only their agreement).
+def test_on_the_flat_field_stage_every_plane_has_its_own_gaussian_field(volume_world):
+    """Each plane's background is a gradient of its own strength, so one plane's estimate is not another's. Wrong implementation: the
+    field estimated once (from the first plane, or the shown one) and divided out of every plane."""
+    import tifffile
+
+    import pipeline.flatfield as ffc
+    from review.data import image_discovery as D
+
+    w = volume_world
+    ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+    raw = np.stack([np.tile(300 + 50 * (k + 1) * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    w = _flatfield_world(w, "gaussian")
+    _flat_row_matches_the_image(w, y=5)                       # a row off the cell: the whole row, no column skipped
     stack = w.ctx.state.review_image.side_data[1]
-    raw_plane = np.full((H5, W5), 2.0, np.float32)
-    raw_plane[DISC5] = 30.0
-    assert not np.allclose(stack[2], raw_plane, rtol=1e-5, atol=0), "the Gaussian flat-field was divided out of the plane"
-    assert np.isclose(stack[2].mean(), raw_plane.mean(), rtol=0.05), "and it is a mean-1 field, so the level is kept"
+    for k in (0, 4):                                          # neither is the shown plane (2)
+        plane = raw[k].astype(np.float32)
+        expected = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
+        assert not np.allclose(expected, plane, rtol=1e-6, atol=1e-3), f"the fixture's gradient is divided out of plane {k}"
+        borrowed = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(raw[0].astype(np.float32)))
+        if k:
+            assert not np.allclose(borrowed, expected, rtol=1e-5, atol=1e-4), "the fixture tells one plane's field from another's"
+        assert np.allclose(stack[k], expected, rtol=1e-5), f"plane {k} is divided by its own Gaussian field"
     assert RAW not in _drawn(w)["text"]
+
+
+def test_a_stack_is_not_read_again_for_the_flat_field_but_is_when_the_stage_becomes_it(volume_world, monkeypatch):
+    """Side views on at Raw, then the Stage becomes the flat-field: the strips are the flat-fielded planes, not the raw stack still
+    held for the field. Wrong implementation: a stack key that does not name the flat-field."""
+    from review.features.image_browser.review_image import collect, renderer
+
+    field = np.tile(np.linspace(0.5, 1.5, W5, dtype=np.float32), (H5, 1))
+    for module in (collect, renderer):
+        monkeypatch.setattr(module, "flatfield_field_async", lambda *a, **k: (field, False))
+    w = volume_world
+    w.ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "basic"}
+    w.ctx.state.review_image.image_source = "raw"
+    w.ctx.state.review_image.clear_caches()
+    w.ctx.state.image_view.set_z_view(ZView("plane", 2))
+    w.refresh()
+    w.wait_for_frame()
+    _turn_on(w)
+    _click_image(w, 25, 5)
+    raw_row = _strip(_drawn(w)["xz"])[2].copy()
+    renderer.set_review_image_source(w.ctx, "flatfield")
+    w.wait_for_frame()
+    _until(w, lambda: not w.ctx.state.review_image.side_bridges, "the read for the new Stage landed")
+    w.qtbot.wait(60)
+    row = _flat_row_matches_the_image(w, y=5, turn_on=False)
+    assert not np.array_equal(row, raw_row), "the strip changed with the Stage"
 
 
 def test_on_the_flat_field_stage_the_strip_row_at_the_plane_line_is_the_image_row_built_field(volume_world, monkeypatch):

@@ -18,6 +18,7 @@ import logging
 import re
 from dataclasses import dataclass
 
+import numpy as np
 import shiboken6
 from PySide6.QtWidgets import QCheckBox, QLabel
 
@@ -289,9 +290,10 @@ def _key(ctx, f: _Fields, flat_token) -> tuple:
 
 
 def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
-    """Worker thread: ``(stack, labels)`` of the field, every page decoded through the decode door, stacked and (on the flat-field
+    """Worker thread: ``(stack, labels, ids)`` of the field, every page decoded through the decode door, stacked and (on the flat-field
     Stage) flat-fielded, so the UI thread only draws. ``None`` when the stack does not decode; ``labels`` is ``None`` for a
-    dataset of one mask per image."""
+    dataset of one mask per image. ``ids`` is the sorted distinct ids of the label volume (``None`` with no labels), found here because
+    a pass over every voxel is a freeze on the UI thread."""
     from review.data import volume_mask
     from review.data.frame_load import field_stack
 
@@ -303,11 +305,11 @@ def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
     if volume:
         found = volume_mask.label_stack(ctx, f.mask_ref, f.well, f.fov, f.tp)
         labels = found[0] if found is not None else None
-    return stack, labels
+    return stack, labels, (np.unique(labels) if labels is not None else None)
 
 
 def _data(ctx, f: _Fields) -> tuple | str | None:
-    """``(stack, labels)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
+    """``(stack, labels, ids)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
     saying why not while they are being read or cannot be. A read is started once per key: the redraw it ends with finds the
     result (or the failure, remembered in ``side_failed``) and starts nothing."""
     from core.worker_bridge import run_off_thread
@@ -319,7 +321,7 @@ def _data(ctx, f: _Fields) -> tuple | str | None:
         return sv.READING                               # the flat-field is being built (it redraws when it lands)
     key = _key(ctx, f, flat[0])
     if ri.side_data is not None and ri.side_data[0] == key:
-        return ri.side_data[1], ri.side_data[2]
+        return ri.side_data[1], ri.side_data[2], ri.side_data[3]
     if ri.side_failed == key:
         return sv.UNREADABLE
     if ri.side_loading == key:
@@ -335,7 +337,7 @@ def _data(ctx, f: _Fields) -> tuple | str | None:
             return                                      # another field is shown now: this one is not drawn
         ri.side_loading = None
         if isinstance(result, tuple):
-            ri.side_data = (key, result[0], result[1])
+            ri.side_data = (key, result[0], result[1], result[2])
         else:
             if isinstance(result, str):
                 _logger.warning("Side views: reading the stack failed: %s", result)
@@ -387,14 +389,14 @@ def _inputs(ctx) -> tuple | None:
     data = _data(ctx, fields) if fields is not None else None
     if isinstance(data, str):
         message, data = data, None
-    stack, labels = data if data is not None else (None, None)
+    stack, labels, ids = data if data is not None else (None, None, None)
     if stack is not None and stack.shape[1:] != (h, w):
-        stack, labels, message = None, None, sv.MISMATCH  # not this image's stack (a nanowell montage): nothing to cut
+        stack, labels, ids, message = None, None, None, sv.MISMATCH  # not this image's stack (a nanowell montage): nothing to cut
     if labels is not None and labels.shape != stack.shape:
         labels = None
     included = ri.side_included
     if labels is not None and fields is not None:
-        included = _volume_included(ctx, fields, labels)
+        included = _volume_included(ctx, fields, ids)
     sel = _HOOKS["focused_nucleus"](ctx)
     _follow(ctx, sel, labels, getattr(rt.label, "_mask_arr", None))
     x, y = sv.clamp_point(ri.side_x if ri.side_x is not None else w // 2, ri.side_y if ri.side_y is not None else h // 2, w, h)
@@ -415,10 +417,11 @@ def _inputs(ctx) -> tuple | None:
     return inp, region
 
 
-def _volume_included(ctx, f: _Fields, labels) -> frozenset:
+def _volume_included(ctx, f: _Fields, ids) -> frozenset:
     """The ids of the included cells over the whole label volume. The page's own map is built from the shown plane's labels, so a
     cell the cut passes through on other planes would be missing from it and not outlined in a strip; the same verdicts
-    (``review_build_include_map``, one derivation for the overlay and the readout) are asked of every label of the volume, once per
+    (``review_build_include_map``, one derivation for the overlay and the readout) are asked of every id of the volume (found on the
+    worker, so no pass over its voxels is made here), once per
     field and edit."""
     from review.features.image_browser.review_image.collect import review_build_include_map
 
@@ -426,7 +429,7 @@ def _volume_included(ctx, f: _Fields, labels) -> frozenset:
     key = (ri.side_data[0] if ri.side_data is not None else None, ri.override_version)
     if ri.side_volume_included is not None and ri.side_volume_included[0] == key:
         return ri.side_volume_included[1]
-    found = review_build_include_map(ctx, labels, f.well, f.fov, f.tp)
+    found = review_build_include_map(ctx, ids, f.well, f.fov, f.tp)
     ids = frozenset(int(nid) for nid, inc in found.items() if inc)
     ri.side_volume_included = (key, ids)
     return ids

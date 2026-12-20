@@ -238,14 +238,17 @@ def _flatfield_apply(ctx, entry: tuple):
 
 
 def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well):
-    """``(immediate, key, mode, chan, blanks)``: *immediate* is ``(field,)`` for the modes needing no cache, else ``None``."""
+    """``(immediate, key, mode, chan, blanks)``: *immediate* is ``(field,)`` for the modes needing no cache, else ``None``.
+
+    With no *fluor_arr* nothing is estimated: a ``gaussian`` mode answers ``(None,)`` for *immediate* (its field is each frame's
+    own, which the caller makes), and the rest is as for a frame."""
     import pipeline.flatfield as _ffc
     mode = _flatfield_qc(ctx, "flatfield", "none").lower()
     if mode in ("", "none"):
         return (None,), None, mode, "", []
     if mode == "gaussian":
         # Self-referential (one image) — cheap, recomputed per frame.
-        return (_ffc.estimate_gaussian_flatfield(fluor_arr),), None, mode, "", []
+        return ((_ffc.estimate_gaussian_flatfield(fluor_arr) if fluor_arr is not None else None),), None, mode, "", []
     chan = str(channel or "").lower()
     key, blanks = _flatfield_key(ctx, mode, chan, tp, well)
     return None, key, mode, chan, blanks
@@ -344,12 +347,11 @@ def flatfield_for_strips(ctx, channel: str, tp, well, on_ready) -> tuple:
     ``gaussian`` field is estimated from each plane itself (*per_plane*, no field here); ``none`` is no correction; the cached
     methods come from :func:`flatfield_field_async`, the one build the XY image shares, so *pending* is true while it is being built
     (*on_ready* runs when it lands)."""
-    mode = _flatfield_qc(ctx, "flatfield", "none").lower()
+    _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well)
     if mode in ("", "none"):
         return ("none",), None, False, False
     if mode == "gaussian":
         return ("gaussian",), None, True, False
-    key, _blanks = _flatfield_key(ctx, mode, str(channel or "").lower(), tp, well)
     field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready)
     return ("field", key, id(field)), field, False, bool(pending)
 

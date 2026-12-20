@@ -27,6 +27,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from core.weak_slot import weak_ctx_slot
 from review.core import channel_state_controller as csc
 from review.core import decoration_specs
 from review.data.metric_labels import METRIC_KEY_TO_LABEL
@@ -252,7 +253,7 @@ def build_z_line(ctx, band) -> QLabel:
     # Which wells a figure draws follows the selection and group visibility, so the line does too.
     bus = getattr(ctx, "bus", None)
     if bus is not None:
-        bus.selection_changed.connect(lambda *_: refresh_z_line(ctx))
+        bus.selection_changed.connect(weak_ctx_slot(ctx, lambda c, *_: refresh_z_line(c)))
     return label
 
 

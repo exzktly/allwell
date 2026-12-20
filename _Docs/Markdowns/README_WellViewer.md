@@ -4832,6 +4832,9 @@ nobody recorded.
   states no reason, since one plane is stored and no spacing is owed, and reads plain *not recorded*.
 - **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
   wells that way. A folder located before the rule was recorded shows no such row.
+- **Volume segmentation**: shown only when a whole-volume run could not do what it was asked, and says what it did
+  instead, in the words of its log, for example *The 3-D watershed needs the Z step, so each plane was segmented and
+  the planes linked into 3-D cells.*
 
 A plate of single-plane images has no Z block, so its rows read *not recorded*.
 

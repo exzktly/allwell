@@ -2195,6 +2195,8 @@ allwell/
 │   ├── app_settings.py         ← the one QSettings wrapper
 │   ├── profile.py              ← reads ALLWELL_PROFILE and resolves profiles/<name>.toml
 │   ├── debug_flags.py          ← the per-tab debug toggles, all shipping off
+│   ├── weak_slot.py            ← weak_ctx_slot / connect_for_window_life: a signal's callable
+│   │                              that names the window's context without keeping the window
 │   ├── worker_bridge.py        ← run_off_thread, the one-shot queued-signal bridge
 │   │                              (+ progress / stage reporting), and GuiLogRelay,
 │   │                              which puts a worker's log lines on the GUI thread
@@ -2692,8 +2694,8 @@ review/
 │   │   ├── ratios/       tab_view.py   ← the ratio-metric editor [removable]
 │   │   ├── pipeline_info/ tab_view.py  ← read-only run parameters [removable]; its Acquisition section ends with the Z rows
 │   │   │                                 (`z_view.pipeline_info_z_rows(z block, acquisition record, grid blocks, wells with results)`: Z planes,
-│   │   │                                 Measured on (`zstack_record.measured_on_words`, the one line Home's receipt shows too), Z step (the run's own record only), and Nanowells located on only when a grid block
-│   │   │                                 records the phase best-focus rule; a value nobody recorded reads `not recorded`)
+│   │   │                                 Measured on (`zstack_record.measured_on_words`, the one line Home's receipt shows too), Z step (the run's own record only), Nanowells located on only when a grid block
+│   │   │                                 records the phase best-focus rule, and a Volume segmentation row per recorded fallback (`zstack_volume.fallback_sentence`); a value nobody recorded reads `not recorded`)
 │   │   └── triage/       collect.py, controller.py, tab_view.py ← QC triage:
 │   │                                 every problem the plate's records report,
 │   │                                 one row each, with the action each admits
@@ -25729,7 +25731,10 @@ per-field checkpoints, resume). The path, in order:
   in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
   footprint of `round(8 / pixel_um)` pixels in XY and `max(1, round(8 / z_um))` planes in Z (`SEED_SPACING_UM`, the 2-D
   `min_distance` over the same physical reach), after the volume is smoothed with a Gaussian of `SMOOTHING_SIGMA_UM` (0.6 µm along
-  each axis, in its voxels) and before it is thresholded. The footprint is too large for a maximum filter at a fine pixel
+  each axis, in its voxels) and before it is thresholded. A plane holding no signal is never labelled: the Z smoothing spreads
+  its neighbours onto it and Li's threshold can lie below that blur, so the mask is cut to the planes on which the same method's
+  threshold on the unsmoothed volume (`_foreground` of the raw volume) is reached by at least one voxel. The gate judges a whole plane,
+  so a dim object's halo on a plane another object occupies is still labelled (pinned in `tests/test_zstack_classical3d.py`). The footprint is too large for a maximum filter at a fine pixel
   size (53,000 voxels at 0.202 µm), so `_seeds` keeps the voxels that are the largest within the box inscribed in it
   (a separable filter) and compares only those with the whole footprint. A voxel that is the largest within the footprint is a seed only if it is also a regional maximum of the distance (`skimage.morphology.local_maxima`, plateaus included), so the far end of a level plateau that rises into a higher voxel beyond the footprint's reach (a column touching the volume's edge) is not a second seed. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
@@ -29054,10 +29059,19 @@ you're in before you type the command.
     bound (0.01 s measured for 148 cells, 0.5 s allowed, the oracle 45 s).
     `tests/test_zstack_nanowell_volume_run.py` runs a Whole volume well of
     rendered seven-plane stacks, with cells painted by it, through
-    `process_microscopy.main` with a 3-D threshold segmenter in Cellpose's place,
-    and asserts counts, integrated fluorescence, volumes, Z centres, and
-    confluence and focus on the locating plane against what was painted (about
-    30 s). A painted cell adds only 1.0 to the phase stack because a stronger
+    `process_microscopy.main` with a stand-in at `pipeline.cellpose.segment_volume`
+    that labels as Cellpose does under each method (voxels joined in 3-D for
+    `3d`; planes labelled and joined by half-union overlap for `linked`), and
+    asserts counts, integrated fluorescence, volumes, Z centres, and
+    confluence and focus on the locating plane against what was painted, the
+    two methods' different counts (the seam cell 1 against 3, the leaning
+    cell 1 against 5), and the `no Z step` fallback to `linked` (about 80 s).
+    `tests/test_zstack_nanowell_volume_review_load.py` reads that file's runs
+    back through Review's Nanowells readers (`load_nanowell_data`,
+    `site_metrics`, `tile_read`, the Z bar's opening view) and asserts the
+    page's count per nanowell, its cell volume in µm³ against the painted
+    voxels, and that each tile is read on the plane the run located it on, not
+    the bar's opening plane (about 20 s on top of the runs it shares). A painted cell adds only 1.0 to the phase stack because a stronger
     one, painted on a blurred plane, has sharp edges that move a tile's best
     focus off the real focus plane.
   - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~1,030 tests in sixty-three
@@ -29703,6 +29717,19 @@ help while `qtbot` still holds the app).
    `test_home_page.py` run whole timed out at pytest's 90 s limit. With the
    check, every build takes about 5 s (`tests/test_app_stylesheet_applied_once.py`). `--durations=N` is
    how a violation shows up: the cost lands in `setup`, not in the test body.
+   Whichever way a file installs the sheet, the harness gives it back: a
+   module-scoped autouse fixture in `tests/conftest.py`
+   (`_a_file_gives_the_application_style_sheet_back`) restores the application's
+   sheet to what it was before the file at the end of every file, after that
+   file's own fixtures and per-test widget reaping have run. Several files apply
+   the sheet from a module fixture or leave one behind, and the lane runs whole
+   files one after another in a worker, so without the restore the next file's
+   widgets are laid out under a sheet it never asked for. The restore is per
+   file rather than per test because those module fixtures rely on the sheet for
+   all their tests, and it skips a file holding `slow` full-app tests, whose
+   `ReviewApp` is never reaped: clearing the sheet while a widget it styled is
+   alive and then setting one again crashes the interpreter
+   (`tests/test_no_test_clears_the_application_sheet.py`).
 
 7. **A fast-lane test does not keep the widgets it builds.** An autouse fixture,
    `conftest.py::_reap_widgets_the_test_created`, deletes the top-level widgets
@@ -29826,6 +29853,21 @@ help while `qtbot` still holds the app).
    the thirty desk cases of `test_a_spec_page_fits_once_its_row_is_pressed.py` the worker's resident memory fell from
    706 MB to 533 MB, and over the file's ninety cases from 1,239 MB to 767 MB. A new weak-keyed registry holds its
    values weakly too, or holds only values that cannot reach the key.
+
+   **A connection Qt holds is a root the collector cannot see.** A callable connected to a signal is kept by the signal's
+   owner's C++ side, so whatever it closes over lives as long as that owner does. When the owner is reachable from the
+   window's `ViewerContext` — a worker kept on `ctx.runtime`, a job thread in the runner's set, the `EventBus`, a widget no
+   parent owns (the inspector, a page's mode bar) — a callable that names the context (`partial(handler, ctx)`,
+   `lambda: handler(ctx)`) keeps the closed window's whole Python side for the process. `core/weak_slot.py` has the two
+   fixes: `weak_ctx_slot(ctx, handler)` runs `handler(ctx, *args)` while the context lives and names it weakly, and
+   `connect_for_window_life(ctx, signal, handler)` is for a handler that must close over widgets that reach the context
+   (the focus ring's repaint over a canvas): its gate lets the handler go when the window's `destroyed` fires. A job thread's
+   `finished` is connected to a bound method of the runner (a `QObject`, which Qt holds weakly), never to a lambda that names
+   the thread. `core.worker_bridge.run_off_thread` empties its callbacks once the result is delivered, because Qt keeps its
+   two delivery functions after the connections are dropped. `tests/test_a_closed_window_is_not_kept_by_its_signals.py`
+   builds each of these through its real entry, deletes the window and requires the context to be collected. Not every
+   connection of this shape is converted: a handler connected to a signal of a widget that the window deletes goes with
+   that widget, and only the connections found by measuring a window that survived its test have been changed.
 
    A run started inside a test (the harness's own tests drive the script
    against a stand-in repository, with `PYTEST_CURRENT_TEST` inherited from
@@ -30979,6 +31021,7 @@ The map (each rule links to the test that holds it):
 | Every spin box the application builds is `widgets.spin_box.SpinBox` / `DoubleSpinBox`. The stylesheet's `min-width` floor becomes an explicit 60 px minimum on a bare `QSpinBox`, and a row short of room squeezes the box to it — a 14 px text area, which clipped the QC panel's and the Nanowells band's focus percentages; the subclasses hold their minimum at their whole size hint. The hint is only the style's estimate of the text area, so each box also measures the field it was really laid out with (`text_shortfall`, the style's `SE_LineEditContents` against the widest value plus the field's own 6 px) whenever the box or its field is resized or the field's font changes, and grows its hint by any shortfall, up to 200 px. The italic shown while a typed number is pending is derived from the box's font each time, so the field never keeps a font the box no longer measures itself in | `tests/test_spin_boxes_keep_their_number.py` (an AST guard over every package, the reported QC row in a 330 px panel, the squeezed row with each class, a field drawn wider than the hint planned, and the field following the box's font after a typed value) |
 | A typed number is applied once, when it is finished. `SpinBox` / `DoubleSpinBox` set `setKeyboardTracking(False)`, so `valueChanged` fires on Enter, on focus-out, or after `TYPING_PAUSE_MS` (one second) without typing, rather than per keystroke (the arrows, the wheel and `setValue` still fire at once) — typing "200" into a box wired to a recompute no longer runs it for 2 and 20 first. The pause is started by `textEdited` alone, so a refresh from state never commits anything; while the field holds typed text that is not the value in force (`pending()`) it is drawn in italics, so a number waiting for its pause — or a partial one a mid-number pause is about to commit — never looks applied; it exists because Enter and focus-out are not always reachable — a click on a plot canvas, a tool button or a tab bar ends no edit, and a window left inactive has no focus to lose — and a number typed and then left was silently dropped. **A number the box will not take is refused out loud**: Qt's answer to text outside the range, on Enter or focus-out, is to put the last value back silently, and it calls `fixup` exactly then, so the box emits `refused(text)` from there and the owning screen says which range it takes (`range_text()`). The pause commits a number the box takes, refuses one no further digit can rescue (20 in 30–95), and leaves a partial one (the 4 of 45) as typed; a number over the maximum is *Intermediate* in `validate` rather than Qt's *Invalid*, so typing 96 into a box that takes up to 95 keeps "96" and refuses it, where Qt dropped the 6 and committed 9; `tests/test_spin_boxes_say_what_they_refuse.py`. The Properties panel's bound `QLineEdit`s (the axis limits) apply on `editingFinished`; their setters emit it themselves, so a programmatic set still applies immediately | `tests/test_spin_boxes_commit_typed_values_once.py` (types into each class and the panel's real binding keystroke by keystroke) |
 | `swallow` and `swallowed` are not swapped. They are near-identical names with opposite call shapes — a context manager and a call for inside an `except` block — and swapping them fails only when the line runs. `with swallowed():` raises **before** the body, so the work it was meant to guard never happens; `swallowed()` outside a handler logs a suppression with no exception in flight, which reads as a failure that did not occur | `tests/test_safe_helpers_used_right.py`, with bite cases in `tests/test_guards_bite.py` |
+| No test calls `QTest.mouseDClick`, by attribute, alias, `qtbot.mouseDClick` or a string-constant `getattr`. The Qt call sends press, release, press and no final release, so the pointer is left with a button down in that worker, and the next window shown there gets no Enter event from a pointer move (it failed the Home empty state's hover test in every lane that ran the heatmap layout panel test first). Tests use `tests/_qt_input.double_click`, which ends with the release. The scan covers `tests/*.py` (the tests' own modules; the application-package roster in `tests/_repo_scan` excludes `tests/`), and a method name assembled at run time is beyond a syntax tree | `tests/test_a_double_click_leaves_no_button_down.py`, with bite cases in `tests/test_guards_bite.py` |
 | A text-mode subprocess names its codec. `text=True` alone decodes the pipe with `locale.getpreferredencoding(False)` — UTF-8 here, the ANSI codepage on a user's Windows box — so a stream that reads correctly for the developer mojibakes the remote's `✓` / `→` markers for them and raises `UnicodeDecodeError` out of a reader thread on the first byte the codepage has no character for, skipping the `proc.wait()` behind it | `tests/test_subprocess_text_decoding.py`, with bite cases in `tests/test_guards_bite.py` |
 | A captured subprocess's timeout holds on Windows. `subprocess.run`'s Windows branch waits, after killing a child that timed out, with no timeout for pipes that a process the child started can hold open for ever; `util.bounded_run.run_bounded` is the one spelling | `tests/test_subprocess_timeouts_return_on_windows.py`, with bite cases in `tests/test_guards_bite.py` |
 | A context menu is opened through `widgets/menu_exec.exec_menu`, never `QMenu.exec` directly. `QMenu.exec` blocks in Qt's C++ event loop with nothing offscreen to close it, and unlike a dialog's `exec` it **cannot** be monkeypatched — Shiboken exposes it as a static/instance overload, so an entry in `_MODAL_CALLS` would write a class attribute that instance lookup ignores and measure nothing. The seam is ordinary Python, so the autouse fixture patches that instead; the guard also rejects `from widgets.menu_exec import exec_menu`, which binds the name past the patch's reach, and sees a raw `.exec()` on any name bound to a `*Menu(...)` construction, not only one called something with "menu" in it. A menu built in the function that opens it goes through `exec_transient_menu`, which deletes it afterwards: parented to a long-lived widget, a per-opening menu otherwise lives as long as that widget, and five openings of a job-queue row's menu left ten alive (`tests/test_transient_menus_are_disposed.py`) | `tests/test_menu_exec_seam.py`, with bite cases in `tests/test_guards_bite.py` |

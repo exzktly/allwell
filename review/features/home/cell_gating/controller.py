@@ -49,6 +49,7 @@ from review.core.channel_state_controller import (
 from review.core.plot_orchestrator import redraw_app
 from ui.controls.spec import Option
 from core.safe import swallow, swallowed
+from core.weak_slot import weak_ctx_slot
 from review.core.selection_controller import invalidate_stats_cache, invalidate_threshold_results
 from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import get_rows, held_wells_note, resolve_value_series
@@ -1157,9 +1158,10 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
 
     worker = GatingWorker(ctx)
     worker.nanowell_values = nanowell_values_for(ctx)
-    worker.progress.connect(lambda cur, tot: _cell_gating_on_progress(ctx, cur, tot))
-    worker.finished_ok.connect(lambda: _cell_gating_on_finished(ctx))
-    worker.failed.connect(lambda msg: _cell_gating_on_failed(ctx, msg))
+    # The worker is kept on the context, so its connections name the context weakly (``core.weak_slot``).
+    worker.progress.connect(weak_ctx_slot(ctx, _cell_gating_on_progress))
+    worker.finished_ok.connect(weak_ctx_slot(ctx, _cell_gating_on_finished))
+    worker.failed.connect(weak_ctx_slot(ctx, _cell_gating_on_failed))
     ctx.runtime.cell_gating.worker = worker
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is not None:
@@ -1395,13 +1397,13 @@ def cell_gating_auto_threshold(ctx) -> None:
             swallowed()  # was: pass (silent except)
     set_auto_threshold_busy(ctx, True)
 
-    def _on_progress(msg: str) -> None:
+    def _on_progress(ctx, msg: str) -> None:
         try:
             ctx.notify.set_status(msg)
         except Exception:
             swallowed()  # was: pass (silent except)
 
-    def _on_done(result) -> None:
+    def _on_done(ctx, result) -> None:
         set_auto_threshold_busy(ctx, False)
         if not isinstance(result, dict) or not result:
             try:
@@ -1437,7 +1439,7 @@ def cell_gating_auto_threshold(ctx) -> None:
         except Exception:
             swallowed()  # was: pass (silent except)
 
-    def _on_failed(msg: str) -> None:
+    def _on_failed(ctx, msg: str) -> None:
         import logging as _logging
         _logging.getLogger("review.data.auto_threshold").error(
             "Auto-threshold failed: %s", msg,
@@ -1479,10 +1481,11 @@ def cell_gating_auto_threshold(ctx) -> None:
             ctx, out_dir, channels,
             well_labels=well_labels, in_dir=in_dir,
         )
-        worker.progress.connect(_on_progress)
+        # The worker is kept on the context, so what it signals names the context weakly (``core.weak_slot``).
+        worker.progress.connect(weak_ctx_slot(ctx, _on_progress))
         worker.progress.connect(handle.stage)
-        worker.done.connect(_on_done)
-        worker.failed.connect(_on_failed)
+        worker.done.connect(weak_ctx_slot(ctx, _on_done))
+        worker.failed.connect(weak_ctx_slot(ctx, _on_failed))
         worker.finished.connect(handle.finish)
         handle.on_cancel = worker.cancel
         ctx.runtime.cell_gating.auto_worker = worker

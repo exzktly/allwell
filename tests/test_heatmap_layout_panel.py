@@ -16,6 +16,7 @@ itself on an empty grid is decided there and nowhere a stub sees.
 
 from __future__ import annotations
 
+from tests._qt_input import double_click
 from tests._summary_text import as_read
 
 import types
@@ -23,7 +24,6 @@ import types
 import pytest
 from PySide6.QtCore import QMimeData, QPointF, Qt
 from PySide6.QtGui import QDropEvent
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from review.core import inspector_service as svc
@@ -170,7 +170,7 @@ def test_double_clicking_a_cell_in_the_panel_empties_it(qtbot):
     rig.button.click()
     table = rig.ctx.widgets.get("_heatmap_layout_table")
     rect = table.visualRect(table.model().index(1, 2))
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center())
+    double_click(table.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center())
     assert rig.layout.cells == {(0, 0): ["A01"]}
     assert table.item(1, 2).text() == ""
 

@@ -9,8 +9,8 @@ fills incrementally as the worker composes thumbnails.
 from __future__ import annotations
 
 from widgets.range_page import RangePage
+from core.weak_slot import weak_ctx_slot
 
-from functools import partial
 
 from PySide6.QtGui import QColor
 from widgets.color_mark import ColorButton
@@ -164,8 +164,10 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
 
     # ── worker (connect once) ────────────────────────────────────────────────
     loader = CellImageLoader(ctx)
-    loader.cell_ready.connect(partial(_dispatch_cell_ready, ctx))
-    loader.page_finished.connect(partial(_dispatch_page_finished, ctx))
+    # The context is named weakly: the loader is reachable from it (``runtime.cell_browser.loader``) and Qt holds a connection's
+    # callable where the collector cannot see, so a connection naming the context would keep a closed window alive.
+    loader.cell_ready.connect(weak_ctx_slot(ctx, ctl.on_cell_ready))
+    loader.page_finished.connect(weak_ctx_slot(ctx, ctl.on_page_finished))
     ctx.runtime.cell_browser.loader = loader
 
     # Expose the on-show refreshers so ``tab_controller.on_tab_change`` can
@@ -183,14 +185,6 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
 
     cell_browser_refresh(ctx)
     binder.refresh()
-
-
-def _dispatch_cell_ready(ctx, payload) -> None:
-    ctl.on_cell_ready(ctx, payload)
-
-
-def _dispatch_page_finished(ctx, payload) -> None:
-    ctl.on_page_finished(ctx, payload)
 
 
 def cell_browser_refresh(ctx) -> None:

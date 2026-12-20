@@ -655,3 +655,22 @@ def test_the_shared_harness_reports_a_well_that_raised_instead_of_returning_no_f
 
     monkeypatch.setattr(pm, "process_well_zip_task", boom)
     assert run_main(monkeypatch, plate) != 0
+
+
+@pytest.mark.parametrize("z_flags", [(), ("--z_handling", "volume")], ids=["2d", "volume"])
+def test_the_script_refuses_track_with_a_nanowell_run_before_it_writes_anything(tmp_path, z_flags):
+    """``python process_microscopy.py`` with ``--nanowell_format 100um --phase_token BF --track greedy``, on a plate that is there,
+    exits 2 with that one sentence on stderr and leaves the output folder with no file in it, in a 2-D run and under
+    ``--z_handling volume`` alike: the refusal is made before the first well is touched, so no results file, record or
+    error file holds a run that was never meant to start (a refusal made after the run would leave its CSVs behind)."""
+    plate = _plate(tmp_path)
+    out = plate / "out"
+    done = subprocess.run(
+        [sys.executable, str(REPO / "process_microscopy.py"), "--input_dir", str(plate / "in"), "--output_dir", str(out),
+         "--scratch_dir", str(plate / "scratch"), "--phase_token", "BF", "--fluor_tokens", "GFP",
+         "--filename_schema", ":".join(SCHEMA), "--workers", "1", "--nanowell_format", "100um", "--track", "greedy", *z_flags],
+        capture_output=True, text=True, timeout=120, cwd=tmp_path)
+    assert done.returncode == 2, done.stderr
+    assert done.stderr.strip().splitlines()[-1] == (
+        "process_microscopy.py: error: --track cannot be combined with --nanowell_format: nanowell runs are not tracked."), done.stderr
+    assert not out.exists() or [p for p in out.rglob("*") if p.is_file()] == []

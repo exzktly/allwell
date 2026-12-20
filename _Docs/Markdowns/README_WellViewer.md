@@ -9410,7 +9410,10 @@ channel for every well).
   default), *Max projection*, *Mean projection*, or one plane by its number from 1.
   A plane or projection is a look at the data, not what was measured, so the
   outlines the table draws over it are dashed and the hover's cell value reads
-  `measured: MFI…`. Plane is pinned only; it has no grip and cannot go on Rows or
+  `measured: MFI…`. On a whole-volume dataset a plane is the measured data, so its
+  outlines are solid and its hover is plain; only a maximum or mean projection is dashed
+  and led with `measured:`, and the outlines (with the saved mask corrections) are those of
+  the plane or projection the chip names. Plane is pinned only; it has no grip and cannot go on Rows or
   Columns. The choice is saved with the table's layout, and a layout saved on a
   deeper stack than the open dataset holds is pinned to its last plane with the
   status line saying so (`Plane 4 is not in this stack (3 planes). Using 3.`).

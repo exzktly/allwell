@@ -417,7 +417,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         footprint_outline = None
         if fluor_raw is not None:
             mask_raw, footprint_outline, why = volume_view.decode_mask(
-                ctx, mask_ref, zf, fluor_raw, no_mask=no_mask, decode=_decode_frame, why_undecodable=_why_undecodable)
+                ctx, mask_ref, zf, fluor_raw, no_mask=no_mask, decode=_decode_frame, why_undecodable=_why_undecodable,
+                field=(well, fov_raw, tp_raw))
         if fluor_raw is None or mask_raw is None:
             if status is not None:
                 status.setText(f"Could not render review image ({why}).")
@@ -435,7 +436,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
         # Tracking feature is in the build; the original image otherwise.
-        center_int = volume_mask.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
+        if footprint_outline is None:             # a projection came corrected, whole stack first (``volume_mask.projection``)
+            center_int = volume_mask.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
         padded = _np.pad(center_int, 1, mode="constant", constant_values=0)
         center = padded[1:-1, 1:-1]
         boundary = (center > 0) & (

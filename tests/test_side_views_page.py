@@ -37,7 +37,15 @@ def world(qtbot, tmp_path):
     w = _World(qtbot, tmp_path, block=PLANE_RUN, depth=5)
     w.ctx.state.dataset.acquisition_record = _record(0.2)      # 0.2 µm planes under 0.65 µm pixels: thin, so stretched
     yield w
+    _join_reads(w)
     D.invalidate_decode_cache()
+
+
+def _join_reads(w):
+    """A read still going when its test ends reads files that are gone: let it land (or give up) first."""
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    page.wait_for_reads(w.ctx)
 
 
 def _button(w):
@@ -124,7 +132,8 @@ def test_max_mode_shows_the_brightest_value_over_the_region_whatever_the_crossha
     xz = _strip(_drawn(w)["xz"])
     # The maximum over every row: the disc is in it although the crosshair row is not. Rules out a cut taken at y = 5.
     assert [int(xz[k, 25, 0]) for k in range(5)] == [_grey(10 * (k + 1)) for k in range(5)]
-    assert w.status.startswith(f"Side views show the brightest value over x 0–{W5}, y 0–{H5}.")
+    assert w.status.startswith(f"Side views show the brightest value over x 1–{W5}, y 1–{H5}.")
+    assert "Click the image" not in w.status
 
 
 def test_the_stretch_is_printed_and_is_what_the_strip_is_drawn_with(world):
@@ -150,10 +159,13 @@ def test_a_dataset_with_no_recorded_z_step_says_so_and_does_not_stretch(world):
     w = world
     w.ctx.state.dataset.acquisition_record = _record(None)
     _turn_on(w)
-    assert "Z spacing unknown: one plane per pixel row" in _text(w)
-    assert "stretched" not in _text(w) and "true scale" not in _text(w)
-    # One plane is one image pixel tall: the strip's data height is the plane count.
-    assert _drawn(w)["xz"].get_ylim() == (5.0, 0.0)
+    match = re.search(r"Z spacing unknown: planes drawn ×(\d+)", _text(w))
+    assert match, _text(w)
+    assert "stretched" not in _text(w) and "true scale" not in _text(w) and "µm" not in _text(w)
+    # One plane is one image pixel tall, stretched by the same 96 px rule: the printed factor is the picture's.
+    factor = int(match.group(1))
+    thick = _drawn(w)["xz"].get_window_extent().height
+    assert factor > 1 and thick / factor * factor >= 96 - 1 and thick / factor * (factor - 1) < 96
 
 
 def test_the_plane_line_follows_the_z_bar(world):
@@ -200,20 +212,28 @@ def test_a_field_of_one_plane_has_the_button_disabled_with_the_bars_sentence(qtb
 
 
 def test_a_phone_draws_the_xz_strip_only_and_the_sheet_says_why(world):
-    from widgets import form_registry
+    """The phone's form is put on by the phone shell (``PhoneShell.set_on`` adapts every declared widget through the registry), not
+    by calling the control's own handler."""
+    from core import phone_layout
+    from ui.phone_shell import PhoneHandles, PhoneShell
 
     w = world
     note = w.ctx.widgets.get("_review_image_side_note")
-    form_registry.custom_apply(note)(True)                   # the phone's form, as the shell asks for it
-    _turn_on(w)
-    drawn = _drawn(w)
-    assert drawn["xz"] is not None and drawn["yz"] is None
-    assert not note.isHidden()
-    assert note.text() == "Side view: XZ under the image (YZ needs a wider screen)"
-    assert any("Z stretched" in t.get_text() for t in drawn["xz"].texts), "the stretch is printed in the strip's corner"
-    form_registry.custom_apply(note)(False)
-    w.qtbot.wait(50)
-    assert _drawn(w)["yz"] is not None and note.isHidden()
+    shell = PhoneShell(w.window, PhoneHandles())
+    shell._sweep_timer.stop()
+    try:
+        shell.set_on(True)
+        _turn_on(w)
+        drawn = _drawn(w)
+        assert drawn["xz"] is not None and drawn["yz"] is None
+        assert not note.isHidden()
+        assert note.text() == "Side view: XZ under the image (YZ needs a wider screen)"
+        assert any("Z stretched" in t.get_text() for t in drawn["xz"].texts), "the stretch is printed in the strip's corner"
+        shell.set_on(False)
+        w.qtbot.wait(50)
+        assert _drawn(w)["yz"] is not None and note.isHidden()
+    finally:
+        phone_layout.set_on(False)
 
 
 def test_follow_selected_cell_puts_the_crosshair_on_the_cell_and_a_click_is_not_undone(world):
@@ -260,6 +280,7 @@ def volume_world(qtbot, tmp_path):
     w.ctx.state.dataset.acquisition_record = _record(0.2)
     w.refresh()
     yield w
+    _join_reads(w)
     D.invalidate_decode_cache()
 
 
@@ -313,3 +334,216 @@ def test_a_cell_the_results_leave_out_is_not_outlined_in_a_strip(volume_world):
     _turn_on(w)
     _click_image(w, 4, 4)                                     # through cell 2's block
     assert _outlines(_drawn(w)["xz"]) == {} and _outlines(_drawn(w)["yz"]) == {}
+
+
+# ── what the strip area says when it has no strips (Q180) ────────────────────────────────────────────────────────
+
+def _say_in_figure(w):
+    return [t.get_text() for t in _canvas(w).figure.texts]
+
+
+def _wait_sentence(w, sentence):
+    w.qtbot.waitUntil(lambda: w.status.startswith(sentence), timeout=10000)
+    w.qtbot.wait(30)
+
+
+def test_a_stack_that_will_not_decode_says_so_once_and_is_not_read_again(world, monkeypatch):
+    from review.data import frame_load
+
+    calls = []
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: calls.append(ref) or None)
+    w = world
+    _button(w).click()
+    w.qtbot.waitUntil(lambda: len(calls) >= 1, timeout=10000)
+    w.qtbot.wait(400)                                        # long enough for a loop of re-reads to show itself
+    assert w.status.startswith("This field's stack could not be read.")
+    assert "This field's stack could not be read." in _say_in_figure(w)
+    assert _drawn(w)["xz"] is None
+    first = len(calls)
+    assert first == 1, f"the stack was read {first} times"
+    for _ in range(3):                                       # every redraw of the page, the way a click or a plane step makes one
+        w.refresh()
+        w.qtbot.wait(60)
+    assert len(calls) == first, "a field whose stack failed is not read again on every redraw"
+    assert w.status.startswith("This field's stack could not be read.")
+
+
+def test_while_the_stack_is_read_the_figure_and_the_status_line_say_so(world, monkeypatch):
+    import threading
+
+    from review.data import frame_load
+
+    gate = threading.Event()
+    real = frame_load.field_stack
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: (gate.wait(10), real(ref, **kw))[1])
+    w = world
+    _button(w).click()
+    _wait_sentence(w, "Reading the stack…")
+    assert "Reading the stack…" in _say_in_figure(w) and _drawn(w)["xz"] is None
+    gate.set()
+    w.qtbot.waitUntil(lambda: w.ctx.state.review_image.side_data is not None, timeout=10000)
+    w.qtbot.wait(50)
+    assert _drawn(w)["xz"] is not None and "Reading the stack…" not in _say_in_figure(w)
+    assert w.status.startswith("Side views cut through")
+
+
+def test_a_stack_the_image_does_not_match_is_not_cut(world, monkeypatch):
+    from review.data import frame_load
+
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: np.zeros((5, H5 + 3, W5 + 3), np.uint16))
+    w = world
+    _button(w).click()
+    _wait_sentence(w, "The stack does not match the image shown.")
+    assert "The stack does not match the image shown." in _say_in_figure(w) and _drawn(w)["xz"] is None
+
+
+def test_an_unevenly_cut_dataset_shows_no_strips_and_reads_nothing(world, monkeypatch):
+    from review.data import frame_load
+
+    calls = []
+    real = frame_load.field_stack
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: calls.append(ref) or real(ref, **kw))
+    w = world
+    record = _record(0.2)
+    record["timepoints"]["0"].update(z_plane_indices_kept=[2, 4, 7], z_planes=8)
+    w.ctx.state.dataset.acquisition_record = record
+    _button(w).click()
+    sentence = "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8."
+    _wait_sentence(w, sentence)
+    assert sentence in _say_in_figure(w) and _drawn(w)["xz"] is None
+    assert calls == [] and w.ctx.state.review_image.side_loading is None, "no stack is read for a cut the strips cannot describe"
+
+
+# ── a second field: the strips are the shown field's, whenever a read lands ──────────────────────────────────────
+
+def _second_field(w, tmp_path):
+    """Field F002, whose disc reads ``10 * (k + 1) + 3`` on plane *k* (F001's reads ``10 * (k + 1)``), offered in the field menu."""
+    import tifffile
+
+    from review.core.ui_helpers import set_combo_values
+    from review.data import image_discovery as D
+
+    arr = np.zeros((5, H5, W5), np.uint16)
+    for k in range(5):
+        arr[k] = k
+        arr[k][DISC5] = 10 * (k + 1) + 3
+    path = tmp_path / "A01_GFP_F002_0.tif"
+    tifffile.imwrite(path, arr, photometric="minisblack", metadata={"axes": "ZYX"})
+    pv = w.ctx.state.preview
+    pv.fluor[("F002", "0")] = D.ImgRef(disk_path=path)
+    pv.mask[("F002", "0")] = pv.mask[("F001", "0")]
+    menu = w.ctx.widgets.get("_review_image_fov_menu")
+    w.R._offer(menu, ["F001", "F002"], set_combo_values)
+    return menu
+
+
+def _disc_values(w):
+    xz = _strip(_drawn(w)["xz"])
+    return [int(xz[k, 25, 0]) for k in range(5)]
+
+
+def test_moving_to_another_field_draws_that_fields_strips_not_the_last_ones(world, tmp_path):
+    w = world
+    menu = _second_field(w, tmp_path)
+    _turn_on(w)
+    _click_image(w, 25, 20)
+    assert _disc_values(w) == [_grey(10 * (k + 1)) for k in range(5)]
+    menu.setCurrentIndex(1)                                  # F002
+    w.qtbot.waitUntil(lambda: (w.ctx.state.review_image.side_data or (None,))[0] is not None
+                      and "F002" in w.ctx.state.review_image.side_data[0], timeout=10000)
+    w.qtbot.wait(60)
+    _click_image(w, 25, 20)
+    assert _disc_values(w) == [_grey(10 * (k + 1) + 3) for k in range(5)], "the strips are F002's, not F001's left over"
+
+
+def test_a_read_that_lands_after_the_field_changed_is_not_drawn(world, tmp_path, monkeypatch):
+    import threading
+
+    from review.data import frame_load
+
+    w = world
+    menu = _second_field(w, tmp_path)
+    gate = threading.Event()
+    real = frame_load.field_stack
+    reads = []
+
+    def read(ref, **kw):
+        reads.append(str(ref.full_path_str))
+        if "F001" in reads[-1]:
+            gate.wait(10)
+        return real(ref, **kw)
+
+    monkeypatch.setattr(frame_load, "field_stack", read)
+    _button(w).click()                                       # F001's read starts and waits at the gate
+    w.qtbot.waitUntil(lambda: w.ctx.state.review_image.side_loading is not None, timeout=5000)
+    menu.setCurrentIndex(1)                                  # F002 is shown; its own read is not gated
+    w.qtbot.waitUntil(lambda: (w.ctx.state.review_image.side_data or (None,))[0] is not None, timeout=10000)
+    w.qtbot.wait(60)
+    gate.set()                                               # F001's read lands now, over a page that shows F002
+    w.qtbot.waitUntil(lambda: not w.ctx.state.review_image.side_bridges, timeout=10000)
+    w.qtbot.wait(60)
+    assert "F002" in w.ctx.state.review_image.side_data[0]
+    # F001's late result was dropped, so nothing had to put F002 back: a result stored over the shown field would have had F002
+    # read a second time.
+    assert [("F002" in r) for r in reads].count(True) == 1 and [("F001" in r) for r in reads].count(True) == 1
+    _click_image(w, 25, 20)
+    assert _disc_values(w) == [_grey(10 * (k + 1) + 3) for k in range(5)]
+
+
+# ── the tools that act on the image ──────────────────────────────────────────────────────────────────────────────
+
+def test_delete_and_crop_and_their_scopes_are_greyed_with_the_reason_while_side_views_show(volume_world):
+    w = volume_world
+    names = ("_review_image_delete_btn", "_review_image_crop_btn", "_review_delete_scope_btn", "_review_crop_scope_btn")
+    reason = "Not available while side views are shown."
+    widgets = [w.ctx.widgets.get(n) for n in names]
+    before = [(b.isEnabled(), b.toolTip()) for b in widgets]
+    assert before[0][0] and before[1][0], "the volume's tools are on before side views"
+    _turn_on(w)
+    for _ in range(2):                                       # a refresh (a click, a plane step) must not hand them back
+        _click_image(w, 25, 20)
+        w.refresh()
+        w.qtbot.wait(40)
+        for name, b in zip(names, widgets, strict=True):
+            assert not b.isEnabled() and b.toolTip() == reason, name
+    QTest.mouseClick(widgets[0], Qt.LeftButton)              # pressing a greyed tool does nothing
+    assert not widgets[0].isChecked()
+    _button(w).click()                                       # side views off: the tools are what they were
+    w.qtbot.wait(60)
+    assert [(b.isEnabled(), b.toolTip()) for b in widgets] == before
+
+
+# ── the strips follow the Stage ──────────────────────────────────────────────────────────────────────────────────
+
+def test_the_strips_are_cut_from_the_stage_the_image_shows_not_always_the_raw_stack(volume_world):
+    """A whole-volume run writes a corrected stack beside the raw one. The XY image shows the Stage (Corrected by default), so the
+    strip row at the plane line must hold the very pixel the XY image holds there."""
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    w = volume_world
+    corrected = np.zeros((5, H5, W5), np.uint16)
+    for k in range(5):
+        corrected[k] = k
+        corrected[k][DISC5] = 10 * (k + 1) + 7                # the raw stack reads 10 (k + 1) there
+    tifffile.imwrite(w.tophat_path, corrected, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    w.ctx.state.review_image.clear_caches()
+    w.ctx.state.image_view.set_z_view(ZView("plane", 2))
+    w.refresh()
+    w.wait_for_frame()
+    _turn_on(w)
+    _click_image(w, 25, 20)
+    xz = _strip(_drawn(w)["xz"])
+    image_pixel = w.ctx.runtime.review_image.base_rgb[20, 25]
+    assert int(image_pixel[0]) == _grey(37), "the XY image shows the corrected plane"
+    assert int(xz[2, 25, 0]) == _grey(37) and tuple(xz[2, 25]) == tuple(image_pixel), "and so does the strip, at the plane line"
+    assert [int(xz[k, 25, 0]) for k in range(5)] == [_grey(10 * (k + 1) + 7) for k in range(5)]
+    # Raw is a Stage too: with it chosen, the strip is the raw stack.
+    w.ctx.state.review_image.image_source = "raw"
+    w.ctx.state.review_image.clear_caches()
+    w.refresh()
+    w.qtbot.waitUntil(lambda: w.ctx.state.review_image.side_data is not None, timeout=10000)
+    w.qtbot.wait(60)
+    assert [int(_strip(_drawn(w)["xz"])[k, 25, 0]) for k in range(5)] == [_grey(10 * (k + 1)) for k in range(5)]

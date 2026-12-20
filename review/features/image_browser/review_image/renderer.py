@@ -41,6 +41,7 @@ from review.features.image_browser.review_image.collect import (
     review_resolve_image_refs,
     tint_rgb,
 )
+from review.core.frame_render import lut_to_u8
 from review.features.image_browser.review_image import _side_views_page as side_views_page
 from review.features.image_browser.review_image import volume_view
 from review.features.image_browser.review_image.worker import request_decode
@@ -562,6 +563,8 @@ def set_cell_editing(ctx, enabled: bool, why: str | None = None) -> None:
             btn.setProperty("enabledToolTip", btn.toolTip())
             base = btn.toolTip()
         btn.setToolTip(base if enabled else why)
+    if ctx.state.review_image.side_views:
+        side_views_page.apply_tool_lock(ctx)
 
 
 def apply_threshold_look_only(ctx) -> None:
@@ -1046,7 +1049,7 @@ def draw_review_image(
     # both from the state (``controls.LUT``), so the user always sees the real numbers (not a stale "auto") and edits
     # start from the current range.
     _refresh_image_page(ctx)
-    base = ((_np.clip(arr, lo, hi) - lo) / (hi - lo) * 255).astype(_np.uint8)
+    base = lut_to_u8(arr, lo, hi)
     h, w = base.shape
 
     if m.dtype != _np.int32 or m.ndim != 2:

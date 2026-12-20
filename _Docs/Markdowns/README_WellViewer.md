@@ -9206,9 +9206,14 @@ region the strips cover. **Side views show** chooses *Cut through the crosshair*
 region* (the brightest value over the region, which shows every cell in it but outlines none). **Follow selected cell** (on by default)
 puts the crosshair on the cell you select. On a whole-volume run each cell the cut passes through is outlined in the strips. Z is drawn
 at true scale; where that would make a strip thinner than 96 pixels it is stretched by the smallest whole factor that reaches 96, and the
-corner says so (`Z stretched ×3`, `true: 2 µm per plane`). A dataset that does not record its Z step is drawn one plane per pixel row
-and says `Z spacing unknown: one plane per pixel row`. While Side views are on, the image's own cell tools (Delete cell, Crop cells,
-click-to-select) are not available; turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
+corner says so (`Z stretched ×3`, `true: 2.0 µm per plane`). A dataset that does not record its Z step is stretched the same way from one
+plane per pixel row, and the corner says `Z spacing unknown: planes drawn ×6`. The strips are cut from the Stage the image shows
+(the corrected stack where the run wrote one, else the raw stack). In *Max* mode the status line says which region the brightest value
+is over, counting pixels from 1 (`x 1–48`). While the stack is read the figure and the status line say `Reading the stack…`; a stack
+that will not decode says `This field's stack could not be read.` (and is not tried again until you change field), one that is not the
+image's size says `The stack does not match the image shown.`, and a dataset cut to planes that are not evenly spaced shows no strips and
+says `Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.` While Side views are on, Delete cell, Crop cells and
+their scope controls are greyed (`Not available while side views are shown.`); turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
 one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As

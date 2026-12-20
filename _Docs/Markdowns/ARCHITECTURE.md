@@ -19206,13 +19206,17 @@ its input.
   (`review/core/side_views_figure.py`, Qt-free, in `core` so the Tracking film and Batch Export can draw it too) holding the page's own
   composed image (`base_rgb`), an XZ strip under it and a YZ strip beside it, sharing its scales. `review/domain/side_views.py` makes
   the cuts (`side_cuts`: *Cut through the crosshair*, or *Max over the shown region*) from the field's whole raw stack
-  (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; read off the UI thread by
-  `review_image/_side_views_page.py` and kept in `ReviewImageState.side_data`) over the region zoom leaves, centred on the crosshair; the
+  (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; the Stage's own stack where it holds the raw member's
+  planes, else the raw one, so the strips show what the XY image shows; read and assembled, with the label stack, off the UI thread by
+  `review_image/_side_views_page.py` and kept in `ReviewImageState.side_data`; a failed key is kept in `side_failed` and not read again) over the region zoom leaves, centred on the crosshair; the
   label volume (`volume_mask.label_stack`, the corrections applied) is cut alike in *Cut* mode and each included cell's cut is outlined
   (focused cell: accent, 2 px). The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
-  smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: … µm per plane` /
-  `Z at true scale` printed in the corner, and `Z spacing unknown: one plane per pixel row` (one plane one pixel tall, no stretch) when the
-  step or pixel size is not recorded. A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
+  smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: 2.0 µm per plane` /
+  `Z at true scale` printed in the corner, and `Z spacing unknown: planes drawn ×N` (one plane one pixel tall, stretched by the same rule)
+  when the step or pixel size is not recorded. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
+  `uneven_planes`, which uses `util.acquisition_record.effective_z_step` and `z_words.plane_list`) are drawn in the figure and on the
+  status line. While the canvas is shown `_side_views_page.apply_tool_lock` greys Delete cell, Crop cells and their scope controls
+  (`set_cell_editing` calls it, so a refresh does not hand them back). A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
   XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's

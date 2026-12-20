@@ -17,7 +17,6 @@ from __future__ import annotations
 import logging
 import re
 
-import numpy as np
 import shiboken6
 from PySide6.QtWidgets import QCheckBox, QLabel
 
@@ -138,6 +137,36 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
     canvas.mpl_connect("resize_event", lambda _event: redraw(ctx))
 
 
+#: The tools that act on the XY image's pixels; a click on the side-views canvas only moves the crosshair, so they are put out
+#: of use (with the reason) while it is shown: Delete cell and Crop cells, each with its scope control.
+LOCKED_TOOLS = ("_review_image_delete_btn", "_review_image_crop_btn", "_review_delete_scope_btn", "_review_crop_scope_btn")
+LOCK_REASON = "Not available while side views are shown."
+
+
+def apply_tool_lock(ctx) -> None:
+    """Grey :data:`LOCKED_TOOLS` with :data:`LOCK_REASON` while side views are shown. Called again by every refresh's
+    ``set_cell_editing`` (which would otherwise re-enable them) and by :func:`set_shown`; when side views are off the tools
+    go back to what the refresh decides, and the two scope controls are put back here."""
+    on = ctx.state.review_image.side_views
+    for name in LOCKED_TOOLS:
+        btn = ctx.widgets.get_or_none(name)
+        if btn is None or not shiboken6.isValid(btn):
+            continue
+        if on:
+            if btn.property("enabledToolTip") is None:
+                btn.setProperty("enabledToolTip", btn.toolTip())
+            if btn.isCheckable() and btn.isChecked():
+                btn.setChecked(False)
+            btn.setProperty("sideLocked", True)
+            btn.setEnabled(False)
+            btn.setToolTip(LOCK_REASON)
+        elif btn.property("sideLocked"):
+            btn.setProperty("sideLocked", False)
+            btn.setEnabled(True)
+            base = btn.property("enabledToolTip")
+            btn.setToolTip(base if base is not None else "")
+
+
 def is_shown(ctx) -> bool:
     """Whether the side-views canvas is on screen in the image's place."""
     canvas = ctx.widgets.get_or_none(CANVAS_KEY)
@@ -160,6 +189,7 @@ def set_shown(ctx, on: bool) -> None:
     note = reg.get_or_none(NOTE_KEY)
     if note is not None and shiboken6.isValid(note):
         note.setVisible(on and ctx.state.review_image.side_phone)
+    apply_tool_lock(ctx)
 
 
 # ── the controls follow the field ────────────────────────────────────────────────────────────────────────────────
@@ -192,81 +222,103 @@ def sync(ctx, zf) -> None:
 # ── the data ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _fields(ctx) -> tuple | None:
-    """``(well, fov, tp, raw_ref, mask_ref)`` of the shown frame, ``None`` when there is none to cut."""
+    """``(well, fov, tp, stack_ref, mask_ref)`` of the shown frame, ``None`` when there is none to cut.
+
+    *stack_ref* is the member the strips are cut from, the one the XY image is read from: the Stage's own stack where it holds
+    the same planes as the raw member (a run that wrote a corrected stack), else the raw member."""
+    from review.data.image_repository import ImageRepository
+
     zf = ctx.state.review_image.side_zf
     shown = _HOOKS["shown_field"](ctx)
     if shown is None or zf is None or zf.raw_ref is None or zf.depth <= 1:
         return None
     well, fov, tp = shown
-    _fluor, mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)
-    return well, fov, tp, zf.raw_ref, mask_ref
+    fluor_ref, mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)
+    stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == zf.depth
+    return well, fov, tp, fluor_ref if stage else zf.raw_ref, mask_ref
 
 
-def _key(ctx, well, fov, tp, raw_ref, mask_ref) -> tuple:
+def _key(ctx, well, fov, tp, stack_ref, mask_ref) -> tuple:
     from review.data.image_discovery import source_stamp
     from review.data.mask_source import mask_signature
     from review.data.volume_mask import is_volume
 
     volume = is_volume(ctx) and mask_ref is not None
-    return (getattr(raw_ref, "full_path_str", id(raw_ref)), source_stamp(raw_ref),
+    return (getattr(stack_ref, "full_path_str", id(stack_ref)), source_stamp(stack_ref),
             (getattr(mask_ref, "full_path_str", id(mask_ref)), source_stamp(mask_ref), mask_signature(ctx, well)) if volume else None,
             well, fov, tp)
 
 
-def _read(raw_ref, mask_ref, volume: bool, kept) -> None:
-    """Worker thread: decode every page of the raw member (and of the label member of a whole-volume dataset) into the decode
-    cache, so the assembly on the UI thread finds them there."""
+def _assemble(ctx, stack_ref, mask_ref, volume: bool, well, fov, tp) -> tuple | None:
+    """Worker thread: ``(stack, labels)`` of the field, every page decoded through the decode door and stacked, so the UI thread
+    only draws. ``None`` when the stack does not decode; ``labels`` is ``None`` for a dataset of one mask per image."""
+    from review.data import volume_mask
     from review.data.frame_load import field_stack
-    from review.data.image_repository import ImageRepository
 
-    field_stack(raw_ref)
-    if volume and mask_ref is not None:
-        for page in range(ImageRepository.page_count(mask_ref)):
-            ImageRepository.array(mask_ref, greyscale=True, z=ZRead("plane", page))
+    stack = field_stack(stack_ref)
+    if stack is None:
+        return None
+    labels = None
+    if volume:
+        found = volume_mask.label_stack(ctx, mask_ref, well, fov, tp)
+        labels = found[0] if found is not None else None
+    return stack, labels
 
 
-def _data(ctx) -> tuple | None:
-    """``(stack, labels)`` for the shown field when they are read, else ``None`` after starting the read (the page is redrawn
-    when it lands). ``labels`` is ``None`` for a dataset of one mask per image."""
+def _data(ctx) -> tuple | str | None:
+    """``(stack, labels)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
+    saying why not while they are being read or cannot be; ``None`` when there is no field to cut. A read is started once per
+    key: the redraw it ends with finds the result (or the failure, remembered in ``side_failed``) and starts nothing."""
     from core.worker_bridge import run_off_thread
     from review.data import volume_mask
-    from review.data.dataset_dims import source_planes
-    from review.data.frame_load import field_stack
 
     ri = ctx.state.review_image
     fields = _fields(ctx)
     if fields is None:
         return None
-    well, fov, tp, raw_ref, mask_ref = fields
-    key = _key(ctx, well, fov, tp, raw_ref, mask_ref)
+    well, fov, tp, stack_ref, mask_ref = fields
+    key = _key(ctx, well, fov, tp, stack_ref, mask_ref)
     if ri.side_data is not None and ri.side_data[0] == key:
         return ri.side_data[1], ri.side_data[2]
-    volume = volume_mask.is_volume(ctx) and mask_ref is not None
+    if ri.side_failed == key:
+        return sv.UNREADABLE
     if ri.side_loading == key:
-        return None
+        return sv.READING
+    volume = volume_mask.is_volume(ctx) and mask_ref is not None
     ri.side_loading = key
     bridge = None
 
-    def landed(_result=None) -> None:
+    def landed(result=None) -> None:
         if bridge in ri.side_bridges:
             ri.side_bridges.remove(bridge)
         if ri.side_loading != key:
-            return
+            return                                      # another field is shown now: this one is not drawn
         ri.side_loading = None
-        with swallow("Side views: reading the stack failed", level=logging.WARNING):
-            stack = field_stack(raw_ref)
-            labels = None
-            if volume:
-                found = volume_mask.label_stack(ctx, mask_ref, well, fov, tp)
-                labels = found[0] if found is not None else None
-            if stack is not None:
-                ri.side_data = (key, stack, labels)
+        if isinstance(result, tuple):
+            ri.side_data = (key, result[0], result[1])
+        else:
+            if isinstance(result, str):
+                _logger.warning("Side views: reading the stack failed: %s", result)
+            ri.side_failed = key                        # not read again until the field (the key) changes
         if ri.side_views:
             _redraw_page(ctx)
 
-    bridge = run_off_thread(lambda: _read(raw_ref, mask_ref, volume, source_planes(ctx)[0]), on_done=landed, on_failed=landed)
+    bridge = run_off_thread(lambda: _assemble(ctx, stack_ref, mask_ref, volume, well, fov, tp), on_done=landed, on_failed=landed)
     ri.side_bridges.append(bridge)
-    return None
+    return sv.READING
+
+
+def wait_for_reads(ctx, timeout_s: float = 10.0) -> None:
+    """Let the reads under way land (a read that outlives its page reads files that are gone). For a page's teardown."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    ri = ctx.state.review_image
+    end = time.monotonic() + timeout_s
+    while ri.side_bridges and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
 
 
 # ── drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -281,8 +333,8 @@ def _plane(ctx, depth: int) -> int | None:
 
 def _inputs(ctx) -> tuple | None:
     """``(SideInputs, Region)`` for the shown frame, or ``None`` when the image is not drawn or the stack is not read (yet)."""
-    from review.data.dataset_dims import dataset_scale
     from review.core.side_views_figure import SideInputs
+    from review.data.dataset_dims import dataset_scale, source_planes
 
     ri = ctx.state.review_image
     rt = ctx.runtime.review_image
@@ -290,10 +342,13 @@ def _inputs(ctx) -> tuple | None:
     if rgb is None or not ri.side_views:
         return None
     h, w = rgb.shape[:2]
-    data = _data(ctx)
+    message = sv.uneven_planes(source_planes(ctx)[0])
+    data = None if message else _data(ctx)
+    if isinstance(data, str):
+        message, data = data, None
     stack, labels = data if data is not None else (None, None)
     if stack is not None and stack.shape[1:] != (h, w):
-        stack, labels = None, None                       # not this image's stack (a nanowell montage): nothing to cut
+        stack, labels, message = None, None, sv.MISMATCH  # not this image's stack (a nanowell montage): nothing to cut
     if labels is not None and labels.shape != stack.shape:
         labels = None
     sel = _HOOKS["focused_nucleus"](ctx)
@@ -311,7 +366,7 @@ def _inputs(ctx) -> tuple | None:
     lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
     inp = SideInputs(rgb=rgb, cuts=cuts, depth=depth, plane=_plane(ctx, depth) if cuts is not None else None,
                      plane_numbers=getattr(zf, "numbers", None), aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane,
-                     lut=lut, tint=ri.tint_color, included=ri.side_included, focused=sel, phone=ri.side_phone)
+                     lut=lut, tint=ri.tint_color, included=ri.side_included, focused=sel, phone=ri.side_phone, message=message)
     return inp, region
 
 
@@ -329,7 +384,7 @@ def _follow(ctx, sel, labels, mask2d) -> None:
     centre = sv.cell_centre(source, int(sel)) if source is not None else None
     if centre is None:
         return
-    ri.side_x, ri.side_y = centre[0], centre[1]
+    ri.side_x, ri.side_y = centre
     ri.side_followed_nid = int(sel)
 
 
@@ -342,6 +397,7 @@ def redraw(ctx) -> dict | None:
     canvas = ctx.widgets.get_or_none(CANVAS_KEY)
     if not ri.side_views or canvas is None or not shiboken6.isValid(canvas):
         return None
+    ri.side_sentence = ""
     made = _inputs(ctx)
     if made is None:
         return None
@@ -363,11 +419,14 @@ def _redraw_page(ctx) -> None:
 
 
 def _say(ctx, inp) -> None:
-    status = ctx.widgets.get_or_none("_review_image_status")
-    if status is None or inp.cuts is None:
-        return
+    """Put the side-views sentence (the cuts' status line, or the reason there are none) on the page's status line, and keep it
+    for :func:`say`."""
     ri = ctx.state.review_image
-    status.setText(replace_sentence(sv.status_line(inp.cuts), ri.side_base_text or status.text()))
+    ri.side_sentence = inp.message if inp.cuts is None else sv.status_line(inp.cuts)
+    status = ctx.widgets.get_or_none("_review_image_status")
+    if status is None or not ri.side_sentence:
+        return
+    status.setText(replace_sentence(ri.side_sentence, ri.side_base_text or status.text()))
 
 
 def replace_sentence(side: str, base: str) -> str:
@@ -382,20 +441,13 @@ def replace_sentence(side: str, base: str) -> str:
 
 def say(ctx, text: str) -> str:
     """The status text the page should show for *text* (what it was about to show): *text* itself with side views off or not
-    cut yet, else :func:`replace_sentence` of the side-views sentence. Remembers *text* so a click can say it again."""
+    drawn yet, else :func:`replace_sentence` of the side-views sentence of the last draw. Remembers *text* so a click can say it
+    again."""
     ri = ctx.state.review_image
     ri.side_base_text = text
-    if not ri.side_views:
+    if not ri.side_views or not ri.side_sentence:
         return text
-    data = ri.side_data
-    if data is None:
-        return text
-    h, w = ctx.runtime.review_image.base_rgb.shape[:2] if ctx.runtime.review_image.base_rgb is not None else (0, 0)
-    if not w:
-        return text
-    x, y = sv.clamp_point(ri.side_x if ri.side_x is not None else w // 2, ri.side_y if ri.side_y is not None else h // 2, w, h)
-    region = sv.visible_region(w, h, ri.zoom, (x, y))
-    return replace_sentence(sv.status_line(sv.SideCuts(np.empty((0, 0)), np.empty((0, 0)), None, None, region, x, y, ri.side_mode)), text)
+    return replace_sentence(ri.side_sentence, text)
 
 
 # ── the pointer ──────────────────────────────────────────────────────────────────────────────────────────────────

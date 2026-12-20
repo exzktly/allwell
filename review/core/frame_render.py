@@ -157,3 +157,11 @@ def tint_rgb(base: np.ndarray, tint) -> np.ndarray:
         rgb[..., 1] = np.clip(base_f * (tg / 255.0), 0, 255).astype(np.uint8)
         rgb[..., 2] = np.clip(base_f * (tb / 255.0), 0, 255).astype(np.uint8)
     return rgb
+
+
+def lut_to_u8(arr: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """*arr* stretched from the display range ``[lo, hi]`` to ``uint8`` (values outside are clipped): the one brightness rule of
+    the Segmentation image and its side views' strips. An empty range (``hi <= lo``) is read as one grey level wide."""
+    if hi <= lo:
+        hi = lo + 1.0
+    return ((np.clip(np.asarray(arr, dtype=np.float32), lo, hi) - lo) / (hi - lo) * 255).astype(np.uint8)

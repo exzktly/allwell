@@ -81,21 +81,20 @@ def test_the_visible_region_is_centred_on_the_crosshair_and_kept_inside_the_imag
     assert sv.visible_region(2048, 2048, 4.0, (10, 2040)) == sv.Region(0, 512, 1536, 2048)
 
 
-def test_cell_centre_reads_pixels_in_2d_and_voxels_in_3d():
+def test_cell_centre_is_the_apps_centroid_of_the_cell_in_2d_and_3d():
+    from pipeline.zstack_cells import cell_centroids_3d
+
     stack = np.zeros((5, 10, 12), np.int32)
     stack[1:4, 2:6, 3:9] = 7                          # planes 1..3, rows 2..5, columns 3..8
-    assert sv.cell_centre(stack, 7) == (6, 4, 2)      # the middle of three planes is plane 2
-    assert sv.cell_centre(stack[2], 7) == (6, 4, None)
+    assert sv.cell_centre(stack, 7) == (6, 4)         # the mean of the voxels' x (3..8 -> 5.5, rounded to 6) and y (2..5 -> 3.5 -> 4)
+    assert sv.cell_centre(stack[2], 7) == (6, 4)
     assert sv.cell_centre(stack, 8) is None
-
-
-def test_boundaries_are_the_pixels_a_neighbour_disagrees_with_and_can_be_one_cell():
-    lab = np.zeros((7, 7), np.int32)
-    lab[1:6, 1:6] = 1
-    lab[3, 3] = 2
-    ring = sv.boundaries(lab)
-    assert ring[1, 1] and ring[1, 3] and not ring[2, 2] and ring[3, 3]
-    assert not sv.boundaries(lab, only=2)[1, 1] and sv.boundaries(lab, only=2)[3, 3]
+    # An L-shaped cell: its centroid is the mean of its pixels, not the middle of its bounding box (3, 3).
+    shape = np.zeros((8, 8), np.int32)
+    shape[0:7, 0] = 3
+    shape[6, 0:7] = 3
+    z, y, x = cell_centroids_3d(shape[None], np.array([3]))[0]
+    assert sv.cell_centre(shape, 3) == (int(round(x)), int(round(y))) and sv.cell_centre(shape, 3) != (3, 3)
 
 
 # ── the Z stretch (Q161) ─────────────────────────────────────────────────────────────────────────────────────────
@@ -118,22 +117,22 @@ def test_the_plan_stretches_a_thin_strip_and_prints_it():
     plan = sv.plan_stretch(11, aspect, 1.47, 2.0)
     assert (plan.factor, plan.known) == (2, True)
     assert plan.aspect == pytest.approx(2 * aspect)
-    assert sv.stretch_lines(plan) == ["Z stretched ×2", "true: 2 µm per plane"]
+    assert sv.stretch_lines(plan) == ["Z stretched ×2", "true: 2.0 µm per plane"]
 
 
 def test_a_tall_enough_strip_is_at_true_scale_and_says_so():
     plan = sv.plan_stretch(11, sv.plane_aspect(0.65, 2.0), 6.0, 2.0)
     assert plan.factor == 1 and plan.aspect == pytest.approx(2.0 / 0.65)
-    assert sv.stretch_lines(plan) == [sv.TRUE_SCALE, "true: 2 µm per plane"]
+    assert sv.stretch_lines(plan) == [sv.TRUE_SCALE, "true: 2.0 µm per plane"]
 
 
 def test_an_unrecorded_z_step_draws_one_plane_one_pixel_and_says_it_is_unknown():
     for um_px, um_plane in ((0.65, None), (None, 2.0), (0.65, 0.0), (0.65, float("nan"))):
         assert sv.plane_aspect(um_px, um_plane) is None
     plan = sv.plan_stretch(11, None, 1.47, None)
-    # Not true scale (that would claim a spacing) and not stretched (that would claim one too).
-    assert (plan.aspect, plan.factor, plan.known) == (1.0, 1, False)
-    assert sv.stretch_lines(plan) == ["Z spacing unknown: one plane per pixel row"]
+    # One plane is one image pixel tall, stretched by the same 96 px rule (11 planes at 1.47 px is 16 px: ×6), and said to be a guess.
+    assert (plan.aspect, plan.factor, plan.known) == (6.0, 6, False)
+    assert sv.stretch_lines(plan) == ["Z spacing unknown: planes drawn ×6"]
 
 
 def test_a_cut_file_s_plane_gap_scales_the_aspect():
@@ -147,8 +146,10 @@ def test_the_status_line_names_the_cut_or_the_region():
     cut = sv.side_cuts(stack, 5, 2, sv.whole(W, H), sv.CUT)
     assert sv.status_line(cut) == "Side views cut through x 5, y 2. Click the image to move the cut; , and . change the plane."
     big = sv.SideCuts(cut.xz, cut.yz, None, None, sv.Region(900, 1500, 400, 1000), 1204, 688, sv.MAX)
-    assert sv.status_line(big) == ("Side views show the brightest value over x 900–1,500, y 400–1,000. "
-                                   "Click the image to move the cut; , and . change the plane.")
+    # Inclusive ranges counted from 1 (columns 900 to 1,499 are x 901–1,500), and no click sentence: a click does not cut here.
+    assert sv.status_line(big) == "Side views show the brightest value over x 901–1,500, y 401–1,000."
+    assert sv.status_line(sv.SideCuts(cut.xz, cut.yz, None, None, sv.whole(48, 40), 1, 1, sv.MAX)) == (
+        "Side views show the brightest value over x 1–48, y 1–40.")
     assert sv.status_line(sv.SideCuts(cut.xz, cut.yz, None, None, sv.whole(2048, 2048), 1204, 688, sv.CUT)).startswith(
         "Side views cut through x 1,204, y 688.")
 
@@ -156,3 +157,14 @@ def test_the_status_line_names_the_cut_or_the_region():
 def test_the_readout_has_the_position_and_the_plane():
     assert sv.readout(1204, 688, 6) == ["x 1,204 · y 688", "plane 6"]
     assert sv.readout(1204, 688, None) == ["x 1,204 · y 688"]
+
+
+def test_an_unevenly_cut_dataset_is_refused_in_the_apps_plane_list_words_and_an_even_one_is_not():
+    assert sv.uneven_planes((2, 4, 7)) == "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8."
+    assert sv.uneven_planes((0, 2, 4)) == "" and sv.uneven_planes((1, 2, 3)) == ""      # one spacing describes them
+    assert sv.uneven_planes(None) == "" and sv.uneven_planes((3,)) == ""                 # no cut, or one plane
+
+
+def test_the_missing_states_have_the_approved_words():
+    assert (sv.READING, sv.UNREADABLE, sv.MISMATCH) == (
+        "Reading the stack…", "This field's stack could not be read.", "The stack does not match the image shown.")

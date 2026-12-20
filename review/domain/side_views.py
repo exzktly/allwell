@@ -33,8 +33,8 @@ MAX = "max"
 #: ``(mode, the words the *Side views show* choice offers for it)``, in the order the choice lists them.
 MODES = ((CUT, "Cut through the crosshair"), (MAX, "Max over the shown region"))
 
-#: Printed when the Z step (or the pixel size it is compared with) is not recorded.
-SPACING_UNKNOWN = "Z spacing unknown: one plane per pixel row"
+#: Printed (followed by the factor) when the Z step (or the pixel size it is compared with) is not recorded.
+SPACING_UNKNOWN = "Z spacing unknown: planes drawn ×"
 #: Printed when the strips are at true scale.
 TRUE_SCALE = "Z at true scale"
 #: What the Controls sheet says on a phone, where the YZ strip has no room.
@@ -126,30 +126,14 @@ def side_cuts(stack: np.ndarray, x: int, y: int, region: Region, mode: str, labe
     return SideCuts(xz, yz, xz_l, yz_l, r, x, y, mode)
 
 
-def cell_centre(labels: np.ndarray, nid: int) -> tuple[int, int, int | None] | None:
-    """``(x, y, plane)`` of cell *nid*: the centroid of its pixels in a 2-D label image (plane ``None``), or of its voxels in a
-    ``ZYX`` stack (plane: the middle of the planes it occupies, rounded down). ``None`` when the cell has no pixel here."""
-    hit = np.argwhere(np.asarray(labels) == int(nid))
-    if hit.size == 0:
-        return None
-    if labels.ndim == 2:
-        y, x = hit.mean(axis=0)
-        return int(round(x)), int(round(y)), None
-    planes = np.unique(hit[:, 0])
-    _z, y, x = hit.mean(axis=0)
-    return int(round(x)), int(round(y)), int(planes[(len(planes) - 1) // 2])
+def cell_centre(labels: np.ndarray, nid: int) -> tuple[int, int] | None:
+    """``(x, y)`` of cell *nid*: the mean of its voxels' (or, in a 2-D label image, pixels') coordinates, by the app's one rule for a
+    cell's centroid (``pipeline.zstack_cells.cell_centroids_3d``). ``None`` when the cell has no pixel here."""
+    from pipeline.zstack_cells import cell_centroids_3d
 
-
-def boundaries(labels: np.ndarray, only: int | None = None) -> np.ndarray:
-    """A boolean image: the pixels of a 2-D label image whose label differs from a 4-neighbour's (the page's own outline rule,
-    ``renderer.draw_review_image``), the cell *only* alone when given."""
-    lab = np.asarray(labels)
-    if only is not None:
-        lab = np.where(lab == int(only), lab, 0)
-    padded = np.pad(lab, 1, mode="constant", constant_values=0)
-    centre = padded[1:-1, 1:-1]
-    return (centre > 0) & ((centre != padded[:-2, 1:-1]) | (centre != padded[2:, 1:-1])
-                           | (centre != padded[1:-1, :-2]) | (centre != padded[1:-1, 2:]))
+    stack = np.asarray(labels)
+    _z, y, x = cell_centroids_3d(stack[None] if stack.ndim == 2 else stack, np.array([int(nid)]))[0]
+    return None if np.isnan(x) else (int(round(x)), int(round(y)))
 
 
 # ── the Z stretch (Q161) ─────────────────────────────────────────────────────────────────────────────────────────
@@ -189,32 +173,54 @@ class StretchPlan:
 
 def plan_stretch(depth: int, aspect: float | None, scale: float, um_per_plane: float | None = None) -> StretchPlan:
     """The stretch of a strip of *depth* planes, drawn with *scale* screen pixels to an image pixel. *aspect* is
-    :func:`plane_aspect`: ``None`` draws one plane one image pixel tall, unstretched and said to be unknown."""
-    if aspect is None:
-        return StretchPlan(1.0, 1, False, None)
-    factor = z_stretch(depth * aspect * scale)
-    return StretchPlan(aspect * factor, factor, True, um_per_plane)
+    :func:`plane_aspect`; ``None`` (the scale is not recorded) takes one plane one image pixel tall as the thing to stretch, by
+    the same rule, and says the spacing is unknown."""
+    known = aspect is not None
+    base = aspect if known else 1.0
+    factor = z_stretch(depth * base * scale)
+    return StretchPlan(base * factor, factor, known, um_per_plane if known else None)
 
 
 def stretch_lines(plan: StretchPlan) -> list[str]:
     """The lines printed in the figure's corner about Z: ``Z stretched ×3`` and ``true: 2.0 µm per plane``; ``Z at true scale``
-    and the same spacing when there is no stretch; the one sentence :data:`SPACING_UNKNOWN` when the scale is not recorded."""
+    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the scale is not recorded."""
     if not plan.known:
-        return [SPACING_UNKNOWN]
+        return [f"{SPACING_UNKNOWN}{plan.factor}"]
     head = f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE
-    return [head, f"true: {plan.um_per_plane:g} µm per plane"] if plan.um_per_plane is not None else [head]
+    return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
 
 
 # ── the words ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def status_line(cuts: SideCuts) -> str:
-    """The status line under the page while side views are on."""
+    """The status line under the page while side views are on. The ranges count from 1 and include both ends (columns 0 to 47
+    are ``x 1–48``), as a person counts pixels."""
     if cuts.mode == MAX:
         r = cuts.region
-        return (f"Side views show the brightest value over x {r.x0:,}–{r.x1:,}, y {r.y0:,}–{r.y1:,}. "
-                "Click the image to move the cut; , and . change the plane.")
+        return f"Side views show the brightest value over x {r.x0 + 1:,}–{r.x1:,}, y {r.y0 + 1:,}–{r.y1:,}."
     return (f"Side views cut through x {cuts.x:,}, y {cuts.y:,}. "
             "Click the image to move the cut; , and . change the plane.")
+
+
+# ── the strip area's missing states (Q180) ───────────────────────────────────────────────────────────────────────
+
+READING = "Reading the stack…"
+UNREADABLE = "This field's stack could not be read."
+MISMATCH = "The stack does not match the image shown."
+
+
+def uneven_planes(kept) -> str:
+    """``Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.`` for a dataset cut to planes *kept* (0-based
+    acquisition indices) that are not evenly spaced, ``""`` when one spacing describes them (or none was cut). The evenness is
+    ``util.acquisition_record.effective_z_step``'s, the rule a whole-volume run's Z step uses."""
+    from pipeline.zstack import plane_number
+    from util.acquisition_record import effective_z_step
+    from util.z_words import plane_list
+
+    if not kept or len(kept) < 2:
+        return ""
+    step, _reason = effective_z_step(1.0, kept)
+    return "" if step is not None else f"Side views need evenly spaced planes; this dataset keeps {plane_list(plane_number(i) for i in kept)}."
 
 
 def readout(x: int, y: int, plane_number: int | None) -> list[str]:

@@ -129,6 +129,10 @@ class ReviewImageState:
     #: delivers), the key a read is under way for, the ids of the included cells and the plane frame of the last refresh.
     side_data: tuple | None = None
     side_loading: object = None
+    #: The key of a field whose stack would not decode (never read again until the field changes), and the side-views sentence of
+    #: the last draw (the status line's first sentence while side views are shown).
+    side_failed: object = None
+    side_sentence: str = ""
     side_bridges: list = field(default_factory=list)
     side_included: frozenset | None = None
     side_zf: object = None
@@ -198,6 +202,8 @@ class ReviewImageState:
         self.z_warm.clear()
         self.side_data = None
         self.side_loading = None
+        self.side_failed = None
+        self.side_sentence = ""
         self.side_x = self.side_y = self.side_followed_nid = None
 
 

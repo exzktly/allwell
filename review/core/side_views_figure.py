@@ -52,6 +52,7 @@ class SideInputs:
     included: frozenset | None = None    # label ids drawn in a strip (``None``: all)
     focused: int | None = None           # the focused cell's label id
     phone: bool = False                  # XZ only
+    message: str = ""                    # drawn in the strips' place while they cannot be (reading, unreadable, mismatch, uneven)
 
 
 def _px(points_dpi: float, px: float) -> float:
@@ -87,13 +88,9 @@ def _rect(fig_w: float, fig_h: float, box: tuple) -> list[float]:
 
 
 def _normalised(arr: np.ndarray, lut: tuple[float, float], tint) -> np.ndarray:
-    from review.core.frame_render import tint_rgb
+    from review.core.frame_render import lut_to_u8, tint_rgb
 
-    lo, hi = lut
-    if hi <= lo:
-        hi = lo + 1.0
-    base = ((np.clip(np.asarray(arr, dtype=np.float32), lo, hi) - lo) / (hi - lo) * 255).astype(np.uint8)
-    return tint_rgb(base, tint)
+    return tint_rgb(lut_to_u8(arr, *lut), tint)
 
 
 def _outline(ax, cols, rows, labels: np.ndarray, *, included, focused, dpi: float, colour: str, focus_colour: str) -> None:
@@ -200,6 +197,10 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
             if inp.plane is not None:
                 ax_yz.axvline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _LINE_PX))
         _cross(ax_xy, cuts.x, cuts.y, region, _CROSS_GAP_PX / scale, accent, _px(dpi, _LINE_PX))
+    if cuts is None and inp.message:
+        left, top, bw, bh = lay["xz"]
+        fig.text((left + bw / 2) / fw, 1.0 - (top + max(bh, 24) / 2) / fh, inp.message, ha="center", va="center",
+                 color=theme.Colors.text_secondary, fontsize=9, wrap=True)
     text = corner_text(inp, plan)
     if cuts is not None:
         _draw_text(fig, ax_xz, lay, text, fw, fh)

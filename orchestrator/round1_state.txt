@@ -441,3 +441,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [08:42] R24 r2 ACCEPT → merged, R24+R27 done (63c7cf898). R28 follow-ups row; Sonnet R28 + Sonnet C2 r2 started.
 [08:49] R28 f5e026bd0 verified inline (45 passed), merged, done. Fast lane at dceea2dfa 86%: 2 failed + 1 error so far (nanowell roster, analyze phone progress, zstack_bar_phone chevrons). OOM kill of one 6.7 GB python at some point.
 [09:02] C2 r2 d6a408ef8 verified inline (2 passed), merged, done.
+[09:06] Fast lane dceea2dfa: 7 failed, hung 99%, SIGINT. green2 brief; Sonnet worker in .claude/worktrees/green2.
+[09:12] C3 done 9bab5bd11: 25/28; 3 real layout defects. c3_fix.md, Sonnet round 2 in .claude/worktrees/c3r2.

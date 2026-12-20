@@ -21,6 +21,7 @@ from review.features.tracking import controls, editor_view, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
+from review.features.tracking.viewer_view import BAND_KEY
 from ui import theme
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
@@ -96,6 +97,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
     band = ControlBand(plot_area)
+    reg.register(BAND_KEY, band)          # the film's Z bar puts its phone *Show* item in it (viewer_view)
 
     view_bar = build_view_bar(ctx, st.view)
 

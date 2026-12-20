@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from core.weak_slot import connect_for_window_life
 from review.core.cell_focus import focus_cell, focused_cell, same_frame
 
 #: Attribute an axes carries its :class:`PlottedCells` on.
@@ -176,4 +177,6 @@ def wire_cell_picking(ctx, canvas, fig_of) -> None:
             canvas.draw_idle()
 
     canvas.mpl_connect("button_press_event", _on_press)
-    ctx.bus.focused_cell_changed.connect(_repaint)
+    # The bus belongs to the context and Qt holds a connected callable where the collector cannot see, so the handler (which
+    # reaches the canvas, and through it the context) is let go of when the window is deleted.
+    connect_for_window_life(ctx, ctx.bus.focused_cell_changed, _repaint)

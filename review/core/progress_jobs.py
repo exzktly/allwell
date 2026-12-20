@@ -253,8 +253,19 @@ class _Runner(QObject):
         self._start_next()
 
     def keep_thread(self, thread: QThread) -> None:
+        self._forget_finished_threads()
         self._threads.add(thread)
-        thread.finished.connect(lambda t=thread: self._threads.discard(t))
+        # A bound method of this QObject, never a lambda: Qt holds a connected callable strongly and Python's collector cannot see
+        # through that hold, so ``lambda t=thread: self._threads.discard(t)`` named the thread (its default argument) and this
+        # runner (and through it the window) from the thread's own signal, and nothing could free either once the job had ended.
+        thread.finished.connect(self._forget_finished_threads)
+
+    @Slot()
+    def _forget_finished_threads(self) -> None:
+        """Drop every job thread that has returned (the finished signal arrives while the thread is still ending, so it is the
+        next call that sees it done, and :meth:`stop` waits on whatever still runs)."""
+        for thread in [t for t in self._threads if not _alive(t) or t.isFinished()]:
+            self._threads.discard(thread)
 
     def stop(self) -> None:
         """Teardown: drop the queue, cancel the job in flight, close the popup."""

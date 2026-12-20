@@ -48,6 +48,7 @@ from PySide6.QtWidgets import QWidget
 from core import phone_layout
 from core import app_settings as _settings
 from core.safe import swallowed
+from core.weak_slot import weak_ctx_slot
 from ui import theme
 from widgets.docked_panel import DockedPanel
 from widgets.inspector import Inspector
@@ -117,8 +118,9 @@ class InspectorHost(QObject):
         self._ctx = ctx
         self.inspector = Inspector()
         self.inspector.setTabs(list(TABS))
-        self.inspector.closeRequested.connect(lambda: close(ctx))
-        self.inspector.tabChanged.connect(lambda _key: _notify(ctx))
+        # The inspector is a widget no parent owns, so its connections outlive the window unless they name the context weakly.
+        self.inspector.closeRequested.connect(weak_ctx_slot(ctx, close))
+        self.inspector.tabChanged.connect(weak_ctx_slot(ctx, lambda live, _key: _notify(live)))
         #: The leaf the inspector was last filled from.
         self.leaf = ""
         #: Whether the user wants the desk column open: it closes itself on a

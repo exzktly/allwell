@@ -26,10 +26,14 @@ from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import ZRead, ZView, is_look_only, measured_read, volume_default_plane
 
-__all__ = ["cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "footprints", "is_volume", "look_only", "open_on_plane", "plane_slice", "projection",
+__all__ = ["PROJECTION_CACHE_KEY", "cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "footprints", "is_volume", "look_only", "open_on_plane", "plane_slice", "projection",
            "shown_plane", "stack_of"]
 
 _logger = logging.getLogger("review")
+
+#: The Image Table's frame cache holds the projection of the one field last drawn under this key, as ``(field key, (labels,
+#: outline) or None)``: not a pixel array of its own name, so the idle-memory release names the key to free and count it.
+PROJECTION_CACHE_KEY = ("", "__projection__", "raw")
 
 
 def is_volume(ctx) -> bool:

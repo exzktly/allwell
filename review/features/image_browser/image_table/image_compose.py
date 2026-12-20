@@ -195,14 +195,11 @@ def _volume_labels(ctx, cache, well, tp, fov, view, drop=frozenset()):
         # A copy: the edited stack's page is the one kept for the field, and the inclusion filter writes into what it is given.
         return drop_excluded_labels(np.array(volume_mask.edit_mask(ctx, ref, well, fov, tp, arr, plane)), drop), None
     key = (well, str(tp), str(fov), getattr(ref, "full_path_str", id(ref)), mask_signature(ctx, well), tuple(sorted(drop)))
-    held = cache.get(_PROJECTION_KEY)
+    held = cache.get(volume_mask.PROJECTION_CACHE_KEY)
     if held is None or held[0] != key:
         found = volume_mask.projection(ctx, ref, well, fov, tp, drop)
-        held = cache[_PROJECTION_KEY] = (key, found)
+        held = cache[volume_mask.PROJECTION_CACHE_KEY] = (key, found)
     return held[1] if held[1] is not None else (None, None)
-
-
-_PROJECTION_KEY = ("", "__projection__", "raw")
 
 
 def _page_numbers(ctx, cache, well, tp, fov) -> tuple[int, ...] | None:
@@ -562,7 +559,9 @@ def _compose_image_table_rgb(
                 (center != padded[1:-1, :-2]) |
                 (center != padded[1:-1, 2:])
             )
-            if outline is not None and _np.shape(outline) == boundary.shape:
+            if outline is not None:
+                # A projection's per-cell footprints, read from the stack the label image came from and cropped as it was, so
+                # the two have one shape; a mismatch raises (boolean index) rather than drawing something else.
                 boundary = _np.asarray(outline, dtype=bool)
             if look_only:
                 boundary = boundary & look_only_dash_mask(*boundary.shape)

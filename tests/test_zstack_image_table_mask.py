@@ -248,3 +248,75 @@ def test_the_hover_leads_with_measured_only_where_the_outline_is_dashed(tmp_path
             ctx.state.dataset.pipeline_info["z"]["handling"] = "plane"
         assert IC.measured_mfi_suffix(ctx, suffix) == expected, (chip, volume)
     assert IC.measured_mfi_suffix(ctx, "") == ""
+
+
+def test_a_projection_read_with_an_exclusion_leaves_the_kept_edited_stack_alone(tmp_path, monkeypatch):
+    """The inclusion filter writes into what it is given; a projection hands it a copy, not the field's kept edited stack."""
+    from review.data import inclusion
+
+    _register_plane_edit(2)
+    ctx, cache = _world(tmp_path, plane="max")
+    ref = cache[("A01", "__mask__", "raw")][("F001", "0")]
+    before = np.array(volume_mask.edited_stack(ctx, ref, "A01", "F001", "0")[0])
+    assert 2 in before
+    monkeypatch.setattr(inclusion, "excluded_nids_for_frame", lambda *a, **k: frozenset({2}))
+    assert _ids(_at(ctx, cache)) == [1, 9]
+    assert np.array_equal(volume_mask.edited_stack(ctx, ref, "A01", "F001", "0")[0], before)
+
+
+def test_a_projection_follows_the_corrections_file_changing_between_two_reads(tmp_path):
+    """The projection is kept for the field last asked; a saved edit changes the corrections' state, which is part of its key."""
+    def draw_on(plane, value, state):
+        def edit(ctx, well, fov, tp, original, plane_indices=None):
+            if plane_indices is None:
+                return original
+            out = np.array(original)
+            out[tuple(plane_indices).index(plane)][EDIT] = value
+            return out
+        mask_source.register_mask_source(edit, lambda ctx, well: state)
+
+    draw_on(1, 8, "first")
+    ctx, cache = _world(tmp_path, plane="max")
+    assert _ids(_at(ctx, cache)) == [1, 2, 8]
+    draw_on(1, 9, "second")                             # a saved edit: the same field, another state of the corrections
+    assert _ids(_at(ctx, cache)) == [1, 2, 9]
+    assert _ids(_at(ctx, cache)) == [1, 2, 9]
+
+
+def test_a_projection_is_cropped_with_its_label_image_and_outlined_by_footprint(tmp_path):
+    """Through ``cell_display_rgb`` with the table's real crop tool: the footprint outline is cropped as the labels are, and what is
+    drawn is that outline dashed. Cell 3 overlaps cell 1 on the last plane, so the maximum's own boundaries (where 3 replaces 1)
+    are not the footprints' outlines: a fallback to them is told apart."""
+    from review.data.crop_tool import CropTool
+    from ui.dash_mask import look_only_dash_mask
+
+    ctx, cache = _world(tmp_path, plane="max")
+    ref = cache[("A01", "__mask__", "raw")][("F001", "0")]
+    stack = _labels((0, 1, 2, 3, 4))
+    stack[4][_disc(8, 12)] = 3
+    write_stack(ref.disk_path, stack, z_step_um=None, plane_indices=[0, 1, 2, 3, 4])
+    D.invalidate_decode_cache()
+    crop = CropTool()
+    crop.set_crop((2, 3, 22, 27), notify=False)
+    ctx.state.image_table.channel_opts["DAPI"] = {"render": "raw", "boundary": True}
+    cell = {"well": "A01", "chan": "DAPI", "tp": "0", "fov": "F001"}
+    rgb = IC.cell_display_rgb(ctx, cache, cell, 0, crop, np.full((H, W), 5.0, np.float32))
+    from pipeline.zstack_cells import footprint_outlines
+
+    footprints = footprint_outlines(stack)[2:22, 3:27]
+    assert rgb.shape[:2] == footprints.shape
+    assert np.array_equal(np.all(rgb == 255, axis=-1), footprints & look_only_dash_mask(*footprints.shape))
+
+
+def test_the_idle_release_frees_and_counts_the_projection_the_table_keeps(tmp_path):
+    """The projection of the field last drawn sits in the table's frame cache under a key that is not a pixel array; the idle-memory
+    release (``review.core.idle_memory``) drops it and counts its label image and outline."""
+    from review.core import idle_memory
+
+    ctx, cache = _world(tmp_path, plane="max")
+    ctx.state.image_table.image_cache = cache
+    labels, outline = IC._volume_labels(ctx, cache, "A01", "0", "F001", IC.pinned_z_view(ctx))
+    assert volume_mask.PROJECTION_CACHE_KEY in cache
+    assert idle_memory._drop_image_table_frames(ctx) == labels.nbytes + outline.nbytes > 0
+    assert volume_mask.PROJECTION_CACHE_KEY not in cache
+    assert ("A01", "__mask__", "raw") in cache and ("A01", "dapi", "raw") in cache      # the file inventories stay

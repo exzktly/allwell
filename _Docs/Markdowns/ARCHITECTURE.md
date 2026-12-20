@@ -25731,7 +25731,10 @@ per-field checkpoints, resume). The path, in order:
   in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
   footprint of `round(8 / pixel_um)` pixels in XY and `max(1, round(8 / z_um))` planes in Z (`SEED_SPACING_UM`, the 2-D
   `min_distance` over the same physical reach), after the volume is smoothed with a Gaussian of `SMOOTHING_SIGMA_UM` (0.6 µm along
-  each axis, in its voxels) and before it is thresholded. The footprint is too large for a maximum filter at a fine pixel
+  each axis, in its voxels) and before it is thresholded. A plane holding no signal is never labelled: the Z smoothing spreads
+  its neighbours onto it and Li's threshold can lie below that blur, so the mask is cut to the planes on which the same method's
+  threshold on the unsmoothed volume (`_foreground` of the raw volume) is reached by at least one voxel. The gate judges a whole plane,
+  so a dim object's halo on a plane another object occupies is still labelled (pinned in `tests/test_zstack_classical3d.py`). The footprint is too large for a maximum filter at a fine pixel
   size (53,000 voxels at 0.202 µm), so `_seeds` keeps the voxels that are the largest within the box inscribed in it
   (a separable filter) and compares only those with the whole footprint. A voxel that is the largest within the footprint is a seed only if it is also a regional maximum of the distance (`skimage.morphology.local_maxima`, plateaus included), so the far end of a level plateau that rises into a higher voxel beyond the footprint's reach (a column touching the volume's edge) is not a second seed. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one

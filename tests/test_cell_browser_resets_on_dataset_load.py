@@ -633,11 +633,17 @@ def test_a_split_view_selection_lacking_a_kept_column_says_why_the_gallery_is_em
     pytest.param(["A1", "B1"], "0.1", "criteria", id="a-selected-well-has-it"),
     pytest.param(["A1"], "", "criteria", id="the-row-sets-no-bound"),
     pytest.param(["A1"], "0.1", "gates", id="the-source-ignores-the-criteria"),
+    pytest.param(["A1"], "0.1", "set:mine", id="a-saved-set-ignores-the-criteria"),
 ])
 def test_the_reason_is_not_said_when_it_is_not_the_reason(qtbot, world, monkeypatch, selected, bound, source):
     """The sentence appears only when the column's absence is what empties the gallery. The wrong implementation: saying
-    it for every kept criterion, whatever the selection, the bounds or the Source."""
+    it for every kept criterion, whatever the selection, the bounds or the Source (a gate or a saved set ignores the
+    criteria, so an empty gallery there says the Source's own hint)."""
+    from review.core import cell_sets
+
     ctx = _page(qtbot, world, "Cell Browser")
+    if source.startswith("set:"):
+        assert cell_sets.add_set(ctx, [(WELL, "001", "00h00m", "2")], name=source[len("set:"):]) is not None
     said = _kept_criterion_on_solidity(ctx, monkeypatch, selected=selected, bound=bound)
     cb = ctx.runtime.cell_browser
     cb.source_cb.blockSignals(True)
@@ -646,6 +652,9 @@ def test_the_reason_is_not_said_when_it_is_not_the_reason(qtbot, world, monkeypa
     _split_selection_changed(ctx)
     said += _refresh(ctx)
     assert not any("selected wells have no" in m for m in said), said
+    if source.startswith("set:"):
+        assert ctx.runtime.cell_browser.state.saved_cells == "mine"
+        assert any(m.startswith("None of the cells saved as") for m in said), said
 
 
 def test_the_page_refresh_joins_the_reason_between_the_criteria_and_sort_removals(qtbot, world, monkeypatch):
@@ -753,3 +762,22 @@ def test_a_gallery_showing_cells_is_not_called_empty(qtbot, world, monkeypatch):
     monkeypatch.setattr(ctx.state.selection, "selected_wells", ["A1"])
     said += _refresh(ctx)
     assert not any("selected wells have no" in m for m in said), said
+
+
+def test_a_note_held_for_a_superseded_page_is_not_said_with_the_next_collect(qtbot, world, monkeypatch):
+    """A refresh removes a row while a page draws, so its sentence is held for that page; a Generate then supersedes
+    the page before it finishes. The new collect removed nothing, so its count is said alone. The wrong
+    implementation: leaving the held note on the state, so the Generate's count carries a removal it did not make."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    _criterion_on_a_deleted_ratio(ctx)
+    cb.state.loading_page = True                          # a page is drawing
+    said = _refresh(ctx)
+    assert said == [_RATIO_GONE] and cb.state.pending_note == _RATIO_GONE
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: [_cell()])
+    ctx.state.channel.fluor_channels = ctx.state.channel.fluor_channels or ["GFP"]
+    cb.state.loading_page = False
+    C.apply_filters(ctx)                                  # Generate: a new collect, the old page superseded
+    qtbot.waitUntil(lambda: not cb.state.loading_page, timeout=10000)
+    assert said[-1] == f"{C.count_text(cb.state)}."
+    assert cb.state.pending_note == ""

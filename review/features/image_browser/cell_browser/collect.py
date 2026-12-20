@@ -260,15 +260,13 @@ def enumerate_properties(ctx) -> list[tuple[str, str]]:
             for key in intensity_keys():
                 col = f"{ch}_{key}"
                 if col in df.columns:
-                    parts = split_metric_col(col)
-                    out.append((col, parts[2] if parts else col))
+                    out.append((col, property_label(col)))
         for ch in detect_smfish_channels(df):
             col = f"{ch}_smfish_count"
             parts = split_metric_col(col)
             out.append((col, parts[2] if parts else f"{ch.upper()} (spots)"))
-        from review.domain.size_classes import shape_column_label
         for col in detect_shape_features(df):
-            out.append((col, shape_column_label(col)))
+            out.append((col, property_label(col)))
     # Ratios are virtual columns (no df column); offer every defined ratio.
     ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     for key, ratio in ratios.items():

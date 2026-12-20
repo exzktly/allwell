@@ -168,6 +168,8 @@ def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) 
         binder = getattr(ctx.runtime.cell_browser, "binder", None)
         if binder is not None:
             binder.flush_text()
+    # A note held for a page this collect supersedes belongs to that page: this collect says its own (``say_note``).
+    st.pending_note = ""
     st.criteria = read_criteria(ctx)
     st.timepoints = read_timepoints(ctx)
     st.fovs = read_fovs(ctx)

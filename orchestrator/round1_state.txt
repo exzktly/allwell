@@ -412,3 +412,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [02:14] restart. G2 r6 merged 8771719af, G2 done e1f1ecf60 (296 passed). K8 REJECT -> k8_fix.md; Sonnet K8 r2 + Sonnet N12 starting. Deleted-tree diag br9eia0aa (temp edit to test_track_feature_removable.py, do not commit).
 [03:01] test_track_feature_removable whole file 12 passed; pushed d5c35da29. N12 built 1324e37f1 -> Opus review. K8 r2 Sonnet running.
 [03:02] N12 REJECT -> n12_fix.md; Sonnet r2 starting.
+[03:13] N12 r2 accepted inline, merged, done; pushed. Waiting K8 r2.

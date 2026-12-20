@@ -29326,7 +29326,7 @@ you're in before you type the command.
   `tests/test_zstack_bar_phone.py`, the UI-lane geometry, and `tests/test_zstack_plane_drag.py`,
   the behaviour of a vertical drag). The Nanowells page has a Z bar too, but the `stacks` dataset
   carries no nanowell record, so its pages are on `EMPTY` with that reason and the tour has no
-  Nanowells plane-2 stop (`tests/test_zstack_nanowell_bar.py` holds that bar). The Z bar's *Show*
+  Nanowells plane-2 stop (`tests/test_zstack_nanowell_bar.py` holds that bar). `tests/test_zstack_nanowell_volume_app.py` is the slow-lane file that loads a whole-volume run's tables, a whole-volume run's three-plane tiles and a `max` run's three-plane tiles into a real `ReviewApp` (three constructions, in no roster: a full-app file is exempt from them). It checks the cell volume metric and what each view draws with it, a saved plot's restore of it, and the Array view's Z bar at Full resolution stepped with `.` on the whole-volume run (opening on its middle plane) and, as a control, on the `max` run (opening on As measured). The Z bar's *Show*
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,

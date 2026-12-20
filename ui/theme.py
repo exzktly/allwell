@@ -283,6 +283,11 @@ class Colors:
     # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and on the cell's card carry
     # the state as well, so colour is never the only signal.
     track_linked       = "#AAAAAA"
+    # Where a tracked cell is on a plane its object does not occupy (the film of a whole-volume run draws its footprint there,
+    # one thin line, no halo): a muted steel blue, quieter than every link ink above so the solid outline on the planes the cell
+    # does occupy reads as the stronger of the two, not a grey (the crop is drawn in greys, and a grey line would be lost in a
+    # grey cell) and not near the cyan of ``track_no_parent``. Measured 5.6:1 against black, the dark background a crop is drawn on.
+    track_off_plane    = "#6F86A0"
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#C40014"
     track_no_parent_no_daughter = "#BA66FC"

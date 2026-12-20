@@ -132,12 +132,12 @@ def link_ink(state: str) -> str:
 
 
 def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
-             dashed: bool = False) -> QImage:
+             dashed: bool = False, faint: bool = False) -> QImage:
     """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in the ink
     of its link *state* (``track_linked`` for a linked cell) over a dark halo when the mask is there, drawn *size* pixels
     a side (:func:`film_compute.draw_size`; the window's own size when not given). The only place a frame of the track on show becomes pixels, so a
     test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
-    return _paint(frame, crop, mask_crop, window, state, size, dashed)
+    return _paint(frame, crop, mask_crop, window, state, size, dashed, faint=faint)
 
 
 def _rgb(ink: str) -> list[int]:
@@ -146,13 +146,15 @@ def _rgb(ink: str) -> list[int]:
 
 
 def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
-           dashed: bool = False) -> QImage:
+           dashed: bool = False, *, faint: bool = False) -> QImage:
     """*crop* in grey against *window*, enlarged to *size* pixels a side with the screen's own smoothing, with the nucleus outlined
     in the ink of *state* when the mask is there. Every outline sits on a dark halo (``ink_dark``) one picture pixel
     wider on each side (:func:`film_compute.outline_and_halo`): the grey Linked ink is close to a bright cell's own
     grey, and the halo keeps it apart from the cell. The outline and halo are drawn at the size the picture is shown, so
     the halo is one display pixel and is never smoothed into the cell by the screen. A projection's footprint (*dashed*) is
-    look-only and is drawn on every other diagonal band, as every look-only outline in Review is (``ui.dash_mask``)."""
+    look-only and is drawn on every other diagonal band, as every look-only outline in Review is (``ui.dash_mask``). A *faint*
+    outline is the tracked cell's footprint on a plane its object does not occupy (the mark of where it is, §6.14): one line in
+    the theme's ``track_off_plane`` ink, with no halo, in place of the link state's ink on a halo."""
     k = int(size) if size else int(np.shape(crop)[0])
     grey = (film_compute.enlarge(normalise(crop, window), k) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)
@@ -161,8 +163,11 @@ def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITH
         if dashed:
             dash = look_only_dash_mask(k, k)
             line, halo = line & dash, halo & dash
-        rgb[halo] = _rgb(theme.Colors.ink_dark)
-        rgb[line] = _rgb(link_ink(state))
+        if faint:
+            rgb[line] = _rgb(theme.Colors.track_off_plane)
+        else:
+            rgb[halo] = _rgb(theme.Colors.ink_dark)
+            rgb[line] = _rgb(link_ink(state))
     rgb = np.ascontiguousarray(rgb)
     h, w, _ = rgb.shape
     return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
@@ -1058,7 +1063,7 @@ class TrackViewer(QWidget):
                 card.problem = ""
                 card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window,
                                                             self.state_of(card.frame) or link_state_compute.NEITHER,
-                                                            self._icon_size(card.button, hit.crop), hit.dashed))))
+                                                            self._icon_size(card.button, hit.crop), hit.dashed, faint=hit.faint))))
                 card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}\n{self.state_text(card.frame)}")
 
     def _remember(self, loaded: Loaded, side: int | None = None) -> None:
@@ -1406,7 +1411,7 @@ class TrackViewer(QWidget):
                 if loaded is not None and loaded.crop is not None and i < len(self._thumbs):
                     image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window,
                                      self.state_of(loaded.frame) or link_state_compute.NEITHER,
-                                     self._icon_size(self._thumbs[i], loaded.crop), loaded.dashed)
+                                     self._icon_size(self._thumbs[i], loaded.crop), loaded.dashed, loaded.faint)
                     self._thumbs[i].setIcon(QIcon(QPixmap.fromImage(image)))
         self._update_note()
         self._brightness_text()
@@ -1504,7 +1509,7 @@ class TrackViewer(QWidget):
             return
         state = self.state_of(loaded.frame)
         image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
-                         self._frame_size(), loaded.dashed)
+                         self._frame_size(), loaded.dashed, loaded.faint)
         bar = film_compute.scale_bar(self._um_per_px, self._side)
         caption = f"{tp} · {self._time_text(self._pos)}"
         if state is not None and state != link_state_compute.NEITHER:

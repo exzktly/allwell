@@ -91,6 +91,9 @@ class ShownMask:
     #: The ``ZYX`` stack under a projection (each cell's own footprint is drawn from it, dashed); ``None`` for a plane and for a
     #: run of one image per field.
     footprints: np.ndarray | None = None
+    #: The ``ZYX`` stack under a **measured plane** of a whole-volume run: where a cell the plane does not hold lies (its footprint),
+    #: for the faint mark the film draws there; ``None`` under a projection, an unmeasured plane and a run of one image per field.
+    elsewhere: np.ndarray | None = None
 
 
 def shown_mask(ctx, cache: dict, well: str, fov: str, timepoint: str, z: TrackZ = TRACKING_Z,
@@ -108,7 +111,7 @@ def shown_mask(ctx, cache: dict, well: str, fov: str, timepoint: str, z: TrackZ 
     if z.projection:
         return ShownMask(stack.max(axis=0), stack)
     if z.plane in planes:
-        return ShownMask(stack[planes.index(z.plane)])
+        return ShownMask(stack[planes.index(z.plane)], elsewhere=stack)
     return ShownMask(np.zeros(stack.shape[1:], dtype=stack.dtype))          # a plane the run did not measure: no outlines (§6.14 rule 5)
 
 

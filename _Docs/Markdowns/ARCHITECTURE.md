@@ -19320,7 +19320,11 @@ Image Browser's Segmentation page changes it). It opens on the middle measured p
 page's own opening). The film (`_film_load.load_frames`) and the editor (`editor_view.read_frame`) read the frame through
 `_frame_masks.frame_image` (`frame_load.load_frame_array` at the plane, by acquisition index) and the mask through
 `_frame_masks.shown_mask`: a plane is the page of the **edited whole stack** (`volume_mask.edited_stack`, the one Segmentation reads, so
-both draw the same plane of the same cell), a plane the run did not measure is an empty label image (its image, no outlines), and a
+both draw the same plane of the same cell; `ShownMask.elsewhere` carries the whole stack so that, on a measured plane the tracked
+cell's object does not occupy, the film draws its footprint there in the one faint ink `Colors.track_off_plane` — `Loaded.faint`,
+one thin line, no halo — and not nothing, which would read like a plane with no mask at all; occupancy is read from the voxels of the
+edited stack, as `volume_mask.cell_plane_span` reads it, not from the cell table's centroid), a plane the run did not measure is an
+empty label image (its image, no outlines, no faint mark), and a
 projection is the maximum of the planes' labels plus the stack itself, from which each cell's own footprint
 (`pipeline.zstack_cells.cell_footprints`) is drawn **dashed** with the shared look-only rule (`ui.dash_mask.look_only_dash_mask`;
 `Loaded.dashed` in the film, `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`

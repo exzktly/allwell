@@ -170,6 +170,68 @@ def test_an_unmeasured_plane_shows_its_image_with_no_outlines(qtbot, tmp_path):
     assert not any(v.dashed for v in viewer._loaded.values())
 
 
+def _painted_frames(monkeypatch):
+    """``[(faint, image, bare)]``: every frame the film paints from now on, the ``faint`` flag it was given, the picture, and the same
+    picture with no outline (the image alone: a grey crop holds the grey of a link ink too, so the ink a frame *adds* is the
+    difference)."""
+    painted: list[tuple[bool, object, object]] = []
+    real = viewer_view._paint
+
+    def spy(frame, crop, mask_crop, window, *state, **kw):
+        image = real(frame, crop, mask_crop, window, *state, **kw)
+        painted.append((bool(kw.get("faint", False)), image, real(frame, crop, None, window, *state, **kw)))
+        return image
+
+    monkeypatch.setattr(viewer_view, "_paint", spy)
+    return painted
+
+
+def _pixels_of(image, ink: str) -> int:
+    """How many pixels of the QImage *image* are exactly the ``#RRGGBB`` *ink*."""
+    want = [int(ink.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    arr = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(image.height(), image.bytesPerLine())[:, : image.width() * 3]
+    return int((arr.reshape(image.height(), image.width(), 3) == want).all(axis=-1).sum())
+
+
+def _ink_added(painted_frame, ink: str) -> int:
+    """How many more pixels of *ink* the outline put in a painted frame than the bare image holds."""
+    _faint, image, bare = painted_frame
+    return _pixels_of(image, ink) - _pixels_of(bare, ink)
+
+
+def _link_ink_added(painted_frame) -> int:
+    """The same for any of the five link-state inks."""
+    return sum(_ink_added(painted_frame, viewer_view.link_ink(state)) for state in viewer_view.LINK_INKS)
+
+
+def test_the_cell_is_marked_faintly_where_it_is_on_a_plane_its_object_does_not_occupy(qtbot, tmp_path, monkeypatch):
+    """Track 6 is nucleus 3, whose box spans positions 0 to 2 of the five measured (acquisition planes 1, 2 and 4); the files hold
+    planes 1, 2, 4, 5, 7, 9. Solid in its link ink on plane 4 (page 2, where the film opens); a faint mark in ``track_off_plane`` at
+    the same place on planes 5 and 9 (pages 3 and 5: measured, not occupied); nothing at all on plane 7 (page 4: not measured)."""
+    from ui import theme
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, unmeasured_plane=7)
+    painted = _painted_frames(monkeypatch)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    faint_ink = theme.Colors.track_off_plane
+    assert painted and not any(p[0] for p in painted)                          # plane 4: occupied, so nothing faint
+    assert max(_link_ink_added(p) for p in painted) > 0 and max(_ink_added(p, faint_ink) for p in painted) == 0
+    for page, name in ((3, "page 3 (acquisition plane 5)"), (5, "page 5 (acquisition plane 9)")):       # measured, not occupied
+        painted.clear()
+        viewer.z_bar().set_view(ZView("plane", page))
+        _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.faint for v in viewer._loaded.values()),
+               f"{name}: the film's frames are not marked faint")
+        _until(qtbot, lambda: any(p[0] for p in painted), f"{name}: no frame was painted faint")
+        marks = [p for p in painted if p[0]]
+        assert max(_ink_added(p, faint_ink) for p in marks) > 0, f"{name}: the cell's place is not marked"
+        assert max(_link_ink_added(p) for p in marks) == 0, f"{name}: drawn in its link ink, as if it occupied the plane"
+    painted.clear()
+    viewer.z_bar().set_view(ZView("plane", 4))                                 # the unmeasured plane 7: an image, no mark at all
+    _until(qtbot, lambda: viewer.loaded_count() == 4 and not any(v.faint for v in viewer._loaded.values())
+           and all(not v.mask_crop.any() for v in viewer._loaded.values()), "the unmeasured plane is not drawn with no outline")
+    assert painted and not any(_ink_added(p, faint_ink) or _link_ink_added(p) for p in painted)
+
+
 def test_a_projection_draws_dashed_footprints_and_the_editor_disables_its_mask_tools(qtbot, tmp_path, monkeypatch):
     ctx, _ds = _open_volume(qtbot, tmp_path)
     painted: list[tuple[bool, np.ndarray]] = []

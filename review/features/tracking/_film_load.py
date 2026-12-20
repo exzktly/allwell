@@ -38,6 +38,9 @@ class Loaded:
     problem: str = ""
     dashed: bool = False
     """Whether the outline is a projection's footprint, which is look-only and drawn dashed (§6.14 rule 4)."""
+    faint: bool = False
+    """Whether the outline is only where the cell is: on a plane the cell's object does not occupy, its footprint is drawn in the
+    faint ink and not in its link state's (§6.14)."""
     final: bool = True
     """Whether the viewer may keep this result. A frame whose absence was positively established (the folders are there,
     the walk finished, and they hold none) is final. One that could not be read just now (a failed scan, a truncated
@@ -88,15 +91,18 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
             mask_errors: set = set()
             shown = _frame_masks.shown_mask(ctx, cache, well, frame.fov, frame.timepoint, z, mask_errors)
             crop = film_compute.centred_crop(image, frame.centre_rc, side, fill=0)
-            mask_crop = None
+            mask_crop, faint = None, False
             if shown is not None:
                 labels = shown.labels if shown.footprints is None else _frame_masks.footprint_labels(shown.footprints, frame.nucleus_id)
+                if shown.elsewhere is not None and not (labels == frame.nucleus_id).any():
+                    # a measured plane the cell's object does not occupy: where it is, in the faint ink, not nothing
+                    labels, faint = _frame_masks.footprint_labels(shown.elsewhere, frame.nucleus_id), True
                 mask_crop = film_compute.centred_crop(labels, frame.centre_rc, side, fill=0)
             valid = film_compute.valid_mask(np.shape(image), frame.centre_rc, side)
             if mask_errors:                       # the image is good; its outline would not decode, so it is not kept
                 out.append(Loaded(frame, crop, None, valid, OUTLINE_UNREADABLE, final=False))
             else:
-                out.append(Loaded(frame, crop, mask_crop, valid, dashed=z.projection))
+                out.append(Loaded(frame, crop, mask_crop, valid, dashed=z.projection, faint=faint))
         except Exception as exc:  # one bad frame fails itself, not the batch it was read with
             log.warning("Tracking: frame %s of %s could not be read", frame.timepoint, well, exc_info=True)
             out.append(_unreadable(frame, well, str(exc) or type(exc).__name__))

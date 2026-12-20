@@ -461,3 +461,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [12:06] NO_MEASURED_IMAGE single definition 44b04b222. D3-prep Sonnet (tracker references in code) started.
 [12:08] H19 partial 539bb707b (two weak-dict leaks fixed; ~3.5 GB remains = parse caches + feature import, + contexts leaking in cell browser/gating). New pre-existing order failures: test_guards_bite clipped_text rich text; test_home_empty_state x hidden; test_progress_on_a_short_screen again. Opus review H19.
 [12:09] order2 Sonnet started (progress test again, guards_bite clipped text, home_empty_state x).
+[12:20] H19 partial merged (602dbf60c), row stays open with remainder.
+[12:20] H19 round 2 Sonnet (context leaks) started.

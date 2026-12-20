@@ -1697,6 +1697,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q172 | R18: an opt-in profile rule to keep the 3-D window and vispy out of the default build, or ship it everywhere | Ship it in every build: no opt-in rule; vispy and PyOpenGL are in every binary (about 26 MB) and the window shows the GL check's fallback sentence where GL is below 2.1. This replaces Q171's "behind a profile flag, off by default" | R18 | user |
 | Q173 | R18: the window and a cell selected elsewhere | A cell selected in another field leaves the window on its field and says so; the Cell Browser rings the selected cell's tile (two-way); an unevenly cut volume is refused with the reason, as Q165; a Z stretch choice ×1/×2/×4/×8 starting at true scale | R18 | user |
 | Q174 | R18: the GL test lane in CI, and Windows checks | The GL lane (under Xvfb) runs in CI now, gated by `lane_needed.py`; Windows items join the Mac checklist before the window is relied on | R18 | user |
+| Q175 | K9: the uneven-cut refusal's plane list | The shared plane-list rule: "Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5, 8." (replaces Q165's "3, 5 and 8") | K9 | user |
+| Q176 | K9: a volume whose acquisition record states no pixel size or Z step | Sent in voxels; the page says "Sent in voxels: the acquisition record states no pixel size or Z step." | K9 | user |
+| Q177 | K9: a returned cell the 3-D mask edit cannot apply (it jumps several planes) | The Apply notice names the reason, e.g. "1 could not be applied: cell 12 jumps from plane 3 to plane 7; edit it one plane at a time." | K9 | user |
 
 ## 8b. Questions held for the user
 

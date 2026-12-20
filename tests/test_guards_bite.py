@@ -8289,3 +8289,27 @@ def test_the_removed_tracked_run_sentence_guard_fires_on_a_file_saying_it_and_cl
     quotes = _write(tmp_path, "quotes.py", f'"""\n{THE_REMOVED_SENTENCE}\n"""\n')
     silent = _write(tmp_path, "silent.py", 'NOTE = "Tracked runs measure the plane the Z bar names."\n')
     assert files_saying(THE_REMOVED_SENTENCE, [says, quotes, silent]) == ["says.py", "quotes.py"]
+
+
+@pytest.mark.parametrize("body", [
+    "from PySide6.QtTest import QTest\n\ndef t(w):\n    QTest.mouseDClick(w, 1)\n",
+    "from PySide6.QtTest import QTest as T\n\ndef t(w):\n    T.mouseDClick(w, 1)\n",
+    "def t(qtbot, w):\n    qtbot.mouseDClick(w, 1)\n",
+    "from PySide6.QtTest import QTest\n\ndef t(w):\n    getattr(QTest, \"mouseDClick\")(w, 1)\n",
+], ids=["attribute", "alias", "qtbot", "getattr-string"])
+def test_raw_double_click_guard_catches_each_spelling(body):
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import raw_double_clicks
+
+    assert raw_double_clicks(ast.parse(body)) != []
+
+
+def test_raw_double_click_guard_clears_the_helper_and_a_single_click():
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import raw_double_clicks
+
+    body = ("from PySide6.QtTest import QTest\nfrom tests._qt_input import double_click\n\n"
+            "def t(w):\n    double_click(w, 1, 0, None)\n    QTest.mouseClick(w, 1)\n")
+    assert raw_double_clicks(ast.parse(body)) == []

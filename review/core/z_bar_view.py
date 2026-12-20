@@ -43,7 +43,7 @@ from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
-from review.domain.z_view import ZView
+from review.domain.z_view import NO_MEASURED_IMAGE, ZView  # noqa: F401  (re-exported: why *As measured* is not a choice of *Show* for a whole volume)
 from ui import text_roles, theme
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
@@ -70,9 +70,6 @@ FORWARD_TIP = "Next plane. Key: ."
 LOADING_TEXT = "Loading planes…"
 ONE_PLANE = "This field has one plane."
 NEEDS_IN_FOLDER = "Planes need the dataset's in/ folder."
-#: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out
-#: (:func:`sync_measured_entry`) and its tooltip says so. Segmentation and the Nanowells page share it.
-NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
 #: Why the slider is greyed, in the tooltip of the slider and nowhere else.
 SLIDER_GREYED_TIP = "Showing {show}. Step with \u2039 \u203a (keys , and .) to pick a plane."
 

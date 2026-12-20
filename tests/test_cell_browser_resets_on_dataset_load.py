@@ -277,3 +277,71 @@ def test_a_criterion_on_a_deleted_ratio_is_removed_and_the_page_says_so(qtbot, w
     assert cb.criteria_host.count() == 1, "the row's widget is still in the layout"
     assert said == [f"Criterion on {label} removed: that column no longer exists."]
     assert all(c.column != key for c in read_criteria(ctx))
+
+
+# -- Round 4 ------------------------------------------------------------------------------------------------------
+
+
+def _two_ratios(ctx):
+    from review.core.channel_state_controller import set_ratio_metrics
+    from review.domain.ratio_models import RatioMetric
+
+    chan = list(ctx.state.channel.fluor_channels or ["GFP"])[0]
+    made = [RatioMetric(name=n, numerator_channel=chan, numerator_metric="mean_intensity",
+                        denominator_channel=chan, denominator_metric="mean_intensity") for n in ("R", "S")]
+    set_ratio_metrics(ctx, made)
+
+
+def test_two_removed_criteria_are_said_in_one_line(qtbot, world):
+    """One ``set_status`` carrying both sentences. The wrong implementation: a call per row, of which only the last
+    stays on screen."""
+    from review.core.channel_state_controller import set_ratio_metrics
+    from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.registry import _activate_cell_browser
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    _two_ratios(ctx)
+    _activate_cell_browser(ctx)
+    props = dict(V.enumerate_properties(ctx))
+    keys = [k for k in props if k.startswith("ratio")]
+    assert len(keys) == 2
+    for k in keys:
+        V._add_row(ctx, k)
+    said: list[str] = []
+    ctx.notify.set_status = said.append
+    set_ratio_metrics(ctx, [])
+    _activate_cell_browser(ctx)
+    assert cb.criteria_rows == []
+    assert said == [" ".join(f"Criterion on {props[k]} removed: that column no longer exists." for k in keys)]
+
+
+def test_a_column_only_a_later_selected_well_has_keeps_its_row(qtbot, world, monkeypatch):
+    """``enumerate_properties`` probes the first selected well only. The wrong implementation: removing the row
+    because that first well lacks the column."""
+    import pandas as pd
+
+    from review.features.image_browser.cell_browser import collect as K
+    from review.features.image_browser.cell_browser import criteria_view as V
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    frames = {"A1": pd.DataFrame({"area": [1.0]}), "B1": pd.DataFrame({"area": [1.0], "solidity": [0.5]})}
+    monkeypatch.setattr(ctx.state.dataset, "well_paths", {"A1": "a", "B1": "b"})
+    monkeypatch.setattr(ctx.state.selection, "selected_wells", ["A1", "B1"])
+    monkeypatch.setattr(K, "get_rows", lambda _c, w: frames[w])
+    monkeypatch.setattr(V, "get_rows", lambda _c, w: frames[w])
+    V._add_row(ctx, "area")
+    combo = cb.criteria_rows[0][0]
+    combo.addItem("solidity", userData="solidity")
+    combo.setCurrentIndex(combo.findData("solidity"))
+    said: list[str] = []
+    ctx.notify.set_status = said.append
+    monkeypatch.setattr(V, "enumerate_properties", lambda _c: [("area", "area")])    # the first well's picker
+    V.cell_browser_sidebar_refresh(ctx)
+    assert len(cb.criteria_rows) == 1 and cb.criteria_rows[0][0].currentData() == "solidity"
+    assert said == []
+
+    monkeypatch.setattr(ctx.state.selection, "selected_wells", ["A1"])               # now no selected well has it
+    V.cell_browser_sidebar_refresh(ctx)
+    assert cb.criteria_rows == [] and said == ["Criterion on solidity removed: that column no longer exists."]

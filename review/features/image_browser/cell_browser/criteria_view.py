@@ -19,6 +19,7 @@ from review.features.image_browser.cell_browser import controller as ctl
 from review.features.image_browser.cell_browser.collect import (
     cell_browser_source_wells,
     enumerate_properties,
+    source_columns,
 )
 from review.features.image_browser.cell_browser.sort_view import (
     build_cell_browser_sort_section,
@@ -452,10 +453,18 @@ def cell_browser_sidebar_refresh(ctx) -> None:
     # property combos
     props = enumerate_properties(ctx)
     present = {col for col, _label in props}
+    ratio_keys = set(getattr(ctx.state.channel, "ratio_index", None) or {})
+    in_selection: set[str] | None = None            # read lazily: only a column the first well lacks needs it
     removed: list[str] = []
     for entry in list(ctx.runtime.cell_browser.criteria_rows or []):
         combo = entry[0]
         cur = combo.currentData()
+        if cur and cur not in present and cur not in ratio_keys:
+            if in_selection is None:
+                in_selection = source_columns(ctx)
+            if cur in in_selection:                 # another selected well has it: keep the row on its column
+                present = present | {cur}
+                props = [*props, (cur, combo.currentText() or str(cur))]
         if cur and cur not in present:
             # The row's column no longer exists (a ratio deleted or renamed, a selection whose wells lack it). Keeping
             # the row would re-target it to the first property and keep its bounds on a different measurement.
@@ -471,8 +480,9 @@ def cell_browser_sidebar_refresh(ctx) -> None:
             if idx >= 0:
                 combo.setCurrentIndex(idx)
         combo.blockSignals(False)
-    for label in removed:
-        ctl._set_status(ctx, f"Criterion on {label} removed: that column no longer exists.")
+    if removed:                                     # one line for all of them: a second call would replace the first
+        ctl._set_status(ctx, " ".join(f"Criterion on {label} removed: that column no longer exists."
+                                      for label in removed))
 
     # sort-key field combos (well / timepoint / fov / metrics)
     cell_browser_sort_refresh(ctx)

@@ -122,6 +122,20 @@ def _sample_df(ctx) -> pd.DataFrame | None:
     return None
 
 
+def source_columns(ctx) -> set[str]:
+    """Every column present in any selected (else any loaded) well's frame.
+
+    ``_sample_df`` probes the first well only; a column that exists in a later selected well is still a column of the
+    selection, so a criterion on it must not be called gone."""
+    sel = [lbl for lbl in ctx.state.selection.selected_wells if lbl in ctx.state.dataset.well_paths]
+    cols: set[str] = set()
+    for lbl in sel or list(ctx.state.dataset.well_paths.keys()):
+        df = get_rows(ctx, lbl)
+        if df is not None and not df.empty:
+            cols.update(str(c) for c in df.columns)
+    return cols
+
+
 def cell_browser_channels(ctx) -> list[str]:
     """Fluorescence channels for the Cell Browser chips.
 

@@ -456,3 +456,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [11:30] D2 done eb0303529 (README only); worker ran a whole fast lane (rule break): its run recorded test_progress_on_a_short_screen failing AGAIN after c37c37208 + test_tracking_style error -> recheck in next lane. Opus D2 review started. Killed my stale lane pid 20055 + workers.
 [11:34] D2 review ACCEPT WITH SMALL FIXES; fixed inline, merged; D2 done.
 [11:34] D1 done 5ebea44bf; Opus review.
+[11:43] D1 review ACCEPT WITH SMALL FIXES -> d1_fix.md, Sonnet round 2. D3 list: code comments citing tracker (pipeline/zstack_measure.py, services/zstack_measure.py, tests/test_every_page_renders.py:52-71, tests/test_zstack_public_tracking.py, pipeline/tracking.py:530 contradicts :1878).
+[11:53] D1 done (24b6ac9ba). WIP loop restarted b1gbo7mpl. D3 list +: NO_MEASURED_IMAGE literal defined twice (review/core/z_bar_view.py:75 and review/domain/z_view.py:46) -> one definition. Remaining: H19, then lanes (fast w/1 worker, --ui, gated), PR, slow lane, D3.

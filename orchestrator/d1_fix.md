@@ -1,30 +1,30 @@
-# D1 stage-1 round 2 (review: ACCEPT WITH SMALL FIXES of zstack/d1 304ae3b9c) — ARCHITECTURE.md only
-Work on zstack/d1 (fetch; merge origin/claude/kind-hypatia-zqnzam into it first; commit on top; push). Check each
-against the code it names before writing.
-1. ~11624: "`ome_explode` follows the same rule for its own ragged check." is false. Write: "`ome_explode` leaves Z
-   out of its ragged check whether planes are kept or projected: each position is read for its own depth
-   (`_ragged_positions`), so positions of different depth convert to stacks of those depths." (pipeline/ome_explode.py:277)
-2. Z chain (§6.7 "The Z chain, end to end"): drop the `pipeline/run_settings_log.py` clause (it logs segmentation
-   settings only), or name the real Z log site if one exists before the run.
-3. Z chain: "`services/run_detect.resolve_detection` (called by `start_run`) fills `z_handling = "max"` for a job that
-   asks for detection over stacks and carries none."
-4. Z chain: replace "the decode door" with `ImageRepository.array(…, z=…)` (`review/data/zip_members.open_imgref_as_array`).
-5. ~25139: "The tracking step and the nanowell locator read their members through `load_2d_reduced` under the same
-   spec (`pipeline/tracking._read_raw_plane`, `pipeline/nanowell_tiles.TileReads`); whole volume is not built."
-6. Z chain: add that `--z_handling planes` is refused too ("Each plane separately is not available yet.", cli_args.py ~717).
-7. Qualify the three "first page" sentences (~24914 `first_2d_plane` "One rule turns what a reader returned…",
-   ~17189 auto-threshold sampler, ~24951 Review's decoder "a stack decodes to page 0, the plane the pipeline measures")
-   to "with no Z handling", and say that under a handling the empty-well sampler and the Otsu input frame read through
-   `load_2d_reduced`.
-8. Rewrite the history words at ~11604 "now quotes its own numbers", ~12269 "…now, so the frames…", ~12290 "An RGB
-   file is now refused", ~12308 "used to come back as one empty result" in present tense.
-9. Module map: name the full path once for each of the nine modules with none (analyze/zstack_measure_dialog.py,
-   pipeline/zstack_load.py, review/core/z_note.py, review/features/image_browser/playground/zbar_view.py,
-   review/features/image_browser/review_image/worker.py, review/features/nanowell/z_bar_compute.py,
-   review/features/nanowell/z_bar_view.py, review/features/smfish/zbar_view.py,
-   review/features/tracking/z_note_compute.py) in the paragraph or table that describes it (not a new list); move the
-   nanowell tree's `←` note to the end of its file list.
-Also: `pipeline/auto_threshold.py:330-335`'s code comment has the same "first page" staleness — fix that comment too.
-Update CLAUDE.md's ARCHITECTURE line count if it moves past a rounding step. Run test_doc_version_sync,
-test_docs_fences_close, test_one_word_per_concept, test_architecture_contracts, test_focus_claims_stay_measured,
-ALLWELL_TEST_WORKERS=1. Report per item.
+# D1 round 2 (Opus ACCEPT WITH SMALL FIXES of zstack/d1 5ebea44bf)
+
+Work in /home/user/allwell/.claude/worktrees/d1 (branch d1; pr-next a66ef5078 merged in). Push: timeout 110 git push origin d1:zstack/d1 .
+Never run bare scripts/test.sh. Test with: ALLWELL_TEST_WORKERS=1 scripts/test.sh $(grep -l "ARCHITECTURE.md" tests/test_*.py) tests/test_doc_version_sync.py
+Line numbers are the reviewer's (at c6da9f6c4); find by text.
+
+1. ARCHITECTURE ~29298 §10.4 every-page timing: write "about 87 minutes at its default of three cases at a time: ~42 for
+   `mini`, `nanowell`, `images`, `stacks` and `tracked` (35 cases), ~36 for `cho`, ~9 for `tracked-volume` (558 s);
+   197 tests (49 cases × 4 tests + 1)". (`tracked` was inside the ~42 figure.)
+2. CLAUDE.md ~485 "its ~78 minutes plus margin" -> ~87, agreeing with §2 line ~167.
+3. ARCHITECTURE ~30075 micrometre columns: "carries `z_index` … and no micrometre column: `step_um` (links) and `path_um`,
+   `net_um`, `mean_step_um` (tracks) are never written to a file; `pipeline.track_tables` derives them on read from the
+   record's `um_per_px` and `um_per_plane_index`, so `expected` is the only place the fixture states the distances."
+   (Check pipeline/track_tables.py:175-200.)
+4. Remove Z-stack tracker-row references (the tracker is deleted at D3): 14495 "M8 recorded none"; 25748/25750/25755/25762
+   "M2 found…", "M2 (an NVIDIA L4) measured…", "M2's 18.7 GB", "M8's crops"; 19386 "V5's API"; 18104 "(… what the
+   segmenter used before P22)". Name the measurement case instead (e.g. "the `m2` case of `pipeline/zstack_measure.py`"),
+   name the API by its module/function, and drop or rephrase the P22 clause without history words. Then grep the Z
+   sections for any other bare Z-tracker ids (M\d, V\d, K\d, N\d, G\d, P2\d, R2\d, H\d, C\d, D\d, Q\d+ that are this
+   tracker's — other trackers' ids such as the nanowell tracker's are out of scope; say which you left and why).
+5. History words the pass introduced (~29376): "no longer widens" -> "does not widen"; "were fixed and hold no entry" ->
+   "The Cell Browser's Z note and Segmentation on a sideways phone fit and hold no entry."
+6. ~18143: derive_run_settings is "(`resolve_volume_plan`, then `run_classical_seeding`, then `resolve_background_radius`)"
+   (check pipeline/zstack_volume.py:605-617); rephrase "the client's key lacked … and so differed" in present tense
+   ("Over the flags as typed the client's key would lack … and differ").
+7. ~10167: "(`planes`, *each plane separately*, or any other value)".
+8. Optional: ~29920 "about 87 minutes" is wall time at three at a time, not "of work"; the review_image tree line (~2600)
+   lists volume_view.py; ~1238 reword so the chip's page maps to an acquisition plane via frame_load.acquisition_plane,
+   then the label stack is read at that plane (image_compose.py:192-193).
+Report each item done with the new text's line.

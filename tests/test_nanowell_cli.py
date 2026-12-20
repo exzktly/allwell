@@ -266,7 +266,7 @@ def test_an_incremental_run_over_a_csv_without_timepoint_hours_writes_it_for_eve
 
 def test_a_changed_setting_or_a_changed_record_recomputes_the_timepoint(tmp_path, monkeypatch, located_calls):
     """A changed setting is in the reuse key: an incremental run under it is refused before anything is measured
-    (Z-stack tracker Q68, P12: a nanowell output is never topped up under other settings), and the run without
+    (a nanowell output is never topped up under other settings), and the run without
     --incremental (Redo it) measures every timepoint again. A changed acquisition record, under the same settings,
     re-measures only the timepoint whose record changed."""
     plate, record, _ = _two_timepoint_plate(tmp_path)

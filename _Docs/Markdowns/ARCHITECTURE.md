@@ -16069,7 +16069,7 @@ registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call
 through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
 over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on
 beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). A whole-volume run is offered the bar
-(`z_bar_compute.SHOWN_HANDLINGS` holds `volume`), and it follows the app's whole-volume rule (§6.14 rule 1): a volume has no single
+(`z_bar_compute.SHOWN_HANDLINGS` holds `volume`), and it follows the app's whole-volume rule: a volume has no single
 measured image, so the bar's *As measured* entry is left out (`review.core.z_bar_view.sync_measured_entry(..., hidden=True)`,
 as Segmentation leaves it out, with the shared `NO_MEASURED_IMAGE` reason) and the page opens on the middle measured plane
 (`z_bar_compute.opening_view`, the one function that chooses the opening view, which `z_bar_compute.open_on` applies when a load lands
@@ -25275,7 +25275,7 @@ the dataset's wells; the other three count only the wells the figure draws, so a
 (`z_note.DATASET_WIDE_LEAVES`), so their line counts the dataset's wells. The band's line is refreshed on a leaf switch, a load, a
 selection change (`selection_changed`) and a group shown or hidden (`note_group_visibility_changed`).
 
-**Every plot says what a Z-stack dataset was measured on, off the canvas** (§6.4 rule 7). `review/domain/z_view.measured_on_sentence(z_block,
+**Every plot says what a Z-stack dataset was measured on, off the canvas**. `review/domain/z_view.measured_on_sentence(z_block,
 acquisition, wells)` builds the one sentence (`Measured on: max projection (11 planes)`, `… mean projection (planes 3, 5, 7 of 11)`,
 `… best-focus plane of each field (11 planes)`, `… plane 6 of 11`, `… max projection at import (11 planes)`; `""` for a 2-D or legacy
 dataset): its handling words are Home's Pipeline info `Measured on` row (`pipeline_info_z_rows`) lower-cased, so the two surfaces
@@ -25326,7 +25326,7 @@ Flat-field and Corrected stay listed, greyed, with the reason) and the `binary` 
 output archive, `controller.read_image_arrays`) with the spot threshold, overlays and counts. The run reduces the channel to one
 plane before the LoG filter, so no LoG image of another plane exists: under a plane or a projection the page draws the channel's
 raw **input**, read by `controller.read_input_view` through `frame_load.load_frame_array` (which resolves an smFISH token like any
-channel's; no smFISH-local reader), with the mask's outlines drawn dashed (`linestyles="dashed"`, §6.4 rule 3 in matplotlib's form)
+channel's; no smFISH-local reader), with the mask's outlines drawn dashed (`linestyles="dashed"`, in matplotlib's form)
 and no spot drawn or counted. `SmfishState.looking_at_input` is true exactly then (a dataset whose `z_field` says `stacks=False`
 is always measured, whatever another viewer chose); the specs `threshold`, `apply` and `overlays` read it (`controls._spots_off`,
 `_unmeasured_off`, reason `controls.SPOTS_OFF`), the CDF button and the CDF plot follow it, and `_smfish_apply_to_all` refuses

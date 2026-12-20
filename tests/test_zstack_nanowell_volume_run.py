@@ -1,4 +1,4 @@
-"""A nanowell run under *Whole volume* on rendered stacks with known answers, end to end (tracker row N12).
+"""A nanowell run under *Whole volume* on rendered stacks with known answers, end to end.
 
 ``tests/test_zstack_nanowell_volume.py`` holds the measure's contract on small arrays, and ``test_zstack_nanowell_preview.py``
 the preview. Nothing there runs the whole of ``process_microscopy.main`` on a rendered plate whose cells were painted

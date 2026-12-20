@@ -1,7 +1,7 @@
 """A rendered multi-well, multi-field, multi-channel Z time lapse whose every answer is known in advance.
 
 No public dataset is multi-field, multi-channel, a Z stack and a time lapse at once, so this plate stands in for
-the combination (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4a, §8 Q11).  :func:`render_plate` writes
+the combination.  :func:`render_plate` writes
 ``<dest>/in/<well>.zip`` — one archive per well, ``ZIP_STORED``, members named
 ``exp_<channel>_<well>_f<fov>_t<tp>.tif`` holding minisblack ``ZYX`` stacks — and the plate's acquisition record
 ``<dest>/in/acquisition.json``, and returns a :class:`PlateAnswers` stating what a correct run must measure.
@@ -11,8 +11,8 @@ What each channel holds (96 px square by default):
 * **Four nuclei per field** at known centres on a 2 x 2 grid, radius 6 px, far apart.
 * **DAPI** (the nuclear channel, five planes) is sharp at the focal plane ``z0`` and Gaussian-blurred at
   ``sigma = 0.5 + 1.5 * |k - z0|`` on every other plane ``k``.  ``z0`` is 3 or 4 and differs between the two
-  fields of a well *and* moves by one plane between the two timepoints, so the best focus of a *well* (wrong,
-  §8 Q10) and of a *field at a timepoint* (right) are different planes.
+  fields of a well *and* moves by one plane between the two timepoints, so the best focus of a *well* (wrong)
+  and of a *field at a timepoint* (right) are different planes.
 * **GFP** (five planes) is a flat disc of radius 16 px at each nucleus — wider than any nuclear mask the
   classical segmenter draws from any plane of the DAPI stack or any reduction of it (measured with its Li
   threshold: at most 12.2 px from the centre, on the most blurred plane; it was 12 px wide when the threshold
@@ -27,7 +27,7 @@ What each channel holds (96 px square by default):
   pipeline's float32 arithmetic): compare with :func:`close`.
 * **BF** (three planes, ragged against the other two) is phase-like: dark cells with a bright rim on a bright
   field, blurred away from its own sharp plane, which is *not* DAPI's ``z0`` (and for a three-plane stack could
-  not be), so a phase channel taking its own best-focus plane (§8 Q9) has something to act on.
+  not be), so a phase channel taking its own best-focus plane has something to act on.
 
 The answers are written down here from the numbers above with numpy, never by running ``pipeline`` or
 ``review``.  They hold for a run that leaves the measured intensity raw::

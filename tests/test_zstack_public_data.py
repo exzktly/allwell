@@ -1,7 +1,7 @@
 """The two public archives, and what the application's focus score does on the CHO stacks (the public-data lane).
 
 Two kinds of test live here. The archive checks read the archives with ``zipfile`` and ``tifffile`` directly, never
-the app's readers, so a failure means the dataset (or the cache) is not what the tracker's section 4a says it is.
+the app's readers, so a failure means the dataset (or the cache) is not what the recorded sizes and checksums say it is.
 The best-focus test reads the same archive and then scores each frame with ``pipeline.zstack.best_focus_index``, so
 its failure means the score no longer picks the sharpest plane on real data (or the data changed): look at the
 score first when the archive checks still pass.
@@ -35,7 +35,7 @@ def test_the_cho_archive_is_the_one_section_4a_describes(tmp_path):
         assert [n.rsplit("/", 1)[1] for n in found] == [f"t{i:03d}.tif" for i in range(92)], sequence
     for sequence in ("01", "02"):
         seg = [n for n in names if re.match(rf"^Fluo-N3DH-CHO/{sequence}_ST/SEG/man_seg\d+\.tif$", n)]
-        assert len(seg) == 92, f"{sequence}_ST/SEG holds {len(seg)} silver-truth stacks, section 4a says 92"
+        assert len(seg) == 92, f"{sequence}_ST/SEG holds {len(seg)} silver-truth stacks, the dataset's record says 92"
 
     (first,) = extract(archive, ["Fluo-N3DH-CHO/01/t000.tif"], tmp_path)
     with tifffile.TiffFile(first) as tif:

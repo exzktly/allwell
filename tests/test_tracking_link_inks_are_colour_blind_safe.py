@@ -63,7 +63,7 @@ def test_every_pair_of_outlines_stays_apart(vision):
 
 @pytest.mark.parametrize("vision", VISIONS)
 def test_the_off_plane_mark_stays_apart_from_every_link_ink(vision):
-    """The film marks where a cell is on a plane its object does not occupy in ``track_off_plane`` (§6.14). The blue-grey it
+    """The film marks where a cell is on a plane its object does not occupy in ``track_off_plane``. The blue-grey it
     replaced, #6F86A0, was CIEDE2000 4.7 from the division's magenta under deuteranopia; a mark that reads as a link state says
     something false, so it is held to the same floor as the link inks are to each other."""
     d, other = min((de2000(lab(seen(_hex("track_off_plane"), vision)), lab(seen(_hex(n), vision))), n) for n in INKS)

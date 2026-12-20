@@ -1,4 +1,4 @@
-"""The smFISH spot filter of a whole-volume run: per plane in 2-D or one 3-D filter with the Z step (tracker row V2).
+"""The smFISH spot filter of a whole-volume run: per plane in 2-D or one 3-D filter with the Z step.
 
 The 3-D tests go through ``correct_volume`` with the orchestrator's own ``_correct_image_group``, because the defect this row
 can have is a sequence one: the per-plane kernel still running inside ``_correct_image_group`` and the 3-D filter run again on
@@ -140,7 +140,7 @@ def test_the_3d_filter_takes_sigma_z_on_the_z_axis_and_the_lateral_sigma_on_y_an
 
 
 def test_a_volume_run_filters_smfish_as_its_plan_chose_and_writes_the_stack(tmp_path, monkeypatch):
-    """Row V9: a volume run with smFISH tokens runs the filter its plan chose, once per field group and by that kernel only,
+    """A volume run with smFISH tokens runs the filter its plan chose, once per field group and by that kernel only,
     and writes the filtered stack as the well's ``_smfish`` member (one page per measured plane), because Review counts spots
     on it."""
     import io

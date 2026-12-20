@@ -1,4 +1,4 @@
-"""Zip Loose Folder stacks the per-plane files of a field into one multi-page member (tracker row I7).
+"""Zip Loose Folder stacks the per-plane files of a field into one multi-page member.
 
 The fixture is a scratch folder of per-plane TIFs: 2 wells, 2 channels, 1 field, 1 timepoint, planes ``z1`` to ``z11``
 (not zero-padded, so a lexical sort puts ``z10`` second), plane ``k`` of channel ``c`` filled with ``k * 10 + c``.

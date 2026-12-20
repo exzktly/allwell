@@ -1,4 +1,4 @@
-"""What a whole-volume run measures of each cell beyond its intensities (tracker row V3): volume, Z centroid and extent, the
+"""What a whole-volume run measures of each cell beyond its intensities: volume, Z centroid and extent, the
 2-D shape columns on the footprint, the XY-border and Z-end flags, the region area and the focus on the centre plane.
 
 Pure numpy through ``pipeline.zstack_quantify.quantify_volume``: no segmentation, no files, no app.

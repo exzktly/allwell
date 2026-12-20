@@ -1,4 +1,4 @@
-"""The pages that host the Z bar, built by their real builders and held at the phone's size (R14).
+"""The pages that host the Z bar, built by their real builders and held at the phone's size.
 
 Shared by ``tests/test_zstack_bar_phone.py`` (UI lane: geometry) and ``tests/test_zstack_plane_drag.py`` (behaviour), which
 must stay in different files because the first is on the UI roster, whose tests never run in CI.

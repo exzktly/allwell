@@ -154,7 +154,7 @@ class RecordBuilder:
 
     def __init__(self, directory, source, positions, timepoint_plan, experiment, *, stamps=None, report=None,
                  z_import=None, z_kept=None):
-        #: The original Z indices the conversion kept, ``None`` when every plane was (the plane plan, tracker I10b).
+        #: The original Z indices the conversion kept, ``None`` when every plane was (the plane plan).
         self.z_kept = z_kept
         #: The conversion's resolved Z choice (``"kept"``, ``"max_projection"`` or ``None``); recorded only
         #: where the source holds a stack.

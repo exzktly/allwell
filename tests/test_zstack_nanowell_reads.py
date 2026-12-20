@@ -1,4 +1,4 @@
-"""The Nanowells page reads its raw tiles through Review's decode door, at the plane each image is of (tracker R11).
+"""The Nanowells page reads its raw tiles through Review's decode door, at the plane each image is of.
 
 Phase crops and the phase montage show the plane each tile's wells were **located** on (the grid block's per-tile
 ``geometry_plane_index``); a fluorescence crop shows the channel **as measured** (the run's handling). The fixtures are
@@ -265,7 +265,7 @@ def test_the_image_table_montage_frame_reads_the_chosen_plane(tmp_path):
 
 @pytest.mark.parametrize("planes", [(1, 3), (0, 4)])
 def test_a_chosen_plane_keeps_the_registered_positions(tmp_path, planes):
-    """G3: the full-resolution montage region at two planes. The tiles sit where the grid block put them (F0 at 0 um, F1 at
+    """The full-resolution montage region at two planes. The tiles sit where the grid block put them (F0 at 0 um, F1 at
     40 um, 32 um wide, so a gap between them), whatever plane is read: the covered mask is identical, and each tile's value
     is that plane's. (1, 3) are the planes the two tiles were located on; (0, 4) are neither, so a reader that kept the
     located plane, or moved a tile with the plane, differs from both."""
@@ -465,7 +465,7 @@ def test_the_full_resolution_layer_reads_each_tiles_located_plane(montage_page, 
 
 
 def test_the_controllers_sentence_counts_every_well_of_the_plate_not_the_selection():
-    """Q96: the number matches the plate. The page may be reading one well (``data.wells``), and the sentence still counts the
+    """The number matches the plate. The page may be reading one well (``data.wells``), and the sentence still counts the
     wells of the plate that have a table (``data.available``) and are listed on page 0."""
     import pandas as pd
 

@@ -1,4 +1,4 @@
-"""Nanowell preflight says what a Z stack costs, from the acquisition record alone (tracker row N2).
+"""Nanowell preflight says what a Z stack costs, from the acquisition record alone.
 
 ``analyze.nanowell_preflight.nanowell_input_report`` reads the record and the archives' member names and never an
 image; with a Z handling set and tiles of several planes it warns that every tile is read whole.

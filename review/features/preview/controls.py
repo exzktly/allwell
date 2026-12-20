@@ -155,8 +155,8 @@ def _look_only(store) -> bool:
 
 def stage_options(store) -> list[Option]:
     """The Stage's entries: while the view is a plane or a projection only Raw can be chosen, and Flat-field and Corrected
-    stay in the list, greyed, with the reason (§6.4 rule 4: nothing is hidden). A whole-volume dataset has a corrected image
-    for every measured plane, so its Stage is free in every view (§6.14 rule 6) and nothing is greyed."""
+    stay in the list, greyed, with the reason (nothing is hidden). A whole-volume dataset has a corrected image
+    for every measured plane, so its Stage is free in every view and nothing is greyed."""
     look_only = _look_only(store) and not is_volume(store.ctx)
     return [Option(key, label, enabled=not (look_only and key != "raw"),
                    tip=STAGE_LOOK_ONLY_TIP if look_only and key != "raw" else "")

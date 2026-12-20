@@ -1,4 +1,4 @@
-"""The Tracking page's smFISH overlay counts from plane 0 of the smFISH member (tracker row H7).
+"""The Tracking page's smFISH overlay counts from plane 0 of the smFISH member.
 
 Split from ``tests/test_zstack_readers_read_one_plane.py`` because it names the Tracking feature, and a test that
 names it must go when the feature is deleted: this file is matched by ``tests/test_tracking_*.py``.

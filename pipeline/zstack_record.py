@@ -255,7 +255,7 @@ def handling_changed(prior_block: dict | None, current_opts: dict | None, *, inp
 
 
 def rescale_sentence(prior_words: str, *, auto_thresholds: bool = True, focus_cut: bool = True) -> str:
-    """The pre-flight sentence that says the saved settings were made on another intensity scale (§8a Q45).
+    """The pre-flight sentence that says the saved settings were made on another intensity scale.
 
     A clause that does not apply is left out: the automatic thresholds are estimated again only when the run's
     auto-threshold is on, and the focus cut is reset only when one is set.

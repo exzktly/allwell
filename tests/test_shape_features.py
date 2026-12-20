@@ -113,7 +113,7 @@ def test_populate_metric_combo_collapses_for_shape(qapp):
     cb2 = QComboBox()
     populate_metric_combo(app._ctx, cb2, channel_entry="GFP")
     items = [cb2.itemText(i) for i in range(cb2.count())]
-    # A 2-D dataset hides the whole-volume 3-D spot count from every Property list (Q104).
+    # A 2-D dataset hides the whole-volume 3-D spot count from every Property list.
     assert items == [m for m in METRIC_ORDER if m != "smFISH Spots (3-D)"]
     assert cb2.isEnabled() is True
 

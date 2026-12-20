@@ -1,7 +1,7 @@
 """Run the Z-stack GPU measurements on a remote host, through the launch a run uses.
 
 ``pipeline/zstack_measure.py`` asks four questions the Z-stack plan depends on and that only a host with a GPU and
-the Cellpose environment can answer (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4: M2, M6, M8, M10). Manage remote
+the Cellpose environment can answer (the ``m2``, ``m6``, ``m8`` and ``m10`` cases). Manage remote
 servers' **Z-stack measurements…** button runs it on the selected host; this module is what the button drives.
 
 Two ssh sessions, in order:
@@ -20,7 +20,7 @@ Two ssh sessions, in order:
 The script prints one ``[zmeasure] {json}`` line per finding. :func:`parse_lines` reads them back, and
 :func:`summarize` turns them into the sentences the dialog shows: for each case, whether it ran, how long it took,
 and what it held. :func:`report_json` is the whole result as text, which is what goes back to whoever is deciding
-the tracker's rows. Qt-free; the dialog runs :class:`MeasureRun` on a worker thread.
+which Z methods to offer. Qt-free; the dialog runs :class:`MeasureRun` on a worker thread.
 """
 
 from __future__ import annotations

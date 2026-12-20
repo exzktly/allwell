@@ -1,4 +1,4 @@
-"""Guard: every read of an input or output image member goes through ``pipeline.zstack`` (tracker row H7, T2).
+"""Guard: every read of an input or output image member goes through ``pipeline.zstack``.
 
 The pipeline measures *one plane* of whatever a microscope wrote, and a TIFF member is one of three things the
 pixels alone do not tell apart: a plane, a colour image, or a stack (``pipeline/zstack.py``'s module docstring).

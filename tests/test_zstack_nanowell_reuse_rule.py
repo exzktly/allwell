@@ -1,4 +1,4 @@
-"""A located result taken from a named folder must have been found on the image this run locates on (row N1).
+"""A located result taken from a named folder must have been found on the image this run locates on.
 
 No rendering: the ``located.npz`` files are written with ``nanowell_located``'s own encoder from a ``Located`` that holds
 only a grid block and tile positions, which is all ``refuse_unfitting_folder`` reads.

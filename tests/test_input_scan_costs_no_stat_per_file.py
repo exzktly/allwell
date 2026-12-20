@@ -261,7 +261,7 @@ def test_a_scan_that_raises_still_leaves_the_readout_describing_this_folder(
         f"{tab._layout_lbl.text()!r}")
 
 
-# ── per-plane files: the readout and the Run adapter (tracker row S3) ───────────────────────────────
+# ── per-plane files: the readout and the Run adapter ───────────────────────────────
 
 PLANE_SCHEMA = "experiment:well:fov:channel:ignore"
 PLANE_SENTENCE = ("Well C01 holds one file per Z-plane (11 files for DAPI, field F001). "

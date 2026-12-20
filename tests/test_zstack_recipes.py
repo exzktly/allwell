@@ -1,10 +1,10 @@
-"""What a saved recipe keeps of a converter's Z settings, and what a queued job keeps (Z-stack row I10d).
+"""What a saved recipe keeps of a converter's Z settings, and what a queued job keeps.
 
 A recipe drops the Z-planes ticked (planes are named by one acquisition, and the next file may be shallower) and
 keeps the every-nth-plane stride and the Z stacks choice (protocol settings), as it drops the timepoint pick and
 keeps the timepoint stride. The recipe cases go through the real ``recipe_from_chain``; the page case restores a
 recipe-made spec through the real ND2 controller's ``show_job``. No ``collect_spec`` / queue round trip happens here:
-the queued-job round trip for the stride and the pick belongs to row I10a, which adds those controls.
+the queued-job round trip for the stride and the pick belongs to the converters' stride and pick controls.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Scratch and output estimates count planes correctly for a stack input (Z-stack row S5).
+"""Scratch and output estimates count planes correctly for a stack input.
 
 Pure: the archives are written here. A member of ``n`` planes is staged whole (inputs are ``n`` planes per channel)
 but every intermediate is one plane under a reduction, and a whole volume under a volume run.

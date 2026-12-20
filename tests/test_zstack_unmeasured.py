@@ -1,4 +1,4 @@
-"""A plane the run did not measure can be shown, and is look-only with no outlines (tracker row R16), and plane lists
+"""A plane the run did not measure can be shown, and is look-only with no outlines, and plane lists
 number planes as the acquisition did.
 
 The renderer cases go through the real Segmentation refresh (``test_zstack_segmentation._World``, which builds the real panel

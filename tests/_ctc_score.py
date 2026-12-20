@@ -1,10 +1,9 @@
-"""Score a run's detections and links against the Cell Tracking Challenge's truth (tracker rows E6 and E7).
+"""Score a run's detections and links against the Cell Tracking Challenge's truth.
 
 Written from the challenge's published definitions (the ``man_track###.tif`` marker stacks, the
 ``man_track.txt`` table of ``label begin end parent`` rows, and the SEG measure), and **not** from the app's track
 tables: this module imports numpy and nothing else, in particular nothing from ``pipeline`` or ``review``. A scorer
-that read the run's tracks through the app's own reader would agree with the app by construction (tracker row K11's
-warning). The run's links are handed in as plain tuples, which the caller reads from the run's CSV with pandas.
+that read the run's tracks through the app's own reader would agree with the app by construction. The run's links are handed in as plain tuples, which the caller reads from the run's CSV with pandas.
 
 Vocabulary used by the three functions:
 

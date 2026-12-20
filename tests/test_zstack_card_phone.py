@@ -1,4 +1,4 @@
-"""The Analyze form's *Z stack* card fits a phone (row P5; geometry, so a UI-lane file that runs locally and never in CI).
+"""The Analyze form's *Z stack* card fits a phone (geometry, so a UI-lane file that runs locally and never in CI).
 
 The card appears only once the input scan has found a stack, and its *Plane* row, its *Planes* range, its stride and its
 two notes appear only once a handling or a value is chosen, so the every-page render test (which measures the form before

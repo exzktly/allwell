@@ -1,4 +1,4 @@
-"""Every reader of an input or output image member reads plane 0 of it, through ``pipeline.zstack`` (tracker row H7).
+"""Every reader of an input or output image member reads plane 0 of it, through ``pipeline.zstack``.
 
 Each test hands one rerouted site a three-page member whose pages hold 100, 200 and 300 (or, where the site
 counts or labels, three different images), and asserts the array the site hands on is ``(H, W)`` and is page 0.

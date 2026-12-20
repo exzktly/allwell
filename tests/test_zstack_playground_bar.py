@@ -1,6 +1,6 @@
-"""R8: the Playground's Z bar under its canvas, and what the tab does with a plane or projection the run did not measure.
+"""The Playground's Z bar under its canvas, and what the tab does with a plane or projection the run did not measure.
 
-The user's ruling (the tracker's Q52): the live correction and the live segmentation run on the shown frame, and the status
+The user's ruling: the live correction and the live segmentation run on the shown frame, and the status
 says so. The controller functions are driven through a light ``ctx`` (playground state, dataset state, the shared image-view
 state and a widget registry) with the frame read through the real decode door from a real zip member; the bar's own tests
 build the real tab through ``build_playground_tab``.
@@ -255,7 +255,7 @@ def test_the_pipeline_mask_is_dashed_off_measured(ctx, tmp_path, monkeypatch):
     assert (dashed == (boundary & dash)).all()
 
 
-# ── the correction runs on the shown frame (Q52) ─────────────────────────────
+# ── the correction runs on the shown frame ─────────────────────────────
 
 def test_correction_applies_to_a_plane(ctx, tmp_path, monkeypatch):
     _dataset(ctx, tmp_path, monkeypatch, z={"handling": "plane", "plane_index": 1, "planes_total": 5})

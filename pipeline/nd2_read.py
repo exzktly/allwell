@@ -421,7 +421,7 @@ def read_nd2_layout(path: Path | str, *, read_times: bool = False,
 
 
 def read_stage_calibration(path: Path | str) -> tuple[list, tuple[float, float] | None, float | None]:
-    """``(stage per position, pixel size, Z step)`` for the acquisition record (tracker I5, S4).
+    """``(stage per position, pixel size, Z step)`` for the acquisition record.
 
     The stage is each position-loop point's ``stagePositionUm`` — the format's own unit is µm — or an empty
     list when the file has no position loop. The pixel size is the calibration only when the file flags

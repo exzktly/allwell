@@ -1,4 +1,4 @@
-"""G3: every caller on the Nanowells page that cuts crops, or stitches a montage, hands the page's plane to the read.
+"""Every caller on the Nanowells page that cuts crops, or stitches a montage, hands the page's plane to the read.
 
 ``test_zstack_nanowell_reads.py`` proves the readers honour a view they are given; this file proves each caller gives
 it. The assertion is at the boundary: the call the caller makes to ``crops_for_sites`` / ``site_crops`` / ``channel_frame``

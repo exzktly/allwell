@@ -616,7 +616,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
 def find_field_record(block: dict | None, well: str, fov, tp) -> dict | None:
     """The field-quality record of one ``(well, fov, timepoint)`` in a collected ``field_quality`` *block*, or ``None``.
 
-    The one lookup of a field's record (§10.18 A23): the well is matched exactly, then by its canonical label (a run that
+    The one lookup of a field's record: the well is matched exactly, then by its canonical label (a run that
     keyed ``A01`` is found by ``A1``), and the field and timepoint tokens as the rest of Review matches them (``1`` /
     ``001``)."""
     from util.well_token import canonical_well_label
@@ -714,7 +714,7 @@ def _sharpest_read(ref, z_block: dict, depth: int, kept) -> ZRead:
 
 @dataclass(frozen=True)
 class FrameZ:
-    """What one field's frame rests on along Z, resolved once for a viewer (§10.18 A19)."""
+    """What one field's frame rests on along Z, resolved once for a viewer."""
 
     #: The planes of the field's raw member (``0``: the dataset's ``in/`` holds none).
     depth: int
@@ -817,7 +817,7 @@ def dataset_has_z(ctx) -> bool:
 def member_depth(ctx, cache: dict, well: str, chan_lower: str, fov, tp) -> int | None:
     """The page count of the member holding one field of *chan_lower* (no pixels decoded), or ``None`` when the dataset holds
     no such member. What a viewer passes :func:`field_chip` / :func:`field_label` as *depth*, so channels of different depths
-    (A3) each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
+    each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
     :func:`load_well_channel` cache. ``None`` without a page count for a dataset of 2-D images (:func:`dataset_has_z`)."""
     from review.data.image_repository import ImageRepository
 
@@ -888,10 +888,10 @@ def _field_words(ctx, view: ZView, make, *, well: str, fov, tp, channel: str, de
 
 def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
                stage: str | None = None, frame=None, centre: bool = False) -> str:
-    """The words of the chip (or note) on one field's image, from everything that decides them (§10.18 A18): the dataset's ``z``
+    """The words of the chip (or note) on one field's image, from everything that decides them: the dataset's ``z``
     block, the field's quality record, whether *channel* is the phase channel, the member's *depth*, and the numbering of a
     member a converter cut (``dataset_dims.source_numbering``: the acquisition's plane numbers and, only when the record states
-    it, the true total; a cut file of unknown acquired depth prints no total, §8a Q88).
+    it, the true total; a cut file of unknown acquired depth prints no total).
 
     *depth* is the member's page count, which a caller holding the file passes; without it the dataset's own
     (:func:`dataset_depth`). *frame* is a frame the viewer resolved already (:func:`resolve_frame`, or the viewer's own record of
@@ -911,7 +911,7 @@ def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str =
 def field_label(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
                 frame=None, centre: bool = False) -> str:
     """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), resolved as :func:`field_chip` resolves the chip,
-    so the label, the chip and the bar's readout name the same plane of the same acquisition (A18). A stack from before the
+    so the label, the chip and the bar's readout name the same plane of the same acquisition. A stack from before the
     ``z`` block was measured on its first plane and is labelled so (``Z:1/11``), where the chip reads ``As measured · plane 1 of
     11``. *centre* labels a plane view as the plane a whole-volume cell tile is centred on (``Z:center 6/11``)."""
     from review.domain.z_view import label_token

@@ -1,4 +1,4 @@
-"""The Nanowells page's Z bar and the chip over its image (tracker N9).
+"""The Nanowells page's Z bar and the chip over its image.
 
 The bar is the app's (:class:`review.core.z_bar_view.ZBar`), built with ``shared=False``: the page holds its own view
 (``NanowellState.z_view``) as it holds its own timepoint, so stepping the bar here leaves the Segmentation, Playground and

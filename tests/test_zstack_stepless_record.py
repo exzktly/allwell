@@ -1,4 +1,4 @@
-"""A source that states no Z step records the same reason whether or not planes were cut (tracker row I15).
+"""A source that states no Z step records the same reason whether or not planes were cut.
 
 Every case converts the same stepless source twice, uncut and strided, through the converter's real record builder
 (``pipeline.converter_record.build_record`` for OME, ``record_plane_cut`` for the CZI record), because the defect was a

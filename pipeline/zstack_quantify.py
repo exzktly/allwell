@@ -96,7 +96,7 @@ def centre_plane_focus(nir_corr: np.ndarray, labels: np.ndarray, ids: np.ndarray
     *ids*): the corrected nuclear plane and that plane's mask of the cell, by ``pipeline.field_quality.cell_focus_by_label``.
 
     Not a 3-D edge width: the axial point-spread is several times the lateral one, so a width measured across Z would mix
-    the Z step into a number the plate-wide focus score compares across wells (tracker section 8a, Q56). A cell that has
+    the Z step into a number the plate-wide focus score compares across wells (a rule the plate-wide score shares across wells). A cell that has
     no voxel on its own centre plane (a cell with a gap in Z) is ``None``, not a neighbouring plane's reading."""
     from pipeline.field_quality import cell_focus_by_label
 

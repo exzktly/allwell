@@ -81,7 +81,7 @@ def save_to_data_dir(ctx) -> None:
 def _drop_a_stale_focus_cut(ctx, data: dict) -> None:
     """Forget the focus cut the user set when the output has since been measured on another Z setting.
 
-    The cut is on the focus measure of the earlier pixels (§8a Q42), so the run's own recorded cut applies instead. The
+    The cut is on the focus measure of the earlier pixels, so the run's own recorded cut applies instead. The
     setting it was set on is the stamp saved beside it, or for a cut saved before stamps existed the sidecar's
     ``z_previous`` (the setting before the last run that changed it). The cut and its stamp are removed from the cached
     document and written back at once (Review is the document's one writer); ``ctx.state.qc.focus_cut_reset_from`` carries the earlier setting's words for Home's notice, for

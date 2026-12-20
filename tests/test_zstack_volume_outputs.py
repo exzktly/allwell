@@ -1,5 +1,4 @@
-"""A whole-volume group's images: ``_labels`` and ``_tophat`` as stacks of the measured planes, the overlay as a projection
-(tracker row V4).
+"""A whole-volume group's images: ``_labels`` and ``_tophat`` as stacks of the measured planes, the overlay as a projection.
 
 Every test names the wrong implementation it excludes (CLAUDE.md §7.8): writing every plane of the input instead of the measured
 ones, writing a stack through the 2-D writer (tifffile reads a 3-plane stack as RGB), an overlay drawn from the max-projected

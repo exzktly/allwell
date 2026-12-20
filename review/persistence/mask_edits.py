@@ -16,8 +16,8 @@ specifies them and applies them) and carries ``id``, ``fov``, ``timepoint``, ``f
 ``written_at``; a kind this version does not know is stored as given.
 
 **Format 2 and the plane.** In a whole-volume dataset a cell is a 3-D object, and a pixel edit is made on one plane of it, so an
-operation may carry ``plane_index``: the **acquisition** (original) plane index it was made on (an integer, 0-based: §10.1's
-rule that a record stores indices and a person reads numbers; never a page of the label stack, which is found through the
+operation may carry ``plane_index``: the **acquisition** (original) plane index it was made on (an integer, 0-based: a record stores
+indices and a person reads numbers; never a page of the label stack, which is found through the
 stack's own plane list). ``add``, ``redraw`` and ``paint`` (the pixel operations) carry it in a volume dataset, and ``delete``
 may (absent, it removes the cell from every plane); ``merge`` never does. The file is written as ``format_version: 2``
 **only when it holds an operation with a ``plane_index``**, so a dataset of 2-D masks keeps a file an older build still reads,

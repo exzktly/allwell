@@ -1,4 +1,4 @@
-"""The converters' readouts state the Z-plane cut, the Z step, and count images (tracker row I10c).
+"""The converters' readouts state the Z-plane cut, the Z step, and count images.
 
 Plans are built by each tool's real ``plan_conversion`` from a real 11-plane source whose acquired Z step is 0.5 um
 (never 1.0, so the readout's "1 um" for a stride of 2 is a product and not the acquired step). The pages are driven

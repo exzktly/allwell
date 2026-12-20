@@ -1,4 +1,4 @@
-"""What a run records about its Z handling (tracker row P3): the ``z`` block, each field's plane, the reader.
+"""What a run records about its Z handling: the ``z`` block, each field's plane, the reader.
 
 The stacks are built so that the right and the wrong record differ: field 1 is sharp at plane 3 and field 2 at plane 1,
 so a constant, a page-0 value or the first field's plane copied to the second is a different number.

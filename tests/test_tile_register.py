@@ -804,7 +804,7 @@ def test_overlap_constraints_names_the_tile_by_its_own_id_not_by_i_and_j():
         overlap_constraints(tiles, stacked, PX, PITCH)
 
 
-# ── a rendered stack registers where its geometry plane alone registers (tracker row G4) ─────────────────────────────
+# ── a rendered stack registers where its geometry plane alone registers ─────────────────────────────
 STACK_DEPTH, DRIFT_PX = 7, (0.3, 0.0)
 
 

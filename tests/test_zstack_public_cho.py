@@ -1,4 +1,4 @@
-"""The public Fluo-N3DH-CHO stacks as an All-Well dataset, run end to end at each 2-D Z handling (public-data lane, tracker row E2).
+"""The public Fluo-N3DH-CHO stacks as an All-Well dataset, run end to end at each 2-D Z handling (public-data lane).
 
 ``Fluo-N3DH-CHO/01`` and ``/02`` become the two fields of one well ``A01`` of a plate (timepoints t000, t014 and t032 in the
 short form every test uses, 92 in the full form the ``slow`` cases use) by two routes, the two shapes the world has:
@@ -13,8 +13,8 @@ to float32, or the plane this file scores sharpest, run with no Z flag. The runs
 their ``_labels`` members must be equal to it. (The CSV is compared as text because a gzip header carries a time.)
 
 The sharpness score the *best-focus* oracle uses is the one ``pipeline.zstack.best_focus_index`` documents (variance of
-the Laplacian of Gaussian at sigma 3 px over the plane's variance, section 8a Q70), written out again here, not called.
-Q50 of section 8a, which the tracker's row first named, is superseded by it. The short form's timepoints are chosen so
+the Laplacian of Gaussian at sigma 3 px over the plane's variance), written out again here, not called.
+The short form's timepoints are chosen so
 that the sharpest plane is not always plane 0: it is plane 3 at ``f0`` t014 and plane 2 at ``f1`` t032, and plane 0 at
 the other four frames. Across all 184 frames the planes chosen are 0 (170 frames), 4 (8), 3 (4) and 2 (2); the CHO
 frames hold planes 0 to 4. A reducer that reads page 0 under every handling fails the ``max`` / ``mean`` / ``plane``
@@ -147,7 +147,7 @@ class _Plate:
 
 
 def _sharpest_plane(stack: np.ndarray) -> int:
-    """argmax over planes of var(LoG, sigma 3) / var(plane), in float64 (section 8a Q70)."""
+    """argmax over planes of var(LoG, sigma 3) / var(plane), in float64 ."""
     scores = []
     for plane in stack.astype(np.float64):
         variance = plane.var()
@@ -311,7 +311,7 @@ def test_each_run_records_what_it_did(short, form, handling):
 
 
 def test_the_page_dataset_builder_writes_an_analysed_stack_dataset(tmp_path):
-    """The dataset the every-page tour's ``cho`` case loads (tracker row E5), checked here in the public-data lane so a broken
+    """The dataset the every-page tour's ``cho`` case loads, checked here in the public-data lane so a broken
     builder is caught in seconds and not after a 50-minute tour."""
     from tests._page_datasets import CHO_PLANES, build
 

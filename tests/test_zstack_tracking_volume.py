@@ -1,4 +1,4 @@
-"""The tracking step reads a whole-volume run's stacks: ``FieldStacks`` carries ``(T, Z, Y, X)`` (row K1).
+"""The tracking step reads a whole-volume run's stacks: ``FieldStacks`` carries ``(T, Z, Y, X)``.
 
 The fixture is ``tests/_track_well_fixture.build_well``: raw members of five planes whose plane *k* holds
 ``1000 * (k + 1)`` inside every disc, and label members that are stacks (as a ``--z_handling volume`` run writes them)
@@ -435,7 +435,7 @@ def test_link_runs_crops_images_and_labels_to_the_same_window(monkeypatch):
     assert seen[0][1].shape == (2, 5, 64, 40)
 
 
-# --- Streaming a field above the in-memory limit from the node's disk (row K15) -----------------------------------
+# --- Streaming a field above the in-memory limit from the node's disk -----------------------------------
 
 SCRATCH_PREFIX = "allwell_track_"
 #: Between the whole fixture field's linker cost (6 frames x 5 planes x 48 x 48 x 12 B = 829,440 B) and its

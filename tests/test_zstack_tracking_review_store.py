@@ -1,7 +1,7 @@
 """K7: Review's track store and the Tracking page on a whole-volume run: the store reads and edits 3-D labels, the table's
 *Planes* column, the inspector's *Z position*, the page's two honest notes, and lengths in three dimensions.
 
-The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant (K11), whose ``expected`` is worked from the script alone
+The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant, whose ``expected`` is worked from the script alone
 and never through ``pipeline.track_tables``. Its stacks are five pages deep and cut: the pages are acquisition planes
 ``CUT = (1, 3, 5, 7, 9)`` (so ``z_index`` is not the stack position), or ``UNEVEN = (0, 1, 2, 5, 9)`` (so the voxel mean of a
 cell over three pages is a fraction, which a rule that reads the centre page gets wrong). The page tests build the real

@@ -1,4 +1,4 @@
-"""P7: the Playground and the frame preview reduce a stack as a run would.
+"""The Playground and the frame preview reduce a stack as a run would.
 
 No app is built: the controller functions are driven through a minimal ``ctx`` (playground state, a dataset state and a
 window stub whose status writes are captured), and the dataset frame is read through the real decode door

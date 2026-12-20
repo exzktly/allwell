@@ -1,4 +1,4 @@
-"""An incremental run never adds to a well measured with other settings (tracker row P12).
+"""An incremental run never adds to a well measured with other settings.
 
 Measured before the refusal existed: run one with C01's F002 and F003 failing; run two ``--incremental
 --min_nucleus_area_px 120``. The merge keeps an existing row on ``(well, fov, timepoint, nucleus_id)``, so C01's CSV
@@ -238,7 +238,7 @@ def test_the_tooltip_says_a_well_under_other_settings_is_refused():
 
 def test_a_nanowell_incremental_run_through_main_is_refused_and_writes_nothing(
         tmp_path, monkeypatch, stubbed_segmenter, capsys):  # noqa: F811
-    """Q68 through the real entry point: ``main`` in nanowell mode, prior output and a record that does not match."""
+    """The refusal through the real entry point: ``main`` in nanowell mode, prior output and a record that does not match."""
     plate = _plate(tmp_path, wells=("B02",))
     out = plate / "out"
     out.mkdir()

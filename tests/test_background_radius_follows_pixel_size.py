@@ -1,4 +1,4 @@
-"""The default background radius of ``robust_mesh`` is 60 µm in pixels when the pixel size is known (ruling Q129).
+"""The default background radius of ``robust_mesh`` is 60 µm in pixels when the pixel size is known.
 
 A fixed 100 px is 65 µm at 0.65 µm per pixel and 20 µm at 0.202, where its 6.7 µm mesh tile is smaller than a CHO cell and
 cost two of ten matched cells on the public CHO stack. The radius a person types is never touched; the radius used, and whether

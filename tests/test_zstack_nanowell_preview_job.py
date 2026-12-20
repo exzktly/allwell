@@ -1,4 +1,4 @@
-"""Test detection's job carries the form's Z handling, and the Playground's array search reads a stack (row N6, stage 1).
+"""Test detection's job carries the form's Z handling, and the Playground's array search reads a stack.
 
 No tile is rendered into a run here (the rendered half is ``test_zstack_nanowell_preview.py``): the dialog is built for
 real and asked for its job, the job's compute is asked what it hands ``preview_timepoint``, and the Playground's montage

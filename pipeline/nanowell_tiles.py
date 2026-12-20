@@ -389,7 +389,7 @@ def geometry_frame(source, z_spec, *, name="") -> ReducedFrame:
 
 
 def measure_phase_frame(source, z_spec, *, geometry: ReducedFrame | None, name="") -> ReducedFrame:
-    """The phase image a tile is measured on (§8 Q9): the named plane under ``plane``, else the geometry frame itself
+    """The phase image a tile is measured on: the named plane under ``plane``, else the geometry frame itself
     (*geometry*, the frame already read, or read here when it is ``None``): under a projection and ``best_focus`` the
     phase channel is measured on the plane it was located on, and under no handling both are page 0."""
     if getattr(z_spec, "handling", None) == "plane":
@@ -524,7 +524,7 @@ class TileReads:
         return self.tiles.tiles(member, {key: geometry, named_key: named})[key]
 
     def phase(self, tp, tile) -> np.ndarray | None:
-        """The phase image the tile is measured on (§8 Q9): the geometry image under a projection and ``best_focus``
+        """The phase image the tile is measured on: the geometry image under a projection and ``best_focus``
         (one read), the named plane under ``plane``."""
         if self.handling != "plane":
             return self.geometry(tp, tile)
@@ -577,7 +577,7 @@ class TileReads:
             if member == self._member(tp, tile, None):
                 # The phase channel quantified as a channel of its own (``PHASE_integrated``...) is read as the phase
                 # image the tile is measured on, never reduced as fluorescence: a projection of brightfield is not an
-                # image anyone reads (§8 Q9, ``pipeline.io.load_2d_reduced``'s phase rule), and it is the same read.
+                # image anyone reads (``pipeline.io.load_2d_reduced``'s phase rule), and it is the same read.
                 return self.phase(tp, tile)
             follow = self.plane_of(tp, tile) if self.handling == "best_focus" else None
             return self._tile(tp, member, self.z_spec, phase=False, focus_index=follow)

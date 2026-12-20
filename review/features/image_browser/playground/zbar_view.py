@@ -1,7 +1,7 @@
 """The Playground's Z bar: which plane of a Z-stack the tab works on, against the frame the run measured.
 
 The tab corrects a frame live (``Correct up to``) and segments it live (``Segment``), so unlike Segmentation it has no reason to
-keep a plane or a projection the run did not measure out of those: the user's ruling (the tracker's §8a, Q52) is that **the
+keep a plane or a projection the run did not measure out of those: the user's ruling is that **the
 live correction and the live segmentation run on the shown frame, and the status says so** (``Tuning on plane 6 of 11; the run
 measured on max projection.``), so a user does not carry parameters tuned on one plane into a run that measured another
 without knowing. The pipeline mask the live segmentation is compared against belongs to the measured frame, so under any other

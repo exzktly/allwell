@@ -1,4 +1,4 @@
-"""Review shows a plane's slice of a whole-volume dataset's masks, and mask edits are addressed by plane (Z-stack row V5).
+"""Review shows a plane's slice of a whole-volume dataset's masks, and mask edits are addressed by plane.
 
 Pure except the two tests that build Segmentation's page (``_World``): the mask the loader returns for each plane, the
 signature the renderer's cache is keyed by, the per-plane apply of the mask-edit operations, the file's format version, the

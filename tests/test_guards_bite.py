@@ -22,6 +22,7 @@ quietly reopening the hole.
 
 from __future__ import annotations
 
+import ast
 import importlib
 from pathlib import Path
 
@@ -8339,3 +8340,35 @@ def test_unreleased_press_guard_clears_a_pair_a_click_and_hand_built_events():
             "def clicked(w):\n    QTest.mouseClick(w, 1)\n"
             "def by_hand(w, ev):\n    w.mousePressEvent(ev)\n")
     assert unreleased_presses(ast.parse(body)) == []
+
+
+# ---- the real-linker marker guard (tests/_real_linker_marker.py) ------------------------------------------------------
+
+_UNMARKED_SHAPES = {
+    "a named import of a function": "from tests._track_real import require_real_linker\ndef test_x():\n    require_real_linker('ctc')\n",
+    "an aliased import of a function": "from tests._track_real import require_weights as _rw\ndef test_x():\n    _rw('ctc')\n",
+    "the module imported from tests": "from tests import _track_real\ndef test_x():\n    _track_real.require_weights('ctc')\n",
+    "the module under an alias": "from tests import _track_real as rl\ndef test_x():\n    rl.require_weights('ctc')\n",
+    "the module imported whole": "import tests._track_real\ndef test_x():\n    tests._track_real.require_weights('ctc')\n",
+    "a test in a class": "from tests import _track_real\nclass TestX:\n    def test_x(self):\n        _track_real.require_weights('ctc')\n",
+    "a helper function of the file": "from tests import _track_real\ndef _go():\n    _track_real.require_weights('ctc')\ndef test_x():\n    _go()\n",
+    "a method reached through self": "from tests import _track_real\nclass TestX:\n    def _go(self):\n        _track_real.unavailable('x')\n    def test_x(self):\n        self._go()\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_UNMARKED_SHAPES))
+def test_the_real_linker_marker_guard_fires_on_each_way_to_reach_the_helper(shape):
+    from tests._real_linker_marker import unmarked_tests
+    assert unmarked_tests(ast.parse(_UNMARKED_SHAPES[shape])) == ["test_x"]
+
+
+@pytest.mark.parametrize("body", [
+    "import pytest\nfrom tests import _track_real\n@pytest.mark.real_linker\ndef test_x():\n    _track_real.require_weights('ctc')\n",
+    "import pytest\nfrom tests import _track_real\npytestmark = pytest.mark.real_linker\ndef test_x():\n    _track_real.require_weights('ctc')\n",
+    "import pytest\nfrom tests import _track_real\n@pytest.mark.real_linker\nclass TestX:\n    def test_x(self):\n        _track_real.require_weights('ctc')\n",
+    "from tests import _track_real\ndef _helper():\n    _track_real.require_weights('ctc')\ndef test_unrelated():\n    assert True\n",
+    "def test_x():\n    assert True\n",
+])
+def test_the_real_linker_marker_guard_clears_a_marked_a_helper_only_and_an_unrelated_file(body):
+    from tests._real_linker_marker import unmarked_tests
+    assert unmarked_tests(ast.parse(body)) == []

@@ -275,6 +275,7 @@ class RoundTrip(QObject):
         self._proc = None
         self._program = ""
         self._started = False
+        self._in_voxels = False         # the field just sent had no scale to send (``bundle_compute.SENTENCE_IN_VOXELS``)
         self._ended = False
         self._validating = False
         self._status = ""
@@ -653,6 +654,7 @@ class RoundTrip(QObject):
             if info is None:
                 self._enter_returned()
             else:
+                self._in_voxels = bool(getattr(info, "in_voxels", False))
                 self._start_process(bundle)
 
         def failed(message: str) -> None:
@@ -690,8 +692,10 @@ class RoundTrip(QObject):
         if not self._usable(proc):
             return
         self._started = True
-        self._set_state("open", f"{self._where()} is open in Motile Tracker. "
-                                "Press Send back to All-Well there when you are done.")
+        sentence = f"{self._where()} is open in Motile Tracker. Press Send back to All-Well there when you are done."
+        if self._in_voxels:
+            sentence += f" {bundle_compute.SENTENCE_IN_VOXELS}"
+        self._set_state("open", sentence)
         self._poll.start(POLL_INTERVAL_MS)
 
     def _on_error(self, proc) -> None:

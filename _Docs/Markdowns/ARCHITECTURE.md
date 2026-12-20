@@ -19968,8 +19968,8 @@ warns and does not block. Neither editor changes the run's data: both write oper
   and adds `shape_vox` (`[Z, Y, X]`), `plane_indices` (the acquisition index of each Z position) and `scale`, `[1, z_um, y_um, x_um]`
   for the axes `t, z, y, x`. `z_um` is micrometres between two *stored* planes: the record's `um_per_plane_index` (`track_store.record_scales`,
   which the tracking step took from `util.acquisition_record.um_per_plane_index`, so the acquisition record wins as everywhere) times the
-  gap between the kept planes (`effective_z_step`); `y_um` and `x_um` are the record's `um_per_px`. `scale` is `null` when the record states
-  either number, and the editor then works in voxels. Motile Tracker takes one Z spacing, so a volume whose kept planes are not evenly
+  gap between the kept planes (`effective_z_step`); `y_um` and `x_um` are the record's `um_per_px`. `scale` is `null` unless the record states both
+  numbers; the editor then works in voxels and `BundleInfo.in_voxels` makes the send confirmation add `SENTENCE_IN_VOXELS` (`Sent in voxels: the acquisition record states no pixel size or Z step.`). Motile Tracker takes one Z spacing, so a volume whose kept planes are not evenly
   spaced is refused with `SENTENCE_UNEVEN_PLANES` (`Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5 to 6, 8, 11.`, the
   planes by `pipeline.zstack.plane_words`, original numbers); that is a `BundleRefused`, the only exception a volume field raises. `_sent_shape` is
   `(T, Z, Y, X)` when the manifest has `shape_vox`, and `read_returned` checks the returned stack against it (`as_stack` puts back the
@@ -19978,8 +19978,11 @@ warns and does not block. Neither editor changes the run's data: both write oper
   planes the cell was on and the return took it off), and `to_ops` writes one `paint` per plane with its `plane_index` (ascending, so a
   cell that grows stays one object at every step), then one `delete` with its `plane_index` per cleared plane, which is what
   `apply_mask_edits` addresses a pixel operation by; the *Apply* sentence counts cells, not operations (`ReturnOffer._whole_cells`, `_applied_words`: a cell
-  counts as applied only when every one of its plane operations was, and a delete naming a plane is a redrawn cell, not an erased one). A paint that would leave a cell in two pieces (a cell jumping several planes at
-  once) is refused by that function as it is for any volume edit, and the notice says so; nothing is applied silently. The launcher
+  counts as applied only when every one of its plane operations was, and a delete naming a plane is a redrawn cell, not an erased one). A volume cell goes whole or not at all: before writing, `ReturnOffer._whole_cells_only` previews the volume operations as the
+  writer will (`controller.preview_mask_ops`, each operation judged after the one before) and drops every operation of any cell one of
+  which is refused (a cell moved up the stack with a gap would have its paint refused as a split while its deletes applied, which
+  erased it), repeating until no cell is refused. The Apply sentence then ends `N could not be applied: cell <label> at <timepoint>,
+  <the preview's own reason>`, and when nothing at all can be applied the notice stays with that reason. A 2-D return is not previewed. The launcher
   reads formats `{1, 2}` (`SUPPORTED_BUNDLE_FORMAT`) and, from a format 2 manifest, passes `scale=` to `viewer.add_image` and to
   `import_from_geff` (the verified Motile Tracker takes it per axis, time first; measured in M7, which also found it keeps `z` as a micrometre node
   property and returns the node ids unchanged).

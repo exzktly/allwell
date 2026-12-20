@@ -74,6 +74,8 @@ SENTENCE_NOT_THIS_BUNDLE = "The returned files do not belong to this bundle and 
 SENTENCE_WRONG_SIZE = "The returned label stack has a different size from the one that was sent and was not read."
 SENTENCE_INCOMPLETE = "The returned files are incomplete and were not read."
 #: A volume whose kept planes have no one spacing (``{planes}`` is :func:`pipeline.zstack.plane_words` of them).
+#: Said with the send confirmation when a volume goes out with no scale (the record's own pixel size or Z step is missing).
+SENTENCE_IN_VOXELS = "Sent in voxels: the acquisition record states no pixel size or Z step."
 SENTENCE_UNEVEN_PLANES = "Motile Tracker needs evenly spaced planes; this dataset keeps {planes}."
 
 
@@ -92,6 +94,8 @@ class BundleInfo:
     n_nodes: int
     n_links: int
     shape_px: tuple[int, int]
+    #: A whole-volume field was sent with no scale (the record states no pixel size or no Z step): the editor works in voxels.
+    in_voxels: bool = False
 
 
 @dataclass(frozen=True)
@@ -422,7 +426,8 @@ def write_bundle(
             **volume_keys,
         },
     )
-    return BundleInfo(n_nodes=len(rows), n_links=n_links, shape_px=stacks.shape_px)
+    return BundleInfo(n_nodes=len(rows), n_links=n_links, shape_px=stacks.shape_px,
+                      in_voxels=bool(volume_keys) and volume_keys["scale"] is None)
 
 
 # --- Reading the return ---------------------------------------------------------------------------------------------

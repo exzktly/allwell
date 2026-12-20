@@ -40,8 +40,8 @@ PLANES = (2, 3, 4, 5, 6)
 
 @pytest.fixture(autouse=True)
 def _room_for_the_stacks(monkeypatch):
-    from pipeline import nanowell_parallel
-    monkeypatch.setattr(nanowell_parallel, "memory_available", lambda *a, **k: 64 * 2**30)
+    from pipeline import tracking
+    monkeypatch.setattr(tracking, "stack_limit_bytes", lambda: 64 * 2**30)      # not what this machine has left
 
 
 @pytest.fixture

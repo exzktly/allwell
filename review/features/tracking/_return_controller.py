@@ -220,6 +220,19 @@ class ReturnOffer:
         mask_ops, track_ops = roundtrip_compute.split_ops(ops)
         failures = (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError, ValueError)
         saved_masks: list[dict] = []
+        every_mask_op = mask_ops
+        refused: list[str] = []
+        if any("plane_index" in op for op in mask_ops):
+            try:
+                mask_ops, refused = self._whole_cells_only(rt.ctx, well, mask_ops)
+            except failures as exc:
+                log.warning("Judge the return's masks for %s: %s", where, exc)
+                rt._say(f"The mask corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+                return
+            if refused and not mask_ops and not track_ops:
+                rt._say(f"None of the corrections for {where} could be applied, so nothing was written: "
+                        f"{'; '.join(refused)}. Discard the return to dismiss it.")
+                return
         if mask_ops:
             writer = self._mask_apply()
             try:
@@ -262,14 +275,39 @@ class ReturnOffer:
                                     "written: the images may have changed since they were sent. Discard the return to "
                                     "dismiss it."))
                 return
-        n = self._whole_cells(mask_ops, saved_masks) + n_track
+        n = self._whole_cells(every_mask_op, saved_masks) + n_track
         sentence = f"{_corrections(n)} applied to {where}"
         words = self._applied_words(comparison, saved_masks)
         sentence += f" ({words})." if words else "."
-        left = len({self._cell_of(op) for op in mask_ops}) + len(track_ops) - n
+        left = len({self._cell_of(op) for op in every_mask_op}) + len(track_ops) - n
         if left:
-            sentence += f" {left} could not be applied."
+            sentence += f" {left} could not be applied" + (f": {'; '.join(refused)}." if refused else ".")
         self._finish(sentence)
+
+    @classmethod
+    def _whole_cells_only(cls, ctx, well: str, mask_ops: list[dict]) -> tuple[list[dict], list[str]]:
+        """*mask_ops* without every cell one of whose operations the save would refuse, and one sentence per such cell.
+
+        A whole-volume cell is several operations, one per plane (``roundtrip_compute.to_ops``), and a cell that is only
+        partly changed is not what was returned (a paint refused because it would split the cell, its deletes applied,
+        and the cell is gone), so the cell goes whole or not at all. Each pass previews what is left as the writer will
+        (``controller.preview_mask_ops``, which judges each operation after the one before it) and drops the cells that
+        pass refused, until a pass refuses none: dropping a cell can change what a later operation of another is judged
+        against. The sentence is ``cell <label> at <timepoint>, <the reason>``, the reason being the preview's own."""
+        kept, sentences, named = list(mask_ops), [], set()
+        for _ in range(len({cls._cell_of(op) for op in mask_ops}) + 1):
+            report = controller.preview_mask_ops(ctx, well, kept)
+            why = dict(report.not_applicable)
+            why.update({i: "the image changed since the return was sent" for i in (*report.stale, *report.unknown)})
+            bad = {cls._cell_of(op): why[op["id"]] for op in kept if op["id"] in why}
+            if not bad:
+                break
+            for (timepoint, label), reason in bad.items():
+                if (timepoint, label) not in named:
+                    named.add((timepoint, label))
+                    sentences.append(f"cell {label} at {timepoint}, {reason[:1].lower() + reason[1:].rstrip('.')}")
+            kept = [op for op in kept if cls._cell_of(op) not in bad]
+        return kept, sentences
 
     @staticmethod
     def _cell_of(op: dict) -> tuple[str, int]:

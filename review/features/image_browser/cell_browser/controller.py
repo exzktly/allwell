@@ -23,7 +23,8 @@ from review.features.image_browser.cell_browser.collect import (
     collect_cells,
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
-from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, TILE_MODES, shared_stretch
+from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, TILE_MODES, shared_stretch
+from review.features.image_browser.cell_browser._tiles_load import gap_sentences
 from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget, rgb_to_pixmap
 from review.features.image_browser.review_image._navigate import show_in_segmentation
 from util.timepoint import hours_label
@@ -204,6 +205,8 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.loaded = 0
     st.unshown = {}
     st.side_lines = {}
+    st.gaps = {}
+    st.flat_failed, st.flat_waiting = False, None
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
     _clear_grid(ctx)
     _sync_empty_state(ctx)
@@ -231,9 +234,12 @@ def load_next_page(ctx) -> None:
     page = st.cells[st.loaded:st.loaded + st.page_size]
     start = st.loaded
     loader = ctx.runtime.cell_browser.loader
+    flat = flat_plans(ctx, page, lambda: load_next_page(ctx))
+    if flat is None:
+        return          # held until the flat-field has been built (`_flat_ready` loads the page then)
     loader.load_page(page, start, list(st.channels_on),
                      st.show_boundaries, ctx.runtime.cell_browser.gen,
-                     use_tophat=st.use_tophat, tile_mode=st.tile_mode, fit_px=THUMB_PX)
+                     use_tophat=st.use_tophat, tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
     # Optimistically advance; on_page_finished reconciles the count.
     st.loaded += len(page)
     _update_count(ctx)
@@ -301,6 +307,8 @@ def on_page_finished(ctx, payload: dict) -> None:
     unshown = ctx.runtime.cell_browser.state.unshown
     for sentence, n in (payload.get("unshown") or {}).items():
         unshown[sentence] = unshown.get(sentence, 0) + int(n)
+    for channel, numbers in (payload.get("gaps") or {}).items():
+        ctx.runtime.cell_browser.state.gaps.setdefault(channel, set()).update(numbers)
     _update_count(ctx)
     # Clear the "Loading cells…" status the busy-flag set — a finished page must
     # not leave the status bar stuck mid-load. (``_set_apply_busy(False)`` only
@@ -414,10 +422,52 @@ def redraw_outlines(ctx, well: str) -> None:
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
     st.side_lines = {}
+    st.gaps = {}
+    flat = flat_plans(ctx, shown, lambda: redraw_outlines(ctx, well))
+    if flat is None:
+        return
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat,
-                        tile_mode=st.tile_mode, fit_px=THUMB_PX)
+                        tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
     st.loading_page = True
     refresh_controls(ctx)
+
+
+def flat_plans(ctx, cells, resume) -> dict | None:
+    """The flat-field a page of strips or side views divides out of each raw plane, ``{(well, timepoint, channel): (field,
+    per_plane)}`` (``{}`` when nothing is divided), found on the UI thread because building the field is the XY image's own
+    (``review_image.collect.flatfield_for_strips``, which the side views use too). Only the flat-field Stage, only raw planes, only
+    the strip and side-view tiles: a Centre plane tile is the image the page asks for as before.
+
+    ``None`` while a field is still being built: the page is held (*resume*, kept as ``st.flat_waiting``) and *resume* runs when it
+    lands, so no tile is drawn undivided and unsaid. A field that cannot be built sets ``st.flat_failed``, which the count line says."""
+    st = ctx.runtime.cell_browser.state
+    st.flat_failed = False
+    if st.tile_mode == CENTRE or st.use_tophat or ctx.state.review_image.image_source != "flatfield":
+        return {}
+    from review.features.image_browser.review_image.collect import flatfield_for_strips
+
+    plans: dict = {}
+    pending = False
+    for well, tp in sorted({(c.well, str(c.tp_token)) for c in cells}):
+        for channel in st.channels_on:
+            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx))
+            pending = pending or wait
+            if field is not None or per_plane:
+                plans[(well, tp, channel)] = (field, per_plane)
+            elif token and token[0] == "field" and not wait:
+                st.flat_failed = True
+    if pending:
+        st.flat_waiting = resume
+        return None
+    return plans
+
+
+def _flat_ready(ctx) -> None:
+    """A flat-field a page waited for was built: load the page."""
+    st = ctx.runtime.cell_browser.state
+    resume, st.flat_waiting = st.flat_waiting, None
+    if resume is not None:
+        resume()
 
 
 def _clear_grid(ctx) -> None:
@@ -473,16 +523,22 @@ def _tiles_note_line(ctx) -> str:
 STRIP_NOTE = "each tile shows the planes the cell occupies, plus one either side."
 
 
+#: Said after the count when the flat-field the tiles should divide out could not be built.
+FLAT_FAILED = "The flat-field could not be built: the tiles show the raw planes."
+
+
 def _tile_mode_suffix(st) -> str:
     """What a Planes strip or Side view tile is, after the count on its line (as the edit notice is, so the count label does not
     grow a line: it sits in a control band one row high): for strips, which planes; for side views, the Z stretch when every
     tile of the page shares one (``tiles_compute.shared_stretch``; else each tile prints its own ``×N``)."""
-    if st.tile_mode == PLANES:
-        return f"  ·  {STRIP_NOTE}"
-    if st.tile_mode == SIDE:
-        shared = shared_stretch(list(st.side_lines.values()))
-        return f"  ·  {' · '.join(shared)}" if shared else ""
-    return ""
+    if st.tile_mode == CENTRE:
+        return ""
+    parts = [STRIP_NOTE] if st.tile_mode == PLANES else [" · ".join(shared_stretch(list(st.side_lines.values())))]
+    if st.flat_failed:
+        parts.append(FLAT_FAILED)
+    parts = [part for part in parts if part]
+    parts.extend(gap_sentences(st.gaps))        # a channel with no image on some planes: those squares are black, and said
+    return "".join(f"  ·  {part}" for part in parts)
 
 
 def count_text(st) -> str:

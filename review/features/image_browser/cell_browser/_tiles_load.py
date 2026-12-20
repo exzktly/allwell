@@ -26,6 +26,15 @@ from review.features.image_browser.cell_browser.collect import CellDescriptor
 #: The page cache's key for the one field whose channel stacks are held: ``(field, {channel: (stack, planes) or None})``.
 _HELD = ("", "__strip_stacks__")
 
+#: The page cache's key for the flat-field the page divides out of each raw channel stack: ``{(well, timepoint, channel):
+#: (field, per_plane)}``, planned on the UI thread (:func:`flat_plans` in the controller) because the build is the XY image's and
+#: touches the shared flat-field state; the loader thread only divides.
+FLAT = ("", "__strip_flat__")
+
+#: The page cache's key for the planes a channel has no image on: ``{channel: {plane number}}``, which the loader reports when the
+#: page finishes and the count line says (``gap_sentences``).
+GAPS = ("", "__strip_gaps__")
+
 
 def field_key(desc: CellDescriptor) -> tuple[str, str, str]:
     return desc.well, str(desc.tp_token), str(desc.fov)
@@ -48,16 +57,11 @@ def channel_stack(ctx, cache: dict, well: str, channel: str, fov, tp, use_tophat
     *use_tophat*, falling back to the raw member for a field that has none corrected (as ``load_frame_array`` does). ``None``
     when the field has no such member or it does not decode."""
     from review.data.dataset_dims import source_planes
-    from review.data.frame_load import base_channel, field_stack, load_well_channel, match_image_ref
+    from review.data.frame_load import base_channel, field_stack, resolve_member_ref
     from review.data.image_repository import ImageRepository
 
     chan = base_channel(str(channel).upper()).strip().lower()
-    ref = None
-    for tophat in ((True, False) if use_tophat else (False,)):
-        fluor = load_well_channel(ctx, cache, well, chan, use_tophat=tophat, scan_misses=scan_misses)
-        ref = match_image_ref(fluor, fov, tp)[0] if fluor else None
-        if ref is not None:
-            break
+    ref, _kind = resolve_member_ref(ctx, cache, well, chan, fov, tp, use_tophat=use_tophat, scan_misses=scan_misses)
     if ref is None:
         return None
     stack = field_stack(ref)
@@ -75,9 +79,18 @@ def _channel_stacks(ctx, cache: dict, desc: CellDescriptor, channels: list[str],
     if held is None or held[0] != field:
         cache[_HELD] = held = (field, {})
     by_channel = held[1]
+    flat = cache.get(FLAT) or {}
     for channel in channels:
         if channel not in by_channel:
-            by_channel[channel] = channel_stack(ctx, cache, desc.well, channel, desc.fov, desc.tp_token, use_tophat, scan_misses)
+            entry = channel_stack(ctx, cache, desc.well, channel, desc.fov, desc.tp_token, use_tophat, scan_misses)
+            plan = flat.get((desc.well, str(desc.tp_token), channel))
+            if entry is not None and plan is not None and not use_tophat:
+                # The flat-field Stage: each plane divided as the XY image and the side views divide it (once per field here, the
+                # stack being held for every cell of the field).
+                from review.domain.side_views import flatfielded
+
+                entry = (flatfielded(entry[0], plan[0], plan[1]), entry[1])
+            by_channel[channel] = entry
     return [by_channel[channel] for channel in channels]
 
 
@@ -131,6 +144,25 @@ def _crop_volume(entry, planes: tuple[int, ...], pages: list[int], box, shape) -
     return out
 
 
+def note_gaps(cache: dict, channels: list[str], stacks: list, planes: tuple[int, ...], pages: list[int]) -> None:
+    """Record in the page's cache each channel's planes (as the acquisition's numbers) among *pages* that its member does not hold,
+    so a square drawn black for it is said, not left to read as a dark plane."""
+    gaps = cache.setdefault(GAPS, {})
+    for channel, entry in zip(channels, stacks):
+        if entry is None:
+            continue
+        missing = {plane_number(planes[page]) for page in pages if planes[page] not in entry[1]}
+        if missing:
+            gaps.setdefault(channel, set()).update(missing)
+
+
+def gap_sentences(gaps: dict) -> list[str]:
+    """``<channel> has no image on planes 3, 7.`` for each channel of *gaps* (``{channel: plane numbers}``), channels in name order."""
+    from util.z_words import plane_list
+
+    return [f"{channel} has no image on {plane_list(numbers)}." for channel, numbers in sorted(gaps.items()) if numbers]
+
+
 def _locate(ctx, cache: dict, desc: CellDescriptor, frame_notes: dict | None) -> tuple | None:
     """``(planes, occupied pages, box, shape, centre page, label stack)`` of the cell, or ``None`` after saying why in
     *frame_notes* (the loader reports it under the count as it does any tile it could not draw)."""
@@ -182,6 +214,7 @@ def compose_cell_strip(ctx, desc: CellDescriptor, channels: list[str], show_boun
     pages = [page for page, _kind in kinds]
     stacks = _channel_stacks(ctx, cache, desc, channels, use_tophat, scan_misses)
     volumes = [_crop_volume(entry, planes, pages, box, shape) for entry in stacks]
+    note_gaps(cache, channels, stacks, planes, pages)
     r0, c0, r1, c1 = box
     label_crops = [labels[page, r0:r1, c0:c1] if kind == tc.OCCUPIED else None for page, kind in kinds]
     rgbs = tc.planes_strip_rgb(volumes, channels, lut_by_channel or {}, tint_by_channel or {}, label_crops, nid, show_boundaries, extents)
@@ -212,6 +245,7 @@ def compose_cell_side(ctx, desc: CellDescriptor, channels: list[str], show_bound
     pages = list(range(len(planes)))
     stacks = _channel_stacks(ctx, cache, desc, channels, use_tophat, scan_misses)
     volumes = [_crop_volume(entry, planes, pages, box, shape) for entry in stacks]
+    note_gaps(cache, channels, stacks, planes, pages)
     r0, c0, r1, c1 = box
     um_px, um_plane = dataset_scale(ctx)
     return tc.side_view_rgb(volumes, channels, lut_by_channel or {}, tint_by_channel or {}, labels[:, r0:r1, c0:c1], nid, centre,

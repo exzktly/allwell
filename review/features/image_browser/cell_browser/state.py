@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from dataclasses import dataclass, field
 
 from review.features.image_browser.cell_browser.collect import (
@@ -66,6 +67,9 @@ class CellBrowserState:
     #: The Z stretch lines of each side-view tile that has landed, by gallery index: the count line prints them when every tile
     #: shares one (``tiles_compute.shared_stretch``).
     side_lines: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    gaps: dict[str, set] = field(default_factory=dict)   # channel -> plane numbers its member does not hold, over the tiles drawn
+    flat_failed: bool = False       # the flat-field the tiles should divide out could not be built: they show the raw planes
+    flat_waiting: Any = None        # what loads the page that is held until the flat-field it divides out has been built
 
     @property
     def remaining(self) -> int:

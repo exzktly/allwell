@@ -394,3 +394,130 @@ def test_side_views_of_different_stretch_print_no_shared_line(qtbot, page):
     st.side_lines[1] = ("Z stretched ×9",)
     C._update_count(ctx)
     assert "Z stretched" not in ctx.widgets.get("_cell_browser_count_label").text()
+
+
+# ── the flat-field Stage, and a channel that lacks planes ────────────────────────────────────────────────────────────
+
+def _stepped_field(world):
+    """A flat-field that varies across the frame: x2 left of column 115 (cell 3 at 65), /2 right of it (cell 7 at 165)."""
+    h, w = world.labels.shape[1:]
+    field = np.full((h, w), 2.0, np.float32)
+    field[:, :115] = 0.5
+    return field
+
+
+def _flat_cache(world, field, per_plane=False):
+    return {tl.FLAT: {("A01", "0", "gfp"): (field, per_plane)}}
+
+
+def test_a_strip_on_the_flat_field_stage_divides_the_field_out_of_every_plane(world):
+    field = _stepped_field(world)
+    right = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, _flat_cache(world, field), lut_by_channel=LUT)
+    left = tl.compose_cell_strip(world.ctx, world.descriptor(LOW), ["gfp"], False, _flat_cache(world, field), lut_by_channel=LUT)
+    # Planes differ (10 per plane) and so does the field (x2 on the left, /2 on the right): the raw squares are 30..90 and 30..70.
+    assert [_green(sq) for sq in right.squares] == [15, 20, 25, 30, 35, 40, 45]
+    assert [_green(sq) for sq in left.squares][:5] == [60, 80, 100, 120, 140]
+
+
+def test_a_strip_with_no_flat_plan_or_on_corrected_planes_is_undivided(world):
+    field = _stepped_field(world)
+    assert [_green(sq) for sq in _strip(world, SHAPED).squares] == [30, 40, 50, 60, 70, 80, 90]
+    corrected = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, _flat_cache(world, field),
+                                      lut_by_channel=LUT, use_tophat=True)
+    assert [_green(sq) for sq in corrected.squares] == [31, 41, 51, 61, 71, 81, 91], "the flat-field is the raw image's"
+
+
+def test_a_side_view_on_the_flat_field_stage_divides_its_crop_and_its_cut(world):
+    world.ctx.state.dataset.pipeline_info["z"]["z_step_um"] = 3.0
+    world.ctx.state.dataset.pipeline_info["z"]["pixel_size_um"] = 1.0
+    tile = tl.compose_cell_side(world.ctx, world.descriptor(SHAPED), ["gfp"], False, _flat_cache(world, _stepped_field(world)), 110,
+                                lut_by_channel=LUT)
+    assert int(tile.xy[..., 1].max()) == 30
+    assert max(int(v) for v in np.unique(tile.xz[..., 1])) == 50, "plane 11 (100) over the right-hand field"
+
+
+def _gappy_world(tmp_path, monkeypatch):
+    """The whole-volume world whose raw GFP member holds planes 0-3, 6, 8-10 only: cell 7 (planes 4 to 8) has no image on 4, 5, 7."""
+    from pipeline.zstack import write_stack
+
+    w = _World(tmp_path, monkeypatch)
+    keep = [0, 1, 2, 3, 6, 8, 9, 10]
+    raw = np.zeros((len(keep), *w.labels.shape[1:]), np.uint16)
+    for page, plane in enumerate(keep):
+        raw[page][w.labels.max(axis=0) > 0] = 10 * plane
+    write_stack(tmp_path / "A01_GFP_F001_0.tif", raw, z_step_um=None, plane_indices=keep)
+    from review.data import image_discovery as D
+    D.invalidate_decode_cache()
+    return w
+
+
+def test_a_channel_missing_planes_is_said_with_the_planes(tmp_path, monkeypatch):
+    w = _gappy_world(tmp_path, monkeypatch)
+    cache: dict = {}
+    tile = tl.compose_cell_strip(w.ctx, w.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel=LUT)
+    assert tile is not None
+    assert cache[tl.GAPS] == {"gfp": {5, 6, 8}}
+    assert tl.gap_sentences(cache[tl.GAPS]) == ["gfp has no image on planes 5 to 6, 8."]
+
+
+def test_a_channel_with_every_plane_says_nothing(world):
+    cache: dict = {}
+    _ = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel=LUT)
+    assert not cache.get(tl.GAPS)
+    assert tl.gap_sentences({"gfp": set()}) == []
+
+
+def _cb_ctx(source, tile_mode=tc.PLANES, use_tophat=False):
+    from types import SimpleNamespace
+
+    from review.features.image_browser.cell_browser.state import CellBrowserState
+
+    st = CellBrowserState()
+    st.tile_mode, st.use_tophat, st.channels_on = tile_mode, use_tophat, ["gfp"]
+    ctx = SimpleNamespace(runtime=SimpleNamespace(cell_browser=SimpleNamespace(state=st)),
+                          state=SimpleNamespace(review_image=SimpleNamespace(image_source=source)))
+    return ctx, st
+
+
+def _cells():
+    return [CellDescriptor(well="A01", fov="F001", tp_token="0", timepoint_h=0.0, filename="f", nucleus_id="7", row_idx=0,
+                           centroid_row=32.0, centroid_col=165.0)]
+
+
+def test_flat_plans_are_made_only_for_strips_and_side_views_on_the_flat_field_stage(monkeypatch):
+    field = np.ones((4, 4), np.float32)
+    monkeypatch.setattr("review.features.image_browser.review_image.collect.flatfield_for_strips",
+                        lambda ctx, channel, tp, well, on_ready: (("field", 1, 1), field, False, False))
+    ctx, _ = _cb_ctx("flatfield")
+    assert C.flat_plans(ctx, _cells(), lambda: None) == {("A01", "0", "gfp"): (field, False)}
+    assert C.flat_plans(_cb_ctx("raw")[0], _cells(), lambda: None) == {}
+    assert C.flat_plans(_cb_ctx("flatfield", tile_mode=tc.CENTRE)[0], _cells(), lambda: None) == {}
+    assert C.flat_plans(_cb_ctx("flatfield", use_tophat=True)[0], _cells(), lambda: None) == {}
+
+
+def test_a_page_waits_for_the_flat_field_it_divides_out_and_loads_when_it_lands(monkeypatch):
+    landed = []
+    monkeypatch.setattr("review.features.image_browser.review_image.collect.flatfield_for_strips",
+                        lambda ctx, channel, tp, well, on_ready: (landed.append(on_ready) or ("field", 1, 0), None, False, True))
+    ctx, st = _cb_ctx("flatfield")
+    loads = []
+    assert C.flat_plans(ctx, _cells(), lambda: loads.append(1)) is None
+    assert loads == [] and st.flat_waiting is not None
+    landed[0]()
+    assert loads == [1] and st.flat_waiting is None
+
+
+def test_a_flat_field_that_cannot_be_built_is_said_after_the_count(monkeypatch):
+    monkeypatch.setattr("review.features.image_browser.review_image.collect.flatfield_for_strips",
+                        lambda ctx, channel, tp, well, on_ready: (("field", 1, 0), None, False, False))
+    ctx, st = _cb_ctx("flatfield")
+    assert C.flat_plans(ctx, _cells(), lambda: None) == {} and st.flat_failed
+    assert C.FLAT_FAILED in C._tile_mode_suffix(st)
+    st.flat_failed = False
+    assert C.FLAT_FAILED not in C._tile_mode_suffix(st)
+
+
+def test_the_count_line_names_each_channel_with_missing_planes():
+    _ctx, st = _cb_ctx("raw")
+    st.gaps = {"gfp": {3, 7}, "dapi": {5}}
+    assert C._tile_mode_suffix(st).endswith("  ·  dapi has no image on plane 5.  ·  gfp has no image on planes 3, 7.")

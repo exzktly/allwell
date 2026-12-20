@@ -18,7 +18,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
-from review.features.image_browser.cell_browser._tiles_load import compose_cell_side, compose_cell_strip, field_order
+from review.features.image_browser.cell_browser._tiles_load import FLAT, GAPS, compose_cell_side, compose_cell_strip, field_order
 from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, Layer, burn_outline, paint, widen_extents, window_over
 from widgets.lut_cmaps import resolve_channel_tint
 from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, normalise, volume_site
@@ -214,13 +214,15 @@ class CellImageLoader(QObject):
 
     def load_page(self, descriptors: list[CellDescriptor], start_index: int,
                   channels: list[str], show_boundaries: bool, gen: int,
-                  use_tophat: bool = False, tile_mode: str = CENTRE, fit_px: int = 110) -> None:
+                  use_tophat: bool = False, tile_mode: str = CENTRE, fit_px: int = 110, flat: dict | None = None) -> None:
         """Spawn a daemon thread that composes *descriptors* and emits each.
 
         *tile_mode* is what each tile shows (``tiles_compute``'s ``CENTRE`` / ``PLANES`` / ``SIDE``). A strip or a side view is
         the payload's ``tile`` (``rgb`` is then ``None``); the cells are composed field by field (:func:`field_order`) so a page
         whose sort interleaves its fields reads each field's channel stacks once, and each is emitted with its own ``index``.
-        *fit_px* is the edge a side view's XY crop is drawn in."""
+        *fit_px* is the edge a side view's XY crop is drawn in. *flat* is the flat-field plan of the page (``{(well, timepoint,
+        channel): (field, per_plane)}``, ``_tiles_load.FLAT``) when the Stage is flat-field: strips and side views divide it out
+        of each raw plane on this thread."""
         self._latest_gen = gen
         # Snapshot the shared per-channel LUT + tint (S4) on the GUI thread so
         # the daemon thread doesn't read ctx state concurrently; a copy is cheap
@@ -230,7 +232,7 @@ class CellImageLoader(QObject):
         tint_map = dict(_iv.tint_by_channel) if _iv is not None else {}
 
         def _run() -> None:
-            cache: dict[str, Any] = {}
+            cache: dict[str, Any] = {FLAT: dict(flat or {})}
             # Same lifetime as `cache`: one page, one scan per absent
             # well/channel rather than one per cell.
             scan_misses: set = set()
@@ -280,7 +282,8 @@ class CellImageLoader(QObject):
                     "z_token": z_token, "z_note": z_note, "tile": tile,
                 })
                 n += 1
-            self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown)})
+            self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown),
+                                      "gaps": {c: sorted(n) for c, n in (cache.get(GAPS) or {}).items()}})
 
         t = threading.Thread(target=_run, name="cell-browser-loader", daemon=True)
         t.start()

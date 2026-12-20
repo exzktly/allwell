@@ -292,3 +292,104 @@ def test_no_channel_stack_is_read_on_the_ui_thread(world, monkeypatch, qtbot):
     with qtbot.waitSignal(loader.page_finished, timeout=20000):
         loader.load_page([world.descriptor(SHAPED)], 0, ["gfp"], False, 1, tile_mode="planes")
     assert seen and set(seen) == {"cell-browser-loader"}
+
+
+# ── what a tile inherits from the page's other controls, and what a click does ───────────────────────────────────────
+
+def test_the_image_choice_and_the_colour_apply_to_every_square(world):
+    tile = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, {}, lut_by_channel=LUT,
+                                 tint_by_channel={"gfp": (255, 0, 0)}, use_tophat=True)
+    assert [int(sq.rgb[..., 0].max()) for sq in tile.squares] == [31, 41, 51, 61, 71, 81, 91]
+    assert all(int(sq.rgb[..., 1].max()) == 0 for sq in tile.squares), "the page's colour override, not the default green"
+
+
+def test_the_loader_carries_the_image_choice_to_a_strip(world, qtbot):
+    from review.features.image_browser.cell_browser import worker
+
+    world.ctx.state.image_view.set_lut("gfp", 0.0, 255.0)
+    loader = worker.CellImageLoader(world.ctx)
+    got: list = []
+    loader.cell_ready.connect(got.append)
+    with qtbot.waitSignal(loader.page_finished, timeout=20000):
+        loader.load_page([world.descriptor(SHAPED)], 0, ["gfp"], False, 1, use_tophat=True, tile_mode="planes")
+    assert [_green(sq) for sq in got[0]["tile"].squares] == [31, 41, 51, 61, 71, 81, 91]
+    assert got[0]["rgb"] is None and got[0]["z_token"] == "Z:center 7/11"
+
+
+def test_a_click_on_a_square_focuses_the_cell_and_does_not_move_the_plane(qtbot, page, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    ctx, w = page
+    _choose(ctx, "planes")
+    first, _second = _generate(qtbot, ctx)
+    focused: list = []
+    monkeypatch.setattr(C, "on_cell_clicked", lambda _ctx, desc: focused.append(desc.nucleus_id))
+    view_before = ctx.state.image_view.z_view
+    qtbot.mouseClick(first, Qt.LeftButton, pos=first.square_rects()[4].center())
+    assert focused == [str(SHAPED)]
+    assert ctx.state.image_view.z_view == view_before, "a square does not set the Z bar's plane (Q170)"
+
+
+def test_a_spot_count_is_one_caption_under_the_tile_not_one_per_square(qtbot, page, monkeypatch):
+    import dataclasses
+
+    ctx, w = page
+    _choose(ctx, "planes")
+    cells = [dataclasses.replace(w.descriptor(SHAPED), spot_count=3)]
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))
+    first, = _generate(qtbot, ctx)
+    assert first._caption.isVisibleTo(first) and first._caption.text() == "3 spots"
+    assert first.findChildren(type(first._caption)).count(first._caption) == 1
+
+
+def test_load_next_and_redraw_keep_the_mode_the_gallery_was_drawn_with(qtbot, page):
+    ctx, _w = page
+    st = ctx.runtime.cell_browser.state
+    st.want_page_size = 1
+    _choose(ctx, "planes")
+    tiles = _generate(qtbot, ctx)
+    assert len(tiles) == 1 and st.remaining == 1
+    _choose(ctx, "side")                                   # staged, not applied
+    C.load_next_page(ctx)
+    qtbot.waitUntil(lambda: not st.loading_page and ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+    assert [type(ctx.runtime.cell_browser.grid.itemAt(i).widget()).__name__ for i in range(2)] == ["StripTileWidget"] * 2
+    C.redraw_outlines(ctx, "A01")
+    qtbot.waitUntil(lambda: not st.loading_page and ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+    assert [type(ctx.runtime.cell_browser.grid.itemAt(i).widget()).__name__ for i in range(2)] == ["StripTileWidget"] * 2
+
+
+def test_tiles_land_in_gallery_order_whatever_order_they_were_composed_in(qtbot, page):
+    from PySide6.QtWidgets import QWidget
+
+    ctx, _w = page
+    grid = ctx.runtime.cell_browser.grid
+    for index in (2, 0, 1):
+        C.place_tile(ctx, grid, QWidget(), index)
+    assert [grid.itemAt(i).widget().property(C.INDEX_PROP) for i in range(3)] == [0, 1, 2]
+
+
+def _side_page(qtbot, page):
+    ctx, w = page
+    ctx.state.dataset.pipeline_info["z"]["z_step_um"] = 3.0
+    ctx.state.dataset.pipeline_info["z"]["pixel_size_um"] = 1.0
+    _choose(ctx, "side")
+    return ctx, _generate(qtbot, ctx)
+
+
+def test_a_side_view_gallery_prints_the_shared_stretch_under_the_count_and_each_tiles_factor(qtbot, page):
+    ctx, tiles = _side_page(qtbot, page)
+    assert [type(t).__name__ for t in tiles] == ["SideTileWidget"] * 2
+    lines = ctx.runtime.cell_browser.state.side_lines
+    assert len(lines) == 2 and lines[0] == lines[1], "the two cells' boxes are the same size, so they share one stretch"
+    text = ctx.widgets.get("_cell_browser_count_label").text()
+    assert text.splitlines()[-1] == " · ".join(lines[0]) and text.splitlines()[-1].startswith("Z stretched ×")
+    assert [t.corner_text() for t in tiles] == [f"×{t.tile.plan.factor}" for t in tiles]
+    assert tiles[0].toolTip() == "\n".join(lines[0])
+
+
+def test_side_views_of_different_stretch_print_no_shared_line(qtbot, page):
+    ctx, _tiles = _side_page(qtbot, page)
+    st = ctx.runtime.cell_browser.state
+    st.side_lines[1] = ("Z stretched ×9",)
+    C._update_count(ctx)
+    assert "Z stretched" not in ctx.widgets.get("_cell_browser_count_label").text()

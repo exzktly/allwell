@@ -8,7 +8,6 @@ volume metric in µm³, and the plane each tile's image is read on. No results f
 """
 from __future__ import annotations
 
-import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")

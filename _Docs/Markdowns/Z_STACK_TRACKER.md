@@ -1700,6 +1700,11 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q175 | K9: the uneven-cut refusal's plane list | The shared plane-list rule: "Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5, 8." (replaces Q165's "3, 5 and 8") | K9 | user |
 | Q176 | K9: a volume whose acquisition record states no pixel size or Z step | Sent in voxels; the page says "Sent in voxels: the acquisition record states no pixel size or Z step." | K9 | user |
 | Q177 | K9: a returned cell the 3-D mask edit cannot apply (it jumps several planes) | The Apply notice names the reason, e.g. "1 could not be applied: cell 12 jumps from plane 3 to plane 7; edit it one plane at a time." | K9 | user |
+| Q178 | K9: a volume cell whose returned plane edits only partly apply (moved in Z with a gap) | Refuse the whole cell: none of its edits are saved, and the notice names the cell and the reason | K9 | user |
+| Q176b | K9: where the voxels sentence appears | In the send confirmation | K9 | user |
+| Q179 | R17a: Delete cell and Crop cells while side views are shown; which image the strips cut | The tools are disabled with "Not available while side views are shown."; the strips follow the Stage, as the XY image does | R17a | user |
+| Q180 | R17a: the strips' missing states, and an unevenly cut volume | "Reading the stack…", "This field's stack could not be read.", "The stack does not match the image shown." on the figure and the status line; an uneven cut shows no strips: "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8." | R17a | user |
+| Q181 | R17a: unknown Z step, and the brightest-value status line | Planes stretched by the 96 px rule, the corner saying "Z spacing unknown: planes drawn ×N"; the brightest-value line drops the click sentence and gives inclusive ranges counted from 1 | R17a | user |
 
 ## 8b. Questions held for the user
 

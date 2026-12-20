@@ -19,7 +19,8 @@ stack positions deep) whose centre sits at the stack position ``_zpos(n, i)`` be
 ``plane_indices`` names the acquisition (original) index of each stack position (default ``0..D-1``), so ``z_index`` --
 the Z position the tracked outputs and ``expected`` speak in -- is ``plane_indices[position]``, which differs from the
 position whenever planes were cut; ``z_step_um`` is the source's spacing between adjacent **acquired** planes, written to
-the acquisition record the way the importers write it. Without ``depth`` (the default) nothing below changes: the
+the acquisition record the way the importers write it. ``pipeline_info.json`` gains the run's ``z`` block (``handling`` ``volume``, ``planes_total`` the stack positions the files hold,
+``plane_indices``, ``z_step_um``), as a whole-volume run writes it. Without ``depth`` (the default) nothing below changes: the
 output is byte-identical to what this module wrote before the variant existed.
 
 The numbers in ``expected`` are derived here from the script alone (segments, parents, a numbering by the rule of
@@ -534,6 +535,14 @@ def build_tracked_dataset(
         "nuclear_token": NUCLEAR_TOKEN, "fluor_tokens": list(FLUOR_TOKENS),
         "available_timepoints": list(tokens), "available_fovs": list(fovs),
     }
+    if volume is not None:
+        # the ``z`` block a whole-volume run writes (``pipeline.zstack_record.z_block_for_run``): the stacks it measured whole, the
+        # planes the files hold, the acquisition index of each, and the acquired spacing
+        from pipeline.zstack_record import z_block_for_run
+
+        info["z"] = z_block_for_run({"z_handling": "volume", "outputs": "stacks", "pixel_size_um": pixel_size_um},
+                                    planes_total=volume.depth, z_step_um=volume.z_step_um,
+                                    plane_kept=list(volume.plane_indices))
     (out_dir / "pipeline_info.json").write_text(json.dumps(info))
 
     expected: dict[str, dict] = {}

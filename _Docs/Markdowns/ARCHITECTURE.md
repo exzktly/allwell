@@ -29331,7 +29331,7 @@ you're in before you type the command.
   `tests/test_zstack_bar_phone.py`, the UI-lane geometry, and `tests/test_zstack_plane_drag.py`,
   the behaviour of a vertical drag). The Nanowells page has a Z bar too, but the `stacks` dataset
   carries no nanowell record, so its pages are on `EMPTY` with that reason and the tour has no
-  Nanowells plane-2 stop (`tests/test_zstack_nanowell_bar.py` holds that bar). The Z bar's *Show*
+  Nanowells plane-2 stop (`tests/test_zstack_nanowell_bar.py` holds that bar). `tests/test_zstack_nanowell_volume_app.py` is the slow-lane file that loads a whole-volume run's tables, a whole-volume run's three-plane tiles and a `max` run's three-plane tiles into a real `ReviewApp` (three constructions, in no roster: a full-app file is exempt from them). It checks the cell volume metric and what each view draws with it, a saved plot's restore of it, and the Array view's Z bar at Full resolution stepped with `.` on the whole-volume run (opening on its middle plane) and, as a control, on the `max` run (opening on As measured). The Z bar's *Show*
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,
@@ -30029,8 +30029,8 @@ a run whose measured intensity is the raw one: `--background none --flatfield no
 **The tracked volume.** `tests/fixtures/tracked_dataset.build_tracked_dataset(..., depth=D, z_step_um=, plane_indices=)` is the tracked
 dataset of a whole-volume run: the same nine-nucleus script, with every label and raw member a `(D, 64, 64 * k)` stack
 written by `pipeline.zstack.write_stack` (carrying `plane_indices`), each nucleus a 5 x 5 x 3 box at a known stack position
-that moves in X, Y and Z, an acquisition record holding the Z step and the plane cut as the importers write them, and a
-tracking record of a volume run (`provenance["z"]["handling"] == "volume"`, `z_planes` the depth). Without `depth` the output
+that moves in X, Y and Z, an acquisition record holding the Z step and the plane cut as the importers write them, a
+tracking record of a volume run (`provenance["z"]["handling"] == "volume"`, `z_planes` the depth), and the `z` block a whole-volume run writes into `pipeline_info.json` (`handling` `volume`, `planes_total` the depth, `plane_indices`, `z_step_um`), which is what makes Review treat the dataset as a volume. `tests/test_zstack_tracking_app.py` loads it in a real `ReviewApp`. Without `depth` the output
 is byte-identical to what it was before the variant, which `tests/test_tracked_dataset_fixture.py` pins by one digest per file the fixture owns (decoded arrays, not archive headers; the files written through `track_tables` and the acquisition record are left out). `expected["<well>"]["volume"]`
 holds each cell's `z_index` (the mean over the cell's voxels of their acquisition index, as `pipeline/tracking.py`'s `cell_centroids` computes it, so a cut stack
 and its stack positions are told apart and an uneven cut gives a fraction), each linked cell's `step_um`, and each track's `Planes` words (the range rounded half up, then plane numbers, indices plus one),

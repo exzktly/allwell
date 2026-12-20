@@ -749,14 +749,14 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 
 
 #: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
-#: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
+#: container does not install (torch, geff, stardist, Trackastra) skips whatever the build, and so does a page with no spec-built band control.
 #: A surviving test may also cope by ``importorskip`` with the reason "the Tracking feature is not in this build" (the roster's
 #: entries below say which do). The F821 cases in ``tests/test_guards_bite.py`` skip with "no ruff binary" wherever ``ruff`` is
 #: not on ``PATH`` (the slow lane's job installs the test stack without it; lint is its own job), which has nothing to do with
 #: the build under test. ``tests/test_zstack_public_tracking.py`` skips with "no tracking interpreter" wherever no interpreter
 #: with Torch and Trackastra is found (``ALLWELL_TRACK_PYTHON``), which is the same missing package in another wording and
 #: holds in every build. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff|stardist)'|no band control of this page|Trackastra is not installed here|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:
@@ -770,10 +770,13 @@ def _surviving_tests_in(tree: Path, env: dict) -> dict:
     base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-m", "not slow"]
     env = {k: v for k, v in env.items() if k not in _PYTEST_ENV}
     env.update(PYTHONPATH=str(tree), QT_QPA_PLATFORM="offscreen", ALLWELL_MEMORY_FLOOR_MB="0")
-    counted = subprocess.run([*base, "--collect-only", "-q", *files], cwd=tree, env=env, capture_output=True, text=True,
-                             timeout=600)
+    counted = subprocess.run([*base, "--collect-only", "-q", "-rs", *files], cwd=tree, env=env, capture_output=True,
+                             text=True, timeout=600)
     selected = re.search(r"(\d+)(?:/\d+)? tests? collected", counted.stdout)
     assert selected, counted.stdout[-2000:] + counted.stderr[-2000:]
+    # A module that skips itself at import (``pytest.importorskip`` of the deleted feature) collects no test, yet the run
+    # reports it as one skipped; count those so the run's total can be held to the selection.
+    module_skips = sum(int(n) for n in re.findall(r"^SKIPPED \[(\d+)\] ", counted.stdout, re.MULTILINE))
     done = subprocess.run([*base, "-q", "-rs", "-n", "2", "--dist", "loadfile", *files], cwd=tree, env=env,
                           capture_output=True, text=True, timeout=1300)
 
@@ -781,7 +784,7 @@ def _surviving_tests_in(tree: Path, env: dict) -> dict:
         found = re.search(rf"(\d+) {word}", done.stdout.splitlines()[-1] if done.stdout else "")
         return int(found.group(1)) if found else 0
 
-    return {"selected": int(selected.group(1)), "passed": count("passed"), "skipped": count("skipped"),
+    return {"selected": int(selected.group(1)) + module_skips, "passed": count("passed"), "skipped": count("skipped"),
             "failed": count("failed"), "errors": count("error"),
             "skip_reasons": [reason for n, reason in re.findall(r"^SKIPPED \[(\d+)\] [^:]+:\d+: (.*)$", done.stdout,
                                                               re.MULTILINE) for _ in range(int(n))],

@@ -21,15 +21,15 @@ H, W = 24, 30
 # The mask-edit modules belong to the Tracking feature (``review.persistence.mask_edits`` is the Tracking editor's file, and
 # the effective mask is applied by it): a build without the feature has no edits to address by plane, so these tests skip.
 def _domain():
-    return pytest.importorskip("review.domain.mask_edits")
+    return pytest.importorskip("review.domain.mask_edits", reason="the Tracking feature is not in this build")
 
 
 def _persistence():
-    return pytest.importorskip("review.persistence.mask_edits")
+    return pytest.importorskip("review.persistence.mask_edits", reason="the Tracking feature is not in this build")
 
 
 def _effective():
-    return pytest.importorskip("review.data.effective_mask")
+    return pytest.importorskip("review.data.effective_mask", reason="the Tracking feature is not in this build")
 
 
 def _disc(row, col, radius=4):

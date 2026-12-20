@@ -14,7 +14,6 @@ from ui import theme
 
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from core.safe import swallowed
@@ -24,12 +23,15 @@ from review.features.image_browser.cell_browser.collect import (
     collect_cells,
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
+from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, TILE_MODES, shared_stretch
+from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget, rgb_to_pixmap
 from review.features.image_browser.review_image._navigate import show_in_segmentation
 from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
 
-GRID_COLS = 6
+#: The property a tile carries: its place in the gallery (the flow keeps tiles in this order whatever order they land in).
+INDEX_PROP = "cbIndex"
 
 
 class _CellThumb(QLabel):
@@ -49,10 +51,20 @@ class _CellThumb(QLabel):
         super().mousePressEvent(ev)
 
 
-def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "") -> QWidget:
+def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=None) -> QWidget:
     """Build one grid tile for a composed cell (placeholder when rgb is None). *z_token* is the tile's Z identity token on a
     whole-volume dataset (``Z:center 6/11``), added to the tooltip; ``""`` elsewhere. *z_note* is the sentence for a cell with no
-    pixels on its centre plane (``cell_crop.NO_CENTRE_PIXELS_NOTE``), added under it."""
+    pixels on its centre plane (``cell_crop.NO_CENTRE_PIXELS_NOTE``), added under it. *tile* is the composed strip
+    (``tiles_compute.StripTile``) or side view (``SideTile``) of the *Planes strip* and *Side view* choices, drawn in place of the
+    Centre plane thumbnail (*rgb* is then ``None``)."""
+    from review.features.image_browser.cell_browser.tiles_compute import StripTile
+
+    if tile is not None:
+        thumb = (StripTileWidget(ctx, desc, tile) if isinstance(tile, StripTile) else SideTileWidget(ctx, desc, tile, THUMB_PX))
+        spot = getattr(desc, "spot_count", None)
+        if spot is not None:
+            thumb.set_caption(f"{spot} spot" + ("" if spot == 1 else "s"))
+        return thumb
     thumb = _CellThumb(ctx, desc)
     tp = hours_label(desc.timepoint_h) if desc.timepoint_h == desc.timepoint_h else "time unknown"
     thumb.setToolTip(
@@ -171,6 +183,8 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.use_tophat = bool(st.want_tophat)
     st.label_spot_count = bool(st.want_spot_counts)
     st.page_size = max(1, int(st.want_page_size))
+    from review.data.volume_mask import is_volume
+    st.tile_mode = st.want_tile_mode if st.want_tile_mode in TILE_MODES and is_volume(ctx) else CENTRE
     source = getattr(ctx.runtime.cell_browser, "source_cb", None)
     data = str(source.currentData() or "criteria") if source is not None else "criteria"
     st.scatter_gate_mode = data == "gates"
@@ -189,6 +203,7 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.cells = cells
     st.loaded = 0
     st.unshown = {}
+    st.side_lines = {}
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
     _clear_grid(ctx)
     _sync_empty_state(ctx)
@@ -218,7 +233,7 @@ def load_next_page(ctx) -> None:
     loader = ctx.runtime.cell_browser.loader
     loader.load_page(page, start, list(st.channels_on),
                      st.show_boundaries, ctx.runtime.cell_browser.gen,
-                     use_tophat=st.use_tophat)
+                     use_tophat=st.use_tophat, tile_mode=st.tile_mode, fit_px=THUMB_PX)
     # Optimistically advance; on_page_finished reconciles the count.
     st.loaded += len(page)
     _update_count(ctx)
@@ -234,14 +249,50 @@ def on_cell_ready(ctx, payload: dict) -> None:
     ctx.runtime.cell_browser.extent_by_channel = dict(payload.get("extents") or {})   # the page so far (P3)
     rgb = payload.get("rgb")
     desc = payload["desc"]
-    tile = make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""))
+    composed = payload.get("tile")
+    tile = (make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""))
+            if composed is None else make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""), composed))
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
     if grid is None or not shiboken6.isValid(grid):
         # The page that asked for this tile was torn down while the worker composed it (a rebuild, or the window
         # closing): there is no grid to show it in, and the next page asks again.
         tile.deleteLater()
         return
-    grid.addWidget(tile, idx // GRID_COLS, idx % GRID_COLS)
+    place_tile(ctx, grid, tile, idx)
+    lines = getattr(composed, "lines", None)
+    if lines is not None:
+        ctx.runtime.cell_browser.state.side_lines[idx] = tuple(lines)
+        _update_count(ctx)
+
+
+def place_tile(ctx, grid, tile: QWidget, index: int) -> None:
+    """Put *tile* in the flow at its gallery *index* (tiles land in field order in the strip and side-view modes, not index
+    order) and fit it to the room the page has."""
+    tile.setProperty(INDEX_PROP, int(index))
+    position = grid.count()
+    for i in range(grid.count()):
+        if (grid.itemAt(i).widget().property(INDEX_PROP) or 0) > index:
+            position = i
+            break
+    grid.insertWidget(position, tile)
+    fit_tiles(ctx)
+
+
+def fit_tiles(ctx) -> None:
+    """Fit every strip tile to the width the gallery has now: as wide as its squares, no wider than the viewport, so a phone
+    wraps a strip onto a second row (§7.10 #4: never a sideways scroll)."""
+    host = getattr(ctx.runtime.cell_browser, "grid_host", None)
+    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    if host is None or grid is None or not shiboken6.isValid(host) or not shiboken6.isValid(grid):
+        return
+    margins = grid.contentsMargins()
+    room = host.width() - margins.left() - margins.right()
+    for i in range(grid.count()):
+        widget = grid.itemAt(i).widget()
+        fit = getattr(widget, "fit_width", None)
+        if fit is not None and room > 0:
+            fit(room)
+    grid.invalidate()
 
 
 def on_page_finished(ctx, payload: dict) -> None:
@@ -323,15 +374,6 @@ def on_cell_clicked(ctx, desc) -> None:
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-def rgb_to_pixmap(rgb) -> QPixmap:
-    """Convert an HxWx3 uint8 array to a QPixmap (copies the buffer)."""
-    import numpy as np
-    a = np.ascontiguousarray(rgb, dtype=np.uint8)
-    h, w = a.shape[:2]
-    img = QImage(a.data, w, h, 3 * w, QImage.Format_RGB888).copy()
-    return QPixmap.fromImage(img)
-
-
 def refresh_controls(ctx) -> None:
     """Re-read the page's spec controls from the state (``ui.controls.binding.Binder``)."""
     binder = getattr(ctx.runtime.cell_browser, "binder", None)
@@ -371,7 +413,9 @@ def redraw_outlines(ctx, well: str) -> None:
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
-    cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
+    st.side_lines = {}
+    cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat,
+                        tile_mode=st.tile_mode, fit_px=THUMB_PX)
     st.loading_page = True
     refresh_controls(ctx)
 
@@ -393,7 +437,7 @@ def _update_count(ctx) -> None:
     if lbl is None or not shiboken6.isValid(lbl):      # the page was torn down while its last tiles were composed
         return
     st = ctx.runtime.cell_browser.state
-    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx)
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx) + _tile_mode_line(st)
                 + _unshown_lines(st))
 
 
@@ -423,6 +467,21 @@ def _tiles_note_line(ctx) -> str:
     dataset = getattr(getattr(ctx, "state", None), "dataset", None)
     note = tiles_note(info.get("z"), *source_planes(ctx), wells=dict(getattr(dataset, "well_paths", None) or {}))
     return f"\n{note}" if note else ""
+
+
+#: Said under the count while the gallery shows strips.
+STRIP_NOTE = "each tile shows the planes the cell occupies, plus one either side."
+
+
+def _tile_mode_line(st) -> str:
+    """The line under the count that says what a Planes strip or Side view tile is: for strips, which planes; for side views, the
+    Z stretch when every tile of the page shares one (``tiles_compute.shared_stretch``; else each tile prints its own ``×N``)."""
+    if st.tile_mode == PLANES:
+        return f"\n{STRIP_NOTE}"
+    if st.tile_mode == SIDE:
+        shared = shared_stretch(list(st.side_lines.values()))
+        return f"\n{' · '.join(shared)}" if shared else ""
+    return ""
 
 
 def count_text(st) -> str:

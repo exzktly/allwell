@@ -18,7 +18,8 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
-from review.features.image_browser.cell_browser.tiles_compute import Layer, burn_outline, paint, widen_extents, window_over
+from review.features.image_browser.cell_browser._tiles_load import compose_cell_side, compose_cell_strip, field_order
+from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, Layer, burn_outline, paint, widen_extents, window_over
 from widgets.lut_cmaps import resolve_channel_tint
 from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, normalise, volume_site
 from review.data.frame_load import field_label, load_frame_array, load_mask_array, plane_view
@@ -188,7 +189,7 @@ class CellImageLoader(QObject):
     drop results from a superseded filter run.
     """
 
-    cell_ready = Signal(object)      # {"gen", "index", "rgb", "desc", "extents", "z_token", "z_note"}
+    cell_ready = Signal(object)      # {"gen", "index", "rgb", "desc", "extents", "z_token", "z_note", "tile"}
     page_finished = Signal(object)   # {"gen", "count"}
 
     def __init__(self, ctx) -> None:
@@ -213,8 +214,13 @@ class CellImageLoader(QObject):
 
     def load_page(self, descriptors: list[CellDescriptor], start_index: int,
                   channels: list[str], show_boundaries: bool, gen: int,
-                  use_tophat: bool = False) -> None:
-        """Spawn a daemon thread that composes *descriptors* and emits each."""
+                  use_tophat: bool = False, tile_mode: str = CENTRE, fit_px: int = 110) -> None:
+        """Spawn a daemon thread that composes *descriptors* and emits each.
+
+        *tile_mode* is what each tile shows (``tiles_compute``'s ``CENTRE`` / ``PLANES`` / ``SIDE``). A strip or a side view is
+        the payload's ``tile`` (``rgb`` is then ``None``); the cells are composed field by field (:func:`field_order`) so a page
+        whose sort interleaves its fields reads each field's channel stacks once, and each is emitted with its own ``index``.
+        *fit_px* is the edge a side view's XY crop is drawn in."""
         self._latest_gen = gen
         # Snapshot the shared per-channel LUT + tint (S4) on the GUI thread so
         # the daemon thread doesn't read ctx state concurrently; a copy is cheap
@@ -233,34 +239,45 @@ class CellImageLoader(QObject):
             extents: dict = {}            # each channel's pixel extent over the page, for the Brightness slider
             n = 0
             page_cells = page_cells_of(descriptors)
-            for offset, desc in enumerate(descriptors):
+            order = range(len(descriptors)) if tile_mode == CENTRE else field_order(descriptors)
+            for offset in order:
+                desc = descriptors[offset]
                 # A newer page (or a dataset swap that bumped the gen) has
                 # superseded this run — stop compositing immediately instead
                 # of grinding through the rest of the page against a cache
                 # that may already be invalidated (audit E22).
                 if gen != self._latest_gen:
                     return
+                tile = None
                 try:
-                    rgb = compose_cell_rgb(self._ctx, desc, channels,
-                                           show_boundaries, cache, lut_map,
-                                           tint_map, use_tophat,
-                                           scan_misses=scan_misses, extents=extents,
-                                           frame_notes=frame_notes, page_cells=page_cells)
-                    z_token = "" if rgb is None else centre_plane_token(self._ctx, desc, channels, cache)
-                    z_note = "" if rgb is None else centre_plane_note(self._ctx, desc, cache)
+                    if tile_mode == PLANES:
+                        rgb, tile = None, compose_cell_strip(self._ctx, desc, channels, show_boundaries, cache, lut_map, tint_map,
+                                                             use_tophat, scan_misses, extents, frame_notes)
+                    elif tile_mode == SIDE:
+                        rgb, tile = None, compose_cell_side(self._ctx, desc, channels, show_boundaries, cache, fit_px, lut_map,
+                                                            tint_map, use_tophat, scan_misses, extents, frame_notes)
+                    else:
+                        rgb = compose_cell_rgb(self._ctx, desc, channels,
+                                               show_boundaries, cache, lut_map,
+                                               tint_map, use_tophat,
+                                               scan_misses=scan_misses, extents=extents,
+                                               frame_notes=frame_notes, page_cells=page_cells)
+                    drawn = rgb is not None or tile is not None
+                    z_token = centre_plane_token(self._ctx, desc, channels, cache) if drawn else ""
+                    z_note = centre_plane_note(self._ctx, desc, cache) if drawn else ""
                 except Exception:
                     _logger.debug("cell_browser: compose failed for %r",
                                   desc, exc_info=True)
-                    rgb = None
+                    rgb = tile = None
                     z_token = z_note = ""
-                if rgb is None:
+                if rgb is None and tile is None:
                     sentence = frame_notes.get((desc.well, desc.tp_token, desc.fov))
                     if sentence:
                         unshown[sentence] = unshown.get(sentence, 0) + 1
                 self.cell_ready.emit({
                     "gen": gen, "index": start_index + offset,
                     "rgb": rgb, "desc": desc, "extents": dict(extents),
-                    "z_token": z_token, "z_note": z_note,
+                    "z_token": z_token, "z_note": z_note, "tile": tile,
                 })
                 n += 1
             self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown)})

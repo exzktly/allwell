@@ -27,6 +27,10 @@ from review.data.cell_crop import display_window, normalise, outline
 from review.domain import side_views as sv
 from widgets.lut_cmaps import resolve_channel_tint
 
+#: What *Tiles show* offers: the cell's centre plane (the default), a strip of its planes, a side view.
+CENTRE, PLANES, SIDE = "centre", "planes", "side"
+TILE_MODES = (CENTRE, PLANES, SIDE)
+
 #: The kinds of square of a strip: the cell has pixels on the plane; the plane lies just outside the cell's planes (one
 #: either side); the plane lies between two the cell occupies and the mask has no pixel of it there.
 OCCUPIED, FLANK, SKIPPED = "occupied", "flank", "skipped"

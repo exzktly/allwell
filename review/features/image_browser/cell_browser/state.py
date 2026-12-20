@@ -12,7 +12,7 @@ from review.features.image_browser.cell_browser.collect import (
 
 #: Cells loaded per "page" before the user must click "Load next N".
 DEFAULT_PAGE_SIZE = 50
-#: Per-cell thumbnail edge (px) in the grid.
+#: Per-cell thumbnail edge (px) in the grid (a Centre plane tile, and a side view's XY crop).
 THUMB_PX = 110
 #: Hard ceiling on cells materialised at once (memory guard).
 MAX_TOTAL = 5000
@@ -54,12 +54,18 @@ class CellBrowserState:
     want_tophat: bool = False
     want_spot_counts: bool = False
     want_page_size: int = DEFAULT_PAGE_SIZE
+    #: What each tile shows (``tiles_compute.TILE_MODES``): the staged choice, and the one the gallery was drawn with.
+    want_tile_mode: str = "centre"
+    tile_mode: str = "centre"
     #: A page is being composed by the worker; "Load next" is greyed meanwhile.
     loading_page: bool = False
     cells: list[CellDescriptor] = field(default_factory=list)
     loaded: int = 0
     #: Tiles that could not be drawn for a reason the loader named (``frame_notes``): sentence -> how many.
     unshown: dict[str, int] = field(default_factory=dict)
+    #: The Z stretch lines of each side-view tile that has landed, by gallery index: the count line prints them when every tile
+    #: shares one (``tiles_compute.shared_stretch``).
+    side_lines: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def remaining(self) -> int:

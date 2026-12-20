@@ -20,17 +20,19 @@ from ui import theme
 from widgets.lut_cmaps import resolve_channel_tint
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, TILE_MODES
 
 SOURCE_TIP = ("Image stage cropped for each cell:\n"
               "• Raw — unprocessed fluorescence.\n"
               "• Corrected — top-hat / background-subtracted image.")
 SPOT_TIP = ("Label each cell with the active channel's smFISH spot count "
             "(its <channel>_smfish_count). Sort by that metric to rank cells by count.")
+TILES_TIP = "What each cell's tile shows. Applied on Generate."
 LOADING = "The next page is loading."
 NOTHING_MORE = "Every cell that matched is already shown."
 
 _FIELDS = {"cell_browser.boundaries": "want_boundaries", "cell_browser.spot_counts": "want_spot_counts",
-           "cell_browser.page_size": "want_page_size"}
+           "cell_browser.page_size": "want_page_size", "cell_browser.tile_mode": "want_tile_mode"}
 
 
 def page_size_text(value) -> str:
@@ -66,6 +68,11 @@ class CellBrowserStore:
             raise KeyError(path)
         return getattr(self.st, field)
 
+    def is_volume(self) -> bool:
+        from review.data.volume_mask import is_volume
+
+        return is_volume(self.ctx)
+
     def _channel_value(self, path: str) -> Any | None:
         """A channel's shared display range (``(low, high)``, ``(None, None)`` for Auto) or its colour as ``#rrggbb``."""
         from PySide6.QtGui import QColor
@@ -98,6 +105,10 @@ class CellBrowserStore:
         field = _FIELDS.get(path)
         if field is None:
             raise KeyError(path)
+        if field == "want_tile_mode":
+            if value in TILE_MODES:
+                self.st.want_tile_mode = str(value)
+            return
         if field == "want_page_size":
             if value is not None:
                 self.st.want_page_size = int(value)
@@ -120,6 +131,11 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="image", kind=k.SEGMENTED, label="Image", place=k.band(), bind="cell_browser.source",
                 options=(Option("raw", "Raw"), Option("corrected", "Corrected")), tooltip=SOURCE_TIP,
                 registry="_cell_browser_source_seg"),
+    # Which picture of the cell a tile is. A whole-volume dataset only: for 2-D images the choice has one meaning, so it is not
+    # offered. Staged with its siblings: tiles change when Generate is pressed.
+    ControlSpec(id="tile_mode", kind=k.CHOICE, label="Tiles show", place=k.band(), bind="cell_browser.tile_mode",
+                options=(Option(CENTRE, "Centre plane"), Option(PLANES, "Planes strip"), Option(SIDE, "Side view")),
+                tooltip=TILES_TIP, visible=lambda s: s.is_volume(), compact=True, registry="_cell_browser_tiles_show"),
     ControlSpec(id="page_size", kind=k.TEXT, label="Per page", place=k.band(), bind="cell_browser.page_size",
                 to_text=page_size_text, from_text=page_size_from_text, max_width=theme.Metrics.num_field_w,
                 registry="_cell_browser_pagesize_edit"),

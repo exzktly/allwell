@@ -15,12 +15,15 @@ from core.weak_slot import weak_ctx_slot
 from PySide6.QtGui import QColor
 from widgets.color_mark import ColorButton
 from ui import theme
-from PySide6.QtCore import Qt
+import weakref
+
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from widgets.control_band import ControlBand
+from widgets.flow_layout import FlowLayout, sync_flow_height
 
 from review.features.image_browser.cell_browser import controller as ctl
 from review.features.image_browser.cell_browser.criteria_view import (  # re-export
@@ -44,6 +47,21 @@ from review.features.image_browser.cell_browser.controls import (  # noqa: F401 
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _SWATCH_H = 18
 _RESET_C_W = 22
+
+class _RefitTiles(QObject):
+    """Fits the strip tiles to the gallery's width each time it is resized (they wrap their squares to it)."""
+
+    def __init__(self, host, ctx) -> None:
+        super().__init__(host)
+        self._ctx = weakref.ref(ctx)
+
+    def eventFilter(self, _obj, event) -> bool:  # Qt naming
+        if event.type() == QEvent.Resize:
+            ctx = self._ctx()
+            if ctx is not None:
+                ctl.fit_tiles(ctx)
+        return False
+
 
 __all__ = [
     "build_cell_browser_tab",
@@ -107,7 +125,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # Image: which stage of the fluorescence image to crop from. Raw (default) or Corrected (top-hat). It chooses
     # which image is shown, not how it is drawn, so it is a band control beside Channels — the Data side of the
     # inspector's split. Per page sits beside it.
-    render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "page_size")], binder, registry=reg)
+    render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "tile_mode", "page_size")], binder, registry=reg)
 
     count_lbl = QLabel("Showing 0 / 0 cells")
     count_lbl.setWordWrap(True)         # the edited-cells sentence follows the count
@@ -136,10 +154,11 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)
     grid_host = QWidget()
-    grid = QGridLayout(grid_host)
-    grid.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
-    grid.setSpacing(theme.Spacing.xs)
-    grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+    # The tiles are a flow, not a fixed number of columns: a strip tile is as wide as its squares, so how many fit in a row follows
+    # the viewport and the tiles (a phone gets one strip per row, its squares wrapped onto a second line).
+    grid = FlowLayout(grid_host, margin=theme.Spacing.sm, h_spacing=theme.Spacing.xs, v_spacing=theme.Spacing.xs)
+    sync_flow_height(grid_host)
+    grid_host.installEventFilter(_RefitTiles(grid_host, ctx))
     scroll.setWidget(grid_host)
     from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 

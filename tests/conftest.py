@@ -983,6 +983,42 @@ def _close_pyplot_figures_being_reaped(before: frozenset) -> None:
             helpers.Gcf.destroy(manager)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _a_file_gives_the_application_style_sheet_back(request):
+    """Put the application's style sheet back to what it was before the file, when the file ends.
+
+    Dozens of files apply ``theme.qss()`` to the ``QApplication`` for a module fixture, or from a test's own
+    ``finally``, and a few leave it there (``test_a_focused_button_shows_a_ring.py``'s ``palette`` fixture ends by
+    applying the blue theme's sheet). The fast lane runs whole files one after another in a worker, so the next
+    file's widgets were laid out under a sheet it never asked for. That is how
+    ``test_analyze_phone_view.py::test_progress_on_a_short_screen_fits_the_page_without_scrolling`` (bare-sheet floor
+    520 px; 541 px under the application's sheet) failed in every full local lane while passing alone.
+
+    The restore is per *file*, not per test, because several files apply the sheet in a module-scoped fixture and
+    rely on it for all their tests. It runs after that file's own fixtures and per-test reaping (a module-scoped
+    autouse fixture is set up first, so torn down last), which matters: clearing the sheet while a widget it styled is
+    alive, then setting a sheet again, is the crash ``test_no_test_clears_the_application_sheet.py`` describes. A file
+    holding a ``slow`` full-app test is left alone, since its ``ReviewApp`` is never reaped (see the reaper below).
+    Before any ``QApplication`` exists the sheet is empty, which is what a file that creates one starts from.
+    """
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:      # pragma: no cover - no Qt in this environment
+        yield
+        return
+    app = QApplication.instance()
+    before = "" if app is None else app.styleSheet()
+    yield
+    app = QApplication.instance()
+    if app is None or app.styleSheet() == before:
+        return
+    module = request.module
+    if any(item.get_closest_marker("slow") is not None
+           for item in request.session.items if getattr(item, "module", None) is module):
+        return
+    app.setStyleSheet(before)
+
+
 @pytest.fixture(autouse=True)
 def _reap_widgets_the_test_created(request):
     """Delete the top-level widgets a test leaves behind, when the test ends.

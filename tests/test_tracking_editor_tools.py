@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QPointF, Qt
 
+from tests._qt_input import double_click
 from tests.test_tracking_editor import _press_correct, _shown
 from tests.test_tracking_viewer import _open
 
@@ -81,7 +82,7 @@ class Page:
         self.qtbot.mouseClick(self.canvas.viewport(), Qt.LeftButton, pos=self.at(x, y))
 
     def double_click(self, x: float, y: float) -> None:
-        self.qtbot.mouseDClick(self.canvas.viewport(), Qt.LeftButton, pos=self.at(x, y))
+        double_click(self.canvas.viewport(), Qt.LeftButton, pos=self.at(x, y))
 
     def cell(self, row: int, col: int) -> None:
         """Click the centre of the pixel at ``(row, col)``."""

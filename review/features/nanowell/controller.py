@@ -97,6 +97,7 @@ def load_into(state, data_dir) -> None:
     for problem in data.problems:
         log.warning("Nanowells: %s", problem)
     state.data = data
+    zbc.open_on(state)
     state.metrics = site_metrics(data, state.baseline, focus=state.rim_focus_rule())
     state.loaded_for = (str(data_dir), state.baseline)     # what the page's own load records (roll-up review X16)
     state.focus_for = state.rim_focus_rule().key()
@@ -643,6 +644,7 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
         if request != st.request:
             return                                       # a newer request has been made; this one is stale
         st.data, st.metrics, st.load_error = data, metrics, error
+        zbc.open_on(st)                                  # a whole-volume run opens on a plane, not on an As measured it lacks
         st.gate, (st.gated_for, st.focus_for) = gate, version
         st.loaded_for, st.computing, st.load_progress = key, False, None
         if st.parts_for == key[0]:

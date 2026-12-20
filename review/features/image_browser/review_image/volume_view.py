@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from review.core.z_bar_view import NO_MEASURED_IMAGE  # noqa: F401  (the one wording, shared with the Nanowells page)
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data import volume_mask
 from review.data.volume_mask import edited_stack, footprints, is_volume, plane_slice, shown_plane

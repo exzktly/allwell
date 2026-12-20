@@ -216,6 +216,23 @@ def test_a_located_plane_zero_of_a_cut_dataset_is_not_page_zero(tmp_path):
     assert crops[("A01", 1, 0)]["t0"].image is None          # plane 0 is not held by a file of planes 3-9: said, not page 0
 
 
+def test_a_whole_volume_run_reads_the_plane_chosen_and_needs_no_located_plane(tmp_path):
+    """A whole-volume run is only ever shown a plane or a projection (the bar has no *As measured* there), which
+    ``z_view.resolve`` reads without the tile's ``geometry_plane_index``: a tile with no record is drawn at the plane
+    chosen, phase and GFP alike, where the same tile at *As measured* of another handling is refused (``no_plane_sentence``)."""
+    data = _data(tmp_path, z_block={"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]},
+                 located={"F0": 1})                                  # F1 has no geometry_plane_index
+    for channel, planes in (("", PHASE_PLANES), ("GFP", GFP_PLANES)):
+        crops = ic.crops_for_sites(data, _metrics(), [("A01", 0, 0), ("A01", 1, 0)], channel=channel, view=ZView("plane", 2))
+        assert _crop_values(crops, ("A01", 0, 0)) == [planes["F0"][2]], channel
+        assert _crop_values(crops, ("A01", 1, 0)) == [planes["F1"][2]], channel
+    assert ic.tile_read(data, "A01", "t0", "F1", "GFP", ZView("max")).kind == "max"
+    source, _why = fmc.montage_source(data, "A01", "t0", "GFP")
+    store = fmc.TileStore(source, ZView("plane", 3), data=data)
+    store.load(["F0", "F1"])
+    assert not store.failed and np.unique(store._coarse["F1"][max(store._coarse["F1"])]).tolist() == [91.0]
+
+
 def test_a_whole_volume_run_and_a_malformed_block_are_refused_in_words_not_raised(tmp_path):
     refusals = {"volume": "Review does not yet show a whole-volume run's frame",
                 "max": "The dataset's z block says max but records no plane_indices."}

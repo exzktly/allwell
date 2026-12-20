@@ -5,8 +5,8 @@ each raw tile the Array view's *Full resolution* layer draws, and nothing else o
 tables and the observations are the run's (the data ``Plane`` of per-plane results is not built); the page says so in the
 chip, which names what the wells were located on beside what is shown.
 
-The bar is offered on a dataset whose run recorded a Z handling that Review can show (``max``, ``mean``, ``best_focus``
-or ``plane``; a whole-volume run's frame is a later row's), and on one from before the ``z`` block whose raw tiles hold
+The bar is offered on a dataset whose run recorded a Z handling that Review can show (``max``, ``mean``, ``best_focus``,
+``plane`` or ``volume``), and on one from before the ``z`` block whose raw tiles hold
 more than one page (measured on page 0, and a stack all the same), while the Array view draws its raw tiles. A dataset
 with no handling and 1-page tiles is 2-D: no bar, and its page is as it always was.
 """
@@ -17,12 +17,12 @@ import logging
 from dataclasses import dataclass
 
 from review.data.dataset_dims import measured_page, original_numbers, planes_of_record
-from review.domain.z_view import is_look_only, nanowell_chip_text
+from review.domain.z_view import ZView, is_look_only, is_volume_block, nanowell_chip_text, volume_default_plane
 
 log = logging.getLogger("review")
 
 #: The handlings whose raw tiles the page can show a plane of.
-SHOWN_HANDLINGS = ("max", "mean", "best_focus", "plane")
+SHOWN_HANDLINGS = ("max", "mean", "best_focus", "plane", "volume")
 
 
 @dataclass(frozen=True)
@@ -77,6 +77,30 @@ def plan(data, pages: int = 0) -> ZBarPlan:
     return ZBarPlan(depth, measured, numbers, total)
 
 
+def is_volume(data) -> bool:
+    """Whether the dataset is a whole-volume run, which has no single measured image: its bar has no *As measured*."""
+    return data is not None and is_volume_block(getattr(data, "z_block", None))
+
+
+def opening_view(data) -> ZView:
+    """The view the page opens a dataset on: **the one place that chooses it**. A whole-volume run opens on its middle measured
+    plane (``z_view.volume_default_plane``, as Segmentation, the Playground and smFISH open it), the page of the tiles that
+    plane is (``measured_page``); every other run opens *As measured*. Never restored from disk: a plane means nothing on
+    another dataset."""
+    if not is_volume(data):
+        return ZView.MEASURED
+    shown = plan(data, 0)
+    page = measured_page(volume_default_plane(data.z_block), shown.depth, shown.numbers)
+    return ZView("plane", page if page is not None else 0)
+
+
+def open_on(st) -> None:
+    """Put the page on :func:`opening_view` of the dataset it just loaded. Only a page still on *As measured* is moved, so a
+    reload of the same dataset (another set of wells, a gate edit) keeps the plane the user stepped to."""
+    if st.data is not None and st.z_view == ZView.MEASURED:
+        st.z_view = opening_view(st.data)
+
+
 def shows_tiles(st) -> bool:
     """Whether the Array view is drawing the raw tiles now, the one picture the bar changes."""
     return st.view == "array" and st.layers.image == "tiles" and not st.layers.lattice()
@@ -109,6 +133,6 @@ def chip_of_view(st, channel: str) -> str:
     try:
         return nanowell_chip_text(st.z_view, st.data.z_block, channel, numbers=shown.numbers, source_total=shown.total,
                                   depth=shown.depth)
-    except (NotImplementedError, ValueError) as exc:
+    except ValueError as exc:
         log.warning("Nanowells: Z chip not drawn: %s", exc)
         return ""

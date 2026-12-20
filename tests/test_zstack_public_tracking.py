@@ -51,6 +51,11 @@ MODE = "greedy"
 MODEL = "general_2d"
 SEGMENTATION = "classical_threshold"   # what tests/test_zstack_public_cho._Plate.run segments with
 TRUTH_PREFIX = "Fluo-N3DH-CHO/01_GT/TRA/"
+#: The dataset's published voxel size (0.202 x 0.202 x 1.0 um; the same constants ``test_zstack_public_classical_seeding`` uses). The
+#: plate built from the loose TIFFs states neither, and a whole-volume run that is told neither cannot scale its 3-D segmenter:
+#: it falls back to plane linking with the 5-pixel seed rule (recorded as the "no Z step" fallback) and, measured, segments about
+#: 3,400 objects per frame of this dataset (12 to 15 with the voxel size stated), which the tiler then refuses as too dense.
+VOLUME_VOXEL_ARGS = ("--pixel_size_um", "0.202", "--z_step_um", "1.0")
 
 
 def _tracking_python() -> str:
@@ -103,8 +108,8 @@ def _measure(n: int, handling: str = HANDLING) -> dict:
     python = _tracking_python()
     _require_weights(trk.model_for_volume(MODEL) if volume else MODEL)
     plate = _Plate(tuple(range(n)), fields=("f0",))
-    out = plate.run(plate.form("multipage"), "--z_handling", handling, "--track", MODE, "--track_model", MODEL,
-                    "--track_python", python)
+    out = plate.run(plate.form("multipage"), "--z_handling", handling, *(VOLUME_VOXEL_ARGS if volume else ()),
+                    "--track", MODE, "--track_model", MODEL, "--track_python", python)
     record = json.loads((out / "tracks" / "A01_record.json").read_text())
     entry = record["fields"]["f0"]
     assert entry["status"] == "tracked", f"the run did not track: {entry['status']}: {entry['reason']}"

@@ -19163,7 +19163,7 @@ its input.
   line the shared chip of that plane marked as the centre (`field_chip(..., centre=True)`, `Centre plane 7 of 11 · measured as a whole volume`). No projection is offered for a tile.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
-  `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`, and `projection`, the same over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true
+  `projection`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines` over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true
   for a projection). `review/features/image_browser/review_image/volume_view.py` holds the Segmentation page's volume decisions
   (`decode_mask`, `armed_note`, `delete_note`; `open_on_plane` lives in `review.data.volume_mask`, which Tracking's film and editor open on too) so `renderer.py` and `controller.py` stay inside their budgets. A
   volume dataset opens on its middle measured plane (`z_view.volume_default_plane`, which takes the middle from

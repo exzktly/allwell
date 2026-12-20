@@ -1727,6 +1727,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q200 | User-visible wording approvals | The user trusts the wording workers and the coordinator write and does not want to be asked again; new strings are still listed in reports and reviewed, but no row waits on approval | all | user |
 | Q201 | R17b: Playground strips on a corrected image | Apply the correction to every strip plane, as side views do; the shared raw-planes note only where it cannot be applied | R17b | user |
 | Q202 | R17b: Batch Export side views can write thousands of figures | Before a side-views export, say "This writes N figures." and ask to continue when N > 200 | R17b | user |
+| Q203 | R30: while the inspector card is open, does it follow the app's focused cell? | It follows the focus: focusing another cell anywhere shows that cell, and the Stage, brightness and channel list update with the page | R30 | user |
+| Q204 | R30: a saved inspector picture in the PowerPoint export | The deck places the picture as saved, like every other saved plot (no redraw at export, which would block the app); the README is corrected to say so. The headless report still redraws from the current mask | R30 | user |
 
 ## 8b. Questions held for the user
 

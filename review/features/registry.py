@@ -1011,9 +1011,9 @@ def _sel_cell_browser(ctx) -> None:
     if not ctx.runtime.split.active:
         return
     from review.features.image_browser.cell_browser.controller import (
-        apply_filters,
+        apply_for_selection,
     )
-    apply_filters(ctx, live_sync=True)
+    apply_for_selection(ctx)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

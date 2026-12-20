@@ -147,6 +147,18 @@ def _num(text: str) -> float | None:
 
 # ── run / page ───────────────────────────────────────────────────────────────
 
+def apply_for_selection(ctx) -> None:
+    """The Split View re-collect on a well-selection change (``registry._sel_cell_browser``).
+
+    The rows are checked first (``criteria_view.refresh_rows``, user ruling Q191): a criterion or sort key on a column
+    no loaded well has, or a ratio no longer defined, is removed and said, rather than applied to values that are all
+    missing, which empties the gallery with nothing to say why.
+    """
+    from review.features.image_browser.cell_browser.criteria_view import refresh_rows
+    refresh_rows(ctx)
+    apply_filters(ctx, live_sync=True)
+
+
 def apply_filters(ctx, *, live_sync: bool = False) -> None:
     """Collect the filtered cell set and load the first page of thumbnails.
 
@@ -221,8 +233,8 @@ def reset_for_dataset(ctx) -> None:
     of a page never generated, the buttons are enabled, and nothing collects until Generate. A page in flight is
     superseded (the loader is cancelled and the generation moves on) so its tiles are dropped, not added to the new
     gallery. What the user staged on the display controls (``want_*``: boundaries, Raw/Corrected, spot counts, per page)
-    is a preference, not a fact about the dataset, and is kept; the Source goes back to Criteria and the criteria rows
-    are removed (they named the old dataset's properties, and a row re-targeted to the new dataset's first property would
+    is a preference, not a fact about the dataset, and is kept; the Source goes back to Criteria and the criteria and
+    sort rows are removed without a word (they named the old dataset's properties, and a row re-targeted to the new dataset's first property would
     keep its bounds on a different measurement); the next Generate applies it as before. A page not built
     yet has nothing to reset.
     """

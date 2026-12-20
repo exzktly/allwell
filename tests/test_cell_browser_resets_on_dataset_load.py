@@ -182,27 +182,33 @@ def test_a_load_arriving_mid_page_compose_drops_the_page(qtbot, world, monkeypat
     assert cb.state.cells == [] and cb.state.loading_page is False
 
 
-def test_a_load_clears_the_criteria_rows_rather_than_retargeting_them(qtbot, world, monkeypatch):
-    """F3 (user ruling): rows described the old dataset, so a load removes them. The wrong implementation keeps the
-    row and re-targets its combo to the new dataset's first property, keeping the bounds ("area >= 100" becoming
-    "<first property> >= 100")."""
+def test_a_load_clears_the_criteria_and_sort_rows_silently(qtbot, world):
+    """F3 / user rulings Q185 and Q189: rows described the old dataset, so a load removes them, criteria and sort rows
+    alike, and says nothing (the removal sentences are for a column that is gone, which these are not). The fixture
+    keeps the rows on columns the new dataset *has*, so the gone-column removal cannot be what empties the list; the
+    wrong implementations it rules out: no reset at all (the rows survive, on the right columns), and a reset that
+    goes through the gone-column path (a "Criterion on" / "Sort on" sentence)."""
     from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.image_browser.cell_browser.sort_view import add_sort_row
 
     ctx = _page(qtbot, world, "Cell Browser")
     cb = ctx.runtime.cell_browser
-    props = V.enumerate_properties(ctx)
-    assert len(props) >= 2
-    monkeypatch.setattr(V, "enumerate_properties", lambda _c: [("area", "area"), ("other", "other")])
-    V._add_row(ctx, "area")
-    combo, lo, _hi = cb.criteria_rows[0]
-    lo.setText("100")
-    assert combo.currentData() == "area"
-    monkeypatch.setattr(V, "enumerate_properties", lambda _c: [("RFP_mean", "RFP_mean")])   # the new dataset lacks area
+    key = V.page_properties(ctx)[1][0]
+    V._add_row(ctx, key)
+    cb.criteria_rows[0][1].setText("100")
+    add_sort_row(ctx, key)
+    assert cb.criteria_rows[0][0].currentData() == key and cb.sort_rows[0][0].currentData() == key
+    said: list[str] = []
+    ctx.notify.set_status = said.append
 
+    load_dataset(ctx, world.ds.out_dir)                   # the same files again: every column is still there
+    assert key in {c for c, _l in V.page_properties(ctx)}
     _fire_dataset_loaded(ctx)
     V.cell_browser_sidebar_refresh(ctx)
-    assert cb.criteria_rows == []
+    assert cb.criteria_rows == [] and cb.sort_rows == []
     assert cb.criteria_host.count() == 1, "the row's widget is still in the layout (only the trailing stretch remains)"
+    assert cb.sort_host.count() == 1, "the sort row's widget is still in the layout"
+    assert not any("Criterion on" in m or "Sort on" in m for m in said), said
 
 
 # -- Round 3 ------------------------------------------------------------------------------------------------------
@@ -262,8 +268,8 @@ def test_a_criterion_on_a_deleted_ratio_is_removed_and_the_page_says_so(qtbot, w
                         denominator_channel=chans[0], denominator_metric="mean_intensity")
     set_ratio_metrics(ctx, [ratio])
     _activate_cell_browser(ctx)
-    key = next(c for c, _l in V.enumerate_properties(ctx) if c.startswith("ratio"))
-    label = dict(V.enumerate_properties(ctx))[key]
+    key = next(c for c, _l in V.page_properties(ctx) if c.startswith("ratio"))
+    label = dict(V.page_properties(ctx))[key]
     V._add_row(ctx, key)
     cb.criteria_rows[0][1].setText("1.5")
     assert cb.criteria_rows[0][0].currentData() == key
@@ -303,7 +309,7 @@ def test_two_removed_criteria_are_said_in_one_line(qtbot, world):
     cb = ctx.runtime.cell_browser
     _two_ratios(ctx)
     _activate_cell_browser(ctx)
-    props = dict(V.enumerate_properties(ctx))
+    props = dict(V.page_properties(ctx))
     keys = [k for k in props if k.startswith("ratio")]
     assert len(keys) == 2
     for k in keys:
@@ -316,14 +322,15 @@ def test_two_removed_criteria_are_said_in_one_line(qtbot, world):
     assert said == [" ".join(f"Criterion on {props[k]} removed: that column no longer exists." for k in keys)]
 
 
-# -- Round 5: which wells decide that a column exists, and what that costs ----------------------------------------
+# -- Round 5/6: which wells decide that a column exists, and what that costs --------------------------------------
 #
-# Two wells, A1 without ``shape_solidity`` and B1 with it. Every fixture below is built so that the right well set
-# and a wrong one give different answers: a stale ``selected_wells`` naming A1 while the gallery's groups show B1,
-# no selection at all, every group hidden.
+# Two loaded wells, A1 without ``shape_solidity`` and B1 with it. A column is gone only when no loaded well has it
+# (user ruling Q190), so a row on Solidity is kept whatever the groups or the selection show; the picker still
+# describes the gallery's wells (``_probe_wells``). Each fixture is built so a well set other than "every loaded well"
+# gives a different answer.
 
 
-def _plate(ctx, monkeypatch, *, selected, groups):
+def _plate(ctx, monkeypatch, *, selected, groups, b1_extra=None):
     """Two wells; *groups* ``None`` means no sample-definition groups, else the wells the visible groups hold."""
     from types import SimpleNamespace
 
@@ -333,7 +340,7 @@ def _plate(ctx, monkeypatch, *, selected, groups):
     from review.features.image_browser.cell_browser import collect as K
 
     frames = {"A1": pd.DataFrame({"shape_area": [1.0]}),
-              "B1": pd.DataFrame({"shape_area": [1.0], "shape_solidity": [0.5]})}
+              "B1": pd.DataFrame({"shape_area": [1.0], "shape_solidity": [0.5], **(b1_extra or {})})}
     read: list[str] = []
     monkeypatch.setattr(ctx.state.dataset, "well_paths", {"A1": "a", "B1": "b"})
     monkeypatch.setattr(ctx.state.selection, "selected_wells", list(selected))
@@ -358,6 +365,17 @@ def _row_on(ctx, column: str, label: str):
     return combo
 
 
+def _sort_on(ctx, field: str, label: str):
+    from review.features.image_browser.cell_browser.sort_view import add_sort_row
+
+    add_sort_row(ctx, "well")
+    combo = ctx.runtime.cell_browser.sort_rows[-1][0]
+    if combo.findData(field) < 0:
+        combo.addItem(label, userData=field)
+    combo.setCurrentIndex(combo.findData(field))
+    return combo
+
+
 def _refresh(ctx) -> list[str]:
     from review.features.image_browser.cell_browser import criteria_view as V
 
@@ -371,33 +389,61 @@ def _refresh(ctx) -> list[str]:
     pytest.param(["A1"], ["B1"], id="groups-with-a-stale-selection"),
     pytest.param([], None, id="no-selection"),
     pytest.param(["A1"], [], id="every-group-hidden"),
+    pytest.param(["B1"], ["A1"], id="the-group-holding-it-hidden"),
+    pytest.param(["A1"], None, id="a-selection-without-it"),
 ])
-def test_a_column_one_of_the_gallery_s_wells_has_keeps_its_row(qtbot, world, monkeypatch, selected, groups):
-    """A row on ``shape_solidity`` (B1 only) is kept whenever B1 is among the wells the gallery draws from. The wrong
-    implementations: probing the plate selection (the stale A1) instead of the gallery's wells, and no fallback to every
-    loaded well when every group is hidden."""
+def test_a_column_any_loaded_well_has_keeps_its_rows(qtbot, world, monkeypatch, selected, groups):
+    """User ruling Q190: hiding groups or narrowing the selection never removes a row. A criteria row and a sort row on
+    ``shape_solidity`` (B1 only) are kept in every case, B1 shown or not. The wrong implementation: judging the column
+    on the gallery's wells, which removes both rows in the last two cases."""
     ctx = _page(qtbot, world, "Cell Browser")
     _plate(ctx, monkeypatch, selected=selected, groups=groups)
     _row_on(ctx, "shape_solidity", "Solidity")
+    _sort_on(ctx, "shape_solidity", "Solidity")
     said = _refresh(ctx)
-    rows = ctx.runtime.cell_browser.criteria_rows
-    assert [r[0].currentData() for r in rows] == ["shape_solidity"] and said == []
+    cb = ctx.runtime.cell_browser
+    assert [r[0].currentData() for r in cb.criteria_rows] == ["shape_solidity"]
+    assert [r[0].currentData() for r in cb.sort_rows] == ["shape_solidity"] and said == []
 
 
-def test_a_column_none_of_the_gallery_s_wells_has_is_removed(qtbot, world, monkeypatch):
-    """The other side: the groups show A1 only, and a stale selection names B1, which has the column. The wrong
-    implementation (probing the selection) keeps a row on a column no well in the gallery has."""
+def test_a_column_no_loaded_well_has_is_removed_and_said_in_one_line(qtbot, world, monkeypatch):
+    """Rulings Q187/Q189: a criteria row and a sort row on a column no well of the dataset has are removed, and one
+    status line carries both sentences, criteria first. The wrong implementations: keeping either row (re-targeted
+    to the first entry), or one status call per row (only the last stays on screen)."""
     ctx = _page(qtbot, world, "Cell Browser")
-    _plate(ctx, monkeypatch, selected=["B1"], groups=["A1"])
-    _row_on(ctx, "shape_solidity", "Solidity")
+    _plate(ctx, monkeypatch, selected=["A1", "B1"], groups=None)
+    _row_on(ctx, "shape_eccentricity", "Eccentricity")
+    _sort_on(ctx, "shape_extent", "Extent")
     said = _refresh(ctx)
-    assert ctx.runtime.cell_browser.criteria_rows == []
-    assert said == ["Criterion on Solidity removed: that column no longer exists."]
+    cb = ctx.runtime.cell_browser
+    assert cb.criteria_rows == [] and cb.sort_rows == []
+    assert cb.sort_host.count() == 1, "the sort row's widget is still in the layout"
+    assert said == ["Criterion on Eccentricity removed: that column no longer exists. "
+                    "Sort on Extent removed: that column no longer exists."]
+
+
+@pytest.mark.parametrize("b1_extra, kept", [
+    pytest.param({"fov": ["001"]}, True, id="another-well-has-fov"),
+    pytest.param({}, False, id="no-well-has-fov"),
+])
+def test_a_sort_on_an_image_dimension_is_judged_by_its_column(qtbot, world, monkeypatch, b1_extra, kept):
+    """``fov`` is a sort field with no column of that name in the picker's well; it exists while any loaded well has
+    an ``fov`` column. The wrong implementations: treating an intrinsic field as always present (never removed) or as
+    a measured column the picker must offer (removed although B1 has it)."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    _plate(ctx, monkeypatch, selected=["A1"], groups=None, b1_extra=b1_extra)
+    _sort_on(ctx, "fov", "FOV")
+    said = _refresh(ctx)
+    rows = ctx.runtime.cell_browser.sort_rows
+    if kept:
+        assert [r[0].currentData() for r in rows] == ["fov"] and said == []
+    else:
+        assert rows == [] and said == ["Sort on FOV removed: that column no longer exists."]
 
 
 def test_the_property_picker_describes_the_gallery_s_wells_not_a_stale_selection(qtbot, world, monkeypatch):
-    """``_sample_df`` shares the well rule: with groups showing B1 and a stale selection naming A1, the picker offers
-    B1's Solidity. The wrong implementation: ``_sample_df`` probing ``selected_wells`` first."""
+    """``_sample_df`` probes the gallery's wells: with groups showing B1 and a stale selection naming A1, the picker
+    offers B1's Solidity. The wrong implementation: ``_sample_df`` probing ``selected_wells`` first."""
     from review.features.image_browser.cell_browser.collect import enumerate_properties
 
     ctx = _page(qtbot, world, "Cell Browser")
@@ -405,16 +451,53 @@ def test_the_property_picker_describes_the_gallery_s_wells_not_a_stale_selection
     assert "shape_solidity" in dict(enumerate_properties(ctx))
 
 
-def test_a_kept_column_is_offered_in_every_row_not_only_the_rows_after_it(qtbot, world, monkeypatch):
-    """Two rows, the first on Area, the second on Solidity (kept because B1 has it). Both menus offer Solidity. The
-    wrong implementation: rebuilding each menu inside the loop that discovers the extra column, so the first row's
-    menu was built before Solidity was added."""
+def test_a_kept_column_is_offered_by_every_picker(qtbot, world, monkeypatch):
+    """Two criteria rows, the first on Area, the second on Solidity (kept because B1 has it; the picker probes A1).
+    Solidity is then offered in the first row's menu, in a criteria row added afterwards, and in the sort picker. The
+    wrong implementations: rebuilding each menu inside the loop that discovers the extra column; offering it only in
+    the refreshed rows' menus (``collect.page_properties`` not used by ``_add_row`` or ``sort_field_options``)."""
+    from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.image_browser.cell_browser.sort_view import add_sort_row
+
     ctx = _page(qtbot, world, "Cell Browser")
-    _plate(ctx, monkeypatch, selected=["A1", "B1"], groups=None)
+    _plate(ctx, monkeypatch, selected=["A1"], groups=None)
     first = _row_on(ctx, "shape_area", "Area")
     _row_on(ctx, "shape_solidity", "Solidity")
-    _refresh(ctx)
+    assert _refresh(ctx) == []
     assert first.findData("shape_solidity") >= 0 and first.currentData() == "shape_area"
+    V._add_row(ctx, "shape_solidity")
+    assert ctx.runtime.cell_browser.criteria_rows[-1][0].currentData() == "shape_solidity"
+    add_sort_row(ctx, "shape_solidity")
+    assert ctx.runtime.cell_browser.sort_rows[-1][0].currentData() == "shape_solidity"
+
+
+def test_a_load_forgets_the_kept_columns(qtbot, world, monkeypatch):
+    """A column kept for a row of the old dataset is not offered in the new one before the page refreshes (a criterion
+    added in between would otherwise be offered a column the new dataset may not have). The wrong implementation: a
+    reset that clears the rows and leaves ``kept_fields``."""
+    from review.features.image_browser.cell_browser import controller as ctl_mod
+    from review.features.image_browser.cell_browser import criteria_view as V
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    _plate(ctx, monkeypatch, selected=["A1"], groups=None)
+    _row_on(ctx, "shape_solidity", "Solidity")
+    _refresh(ctx)
+    assert "shape_solidity" in dict(V.page_properties(ctx))
+    ctl_mod.reset_for_dataset(ctx)
+    assert "shape_solidity" not in dict(V.page_properties(ctx))
+
+
+def test_the_whole_dataset_is_asked_only_when_a_row_is_off_the_picker(qtbot, world, monkeypatch):
+    """The dataset-wide column read runs only for a row the picker does not offer. The wrong implementation: asking
+    every well on every refresh."""
+    ctx = _page(qtbot, world, "Cell Browser")
+    read = _plate(ctx, monkeypatch, selected=["A1"], groups=None)
+    _row_on(ctx, "shape_area", "Area")
+    _refresh(ctx)
+    assert read == []
+    _row_on(ctx, "shape_solidity", "Solidity")
+    _refresh(ctx)
+    assert sorted(read) == ["A1", "B1"]
 
 
 def test_a_deleted_ratio_reads_no_well(qtbot, world, monkeypatch):
@@ -428,11 +511,11 @@ def test_a_deleted_ratio_reads_no_well(qtbot, world, monkeypatch):
     ctx = _page(qtbot, world, "Cell Browser")
     _two_ratios(ctx)
     _activate_cell_browser(ctx)
-    for key in [k for k, _l in V.enumerate_properties(ctx) if k.startswith("ratio")]:
+    for key in [k for k, _l in V.page_properties(ctx) if k.startswith("ratio")]:
         V._add_row(ctx, key)
     assert len(ctx.runtime.cell_browser.criteria_rows) == 2
     scanned: list = []
-    monkeypatch.setattr(V, "source_columns", lambda c: scanned.append(1) or set())
+    monkeypatch.setattr(V, "dataset_columns", lambda c: scanned.append(1) or set())
     set_ratio_metrics(ctx, [])
     said = _refresh(ctx)
     assert ctx.runtime.cell_browser.criteria_rows == [] and len(said) == 1
@@ -455,4 +538,52 @@ def test_well_column_names_reads_the_schema_not_the_rows(qtbot, world, monkeypat
     monkeypatch.setattr(data_loading, "get_rows", lambda *_a, **_k: read.append(1))
     names = well_column_names(ctx, WELL)
     assert read == [] and WELL not in cache
-    assert names and names <= held
+    from pathlib import Path
+
+    parsed = {str(c) for c in data_loading.load_well_csv(Path(ctx.state.dataset.well_paths[WELL])).columns}
+    assert names == parsed, "the names must be the CSV's own columns (the held frame's, less the verdicts)"
+    assert names < held
+
+
+# -- Round 6: Split View ----------------------------------------------------------------------------------------------
+
+
+def test_a_split_view_selection_change_removes_a_criterion_on_a_deleted_ratio(qtbot, world, monkeypatch):
+    """User ruling Q191. In Split View a well-selection change re-collects without the page's refresh. A criterion on a
+    ratio deleted since (the Ratios editor does not refresh the Cell Browser) was applied to values that are all
+    missing, so the gallery went empty with nothing said. The real collect runs: the gallery with no criterion and the
+    gallery after the deletion must hold the same cells, and the page says the criterion went. The wrong
+    implementation (no check before the re-collect) leaves an empty gallery."""
+    from review.core.channel_state_controller import set_ratio_metrics
+    from review.domain.ratio_models import RatioMetric
+    from review.features.image_browser.cell_browser import criteria_view as V
+    from review.features.registry import _activate_cell_browser, _sel_cell_browser
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    cb = ctx.runtime.cell_browser
+    monkeypatch.setattr(ctx.runtime.split, "active", True, raising=False)
+    ctx.runtime.split.active = True
+
+    def selection_changed() -> int:
+        _sel_cell_browser(ctx)
+        qtbot.waitUntil(lambda: not cb.state.loading_page, timeout=10000)
+        return cb.state.n_matched
+
+    baseline = selection_changed()
+    assert baseline > 0, "the fixture must have cells, or an empty gallery proves nothing"
+    chan = list(ctx.state.channel.fluor_channels or ["GFP"])[0]
+    set_ratio_metrics(ctx, [RatioMetric(name="R", numerator_channel=chan, numerator_metric="mean_intensity",
+                                        denominator_channel=chan, denominator_metric="mean_intensity")])
+    _activate_cell_browser(ctx)
+    key = next(c for c, _l in V.page_properties(ctx) if c.startswith("ratio"))
+    label = dict(V.page_properties(ctx))[key]
+    V._add_row(ctx, key)
+    cb.criteria_rows[0][1].setText("0.5")                # a channel over itself is 1: every cell passes
+    assert selection_changed() == baseline
+
+    said: list[str] = []
+    ctx.notify.set_status = said.append
+    set_ratio_metrics(ctx, [])                            # deleted in the Ratios editor; no page refresh follows
+    assert selection_changed() == baseline, "the deleted ratio's criterion emptied the gallery"
+    assert cb.criteria_rows == []
+    assert f"Criterion on {label} removed: that column no longer exists." in said

@@ -29,11 +29,20 @@ from review.data.dataset_dims import source_planes
 from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ
 
 
+def popup_channels(ctx) -> list[str]:
+    """The channels offered: the quantified ones, then the nuclear stain. The same list Scatter's cell viewer offers; a
+    feature may not import another, so its short body is repeated here."""
+    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
+    info = ctx.state.dataset.pipeline_info or {}
+    nuclear = str(info.get("nuclear_token") or "").strip()
+    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
+        chans.append(nuclear)
+    return chans
+
+
 def _prime(ctx, cache: dict, well: str) -> None:
     """Fill *cache* with the well's image listing, which a channel read does as a side effect."""
     if (well, "__mask__", "raw") not in cache:
-        from review.features.tracking.viewer_view import popup_channels      # not at module scope: the viewer imports the loader
-
         channels = popup_channels(ctx)
         if channels:
             frame_load.load_well_channel(ctx, cache, well, channels[0].lower())

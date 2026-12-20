@@ -136,7 +136,7 @@ def export_cell_rgb(ctx, cache, cell, r: int, c: int, *, crop_tool, chrome_plan,
                 # A binary cell draws its segmentation, not the fluorescence —
                 # same fallback the live grid takes, so the figure does not
                 # lose a row the screen shows.
-                arr = _load_mask_array(ctx, cache, well, tp, fov)
+                arr = _load_mask_array(ctx, cache, well, tp, fov, chan)
         # Render exactly the same RGB the live thumbnail shows — full mpl
         # colormap + show_binary / show_boundaries toggles + crop — via the
         # shared single-source helper, so anything that changes the live look

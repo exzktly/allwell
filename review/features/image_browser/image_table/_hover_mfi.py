@@ -319,7 +319,7 @@ def cell_mfi(ctx, label, chan: str, well: str, tp: str, fov: str,
         def _job() -> None:
             try:
                 import numpy as _np
-                mask = _load_mask_array(lookup_ctx, cache, well, tp, fov)
+                mask = _load_mask_array(lookup_ctx, cache, well, tp, fov, chan)
                 if mask is not None:
                     rec["mask"] = _np.asarray(mask)
                     rec["frame"] = mfi_frame(lookup_ctx, well, chan, tp, fov, memo=memo)

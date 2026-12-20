@@ -289,7 +289,7 @@ class Colors:
     # no_parent_no_daughter, 16.3 from linked). This one is >= 22.6 from every link ink above under normal vision, the four
     # red/green simulations and tritanopia, and 12.4:1 against black; it is a colour no link state uses, and the line sits on the
     # halo so it reads over a mid-grey cell as the link inks do. The solid outline of the planes the cell does occupy is told
-    # from it by colour and by its dots (``viewer_view.FAINT_DOT_PX``) (``tests/test_tracking_link_inks_are_colour_blind_safe.py`` holds it apart).
+    # from it by colour and by its dots (``viewer_view.faint_dot_mask``) (``tests/test_tracking_link_inks_are_colour_blind_safe.py`` holds it apart).
     track_off_plane    = "#F0C060"
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#C40014"

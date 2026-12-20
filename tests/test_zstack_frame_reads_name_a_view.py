@@ -90,6 +90,13 @@ ALLOWED: dict[str, str] = {
         "docstring states it needs no Z view because the outlines and counts belong to the measured image "
         "whatever the Z bar of the viewers shows (tracker R9)."
     ),
+    "review/features/tracking/_frame_masks.py::frame_image": (
+        "The volume-plane branch names the acquisition plane with ``plane=``, which replaces what a Z view would resolve "
+        "to (``load_frame_array`` documents it): the raw member and the corrected stack answer for the same plane. A "
+        "``z_view`` passed beside it would be ignored for the read and, being a non-measured view, would also switch the "
+        "top-hat correction off, which a volume run's per-plane corrected image must keep. The other branch of the same "
+        "function passes ``z_view=z.view`` explicitly."
+    ),
 }
 
 #: The door calls of the single-frame viewers. Each key still calls a door

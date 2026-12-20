@@ -768,6 +768,15 @@ def numbered_page(ctx, depth: int, index: int | None) -> tuple[int | None, tuple
     return measured_page(index, depth, numbers), numbers, total
 
 
+def acquisition_plane(page: int, numbers: tuple[int, ...] | None) -> int | None:
+    """The acquisition plane index of page *page* of a member whose pages are numbered *numbers* (:func:`numbered_page`'s, ``None``
+    when the member's own order is the acquisition's): what a chip's plane names, as a label stack is read by it. The one
+    page-to-plane step of the Image Table's mask, Tracking's frames and Segmentation's raw read."""
+    from review.data.volume_mask import shown_plane
+
+    return shown_plane(ZRead("plane", page), numbers)
+
+
 def plane_view(ctx, cache: dict, well: str, chan_lower: str, fov, tp, plane: int) -> tuple[ZView | None, int]:
     """``(view, depth)`` naming acquisition plane *plane* of *chan_lower*'s member the way the shared chip and label read it: a
     plane view on the member's page of it (:func:`numbered_page`) and the member's page count. ``view`` is ``None`` when the

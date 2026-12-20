@@ -255,6 +255,21 @@ def test_the_cellpose_volume_segmenter_calls_the_engine_with_the_plan(monkeypatc
     assert other.cache_identity() != segmenter.cache_identity()          # native and stitched labels are not interchangeable
 
 
+def test_the_volume_segmenter_hands_the_runs_options_to_the_plane_segmenter_it_builds_on(monkeypatch):
+    """Its cache identity is the plane segmenter's, so the options (the model, the thresholds) must reach that builder:
+    a volume run that dropped them would keep masks made at Cellpose's defaults under the run's own settings."""
+    seen = []
+
+    def fake_plane(diameter, **options):
+        seen.append((diameter, options))
+        return type("S", (), {"cache_identity": staticmethod(lambda: "2d")})
+
+    monkeypatch.setattr(nm, "cellpose_segmenter", fake_plane)
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    nm.cellpose_volume_segmenter(10.0, plan, model_type="cpsam", flow_threshold=0.7, cellprob_threshold=-1.0)
+    assert seen == [(10.0, {"model_type": "cpsam", "flow_threshold": 0.7, "cellprob_threshold": -1.0})]
+
+
 def test_the_masks_store_keeps_volume_masks_apart(tmp_path):
     """One store, one identity, the same pixels asked as a plane and as a one-plane stack: two entries, two calls."""
     from pipeline import nanowell_masks as masks

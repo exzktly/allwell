@@ -58,6 +58,7 @@ from review.domain.z_view import NO_MEASURED_IMAGE, ZView
 from review.features.tracking import _film_load, _viewer_phone, film_compute, link_state_compute
 from review.features.tracking._film_load import DASHED, FAINT, SOLID, Loaded
 from review.features.tracking._page_reads import chosen
+from review.features.tracking._frame_masks import popup_channels
 from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ, follow_z_view, measured_z_note, track_z
 from ui import buttons, theme
 from ui.dash_mask import look_only_dash_mask
@@ -105,17 +106,6 @@ _GAP_SENTENCE = "This field has no frame at this timepoint. The track continues 
 _TABLES_ONLY = "The figures still work; they need only the tables."
 
 
-def popup_channels(ctx) -> list[str]:
-    """The channels offered: the quantified ones, then the nuclear stain. The same list Scatter's cell viewer offers; a
-    feature may not import another, so its short body is repeated here."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    info = ctx.state.dataset.pipeline_info or {}
-    nuclear = str(info.get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
-
-
 #: The theme token each link state outlines the cell in (:mod:`link_state_compute`): ``track_linked``, a quiet grey, for a
 #: cell linked both ways (the healthy majority), so the three problem states' saturated inks stand out against it, and
 #: ``track_division`` for a mother where she divides and her daughters where they appear. Not
@@ -134,18 +124,13 @@ def link_ink(state: str) -> str:
     return getattr(theme.Colors, LINK_INKS[state])
 
 
-FAINT_DOT_PX = 2
-"""The off-plane mark's pattern, the one number to change: its outline is drawn on diagonal bands this many display pixels wide, every
-other one, so along a line it is *FAINT_DOT_PX* pixels of ink and *FAINT_DOT_PX* of gap. That is far finer than the look-only dash
-(``ui.dash_mask``, a twenty-fifth of the picture), so the two read apart, and it puts less ink on the picture than a link state's
-solid outline in a brighter colour."""
-
-
-def faint_dot_mask(h: int, w: int) -> np.ndarray:
-    """Where the off-plane mark's outline is painted: the pixels on every other diagonal band *FAINT_DOT_PX* wide, so an outline of any
-    direction is broken into dots."""
+def faint_dot_mask(h: int, w: int, band: int = 2) -> np.ndarray:
+    """Where the off-plane mark's outline is painted: the pixels on every other diagonal band *band* display pixels wide (the one
+    number to change), so an outline of any direction is broken into dots, and along a line it is *band* pixels of ink and *band*
+    of gap. That is far finer than the look-only dash (``ui.dash_mask``, a twenty-fifth of the picture), so the two read apart, and
+    it puts less ink on the picture than a link state's solid outline in a brighter colour."""
     yy, xx = np.indices((h, w))
-    return ((yy + xx) // FAINT_DOT_PX) % 2 == 0
+    return ((yy + xx) // band) % 2 == 0
 
 
 def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
@@ -171,7 +156,7 @@ def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITH
     the halo is one display pixel and is never smoothed into the cell by the screen. A projection's footprint (``DASHED``) is
     look-only and is drawn on every other diagonal band, as every look-only outline in Review is (``ui.dash_mask``). A *FAINT*
     outline is the tracked cell's footprint on a plane its object does not occupy (the mark of where it is, §6.14): the
-    theme's ``track_off_plane`` ink in place of the link state's, dotted (:data:`FAINT_DOT_PX`), on the same unbroken halo."""
+    theme's ``track_off_plane`` ink in place of the link state's, dotted (:func:`faint_dot_mask`), on the same unbroken halo."""
     k = int(size) if size else int(np.shape(crop)[0])
     grey = (film_compute.enlarge(normalise(crop, window), k) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)

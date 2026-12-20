@@ -108,6 +108,17 @@ class _World:
                                        lut_by_channel={"gfp": (0.0, 255.0)}, **kw)
 
 
+@pytest.fixture(autouse=True)
+def _leave_the_process_wide_caches_empty():
+    """Every test here builds a world that fills the decode cache, the edited-stack store and the mask source, and several build it
+    by hand rather than through ``world``, so no per-test cleanup reaches them all. Whatever one leaves is read, in the same process,
+    by a test that counts what a release freed (``test_idle_memory``)."""
+    yield
+    D.invalidate_decode_cache()
+    volume_mask.clear_edited()
+    mask_source.clear_mask_source()
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     w = _World(tmp_path, monkeypatch)

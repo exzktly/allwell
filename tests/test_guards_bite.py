@@ -8372,3 +8372,38 @@ def test_the_real_linker_marker_guard_fires_on_each_way_to_reach_the_helper(shap
 def test_the_real_linker_marker_guard_clears_a_marked_a_helper_only_and_an_unrelated_file(body):
     from tests._real_linker_marker import unmarked_tests
     assert unmarked_tests(ast.parse(body)) == []
+
+
+# ---- vispy in one module (tests/test_vispy_is_imported_in_one_place.py) ------------------------------------------------
+
+_VISPY_SHAPES = {
+    "a module-level import in the window": ("review/features/view_3d/window_view.py", "import vispy\n"),
+    "a from-import of a submodule": ("review/features/view_3d/window_view.py", "from vispy import scene\n"),
+    "PyOpenGL inside a function elsewhere": ("review/features/view_3d/controller.py",
+                                             "def f():\n    from OpenGL import GL\n    return GL\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_VISPY_SHAPES))
+def test_the_vispy_guard_catches_an_import_outside_the_canvas(tmp_path, monkeypatch, shape):
+    name, body = _VISPY_SHAPES[shape]
+    exc = _run_scan(monkeypatch, "tests.test_vispy_is_imported_in_one_place",
+                    "test_vispy_and_pyopengl_are_imported_only_by_the_canvas_and_the_check", [_write(tmp_path, name, body)])
+    assert exc is not None and name in str(exc)
+
+
+def test_the_vispy_guard_catches_the_canvas_imported_at_module_scope(tmp_path, monkeypatch):
+    path = _write(tmp_path, "review/features/view_3d/window_view.py",
+                  "from review.features.view_3d.canvas_view import VolumeCanvas\n")
+    exc = _run_scan(monkeypatch, "tests.test_vispy_is_imported_in_one_place",
+                    "test_the_canvas_is_imported_only_inside_a_function", [path])
+    assert exc is not None and "window_view.py:1" in str(exc)
+
+
+def test_the_vispy_guard_clears_the_canvas_itself_and_a_deferred_import(tmp_path, monkeypatch):
+    canvas = _write(tmp_path, "review/features/view_3d/canvas_view.py", "import vispy\nfrom vispy import scene\n")
+    window = _write(tmp_path, "review/features/view_3d/window_view.py",
+                    "def build():\n    from review.features.view_3d.canvas_view import VolumeCanvas\n    return VolumeCanvas\n")
+    for test in ("test_vispy_and_pyopengl_are_imported_only_by_the_canvas_and_the_check",
+                 "test_the_canvas_is_imported_only_inside_a_function"):
+        assert _run_scan(monkeypatch, "tests.test_vispy_is_imported_in_one_place", test, [canvas, window]) is None

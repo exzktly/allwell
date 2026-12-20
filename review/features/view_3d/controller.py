@@ -84,7 +84,7 @@ def open_view(ctx) -> bool:
     if win is None:
         win = View3dWindow(ctx.window, ctx, passing=bool(getattr(st.verdict, "ok", False)))
         st.window = win
-        win.destroyed.connect(lambda *_a: _forget(ctx))
+        win.destroyed.connect(lambda *_a, closed=win: _forget(ctx, closed))
     win.target(src)
     win.show()
     win.raise_()
@@ -96,9 +96,13 @@ def open_view(ctx) -> bool:
     return True
 
 
-def _forget(ctx) -> None:
+def _forget(ctx, closed) -> None:
+    """A window was deleted: forget it, unless another window has been opened since (its deletion is deferred, so it can land
+    after the next open)."""
     with swallow("3-D view: forgetting the closed window failed"):
-        _state(ctx).window = None
+        st = _state(ctx)
+        if st.window is closed:
+            st.window = None
 
 
 def check(ctx) -> None:

@@ -141,6 +141,7 @@ README_SECTION_FEATURES = {
     "Home": "Home",
     "Saved Plots": "Saved Plots",
     "Batch export": "Batch Export",
+    "3-D view": "3-D View",
 }
 
 #: ``#### <title>`` sub-headings that belong to a feature but sit under another

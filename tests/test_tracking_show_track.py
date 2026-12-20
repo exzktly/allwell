@@ -83,7 +83,7 @@ def _spy_query(ctx, monkeypatch, answers=None):
     answers = answers or {}
 
     def query(key, *args, default=None, **kwargs):
-        if key in ("image_browser.show_cell", "tracking.show_track"):
+        if key in ("image_browser.show_cell", "tracking.show_track", "view_3d.open"):
             calls.append((key, args[1:]))
             return answers.get(key, True)
         return real(key, *args, default=default, **kwargs)
@@ -145,6 +145,55 @@ def test_without_the_segmentation_service_the_button_does_not_exist(qtbot, tmp_p
     viewer = _focus(qtbot, ctx, 6)
     assert viewer._open_btn is None
     assert "Open in Segmentation" not in {b.text() for b in viewer.findChildren(type(viewer._pop_btn))}
+
+
+# ── out: Open in 3-D view ───────────────────────────────────────────────────────────────────────────────────
+
+
+def test_open_in_3d_puts_segmentation_on_the_cell_s_field_then_opens_the_3d_view(qtbot, tmp_path, monkeypatch):
+    ctx, _st, _ds = _page(qtbot, tmp_path)
+    calls = _spy_query(ctx, monkeypatch)
+    viewer = _focus(qtbot, ctx, 6)
+    viewer.set_position(1)
+    btn = viewer._open_3d_btn
+    assert btn.text() == "Open in 3-D view" and btn.isEnabled()
+    btn.click()
+    # The 3-D view opens on what Segmentation shows, so Segmentation is put on the cell first: the order is the feature.
+    assert calls == [("image_browser.show_cell", ("A01", "001", "02h30m", "3")), ("view_3d.open", ())]
+
+
+def test_open_in_3d_says_when_the_cell_could_not_be_opened(qtbot, tmp_path, monkeypatch):
+    ctx, _st, _ds = _page(qtbot, tmp_path)
+    calls = _spy_query(ctx, monkeypatch, {"image_browser.show_cell": False})
+    sent = []
+    ctx.notify.set_status = sent.append
+    viewer = _focus(qtbot, ctx, 6)
+    viewer._open_3d_btn.click()
+    assert sent == ["The cell could not be opened in the 3-D view."]
+    assert [c[0] for c in calls] == ["image_browser.show_cell"]      # nothing opened on a field Segmentation never reached
+
+
+def test_without_the_3d_view_there_is_no_3d_button(qtbot, tmp_path, monkeypatch):
+    _prune(monkeypatch, "3-D View")
+    ctx, _st, _ds = _page(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, 6)
+    assert viewer._open_btn is not None and viewer._open_3d_btn is None
+    assert "Open in 3-D view" not in {b.text() for b in viewer.findChildren(type(viewer._pop_btn))}
+
+
+def test_the_3d_button_is_not_offered_in_phone_layout(qtbot, tmp_path, monkeypatch):
+    from core import phone_layout
+
+    ctx, _st, _ds = _page(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, 6)
+    assert not viewer._open_3d_btn.isHidden()
+    phone_layout.set_on(True)
+    try:
+        viewer.set_position(1)
+        viewer._update_open_button()
+        assert viewer._open_3d_btn.isHidden()
+    finally:
+        phone_layout.set_on(False)
 
 
 def test_the_button_is_disabled_at_a_gap_and_comes_back_on_a_cell(qtbot, tmp_path, monkeypatch):

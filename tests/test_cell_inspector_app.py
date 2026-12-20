@@ -584,6 +584,8 @@ def test_the_flat_field_stage_waits_for_the_field_and_draws_when_it_lands(world,
     assert world.ctx.features.query("cell_inspector.open", world.ctx, CELL, default=False)
     card = world.ctx.widgets.get("_cell_inspector_card")
     assert card._drawn is None and card.message.text()                      # nothing drawn from an unbuilt field
+    world.qtbot.wait(400)                                                   # long enough for a read that did not wait to land
+    assert card._drawn is None and card.message.text() == "Reading the cell…"
     calls[0]()                                                              # the page's build landed
     _until(world, lambda: card._drawn is not None, "the flat-fielded cell")
     assert len(calls) == 2
@@ -601,3 +603,67 @@ def test_a_saved_flat_field_figure_is_drawn_with_the_field_by_the_report(world, 
                                   "channel": "gfp", "stage": "flatfield"})
     png, svg, reason = controller.render_saved(world.ctx, rec)
     assert reason == "" and png and built                                   # pending on a worker is not waited for here: built in place
+
+
+def _scatter(world, monkeypatch, cells_drawn):
+    """The Scatter page's real focus path (``scatter.show_cell`` -> ``paint_focus_ring``) over axes that drew *cells_drawn*, a list of
+    ``(well, fov, tp, nucleus_id)``; only the page's data redraw is replaced (it needs a whole plate), by one that files the points."""
+    import matplotlib.figure
+    from PySide6.QtWidgets import QWidget
+
+    from review.core.cell_picking import PlottedCells
+    from review.features.scatter import tab_view
+    from widgets.page_stack import NamedPageStack as PageStack
+
+    outer, plotting = PageStack(world.window), PageStack(world.window)
+    for stack, names in ((outer, ("Image Browser", "Plotting")), (plotting, ("Distribution", "Scatter Plot"))):
+        for n in names:
+            stack.addPage(n, QWidget())
+    world.window._notebook, world.window._plotting_notebook = outer, plotting
+    ax = matplotlib.figure.Figure().add_subplot(111)
+    n = len(cells_drawn)
+    cells = PlottedCells(xs=np.arange(n, dtype=float), ys=np.arange(n, dtype=float) * 2,
+                         wells=np.array([c[0] for c in cells_drawn], dtype=object), fovs=np.array([c[1] for c in cells_drawn], dtype=object),
+                         tps=np.array([c[2] for c in cells_drawn], dtype=object), nids=np.array([c[3] for c in cells_drawn], dtype=np.int64))
+    drawn = []
+    monkeypatch.setattr(tab_view, "scatter_redraw_active", lambda ctx: (drawn.append(1), setattr(
+        ctx.runtime.scatter, "interaction_cache", {"cells": [(ax, cells)]})))
+    return ax, outer, plotting, drawn
+
+
+def _rings(ax):
+    from review.core.cell_picking import RING_GID
+
+    return [a for a in ax.lines if a.get_gid() == RING_GID]
+
+
+def test_show_in_scatter_rings_the_cell_on_the_plot_the_page_drew(world, monkeypatch):
+    # the cell's point is the third of four, and cell 2 of the same field is drawn too: only cell 1 is ringed
+    ax, outer, plotting, drawn = _scatter(world, monkeypatch, [("A01", "F001", "1", 1), ("A01", "F001", "0", 2), ("A01", "F001", "0", 1), ("B02", "F001", "0", 1)])
+    card = _open(world)
+    card.scatter_btn.click()
+    rings = _rings(ax)
+    assert len(rings) == 1 and (rings[0].get_xdata()[0], rings[0].get_ydata()[0]) == (2.0, 4.0)
+    assert outer.currentName() == "Plotting" and plotting.currentName() == "Scatter Plot" and drawn
+    assert card.message.isHidden() and "not plotted" not in card.message.text()
+
+
+def test_show_in_scatter_says_so_when_the_plot_did_not_draw_the_cell(world, monkeypatch):
+    from review.features.scatter.show_cell import NOT_PLOTTED
+
+    ax, _outer, _plotting, _drawn = _scatter(world, monkeypatch, [("A01", "F001", "0", 2), ("B02", "F001", "0", 1)])
+    card = _open(world)
+    card.scatter_btn.click()
+    assert _rings(ax) == []
+    assert card.message.text() == NOT_PLOTTED and not card.message.isHidden()
+    assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", 1, default=None) == NOT_PLOTTED
+
+
+def test_the_scatter_service_focuses_the_cell_it_is_asked_for(world, monkeypatch):
+    from review.core.cell_focus import focused_cell, set_focused_cell
+
+    ax, *_ = _scatter(world, monkeypatch, [("A01", "F001", "0", 2), ("A01", "F001", "0", 1)])
+    set_focused_cell(world.ctx, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))       # another cell is focused
+    assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", 1, default=None) == ""
+    assert focused_cell(world.ctx) == CELL
+    assert [(r.get_xdata()[0]) for r in _rings(ax)] == [1.0]                # cell 1's point, not cell 2's

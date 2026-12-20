@@ -42,6 +42,7 @@ ROTATE_LEFT = "Rotate left 45°"
 ROTATE_RIGHT = "Rotate right 45°"
 RESET_VIEW = "Reset view"
 SHOW_NEIGHBOURS = "Show neighbours"
+SHOW_IN_SCATTER = "Show in Scatter"
 READING = "Reading the cell…"
 PREVIOUS = "Previous timepoint"
 NEXT = "Next timepoint"
@@ -147,6 +148,11 @@ class CellInspectorCard(QWidget):
         foot.add(self.save_btn)
         if self.ctx.features.service("saved_plots.save_figure") is None:
             foot.set_offered(self.save_btn, False)
+        self.scatter_btn = buttons.default(SHOW_IN_SCATTER)
+        self.scatter_btn.clicked.connect(self.show_in_scatter)
+        foot.add(self.scatter_btn)
+        if self.ctx.features.service("scatter.show_cell") is None:
+            foot.set_offered(self.scatter_btn, False)          # a build without the Scatter offers no link to it
         self._foot = foot
         root.addWidget(foot)
 
@@ -357,6 +363,21 @@ class CellInspectorCard(QWidget):
             "well": c.well, "fov": c.fov, "tp": c.tp, "nucleus_id": c.nucleus_id, "channel": self.st.channel,
             "stage": str(getattr(self.ctx.state.review_image, "image_source", "raw") or "raw"),
             "azim": self.st.azim, "elev": self.st.elev, "show_neighbours": self.st.show_neighbours}
+
+    def show_in_scatter(self) -> None:
+        """Select the cell on the Scatter plot; a cell the plot did not draw is said so on the status line and on the card."""
+        c = self.cell
+        if c is None:
+            return
+        said = self.ctx.features.query("scatter.show_cell", self.ctx, c.well, c.fov, c.tp, c.nucleus_id, default="")
+        if said:
+            self.ctx.notify.set_status(str(said))
+            self._gap = ""
+            self.message.setText(str(said))
+            self.message.setVisible(True)
+        else:
+            self.message.setText("")
+            self.message.setVisible(False)
 
     def save_to_gallery(self) -> None:
         """File the picture in Saved Plots with the parameters that name the cell, so a report can draw it again."""

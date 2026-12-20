@@ -9225,9 +9225,10 @@ its crop cut through its centre (XY, XZ and YZ, the Z stretched to true scale wh
 drawn from its measured mask that you turn with the mouse (or **⟲** / **⟳**, 45° a press; **Reset view** returns it), the area of
 the cell on each plane it occupies (a plane it skips is named, never drawn as zero), and the values the run measured: volume, the
 planes it spans, the centre plane and the channel's mean. **Show neighbours** draws the cells that touch it as a faint wireframe.
-**Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (a flat-field
-Stage is shown as raw planes, and the card says so). On a tracked dataset **‹** and **›** step the card along the cell's track,
-and a timepoint where the track has no cell says so. **Back** returns the tab to what it held. **Save to Saved Plots** files the
+**Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
+Stage divides the same field out of every plane as the side views do). On a tracked dataset **‹** and **›** step the card along the cell's track,
+and a timepoint where the track has no cell says so. **Back** returns the tab to what it held. **Show in Scatter** takes you to the Scatter Plot with the cell ringed (or says the cell is not plotted there: filtered out, or its
+well is not selected). **Save to Saved Plots** files the
 figure; the headless report and the PowerPoint export redraw it from the cell's current mask, and a cell that is no longer in the
 segmentation is reported, not drawn. On a phone the surface is turned by the buttons only, so a swipe still scrolls the sheet.
 A dataset of 2-D images offers no Inspect cell.

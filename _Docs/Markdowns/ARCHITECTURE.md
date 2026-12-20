@@ -19230,9 +19230,9 @@ its input.
   the Cell Browser tile menu and the Scatter popup's *Inspect cell* reach it only through `ctx.features.query`, so a build without
   it offers no action. It acts only where `volume_mask.is_volume(ctx)`. `controller.open_inspector` focuses the cell
   (`cell_focus.set_focused_cell`) and lends `inspector_view.CellInspectorCard` to the inspector's Detail tab through
-  `inspector_service.show_detail`; **Back** restores the widget `setTabWidget` returned. `collect.read_cell` reads through the
+  `inspector_service.show_detail`; **Show in Scatter** calls the Scatter service `scatter.show_cell` (`features/scatter/show_cell.py`: focus the cell, bring up the Scatter Plot in cells mode, redraw, paint the focus ring, and answer `NOT_PLOTTED` when no ring was drawn). **Back** restores the widget `setTabWidget` returned. `collect.read_cell` reads through the
   shared readers (`cell_crop.volume_site`, `volume_mask.label_stack`, `frame_load.field_stack`, `dataset_dims.dataset_scale`,
-  `data_loading.get_rows`) and `worker.load` runs on `core.worker_bridge.run_off_thread` (a request counter drops a stale result);
+  `data_loading.get_rows`) and `worker.load` runs on `core.worker_bridge.run_off_thread` (a request counter drops a stale result); on the flat-field Stage the card asks `collect.flat_for` on the GUI thread, which is `review_image.collect.flatfield_for_strips` (the field the side views divide by; the card waits while the page builds it and the report builds it on the calling thread) and the worker applies `side_views.flatfielded` to the raw stack;
   the mesh is `skimage.measure.marching_cubes` with `step_size` raised until it has at most `inspector_compute.MAX_FACES` faces
   (a 3,000-face surface redraws in about 50 ms at 320 x 200 px on matplotlib 3.9, so drag-to-rotate is desk only and the phone
   turns by buttons). `renderer.draw_inspector` is the one drawing for the card, the phone sheet, a Saved Plots replay and the

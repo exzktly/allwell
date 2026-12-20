@@ -1521,7 +1521,8 @@ def _features() -> list[FeatureDescriptor]:
             states=(StateSpec("scatter", _state_scatter),),
             # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
             services={"scatter.reset_view": lambda: _import_attr(
-                "review.features.scatter.view_state_io", "reset_scatter")},
+                "review.features.scatter.view_state_io", "reset_scatter"),
+                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.show_cell", "show_cell")},
             view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),

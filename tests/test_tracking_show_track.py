@@ -181,17 +181,24 @@ def test_without_the_3d_view_there_is_no_3d_button(qtbot, tmp_path, monkeypatch)
     assert "Open in 3-D view" not in {b.text() for b in viewer.findChildren(type(viewer._pop_btn))}
 
 
+def _offered(viewer) -> bool:
+    """Whether the page offers the 3-D button: on the row, or moved into its ⋯ menu by a row too narrow for it (which the
+    row decides from widths, so a test must not read "hidden" as "withdrawn")."""
+    btn = viewer._open_3d_btn
+    return not btn.isHidden() or btn in viewer._actions.hidden_items()
+
+
 def test_the_3d_button_is_not_offered_in_phone_layout(qtbot, tmp_path, monkeypatch):
     from core import phone_layout
 
     ctx, _st, _ds = _page(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, 6)
-    assert not viewer._open_3d_btn.isHidden()
+    assert _offered(viewer)
     phone_layout.set_on(True)
     try:
         viewer.set_position(1)
         viewer._update_open_button()
-        assert viewer._open_3d_btn.isHidden()
+        assert not _offered(viewer)
     finally:
         phone_layout.set_on(False)
 

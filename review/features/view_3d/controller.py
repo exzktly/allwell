@@ -25,6 +25,8 @@ from pathlib import Path
 from core.safe import swallow
 from review.features.view_3d import probe_compute as pc
 from review.features.view_3d import volume_compute as vc
+from review.features.view_3d.collect import Prepared, prepare
+from review.features.view_3d.window_view import View3dWindow
 
 _logger = logging.getLogger("review")
 
@@ -77,12 +79,10 @@ def open_view(ctx) -> bool:
     src = source(ctx) if source is not None else None
     if src is None:
         return False
-    from review.features.view_3d.window_view import View3dWindow
-
     st = _state(ctx)
     win = st.window
     if win is None:
-        win = View3dWindow(ctx.window, ctx, passing=bool(getattr(st.verdict, "ok", False)))
+        win = View3dWindow(ctx.window, ctx, on_check=check, on_pick=picked, passing=bool(getattr(st.verdict, "ok", False)))
         st.window = win
         win.destroyed.connect(lambda *_a, closed=win: _forget(ctx, closed))
     win.target(src)
@@ -179,7 +179,6 @@ def load(ctx) -> None:
             include = ctx.features.service("image_browser.included_ids")
             included = include(ctx, src, ids) if include is not None else tuple(int(i) for i in ids if int(i) > 0)
         limit = max_3d(ctx)
-        from review.features.view_3d.collect import prepare
 
         def build():
             return prepare(stack, labels, included, max_3d=limit, focused=src.focused, lut=src.lut)
@@ -189,8 +188,6 @@ def load(ctx) -> None:
     def prepared_landed(result=None) -> None:
         if win.src is not src:
             return
-        from review.features.view_3d.collect import Prepared
-
         if not isinstance(result, Prepared):
             win.show_message(vc.unreadable_line(str(result or "the field could not be prepared")))
             return

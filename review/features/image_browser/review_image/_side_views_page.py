@@ -24,7 +24,12 @@ from PySide6.QtWidgets import QCheckBox, QLabel
 
 from core.safe import swallow
 from review.domain import side_views as sv
-from review.features.image_browser.review_image.collect import review_resolve_image_refs
+from review.features.image_browser.review_image import _view_3d_entry
+from review.features.image_browser.review_image.collect import (
+    flatfield_for_strips,
+    review_build_include_map,
+    review_resolve_image_refs,
+)
 from review.domain.z_view import ZRead  # noqa: F401  (the stack is read page by page through the decode door)
 from ui import buttons
 
@@ -106,8 +111,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
     reg.register(ITEM_KEYS[0], mode_item)
     reg.register(ITEM_KEYS[1], follow_item)
     # The 3-D view's button sits beside this one (the field in depth, in a window of its own), in a build that has it.
-    from review.features.image_browser.review_image import _view_3d_entry
-
     _view_3d_entry.build(ctx, tools_row=tools_row, band=band, parent=parent)
 
     def toggled(on: bool) -> None:
@@ -205,8 +208,6 @@ def sync(ctx, zf) -> None:
     a dataset of 2-D images, a disabled one with the Z bar's sentence for a field of one plane."""
     from review.core.z_bar_view import ONE_PLANE
 
-    from review.features.image_browser.review_image import _view_3d_entry
-
     ri = ctx.state.review_image
     ri.side_zf = zf
     _view_3d_entry.sync(ctx, zf)
@@ -271,8 +272,6 @@ def _fields(ctx) -> _Fields | None:
 def _flat_plan(ctx, f: _Fields) -> tuple:
     """``(token, field, per_plane, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
     the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``."""
-    from review.features.image_browser.review_image.collect import flatfield_for_strips
-
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
     channel = str(ctx.state.channel.active_image_channel or "")
@@ -401,8 +400,6 @@ def read_stack(ctx, src: StackSource) -> tuple | None:
 def included_ids(ctx, src: StackSource, ids) -> frozenset:
     """GUI thread: which of the label volume's *ids* are included cells, by the verdicts the page's overlay and the strips use
     (``review_build_include_map``)."""
-    from review.features.image_browser.review_image.collect import review_build_include_map
-
     found = review_build_include_map(ctx, ids, src.well, src.fov, src.tp)
     return frozenset(int(nid) for nid, inc in found.items() if inc)
 
@@ -480,8 +477,6 @@ def _volume_included(ctx, f: _Fields, ids) -> frozenset:
     (``review_build_include_map``, one derivation for the overlay and the readout) are asked of every id of the volume (found on the
     worker, so no pass over its voxels is made here), once per
     field and edit."""
-    from review.features.image_browser.review_image.collect import review_build_include_map
-
     ri = ctx.state.review_image
     key = (ri.side_data[0] if ri.side_data is not None else None, ri.override_version)
     if ri.side_volume_included is not None and ri.side_volume_included[0] == key:

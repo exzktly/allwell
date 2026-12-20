@@ -46,7 +46,7 @@ to add features, how to debug, and build / environment troubleshooting), see
    - Plotting: [Heat Map](#heat-map) · [Bar Plots](#bar-plots) · [Line Graphs](#line-graphs) · [Response Curves](#response-curves) · [Scatter Plot](#scatter-plot) · [Distribution](#distribution)
    - [Statistics](#statistics) · [Multivariate analysis](#multivariate-analysis) · [Spatial analysis](#spatial-analysis)
    - [Cell tracking](#cell-tracking)
-   - [Image Browser](#image-browser) (Segmentation · Image Table · Cell Browser · Playground) · [smFISH](#smfish) · [Review CSV](#review-csv)
+   - [Image Browser](#image-browser) (Segmentation · Image Table · Cell Browser · Playground) · [3-D view](#3-d-view) · [smFISH](#smfish) · [Review CSV](#review-csv)
    - [Saved Plots](#saved-plots) · [Batch export](#batch-export)
    - [Starting over](#starting-over)
    - [Freeing disk space](#freeing-disk-space)
@@ -8892,7 +8892,7 @@ scrubber with step-back, play and step-forward buttons moves through the track, 
 a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
 has a parent or daughters shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the
 card to look at next is lit at the track's first or last frame. **Open in Segmentation** (only in a build that has the
-Image Browser) opens the field at the current timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
+Image Browser) opens the field at the current timepoint in the Image Browser, **Open in 3-D view** (on a dataset of stacks, at the desk) opens the same field at the frame on show in the [3-D view](#3-d-view) window, with the track's cell selected, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
 view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
 
 #### Edited cells are stated on every plot
@@ -9218,6 +9218,9 @@ image's size says `The stack does not match the image shown.`, and a dataset cut
 says `Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.` While Side views are on, Delete cell, Crop cells and
 their scope controls are greyed (`Not available while side views are shown.`); turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
 one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
+
+**3-D view.** On a dataset of stacks, **3-D view** (on the same tool row) opens the field on screen in a window of its own that
+you can turn: the stack drawn as a brightest-value projection and the included cells as surfaces. See [3-D view](#3-d-view).
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
 measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
@@ -9959,6 +9962,63 @@ exact correction and segmentation code).
   thresholds, then type those values into the Analyze tab's matching fields and
   run the plate. *After* a run: load the dataset and check a well that came out
   wrong, comparing live segmentation against the pipeline's own saved mask.
+
+### 3-D view
+
+**What it shows.** One field of a dataset of stacks, in a window you can turn with the mouse: the stack of the channel the
+Segmentation page shows, drawn as a brightest-value projection in the channel's colour, and each included cell as a shaded surface
+in the red the outlines use. The selected cell's surface is yellow. Drag to turn, scroll to zoom, and click a cell to select it:
+the click selects the cell nearest you along the line under the pointer, and the selection is the same one every page follows
+(the status bar's chip, Segmentation's outline, the Scatter plot's ring, the Cell Browser's ringed tile). Selecting a cell
+elsewhere paints it yellow here when it is in this field; when it is in another field the window stays on its own field and says
+`The selected cell is in another field (B02 · field F003 · t 12).`
+
+**Opening it.** Press **3-D view** on Segmentation's tool row under the image, or **Open in 3-D view** under the track viewer's
+frame. There is one window: pressing either again shows the new field in it. The window does not block the rest of the app. A
+dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
+sheet says `3-D view needs a desk-sized window. Side views show this field in depth on a phone.`, and switching an open window
+to phone layout closes it.
+
+**The controls.** **Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
+surfaces show through it). **Z stretch** draws the planes further apart: *×1 (true scale)* (the default), ×2, ×4 or ×8.
+**Reset view** turns the field back to where it started.
+
+**The lines under the picture** each appear only when they apply:
+
+- `A rendering, not a measurement: how big a cell looks here depends on brightness and on the drawn surface.` — always. The
+  numbers are in the CSVs and on the plots; read sizes there, never off this picture.
+- `Z at true scale · 0.2 µm per plane`, or `Z stretched ×4 · true: 0.2 µm per plane`. A dataset that does not record its pixel
+  size or Z step is drawn with one plane per pixel and says `Z spacing unknown: planes drawn ×1`.
+- `XY shown at 1/2: this computer draws at most 2,048 pixels a side.` — a field wider than the graphics can hold in one 3-D
+  image is shrunk across (keeping each block's brightest pixel, so a small bright cell is not lost), never cut.
+- `Masks: 180 of 240 cells drawn (limit 500,000 faces).` — the surfaces of a crowded field are built nearest the selected cell
+  first (or nearest the middle of the field) until a budget of faces is reached; the cells left out are counted here, never dropped
+  silently. `3 cells are too small to draw at this size.` counts cells that leave no surface once shrunk.
+- `This run made no whole-volume masks, so only the image is drawn.` — a run that segmented a projection or one plane has no
+  surfaces to draw.
+- `Click a cell to select it; drag to turn; scroll to zoom.`
+- `Drawing without a graphics card (llvmpipe …): turning may be slow.` — the computer draws in software.
+- `Last frame 40 ms` — how long the last picture took to draw.
+
+**What it will not draw, and why.** A dataset cut to planes that are not evenly spaced is refused with the planes named
+(`This field cannot be drawn in 3-D: its planes were kept unevenly (planes 3, 5, 8), so there is no single plane spacing.`), as
+Side views do. A field with more planes than the graphics can hold is refused with both numbers rather
+than drawn with planes missing. While the stack is read the window says `Reading the stack…`; one that cannot be read says
+`Could not read this field's stack:` and the reason.
+
+**When this computer cannot draw it.** The first time the window opens in a session, All-Well checks the computer's graphics
+in a separate process (`Checking this computer's graphics…`), so a graphics driver that crashes cannot take the app with it.
+Where the check fails, the window says why and points at what shows the field in depth without it:
+`3-D view is not available on this computer: <reason>. Side views on the Segmentation page show this field in depth without it.`
+The reason is one of: no OpenGL context could be created (a remote desktop or a virtual machine with no graphics, often); the
+computer provides an OpenGL older than 2.1; it provides only OpenGL ES; it did not report its 3-D texture limit; the test
+drawing failed (with the error); this build does not include the 3-D drawing packages; the check stopped (with its exit code or
+signal); or it did not answer in 20 s. **Check again** runs the check again (after a driver update, or with another display
+attached), and **Copy details** copies the check's full report for a bug report.
+
+**What it is not.** It shows one channel, one timepoint and the planes as stored. It is not a measurement, it does not step
+through time, it draws no clipping plane and it saves no picture; Side views and the Segmentation page's Z bar remain the way to
+read a field plane by plane.
 
 ### smFISH
 
@@ -13888,6 +13948,41 @@ TARGET_ARCH=universal2 _Docs/_Installation/build_all_well.sh
 
 This needs a `universal2` Python from python.org — the Miniforge Python is
 architecture-specific and can't produce a universal binary.
+
+### Checking the 3-D view in a build
+
+Every build carries the [3-D view](#3-d-view) and its two packages (`vispy`, `PyOpenGL`), and the build stops with a message
+naming them if the environment lacks either. Nothing in the repository can run a Mac or Windows build, so before relying on the
+window there, check the following on each machine and record the results (with the window's **Copy details** text) on the
+tracker row. On macOS do it on an Intel Mac, on an Apple Silicon Mac, and in a virtual machine with no graphics acceleration
+(UTM or Parallels, which gives Apple's software renderer).
+
+- **M1. From source.** Run the app from the environment, open the window on a dataset of stacks, and record the graphics the
+  check found (vendor, renderer, version, 3-D texture limit), the frame times it shows, and that both the image and the coloured
+  surfaces draw.
+- **M2. The bundle builds.** `scripts/build_executable.sh --clean`. vispy's open issue #2300 reports PyInstaller failing on
+  `GLESv2.framework` or `user32.framework`; if it does, record which exclusion fixed it. Record the `.app` size (`du -sk`).
+- **M3. The bundle runs.** Start the `.app` from Finder, not a terminal, open the window, confirm the picture draws, and read
+  `allwell-boot.log` for any `OSError` from a library load.
+- **M4. Retina.** On a built-in Retina display the picture fills the window (not a quarter of it, not cropped); drag the window
+  to a non-Retina display and back and check again.
+- **M5. Closing.** The window's full-screen button is switched off on macOS (vispy #2724 reports a crash there); confirm it is.
+  Close and reopen the window five times, then quit with it open: no crash.
+- **M6. Speed.** Turn an 11-plane field of 512 × 512 and one of 2048 × 2048, with masks shown and hidden, and record the frame
+  times the window prints and the memory Activity Monitor shows.
+- **M7. No graphics card (the virtual machine).** M1 to M6 again; also record what the check reports. If it refuses, the window
+  must show its sentence and the app must not crash.
+- **M8. Intel against Apple Silicon.** Each needs its own build (the app is not universal2); compare M2's sizes.
+
+On Windows, on a machine with a graphics card and in a virtual machine or remote desktop session without one:
+
+- **W1. The bundle builds and runs** from Explorer, the window opens and draws, and the build's size is recorded with and
+  without the two packages.
+- **W2. Software drawing.** Without a graphics card, record whether the check passes on Qt's software OpenGL
+  (`opengl32sw.dll`) or refuses, and the renderer and frame times it reports; a refusal must show the sentence, never a crash.
+- **W3. Closing.** Close and reopen five times, maximise and restore, and quit with the window open: no crash.
+- **W4. High DPI.** At 150% and 200% display scaling the picture fills the window, and a click selects the cell under the
+  pointer.
 
 ---
 

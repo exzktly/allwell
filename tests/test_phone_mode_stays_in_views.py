@@ -89,6 +89,10 @@ RECOGNISED_BY_NAME_BUDGET = 0
 #: A reason is written at the site as well (§7.5 #10). An entry with no
 #: matching read fails ``test_the_roster_describes_only_real_reads``.
 MODE_READ_ROSTER: dict[tuple[str, str], str] = {
+    ("review/features/view_3d/controller.py", "can_open"):
+        "the 3-D view is a desk-only window with no phone form: whether an entry control may open it is asked at the "
+        "moment it is pressed (the track viewer's button and the Segmentation tool row both ask), and an open is refused "
+        "in phone layout. The window's own switch to phone layout closes it through form_registry.",
     ("review/core/inspector_panels.py", "make_data_page"):
         "a Data page's button is a row of the band in phone layout only, and starts hidden at the desk. Its form "
         "(form_registry.register) is handed the mode when the layout changes, but a page built while phone layout "

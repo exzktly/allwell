@@ -290,3 +290,60 @@ def test_the_check_runs_once_a_session(volume_world, monkeypatch):
     _window(w).check_btn.click()                      # Check again runs it again
     _until(w, lambda: len(calls) == 2, "Check again ran the check")
     assert np.asarray(calls).sum() == 2
+
+
+def test_a_stack_deeper_than_the_context_s_limit_is_refused_with_both_numbers(volume_world):
+    from review.features.view_3d import volume_compute as vc
+    from review.features.view_3d import window_view
+
+    w = volume_world
+    st = w.ctx.state.view_3d
+    st.verdict = _passing()
+    st.max_3d_override = 4                            # five planes, four a side: too deep
+    real = window_view.View3dWindow._ensure_canvas
+    window_view.View3dWindow._ensure_canvas = lambda self: setattr(self, "canvas", self.canvas or _Canvas())
+    try:
+        _btn(w).click()
+    finally:
+        window_view.View3dWindow._ensure_canvas = real
+    win = _window(w)
+    _until(w, lambda: vc.too_deep(5, 4) in win.lines(), "the depth refusal is said")
+    assert vc.too_deep(5, 4) == "This field has 5 planes, more than this computer can draw (4)."
+    assert win.canvas.data is None                    # nothing was shrunk in Z or drawn
+
+
+def test_a_read_that_lands_after_the_window_moved_to_another_field_is_dropped(volume_world, monkeypatch):
+    import dataclasses
+    import threading
+
+    from review.features.image_browser.review_image import _side_views_page as page
+    from review.features.view_3d import window_view
+
+    w = volume_world
+    st = w.ctx.state.view_3d
+    st.verdict = _passing()
+    gate, started, finished = threading.Event(), threading.Event(), threading.Event()
+    real_read = page.read_stack
+
+    def slow_read(ctx, src):
+        started.set()
+        gate.wait(10)
+        try:
+            return real_read(ctx, src)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(page, "read_stack", slow_read)
+    real = window_view.View3dWindow._ensure_canvas
+    window_view.View3dWindow._ensure_canvas = lambda self: setattr(self, "canvas", self.canvas or _Canvas())
+    try:
+        _btn(w).click()
+    finally:
+        window_view.View3dWindow._ensure_canvas = real
+    win = _window(w)
+    _until(w, started.is_set, "the read started")
+    win.src = dataclasses.replace(win.src, fov="F002")  # what a re-target does to the window while the read is out
+    gate.set()
+    _until(w, finished.is_set, "the read finished")
+    w.qtbot.wait(300)                                 # its result is delivered to the GUI thread
+    assert win.canvas.data is None                    # F001's stack was not drawn under F002's title

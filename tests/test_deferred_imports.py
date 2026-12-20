@@ -136,7 +136,13 @@ FEATURE_PREFIX = "review.features"
 # (Heat Map's tab view lost seven deferred controller imports; the new ``controls.py`` modules defer none).
 # 67 -> 66: the Z-stack work's seven function-local imports (image_table's image_compose.py four, view_state_io.py one,
 # playground/zbar_view.py two) were never cycles and moved to module scope; the count they had raised to 73 fell to 66.
-MAX_DEFERRED_FEATURE_IMPORTS = 66
+# 66 -> 67: the 3-D view's canvas. ``window_view`` imports ``view_3d.canvas_view`` inside ``_ensure_canvas`` because that is
+# the app's only vispy importer and must load only once the graphics check has passed (a driver below OpenGL 2.1 segfaults on
+# vispy's first draw); ``tests/test_vispy_is_imported_in_one_place.py`` requires the import to be function-local. It is a load
+# deferral, not a cycle. The Side views page's two deferred ``collect`` imports, which the R17a work had added above 66, moved
+# to module scope in the same change (``collect`` was already imported there), as did the controller/window pair (the window
+# takes the controller's two callbacks instead of importing it back).
+MAX_DEFERRED_FEATURE_IMPORTS = 67
 
 
 def _is_feature_import(node: ast.ImportFrom) -> bool:

@@ -39,9 +39,13 @@ class View3dWindow(QDialog):
     """The window. ``src`` is the field it shows (``image_browser.stack_source``'s ``StackSource``), ``prepared`` what the canvas
     holds (``collect.Prepared``), ``canvas`` the vispy canvas (``None`` until a passing verdict)."""
 
-    def __init__(self, parent, ctx, *, passing: bool = False) -> None:
+    def __init__(self, parent, ctx, *, on_check, on_pick, passing: bool = False) -> None:
         super().__init__(parent)
         self.ctx = ctx
+        # The controller's ``check`` and ``picked``, handed in rather than imported: the controller builds this window, so an
+        # import back would be a cycle (``tests/test_deferred_imports.py``).
+        self._on_check = on_check
+        self._on_pick = on_pick
         self.src = None
         self.prepared = None
         self.canvas = None
@@ -56,7 +60,10 @@ class View3dWindow(QDialog):
             self.setWindowFlag(Qt.WindowFullscreenButtonHint, False)
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.setWindowTitle(vc.BUTTON)
-        self.resize(900, 720)
+        screen = (parent.screen() if parent is not None else None) or QApplication.primaryScreen()
+        if screen is not None:                          # a share of the screen it opens on, not a fixed size
+            avail = screen.availableGeometry()
+            self.resize(int(avail.width() * 0.6), int(avail.height() * 0.75))
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(theme.Spacing.md, theme.Spacing.md, theme.Spacing.md, theme.Spacing.md)
@@ -260,18 +267,14 @@ class View3dWindow(QDialog):
             self.canvas.reset_view()
 
     def _check_again(self) -> None:
-        from review.features.view_3d.controller import check
-
-        check(self.ctx)
+        self._on_check(self.ctx)
 
     def _copy_details(self) -> None:
         if self.verdict is not None:
             QApplication.clipboard().setText(self.verdict.details)
 
     def _picked(self, nid) -> None:
-        from review.features.view_3d.controller import picked
-
-        picked(self.ctx, nid)
+        self._on_pick(self.ctx, nid)
 
     def _frame(self, ms: float) -> None:
         self.frame_ms = ms

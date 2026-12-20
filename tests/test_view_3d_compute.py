@@ -251,6 +251,15 @@ def test_the_segmentation_button_words_match_the_feature_s():
 
 # ── prepare: what the canvas is handed ──────────────────────────────────────────────────────────────────────────────
 
+def test_with_a_cell_focused_the_order_is_from_it_not_from_the_field_centre():
+    labels = np.zeros((6, 21, 61), np.int32)
+    labels[2:4, 9:12, 2:5] = 1                  # left edge: focused
+    labels[2:4, 9:12, 29:32] = 2                # the middle
+    labels[2:4, 9:12, 10:13] = 3                # near the focused cell
+    order, _boxes = vc.build_order(labels, [1, 2, 3], 1)
+    assert order == [1, 3, 2]                   # from the field's centre the middle cell would come second
+
+
 def test_prepare_applies_the_stride_to_both_image_and_labels_and_draws_only_included_cells():
     labels, _c = _balls([4, 5, 6], size=64)
     stack = (labels > 0).astype(np.uint16) * 1000
@@ -268,3 +277,13 @@ def test_prepare_without_labels_draws_the_image_only():
     p = collect.prepare(stack, None, (), max_3d=2048, focused=None, lut=(5, 5))
     assert p.meshes is None and p.labels is None
     assert p.clim[1] > p.clim[0]                 # a flat window is widened rather than drawn as a division by zero
+
+
+def test_a_label_volume_that_is_not_the_stack_s_shape_draws_no_surfaces():
+    """Surfaces on a label volume of another shape would sit beside the cells they claim to be (labels are matched to the stack
+    voxel for voxel)."""
+    stack = np.ones((3, 10, 10), np.uint16)
+    labels = np.zeros((3, 10, 12), np.int32)
+    labels[1, 2:6, 2:6] = 1
+    p = collect.prepare(stack, labels, {1}, max_3d=2048, focused=None, lut=(0, 1))
+    assert p.meshes is None and p.labels is None

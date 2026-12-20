@@ -141,8 +141,9 @@ def world(qtbot, tmp_path, monkeypatch):
     yield w
     from PySide6.QtWidgets import QApplication
 
-    if w.st.side_reader is not None:
-        w.st.side_reader.wait()
+    for r in (w.st.side_reader, w.st.side_corr_reader):
+        if r is not None:
+            r.wait()
     QApplication.processEvents()
     D.invalidate_decode_cache()
 
@@ -220,17 +221,116 @@ def test_a_dataset_with_no_pixel_size_says_the_spacing_is_unknown(qtbot, tmp_pat
         w.st.side_reader.wait()
 
 
-def test_the_stage_above_raw_says_the_strips_are_raw_and_the_live_segmentation_has_no_side_view(world):
+def test_the_live_segmentation_has_no_side_view_and_says_so(world):
     w = world
-    w.st.source = "flatfield"
     w.st.seg_live = True
     w.tick()
-    assert sv.PHONE_NOTE not in w.text()
-    assert side.RAW_STRIPS in w.text() and side.LIVE_NO_VOLUME in w.text()
-    w.st.source, w.st.seg_live = "raw", False
+    assert side.LIVE_NO_VOLUME in w.text() and sv.PHONE_NOTE not in w.text()
+    w.st.seg_live = False
     C.playground_on_change(w.ctx)
     w.qtbot.wait(30)
-    assert side.RAW_STRIPS not in w.text() and side.LIVE_NO_VOLUME not in w.text()
+    assert side.LIVE_NO_VOLUME not in w.text()
+
+
+def _corrected_rows(w, rows_of):
+    """The strip a person should see on the flat-field stage: ``correct_single_frame`` of *every* plane, then the row."""
+    import process_microscopy as pm
+
+    planes = np.stack([pm.correct_single_frame(p, flatfield_mode="gaussian") for p in w.stack])
+    return rows_of(planes)
+
+
+def test_on_a_corrected_stage_every_strip_plane_is_corrected_like_the_plane_shown(world):
+    w = world
+    w.st.source, w.st.flatfield_mode = "flatfield", "gaussian"
+    w.tick()
+    w.click_image(10, 30)
+    xz = np.asarray(w.drawn["xz"].images[0].get_array())
+    expected = w.expected_strip(_corrected_rows(w, lambda c: c[:, 30, :]))
+    assert np.array_equal(xz, expected), "each plane's row is corrected with that plane's own estimate"
+    raw = w.expected_strip(w.stack[:, 30, :])
+    assert not np.array_equal(xz, raw), "the fixture's planes differ, so a raw strip is not the corrected one"
+    assert sv.RAW_STRIPS not in w.text(), "nothing is substituted, so nothing is said"
+    yz = np.asarray(w.drawn["yz"].images[0].get_array())
+    assert np.array_equal(yz, w.expected_strip(_corrected_rows(w, lambda c: c[:, :, 10].T)))
+
+
+def test_a_correction_that_cannot_be_laid_over_every_plane_says_the_strips_are_raw(world, monkeypatch):
+    w = world
+    w.st.source, w.st.flatfield_mode, w.st.background_well = "flatfield", "empty_well", "A01"
+    monkeypatch.setattr(C, "_reference_fields_for", lambda *a, **k: C._RefFields("empty_well", "none", None, None, True, ""))
+    monkeypatch.setattr(C, "_build_reference_then_render", lambda ctx, *a, **k: C._render(ctx, ctx.state.playground.raw_arr))
+    w.tick()
+    w.click_image(10, 30)
+    xz = np.asarray(w.drawn["xz"].images[0].get_array())
+    assert np.array_equal(xz, w.expected_strip(w.stack[:, 30, :]))
+    assert sv.RAW_STRIPS in w.text()
+    assert "applied to the plane shown only" not in w.text()
+
+
+def test_changing_the_background_or_its_radius_recorrects_the_strips_held(world):
+    import process_microscopy as pm
+
+    w = world
+    w.st.source, w.st.flatfield_mode, w.st.background_method, w.st.radius = "corrected", "gaussian", "top_hat", 5
+    w.tick()
+    w.click_image(10, 30)
+
+    def expect(**kw):
+        planes = np.stack([pm.correct_single_frame(p, flatfield_mode="gaussian", background_method="top_hat", **kw) for p in w.stack])
+        return w.expected_strip(planes[:, 30, :])
+
+    assert np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect(radius=5))
+    w.st.radius = 20
+    C.playground_on_change(w.ctx)
+    w.qtbot.waitUntil(lambda: w.drawn["xz"] is not None
+                      and np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect(radius=20)), timeout=10000)
+    w.st.flatfield_mode = "none"
+    C.playground_on_change(w.ctx)
+    w.qtbot.waitUntil(lambda: w.drawn["xz"] is not None and np.array_equal(
+        np.asarray(w.drawn["xz"].images[0].get_array()),
+        w.expected_strip(np.stack([pm.correct_single_frame(p, background_method="top_hat", radius=20) for p in w.stack])[:, 30, :])),
+        timeout=10000)
+
+
+def test_a_rebuilt_reference_field_recorrects_the_strips(world):
+    import process_microscopy as pm
+
+    w = world
+    w.st.source, w.st.flatfield_mode, w.st.background_well = "flatfield", "empty_well", "A01"
+    key = ("ff", "A01", "gfp", "empty_well")
+
+    def field(slope):
+        return (1.0 + slope * np.linspace(-1, 1, W, dtype=np.float32))[None, :].repeat(H, 0)
+
+    def expect(f):
+        planes = np.stack([pm.correct_single_frame(p, flatfield_mode="empty_well", ff_field=f) for p in w.stack])
+        return w.expected_strip(planes[:, 30, :])
+
+    first, second = field(0.2), field(-0.3)
+    w.st.ref_fields[key] = first
+    w.tick()
+    w.click_image(10, 30)
+    assert np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect(first))
+    w.st.ref_fields[key] = second
+    C.playground_on_change(w.ctx)
+    w.qtbot.waitUntil(lambda: w.drawn["xz"] is not None
+                      and np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect(second)), timeout=10000)
+
+
+def test_changing_the_correction_recorrects_the_strips(world):
+    w = world
+    w.st.source = "flatfield"
+    w.st.flatfield_mode = "none"
+    w.tick()
+    w.click_image(10, 30)
+    first = np.asarray(w.drawn["xz"].images[0].get_array()).copy()
+    w.st.flatfield_mode = "gaussian"
+    C.playground_on_change(w.ctx)
+    w.qtbot.waitUntil(lambda: w.drawn["xz"] is not None
+                      and not np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), first), timeout=10000)
+    assert np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()),
+                          w.expected_strip(_corrected_rows(w, lambda c: c[:, 30, :])))
 
 
 def test_a_projected_frame_has_no_plane_line_and_keeps_the_strips(world):

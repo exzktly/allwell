@@ -6,9 +6,12 @@ every outline the tab draws), an XZ strip under it and a YZ strip beside it (``r
 the Tracking film and Batch Export share). The cuts are made by ``review.domain.side_views`` from the field's whole stack, which is
 read off the UI thread (``review.core.side_views_load.StackReader``) and kept for as long as the field is shown.
 
-**What the strips are.** The Playground corrects *one plane* live, so the strips are the **raw planes** of the field (the member
-``PlaygroundZ.ref``, which the tab corrects from), cut through the crosshair, in the tab's LUT and tint. With the stage above Raw the
-figure says so (:data:`RAW_STRIPS`): a strip that looked corrected and was not would be a silent substitution.
+**What the strips are.** The Playground corrects *one plane* live (``correct_single_frame``); the strips are cut from the field's
+whole stack (the member ``PlaygroundZ.ref``) with **that same correction laid over every plane**, on a worker, with the settings the
+shown plane was corrected with (stage, flat-field mode, background method and their parameters, the reference fields the tab holds).
+They are cut through the crosshair, in the tab's LUT and tint. Where the correction cannot be laid over every plane (its reference
+field is still being built, or the planes could not be corrected) the strips are the raw planes and the figure says so
+(:data:`RAW_STRIPS`, the shared sentence): a strip that looked corrected and was not would be a silent substitution.
 
 **Outlines.** The strips carry none. The tab's *live* segmentation is of the one plane shown: it has no side view, and the corner says
 so (:data:`LIVE_NO_VOLUME`) rather than drawing an outline in a strip that nothing computed. The pipeline's 3-D label volume would be
@@ -40,8 +43,9 @@ _logger = logging.getLogger("review")
 CANVAS_KEY = "_playground_side_canvas"
 NOTE_KEY = "_playground_side_note"
 
-#: Said in the figure's corner when the stage is above Raw: the strips are the field's raw planes, the correction is of the one plane shown.
-RAW_STRIPS = "Strips show the raw planes: the correction is applied to the plane shown only."
+#: Said in the figure's corner when a correction is on and could not be laid over every plane (its reference field is still being
+#: built, or the corrected stack could not be made): the shared sentence, so the strips never look corrected when they are not.
+RAW_STRIPS = sv.RAW_STRIPS
 #: Said in the corner when the tab's live segmentation is on: it is of one plane, so it has no side view.
 LIVE_NO_VOLUME = "The live segmentation is one plane, so it has no side view."
 
@@ -79,6 +83,17 @@ def reader(ctx):
     if st.side_reader is None:
         st.side_reader = StackReader()
     return st.side_reader
+
+
+def corr_reader(ctx):
+    """The reader of the corrected stack (made on first use), kept apart from the raw one so a slider that changes the correction
+    re-corrects the stack already held instead of reading the field again."""
+    from review.core.side_views_load import StackReader
+
+    st = ctx.state.playground
+    if st.side_corr_reader is None:
+        st.side_corr_reader = StackReader()
+    return st.side_corr_reader
 
 
 def sync(ctx) -> None:
@@ -230,6 +245,59 @@ def _plane(ctx, depth: int) -> int | None:
     return None if index is None else max(0, min(depth - 1, int(index)))
 
 
+def _correction(ctx, loose: bool) -> tuple | None:
+    """``(ff_mode, bg_method, ff, bg)``: the correction the XY image shows, as the tab's own seams resolve it (the stage, the modes a
+    loose file drops, the reference fields downgraded where they could not be built) — ``None`` when it needs a reference field that
+    is still being built (the tab builds it and redraws, which asks again)."""
+    from review.features.image_browser.playground import controller as C
+
+    st = ctx.state.playground
+    if st.source == "raw":
+        return "none", "none", None, None
+    ff_mode, bg_method, _refusal = C._effective_correction_modes(ctx, loose=loose)
+    if loose or not C._needs_reference(ff_mode, bg_method):
+        return ff_mode, bg_method, None, None
+    if not st.background_well:
+        return "none", "none", None, None
+    ref = C._reference_fields_for(ctx, ff_mode=ff_mode, bg_method=bg_method, chan=(st.channel or "").lower())
+    if ref.pending:
+        return None
+    return ref.ff_mode, ref.bg_method, ref.ff, ref.bg
+
+
+def _correct_stack(stack: np.ndarray, settings: tuple) -> tuple:
+    """Worker thread: *stack* with ``process_microscopy.correct_single_frame`` applied to every plane, with the settings the live
+    frame was corrected with — what the XY image is for the one plane shown, for each plane of the strips."""
+    import process_microscopy as pm
+
+    ff_mode, bg_method, radius, fft_small, mesh_ratio, mesh_sigma, ff, bg = settings
+    out = np.empty(stack.shape, np.float32)
+    for k in range(stack.shape[0]):
+        out[k] = pm.correct_single_frame(stack[k], flatfield_mode=ff_mode, background_method=bg_method, radius=radius,
+                                         fft_small=fft_small, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma, ff_field=ff, bg_field=bg)
+    return out, None, None
+
+
+def _corrected(ctx, f: _Field, stack: np.ndarray, loose: bool) -> tuple:
+    """``(stack, raw_note)``: *stack* with the tab's correction on every plane, or the raw stack with the shared note where it could
+    not be (the reference field is still being built, or the planes could not be corrected). A read under way is ``(READING, False)``."""
+    st = ctx.state.playground
+    modes = _correction(ctx, loose)
+    if modes is None:
+        return stack, True
+    ff_mode, bg_method, ff, bg = modes
+    if ff_mode in ("", "none") and bg_method in ("", "none"):
+        return stack, False
+    settings = (ff_mode, bg_method, st.radius, st.fft_small, st.mesh_ratio, st.mesh_sigma, ff, bg)
+    key = (_key(f), ff_mode, bg_method, st.radius, st.fft_small, st.mesh_ratio, st.mesh_sigma, id(ff), id(bg))
+    got = corr_reader(ctx).get(key, lambda: _correct_stack(stack, settings), lambda: _landed(ctx))
+    if got == sv.READING:
+        return sv.READING, False
+    if isinstance(got, str):
+        return stack, True
+    return got[0], False
+
+
 def _inputs(ctx) -> tuple | None:
     """``(SideInputs, Region)`` for the shown frame, or ``None`` when the image is not drawn."""
     from review.core.side_views_figure import SideInputs
@@ -251,6 +319,11 @@ def _inputs(ctx) -> tuple | None:
     stack = data[0] if data is not None else None
     if stack is not None and stack.shape[1:] != (h, w):
         stack, message = None, sv.MISMATCH
+    raw_note = False
+    if stack is not None:
+        stack, raw_note = _corrected(ctx, f, stack, loose)
+        if isinstance(stack, str):
+            stack, message = None, sv.READING
     x, y = sv.clamp_point(st.side_x if st.side_x is not None else w // 2, st.side_y if st.side_y is not None else h // 2, w, h)
     region = sv.visible_region(w, h, st.zoom, (x, y))
     um_px, um_plane = (None, None) if loose else dataset_scale(ctx)
@@ -259,7 +332,7 @@ def _inputs(ctx) -> tuple | None:
     arr = st.display_arr
     notes = []
     if cuts is not None:
-        if st.source != "raw":
+        if raw_note:
             notes.append(RAW_STRIPS)
         if st.seg_live:
             notes.append(LIVE_NO_VOLUME)

@@ -194,6 +194,7 @@ class PlaygroundState:
     side_y: int | None = None
     side_phone: bool = False
     side_reader: object = None
+    side_corr_reader: object = None       # the same stack with the tab's correction applied to every plane (a StackReader, keyed by the settings)
     side_sentence: str = ""
     side_offer: tuple | None = None
 
@@ -216,6 +217,8 @@ class PlaygroundState:
         self.side_offer = None
         if self.side_reader is not None:
             self.side_reader.clear()
+        if self.side_corr_reader is not None:
+            self.side_corr_reader.clear()
         # Loading a plate is a deliberate "work on this dataset" act, so it ends
         # loose-image mode rather than leaving the tab showing a stray file while
         # the sidebar plate appears to drive it.

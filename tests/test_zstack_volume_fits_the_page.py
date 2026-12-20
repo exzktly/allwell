@@ -69,6 +69,7 @@ def test_the_film_asks_for_a_bar_that_stacks_when_narrow_and_the_builder_passes_
 
     from review.core.app_state import AppState
     from review.core.z_bar_view import build_bar
+    from tests._repo_scan import parse_source
 
     host = QWidget()
     qtbot.addWidget(host)
@@ -77,7 +78,7 @@ def test_the_film_asks_for_a_bar_that_stacks_when_narrow_and_the_builder_passes_
     assert build_bar(ctx, "k", host).scrubber._stacked is False
 
     path = Path(__file__).resolve().parents[1] / "review" / "features" / "tracking" / "viewer_view.py"
-    calls = [n for n in ast.walk(ast.parse(path.read_text("utf-8"))) if isinstance(n, ast.Call)
+    calls = [n for n in ast.walk(parse_source(path)) if isinstance(n, ast.Call)
              and getattr(n.func, "id", "") == "build_bar"]
     assert len(calls) == 1
     assert {k.arg: getattr(k.value, "value", None) for k in calls[0].keywords}["stack_when_narrow"] is True

@@ -25,7 +25,7 @@ from review.domain.z_view import ZView, nanowell_chip_text  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
 from tests.test_nanowell_full_montage import PHASE as PHASE_TOKEN  # noqa: E402
 from tests.test_nanowell_full_montage import SIDE as TILE_SIDE  # noqa: E402
-from tests.test_nanowell_full_montage import VALUES, _full, montage_page  # noqa: E402,F401  (the page fixture)
+from tests.test_nanowell_full_montage import VALUES, _full, montage_page, write_montage_dataset  # noqa: E402,F401
 
 LOCATED_PLANE = 2
 Z_MAX = {"handling": "max", "planes_total": 3, "plane_indices": [0, 1, 2], "plane_index": None}
@@ -52,6 +52,24 @@ def _write_tiles(in_dir, pages: int) -> None:
             for tile in VALUES:
                 zf.writestr(f"exp-{PHASE_TOKEN}-A01-{tile}-{tp}.tif", _stack(tile, pages=pages))
                 zf.writestr(f"exp-GFP-A01-{tile}-{tp}.tif", _stack(tile, "GFP", pages=pages))
+
+
+def write_stack_dataset(tmp_path):
+    """The montage dataset as a ``max`` run of three-plane tiles located on plane 2, as the pipeline records it on disk (the
+    ``z`` block of ``pipeline_info.json``, ``geometry_plane_index`` in each grid tile): ``(output folder, in folder)``.
+    The full-app test loads it into a real ``ReviewApp``."""
+    out, in_dir = write_montage_dataset(tmp_path)
+    _write_tiles(in_dir, 3)
+    info = json.loads((out / "pipeline_info.json").read_text())
+    info["z"] = dict(Z_MAX)
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+    path = out / "nanowells" / "A01_grid.json"
+    grid = json.loads(path.read_text())
+    for block in grid["timepoints"].values():
+        for tile in block.get("tiles") or []:
+            tile["geometry_plane_index"] = LOCATED_PLANE
+    path.write_text(json.dumps(grid))
+    return out, in_dir
 
 
 @pytest.fixture

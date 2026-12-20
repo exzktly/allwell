@@ -169,7 +169,8 @@ def test_main_refuses_before_it_looks_for_a_host_or_stages_anything(capsys):
 def test_the_pixel_size_help_says_it_also_scales_the_default_radius():
     help_text = " ".join(next(a for a in build_parser()._actions if a.dest == "pixel_size_um").help.split())
     assert help_text == ("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a whole-volume run "
-                         "(--z_handling volume), robust_mesh's default background radius, and the classical segmenter's seed spacing.")
+                         "(--z_handling volume), robust_mesh's default background radius, the classical segmenter's seed spacing, and the micrometre "
+                         "lengths of the tracking step.")
 
 
 def _refusal(entry, argv, capsys) -> str:

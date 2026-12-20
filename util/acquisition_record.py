@@ -377,9 +377,10 @@ def dataset_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) ->
 
 def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> float | None:
     """The one XY pixel size of a movie, in micrometres: :func:`dataset_pixel_size_um`'s ``x`` when ``y`` is stated and agrees
-    with it within *tolerance*, else ``None`` (a pixel that is not square has no one size). The number the Tracking page's
-    units and the tracking step's record both take, so a µm column and the record's ``um_per_px`` cannot differ. Callers that
-    state a run's size go through :func:`recorded_pixel_size_um`, which fixes the tolerance."""
+    with it within *tolerance*, else ``None`` (a pixel that is not square has no one size). What the Tracking page's
+    units' **fallback** reads (:func:`review.features.tracking.units_compute.pixel_size_um`), for a tracking record that states no
+    size: the Tracking page prefers the pixel size the tracking record states (``track_store.record_pixel_size``). A run's own size
+    is :func:`recorded_pixel_size_um`, which is looser (no tolerance, no square requirement)."""
     both = dataset_pixel_size_um(record, timepoints, tolerance=tolerance)
     x, y = both["x"], both["y"]
     if x is None or y is None or abs(x - y) > tolerance * max(x, y):
@@ -388,11 +389,12 @@ def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> 
 
 
 def recorded_pixel_size_um(record, timepoints=None) -> float | None:
-    """The one XY pixel size the acquisition *record* states over *timepoints* (every timepoint it holds when ``None``), within
-    :data:`PIXEL_SIZE_TOLERANCE`: :func:`square_pixel_size_um`, so a pixel that is not square, or sizes that disagree, give ``None``.
-    The one reader of the record's size for a run (``pipeline.zstack_volume.stated_scale``, whose volume scale assumes y == x) and for
-    the tracking step (``pipeline.tracking.well_scales``, over the well's timepoints); the two then agree on every record."""
-    return None if record is None else square_pixel_size_um(record, timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
+    """The XY pixel size the acquisition *record* states, as a run reads it: :func:`dataset_pixel_size_um`'s ``x`` (exactly equal
+    over every timepoint of *timepoints*, or of the record when ``None``), ``None`` when the record is absent or states none. No
+    tolerance and no check against ``y``. The one reader of the record's size for a run (``pipeline.zstack_volume.stated_scale``,
+    the image browser's and the QC section's radius hints, the Spatial page's calibration) and for the tracking step
+    (``pipeline.tracking.well_scales``, over the well's timepoints), so the step is scaled with the size the run was."""
+    return None if record is None else dataset_pixel_size_um(record, timepoints)["x"]
 
 
 def pixel_size_um_in_force(entered: float | None, recorded: float | None) -> float | None:

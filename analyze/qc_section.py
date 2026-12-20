@@ -71,9 +71,9 @@ class AnalyzeQCSectionMixin:
         pixel = None
         if folder:
             from pipeline.zstack_record import read_input_record
-            from util.acquisition_record import dataset_pixel_size_um
+            from util.acquisition_record import recorded_pixel_size_um
 
-            pixel = dataset_pixel_size_um(read_input_record(folder))["x"]
+            pixel = recorded_pixel_size_um(read_input_record(folder))
         self._input_record_pixel = (folder, pixel)
         self._refresh_radius_hint()
 

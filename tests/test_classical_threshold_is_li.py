@@ -114,7 +114,8 @@ def test_the_one_foreground_is_li_for_the_plane_and_the_volume_path(monkeypatch)
     volume, _ = make_faded_stack(0, ny=64, nx=64)
     segment_classical(volume[0], SCALE.x_um)
     segment_classical_3d(volume, SCALE)
-    assert calls == [(1, ()), (1, ())]
+    # the plane's; the volume's own (on the smoothed volume); and the empty-plane gate's, on the raw volume: every one is Li, bare
+    assert calls == [(1, ()), (1, ()), (1, ())]
 
 
 # ── the run's record and settings key ───────────────────────────────────────────────────────────────────────────────────

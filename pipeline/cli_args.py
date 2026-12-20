@@ -745,7 +745,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "micrometres. Absent: the acquisition record's."))
     zstack.add_argument("--pixel_size_um", type=float, default=None,
                         help=("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a "
-                              "whole-volume run (--z_handling volume), robust_mesh's default background radius, and the "
+                              "whole-volume run (--z_handling volume), robust_mesh's default background radius, the "
                               "classical segmenter's seed spacing, and the micrometre lengths of the tracking step."))
 
     tracking = p.add_argument_group(

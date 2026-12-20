@@ -254,7 +254,7 @@ def stated_scale(args, record) -> StatedScale:
     """The Z step and pixel size the run states. The Z step is the acquisition *record*'s whenever it states one and
     ``--z_step_um`` only when it states none (:func:`util.acquisition_record.um_per_plane_index`, the one rule for it); a
     different one entered comes with the sentence that says so (:func:`util.acquisition_record.entered_z_step_note`). The
-    pixel size is ``--pixel_size_um`` when given, else the one the record states for a square pixel (:func:`util.acquisition_record.recorded_pixel_size_um`: none for a non-square one)."""
+    pixel size is ``--pixel_size_um`` when given, else the record's ``x`` (:func:`util.acquisition_record.recorded_pixel_size_um`)."""
     from pipeline.zstack_record import z_step_of
     from util.acquisition_record import (
         entered_z_step_note, pixel_size_um_in_force, recorded_pixel_size_um, um_per_plane_index,

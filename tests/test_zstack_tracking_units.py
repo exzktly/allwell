@@ -784,17 +784,37 @@ def _both_pixel_sizes(tmp_path, record, entered=None):
     return run, step
 
 
-def test_a_record_that_is_not_square_gives_the_run_and_the_step_no_pixel_size(tmp_path):
-    """0.5 x 0.6: no one size, so neither reads 0.5 (the run's old x-only reading did)."""
+def test_a_record_that_is_not_square_gives_the_run_and_the_step_its_x(tmp_path):
+    """0.5 x 0.6: the run has always read the record's x, and the tracking step reads the same number."""
     sizes = [(0.5, 0.6)] * len(wf.WELL_TIMEPOINTS)
-    assert _both_pixel_sizes(tmp_path, _px_record(*sizes)) == (None, None)
+    assert _both_pixel_sizes(tmp_path, _px_record(*sizes)) == (0.5, 0.5)
     assert _both_pixel_sizes(tmp_path, _px_record(*sizes), entered=0.75) == (0.75, 0.75)
 
 
-def test_timepoints_that_differ_by_jitter_give_the_run_and_the_step_the_first_ones_size(tmp_path):
-    """0.5 and 0.5002 agree within 0.1%, so both read the first timepoint's 0.5 (the run's old exact reading said none); 0.5 and
-    0.6 disagree, so both say none."""
+def test_timepoints_that_differ_by_jitter_give_the_run_and_the_step_the_same_size(tmp_path):
+    """The run's reading has no tolerance (0.5 and 0.5002 disagree, so no size) and the step reads it identically, as it does
+    sizes that differ by more."""
     jitter = [(0.5, 0.5)] + [(0.5002, 0.5002)] * (len(wf.WELL_TIMEPOINTS) - 1)
-    assert _both_pixel_sizes(tmp_path, _px_record(*jitter)) == (0.5, 0.5)
+    assert _both_pixel_sizes(tmp_path, _px_record(*jitter)) == (None, None)
     apart = [(0.5, 0.5)] + [(0.6, 0.6)] * (len(wf.WELL_TIMEPOINTS) - 1)
     assert _both_pixel_sizes(tmp_path, _px_record(*apart)) == (None, None)
+
+
+def test_an_x_only_and_a_non_square_record_still_plan_3d_and_seed_in_micrometres():
+    """Pins that no run moved: a record stating only x, or x and a different y, gives the plan the 3-D method (anisotropy 2.0 at
+    0.5 um pixels and 1.0 um planes) and the classical seeding its micrometre basis, as before the tracking step took the size."""
+    from pipeline.classical_segment import classical_seeding
+    from pipeline.zstack_volume import plan_volume, stated_scale
+
+    for x, y in ((0.5, 0.6), (0.5, None)):
+        record = new_record()
+        for token in ("T1", "T2"):
+            stamp = new_timepoint()
+            stamp["pixel_size_um"] = {"x": x, "y": y}
+            stamp["z_step_um"], stamp["z_planes"] = 1.0, 5
+            record["timepoints"][token] = stamp
+        args = _volume_args()
+        plan = plan_volume(args, record, depth=5)
+        assert (x, y, stated_scale(args, record).pixel_size_um) == (x, y, 0.5)
+        assert (plan.volume_method, plan.scale.anisotropy, plan.fallbacks) == ("3d", 2.0, ())
+        assert classical_seeding(stated_scale(args, record).pixel_size_um, "li_otsu_switch", None, 10.0).record()["basis"] == "micrometres"

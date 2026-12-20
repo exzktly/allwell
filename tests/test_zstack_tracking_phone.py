@@ -2,7 +2,7 @@
 
 The bar's own *Show* has no room on a phone, so every page that has a bar puts the choice in its band
 (``review.core.z_bar_view.add_phone_show``). The page is the Tracking page built by ``tests/test_tracking_fits_a_phone.py``'s ``_phone``
-(touch sizes, the Controls sheet as ``PhoneShell`` lays it out) on the whole-volume fixture of ``tests/test_zstack_tracking_film.py``.
+(touch sizes, the phone layout on before the page is built, the Controls sheet as ``PhoneShell`` lays it out; the Show item reaches its phone form when the page builds it, with no call from the test) on the whole-volume fixture of ``tests/test_zstack_tracking_film.py``.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from review.features.tracking import controller, viewer_view  # noqa: E402
 from tests.test_tracking_fits_a_phone import _form, _phone, phone_layout_on  # noqa: E402, F401
 from tests.test_zstack_tracking_film import UNEVEN, clean_memo  # noqa: E402, F401
 from tests._screens import pump  # noqa: E402
-from widgets import form_registry  # noqa: E402
+from review.features.tracking._film_load import DASHED, SOLID  # noqa: E402
 
 
 def _make_it_a_volume(ctx, ds) -> None:
@@ -45,12 +45,11 @@ def test_the_controls_sheet_offers_show_for_the_film_and_choosing_max_draws_foot
         item = ctx.widgets.get_or_none(viewer_view.PHONE_SHOW_KEY)
         assert item is not None, "the film's Z bar put no Show item in the page's band"
         with _form(phone) as page:
-            form_registry.custom_apply(item)(True)                              # what the phone shell does to each item it adapts
             pump(qapp, 20, 100)
             assert item.isVisibleTo(page) and item.isEnabled()
             combo = next(c for c in item.findChildren(QComboBox) if c.count() == 4)
             assert combo.currentText() == "One plane"                       # the film opened on a plane
-            assert not any(v.dashed for v in viewer._loaded.values())
+            assert all(v.style == SOLID for v in viewer._loaded.values())
             combo.setCurrentIndex(combo.findText("Max projection"))
-            qtbot.waitUntil(lambda: viewer.loaded_count() == 12 and all(v.dashed for v in viewer._loaded.values()), timeout=10000)
+            qtbot.waitUntil(lambda: viewer.loaded_count() == 12 and all(v.style == DASHED for v in viewer._loaded.values()), timeout=10000)
             assert ctx.state.image_view.z_view == ZView("max")

@@ -378,7 +378,7 @@ def redraw_outlines(ctx, well: str) -> None:
     st.n_matched = len(cells)
     st.generated_wells |= {c.well for c in cells}
     st.cells = cells[:MAX_TOTAL]
-    st.loaded = _loaded_after_recollect(old[:st.loaded], st.cells, st.loaded or st.page_size)
+    st.loaded = _loaded_after_recollect(old, st.cells, st.loaded, st.page_size)
     shown = st.cells[:st.loaded]
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
@@ -400,13 +400,20 @@ def _cell_identity(c) -> tuple:
     return (c.well, c.fov, c.tp_token, str(c.nucleus_id))
 
 
-def _loaded_after_recollect(was_shown, cells, fallback: int) -> int:
-    """How many of the re-collected *cells* are loaded: up to and including the last cell that was on screen and is
-    still listed, so a cell erased (or brought back) past the loaded tiles changes no tile count, and one inside them
-    does. With none of the tiles on screen left, *fallback* (the old count, or a first page) capped at the list."""
-    shown = {_cell_identity(c) for c in was_shown}
-    last = max((i for i, c in enumerate(cells) if _cell_identity(c) in shown), default=None)
-    return min(len(cells), fallback) if last is None else last + 1
+def _loaded_after_recollect(old_cells, cells, loaded: int, page_size: int) -> int:
+    """How many of the re-collected *cells* are loaded: the old count, changed only by the cells that left or joined
+    the gallery. A cell on screen that is no longer listed takes a tile away; a cell newly listed at a position inside
+    the old count adds one. A cell that merely moved (a reshape under a measurement sort) changes nothing, so a
+    re-sorted list never composes more tiles than were on screen. A gallery with no tile (emptied by an erase), or one
+    left with none, shows a first page of what is listed."""
+    old_ids = [_cell_identity(c) for c in old_cells]
+    new_ids = [_cell_identity(c) for c in cells]
+    now = set(new_ids)
+    before = set(old_ids)
+    gone = sum(1 for i in old_ids[:loaded] if i not in now)
+    joined = sum(1 for pos, i in enumerate(new_ids) if pos < loaded and i not in before)
+    count = min(len(cells), loaded - gone + joined) if loaded else 0
+    return count if count > 0 else min(len(cells), page_size)
 
 
 def _clear_grid(ctx) -> None:

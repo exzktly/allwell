@@ -355,3 +355,26 @@ def test_erasing_a_cell_listed_past_the_loaded_tiles_leaves_the_loaded_count_alo
     trc.apply_mask_ops(ctx, WELL, [_op(world, "delete", label=1)])
     qtbot.waitUntil(lambda: len(st.cells) == len(ids) - 2, timeout=20000)
     assert st.loaded == 1 and loader.asked[-1] == ["2"]
+
+
+def test_a_reshape_that_moves_a_cell_in_a_measurement_sort_leaves_the_loaded_count_alone(qtbot, world, monkeypatch):
+    """Sorted by area, largest first, with two tiles loaded: redrawing nucleus 2 to a 3 x 3 polygon moves it from the
+    top of the list towards its end. No cell left or joined, so two tiles stay loaded; placing the loaded count by the
+    last on-screen cell's new position composes every cell up to it (17 here, up to the cap on a real gallery)."""
+    from review.features.image_browser.cell_browser import collect as K
+    from review.features.image_browser.cell_browser import controller as C
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    monkeypatch.setattr(C, "read_sort_keys", lambda ctx: [K.SortKey("area_px", ascending=False)])
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    st = ctx.runtime.cell_browser.state
+    n = len(st.cells)
+    st.loaded = 2
+    shown_before = [(str(c.nucleus_id), c.tp_token) for c in st.cells[:2]]
+    trc.apply_mask_ops(ctx, WELL, [_op(world, "redraw", label=2, polygon=INSIDE_NUCLEUS_2)])
+    qtbot.waitUntil(lambda: bool(loader.asked), timeout=20000)
+    assert len(st.cells) == n
+    assert st.loaded == 2, f"{st.loaded} tiles loaded after a reshape that added and removed no cell (was {shown_before})"
+    assert ("2", "00h00m") not in [(str(c.nucleus_id), c.tp_token) for c in st.cells[:2]], (
+        "the reshaped cell did not move out of the top of the list: the fixture proves nothing")

@@ -430,3 +430,29 @@ def test_the_decks_repair_draws_the_vector_from_the_data_and_keeps_nothing_for_a
     _delete_cell_1(world)
     assert controller._regenerate_with_service(world.ctx, store, rec, service) is False
     assert len(kept) == 1
+
+
+def test_on_a_phone_the_card_declares_its_form_fits_the_width_and_never_scrolls_sideways(world):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from widgets import form_registry
+
+    card = _open(world)
+    apply = form_registry.custom_apply(card)
+    assert apply is not None and form_registry.adapts_on_register(card)      # the card declares a phone form where it is built
+    assert not card._buttons_only
+    apply(True)                                                             # what the phone shell does with it
+    assert card._buttons_only
+    assert any(t == "Drawn from the measured mask. Turn it with the buttons." for t in _texts(card))
+    card.setParent(None)
+    card.resize(390, 700)                                                   # a phone's width in points, upright
+    card.show()
+    QApplication.processEvents()
+    assert card.minimumSizeHint().width() <= 390                            # rules out a fixed width that cannot give way (§7.10 #3)
+    hbar = card.scroll.horizontalScrollBar()
+    assert card.scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff and not hbar.isVisible()
+    assert card.canvas.width() <= card.scroll.viewport().width()            # the figure takes the width it is given, no more
+    assert card.scroll.verticalScrollBar().maximum() > 0                    # and the height is read by scrolling down
+    apply(False)
+    assert not card._buttons_only

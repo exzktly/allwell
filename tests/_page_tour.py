@@ -142,6 +142,9 @@ def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     key = _z_bar_keys().get(name)
     if key is None:
         return
+    if name.startswith("Tracking/") and kind != "tracked-volume":
+        # Only the tracked-volume dataset has a film: on ``stacks`` and ``cho`` the Tracking page shows its empty state.
+        return
     if kind == "cho" and name == "smFISH":
         # The CHO run measured no spots, so the smFISH page shows its empty state and has no Z bar to step.
         return

@@ -131,7 +131,7 @@ def _crop_volume(entry, planes: tuple[int, ...], pages: list[int], box, shape) -
     return out
 
 
-def _locate(ctx, cache: dict, desc: CellDescriptor, frame_notes: dict | None):
+def _locate(ctx, cache: dict, desc: CellDescriptor, frame_notes: dict | None) -> tuple | None:
     """``(planes, occupied pages, box, shape, centre page, label stack)`` of the cell, or ``None`` after saying why in
     *frame_notes* (the loader reports it under the count as it does any tile it could not draw)."""
     if not is_volume(ctx):

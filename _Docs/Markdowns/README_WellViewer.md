@@ -9772,6 +9772,23 @@ actually looks like at the single-cell level.
   with a gap in Z can be centred on a plane it has no pixels on (it occupies planes 3 and 7, so its middle is plane 5). Its tile
   is still cut where the cell is, from its footprint over all planes, but there is no slice to outline, so no outline is drawn,
   and the tile's tooltip and the Scatter cell popup both say "This cell has no pixels on its centre plane; outline not drawn."
+- **Tiles show** (a dataset measured as a whole volume only; a dataset of 2-D images has one picture of a cell, so the choice is
+  not offered). *Centre plane* (the default) is the tile above. *Planes strip* draws a row of squares for each cell: one for every plane the
+  cell is on, plus one either side, in the order the planes were acquired, under a header such as `C04 · f3 · cell 1,482 ·
+  planes 3–9`. Each square carries its plane number (the acquisition's number, from 1, even when a converter cut or strided
+  the file) bottom-left. The cell's outline is drawn on the planes it occupies; the one either side of them have none and
+  their number is dimmed; the plane the Centre plane tile shows is framed in the accent colour. A plane that lies between two the cell is
+  on but where the mask has no pixel of it is drawn with its picture, a dashed frame and the words `no mask`, so a cell
+  whose mask skips a plane (a stitching error) is visible at a glance; hover a square for `Plane 5 of 11`, and for such a plane
+  `Plane 5 of 11 · this cell has no mask here`. *Side view* draws the cell's crop over the XZ cut through its centre, Z at true
+  micrometre scale (stretched by a whole number when that would be thin, `×N` in the cut's corner; the count line prints the
+  stretch when every tile of the page shares one). Like the other display controls the choice is applied when you press
+  **Generate**; **Load next** keeps drawing the gallery as it was generated. **Image**, **Brightness** (one window per channel across a strip's
+  squares, so a dim plane stays dim), colours, **Boundaries** and **Spot counts** (one caption under the tile) apply to every square.
+  Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." Clicking a tile, a
+  square included, selects the cell in Segmentation and leaves the Z bar alone. The tiles flow to the window's width, so a strip
+  is as wide as its squares and wraps onto a second row when the window is narrower. The Scatter cell popup and the Saved Cells
+  list are unchanged.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a
@@ -13039,6 +13056,10 @@ top and scrolls everything under it, one column at the phone's width:
   by side under it, then the 8 × 12 grid of label cells across the screen's
   width. Held upright the cells are narrow, so a long label shows only its start
   while you type into it; turn the phone sideways for cells several times wider.
+
+**The Cell Browser** flows its tiles to the phone's width: a *Centre plane* tile is a small square, so several sit in a row, and
+a *Planes strip* tile (a whole-volume dataset's **Tiles show** choice) is as wide as its planes need and no wider than the
+screen, so its squares wrap onto a second row rather than the page scrolling sideways.
 
 **The Image Table** opens on its images in phone layout, sized so the columns
 fill the screen; **−** and **+** zoom from there, and past 100 % the table

@@ -29060,7 +29060,13 @@ you're in before you type the command.
     asserts counts, integrated fluorescence, volumes, Z centres, and
     confluence and focus on the locating plane against what was painted, the
     two methods' different counts (the seam cell 1 against 3, the leaning
-    cell 1 against 5), and the `no Z step` fallback to `linked` (about 80 s). A painted cell adds only 1.0 to the phase stack because a stronger
+    cell 1 against 5), and the `no Z step` fallback to `linked` (about 80 s).
+    `tests/test_zstack_nanowell_volume_review_load.py` reads that file's runs
+    back through Review's Nanowells readers (`load_nanowell_data`,
+    `site_metrics`, `tile_read`, the Z bar's opening view) and asserts the
+    page's count per nanowell, its cell volume in µm³ against the painted
+    voxels, and that each tile is read on the plane the run located it on, not
+    the bar's opening plane (about 20 s on top of the runs it shares). A painted cell adds only 1.0 to the phase stack because a stronger
     one, painted on a blurred plane, has sharp edges that move a tile's best
     focus off the real focus plane.
   - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~1,030 tests in sixty-three

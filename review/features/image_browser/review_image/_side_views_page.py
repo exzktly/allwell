@@ -426,7 +426,7 @@ def _volume_included(ctx, f: _Fields, ids) -> frozenset:
     from review.features.image_browser.review_image.collect import review_build_include_map
 
     ri = ctx.state.review_image
-    key = (ri.side_data[0] if ri.side_data is not None else None, ri.override_version)
+    key = (ri.side_data[0] if ri.side_data is not None else None,)
     if ri.side_volume_included is not None and ri.side_volume_included[0] == key:
         return ri.side_volume_included[1]
     found = review_build_include_map(ctx, ids, f.well, f.fov, f.tp)

@@ -8218,9 +8218,9 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     is not saved with the page. A chip over the figure says what the wells were located on beside what you are looking
     at (*Located on phase, best-focus plane · showing GFP, plane 6 of 11*). Only the picture changes: the wells
     stay where they were registered, **no count, value or table changes with the bar**, and while you are looking at a
-    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. On a whole-volume run the bar is offered too: *As measured* is the plane each tile was located on (for a fluorescence
-    channel as for phase), and a plane or a projection is a look of the measured volume, worded *… · measured as a whole
-    volume* in the chip. The bar is absent on
+    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. On a whole-volume run the bar is offered too, as in Segmentation: there is no single measured image, so the bar has no *As
+    measured*, the page opens on the middle plane the run measured, and every view is a plane or a projection of the volume (the
+    hover value, the footer and the crops' note say so, and the chip ends *… · measured as a whole volume*). The bar is absent on
     the run montage, on the other views and on a dataset with no Z handling, and is greyed with *This field has one plane.*
     when the tiles hold one plane. The crops (Extremes, the window, the site detail) are cut at the bar's plane too, and
     their note says so in the chip's words; the Image Table's fluorescence montage follows the table's own **Plane**.
@@ -9177,7 +9177,7 @@ installation cannot decode, a field whose input folder is missing (`Planes need 
 page (the bar is greyed with that reason).
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
-measured* image to return to: a plane is the measured data. **Show: Plane** draws that plane's cells with solid outlines, and
+measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
 **Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys
 those controls with `Switch Show to Plane to edit.` A plane the run did not measure has no outlines and reads `not measured (run
 used planes 3 to 9)`. **Stage** can be Raw or Corrected in every view. The chip ends `measured as a whole volume`. Arming Delete

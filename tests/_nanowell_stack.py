@@ -9,7 +9,9 @@ under any sharpness measure, and a read that chose its own plane would land on i
 """
 from __future__ import annotations
 
+import json
 import zipfile
+from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
@@ -182,3 +184,22 @@ def threshold_volume_segmenter(level: float):
     segment.is_volume = True
     segment.accepts_range = True
     return segment
+
+
+def record_z_block(out_dir, z_block: dict, located) -> None:
+    """Record a run's Z handling on disk as the pipeline writes it, so a real load reads it back: the ``z`` block of
+    ``pipeline_info.json`` and, in every timepoint of every well's grid, each tile's ``geometry_plane_index`` (the plane its
+    wells were located on). *located* is one plane for every tile, or ``{tile: plane}`` (a tile it omits records none)."""
+    out_dir = Path(out_dir)
+    info_path = out_dir / "pipeline_info.json"
+    info = json.loads(info_path.read_text())
+    info["z"] = dict(z_block)
+    info_path.write_text(json.dumps(info))
+    for path in sorted((out_dir / "nanowells").glob("*_grid.json")):
+        grid = json.loads(path.read_text())
+        for block in (grid.get("timepoints") or {}).values():
+            for tile in block.get("tiles") or []:
+                plane = located.get(tile["tile"]) if isinstance(located, dict) else located
+                if plane is not None:
+                    tile["geometry_plane_index"] = int(plane)
+        path.write_text(json.dumps(grid))

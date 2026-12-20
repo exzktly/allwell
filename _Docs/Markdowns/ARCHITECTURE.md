@@ -16000,7 +16000,8 @@ measured view that goes through a handling or a located plane (the phase plane, 
 over `plane_indices`) is marked by `frame_load.measured_read(read, data.z_kept)` (`acquisition=True`, `kept=data.z_kept`; the Review frame marks its reads through the same function), and the door maps the index to the page that
 holds it in a stack a Subset or converter cut; only page 0 (no handling, or a well in `page0_wells`) is read as a page.
 `TileStore(source, view, *, data)` takes the dataset as a required keyword, so a store built without it fails at
-construction rather than reading page 0. A whole-volume handling and a malformed block (`resolve` raises
+construction rather than reading page 0. An *As measured* read of a whole-volume handling (which `resolve` refuses: no page is the measured image, and the bar never holds that view
+on such a run) and a malformed block (`resolve` raises
 `NotImplementedError` and `ValueError`) are caught where the tile is read and become a stated refusal, never an
 exception out of a crop or a tile load. The sentence that says it, `z_view.nanowell_z_sentence(z_block, channel,
 acquisition)`, is built from the same `LOCATED_ON_WORDS` and `measured_on_sentence` as Pipeline info and the plot line
@@ -16030,10 +16031,15 @@ registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call
 through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
 over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on
 beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). A whole-volume run is offered the bar
-(`z_bar_compute.SHOWN_HANDLINGS` holds `volume`): `image_compute.tile_read` resolves *As measured* to the plane each tile was located on
-for a fluorescence channel as for phase (`geometry_plane_index`; a volume has no single measured image, so `z_view.resolve` is not
-asked), which the Extremes and Distribution crops share, and the chip words a plane or projection through `chip_text`'s volume tail
-(`… · showing GFP, plane 3 of 5 · measured as a whole volume`). The bar changes only the
+(`z_bar_compute.SHOWN_HANDLINGS` holds `volume`), and it follows the app's whole-volume rule (§6.14 rule 1): a volume has no single
+measured image, so the bar's *As measured* entry is left out (`review.core.z_bar_view.sync_measured_entry(..., hidden=True)`,
+as Segmentation leaves it out, with the shared `NO_MEASURED_IMAGE` reason) and the page opens on the middle measured plane
+(`z_bar_compute.opening_view`, the one function that chooses the opening view, which `z_bar_compute.open_on` applies when a load lands
+and the page is still on its first view; `z_view.volume_default_plane`, never restored from disk). Every view of a volume run is
+therefore a plane or a projection and so a look (`is_look_only`): the hover value, the footer and the Extremes and Distribution crop
+note follow without a special case, and the chip words it through `chip_text`'s volume tail
+(`… · showing GFP, plane 3 of 5 · measured as a whole volume`). Phase is drawn at the chosen plane too, as Segmentation draws it on
+a volume run; the located plane (`geometry_plane_index`) is only what *As measured* of any other handling reads. The bar changes only the
 picture. No count, metric, table or observation on the page depends on it (those are the run's); while the view is a plane or
 a projection the figure's footer says so in the chip's words, and a nanowell's hover value (the readout chip and the card)
 is led by `measured: ` (`array_hover_compute.MEASURED_PREFIX`, `render_array(look_only=)`). The nanowell rings keep

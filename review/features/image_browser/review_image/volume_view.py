@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from review.core.z_bar_view import NO_MEASURED_IMAGE  # noqa: F401  (the one wording, shared with the Nanowells page)
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import cell_plane_span, clear_edited, edited_stack, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
@@ -39,9 +40,6 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
         return None, None, why_undecodable(ctx, mask_ref, None)
     return found[0], found[1], ""
 
-
-#: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out and its tooltip says so.
-NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
 
 def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
     """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.

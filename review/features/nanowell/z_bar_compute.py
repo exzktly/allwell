@@ -17,7 +17,7 @@ import logging
 from dataclasses import dataclass
 
 from review.data.dataset_dims import measured_page, original_numbers, planes_of_record
-from review.domain.z_view import is_look_only, nanowell_chip_text
+from review.domain.z_view import ZView, is_look_only, is_volume_block, nanowell_chip_text, volume_default_plane
 
 log = logging.getLogger("review")
 
@@ -75,6 +75,30 @@ def plan(data, pages: int = 0) -> ZBarPlan:
     else:
         measured = 0 if handling is None else None        # a run with no handling measured page 0; best-focus: a different one per tile
     return ZBarPlan(depth, measured, numbers, total)
+
+
+def is_volume(data) -> bool:
+    """Whether the dataset is a whole-volume run, which has no single measured image: its bar has no *As measured*."""
+    return data is not None and is_volume_block(getattr(data, "z_block", None))
+
+
+def opening_view(data) -> ZView:
+    """The view the page opens a dataset on: **the one place that chooses it**. A whole-volume run opens on its middle measured
+    plane (``z_view.volume_default_plane``, as Segmentation, the Playground and smFISH open it), the page of the tiles that
+    plane is (``measured_page``); every other run opens *As measured*. Never restored from disk: a plane means nothing on
+    another dataset."""
+    if not is_volume(data):
+        return ZView.MEASURED
+    shown = plan(data, 0)
+    page = measured_page(volume_default_plane(data.z_block), shown.depth, shown.numbers)
+    return ZView("plane", page if page is not None else 0)
+
+
+def open_on(st) -> None:
+    """Put the page on :func:`opening_view` of the dataset it just loaded. Only a page still on *As measured* is moved, so a
+    reload of the same dataset (another set of wells, a gate edit) keeps the plane the user stepped to."""
+    if st.data is not None and st.z_view == ZView.MEASURED:
+        st.z_view = opening_view(st.data)
 
 
 def shows_tiles(st) -> bool:

@@ -151,15 +151,18 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
 
 def build_bar(ctx, key: str, parent: QWidget, *, page: QWidget | None = None, layout=None, band=None,
               phone_key: str | None = None, shared: bool = True, on_view: Callable[[ZView], None] | None = None,
-              margins: tuple[int, int, int, int] | None = None) -> "ZBar":
+              margins: tuple[int, int, int, int] | None = None, stack_when_narrow: bool = False) -> "ZBar":
     """The Z bar every viewer builds, registered under *key* and hidden until a field shows the dataset holds stacks:
     ``,`` and ``.`` step it while the keyboard focus is in *page* (default *parent*), it is added to *layout* when one is
     given (a host that places it later, as the Playground does, adds it itself), and *Show* is offered in the phone's
     Controls sheet through *band* under *phone_key* when both are given (:func:`add_phone_show`). *margins* is the bar's
-    content margins (default: the page inset at each side, the secondary gap above). The one construction (§10.18 A21);
+    content margins (default: the page inset at each side, the secondary gap above). *stack_when_narrow* puts the slider on a row
+    of its own whenever the bar is too narrow for one row, at the desk as on a phone (a host whose column is narrower than a
+    one-row bar: the track viewer in the 350 px inspector). The one construction (§10.18 A21);
     Shift + wheel over the image is :meth:`ZBar.scrub_from_wheel` (a Qt wheel event) or :func:`scrub_from_scroll` (a
     matplotlib one)."""
-    bar = ctx.widgets.register(key, ZBar(ctx, parent, shared=shared, on_view=on_view))
+    bar = ctx.widgets.register(key, ZBar(ctx, parent, shared=shared, on_view=on_view,
+                                       stack_when_narrow=stack_when_narrow))
     bar.setContentsMargins(*(margins if margins is not None
                              else (theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)))
     bar.hide()
@@ -233,7 +236,7 @@ class ZBar(QWidget):
     viewChosen = Signal(object)
 
     def __init__(self, ctx, parent: QWidget | None = None, *, shared: bool = True,
-                 on_view: Callable[[ZView], None] | None = None) -> None:
+                 on_view: Callable[[ZView], None] | None = None, stack_when_narrow: bool = False) -> None:
         super().__init__(parent)
         self._ctx, self._shared, self._on_view = ctx, bool(shared), on_view
         self._view = ctx.state.image_view.z_view if self._shared else ZView.MEASURED
@@ -262,9 +265,8 @@ class ZBar(QWidget):
         lay.addWidget(self.show_combo)
         self.scrubber = StepScrubber(self, back_tip=BACK_TIP, forward_tip=FORWARD_TIP)
         self.scrubber.set_slider_max_width(theme.Metrics.form_column_w)
-        # A bar narrower than one row needs puts the slider on a row of its own, at the desk as on a phone: the film in the
-        # 350 px inspector held Show and a one-row scrubber 337 px wide, which a 350 px column cannot give once its margins are paid.
-        self.scrubber.set_stacked(True)
+        self._stack_narrow = bool(stack_when_narrow)
+        self.scrubber.set_stacked(self._stack_narrow)
         lay.addWidget(self.scrubber, 1)
         self._loading_label = text_roles.help_text(LOADING_TEXT, self)
         self._loading_label.hide()
@@ -517,6 +519,7 @@ class ZBar(QWidget):
 
     def _apply_phone(self, phone: bool) -> None:
         """The phone's form: the slider on a full-width row of its own while the bar is too narrow for one row, the chevrons a thumb wide, Show out of the bar."""
+        self.scrubber.set_stacked(phone or self._stack_narrow)
         self.scrubber.set_slider_max_width(None if phone else theme.Metrics.form_column_w)
         for button in (self.scrubber.back_button, self.scrubber.forward_button):
             touch_glyph.mark(button)

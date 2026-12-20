@@ -531,7 +531,8 @@ class TrackViewer(QWidget):
         self._sections["scrub"] = scrub
         # The Z bar, for a whole-volume run only (§6.14): the plane or projection the frames are, which the viewer reads with.
         self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
-                                      band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY)
+                                      band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY,
+                                      stack_when_narrow=True)     # the inspector's 350 px column holds Show and a one-row slider 337 px wide
         self._syncing_z = False
         follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 

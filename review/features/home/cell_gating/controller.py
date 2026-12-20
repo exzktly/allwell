@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 from PySide6.QtCore import QThread, Signal
-from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit
 
 from core import debug_flags as _debug_flags
 from review.core.channel_state_controller import (
@@ -86,8 +86,9 @@ from review.features.home.cell_gating.opt_curve_view import (
 from review.features.home.cell_gating.fov_view import refresh_fov_selection_widgets
 from review.data.fov_selection import available_fovs, normalise_selection, selected_fovs
 from review.features.home.cell_gating.renderer import _cell_gating_plot_cdf
+from review.features.home.cell_gating.threshold_table_view import ThresholdTable
 from widgets.squeeze_label import SqueezeWrapLabel
-from ui import metrics, theme
+from ui import metrics
 from ui.text_roles import show_not_applicable
 
 # Pixel geometry for this module's controls. Named rather than written
@@ -1784,8 +1785,6 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
     cached per channel, so a rebuild re-parents the existing fields rather than
     dropping the user's unsaved keystrokes.
     """
-    from PySide6.QtWidgets import QGridLayout
-
     if host is None:
         return
     inner_layout = host.layout()
@@ -1824,12 +1823,8 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
     volume = dataset_is_volume(ctx)
     headers = gate_table_headers(kind, volume=volume)
 
-    table = QWidget(host)
-    grid = QGridLayout(table)
-    grid.setContentsMargins(0, 0, 0, 0)
-    grid.setHorizontalSpacing(theme.Spacing.lg)
-    grid.setVerticalSpacing(theme.Spacing.xs)
-    grid.setColumnStretch(len(headers) + 1, 1)
+    table = ThresholdTable(host)
+    table.setColumnStretch(len(headers) + 1, 1)
 
     # The column header names its layer and the measurement it is made against —
     # per-cell MFI, whatever Property the plotting tabs are showing. That caveat
@@ -1837,7 +1832,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
     # field it qualifies.
     head = QLabel("Channel", table)
     head.setProperty("textRole", "help")
-    grid.addWidget(head, 0, 0)
+    table.addWidget(head, 0, 0)
     for col, (text, tip) in enumerate(headers, start=1):
         head = QLabel(text, table)
         head.setProperty("textRole", "help")
@@ -1845,14 +1840,14 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
         # Wrapped, so a column header gives way to the page's width instead of
         # fixing the table (and so the tab) wider than a narrow viewport.
         head.setWordWrap(True)
-        grid.addWidget(head, 0, col)
+        table.addWidget(head, 0, col)
 
     seg_tok = seg_channel_token_of(ctx)
     for r, (channel, row_label) in enumerate(row_specs, start=1):
         # One line where the page has room, wrapping at its words where it has
         # not (the old fixed 160 px column held the table wider than a phone).
         ch_lbl = SqueezeWrapLabel(row_label, table)
-        grid.addWidget(ch_lbl, r, 0)
+        table.addWidget(ch_lbl, r, 0)
 
         # R6: the typed slice is the source of truth — seed the slice with the
         # historical defaults for new rows, and seed the edit's text FROM the
@@ -1880,7 +1875,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "frac"))
                 edits[channel] = edit
         edits[channel].setParent(table)
-        grid.addWidget(edits[channel], r, 1)
+        table.addWidget(edits[channel], r, 1)
 
         if not include:
             # The count metrics are cut against their own tally, not a
@@ -1893,7 +1888,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             # The grid column of each is its place among the headers (``gate_table_headers`` walks the same banks), so a
             # further bank gets its column by being a row.
             for column, bank in enumerate(gate_table_banks(kind, volume=volume), start=2):
-                _add_count_cutoff_cell(ctx, table, grid, r, column, channel, bank, gate_state)
+                _add_count_cutoff_cell(ctx, table, r, column, channel, bank, gate_state)
 
     inner_layout.addWidget(table)
 
@@ -1909,7 +1904,7 @@ _COUNT_CELL_TEXT = {
 }
 
 
-def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str, bank: CutoffBank, gate_state) -> None:
+def _add_count_cutoff_cell(ctx, table, row: int, column: int, channel: str, bank: CutoffBank, gate_state) -> None:
     """One count bank's cutoff box of a Cell Gating row: an edit for a channel whose CSVs carry the bank's column
     (``<channel>_smfish_count`` or ``<channel>_smfish_spots3d``), an em-dash for any other."""
     tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
@@ -1928,13 +1923,13 @@ def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str
         # Every build, not only the first: a cached edit meets a different dataset (2-D, then whole-volume) with its old words.
         edits[channel].setToolTip(tip)
         edits[channel].setParent(table)
-        grid.addWidget(edits[channel], row, column)
+        table.addWidget(edits[channel], row, column)
         return
     absent = QLabel(table)
     absent.setProperty("textRole", "help")
     show_not_applicable(absent)
     absent.setToolTip(absent_tip)
-    grid.addWidget(absent, row, column)
+    table.addWidget(absent, row, column)
 
 
 def _drop_edits_without_a_row(ctx, kind: str, row_keys: set) -> None:

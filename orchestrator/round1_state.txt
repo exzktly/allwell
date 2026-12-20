@@ -434,3 +434,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [07:51] C1 r2 e830baafd verified inline (3+75 passed), merged, done. C3 Sonnet started (worktree c3).
 [07:52] C2 review REJECT (8 findings; real-app test refreshes pages itself; 2 app defects → R25 include cache, R26 Cell Browser created cell + Q156). R25 Sonnet started. C2 r2 waits for R24 review (same test file).
 [07:56] R26 declined (created cell is listed, on page 2); Q156 reworded to the erased-cell question. R25 merged locally + roster row; removable test running (b658ttcb5).
+[08:17] R24 review REJECT (hover prefix, numbering, 3 untested mutations; Segmentation projection drops plane edits → R27). FOUND: pr-next red on 4 fast-lane guards (K8) + idle-memory order leak → green_fix.md, Sonnet started.
+[08:17] R27 row added. R24 r2 + R27 brief r24_fix.md; Sonnet started in worktree r24.
+[08:23] green fix e10bd3176 verified inline (mutation bites; guard set green), merged into pr-next + docstring fix.

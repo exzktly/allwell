@@ -115,6 +115,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a56c08be5e04c8bae` | Implement K10 remeasure on volumes (Sonnet) |
 | `agent-a57696e653968e377` | Implement Z-stack row V10 |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
+| `agent-a57da731c03c89547` | Fix pr-next fast-lane reds |
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
 | `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
 | `agent-a593c11a44b75ca44` | Implement R14 |

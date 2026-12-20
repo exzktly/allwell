@@ -1880,6 +1880,7 @@ def test_an_unknown_mode_is_refused_before_anything_is_imported(monkeypatch):
         trk.link_stack(*arrays, mode="greedy", model="general_2d", device="tpu")
 
 
+@pytest.mark.real_linker
 @pytest.mark.parametrize("mode", ["greedy", "ilp"])
 def test_link_stack_links_synthetic_discs_with_the_real_trackastra(mode):
     """Needs Trackastra, Torch and weights on this host (a bootstrapped one), and motile for ``ilp``: skips
@@ -2079,6 +2080,7 @@ def test_linker_versions_are_empty_for_what_is_not_installed(monkeypatch):
     assert trk.linker_versions() == {"trackastra": "0.5.3", "motile": "", "torch": "2.4.1"}
 
 
+@pytest.mark.real_linker
 def test_the_real_linker_passes_the_self_test():
     real_linker.require_real_linker("general_2d", motile=True)
     assert trk.self_test() == {"greedy": "ok", "ilp": "ok"}

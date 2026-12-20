@@ -1,0 +1,6 @@
+# Torch for the slow lane's `real-linker` job (.github/workflows/slow-lane.yml): the CPU wheels of the pins
+# requirements-remote-cellpose.txt holds, from PyTorch's CPU index (the PyPI wheel is the CUDA build, ~2 GB larger).
+# A file of its own so the job's pip cache is keyed on it.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.4.1+cpu
+torchvision==0.19.1+cpu

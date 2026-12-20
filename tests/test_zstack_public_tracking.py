@@ -45,6 +45,8 @@ from tests import _track_real as real_linker
 from tests._public_data import require
 from tests.test_zstack_public_cho import _Plate
 
+pytestmark = pytest.mark.real_linker
+
 SHORT_TIMEPOINTS = 5
 FULL_TIMEPOINTS = 20
 HANDLING = "max"

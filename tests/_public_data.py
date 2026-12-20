@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._skip_or_fail import skip_or_fail
+
 REQUIRED_VAR = "ALLWELL_PUBLIC_DATA_REQUIRED"
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "fetch_public_data.py"
 
@@ -59,9 +61,7 @@ def require(name: str) -> Path:
         return fetcher.fetch(name)
     except fetcher.PublicDataUnavailable as exc:
         message = f"{name} not cached and the download failed: {exc}"
-        if os.environ.get(REQUIRED_VAR) == "1":
-            pytest.fail(message)
-        pytest.skip(message)
+        skip_or_fail(message, REQUIRED_VAR)
     except fetcher.PublicDataCorrupt as exc:
         pytest.fail(f"{name} is corrupt: {exc}")
 

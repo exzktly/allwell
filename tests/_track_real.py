@@ -5,25 +5,22 @@ test that links with the real thing asks here first. Where they are missing the 
 right on a developer's machine and wrong in the one CI job that exists to run them: there a skip reads as run and is not.
 ``ALLWELL_TRACK_REQUIRED=1`` (the slow lane's ``real-linker`` job sets it) turns every such skip into a failure that
 carries the same reason, the way ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` does for the public datasets
-(``tests/_public_data.py``).
+(``tests/_public_data.py``); the decision itself is ``tests/_skip_or_fail.py``'s, shared by both.
+Every test that asks here carries ``@pytest.mark.real_linker``, which the job selects by.
 """
 from __future__ import annotations
 
 import importlib.util
-import os
-
-import pytest
 
 from pipeline import tracking as trk
+from tests._skip_or_fail import skip_or_fail
 
 REQUIRED_VAR = "ALLWELL_TRACK_REQUIRED"
 
 
 def unavailable(reason: str) -> None:
     """End the test: a skip naming *reason*, or a failure naming it when ``ALLWELL_TRACK_REQUIRED=1``."""
-    if os.environ.get(REQUIRED_VAR) == "1":
-        pytest.fail(f"{REQUIRED_VAR}=1 and the real tracking linker is not usable: {reason}")
-    pytest.skip(reason)
+    skip_or_fail(reason, REQUIRED_VAR, failure_prefix=f"{REQUIRED_VAR}=1 and the real tracking linker is not usable: ")
 
 
 def require_packages(*names: str) -> None:

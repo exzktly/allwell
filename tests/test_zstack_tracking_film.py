@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("tifffile")
+pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
 
 from PySide6.QtCore import QPointF, Qt  # noqa: E402
 

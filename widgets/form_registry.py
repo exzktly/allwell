@@ -120,8 +120,8 @@ def register(widget: QWidget, apply: Callable[[bool], None], *, adapt_on_registe
     if inspect.ismethod(apply) and apply.__self__ is widget:
         apply = weakref.WeakMethod(apply)
     elif inspect.isbuiltin(apply) and isinstance(getattr(apply, "__self__", None), QObject):
-        # A Qt method (``button.setVisible``) of another widget: the same cycle one step removed, because that
-        # widget's own Python attributes reach this one (and the window's context behind it).
+        # A Qt method, of the widget itself (``btn.setVisible``, as the inspector's band buttons register) or of
+        # another widget whose Python attributes reach this one: held strongly, either closes the cycle.
         apply = _WeakQtMethod(apply)
     _custom[widget] = apply
     widget.setProperty(ADAPT_ON_REGISTER_PROPERTY, bool(adapt_on_register))

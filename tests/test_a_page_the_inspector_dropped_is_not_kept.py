@@ -5,10 +5,11 @@ Two module-level ``WeakKeyDictionary`` maps held their own keys through their va
 * ``review.core.inspector_service._pushed_by`` mapped each page to the control that pushed it. The control's panel
   reaches the page it opens (and the window's context, event bus and workers behind it), so every page ever pushed kept
   the whole window's Python side alive. Measured over the 30 pages of ``test_a_spec_page_fits_once_its_row_is_pressed``
-  at the desk, a worker's resident memory went from 706 MB to 528 MB with the value held weakly (tracker row H19).
+  at the desk, a worker's resident memory went from 706 MB to 533 MB with the value held weakly.
 * ``widgets.form_registry._custom`` mapped a widget to the callable ``register`` was given. A bound method of the widget
-  itself was already held weakly; a Qt method bound to a *different* widget (``other.setVisible``) closed the same loop
-  one step removed, because that widget's Python attributes reach this one.
+  itself was already held weakly; a Qt method of the widget itself (``btn.setVisible``, as the inspector's band buttons
+  register) held the key directly, and one of a different widget whose Python attributes reach this one closed the loop
+  one step removed.
 
 Name the wrong implementation that still passes: a test that asserted the dictionary's contents would pass with a strong
 value, so each case measures what a user's session pays — that the page, or the widget, is collected once nothing but the
@@ -53,6 +54,23 @@ def test_a_widget_whose_registered_callable_belongs_to_another_widget_is_collect
     ref = weakref.ref(widget)
     del widget, other, apply
     assert _collected(ref), "the registry's value kept the widget it is keyed on alive"
+
+
+def test_a_widget_that_registered_its_own_qt_method_is_collected(qtbot):
+    """The inspector's band buttons register ``btn.setVisible``: a wrap that only handled another widget's method
+    would still keep every such button alive."""
+    from widgets import form_registry
+
+    widget = QToolButton()
+    form_registry.register(widget, widget.setVisible)
+    apply = form_registry.custom_apply(widget)
+    assert apply is not None
+    apply(False)
+    assert widget.isHidden(), "the registered Qt method was not the one called"
+
+    ref = weakref.ref(widget)
+    del widget, apply
+    assert _collected(ref), "the registry's value kept the widget that registered its own method alive"
 
 
 def test_a_registered_qt_method_is_gone_when_its_widget_is(qtbot):

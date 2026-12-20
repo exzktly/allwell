@@ -18,7 +18,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from review.data import effective_mask as em
 from review.data.data_loading import load_well_csv
 from review.data.dataset_dims import dataset_is_volume
 from review.data.metric_labels import listable_metric_labels
@@ -26,6 +25,9 @@ from review.domain.qc_params import size_column
 from review.domain.viewer_state import read_pipeline_info
 from review.domain.z_view import pipeline_info_z_rows
 from tests.test_zstack_volume import _plate, _record, _run_real
+
+# The label-stack reader belongs to the Tracking feature's mask edits, which a build can leave out.
+em = pytest.importorskip("review.data.effective_mask")
 
 #: The whole-volume run's rows are voxels of ``0.65 x 0.65 x 1.0`` um (a 0.5 um step read every second plane), so a volume
 #: in um3 divided by this is a whole number of voxels.

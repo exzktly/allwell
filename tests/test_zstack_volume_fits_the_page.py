@@ -35,7 +35,7 @@ def test_a_compact_box_is_never_asked_to_be_as_wide_as_its_widest_entry(qtbot):
 
 
 def test_the_tracking_property_choice_is_the_box_that_sizes_to_its_entry():
-    from review.features.tracking import controls
+    controls = pytest.importorskip("review.features.tracking.controls")   # the Tracking feature can be deleted
 
     spec = next(s for s in controls.SPECS if s.id == "metric")
     assert spec.label == "Property" and spec.compact is True
@@ -78,6 +78,8 @@ def test_the_film_asks_for_a_bar_that_stacks_when_narrow_and_the_builder_passes_
     assert build_bar(ctx, "k", host).scrubber._stacked is False
 
     path = Path(__file__).resolve().parents[1] / "review" / "features" / "tracking" / "viewer_view.py"
+    if not path.is_file():
+        pytest.skip("the Tracking feature is not in this build")
     calls = [n for n in ast.walk(parse_source(path)) if isinstance(n, ast.Call)
              and getattr(n.func, "id", "") == "build_bar"]
     assert len(calls) == 1

@@ -10,7 +10,7 @@ only the five measured pages in the file the two agree (page 2), and a default t
 own example (planes 0, 2, 4, 6 of depth 8) cannot tell them apart either: both are 4.
 
 Every test enters through the page's real builder (``build_page``), and what is asserted is what reached the picture: the pixels the
-film read, the ``dashed`` flag and ink of the painted frame, the saved operation and the effective stack.
+film read, the outline style and ink of the painted frame, the saved operation and the effective stack.
 """
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ from PySide6.QtCore import QPointF, Qt  # noqa: E402
 
 from review.data import track_store, volume_mask  # noqa: E402
 from review.domain.z_view import ZView  # noqa: E402
-from review.features.tracking import controller, viewer_view  # noqa: E402
+from review.features.tracking import _frame_masks, controller, film_compute, viewer_view  # noqa: E402
+from review.features.tracking._film_load import DASHED, FAINT, SOLID  # noqa: E402
 from review.features.tracking.z_note_compute import PROJECTION_EDIT  # noqa: E402
 from tests._repo_scan import python_sources  # noqa: E402
 from tests.fixtures.tracked_dataset import build_tracked_dataset, timepoint_token  # noqa: E402
@@ -168,19 +169,24 @@ def test_an_unmeasured_plane_shows_its_image_with_no_outlines(qtbot, tmp_path):
     qtbot.waitUntil(lambda: viewer.loaded_count() == 4 and set(_cell_values(viewer).values()) == {1000.0 + 100 * i + 35 for i in (4, 5, 6, 7)},
                     timeout=10000)
     assert all(v.mask_crop is not None and not v.mask_crop.any() for v in viewer._loaded.values())   # an image, no outline at all
-    assert not any(v.dashed for v in viewer._loaded.values())
+    assert all(v.style == SOLID for v in viewer._loaded.values())
+
+
+def _style_of(state: tuple, kw: dict) -> str:
+    """The outline style ``_paint`` was called with: its third argument after the window (``state, size, style``), or the keyword."""
+    return kw.get("style", state[2] if len(state) > 2 else SOLID)
 
 
 def _painted_frames(monkeypatch):
-    """``[(faint, image, bare)]``: every frame the film paints from now on, the ``faint`` flag it was given, the picture, and the same
+    """``[(style, image, bare, frame)]``: every frame the film paints from now on, the outline style it was given, the picture, the same
     picture with no outline (the image alone: a grey crop holds the grey of a link ink too, so the ink a frame *adds* is the
-    difference)."""
-    painted: list[tuple[bool, object, object]] = []
+    difference) and the track's frame."""
+    painted: list[tuple[str, object, object, object]] = []
     real = viewer_view._paint
 
     def spy(frame, crop, mask_crop, window, *state, **kw):
         image = real(frame, crop, mask_crop, window, *state, **kw)
-        painted.append((bool(state[3]) if len(state) > 3 else False, image, real(frame, crop, None, window, *state, **kw)))
+        painted.append((_style_of(state, kw), image, real(frame, crop, None, window, *state, **kw), frame))
         return image
 
     monkeypatch.setattr(viewer_view, "_paint", spy)
@@ -196,13 +202,32 @@ def _pixels_of(image, ink: str) -> int:
 
 def _ink_added(painted_frame, ink: str) -> int:
     """How many more pixels of *ink* the outline put in a painted frame than the bare image holds."""
-    _faint, image, bare = painted_frame
+    _style, image, bare, _frame = painted_frame
     return _pixels_of(image, ink) - _pixels_of(bare, ink)
 
 
 def _link_ink_added(painted_frame) -> int:
     """The same for any of the five link-state inks."""
     return sum(_ink_added(painted_frame, viewer_view.link_ink(state)) for state in viewer_view.LINK_INKS)
+
+
+def _assert_the_mark_is_the_footprint(ctx, viewer, painted_frame, ink: str, name: str) -> None:
+    """The pixels of *ink* a faint frame added are exactly the outline of the cell's footprint in the edited label stack, cropped at the
+    frame's centre as the film crops the image and enlarged to the picture's size: not merely some pixels in the ink."""
+    _style, image, bare, frame = painted_frame
+    stack, _planes = volume_mask.edited_stack(ctx, _mask_ref(ctx, frame.timepoint), "A01", frame.fov, frame.timepoint)
+    crop = film_compute.centred_crop(_frame_masks.footprint_labels(stack, frame.nucleus_id), frame.centre_rc, viewer._side, fill=0)
+    line, _halo = film_compute.outline_and_halo(viewer_view.outline(crop, frame.nucleus_id), image.width())
+    assert line.any()
+
+    def pixels(picture, ink=ink):
+        arr = np.frombuffer(picture.constBits(), dtype=np.uint8).reshape(picture.height(), picture.bytesPerLine())[:, : picture.width() * 3]
+        want = [int(ink.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+        return (arr.reshape(picture.height(), picture.width(), 3) == want).all(axis=-1)
+
+    drawn = pixels(image) & ~pixels(bare)
+    assert np.array_equal(drawn, line), (f"{name}: the faint mark is not the footprint's outline at the frame's centre "
+                                         f"({int((drawn & ~line).sum())} pixels off it, {int((line & ~drawn).sum())} of it missing)")
 
 
 def test_the_cell_is_marked_faintly_where_it_is_on_a_plane_its_object_does_not_occupy(qtbot, tmp_path, monkeypatch):
@@ -215,36 +240,53 @@ def test_the_cell_is_marked_faintly_where_it_is_on_a_plane_its_object_does_not_o
     painted = _painted_frames(monkeypatch)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     faint_ink = theme.Colors.track_off_plane
-    assert painted and not any(p[0] for p in painted)                          # plane 4: occupied, so nothing faint
+    assert painted and not any(p[0] == FAINT for p in painted)                # plane 4: occupied, so nothing faint
     assert max(_link_ink_added(p) for p in painted) > 0 and max(_ink_added(p, faint_ink) for p in painted) == 0
     for page, name in ((3, "page 3 (acquisition plane 5)"), (5, "page 5 (acquisition plane 9)")):       # measured, not occupied
         painted.clear()
         viewer.z_bar().set_view(ZView("plane", page))
-        _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.faint for v in viewer._loaded.values()),
+        _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.style == FAINT for v in viewer._loaded.values()),
                f"{name}: the film's frames are not marked faint")
-        _until(qtbot, lambda: any(p[0] for p in painted), f"{name}: no frame was painted faint")
-        marks = [p for p in painted if p[0]]
+        _until(qtbot, lambda: any(p[0] == FAINT for p in painted), f"{name}: no frame was painted faint")
+        marks = [p for p in painted if p[0] == FAINT]
         assert max(_ink_added(p, faint_ink) for p in marks) > 0, f"{name}: the cell's place is not marked"
         assert max(_link_ink_added(p) for p in marks) == 0, f"{name}: drawn in its link ink, as if it occupied the plane"
+        for mark in marks:
+            _assert_the_mark_is_the_footprint(ctx, viewer, mark, faint_ink, name)
     painted.clear()
     viewer.z_bar().set_view(ZView("plane", 4))                                 # the unmeasured plane 7: an image, no mark at all
-    _until(qtbot, lambda: viewer.loaded_count() == 4 and not any(v.faint for v in viewer._loaded.values())
+    _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.style != FAINT for v in viewer._loaded.values())
            and all(not v.mask_crop.any() for v in viewer._loaded.values()), "the unmeasured plane is not drawn with no outline")
     assert painted and not any(_ink_added(p, faint_ink) or _link_ink_added(p) for p in painted)
 
 
+def test_the_faint_mark_reads_on_a_mid_grey_crop_because_it_sits_on_the_dark_halo():
+    """On a crop of one mid grey (the case a bare line cannot read on: the old blue-grey ink was ~1.05:1 against it), the faint line
+    has a ring of ``ink_dark`` pixels on both sides of it, exactly the pixels a link ink's halo covers, and its own contrast with that
+    ring is WCAG 3:1 or more."""
+    from tests._ciede import contrast
+    from types import SimpleNamespace
+    from ui import theme
+
+    crop = np.full((12, 12), 100.0, dtype=np.float32)
+    mask = np.zeros((12, 12), dtype=np.int32)
+    mask[3:9, 3:9] = 1
+    frame = SimpleNamespace(nucleus_id=1)
+    line, halo = film_compute.outline_and_halo(viewer_view.outline(mask, 1), 48)
+    image = viewer_view._paint(frame, crop, mask, (0.0, 200.0), "none", 48, FAINT)
+    arr = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(image.height(), image.bytesPerLine())[:, :48 * 3].reshape(48, 48, 3)
+
+    def at(ink):
+        return (arr == [int(ink.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]).all(axis=-1)
+
+    assert np.array_equal(at(theme.Colors.track_off_plane), line)
+    assert np.array_equal(at(theme.Colors.ink_dark), halo) and halo.any()
+    assert contrast(theme.Colors.track_off_plane, theme.Colors.ink_dark) >= 3.0
+
+
 def test_a_projection_draws_dashed_footprints_and_the_editor_disables_its_mask_tools(qtbot, tmp_path, monkeypatch):
     ctx, _ds = _open_volume(qtbot, tmp_path)
-    painted: list[tuple[bool, np.ndarray]] = []
-    real = viewer_view._paint
-
-    def spy(frame, crop, mask_crop, window, *state, **kw):
-        image = real(frame, crop, mask_crop, window, *state, **kw)
-        dashed = kw.get("dashed", state[2] if len(state) > 2 else False)
-        painted.append((bool(dashed), image))
-        return image
-
-    monkeypatch.setattr(viewer_view, "_paint", spy)
+    painted = _painted_frames(monkeypatch)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
 
     def ink_pixels(image) -> int:
@@ -252,13 +294,13 @@ def test_a_projection_draws_dashed_footprints_and_the_editor_disables_its_mask_t
         rgb = arr.reshape(image.height(), image.width(), 3).astype(int)
         return int((np.abs(rgb[..., 0] - rgb[..., 1]) + np.abs(rgb[..., 1] - rgb[..., 2]) > 30).sum())
 
-    solid = max(ink_pixels(image) for dashed, image in painted if not dashed)
+    solid = max(ink_pixels(image) for style, image, _bare, _frame in painted if style == SOLID)
     painted.clear()
     viewer.z_bar().set_view(ZView("max"))
-    _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.dashed for v in viewer._loaded.values()),
+    _until(qtbot, lambda: viewer.loaded_count() == 4 and all(v.style == DASHED for v in viewer._loaded.values()),
            "the film's frames under the max projection are not marked as dashed footprints")
-    _until(qtbot, lambda: any(d for d, _i in painted), "no frame was painted dashed")
-    dashed_ink = max(ink_pixels(image) for dashed, image in painted if dashed)
+    _until(qtbot, lambda: any(p[0] == DASHED for p in painted), "no frame was painted dashed")
+    dashed_ink = max(ink_pixels(image) for style, image, _bare, _frame in painted if style == DASHED)
     assert 0 < dashed_ink < solid                                              # drawn, and on fewer pixels than the solid outline
     editor = _press_correct(ctx)
     _shown(qtbot, editor, timepoint_token(0))

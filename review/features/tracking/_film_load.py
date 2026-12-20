@@ -26,6 +26,10 @@ log = logging.getLogger(__name__)
 OUTLINE_UNREADABLE = "The cell's outline could not be read just now."
 
 
+SOLID, DASHED, FAINT = "solid", "dashed", "faint"
+"""The three ways the film draws a cell's outline (:attr:`Loaded.style`): one value, so no two flags can disagree."""
+
+
 @dataclass(frozen=True)
 class Loaded:
     """One frame as the viewer draws it: the window's pixels and the mask's, which of them lie on the image, and, when
@@ -36,11 +40,10 @@ class Loaded:
     mask_crop: np.ndarray | None
     valid: np.ndarray | None
     problem: str = ""
-    dashed: bool = False
-    """Whether the outline is a projection's footprint, which is look-only and drawn dashed (§6.14 rule 4)."""
-    faint: bool = False
-    """Whether the outline is only where the cell is: on a plane the cell's object does not occupy, its footprint is drawn in the
-    faint ink and not in its link state's (§6.14)."""
+    style: str = SOLID
+    """How the cell's outline is drawn: ``SOLID`` in its link state's ink (a plane, or a run of one image per field); ``DASHED`` for a
+    projection's footprint, which is look-only (§6.14 rule 4); ``FAINT`` for where the cell is on a plane its object does not
+    occupy, in the off-plane ink and not in its link state's (§6.14)."""
     final: bool = True
     """Whether the viewer may keep this result. A frame whose absence was positively established (the folders are there,
     the walk finished, and they hold none) is final. One that could not be read just now (a failed scan, a truncated
@@ -58,7 +61,7 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
 
     *z* is which image of a stack the frames are (:func:`review.features.tracking.z_note_compute.track_z`): the run's own for
     a run of one image per field, the shared view's plane or projection for a whole volume. A plane the run did not measure is
-    drawn with no outline; a projection's outline is the cell's footprint, ``dashed``.
+    drawn with no outline; a projection's outline is the cell's footprint, ``DASHED``.
 
     A frame with no image has ``crop`` ``None`` and a sentence naming it; one with an image and no mask is returned
     with no ``mask_crop``, which the viewer shows without an outline. A mask that was found and would not decode is
@@ -91,18 +94,18 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
             mask_errors: set = set()
             shown = _frame_masks.shown_mask(ctx, cache, well, frame.fov, frame.timepoint, z, mask_errors)
             crop = film_compute.centred_crop(image, frame.centre_rc, side, fill=0)
-            mask_crop, faint = None, False
+            mask_crop, style = None, DASHED if z.projection else SOLID
             if shown is not None:
                 labels = shown.labels if shown.footprints is None else _frame_masks.footprint_labels(shown.footprints, frame.nucleus_id)
                 if shown.elsewhere is not None and not (labels == frame.nucleus_id).any():
                     # a measured plane the cell's object does not occupy: where it is, in the faint ink, not nothing
-                    labels, faint = _frame_masks.footprint_labels(shown.elsewhere, frame.nucleus_id), True
+                    labels, style = _frame_masks.footprint_labels(shown.elsewhere, frame.nucleus_id), FAINT
                 mask_crop = film_compute.centred_crop(labels, frame.centre_rc, side, fill=0)
             valid = film_compute.valid_mask(np.shape(image), frame.centre_rc, side)
             if mask_errors:                       # the image is good; its outline would not decode, so it is not kept
                 out.append(Loaded(frame, crop, None, valid, OUTLINE_UNREADABLE, final=False))
             else:
-                out.append(Loaded(frame, crop, mask_crop, valid, dashed=z.projection, faint=faint))
+                out.append(Loaded(frame, crop, mask_crop, valid, style=style))
         except Exception as exc:  # one bad frame fails itself, not the batch it was read with
             log.warning("Tracking: frame %s of %s could not be read", frame.timepoint, well, exc_info=True)
             out.append(_unreadable(frame, well, str(exc) or type(exc).__name__))

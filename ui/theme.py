@@ -284,10 +284,13 @@ class Colors:
     # the state as well, so colour is never the only signal.
     track_linked       = "#AAAAAA"
     # Where a tracked cell is on a plane its object does not occupy (the film of a whole-volume run draws its footprint there,
-    # one thin line, no halo): a muted steel blue, quieter than every link ink above so the solid outline on the planes the cell
-    # does occupy reads as the stronger of the two, not a grey (the crop is drawn in greys, and a grey line would be lost in a
-    # grey cell) and not near the cyan of ``track_no_parent``. Measured 5.6:1 against black, the dark background a crop is drawn on.
-    track_off_plane    = "#6F86A0"
+    # one thin solid line on the same dark halo as every link ink): a warm sand, chosen by measurement rather than for being quiet.
+    # The blue-grey #6F86A0 it replaced was CIEDE2000 4.7 from track_division under deuteranopia (12.4 from
+    # no_parent_no_daughter, 16.3 from linked). This one is >= 22.6 from every link ink above under normal vision, the four
+    # red/green simulations and tritanopia, and 12.4:1 against black; it is a colour no link state uses, and the line sits on the
+    # halo so it reads over a mid-grey cell as the link inks do. The solid outline of the planes the cell does occupy is told
+    # from it by colour, never by weight (``tests/test_tracking_link_inks_are_colour_blind_safe.py`` holds it apart).
+    track_off_plane    = "#F0C060"
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#C40014"
     track_no_parent_no_daughter = "#BA66FC"

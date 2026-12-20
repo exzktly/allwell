@@ -196,3 +196,106 @@ jobs:
           # crashed before writing one), so warn rather than fail the step —
           # scripts/test_slow.sh has already failed the run for that.
           if-no-files-found: warn
+
+  real-linker:
+    # The tests that link with the real thing: Trackastra, Torch and Motile, and the model weights. None of
+    # them is in tests/requirements-dev.txt, so in every other job (ci.yml's and the shards above) these tests
+    # skip, and a regression in the real linker, or in how the app drives it, reached no automated check.
+    # This job exists to run them, and it is in this workflow, not ci.yml, because it installs about 1 GB and
+    # takes 3-5 minutes more than the lane it would sit in: it runs only when the slow lane does (a dispatch or
+    # a `slow-lane/*` push), never on a pull request push.
+    #
+    # One virtualenv, `~/.allwell-track-venv`, holds the test stack and the tracking stack together, because
+    # three of the four files import Torch inside pytest's own process. The tracking stack is installed the way
+    # a remote host's is (requirements-remote-tracking.txt: `trackastra[ilp]==0.5.3` and `motile==0.4.0`, held to
+    # the Cellpose file's pins by `-c`), on Torch 2.4.1 from PyTorch's CPU wheel index, as this repository's
+    # development container built its own `~/.allwell-track-venv`. tests/test_zstack_public_tracking.py also
+    # starts the tracking step as a subprocess, which reads ALLWELL_TRACK_PYTHON: the same interpreter.
+    #
+    # ALLWELL_TRACK_REQUIRED=1 turns a skip into a failure (tests/_track_real.py), and the last step fails the
+    # job on any skip in the report all the same, so a job that ran nothing real cannot read as green.
+    name: pytest (real tracking linker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ALLWELL_TRACK_PYTHON: /home/runner/.allwell-track-venv/bin/python
+      # Where the app reads the weights (pipeline.tracking.WEIGHTS_DIR) and the cache restores them to.
+      ALLWELL_TRACK_WEIGHTS: /home/runner/.allwell-models/trackastra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Qt system libraries
+        run: |
+          scripts/install_qt_system_libs.sh
+      # Wheels are cached by pip's own cache, keyed on every file that names a version.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: real-linker-pip-${{ hashFiles('requirements-remote-tracking.txt', 'requirements-remote-cellpose.txt', 'tests/requirements-dev.txt') }}
+      - name: Install the tracking virtualenv
+        run: |
+          python -m venv ~/.allwell-track-venv
+          ~/.allwell-track-venv/bin/python -m pip install --upgrade pip
+          ~/.allwell-track-venv/bin/pip install -r tests/requirements-dev.txt
+          ~/.allwell-track-venv/bin/pip install torch==2.4.1+cpu torchvision==0.19.1+cpu \
+            --extra-index-url https://download.pytorch.org/whl/cpu
+          ~/.allwell-track-venv/bin/pip install -r requirements-remote-tracking.txt
+          ~/.allwell-track-venv/bin/pip freeze | grep -i -E '^(torch|torchvision|trackastra|motile|ilpy|numpy)=='
+      # The weights are fetched once per set of versions (the fetch is the one function that downloads, and the
+      # tracking step never does); a cache hit restores them and the fetch step below finds them and moves on.
+      - name: Restore the Trackastra weights
+        id: weights
+        uses: actions/cache@v4
+        with:
+          path: ~/.allwell-models/trackastra
+          key: trackastra-weights-0.5.3-general_2d-ctc
+      - name: Fetch the Trackastra weights (general_2d and ctc)
+        if: steps.weights.outputs.cache-hit != 'true'
+        run: |
+          ~/.allwell-track-venv/bin/python -m pipeline.tracking --fetch_weights
+          ls -l ~/.allwell-models/trackastra/general_2d ~/.allwell-models/trackastra/ctc
+      # tests/test_zstack_public_tracking.py scores a run on the public CHO sequence.
+      - name: Restore the public datasets
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/allwell-zstack-data
+          key: allwell-zstack-data-${{ hashFiles('scripts/fetch_public_data.py') }}
+      - name: Run the real-linker tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ALLWELL_TRACK_REQUIRED: "1"
+          ALLWELL_PUBLIC_DATA_REQUIRED: "1"
+          ALLWELL_TEST_WORKERS: "1"
+        # Gated on the JUnit report, not the exit code, as ci.yml's jobs are (scripts/junit_gate.py).
+        run: |
+          source ~/.allwell-track-venv/bin/activate
+          scripts/test.sh \
+            tests/test_track_step.py::test_link_stack_links_synthetic_discs_with_the_real_trackastra \
+            tests/test_track_step.py::test_the_real_linker_passes_the_self_test \
+            tests/test_zstack_tracking_link.py::test_two_cells_overlapping_in_xy_but_apart_in_z_stay_two_tracks \
+            tests/test_zstack_public_tracking.py -m "" \
+            --junitxml=.pytest-real-linker.xml || true
+          python scripts/junit_gate.py .pytest-real-linker.xml
+      - name: Fail on any skipped test
+        run: |
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(".pytest-real-linker.xml").getroot()
+          skipped = [f"{c.get('classname')}::{c.get('name')}: {c.find('skipped').get('message')}"
+                     for c in root.iter("testcase") if c.find("skipped") is not None]
+          tests = sum(1 for _ in root.iter("testcase"))
+          print(f"{tests} tests, {len(skipped)} skipped")
+          print(*skipped, sep="\n")
+          sys.exit(1 if skipped or tests < 7 else 0)
+          PY
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slow-lane-reports-real-linker
+          path: .pytest-real-linker.xml
+          include-hidden-files: true
+          if-no-files-found: warn

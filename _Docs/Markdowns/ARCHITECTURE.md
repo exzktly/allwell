@@ -29970,6 +29970,26 @@ covers previously had *no* automated coverage anywhere, so a test could sit red
 indefinitely with nothing to report it — several did, each one a `ctx`-taking
 function called with the raw app from the day that function migrated.
 
+**The real tracking linker has a job of its own, `real-linker`.** Trackastra, Torch, Motile and the model weights are in no
+other job's environment, so every test that links with the real thing skips on GitHub unless this job runs it. It lives in
+`slow-lane.yml`, so it runs only when the slow lane does (a dispatch or a `slow-lane/*` push), never on a pull request
+push. It builds one virtualenv, `~/.allwell-track-venv`, holding the test stack (`tests/requirements-dev.txt`) and the
+tracking stack together, because three of its four files import Torch inside pytest's own process: Torch 2.4.1 from
+PyTorch's CPU wheel index, then `requirements-remote-tracking.txt` (`trackastra[ilp]==0.5.3`, `motile==0.4.0`, held to the
+Cellpose file's pins by `-c`), the way a remote host's tracking environment is installed. The weights (`general_2d` and
+`ctc`) are fetched by `python -m pipeline.tracking --fetch_weights` into `ALLWELL_TRACK_WEIGHTS`
+(`~/.allwell-models/trackastra`, `pipeline.tracking.weights_root`) and restored from `actions/cache` keyed on the Trackastra
+version and the model names; the public CHO archive comes from the same cache key `ci.yml`'s public-data job uses. The job
+sets `ALLWELL_TRACK_PYTHON` to that venv's interpreter (the tracking step of `tests/test_zstack_public_tracking.py` runs in
+it) and runs exactly the tests that ask `tests/_track_real.py` whether the linker is usable: the two real-Trackastra tests
+and the self-test in `tests/test_track_step.py`, the Z-order test in `tests/test_zstack_tracking_link.py`, and
+`tests/test_zstack_public_tracking.py`, through `scripts/test.sh <nodes> -m ""` gated on the JUnit report
+(`scripts/junit_gate.py`). **A skip there is a failure**: `tests/_track_real.py` is the one helper that decides whether such a
+test skips, and `ALLWELL_TRACK_REQUIRED=1` (set by the job) makes that decision a failure carrying the same reason, as
+`ALLWELL_PUBLIC_DATA_REQUIRED=1` does for the public datasets; a last step fails the job on any skipped test or fewer than
+seven in the report. `tests/test_the_real_linker_job_cannot_skip.py` (fast lane) holds that the job sets the variable, names
+the interpreter, has a cap, and lists every test file that uses the helper. The job's cap is 40 minutes.
+
 **The every-page test has runners of its own.** `tests/test_every_page_renders.py` is
 49 app constructions (seven datasets × seven screens), about 87 minutes of wall time at three cases at a time on four
 CPUs, more than a shard's 30-minute batch cap (`SLOW_BATCH_TIMEOUT`), so

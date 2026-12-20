@@ -20,22 +20,13 @@ from pipeline import nanowell_task as nt
 from pipeline.nanowell_detect import FITTED, SiteGeometry
 from pipeline.zstack_cells import cell_footprints
 from pipeline.zstack_volume import VolumePlan, VolumeScale
+from tests._nanowell_stack import threshold_volume_segmenter
 
 SCALE = VolumeScale(z_um=2.0, y_um=1.0, x_um=1.0)
 
 
 def _sites(centres, radius=10.0):
     return [SiteGeometry(i, c, radius, FITTED, 0.2, 64) for i, c in enumerate(centres)]
-
-
-def _volume_segmenter(level=0.5):
-    def segment(stack, lowhigh=None):
-        from scipy import ndimage
-        labels, _n = ndimage.label(np.asarray(stack) > level)          # 3-D connectivity: planes join a cell
-        return labels
-    segment.is_volume = True
-    segment.accepts_range = True
-    return segment
 
 
 def _plane_segmenter(level=0.5):
@@ -53,7 +44,7 @@ def test_a_cell_spanning_three_planes_is_counted_once():
     geoms = _sites([(30.5, 30.5)])
     stack = np.zeros((5, 60, 60))
     _box(stack, (1, 4), 30, 30)
-    labels = nm.segment_tile(stack, _volume_segmenter())
+    labels = nm.segment_tile(stack, threshold_volume_segmenter(0.5))
     counts = nm.count_cells(labels, 1.0, geoms)
     assert counts[0].n_cells == 1
 
@@ -63,7 +54,7 @@ def test_two_cells_stacked_in_z_count_as_two():
     stack = np.zeros((7, 60, 60))
     _box(stack, (0, 2), 30, 30)
     _box(stack, (4, 6), 30, 30)                                         # the same XY, a gap of planes between
-    labels = nm.segment_tile(stack, _volume_segmenter())
+    labels = nm.segment_tile(stack, threshold_volume_segmenter(0.5))
     assert nm.count_cells(labels, 1.0, geoms)[0].n_cells == 2
 
 
@@ -175,7 +166,7 @@ def test_footprint_outlines_decode_to_the_footprint():
 def test_a_volume_segmenter_refuses_a_plane_and_a_plane_segmenter_refuses_a_stack():
     geoms = _sites([(30.5, 30.5)])
     with pytest.raises(ValueError, match="volume segmenter"):
-        nm.segment_sites(np.zeros((60, 60)), 1.0, geoms, _volume_segmenter())
+        nm.segment_sites(np.zeros((60, 60)), 1.0, geoms, threshold_volume_segmenter(0.5))
     with pytest.raises(ValueError, match="plane segmenter"):
         nm.segment_sites(np.zeros((3, 60, 60)), 1.0, geoms, _plane_segmenter())
     with pytest.raises(ValueError, match="plane segmenter"):
@@ -185,7 +176,7 @@ def test_a_volume_segmenter_refuses_a_plane_and_a_plane_segmenter_refuses_a_stac
 def test_segment_sites_crops_a_stack_in_xy_only():
     geoms = _sites([(30.5, 30.5), (90.5, 30.5)])
     seen = []
-    inner = _volume_segmenter()
+    inner = threshold_volume_segmenter(0.5)
 
     def recording(crop, lowhigh=None):
         seen.append(crop.shape)
@@ -352,7 +343,7 @@ def test_confluence_and_focus_are_measured_on_the_locating_plane():
     flat = nr.NanowellSettings("100um")
     plane = nr.run_well("A01", record, ["T0"], lambda tp, tile: rendered.images.get(tile), flat,
                         segmenter=threshold_segmenter())
-    got, _stacks_used = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(),
+    got, _stacks_used = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), threshold_volume_segmenter(0.5),
                                     blank_others=True)
     by_site = {(r["nw_q"], r["nw_r"]): r for r in got.sites}
     compared = 0
@@ -396,7 +387,7 @@ def test_a_volume_run_on_the_tile_scope_segments_the_whole_tile_stack():
 
     rendered, record = build_well(rows=1, cols=1, tile=(900, 900), cells=6)
     shapes = []
-    inner = _volume_segmenter(level=1.2)
+    inner = threshold_volume_segmenter(1.2)
 
     def recording(stack, lowhigh=None):
         shapes.append(np.shape(stack))
@@ -423,18 +414,18 @@ def test_a_fused_site_in_a_volume_run_is_measured_once():
     """A cell on the two lower planes at the one site no tile holds whole: counted once, for the site, with its planes as
     imaged (two, not the three a blend of plane 0 broadcast would give), and its fluorescence the blended volume's."""
     from tests._nanowell_run_fixture import build_well
-    from tests._nanowell_stack import paint_cell_3d
+    from tests._nanowell_stack import paint_cell_planes
 
     rendered, record = build_well(overlap=0.03)
     site = _the_seam_site(rendered)
     stacks = _stacks(rendered)
-    paint_cell_3d(rendered, stacks, site, slice(0, 2), amount=3.0)
+    paint_cell_planes(rendered, stacks, site, slice(0, 2), amount=3.0)
     gfp = {t: np.stack([np.full(st.shape[1:], 10.0 * (z + 1), dtype=np.float32) for z in range(3)])
            for t, st in stacks.items()}
-    paint_cell_3d(rendered, gfp, site, slice(0, 2), amount=5.0)
+    paint_cell_planes(rendered, gfp, site, slice(0, 2), amount=5.0)
     lone = max(float((gfp[t][z] - 10.0 * (z + 1)).sum()) for t in gfp for z in range(2))
     plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
-    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2),
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), threshold_volume_segmenter(1.2),
                          stacks=stacks, channels={"GFP": lambda tp, tile: gfp.get(tile)})
     counted = [r for r in out.sites if r["n_cells"]]
     assert len(counted) == 1 and counted[0]["n_cells"] == 1 and counted[0]["fused"]
@@ -451,7 +442,7 @@ def test_no_site_is_left_unmeasured_on_a_seam_in_a_volume_run():
 
     rendered, record = build_well(overlap=0.03)
     plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
-    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2))
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), threshold_volume_segmenter(1.2))
     fused = [r for r in out.sites if r["fused"]]
     assert fused and all(r["n_cells"] is not None and r["owner"] is not None for r in fused)
     assert not any("seam" in n for n in out.timepoints["T0"]["notes"])
@@ -498,7 +489,7 @@ def _drifting_run(drift, depth=3, focus=1):
     stacks = stack_tiles(rendered, focus=focus, depth=depth, drift_px_per_plane=drift)
     plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
     log = []
-    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=9e9),
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), threshold_volume_segmenter(9e9),
                          planes=tuple(range(depth)), locating=focus, stacks=stacks, note=log.append)
     return out, log
 

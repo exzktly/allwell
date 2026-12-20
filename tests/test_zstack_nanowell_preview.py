@@ -19,7 +19,7 @@ from pipeline import nanowell_tiles as ntl
 from pipeline.nanowell_preview import preview_timepoint
 from pipeline.zstack import ZSpec
 from tests._nanowell_run_fixture import build_well, paint_cell, threshold_segmenter
-from tests._nanowell_stack import fluor_stack, stack_tiles
+from tests._nanowell_stack import fluor_stack, stack_tiles, threshold_volume_segmenter
 from tests.test_nanowell_cli import SCHEMA, WELL
 from tests.test_zstack_nanowell_geometry import FOCUS, TP, _plate
 from util.acquisition_record import read_record_file
@@ -164,21 +164,11 @@ CELL_PLANES = slice(2, 5)                         # planes 3 to 5, as a person n
 CELL_RADII_PX = (3.0, 3.0, 5.0)                   # the last plane's disc holds the others, and no tile is located on that plane (FOCUS)
 
 
-def _volume_segmenter(level):
-    """A stand-in for Cellpose's 3-D segmenter: the stack's connected voxels above *level* are cells, planes joined."""
-    def segment(stack, lowhigh=None):
-        from scipy import ndimage
-        return ndimage.label(np.asarray(stack) > level)[0]
-    segment.is_volume = True
-    segment.accepts_range = True
-    return segment
-
-
 @pytest.fixture(scope="module")
 def volume_plate(tmp_path_factory):
     """The rendered stack well with one cell that exists on planes 3 to 5 only, in a nanowell, and the plan a run would
     resolve for it."""
-    from tests._nanowell_stack import paint_cell_3d
+    from tests._nanowell_stack import paint_cell_planes
 
     rendered, record = build_well(timepoint=TP)
     truth = dict(zip(rendered.array.addresses, rendered.sites_um))
@@ -186,7 +176,7 @@ def volume_plate(tmp_path_factory):
     cell_only = {name: np.zeros_like(stack) for name, stack in phase.items()}      # the cell alone: the oracle's footprint
     for plane, radius in zip(range(CELL_PLANES.start, CELL_PLANES.stop), CELL_RADII_PX):   # a different footprint on each plane
         for stacks_ in (phase, cell_only):
-            paint_cell_3d(rendered, stacks_, truth[(1, 2)], slice(plane, plane + 1), radius_px=radius)
+            paint_cell_planes(rendered, stacks_, truth[(1, 2)], slice(plane, plane + 1), radius_px=radius)
     fluor = {name: fluor_stack(image.shape, seed=n) for n, (name, image) in enumerate(rendered.images.items())}
     footprints = [(stack > 0).any(axis=0) for stack in cell_only.values()]
     return _plate(tmp_path_factory.mktemp("n6v"), record, phase, fluor), phase, [f for f in footprints if f.any()]
@@ -202,7 +192,7 @@ def _volume_preview(volume_plate, tmp_path, level, z_spec=ZSpec("volume", None, 
     scratch.mkdir()
     return preview_timepoint(plate / "in" / f"{WELL}.zip", WELL, TP, settings, grouper=pm.find_image_groups_in_zip,
                              parse=pm.parse_filename, schema=SCHEMA, sep="_", phase_token="PHASE", scratch=scratch,
-                             segmenter=_volume_segmenter(level) if segmenter == "stand-in" else segmenter,
+                             segmenter=threshold_volume_segmenter(level) if segmenter == "stand-in" else segmenter,
                              z_spec=z_spec, **kwargs)
 
 
@@ -249,7 +239,7 @@ def test_a_volume_preview_without_a_plan_is_a_programming_error(volume_plate, tm
     with pytest.raises(ValueError, match="no volume plan"):
         preview_timepoint(plate / "in" / f"{WELL}.zip", WELL, TP, SETTINGS, grouper=pm.find_image_groups_in_zip,
                           parse=pm.parse_filename, schema=SCHEMA, sep="_", phase_token="PHASE", scratch=scratch,
-                          segmenter=_volume_segmenter(2.0), z_spec=ZSpec("volume", None, None, 1))
+                          segmenter=threshold_volume_segmenter(2.0), z_spec=ZSpec("volume", None, None, 1))
 
 
 def test_the_preview_counts_with_the_runs_production_volume_segmenter(volume_plate, tmp_path, monkeypatch):
@@ -258,7 +248,7 @@ def test_the_preview_counts_with_the_runs_production_volume_segmenter(volume_pla
 
     def recording(diameter_px, plan, **options):
         seen.append((diameter_px, plan, options))
-        return _volume_segmenter(2.0)
+        return threshold_volume_segmenter(2.0)
 
     monkeypatch.setattr(nm, "cellpose_volume_segmenter", recording)
     result = _volume_preview(volume_plate, tmp_path, 2.0, segmenter=None)

@@ -23,7 +23,7 @@ pytest.importorskip("scipy")
 pytest.importorskip("skimage")
 tifffile = pytest.importorskip("tifffile")
 # The re-measure reader belongs to the tracking feature: without its package this whole file skips itself.
-reads = pytest.importorskip("review.features.tracking._remeasure_reads")
+reads = pytest.importorskip("review.features.tracking._remeasure_reads", reason="the Tracking feature is not in this build")
 
 import process_microscopy as pm  # noqa: E402
 from pipeline.cli_args import build_parser  # noqa: E402

@@ -520,7 +520,7 @@ def test_a_field_whose_tile_cannot_fit_is_skipped_with_the_figure_and_the_page_s
     assert "PARTIAL" not in capsys.readouterr().err
     assert list(scratch_root.iterdir()) == []
     # the page: a well none of whose fields could be tracked says why, in the sentence the step wrote
-    well_status = pytest.importorskip("review.features.tracking.collect").well_status
+    well_status = pytest.importorskip("review.features.tracking.collect", reason="the Tracking feature is not in this build").well_status
     from review.data import track_store
 
     tracks = track_store.load_well_tracks(tmp_path / "run_well", "A01", schema=wf.SCHEMA, sep=wf.SEP)

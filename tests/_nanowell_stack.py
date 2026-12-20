@@ -89,8 +89,8 @@ def stack_tiles(rendered, focus=None, depth: int = 5, drift_px_per_plane=(0.0, 0
             for n, (name, image) in enumerate(rendered.images.items())}
 
 
-def paint_cell_3d(rendered, stacks: dict, site_um, planes: slice, *, dx_um=0.0, dy_um=0.0, radius_px=4.0, amount=3.0) -> None:
-    """Add a bright cell to *planes* (a slice of plane indices) of every tile of *stacks* (``tile id -> ZYX``, from
+def paint_cell_planes(rendered, stacks: dict, site_um, planes: slice, *, dx_um=0.0, dy_um=0.0, radius_px=4.0, amount=3.0) -> None:
+    """Add a bright disc to *planes* (a slice of plane indices) of every tile of *stacks* (``tile id -> ZYX``, from
     :func:`stack_tiles`) that sees ``site_um + (dx, dy)``: one 3-D object that exists on those planes only, where
     :func:`tests._nanowell_run_fixture.paint_cell` on the rendered tile would be on every plane the blur carries it to."""
     from types import SimpleNamespace
@@ -99,6 +99,49 @@ def paint_cell_3d(rendered, stacks: dict, site_um, planes: slice, *, dx_um=0.0, 
 
     paint_cell(SimpleNamespace(images=stacks, true_left_top_um=rendered.true_left_top_um), site_um, dx_um=dx_um, dy_um=dy_um,
                radius_px=radius_px, amount=amount, planes=planes)
+
+
+def paint_cell_3d(rendered, stacks: dict, site_um, *, z_centre: float, z_radius_planes: float, dx_um=0.0, dy_um=0.0,
+                  radius_px=4.0, amount=0.35, fluor: dict | None = None, fluor_amount=5.0) -> dict:
+    """Add a bright ellipsoid to the tiles of *stacks* (``tile id -> ZYX``, from :func:`stack_tiles`) that see
+    ``site_um + (dx, dy)``, and return ``tile id -> the voxels it painted there`` (0 for a tile that does not see it).
+
+    The ellipsoid is centred on plane position *z_centre* (a float: ``1.5`` is between planes 1 and 2) with XY radius
+    *radius_px* pixels and Z radius *z_radius_planes* planes; a voxel is in it when ``(x/r)² + (y/r)² + (z/rz)² <= 1``,
+    measured from the voxel's centre, and is painted whole or not at all (the painter has no anti-aliasing, so the
+    voxels it counts are the voxels a threshold on *amount* finds). *amount* is added to every such voxel of *stacks*,
+    and, when *fluor* (the same tiles' fluorescence stacks, the same shape) is given, *fluor_amount* to the same voxels
+    of it: a known per-voxel excess, so a fluorescence read of the cell has an answer.
+
+    Only the bounding box of the ellipsoid in each tile it touches is tested, as :func:`paint_cell_planes`' 2-D
+    counterpart does, so painting costs the cell and not the tile (``tests/test_nanowell_test_helpers_stay_cheap.py``
+    holds it to an oracle that tests every voxel of every stack, and to a time bound).
+    """
+    from tests._nanowell_run_fixture import PX
+
+    cx, cy = site_um[0] + dx_um, site_um[1] + dy_um
+    reach = radius_px * PX
+    counts = {}
+    for name, stack in stacks.items():
+        counts[name] = 0
+        left, top = rendered.true_left_top_um[name]
+        depth = stack.shape[0]
+        z0 = max(int(np.ceil(z_centre - z_radius_planes)), 0)
+        z1 = min(int(np.floor(z_centre + z_radius_planes)) + 1, depth)
+        x0 = max(int(np.floor((cx - reach - left) / PX - 0.5)) - 1, 0)
+        x1 = min(int(np.ceil((cx + reach - left) / PX - 0.5)) + 2, stack.shape[-1])
+        y0 = max(int(np.floor((cy - reach - top) / PX - 0.5)) - 1, 0)
+        y1 = min(int(np.ceil((cy + reach - top) / PX - 0.5)) + 2, stack.shape[-2])
+        if x0 >= x1 or y0 >= y1 or z0 >= z1:
+            continue
+        zz, yy, xx = np.ogrid[z0:z1, y0:y1, x0:x1]
+        inside = (((xx + 0.5) * PX + left - cx) ** 2 + ((yy + 0.5) * PX + top - cy) ** 2) / reach ** 2 \
+            + ((zz - z_centre) / z_radius_planes) ** 2 <= 1.0
+        stack[z0:z1, y0:y1, x0:x1][inside] += amount
+        if fluor is not None:
+            fluor[name][z0:z1, y0:y1, x0:x1][inside] += fluor_amount
+        counts[name] = int(inside.sum())
+    return counts
 
 
 def fluor_stack(shape, depth: int = 5, seed: int = 0) -> np.ndarray:
@@ -129,3 +172,13 @@ def write_stack_archive(path, phase: dict, *, well="A01", fluor: dict | None = N
                 else:
                     imwrite(str(tif), np.asarray(array, dtype=np.float32))
                 zf.write(tif, f"exp_{channel}_{well}_{tile}_{timepoint}.tif")
+
+
+def threshold_volume_segmenter(level: float):
+    """A stand-in for Cellpose's 3-D segmenter that tests share: the stack's connected voxels above *level* are cells,
+    planes joined (3-D connectivity), and it advertises what the real one does (``is_volume``, ``accepts_range``)."""
+    def segment(stack, lowhigh=None):
+        return ndimage.label(np.asarray(stack) > level)[0]
+    segment.is_volume = True
+    segment.accepts_range = True
+    return segment

@@ -16,13 +16,18 @@ from PySide6.QtWidgets import (
 
 from core.safe import swallowed
 from review.features.image_browser.cell_browser import controller as ctl
+from review.domain.ratio_models import is_ratio_key
 from review.features.image_browser.cell_browser.collect import (
     cell_browser_source_wells,
-    enumerate_properties,
+    dataset_columns,
+    field_columns,
+    page_properties,
+    sort_field_options,
 )
 from review.features.image_browser.cell_browser.sort_view import (
     build_cell_browser_sort_section,
     cell_browser_sort_refresh,
+    refill_combo,
 )
 from ui import metrics, theme
 from ui import buttons
@@ -40,8 +45,9 @@ class _SourceCombo(QComboBox):
 
     Registered under one of ``cell_sets.REFRESH_KEYS``, so a set saved, renamed
     or deleted elsewhere reaches the menu at once: a renamed set stays chosen
-    under its new name, and a deleted one falls back to Criteria and
-    re-collects, rather than the gallery going on showing a set that is gone.
+    under its new name, and a deleted one falls back to Criteria; when a gallery
+    was generated it re-collects, rather than going on showing a set that is gone,
+    and with nothing generated the fallback is not an unasked Generate.
     """
 
     def __init__(self, ctx, parent: QWidget) -> None:
@@ -212,7 +218,7 @@ def _refresh_source_items(ctx) -> None:
     Keeps the current choice. A chosen set renamed since keeps being chosen
     under its new name (``cell_sets`` renames the set the gallery shows along
     with it); one that no longer exists falls back to Criteria, which
-    re-collects.
+    re-collects only when a gallery was generated (the gallery would otherwise go on showing the set that is gone).
     """
     from review.core.cell_sets import find, sets
 
@@ -238,7 +244,70 @@ def _refresh_source_items(ctx) -> None:
     finally:
         cb.blockSignals(blocked)
     if cb.findData(current) < 0:
-        _on_source_changed(ctx)
+        # The chosen set is gone. Re-collect only when a gallery is showing (it would otherwise go on showing the set
+        # that is gone); with nothing generated, a fallback must not be an unasked Generate.
+        st = getattr(ctx.runtime.cell_browser, "state", None)
+        if st is not None and st.generated:
+            _on_source_changed(ctx)
+        else:
+            _set_criteria_enabled(ctx, True)
+
+
+def reset_for_dataset(ctx) -> None:
+    """The Cell Browser's ``on_dataset_loaded`` hook: the gallery's reset (``controller.reset_for_dataset``), then the
+    sidebar's (:func:`reset_sidebar_for_dataset`). Here rather than in the controller because this module imports the
+    controller, so the controller could reach this one only through a function-local import."""
+    ctl.reset_for_dataset(ctx)
+    if getattr(ctx.runtime.cell_browser, "state", None) is not None:
+        reset_sidebar_for_dataset(ctx)
+
+
+def apply_for_selection(ctx) -> None:
+    """The Split View re-collect on a well-selection change (``registry._sel_cell_browser``).
+
+    The rows are checked first (``criteria_view.refresh_rows``, user ruling Q191): a criterion or sort key on a column
+    no loaded well has, or a ratio no longer defined, is removed and said, rather than applied to values that are all
+    missing, which empties the gallery with nothing to say why.
+    """
+    ctl.apply_filters(ctx, live_sync=True, removed=refresh_rows(ctx, say=False))
+
+
+def reset_sidebar_for_dataset(ctx) -> None:
+    """A dataset was loaded: the filters described the previous one, so start them afresh.
+
+    Source goes back to Criteria (signals blocked, so nothing is generated), the criteria rows and the sort rows are
+    removed, silently (user rulings Q185, Q189: a row's column and bounds named the old dataset's properties, and
+    re-targeting it to the new dataset's first property would keep its bounds on a different measurement), and the gate
+    picker is hidden. A sidebar not built has nothing to reset.
+    """
+    cb = ctx.runtime.cell_browser
+    if getattr(cb, "source_cb", None) is not None:
+        blocked = cb.source_cb.blockSignals(True)
+        try:
+            cb.source_cb.setCurrentIndex(max(0, cb.source_cb.findData("criteria")))
+        finally:
+            cb.source_cb.blockSignals(blocked)
+    for entry in list(cb.criteria_rows or []):
+        _remove_row(ctx, entry)
+    for entry in list(cb.sort_rows or []):
+        _remove_row(ctx, entry, "sort_rows")
+    cb.kept_fields = {}
+    _set_criteria_enabled(ctx, True)
+    for w in (getattr(cb, "gate_pick_row", None), getattr(cb, "gate_hint", None)):
+        if w is not None:
+            w.setVisible(False)
+
+
+def _remove_row(ctx, entry, rows_name: str = "criteria_rows") -> None:
+    """Take one criteria row (``(combo, lo, hi)``) or sort row (``(combo, direction)``, *rows_name* ``"sort_rows"``)
+    out of its list and the layout."""
+    rows = getattr(ctx.runtime.cell_browser, rows_name)
+    if rows is not None and entry in rows:
+        rows.remove(entry)
+    row = entry[0].parentWidget()
+    if row is not None:
+        row.setParent(None)
+        row.deleteLater()
 
 
 def _on_source_changed(ctx) -> None:
@@ -344,7 +413,7 @@ def _add_row(ctx, column: str = "") -> None:
     rl.setContentsMargins(0, 0, 0, 0)
     rl.setSpacing(theme.Spacing.xs)
     combo = QComboBox(row)
-    for col, label in enumerate_properties(ctx):
+    for col, label in page_properties(ctx):
         combo.addItem(label, userData=col)
     if column:
         idx = combo.findData(column)
@@ -404,26 +473,73 @@ def _sort_key(s: str):
     return fov_sort_key(s)
 
 
+def refresh_rows(ctx, *, say: bool = True) -> dict[str, list[str]]:
+    """Remove the criteria and sort rows whose column is gone, rebuild every row's menu, and say what was removed.
+
+    Called by the sidebar refresh (page shown) and, with *say* false, by :func:`apply_for_selection` before a Split
+    View re-collect, so a selection change there never applies a criterion on a column that no longer exists; that
+    caller hands the returned removal sentences (``{"criteria_rows": [...], "sort_rows": [...]}``) to the collect,
+    which says them with its result.
+
+    A row's field is **gone** (user rulings Q187, Q189, Q190) when it is a ratio no longer defined (a ratio is a
+    definition, not a column of any well, so judging one reads nothing), or when no loaded well of the dataset has its
+    column (``collect.dataset_columns``). Hiding groups or narrowing the selection never removes a row. A row on a
+    column the picker's one probed well lacks but another loaded well has is kept, and its field is recorded in
+    ``kept_fields`` so ``collect.page_properties`` offers it in every criteria row, a new criteria row and the sort
+    picker. Every row is decided before any menu is rebuilt. One status line (``controller.rows_note``) carries every
+    sentence, criteria first, since a second call would replace the first; it adds user ruling Q195's sentence for a
+    gallery that was collected and came up empty, never before a Generate. A row is never re-targeted to another field: keeping it on the first
+    entry would keep its bounds (or its order) on a different measurement.
+    """
+    rt = ctx.runtime.cell_browser
+    rt.kept_fields = {}
+    offered = {col for col, _label in sort_field_options(ctx)}
+    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    in_dataset: set[str] | None = None              # read lazily, and never for a ratio
+    kept: dict[str, str] = {}
+    removed: dict[str, list[str]] = {"criteria_rows": [], "sort_rows": []}
+    for rows_name, noun in (("criteria_rows", "Criterion"), ("sort_rows", "Sort")):
+        for entry in list(getattr(rt, rows_name, None) or []):
+            combo = entry[0]
+            cur = combo.currentData()
+            if not cur or cur in offered:
+                continue
+            if cur in kept:
+                continue
+            if is_ratio_key(cur):
+                exists = cur in ratios
+            else:
+                cols = field_columns(cur)
+                if cols is None:
+                    continue
+                if in_dataset is None:
+                    in_dataset = dataset_columns(ctx)
+                exists = any(c in in_dataset for c in cols)
+            if exists:                              # another loaded well has it: keep the row on its column
+                kept[cur] = combo.currentText() or str(cur)
+                continue
+            removed[rows_name].append(
+                f"{noun} on {combo.currentText() or str(cur)} removed: that column no longer exists.")
+            _remove_row(ctx, entry, rows_name)
+    rt.kept_fields = kept
+    props = page_properties(ctx)
+    for combo, _lo, _hi in (rt.criteria_rows or []):
+        refill_combo(combo, props)
+    cell_browser_sort_refresh(ctx)
+    if say:
+        st = getattr(rt, "state", None)
+        if st is not None:
+            # Held for after the count if a page is drawing (``say_note``).
+            ctl.say_note(ctx, ctl.rows_note(ctx, st, removed))
+    return removed
+
+
 def cell_browser_sidebar_refresh(ctx) -> None:
     """Repopulate criteria property combos + timepoint/FOV options from the
     current dataset + selection (called on tab show / dataset load)."""
     _refresh_source_items(ctx)
-    # property combos
-    props = enumerate_properties(ctx)
-    for combo, _lo, _hi in (ctx.runtime.cell_browser.criteria_rows or []):
-        cur = combo.currentData()
-        combo.blockSignals(True)
-        combo.clear()
-        for col, label in props:
-            combo.addItem(label, userData=col)
-        if cur:
-            idx = combo.findData(cur)
-            if idx >= 0:
-                combo.setCurrentIndex(idx)
-        combo.blockSignals(False)
-
-    # sort-key field combos (well / timepoint / fov / metrics)
-    cell_browser_sort_refresh(ctx)
+    # criteria and sort rows: drop the ones whose column is gone, rebuild every menu, say what went
+    refresh_rows(ctx)
 
     # gate picker (prune removed gates, refresh the count label)
     _refresh_gate_choices(ctx)

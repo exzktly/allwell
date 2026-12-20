@@ -56,6 +56,8 @@ class CellBrowserState:
     want_page_size: int = DEFAULT_PAGE_SIZE
     #: A page is being composed by the worker; "Load next" is greyed meanwhile.
     loading_page: bool = False
+    #: A status note (a removed row) to say after the count once the drawing page finishes (``controller.say_note``).
+    pending_note: str = ""
     cells: list[CellDescriptor] = field(default_factory=list)
     #: Generate has run, so an empty ``cells`` is a result (an edit may bring a cell back), not a gallery never made.
     generated: bool = False

@@ -110,16 +110,124 @@ class CellDescriptor:
     spot_count: int | None = None
 
 
+def _probe_wells(ctx) -> list[str]:
+    """The wells whose columns describe the page: the gallery's own wells, else every loaded well.
+
+    What the property picker describes (``_sample_df``), and it is the gallery's: :func:`cell_browser_source_wells`
+    follows the visible groups in group mode and the plate selection otherwise, so a stale ``selected_wells`` under
+    groups cannot decide which properties are offered. It falls back to every loaded well when that is empty (every
+    group hidden), so the picker still describes the dataset. Whether a row's column is *gone* is a different question,
+    asked of the whole dataset (:func:`dataset_columns`).
+    """
+    return cell_browser_source_wells(ctx) or list(ctx.state.dataset.well_paths.keys())
+
+
 def _sample_df(ctx) -> pd.DataFrame | None:
-    """The first selected (else first loaded) well's frame, for column probing."""
-    sel = [lbl for lbl in ctx.state.selection.selected_wells
-           if lbl in ctx.state.dataset.well_paths]
-    order = sel or list(ctx.state.dataset.well_paths.keys())
-    for lbl in order:
+    """The first of :func:`_probe_wells` with rows, for column probing."""
+    for lbl in _probe_wells(ctx):
         df = get_rows(ctx, lbl)
         if df is not None and not df.empty:
             return df
     return None
+
+
+def dataset_columns(ctx) -> set[str]:
+    """Every column present in any loaded well of the dataset: the basis for calling a criterion's or sort key's
+    column gone.
+
+    The whole dataset, not the gallery's wells (user ruling Q190): hiding a group or narrowing the selection must
+    never delete a row, so a column is gone only when no well of the dataset has it. Each well is answered by
+    ``narrow_rows.well_column_names``, a held frame's columns or else its current Parquet cache's schema, so on a
+    dataset whose caches are current this reads no rows; a well with no current cache (no pyarrow, or a CSV changed
+    since its cache was written) is read whole, once, and its cache written. The caller asks only when a row's column
+    is missing from the picker, which describes one well."""
+    from review.data.narrow_rows import well_column_names
+
+    cols: set[str] = set()
+    for lbl in list(ctx.state.dataset.well_paths.keys()):
+        cols |= well_column_names(ctx, lbl)
+    return cols
+
+
+#: Sort fields that are image dimensions rather than measured properties, and the columns that carry each (``None``:
+#: always present). Never offered as a criterion.
+INTRINSIC_SORT_FIELDS: dict[str, tuple[str, ...] | None] = {
+    "well": None,
+    "timepoint": ("timepoint_hours", "timepoint"),
+    "fov": ("fov",),
+}
+
+
+def field_columns(field: str) -> tuple[str, ...] | None:
+    """The columns whose presence makes a criterion column or sort field exist (``None``: it always exists)."""
+    if field in INTRINSIC_SORT_FIELDS:
+        return INTRINSIC_SORT_FIELDS[field]
+    return (field,)
+
+
+def _kept_fields(ctx) -> dict[str, str]:
+    """Fields rows are on that the picker's one probed well lacks but another loaded well has (``field -> label``),
+    as the last sidebar refresh decided them (``criteria_view.refresh_rows``)."""
+    rt = getattr(ctx.runtime, "cell_browser", None)
+    return dict(getattr(rt, "kept_fields", None) or {}) if rt is not None else {}
+
+
+def page_properties(ctx) -> list[tuple[str, str]]:
+    """The criteria picker's ``[(column, label)]``: :func:`enumerate_properties` (one probed well) plus every measured
+    column a row is on that another loaded well has. The one list the criteria rows, a newly added criterion row and
+    the sort picker offer, so a column kept for one row can be chosen everywhere."""
+    out = enumerate_properties(ctx)
+    have = {col for col, _l in out}
+    for col, label in _kept_fields(ctx).items():
+        if col not in have and col not in INTRINSIC_SORT_FIELDS:
+            out.append((col, label))
+            have.add(col)
+    return out
+
+
+def no_match_sentence(label: str) -> str:
+    """User ruling Q195's sentence for a criterion whose column no well the gallery draws from has."""
+    return f"No cells match: the selected wells have no {label} column."
+
+
+def absent_criteria(ctx, criteria) -> list[str]:
+    """The labels of the *criteria* (``Criterion`` list) that match nothing because no well the gallery draws from has
+    their column (user ruling Q195), in order.
+
+    Only a criterion that filters (a bound set: ``_passes_criteria`` ignores one with neither), on a measured column (a
+    ratio is a definition the picker always offers), with at least one well in the gallery. The caller decides that the
+    Source is Criteria (a gate or a saved set ignores the criteria). A column the picker offers is in its probed well,
+    the first of the gallery's, so the gallery wells' column names (``narrow_rows.well_column_names``: held frames,
+    else Parquet schemas) are read only for a criterion off the picker. Labels are the picker's
+    (:func:`page_properties`), else :func:`property_label` when a selection changed since the last refresh."""
+    from review.domain.ratio_models import is_ratio_key
+
+    asked = [c for c in criteria if (c.lo is not None or c.hi is not None) and not is_ratio_key(c.column)]
+    if not asked:
+        return []
+    props = page_properties(ctx)
+    offered = {col for col, _label in enumerate_properties(ctx)}
+    asked = [c for c in asked if c.column not in offered]
+    if not asked:
+        return []
+    wells = cell_browser_source_wells(ctx)
+    if not wells:
+        return []
+    from review.data.narrow_rows import well_column_names
+
+    present = set().union(*(well_column_names(ctx, w) for w in wells))
+    labels = dict(props)
+    return [labels.get(c.column) or property_label(c.column) for c in asked if c.column not in present]
+
+
+def property_label(col: str) -> str:
+    """The picker's label for a measured column it does not list now (the probed well lacks it): the same naming
+    :func:`enumerate_properties` gives each family."""
+    if col.startswith("shape_"):
+        from review.domain.size_classes import shape_column_label
+        return shape_column_label(col)
+    parts = split_metric_col(col)
+    return parts[2] if parts else col
 
 
 def cell_browser_channels(ctx) -> list[str]:
@@ -152,15 +260,13 @@ def enumerate_properties(ctx) -> list[tuple[str, str]]:
             for key in intensity_keys():
                 col = f"{ch}_{key}"
                 if col in df.columns:
-                    parts = split_metric_col(col)
-                    out.append((col, parts[2] if parts else col))
+                    out.append((col, property_label(col)))
         for ch in detect_smfish_channels(df):
             col = f"{ch}_smfish_count"
             parts = split_metric_col(col)
             out.append((col, parts[2] if parts else f"{ch.upper()} (spots)"))
-        from review.domain.size_classes import shape_column_label
         for col in detect_shape_features(df):
-            out.append((col, shape_column_label(col)))
+            out.append((col, property_label(col)))
     # Ratios are virtual columns (no df column); offer every defined ratio.
     ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     for key, ratio in ratios.items():
@@ -180,17 +286,17 @@ def sort_field_options(ctx) -> list[tuple[str, str]]:
     """Ordered ``[(field, label)]`` for the sort-key picker.
 
     The intrinsic image dimensions (Well, plus Timepoint / FOV when the dataset
-    has them) followed by every measured property (``enumerate_properties``), so
+    has them, or a sort row is kept on one another loaded well has) followed by every property the criteria
+    picker offers (``page_properties``), so
     a sort key can be any of well / timepoint / filter value / metric value.
     """
     df = _sample_df(ctx)
+    kept = _kept_fields(ctx)
     out: list[tuple[str, str]] = [("well", "Well")]
-    if df is not None:
-        if "timepoint_hours" in df.columns or "timepoint" in df.columns:
-            out.append(("timepoint", "Timepoint"))
-        if "fov" in df.columns:
-            out.append(("fov", "FOV"))
-    out.extend(enumerate_properties(ctx))
+    for field, label in (("timepoint", "Timepoint"), ("fov", "FOV")):
+        if (df is not None and any(c in df.columns for c in INTRINSIC_SORT_FIELDS[field])) or field in kept:
+            out.append((field, label))
+    out.extend(page_properties(ctx))
     return out
 
 

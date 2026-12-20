@@ -22,10 +22,16 @@ The cells, each in a nanowell of its own, chosen so that the plausible wrong ans
 
 Every other nanowell is empty and must count 0. Each tile is sharp on plane 3, so "the locating plane" is a plane the run found rather than the first.
 
-The runs use ``--nanowell_segment_scale tile``: the default (``levelled``) sets everything outside each nanowell's
-interior circle flat before the segmenter sees it, so a cell can never have a centroid outside the circle there and the
-leaning cell could not tell a first-plane centroid from the voxel mean. A, P1, P2 and S lie inside their circles and read
-the same under either scale.
+Most runs use ``--nanowell_segment_scale tile``; one test (``test_the_default_segmenter_scale_gives_the_same_counts_and_
+fluorescence``) runs at the default, and both exist for a reason. The default (``levelled``) sets everything outside each
+nanowell's interior circle flat before the segmenter sees it, so a cell can never have a centroid outside the circle there
+and the leaning cell could not tell a first-plane centroid from the voxel mean: the tile-scale runs are where that cell
+(and the Break-it of taking the first plane's centroid) is measured. The default-scale run is what a person who never
+opens the option gets, and it must count and measure the other cells the same. A, P1, P2 and S lie inside their circles
+and read the same under either scale; the leaning cell's volume does not (the default clips it).
+
+``--nanowell_empty_well A01`` is passed because without a named empty well the run has nothing to take the plate's
+background from and confluence is blank, which the confluence test below reads.
 
 The runs are made once per module (each is seconds) and each test reads what it needs from them.
 """
@@ -42,7 +48,7 @@ import pytest
 from pipeline import nanowell_measure as nm
 from pipeline import nanowell_tiles as ntl
 from tests._nanowell_run_fixture import PX, build_well
-from tests._nanowell_stack import paint_cell_3d, stack_tiles, write_stack_archive
+from tests._nanowell_stack import paint_cell_3d, stack_tiles, threshold_volume_segmenter, write_stack_archive
 from tests.test_nanowell_registration_reuse import WELL, _run
 from util.acquisition_record import write_record_file
 
@@ -50,9 +56,9 @@ TP = "0h"
 DEPTH = 7
 LOCATING = 3
 Z_STEP_UM = 2.0
-#: What a painted cell adds to the phase stack, a voxel. Measured, not chosen by eye: the tile's background peaks at 1.07
-#: (the nanowell rims) and the stand-in segmenter's threshold is 1.2, so a cell voxel (background 0.35 or more, plus this)
-#: sits at 1.35 or above. A stronger cell is easier to threshold and wrecks the locating plane: with 3.0 two tiles' best
+#: What a painted cell adds to the phase stack, a voxel. Measured, not chosen by eye: the highest background voxel in the
+#: tiles (the nanowell rims) is 1.068 and the lowest painted voxel is 1.337, which are 0.132 below and 0.137 above the
+#: stand-in segmenter's threshold of 1.2, so the threshold separates the two exactly. A stronger cell is easier to threshold and wrecks the locating plane: with 3.0 two tiles' best
 #: focus moved to plane 0, because a cell painted on a blurred plane has sharp edges, and no lattice was then found.
 PHASE_AMOUNT = 1.0
 
@@ -67,16 +73,6 @@ LEAN_ADDRESS = (2, 3)
 LEAN_OFFSET_PX, LEAN_RADIUS_PX = 9.0, 3.0
 #: What each nanowell must count; every other measured nanowell counts 0.
 EXPECTED_COUNTS = {(4, 3): 1, (-5, 4): 2, (0, 0): 1, LEAN_ADDRESS: 1}
-
-
-def _stand_in(level=1.2):
-    """A 3-D threshold segmenter in Cellpose's place: connected voxels above *level* are one cell, planes joined."""
-    def segment(stack, lowhigh=None):
-        from scipy import ndimage
-        return ndimage.label(np.asarray(stack) > level)[0]
-    segment.is_volume = True
-    segment.accepts_range = True
-    return segment
 
 
 def _lean_paints():
@@ -141,17 +137,22 @@ class Runs:
     def __init__(self, plate):
         self.plate, self.done = plate, {}
 
-    def _make(self, key, plate_dir, *flags):
+    def _make(self, key, plate_dir, *flags, scale="tile"):
         if key not in self.done:
             with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(nm, "cellpose_volume_segmenter", lambda *a, **k: _stand_in())
+                mp.setattr(nm, "cellpose_volume_segmenter", lambda *a, **k: threshold_volume_segmenter(1.2))
                 self.done[key] = _run(mp, plate_dir, f"out_{key}", "--nanowell_empty_well", WELL,
-                                       "--nanowell_segment_scale", "tile", *flags)
+                                       *(("--nanowell_segment_scale", scale) if scale else ()), *flags)
         return self.done[key]
 
     def volume(self, *flags):
         key = "volume" + "".join(flags).replace(":", "_")
         return self._make(key, self._stacks(), "--z_handling", "volume", *flags)
+
+    def volume_at_default_scale(self, *flags):
+        """The volume run with no ``--nanowell_segment_scale``: what a person who never opens that option gets."""
+        return self._make("volume_default_scale" + "".join(flags).replace(":", "_"), self._stacks(), "--z_handling", "volume",
+                          *flags, scale=None)
 
     def stacks_without_handling(self):
         return self._make("stacks_two_d", self._stacks())
@@ -202,14 +203,14 @@ def test_the_fixture_makes_the_wrong_counts_differ_from_the_right_one(plate):
     assert ndimage.label(mask.any(axis=0))[1] == 1
 
 
-def test_the_painted_cells_are_where_the_cases_need_them(plate):
+def test_the_painted_cells_are_where_the_cases_need_them(plate, runs):
     """A cell of one plane would make a per-plane count and a 3-D count agree; each case here spans the planes it should.
     And the leaning cell is one whose first plane and whole body disagree about which nanowell it is in: inside the crop a
     segmenter is given (1.2 of the radius) the first plane's mean is beyond the counting circle (0.9 of the radius) and the
     voxel mean is well inside it."""
     planes = {name: sorted(set(z.tolist())) for name, z in plate.truth.items()}
     assert planes == {"A": [2, 3, 4], "P1": [0, 1], "P2": [5, 6], "S": [2, 3, 4]}
-    radius = 49.3                                           # the fitted radius the runs below report for every nanowell
+    radius = float(_sites(runs.volume("--z_step_um", str(Z_STEP_UM)))[LEAN_ADDRESS]["radius_um"])    # its fitted radius (49.07)
     tile = next(t for t, (left, top) in plate.rendered.true_left_top_um.items()
                 if left <= plate.lean_site[0] - 60 and plate.lean_site[0] + 60 <= left + plate.rendered.plan.extent_um[0]
                 and top <= plate.lean_site[1] - 60 and plate.lean_site[1] + 60 <= top + plate.rendered.plan.extent_um[1])
@@ -242,21 +243,48 @@ def test_known_counts_per_nanowell(runs):
 
 
 def test_known_integrated_fluorescence_over_the_volume(runs, plate):
-    """``GFP_integrated`` is the painted excess summed over every voxel of the cell, in every plane: 5 a voxel for A, and
-    5 a voxel of P1 plus 8 a voxel of P2 for their nanowell (each excess is its own, so the two cannot be swapped). The
-    painter paints whole voxels, and the phase threshold finds exactly those, so for a nanowell held whole by one tile the
-    answer is exact. The seam's is read from the blend of four tiles, which interpolates its edge voxels: it is held to
+    """``GFP_integrated`` is, per nanowell, the fluorescence over its interior in every plane less each plane's own floor
+    (``pipeline.nanowell_measure``'s site fluorescence), summed over the planes; the floor here is the flat 10 a plane
+    (x plane number + 1) the stacks carry, so what is left is the painted excess: 5 a voxel for A, and 5 a voxel of P1 plus
+    8 a voxel of P2 for their nanowell. That read does not depend on the segmentation at all, so its exactness says the
+    painter's voxel counts and the planes read are right, not that the segmenter found the voxels. The total cannot tell
+    P1 from P2 (they have the same number of voxels), so the per-cell ``GFP_mean_intensity`` is asserted too: the cell
+    on planes 0-1 (P1, floor 15, excess 5) is 20.0 and the one on planes 5-6 (P2, floor 65, excess 8) is 73.0, A (planes
+    2-4, floor 40, excess 5) is 45.0. Swapping the two excesses gives 23.0 and 70.0. The seam's is read from the blend of four tiles, which interpolates its edge voxels: it is held to
     6 % (measured 1.3 %), as the same fused read is in ``test_zstack_nanowell_volume.py``. The leaning cell was painted
     into no fluorescence stack, and every empty nanowell is 0."""
-    sites = _sites(runs.volume("--z_step_um", str(Z_STEP_UM)))
+    out = runs.volume("--z_step_um", str(Z_STEP_UM))
+    sites = _sites(out)
     voxels = {name: int(len(z)) for name, z in plate.truth.items()}
     got = {a: float(r["GFP_integrated"]) for a, r in sites.items() if r["n_cells"] != ""}
     assert got[(4, 3)] == pytest.approx(5.0 * voxels["A"], abs=1e-6)
     assert got[(-5, 4)] == pytest.approx(5.0 * voxels["P1"] + 8.0 * voxels["P2"], abs=1e-6)
     assert got[(0, 0)] == pytest.approx(5.0 * voxels["S"], rel=0.06)
     assert got[LEAN_ADDRESS] == 0.0
+    cells = _cells(out)
+    pair = _in_nanowell(cells, (-5, 4)).sort_values("centroid_z_um")
+    assert pair["GFP_mean_intensity"].tolist() == pytest.approx([20.0, 73.0], abs=1e-6), "P1 (planes 0-1) then P2 (planes 5-6)"
+    assert _in_nanowell(cells, (4, 3))["GFP_mean_intensity"].tolist() == pytest.approx([45.0], abs=1e-6)
     elsewhere = {a: v for a, v in got.items() if a not in (*(c[0] for c in CELLS.values()), LEAN_ADDRESS)}
     assert len(elsewhere) > 100 and set(elsewhere.values()) == {0.0}
+
+
+def test_the_default_segmenter_scale_gives_the_same_counts_and_fluorescence(runs, plate):
+    """The run a person gets with ``--nanowell_segment_scale`` left alone (``levelled``, not the tile-scale the other tests
+    use so the leaning cell can be told apart): every nanowell's ``n_cells`` is the painted count, and the integrated
+    fluorescence of A, the stacked pair and the seam is what the tile-scale run gives. (The leaning cell's volume differs
+    at this scale, which clips it; it is counted once and holds no fluorescence either way.)"""
+    out = runs.volume_at_default_scale("--z_step_um", str(Z_STEP_UM))
+    assert "segment_scale" in json.loads((out / "nanowells" / f"{WELL}_grid.json").read_text())["settings"], (
+        "the run was made at the default scale, which the grid records")
+    sites = _sites(out)
+    measured = {a: r for a, r in sites.items() if r["n_cells"] != ""}
+    assert len(measured) > 100 and set(EXPECTED_COUNTS) <= set(measured)
+    assert {a: int(r["n_cells"]) for a, r in measured.items()} == {a: EXPECTED_COUNTS.get(a, 0) for a in measured}
+    voxels = {name: int(len(z)) for name, z in plate.truth.items()}
+    assert float(measured[(4, 3)]["GFP_integrated"]) == pytest.approx(5.0 * voxels["A"], abs=1e-6)
+    assert float(measured[(-5, 4)]["GFP_integrated"]) == pytest.approx(5.0 * voxels["P1"] + 8.0 * voxels["P2"], abs=1e-6)
+    assert float(measured[(0, 0)]["GFP_integrated"]) == pytest.approx(5.0 * voxels["S"], rel=0.06)
 
 
 def test_known_cell_volumes_and_z_centres(runs, plate):

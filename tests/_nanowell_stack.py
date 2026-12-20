@@ -172,3 +172,13 @@ def write_stack_archive(path, phase: dict, *, well="A01", fluor: dict | None = N
                 else:
                     imwrite(str(tif), np.asarray(array, dtype=np.float32))
                 zf.write(tif, f"exp_{channel}_{well}_{tile}_{timepoint}.tif")
+
+
+def threshold_volume_segmenter(level: float):
+    """A stand-in for Cellpose's 3-D segmenter that tests share: the stack's connected voxels above *level* are cells,
+    planes joined (3-D connectivity), and it advertises what the real one does (``is_volume``, ``accepts_range``)."""
+    def segment(stack, lowhigh=None):
+        return ndimage.label(np.asarray(stack) > level)[0]
+    segment.is_volume = True
+    segment.accepts_range = True
+    return segment

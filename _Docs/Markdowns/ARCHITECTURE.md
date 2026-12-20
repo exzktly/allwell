@@ -1235,7 +1235,7 @@ caches) and `pinned_plane_token` / `pinned_z_view` read the snapshot once one ex
 hover's frame cache is keyed on it. A restore that clamped a saved plane also leaves
 `ImageTableState.plane_clamp`, which Generate's status line repeats
 (`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. On a whole-volume dataset the label image follows the pin too: `image_compose._load_mask_array` reads a plane as Segmentation does
-(the page of the chip's acquisition plane, `frame_load.acquisition_plane`, the one page-to-plane step Segmentation's raw read and Tracking's frames take too, numbered through the shared `dataset_dims.source_numbering` with the page count of the raw member of the *row's own channel* (`_page_numbers`), so a shown channel the run did not quantify, with another depth, is not read at another plane's page, `frame_load.load_mask_array(plane=)`, then `volume_mask.edit_mask` for the saved corrections) and a
+(the chip's page maps to an acquisition plane by `frame_load.acquisition_plane`, the one page-to-plane step Segmentation's raw read and Tracking's frames take too, and the label stack is read at that plane, numbered through the shared `dataset_dims.source_numbering` with the page count of the raw member of the *row's own channel* (`_page_numbers`), so a shown channel the run did not quantify, with another depth, is not read at another plane's page, `frame_load.load_mask_array(plane=)`, then `volume_mask.edit_mask` for the saved corrections) and a
 projection through `volume_mask.projection` (the maximum of the edited stack's planes for the labels, and each cell's own footprint as the
 outline, which `_load_mask_outline` hands `_compose_image_table_rgb(outline=)`), with the excluded cells removed from the stack before the
 outline is found; a plane the run did not measure has no label image. A pinned plane or projection is look-only (displayed against
@@ -10164,7 +10164,7 @@ The whole stack is held in the state as no range (`z_range` is `None`), never as
 and a flat plate leaves no setting behind; boxes the person sets back to the stack's ends count as the whole stack too
 (`z_range_is_whole`, `ZStackSection._z_is_whole`). A restore that cannot be done as recorded is said in the card's restore label, in
 either order (before or after the scan answers): a range beyond the stack is clamped, a malformed range or a non-integer plane
-index is reported, and a handling the card does not offer (`planes`, *Each plane separately*, or anything else) is replaced by Max projection with a
+index is reported, and a handling the card does not offer (`planes`, *each plane separately*, or any other value) is replaced by Max projection with a
 sentence naming it. The notes are held with the settings they were said of and disappear when one changes. The input scan does no
 GUI-thread I/O for the card: `ZProbe.planes_kept` (the acquisition indices every timepoint of the record kept) and
 `ZProbe.planes_subset` (any timepoint kept only some planes) and `ZProbe.acquired_planes` (the record's `z_planes`, the acquired
@@ -14492,7 +14492,7 @@ reproduce. The GPU figure is `VOLUME_GPU_PEAK_BYTES` of the run's key: `cellpose
 but 2,345 MB while each worker loads the model, and the load is the higher) for native 3-D on crops, the field's key otherwise, chosen by `zstack_volume.nanowell_crops_key`, which
 `fit_volume_workers` (the cap on wells in parallel) calls too, so the sentence and the run state one number. The GPU holds one crop
 at a time per worker (`serialised` segmenter, `segment_many` looping), so the tile threads inside a worker have no GPU limit of
-their own. No host memory is stated: M8 recorded none. The Analyze preflight (`analyze.nanowell_preflight._stack_warnings`, through
+their own. No host memory is stated: the `m8` case of `pipeline/zstack_measure.py` recorded none. The Analyze preflight (`analyze.nanowell_preflight._stack_warnings`, through
 `_volume_warnings`) adds `analyze.z_cost.nanowell_volume_sentence` of that cost when the handling is `volume`, over the planes the
 card keeps (`measured_pages` of `zstack_volume.volume_args`, which the Z card's cost also builds its arguments with), and the Z
 card's own per-field cost line is not shown in nanowell mode. The CLI and the Analyze card accept Whole volume with a nanowell run;
@@ -18101,7 +18101,7 @@ noted:
   for a plane of known pixel size, `None` otherwise; a method that needs no length ignores it). `_foreground(img, method, scale)` is the
   one function the plane and the whole-volume segmenter both call, it looks the method up there, and nothing else in the module chooses
   a threshold: `tests/test_classical_foreground_registry.py` holds that by AST (`threshold_otsu` / `threshold_li` are referenced only
-  inside a function the registry names). The methods: `otsu` (`threshold_otsu`, what the segmenter used before P22), `li`
+  inside a function the registry names). The methods: `otsu` (`threshold_otsu`, the segmenter's threshold), `li`
   (`skimage.filters.threshold_li`, CellProfiler's default global threshold, no starting value or tolerance passed: it iterates from
   the image's mean to a tolerance derived from the image itself, so it is deterministic) and `li_otsu_switch` (Li's foreground, unless
   it covers more than `FOREGROUND_SWITCH_FRACTION` = 0.2 of the smoothed image, then Otsu's, logging that it did; on a sparse field
@@ -18140,9 +18140,9 @@ noted:
   `What differs: the classical segmenter's threshold method.` and never mixes the two. A run with no pixel size adds no seeding, so its key
   differs from the one earlier builds recorded only by that threshold entry. The seeding is derived from the input folder's acquisition record, so every caller that takes the key
   without running the pipeline takes it through `pipeline.cli_args.run_options_from_argv`, which applies the same `derive_run_settings`
-  (`resolve_volume_plan`, then `run_classical_seeding`) to the local `--input_dir`: `settings_key_from_argv`, and through it the remote client's
-  `finished_here`, `refuse_remote_mixed_incremental` and `_settings_stamps`. Over the flags as typed the client's key lacked the record's pixel
-  size (a volume run's too) and so differed from the key the host recorded.
+  (`resolve_volume_plan`, then `run_classical_seeding`, then `resolve_background_radius`) to the local `--input_dir`: `settings_key_from_argv`, and through it the remote client's
+  `finished_here`, `refuse_remote_mixed_incremental` and `_settings_stamps`. Over the flags as typed the client's key would lack the record's pixel
+  size (a volume run's too) and differ from the key the host recorded.
 - `cellpose_labelfree` — the **only** label-free method: a Cellpose-SAM (`cpsam`)
   preset that segments the channel marked **Phase**. The Phase
   channel is designated by a per-row checkbox (`analyze.tab._phase_token()`,
@@ -19383,7 +19383,7 @@ projection is the maximum of the planes' labels plus the stack itself, from whic
 (`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the film's puts its *Show* choice in the page's control band, which `tab_view` registers under
 `viewer_view.BAND_KEY`, as `viewer_view.PHONE_SHOW_KEY`, shown in the phone's Controls sheet only, and the editor, a desk window, has none; the editor's sits in a row of its own above its frame bar,
 `FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor
-edits the plane on show through V5's API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
+edits the plane on show through `review.domain.z_view`'s plane API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
 cell's label is minted against the whole original stack (`_frame_masks.original_stack`), the preview judges the whole edited stack
 with each page's acquisition plane (`mask_preview_compute.preview(..., planes_of)`), an erase sends a `delete` with no plane (it removes the cell from every plane) and says so with `volume_mask.delete_note`, the sentence Segmentation's delete says (`_frame_masks.delete_note`), and under a projection the mask tools are
 disabled with `z_note_compute.PROJECTION_EDIT` (the link tools stay). `film_compute.enlarge` and `outline_and_halo` stay two-dimensional:
@@ -25745,22 +25745,22 @@ per-field checkpoints, resume). The path, in order:
   a nucleus channel (`--cellpose_nuclei_channel`, picked by `pipeline.cellpose.nucleus_channel`, the same function the 2-D
   dispatch uses) stacked on a last axis with `channel_axis=-1` (`channels=[1, 2]` before Cellpose 4). `linked` is Cellpose's own
   stitching of each plane's masks (`do_3D=False, stitch_threshold=0.5, z_axis=0`, no scale needed), not the orchestrator's
-  per-plane segmenter and `link_planes`. A stack must always be given one of the two: M2 found that Cellpose returns a single
+  per-plane segmenter and `link_planes`. A stack must always be given one of the two: the `m2` case of `pipeline/zstack_measure.py` found that Cellpose returns a single
   2-D label image for a stack given neither, which `segment_volume` refuses by shape. The call is outside `_deliberate_batch`, so
-  Cellpose's "3D stack used" warning is heard. M2 (an NVIDIA L4) measured native 3-D at 20 to 50 times the time
+  Cellpose's "3D stack used" warning is heard. The `m2` case (on an NVIDIA L4) measured native 3-D at 20 to 50 times the time
   and less accuracy than the stitched planes on both CHO and an 11 x 2048 x 2048 rendered stack; native 3-D is the default
   because it was chosen with those numbers in front of the person who chose it. With no Z step or pixel size the plan falls back to
   `linked` like every engine and the `z` block says so (Cellpose needs no scale for stitching). The workers are sized on
   `cellpose_3d` or `cellpose_stitched` (`fit_workers`, `pipeline.parallelism.volume_worker_cap`). The host bytes per worker for `cellpose_3d` are
-  `VOLUME_PEAK_FACTOR` (20, the linked copies of the group) times the group plus `CELLPOSE_3D_BYTES_PER_VOXEL` (135, from M2's 18.7 GB
+  `VOLUME_PEAK_FACTOR` (20, the linked copies of the group) times the group plus `CELLPOSE_3D_BYTES_PER_VOXEL` (135, from the `m2` case's 18.7 GB
   over 33 x 2048 x 2048 resampled voxels) times the voxels Cellpose resamples the field to (`cellpose_resampled`: the planes times the plan's
   anisotropy, the whole volume scaled by 30 / diameter on every axis when a diameter is set); the run and the preflight both take the anisotropy from
-  the plan. The GPU bound is `len(free) x floor(smallest free / VOLUME_GPU_PEAK_BYTES)`, since workers go round-robin over the GPUs (4.5 GB, M2's
+  the plan. The GPU bound is `len(free) x floor(smallest free / VOLUME_GPU_PEAK_BYTES)`, since workers go round-robin over the GPUs (4.5 GB, the `m2` case's
   3.4 GB allocated peak with a margin for the allocator's reserve); the smaller of the host and GPU bounds wins, and the sentence names which
   ("to fit GPU memory" or "to fit memory"), also when the group's size could not be read. Native 3-D's time is 0.049 to 0.052 s per network tile over
-  `cellpose_3d_tiles` (the resampled volume's Z slices of Y x X tiles plus its X and Y slices, a tile being 256 px with 20% overlap), which reproduces M2's
-  plate (2,304 s), CHO (151.8 s) and M8's crops (17.3 s at 5 planes, 18.2 s at 11) within 5%; the stitched planes (`cellpose_stitched`, host
-  factor 20, provisional: M2 recorded no host peak for it; GPU 2.0 GB) are linear in the planes. An out-of-memory error in 3-D is the field's failure (`errors/`), not retried at a smaller batch.
+  `cellpose_3d_tiles` (the resampled volume's Z slices of Y x X tiles plus its X and Y slices, a tile being 256 px with 20% overlap), which reproduces the `m2` case's
+  plate (2,304 s), CHO (151.8 s) and the `m8` case's crops (17.3 s at 5 planes, 18.2 s at 11) within 5%; the stitched planes (`cellpose_stitched`, host
+  factor 20, provisional: the `m2` case recorded no host peak for it; GPU 2.0 GB) are linear in the planes. An out-of-memory error in 3-D is the field's failure (`errors/`), not retried at a smaller batch.
 - **Segment and link, `linked`** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
   are linked by `pipeline/zstack_link.link_planes`: only adjacent measured planes are compared (no gap is bridged), pairs
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on
@@ -29295,7 +29295,7 @@ you're in before you type the command.
   `pytest_collection_modifyitems` auto-marks these `slow`, precisely so the fast
   lane skips them.
 - **Every page, every screen, with data** (`tests/test_every_page_renders.py`, slow
-  lane, about 78 minutes at its default of three cases at a time for the first six datasets, ~42 for the first five and ~36 for `cho` (CLAUDE.md §2 gives the parts), with `tracked-volume`'s 558 s on top and the `tracked` dataset's cases in no figure; 197 tests (49 cases × 4 tests + 1)). Qt's offscreen screen is an 800×800 square, which is no screen a
+  lane, about 87 minutes at its default of three cases at a time: ~42 for `mini`, `nanowell`, `images`, `stacks` and `tracked` (35 cases), ~36 for `cho`, ~9 for `tracked-volume` (558 s); 197 tests (49 cases × 4 tests + 1)). Qt's offscreen screen is an 800×800 square, which is no screen a
   person has, so a full-app test run on it says nothing about how a page fits one.
   `tests/_screens.py::FakeScreen` makes every `QScreen` report a chosen
   rectangle — the desk 1640×980, a phone upright 432×936, a phone sideways 936×432,
@@ -29373,8 +29373,8 @@ you're in before you type the command.
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the one finding the `stacks` dataset still has, with its measured reason: smFISH on a sideways phone, where the page's content asks for
-  453 px of the 432 the screen has, in the page's own stack (the status line wraps and no longer widens the page). The Cell Browser's Z note
-  and Segmentation sideways were fixed and hold no entry.
+  453 px of the 432 the screen has, in the page's own stack (the status line wraps and does not widen the page). The Cell Browser's Z note
+  and Segmentation on a sideways phone fit and hold no entry.
   `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
   `cho` is the public Fluo-N3DH-CHO stacks (`_page_datasets.cho_plate`: well A01, fields f0 and f1, three
   timepoints, five planes, built through Zip Loose Folder and run through the real `process_microscopy.py` at
@@ -29917,7 +29917,7 @@ indefinitely with nothing to report it — several did, each one a `ctx`-taking
 function called with the raw app from the day that function migrated.
 
 **The every-page test has runners of its own.** `tests/test_every_page_renders.py` is
-49 app constructions (seven datasets × seven screens), about 87 minutes of work on four
+49 app constructions (seven datasets × seven screens), about 87 minutes of wall time at three cases at a time on four
 CPUs, more than a shard's 30-minute batch cap (`SLOW_BATCH_TIMEOUT`), so
 `scripts/test_slow.sh` leaves it out of the round-robin (`SEPARATE_FILES`) and runs it
 through `--only tests/test_every_page_renders.py -k <cases>`. `slow-lane.yml`'s matrix
@@ -30074,7 +30074,7 @@ and its stack positions are told apart and an uneven cut gives a fraction), each
 `path_um` and `net_um`; the distances are three-dimensional when the pixel size and the Z step are both given, in XY when only the
 pixel size is, and `None` without a pixel size. They are derived by arithmetic in the fixture and never through `pipeline.track_tables`
 (a test walks the fixture's source and holds that: no import and no name bound to `pipeline`, under any alias, inside the answer functions, save `EDGE_MARGIN_PX`), and the self-test checks them against the voxels the fixture wrote, measured with numpy,
-against a hand-worked table for two cells, and against the real reader (`pipeline.tracking.read_field_stacks`). The fixture's links file carries `z_index` (the raw centroids it is built from have a `z` column, so `track_tables.add_positions` passes it on) and does not carry the micrometre columns (`step_um`, `path_um`, `net_um`, `mean_step_um`): those are what `pipeline/tracking.py` adds from the acquisition record's scales, so `expected` is the only place the fixture states them. The files are written through `track_tables`, which refuses a column or key it does not know. The scorer
+against a hand-worked table for two cells, and against the real reader (`pipeline.tracking.read_field_stacks`). The fixture's links file carries `z_index` (the raw centroids it is built from have a `z` column, so `track_tables.add_positions` passes it on) and no micrometre column: `step_um` (links) and `path_um`, `net_um`, `mean_step_um` (tracks) are never written to a file; `pipeline.track_tables` derives them on read from the record's `um_per_px` and `um_per_plane_index`, so `expected` is the only place the fixture states the distances. The files are written through `track_tables`, which refuses a column or key it does not know. The scorer
 `tests/_ctc_score.py` has a volume form of detection, `volume_detection_matches` (a marker is matched by the run object covering more than
 half of its voxels), which the volume case of `tests/test_zstack_public_tracking.py` uses: it runs the public CHO dataset at `--z_handling volume` with tracking, asserts that the track record names `ctc` as the model that linked (a whole-volume run is linked with `ctc` whichever model is asked for), and prints the scores without a pass mark. It skips, with the reason, where no interpreter has Torch and Trackastra or the `ctc` weights are absent.
 

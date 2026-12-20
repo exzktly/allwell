@@ -482,7 +482,7 @@ a subagent:
    watch that stops or a notification that is lost. Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its ~78 minutes plus margin. The
+   and for the every-page render test its ~87 minutes plus margin. The
    check-in's message says to run `python scripts/lane_status.py --lane <name>`
    and names the lane and commit, so it still makes sense after a compaction.
    This is pre-authorized (§6).

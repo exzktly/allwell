@@ -936,6 +936,9 @@ def _loaded_image_browser(ctx) -> None:
         pv.clear_caches()
 
 
+_loaded_cell_browser = _lazy_hook("review.features.image_browser.cell_browser.controller", "reset_for_dataset")
+
+
 def _loaded_playground(ctx) -> None:
     # Playground's per-frame + reference-field caches are keyed by well/channel,
     # not by data dir, so they must be dropped on a dataset swap.
@@ -1549,6 +1552,7 @@ def _features() -> list[FeatureDescriptor]:
                           rail_sections=_CELL_BROWSER,
                           on_activate=_activate_cell_browser,
                           on_selection_changed=_sel_cell_browser,
+                          on_dataset_loaded=_loaded_cell_browser,
                           per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
                           services={"cell_browser.browse": _svc_cell_browser_browse,

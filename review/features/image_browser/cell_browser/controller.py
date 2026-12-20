@@ -24,7 +24,7 @@ from review.features.image_browser.cell_browser.collect import (
     collect_cells,
     gallery_source_wells,
 )
-from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
+from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX, CellBrowserState
 from review.features.image_browser.review_image._navigate import show_in_segmentation
 from util.timepoint import hours_label
 
@@ -209,6 +209,40 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         return
     _set_apply_busy(ctx, True)
     load_next_page(ctx)
+
+
+def reset_for_dataset(ctx) -> None:
+    """A dataset was loaded: the gallery is the previous dataset's, so make the page a fresh one.
+
+    ``CellBrowserState`` is built once, with the tab, so without this a load left the old cells, their count, the
+    criteria, pickers, sort and source of the last Generate, and ``generated`` standing, and an edit landing in the new
+    dataset (``redraw_outlines``, which collects again with those stored filters when ``generated`` is set) filled the
+    gallery with cells nobody asked for. After this the gallery is empty, the count and the empty-state hint are those
+    of a page never generated, the buttons are enabled, and nothing collects until Generate. A page in flight is
+    superseded (the loader is cancelled and the generation moves on) so its tiles are dropped, not added to the new
+    gallery. What the user staged on the display controls (``want_*``: boundaries, Raw/Corrected, spot counts, per page)
+    is a preference, not a fact about the dataset, and is kept; the next Generate applies it as before. A page not built
+    yet has nothing to reset.
+    """
+    cb = ctx.runtime.cell_browser
+    old = cb.state
+    if old is None:
+        return
+    fresh = CellBrowserState()
+    for name in ("want_boundaries", "want_tophat", "want_spot_counts", "want_page_size"):
+        setattr(fresh, name, getattr(old, name))
+    cb.state = fresh
+    loader = getattr(cb, "loader", None)
+    if loader is not None:
+        loader.cancel()
+    cb.gen = (cb.gen or 0) + 1              # a tile still on its way carries the old generation and is dropped
+    cb.extent_by_channel = {}
+    from review.core.cell_sets import set_browsing
+    set_browsing(ctx, None)
+    _clear_grid(ctx)
+    _set_apply_busy(ctx, False)
+    _update_count(ctx)
+    _sync_empty_state(ctx)
 
 
 def load_next_page(ctx) -> None:

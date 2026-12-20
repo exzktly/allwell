@@ -179,7 +179,7 @@ def _painted_frames(monkeypatch):
 
     def spy(frame, crop, mask_crop, window, *state, **kw):
         image = real(frame, crop, mask_crop, window, *state, **kw)
-        painted.append((bool(kw.get("faint", False)), image, real(frame, crop, None, window, *state, **kw)))
+        painted.append((bool(state[3]) if len(state) > 3 else False, image, real(frame, crop, None, window, *state, **kw)))
         return image
 
     monkeypatch.setattr(viewer_view, "_paint", spy)

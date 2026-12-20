@@ -140,7 +140,7 @@ def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEI
     of its link *state* (``track_linked`` for a linked cell) over a dark halo when the mask is there, drawn *size* pixels
     a side (:func:`film_compute.draw_size`; the window's own size when not given). The only place a frame of the track on show becomes pixels, so a
     test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
-    return _paint(frame, crop, mask_crop, window, state, size, dashed, faint=faint)
+    return _paint(frame, crop, mask_crop, window, state, size, dashed, faint)
 
 
 def _rgb(ink: str) -> list[int]:
@@ -149,7 +149,7 @@ def _rgb(ink: str) -> list[int]:
 
 
 def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None,
-           dashed: bool = False, *, faint: bool = False) -> QImage:
+           dashed: bool = False, faint: bool = False) -> QImage:
     """*crop* in grey against *window*, enlarged to *size* pixels a side with the screen's own smoothing, with the nucleus outlined
     in the ink of *state* when the mask is there. Every outline sits on a dark halo (``ink_dark``) one picture pixel
     wider on each side (:func:`film_compute.outline_and_halo`): the grey Linked ink is close to a bright cell's own
@@ -1067,7 +1067,7 @@ class TrackViewer(QWidget):
                 card.problem = ""
                 card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window,
                                                             self.state_of(card.frame) or link_state_compute.NEITHER,
-                                                            self._icon_size(card.button, hit.crop), hit.dashed, faint=hit.faint))))
+                                                            self._icon_size(card.button, hit.crop), hit.dashed, hit.faint))))
                 card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}\n{self.state_text(card.frame)}")
 
     def _remember(self, loaded: Loaded, side: int | None = None) -> None:

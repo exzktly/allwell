@@ -22,6 +22,7 @@ from review.features.image_browser.cell_browser.collect import (
     Criterion,
     SortKey,
     collect_cells,
+    gallery_source_wells,
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
 from review.features.image_browser.review_image._navigate import show_in_segmentation
@@ -187,6 +188,8 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     if len(cells) > MAX_TOTAL:
         cells = cells[:MAX_TOTAL]
     st.cells = cells
+    st.generated = True
+    st.generated_wells = {getattr(c, "well", None) for c in cells} - {None}
     st.loaded = 0
     st.unshown = {}
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
@@ -353,27 +356,64 @@ def _sync_empty_state(ctx) -> None:
 
 
 def redraw_outlines(ctx, well: str) -> None:
-    """A saved or withdrawn mask edit of *well*: compose the thumbnails already loaded again, so their outlines are the
-    edited cells'.
+    """A saved or withdrawn mask edit of *well*: collect the gallery's cells again and compose the loaded thumbnails
+    again, so the cells are the edited well's and their outlines are the edited cells'.
 
-    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, so an edit made
-    afterwards shows only on a new Generate. This asks the worker for the loaded cells again (one batch, in their order,
-    under a new generation so a page still being composed is dropped) and leaves the cells, the count and the sort alone.
-    Nothing is done for a gallery not built, empty, or showing no cell of *well*.
+    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, and lists the cells
+    the well's rows held then, so an edit made afterwards (a cell erased, or its erasure withdrawn) shows only on a new
+    Generate. This collects with the criteria, pickers, sort and source of the last Generate (the cell collection reads
+    the held frame, which the landing has already replaced), keeps as many tiles loaded as the list's change in length
+    allows, and asks the worker for them in one batch under a new generation so a page still being composed is dropped.
+    Nothing is done for a gallery not built, one never generated, or one whose source wells do not include *well*.
+    The gallery may be empty (its last cell was just erased): that is what brings a withdrawn erase back.
     """
     cb = ctx.runtime.cell_browser
     st = cb.state
-    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None or st.loaded <= 0:
+    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None:
         return
+    if not (st.generated or st.loaded > 0) or well not in gallery_source_wells(ctx, st):
+        return
+    old = st.cells
+    cells = collect_cells(ctx, st.criteria, st.timepoints, st.fovs, st.sort_keys, live_sync=True)
+    st.n_matched = len(cells)
+    st.generated_wells |= {c.well for c in cells}
+    st.cells = cells[:MAX_TOTAL]
+    st.loaded = _loaded_after_recollect(old, st.cells, st.loaded, st.page_size)
     shown = st.cells[:st.loaded]
-    if well not in {getattr(c, "well", None) for c in shown}:
-        return
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
+    _update_count(ctx)
+    if not shown:
+        # Nothing to compose, so no page is coming to re-enable the buttons or to say why the grid is empty.
+        st.loading_page = False
+        _set_apply_busy(ctx, False)
+        _set_status(ctx, _empty_gallery_hint(st))
+        _sync_empty_state(ctx)
+        return
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
     st.loading_page = True
     refresh_controls(ctx)
+
+
+def _cell_identity(c) -> tuple:
+    return (c.well, c.fov, c.tp_token, str(c.nucleus_id))
+
+
+def _loaded_after_recollect(old_cells, cells, loaded: int, page_size: int) -> int:
+    """How many of the re-collected *cells* are loaded: the old count, changed only by the cells that left or joined
+    the gallery. A cell on screen that is no longer listed takes a tile away; a cell newly listed at a position inside
+    the old count adds one. A cell that merely moved (a reshape under a measurement sort) changes nothing, so a
+    re-sorted list never composes more tiles than were on screen. A gallery with no tile (emptied by an erase), or one
+    left with none, shows a first page of what is listed."""
+    old_ids = [_cell_identity(c) for c in old_cells]
+    new_ids = [_cell_identity(c) for c in cells]
+    now = set(new_ids)
+    before = set(old_ids)
+    gone = sum(1 for i in old_ids[:loaded] if i not in now)
+    joined = sum(1 for pos, i in enumerate(new_ids) if pos < loaded and i not in before)
+    count = min(len(cells), loaded - gone + joined) if loaded else 0
+    return count if count > 0 else min(len(cells), page_size)
 
 
 def _clear_grid(ctx) -> None:
@@ -404,6 +444,8 @@ def _edit_notice_suffix(ctx, st) -> str:
     from review.data.mask_source import edit_notice_line
 
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
+    if not wells and st.generated:                  # an emptied gallery still says which edit emptied it
+        wells = set(st.generated_wells)
     notice = edit_notice_line(ctx, sorted(w for w in wells if w))
     return f"  ·  {notice}" if notice else ""
 

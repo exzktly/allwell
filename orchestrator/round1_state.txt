@@ -469,3 +469,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [12:56] USER asked: validate e2e tracking, 3-D by slice and whole cell, regular and nanowell. Opus audit started (e2e_audit_brief.md).
 [13:00] USER: AFTER everything else is complete, brainstorm clean 3-D view implementation options (R17/R18) with a UX/UI reviewer agent and present options to the user. Queued as the last step.
 [13:02] C5-C10 rows committed 14ffd1eab. Sonnet C5, C7, C8(+C9,C10) started from 14ffd1eab; briefs c5/c7/c8_brief.md, e2e_common.md.
+[13:18] H19b merged 56b005406 (+test 2 weak slots deliver). C7 merged + Pipeline info fallback row d7e3c00ae; tracker C7 done. C8-C10 done by Sonnet (zstack/c8 1afee92e2), Opus review started. C6: track venv /root/.allwell-track-venv OK, weights fetched; real-linker run: public CHO volume case fails 'too dense to tile 2085 cells' -> Sonnet c6d investigating. C5 Sonnet running. order2 Opus review running.

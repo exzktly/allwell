@@ -213,3 +213,28 @@ def test_a_dataset_of_2d_images_hides_the_mode_and_a_saved_view_of_it_falls_back
     assert not bar.isTabVisible(side)
     ctx.runtime.batch_export.set_mode("side_views")
     assert ctx.runtime.batch_export.inline_state["mode"] == "line"
+
+
+@pytest.mark.parametrize(("fields_per_well", "asks"), [(100, False), (101, True)])
+def test_an_export_of_more_than_200_figures_asks_first_and_one_of_200_does_not(qtbot, tmp_path, monkeypatch, fields_per_well, asks):
+    from PySide6.QtWidgets import QMessageBox
+
+    panel, _ctx, _out = _open(qtbot, tmp_path)                       # one group of two wells: 2 * fields_per_well figures
+    monkeypatch.setattr(panel, "_fields_of", lambda cache, well, channel: [(f"{i:03d}", "t0", None) for i in range(fields_per_well)])
+    started, asked = [], []
+    monkeypatch.setattr(panel, "_run_batch_jobs", lambda **kw: started.append(kw["jobs"]))
+
+    def question(_parent, title, text, *_a, **_k):
+        asked.append((title, text))
+        return QMessageBox.No
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    panel._run_batch()
+    n = 2 * fields_per_well
+    if asks:
+        assert asked == [("Large export", f"This writes {n} figures. Continue?")] and started == [], "No stops the export before anything is written"
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+        panel._run_batch()
+        assert len(started) == 1, "Yes starts it"
+    else:
+        assert asked == [] and len(started) == 1, "exactly 200 figures is not asked about"

@@ -9843,8 +9843,9 @@ exact correction and segmentation code).
 - **Side views** — on a dataset of stacks, a **Side views** box in the Display section replaces the image with the image, an XZ strip
   under it and a YZ strip beside it, through a crosshair you place by clicking the image (the wheel zooms the region the strips cover;
   Shift + wheel steps the plane; **Side views show** chooses *Cut through the crosshair* or *Max over the shown region*). The image is the
-  tab's own (the live correction, the LUT, the tint, every outline it draws); the strips are the field's **raw planes**, so with *Correct
-  up to* above *Raw* the corner says `Strips show the raw planes: the correction is applied to the plane shown only.`, and with the live
+  tab's own (the live correction, the LUT, the tint, every outline it draws); the strips have the same correction laid over
+  every plane (computed in the background; where it cannot be, because a reference field is still being built, the strips are the raw
+  planes and the corner says `Strips show the raw planes: this run kept no corrected stack.`), and with the live
   segmentation on it says `The live segmentation is one plane, so it has no side view.` Z is drawn as on the Segmentation page, with the
   stretch and the true spacing printed. A loose stack has no run and records no Z step here, so its strips say `Z spacing unknown`. A field of one
   plane greys the box (`This field has one plane.`); on a phone only the XZ strip is drawn and the Controls sheet says why.
@@ -10359,7 +10360,8 @@ planes and the corner says `XY: maximum over the planes (no single plane was mea
 the smallest whole factor that makes a strip 96 pixels thick, with `Z stretched ×3` and `true: 2.0 µm per plane` printed on **every**
 file. A dataset that does not record its Z step is drawn the same way and the file says `Z spacing unknown: planes drawn ×6`. The
 crosshair is the field's centre. One CSV per group (not one per run) lists each field with its plane, crosshair, stretch and
-spacing and the file written for it; a field of one plane has a row that says `one plane: no side view` and no picture. A dataset
+spacing and the file written for it. An export that would write more than 200 figures asks `This writes N figures. Continue?` before it
+starts; a field of one plane has a row that says `one plane: no side view` and no picture. A dataset
 cut to planes that are not evenly spaced is refused with the same sentence the page shows. There is no deck and no gallery
 destination for this mode: a gallery record restores a Plotting page's figure, and these have no page to restore to.
 

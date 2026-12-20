@@ -67,6 +67,11 @@ ONE_PLANE_NOTE = "one plane: no side view"
 COLUMNS = ("group", "well", "field", "timepoint", "plane", "mode", "x", "y", "z_stretch", "um_per_plane", "note", "file")
 
 
+#: An export that would write more figures than this asks first; one of exactly this many does not.
+CONFIRM_ABOVE = 200
+CONFIRM_TEXT = "This writes {n} figures. Continue?"
+
+
 def has_stacks(ctx) -> bool:
     """Whether the open dataset's images are stacks (the mode is offered only then)."""
     from review.data.dataset_dims import dataset_has_stacks
@@ -131,6 +136,8 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         if not groups:
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
+        if not self._confirm_figure_count(groups, channel):
+            return
         out_dir = self._resolve_out_dir()
         if out_dir is None:
             return
@@ -147,6 +154,23 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         self._run_batch_jobs(jobs=groups, progress_text_fn=_progress, run_job_fn=_run_group,
                              success_text=f"Exported {len(groups)} group(s)",
                              status_text=f"Side views batch export: {len(groups)} group(s)", out_dir=out_dir)
+
+    def figure_count(self, groups: list, channel: str) -> int:
+        """How many figures the export would write: one per field of every group's wells (a well in two groups is drawn for each).
+        A field of one plane is counted too, so this is the most it can write."""
+        total = 0
+        for grp in groups:
+            for well in grp.wells:
+                total += len(self._fields_of({}, well, channel))
+        return total
+
+    def _confirm_figure_count(self, groups: list, channel: str) -> bool:
+        """Whether to go on: asked only when the export would write more than :data:`CONFIRM_ABOVE` figures."""
+        n = self.figure_count(groups, channel)
+        if n <= CONFIRM_ABOVE:
+            return True
+        ret = QMessageBox.question(self, "Large export", CONFIRM_TEXT.format(n=f"{n:,}"), QMessageBox.Yes | QMessageBox.No)
+        return ret == QMessageBox.Yes
 
     def _fields_of(self, cache: dict, well: str, channel: str) -> list[tuple]:
         """``[(fov, timepoint, ref)]`` of *well*'s fields in *channel*, in the dataset's order."""

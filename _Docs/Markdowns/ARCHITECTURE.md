@@ -6194,7 +6194,9 @@ the strips are `side_views.MAX` over `whole(width, height)`, the crosshair is th
 (`FIGSIZE` at `LAYOUT_DPI`, saved at the Format's resolution), printed on every file and recorded in the CSV. One field's stack is read at a
 time (`frame_load.field_stack`) and a field of one plane is a CSV row with `ONE_PLANE_NOTE` and no figure; an unreadable stack fails the run
 (the all-or-nothing of every mode). `_has_saved_plots` is `False`: no deck and no gallery, since a gallery record restores a Plotting page
-and this figure has none. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
+and this figure has none. Before anything is written `_confirm_figure_count` counts the figures (`figure_count`: every field of every
+group's wells, in the image channel) and, above `CONFIRM_ABOVE` (200; exactly 200 does not ask), asks `This writes N figures. Continue?` with
+the app's `QMessageBox.question`; No ends the press before the output folder is touched. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
 tab (`QTabBar.setTabVisible`, because tabs are addressed by position) unless the dataset has stacks, on every `_show_batch_mode`; a saved view
 naming the mode on a dataset without stacks falls back to Line Graphs, and a run that is started anyway says `NO_STACKS`. The module reaches
 the page's side only through `review.core` and `review.data`.
@@ -19247,9 +19249,14 @@ its input.
   `unavailable_reason`, `active`; `sync` re-reads the dock when they change, since the frame is resolved after the dock is drawn). Ticked, the
   image's scroll area gives way to one matplotlib canvas (`CANVAS_KEY`, inserted under it in the column; `renderer.render_playground_display`
   swaps them and draws through `_side_views.redraw`) holding `PlaygroundState.base_rgb` (the live correction, LUT, tint and every outline the
-  tab draws), the XZ strip and the YZ strip. The strips are the field's **raw planes** (the member `PlaygroundZ.ref`), read once per key
+  tab draws), the XZ strip and the YZ strip. The strips are cut from the field's planes (the member `PlaygroundZ.ref`), read once per key
   (member and stamp, well, field, timepoint; a loose file: path and stamp) by the shared `core/side_views_load.StackReader` on a worker and
-  assembled by `_assemble`; with the Stage above Raw the corner says `RAW_STRIPS`, with the live segmentation on it says `LIVE_NO_VOLUME`: the
+  assembled by `_assemble`. **The tab's correction is laid over every plane**: a second `StackReader` (`PlaygroundState.side_corr_reader`)
+  holds the corrected stack, keyed on the field and on every setting and field the shown plane was corrected with (modes, radius,
+  `fft_small`, mesh ratio and sigma, the identity of the reference fields); its job runs `process_microscopy.correct_single_frame` on each
+  plane on a worker, with the modes `_correction` resolves through the tab's own seams (`_effective_correction_modes`,
+  `_reference_fields_for`). Where it cannot be laid over every plane (a reference field still being built, or the planes could not be
+  corrected) the strips are the raw planes and the corner says the shared `side_views.RAW_STRIPS`. With the live segmentation on the corner says `LIVE_NO_VOLUME`: the
   strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
   label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
   `pipeline.zstack.read_plane` and states no Z step, so its strips print `Z spacing unknown`. A click on the XY axes sets the crosshair

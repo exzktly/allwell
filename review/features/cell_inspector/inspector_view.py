@@ -234,8 +234,13 @@ class CellInspectorCard(QWidget):
             return
         self._loaded = result
         self.st.track_index = result.track_index
-        self.message.setText("")
-        self.message.setVisible(False)
+        if result.data.note == collect.FLATFIELD_FAILED:
+            self.message.setText(collect.FLATFIELD_FAILED)          # drawn, but not as the Stage asked: the card and the status line say so
+            self.message.setVisible(True)
+            self.ctx.notify.set_status(collect.FLATFIELD_FAILED)
+        else:
+            self.message.setText("")
+            self.message.setVisible(False)
         self._redraw()
         self._refresh_track()
 

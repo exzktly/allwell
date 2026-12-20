@@ -9226,7 +9226,8 @@ drawn from its measured mask that you turn with the mouse (or **⟲** / **⟳**,
 the cell on each plane it occupies (a plane it skips is named, never drawn as zero), and the values the run measured: volume, the
 planes it spans, the centre plane and the channel's mean. **Show neighbours** draws the cells that touch it as a faint wireframe.
 **Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
-Stage divides the same field out of every plane as the side views do). On a tracked dataset **‹** and **›** step the card along the cell's track,
+Stage divides the same field out of every plane as the side views do; if the field could not be built, the planes are drawn without it and
+the card, the status line and the strips say *Shown without the flat field: it could not be built.*). On a tracked dataset **‹** and **›** step the card along the cell's track,
 and a timepoint where the track has no cell says so. **Back** returns the tab to what it held. **Show in Scatter** takes you to the Scatter Plot with the cell ringed (or says the cell is not plotted there: filtered out, or its
 well is not selected). **Save to Saved Plots** files the
 figure; the headless report and the PowerPoint export redraw it from the cell's current mask, and a cell that is no longer in the

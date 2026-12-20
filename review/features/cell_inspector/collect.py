@@ -13,6 +13,8 @@ import numpy as np
 
 from review.features.cell_inspector.inspector_compute import CellData
 
+#: Said on the card, the status line and the strips' corner when the page's flat field could not be built and the planes are drawn without it.
+FLATFIELD_FAILED = "Shown without the flat field: it could not be built."
 NOT_VOLUME = "The inspector needs a whole-volume dataset."
 
 
@@ -60,7 +62,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     """``CellData`` for *cell* (a ``FocusedCell``) shown in *channel*, or a sentence saying why it cannot be drawn.
 
     *stage* is the page's Stage: ``corrected`` reads the run's corrected stack where it holds these planes (else the raw planes, and
-    says so, :data:`~review.domain.side_views.RAW_STRIPS`); ``flatfield`` divides *flat* (``(field, per_plane)`` from :func:`flat_for`)
+    says so, :data:`~review.domain.side_views.RAW_STRIPS`); ``flatfield`` divides *flat* (``(field, per_plane, failed)`` from :func:`flat_for`)
     out of every raw plane exactly as the side views do (``side_views.flatfielded``); anything else reads the raw planes."""
     from scipy import ndimage as ndi
 
@@ -112,6 +114,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
         return sv.MISMATCH
     if stage == "flatfield" and flat is not None:
         stack = sv.flatfielded(stack, flat[0], flat[1])
+        note = FLATFIELD_FAILED if flat[2] else note
     crop = stack[:, r0:r1, c0:c1].astype(np.float32)
     lab = labels[:, r0:r1, c0:c1]
     window, rule = display_window(crop, ctx.state.image_view.get_lut(channel))
@@ -127,7 +130,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
 
 
 def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:
-    """``((field, per_plane), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the Segmentation
+    """``((field, per_plane, failed), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the Segmentation
     page's side views use (the Image Browser's ``image_browser.flatfield_for_strips`` service). *pending* is true while the page's field
     is being built on a worker (*on_ready* runs when it lands); with *wait* (the report, which has no event loop) the field is built on
     the calling thread instead, so a caller never draws an uncorrected plane for a corrected one. Call it on the GUI thread unless
@@ -135,8 +138,9 @@ def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[
     got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, default=None)
     if got is None:
         return None, False
-    _token, field, per_plane, pending = got
+    token, field, per_plane, pending = got
     if pending and wait:
         field = ctx.features.query("image_browser.flatfield_field_for", ctx, channel, None, cell.tp, cell.well, default=None)
         pending = False
-    return (field, per_plane), bool(pending)
+    failed = not pending and field is None and not per_plane and token[0] == "field"     # a built-field method whose build gave nothing
+    return (field, per_plane, failed), bool(pending)

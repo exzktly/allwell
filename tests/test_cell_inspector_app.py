@@ -541,7 +541,7 @@ def test_a_right_click_on_a_nucleus_in_segmentation_opens_the_inspector_and_a_le
     assert "Cell 1" in _texts(card)
 
 
-def _flat_world(world, monkeypatch, pending_first=False):
+def _flat_world(world, monkeypatch, pending_first=False, build_fails=False):
     """The flat-field Stage with a field that differs from pixel to pixel; ``flatfield_for_strips`` is the page's one source."""
     from review.features.image_browser.review_image import collect as ri_collect
 
@@ -551,7 +551,7 @@ def _flat_world(world, monkeypatch, pending_first=False):
     def fake(ctx, channel, tp, well, on_ready):
         calls.append(on_ready)
         wait = pending_first and len(calls) == 1
-        return ("field", 1, 1), (None if wait else field), False, wait
+        return ("field", 1, 1), (None if wait or build_fails else field), False, wait
 
     monkeypatch.setattr(ri_collect, "flatfield_for_strips", fake)
     world.ctx.state.review_image.image_source = "flatfield"
@@ -667,3 +667,24 @@ def test_the_scatter_service_focuses_the_cell_it_is_asked_for(world, monkeypatch
     assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", 1, default=None) == ""
     assert focused_cell(world.ctx) == CELL
     assert [(r.get_xdata()[0]) for r in _rings(ax)] == [1.0]                # cell 1's point, not cell 2's
+
+
+def test_a_flat_field_that_could_not_be_built_is_said_on_the_card_the_status_line_and_the_strips(world, monkeypatch):
+    from review.features.cell_inspector.collect import FLATFIELD_FAILED
+
+    assert FLATFIELD_FAILED == "Shown without the flat field: it could not be built."
+    _flat_world(world, monkeypatch, build_fails=True)
+    said = []
+    monkeypatch.setattr(world.ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
+    card = _open(world)
+    assert card._drawn is not None
+    assert card.message.text() == FLATFIELD_FAILED and not card.message.isHidden()
+    assert FLATFIELD_FAILED in said
+    assert any(FLATFIELD_FAILED in t for t in _texts(card))                 # the strips' corner, so a saved figure carries it too
+
+
+def test_a_flat_field_that_was_built_says_nothing_of_the_kind(world, monkeypatch):
+    _flat_world(world, monkeypatch)
+    card = _open(world)
+    assert card._drawn is not None and card.message.isHidden()
+    assert not any("could not be built" in t for t in _texts(card))

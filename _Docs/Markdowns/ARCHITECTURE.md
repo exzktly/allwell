@@ -19961,6 +19961,28 @@ warns and does not block. Neither editor changes the run's data: both write oper
   `effective_mask.effective_frame`, so what Motile Tracker shows is what Review shows, and a field whose mask file cannot be used
   (newer format, unreadable) refuses the send with that sentence and writes nothing. The bundle is TIFF and CSV because the app's env cannot hold `geff`; All-Well never reads or writes GEFF on the
   user's machine.
+- **A whole-volume run's bundle is format 2.** A volume field's `nuclear.tif` and `labels.tif` are `(T, Z, Y, X)`: `_scatter` takes each
+  frame's shape from the label stack, so a frame is `(Y, X)` or `(Z, Y, X)`, and the labels pass through `effective_frame` given the
+  field's `z_plane_indices`, so a saved pixel correction drawn on an acquisition plane lands on the page that holds it. The manifest
+  is `format_version` 2 (`BUNDLE_FORMAT_VERSION`; a 2-D field's bundle stays 1, `FLAT_BUNDLE_FORMAT_VERSION`, with exactly the keys it had)
+  and adds `shape_vox` (`[Z, Y, X]`), `plane_indices` (the acquisition index of each Z position) and `scale`, `[1, z_um, y_um, x_um]`
+  for the axes `t, z, y, x`. `z_um` is micrometres between two *stored* planes: the record's `um_per_plane_index` (`track_store.record_scales`,
+  which the tracking step took from `util.acquisition_record.um_per_plane_index`, so the acquisition record wins as everywhere) times the
+  gap between the kept planes (`effective_z_step`); `y_um` and `x_um` are the record's `um_per_px`. `scale` is `null` when the record states
+  either number, and the editor then works in voxels. Motile Tracker takes one Z spacing, so a volume whose kept planes are not evenly
+  spaced is refused with `SENTENCE_UNEVEN_PLANES` (`Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5 to 6, 8, 11.`, the
+  planes by `pipeline.zstack.plane_words`, original numbers); that is a `BundleRefused`, the only exception a volume field raises. `_sent_shape` is
+  `(T, Z, Y, X)` when the manifest has `shape_vox`, and `read_returned` checks the returned stack against it (`as_stack` puts back the
+  length-one axes `tifffile` squeezes out, nothing else). `roundtrip_compute.compare` takes the bundle's `plane_indices`: a volume cell's
+  `MaskPaint` carries `planes` (the acquisition plane and run-length encoding of each plane whose pixels changed) and `cleared` (the
+  planes the cell was on and the return took it off), and `to_ops` writes one `paint` per plane with its `plane_index` (ascending, so a
+  cell that grows stays one object at every step), then one `delete` with its `plane_index` per cleared plane, which is what
+  `apply_mask_edits` addresses a pixel operation by; the *Apply* sentence counts cells, not operations (`ReturnOffer._whole_cells`, `_applied_words`: a cell
+  counts as applied only when every one of its plane operations was, and a delete naming a plane is a redrawn cell, not an erased one). A paint that would leave a cell in two pieces (a cell jumping several planes at
+  once) is refused by that function as it is for any volume edit, and the notice says so; nothing is applied silently. The launcher
+  reads formats `{1, 2}` (`SUPPORTED_BUNDLE_FORMAT`) and, from a format 2 manifest, passes `scale=` to `viewer.add_image` and to
+  `import_from_geff` (the verified Motile Tracker takes it per axis, time first; measured in M7, which also found it keeps `z` as a micrometre node
+  property and returns the node ids unchanged).
 - **The launcher is a script that is shipped and never imported.** `review/features/tracking/_motile_launcher.py` is run by path with
   Motile Tracker's own Python (`<python> _motile_launcher.py <bundle_dir> [--self-check]`). It imports nothing from All-Well, because
   that env has none, removes its own folder from `sys.path` first (the folder is a feature package whose file names would shadow that

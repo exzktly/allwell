@@ -9101,6 +9101,12 @@ is open in Motile Tracker or has a return waiting (this field's included), and f
    drops the return and writes nothing. A return left by an earlier session, or by closing All-Well, is offered again when
    the page is next built or the dataset is loaded.
 
+**A whole-volume run is sent in 3-D.** For a *Whole volume* run the field goes out as a stack of planes per timepoint and Motile Tracker
+shows and edits it in 3-D, with the distances between planes and pixels from the run's acquisition record (when the record states
+them; without them Motile Tracker draws in voxels). A cell you redraw on another plane comes back as a correction of that plane, just as in the
+editor. Motile Tracker needs the planes evenly spaced: a dataset cut to planes with no one spacing between them (for example planes 3,
+5 and 8) is refused with `Motile Tracker needs evenly spaced planes; this dataset keeps planes …`, and the in-app editor still works on it.
+
 **A mask that comes back changed is imported.** A cell you redrew in Motile Tracker, a cell you added there and a cell you erased
 there become outline corrections, exactly as if you had made them in the editor: they are measured again from the raw images and
 count on every page. The return is compared with the outlines that were *sent*, so an outline you erased in All-Well before sending

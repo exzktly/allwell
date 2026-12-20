@@ -447,6 +447,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
                                            "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
                                            "``review.features.tracking`` is absent",
+    "tests/test_zstack_tracking_motile.py": "``pytest.importorskip(\"review.features.tracking.roundtrip_compute\")`` at the top skips the "
+                                            "whole file when ``review.features.tracking`` is absent; the round trip it drives is the feature's",
     "tests/test_zstack_tracking_review.py": "``pytest.importorskip(\"review.features.tracking._remeasure_reads\")`` at the top skips the "
                                             "whole file when ``review.features.tracking`` is absent; the reader it drives is the feature's",
     "tests/test_zstack_tracking_units.py": "the one test that compares the Tracking page's pixel size with the step's reaches "

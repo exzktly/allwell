@@ -262,22 +262,39 @@ class ReturnOffer:
                                     "written: the images may have changed since they were sent. Discard the return to "
                                     "dismiss it."))
                 return
-        n = len(saved_masks) + n_track
+        n = self._whole_cells(mask_ops, saved_masks) + n_track
         sentence = f"{_corrections(n)} applied to {where}"
         words = self._applied_words(comparison, saved_masks)
         sentence += f" ({words})." if words else "."
-        if len(ops) - n:
-            sentence += f" {len(ops) - n} could not be applied."
+        left = len({self._cell_of(op) for op in mask_ops}) + len(track_ops) - n
+        if left:
+            sentence += f" {left} could not be applied."
         self._finish(sentence)
 
     @staticmethod
-    def _applied_words(comparison: roundtrip_compute.Comparison, saved_masks: list[dict]) -> str:
-        """The mask operations that were saved, in words: ``"3 cells redrawn, 1 added, 2 erased"``."""
+    def _cell_of(op: dict) -> tuple[str, int]:
+        return (op["timepoint"], op["label"])
+
+    @classmethod
+    def _whole_cells(cls, mask_ops: list[dict], saved_masks: list[dict]) -> int:
+        """How many cells of *mask_ops* were saved whole. A 2-D cell is one operation; a whole-volume cell is one operation per
+        plane it changed, and counts as saved only when every one of them was, so a cell half written is one that
+        could not be applied and not one that was."""
+        saved = {op["id"] for op in saved_masks}
+        parts: dict[tuple[str, int], list[bool]] = {}
+        for op in mask_ops:
+            parts.setdefault(cls._cell_of(op), []).append(op["id"] in saved)
+        return sum(1 for done in parts.values() if all(done))
+
+    @classmethod
+    def _applied_words(cls, comparison: roundtrip_compute.Comparison, saved_masks: list[dict]) -> str:
+        """The mask operations that were saved, in words by cell: ``"3 cells redrawn, 1 added, 2 erased"``. A volume's cell
+        drawn on several planes is one cell, and a delete that names a plane takes the cell off that plane only, so it is a
+        redrawn cell and not an erased one."""
         added = {(p.cell[1], p.cell[2]) for p in comparison.mask_added}
-        erased = sum(1 for op in saved_masks if op["op"] == "delete")
-        new = sum(1 for op in saved_masks if op["op"] == "paint" and (op["timepoint"], op["label"]) in added)
-        redrawn = sum(1 for op in saved_masks if op["op"] == "paint") - new
-        return roundtrip_compute.mask_words(redrawn, new, erased)
+        erased = {cls._cell_of(op) for op in saved_masks if op["op"] == "delete" and "plane_index" not in op}
+        drawn = {cls._cell_of(op) for op in saved_masks if op["op"] == "paint" or "plane_index" in op}
+        return roundtrip_compute.mask_words(len(drawn - added), len(drawn & added), len(erased))
 
     def _written(self, well: str, ops: list[dict]) -> int:
         """How many of *ops* the edits file holds now (by id); 0 when it cannot be read."""

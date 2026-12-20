@@ -37,26 +37,29 @@ def _load():
 class Run:
     """One launcher run on a bundle of three cells (1 at t0; 1001 and 1002 its daughters at t1)."""
 
-    def __init__(self, tmp_path, monkeypatch, scenario="ok", self_check=True, on_run=None):
+    def __init__(self, tmp_path, monkeypatch, scenario="ok", self_check=True, on_run=None, manifest=None, volume=False):
         self.L = _load()
         self.replaced = []
         self.notified = []
+        self.image_calls = []
+        self.import_calls = []
         self.closed = 0
         self.exports = 0
         self.scenario = scenario
         self.bundle = b = tmp_path / "bundle"
         b.mkdir()
-        self.labels = lab = np.zeros((2, 4, 4), np.int32)
-        lab[0, 0, 0] = 1
-        lab[1, 1, 1] = 1
-        lab[1, 2, 2] = 2
+        self.labels = lab = np.zeros((2, 2, 4, 4) if volume else (2, 4, 4), np.int32)
+        cells = lab[:, 1] if volume else lab         # a volume's cells are on its second plane
+        cells[0, 0, 0] = 1
+        cells[1, 1, 1] = 1
+        cells[1, 2, 2] = 2
         tifffile.imwrite(b / "labels.tif", lab)
         tifffile.imwrite(b / "nuclear.tif", lab.astype(np.uint16))
         (b / "links.csv").write_text(
             "node_id,t,y,x,nucleus_id,parent_node_id\n1,0,0,0,1,\n1001,1,1,1,1,1\n1002,1,2,2,2,1\n")
         (b / "bundle.json").write_text(json.dumps({
             "format_version": 1, "session": SESSION, "n_nodes": 3, "n_links": 2, "node_id_base": BASE,
-            "well": "A01", "fov": "1"}))
+            "well": "A01", "fov": "1", **(manifest or {})}))
         real_replace = os.replace
 
         def spy(src, dst):
@@ -90,7 +93,7 @@ class Run:
                 self.window = types.SimpleNamespace(add_dock_widget=lambda *a, **k: None)
 
             def add_image(self, *a, **k):
-                pass
+                run.image_calls.append(k)
 
             def close(self):
                 run.closed += 1
@@ -105,7 +108,8 @@ class Run:
                 for c in self.cb:
                     c()
 
-        def import_from_geff(path, node_name_map, segmentation_path):
+        def import_from_geff(path, node_name_map, segmentation_path, **kw):
+            run.import_calls.append(kw)
             g = nx.DiGraph()
             rows = L.read_links_csv(run.bundle / "links.csv")
             for r in rows:
@@ -127,10 +131,10 @@ class Run:
                 raise RuntimeError("export blew up")
             directory.mkdir(parents=True)
             state["g"] = tv.g
-            out = np.where(run.labels > 0, run.labels + np.arange(2)[:, None, None] * BASE, 0)
+            out = np.where(run.labels > 0, run.labels + np.arange(2).reshape((2,) + (1,) * (run.labels.ndim - 1)) * BASE, 0)
             out = out.astype(np.int64 if run.scenario == "wide_labels" else np.int32)
             if run.scenario == "bad_labels":
-                out[1, 2, 2] = 7
+                out[(1,) + (1,) * (out.ndim - 3) + (2, 2)] = 7
             tifffile.imwrite(directory.parent / "segmentation.tif", out)
 
         def delete_edge(tracks, edge):
@@ -251,3 +255,32 @@ def test_an_import_that_fails_with_something_other_than_importerror_is_reported(
     assert L.main(["x", str(run.bundle)]) == 3
     assert run.error()["stage"] == "import"
     assert run.error()["message"] == "RuntimeError: Qt platform plugin could not be initialised"
+
+
+def test_a_format_1_bundle_is_opened_with_no_scale_anywhere(tmp_path, monkeypatch):
+    """Rules out passing ``scale=`` to a 2-D session (the stand-in import of a format 1 run takes none)."""
+    run = Run(tmp_path, monkeypatch)
+    assert run.code == 0, run.error()
+    assert run.image_calls == [{"name": "nuclear"}] and run.import_calls == [{}]
+
+
+def test_a_format_2_bundle_gives_its_scale_to_the_image_and_to_the_import(tmp_path, monkeypatch):
+    """Row K9, measured in M7: Motile Tracker 5.0.1 takes the per-axis scale (time first) on both calls. Rules out a launcher that
+    reads format 2 and states the scale to one of them only (the image drawn to scale and the masks not, or the reverse)."""
+    scale = [1.0, 2.0, 0.65, 0.65]
+    run = Run(tmp_path, monkeypatch, manifest={"format_version": 2, "scale": scale, "shape_vox": [2, 4, 4]}, volume=True)
+    assert run.code == 0, run.error()
+    assert run.image_calls == [{"name": "nuclear", "scale": scale}]
+    assert run.import_calls == [{"scale": scale}]
+
+
+def test_a_format_2_bundle_that_states_no_scale_is_opened_in_voxels(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, manifest={"format_version": 2, "scale": None}, volume=True)
+    assert run.code == 0, run.error()
+    assert run.image_calls == [{"name": "nuclear"}] and run.import_calls == [{}]
+
+
+def test_a_scale_that_does_not_fit_the_stack_is_refused_not_passed_on(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, manifest={"format_version": 2, "scale": [1.0, 0.65, 0.65]}, volume=True)
+    assert run.code == 1 and "scale" in run.error()["message"]
+    assert run.image_calls == [] and run.import_calls == []

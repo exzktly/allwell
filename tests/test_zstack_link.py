@@ -1,4 +1,4 @@
-"""Plane linking: the 2-D masks of consecutive planes become 3-D objects by overlap (tracker row V1b).
+"""Plane linking: the 2-D masks of consecutive planes become 3-D objects by overlap.
 
 Every fixture is built so that the right and the wrong answer differ: the merge and the split give a different id to the
 survivor than a rule that lets every cell take its best partner, and the ties are built to the pixel.

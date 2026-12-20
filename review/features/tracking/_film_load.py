@@ -42,8 +42,8 @@ class Loaded:
     problem: str = ""
     style: str = SOLID
     """How the cell's outline is drawn: ``SOLID`` in its link state's ink (a plane, or a run of one image per field); ``DASHED`` for a
-    projection's footprint, which is look-only (§6.14 rule 4); ``FAINT`` for where the cell is on a plane its object does not
-    occupy, in the off-plane ink and not in its link state's (§6.14)."""
+    projection's footprint, which is look-only; ``FAINT`` for where the cell is on a plane its object does not
+    occupy, in the off-plane ink and not in its link state's."""
     final: bool = True
     """Whether the viewer may keep this result. A frame whose absence was positively established (the folders are there,
     the walk finished, and they hold none) is final. One that could not be read just now (a failed scan, a truncated
@@ -78,7 +78,7 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
         decode_errors: set = set()
         notes: dict = {}
         try:
-            # §6.4 rule 6: the track is the measured image's (a whole volume's, the plane or projection ``z`` names)
+            # The track is the measured image's (a whole volume's, the plane or projection ``z`` names)
             image = _frame_masks.frame_image(ctx, cache, well, channel, frame.timepoint, frame.fov, z, use_tophat=use_tophat,
                                              frame_notes=notes, scan_misses=misses, partial_scans=partials,
                                              decode_errors=decode_errors)

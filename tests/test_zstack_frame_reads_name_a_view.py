@@ -1,6 +1,6 @@
-"""Guard: every frame a Review feature decodes names its Z view (tracker row T3).
+"""Guard: every frame a Review feature decodes names its Z view.
 
-A stack member holds many planes, and Review's Z bar (R3) lets the user say which one they are looking at. Every
+A stack member holds many planes, and Review's Z bar lets the user say which one they are looking at. Every
 door through which Review decodes a frame therefore takes a Z keyword with a default (``ZView.MEASURED`` / ``None``),
 and a default is exactly how a reader silently shows the measured frame while the bar says plane 6. This test holds
 each feature's call to that door to passing the keyword **explicitly**, so a new reader has to decide which view it
@@ -16,7 +16,7 @@ shows rather than inherit one.
   imported under another name, ``load_frame_array as _load_array``), as ``frame_load.load_frame_array``, or, for
   ``array``, as a method of ``ImageRepository`` or of the repository instance a context carries
   (``ctx.state.images``), so ``np.array`` is not a door. A call to ``pipeline.zstack.read_plane`` /
-  ``read_stack`` from a feature is flagged too: a feature reads through the door (R1, R11).
+  ``read_stack`` from a feature is flagged too: a feature reads through the door.
 * **The shared view.** The single-frame viewers (Segmentation, Playground, smFISH) show what the Z bar says, so
   their door calls (:data:`SHARED_VIEW_SITES`) must pass a value that reads ``z_view`` from the shared state.
   Every other site may pass any explicit value (``ZView.MEASURED`` for cell tiles, the Image Table's own pinned
@@ -68,12 +68,12 @@ _NOT_A_FEATURE: dict[str, str] = {}
 ALLOWED: dict[str, str] = {
     "review/features/smfish/controller.py::read_image_arrays": (
         "Reads the run's measured LoG image and its label image from the run's own output archives, plane 0 of "
-        "each: a stage-1 run writes one plane per field, so plane 0 is the whole image (tracker R9). The pair is "
+        "each: a stage-1 run writes one plane per field, so plane 0 is the whole image. The pair is "
         "the measured frame by construction, whatever the Z bar shows."
     ),
     "review/features/smfish/controller.py::read_volume_frame": (
         "Reads the whole stacks of the run's measured smFISH and label members, every plane, because the count of a 3-D cell "
-        "is over the whole cell (tracker row V9): the page's two whole-cell totals and the Apply global threshold worker "
+        "is over the whole cell: the page's two whole-cell totals and the Apply global threshold worker "
         "both go through it, so they count the same frame. The pair is the measured frame by construction, whatever "
         "plane the Z bar shows."
     ),
@@ -88,7 +88,7 @@ ALLOWED: dict[str, str] = {
     "review/features/tracking/_smfish_overlay.py::Overlay.count": (
         "Counts spots on plane 0 of the run's measured smFISH output, which holds one plane per field; the "
         "docstring states it needs no Z view because the outlines and counts belong to the measured image "
-        "whatever the Z bar of the viewers shows (tracker R9)."
+        "whatever the Z bar of the viewers shows."
     ),
     "review/features/tracking/_frame_masks.py::frame_image": (
         "The volume-plane branch names the acquisition plane with ``plane=``, which replaces what a Z view would resolve "

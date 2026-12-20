@@ -1,4 +1,4 @@
-"""The Nanowells page on a whole-volume run (tracker N10): the cell volume metric, the labels that say which plane or volume
+"""The Nanowells page on a whole-volume run: the cell volume metric, the labels that say which plane or volume
 each measure comes from, the size classes judged on volume, and each cell's outline drawn as the footprint it is.
 
 Every case is built from a synthetic dataset written by hand: a site table, a per-cell table with the volume columns, a

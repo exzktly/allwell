@@ -49,8 +49,7 @@ from util.settings_digest import CELLPOSE_METHODS
 log = logging.getLogger(__name__)
 
 #: The volume method each engine uses when ``--z_volume_method`` is absent. StarDist is plane-linked by definition, so it
-#: does not appear. Cellpose's default is its native 3-D (§8a Q134, although M2 found it 20 to 50 times slower than its plane
-#: stitching, which is the ``linked`` choice); an engine's row adds its entry as ``"3d"`` when it builds its 3-D path.
+#: does not appear. Cellpose's default is its native 3-D; an engine's row adds its entry as ``"3d"`` when it builds its 3-D path.
 DEFAULT_VOLUME_METHOD: dict[str, str] = {
     "classical_threshold": "3d",
     "stardist_seeded_watershed_cell": "3d",
@@ -101,37 +100,37 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: is the figure for both StarDist engines.** Every one of these was measured with StarDist replaced by an Otsu-style
 #: threshold-and-label of each plane, so none includes StarDist/TensorFlow's own memory: the model's fixed per-worker cost,
 #: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
-#: Row M14 measures them with the real model and replaces these numbers.
+#: A measurement with the real model would replace these numbers.
 #:
 #: ``cellpose_3d`` and ``cellpose_stitched``: the group's own copies, as plane linking's (20), **plus** what Cellpose holds for the
 #: volume it segments (:data:`CELLPOSE_3D_BYTES_PER_VOXEL`, :func:`cellpose_extra_bytes`), which is not a multiple of the input
-#: but of the volume Cellpose resamples it to. ``cellpose_stitched`` has no such term measured: M2 recorded no host peak for it
+#: but of the volume Cellpose resamples it to. ``cellpose_stitched`` has no such term measured: the ``m2`` measurement recorded no host peak for it
 #: (it ran after the 3-D case in the same process, so the ceiling is the 3-D case's), so it is held to plane linking's 20.
 VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0,
                                         "cellpose_3d": 20.0, "cellpose_stitched": 20.0, "cellpose_3d_crops": 20.0}
 
-#: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by the Z-stack measurement M2 (tracker §4;
-#: an NVIDIA L4, 2026-12-14): 18.7 GB of peak resident memory on an 11-plane, 2048 x 2048 stack at anisotropy 3, whose resampled
+#: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by the ``m2`` case of ``pipeline/zstack_measure.py`` (an NVIDIA L4,
+#: 2026-12-14): 18.7 GB of peak resident memory on an 11-plane, 2048 x 2048 stack at anisotropy 3, whose resampled
 #: volume is 33 x 2048 x 2048 voxels, is 18.7e9 / (33 x 2048^2) = 135. Cellpose resizes Z to ``planes x anisotropy x rescale``
 #: (``rescale = 30 / diameter`` when a diameter is set) and holds float32 flows of shape ``(planes x anisotropy, Y, X, 4)``, which
 #: is why the term follows the resampled volume and not the stored bytes.
 CELLPOSE_3D_BYTES_PER_VOXEL = 135.0
 
-#: Seconds Cellpose's 3-D mode spends on each network tile, as ``(quickest, slowest)`` over every case M2 and M8 measured on the
+#: Seconds Cellpose's 3-D mode spends on each network tile, as ``(quickest, slowest)`` over every case ``m2`` and ``m8`` measured on the
 #: NVIDIA L4 (:func:`cellpose_3d_tiles` counts the tiles; the readings are 0.0491 to 0.0521): the 11 x 2048 x 2048 plate stack
 #: (2,304 s over 44,260 tiles), the CHO stack 5 x 443 x 512 at anisotropy 4.95 (151.8 s, 3,081 tiles) and the 32 nanowell crops of
 #: 160 px (17.3 s a crop at 5 planes over 335 tiles, 18.2 s at 11 planes over 353). The time follows the tiles because the
 #: network runs each of the three axes' slices as tiles, which is not linear in the planes held.
 NATIVE_3D_SECONDS_PER_TILE = (0.049, 0.052)
-#: Seconds Cellpose took for each megapixel of plane when it stitches planes, ``(quickest, slowest)`` of M2's two stacks: the plate
+#: Seconds Cellpose took for each megapixel of plane when it stitches planes, ``(quickest, slowest)`` of ``m2``'s two stacks: the plate
 #: stack (67.2 s over 46.1 megapixel-planes) and CHO (2.89 s over 1.13); linear in the planes because each plane is its own image.
 STITCHED_SECONDS_PER_MEGAPIXEL_PLANE = (1.46, 2.55)
-#: Cellpose's own plane stitching threshold (intersection over union at which a mask continues one on the next plane): M2's value.
+#: Cellpose's own plane stitching threshold (intersection over union at which a mask continues one on the next plane): ``m2``'s value.
 STITCH_THRESHOLD = 0.5
-#: The GPU M2 and M8 measured on, named in the preflight sentence so a time is not read as any machine's.
+#: The GPU ``m2`` and ``m8`` measured on, named in the preflight sentence so a time is not read as any machine's.
 MEASURED_ON_GPU = "an NVIDIA L4"
 
-#: The GPU memory one Cellpose worker holds for a volume, in bytes, for the keys that use the GPU (M2, as above: the peak
+#: The GPU memory one Cellpose worker holds for a volume, in bytes, for the keys that use the GPU (``m2``, as above: the peak
 #: allocated memory of the case, 3.4 GB in 3-D and 1.5 GB stitched on the 11 x 2048 x 2048 stack; the CHO stack's 3-D case
 #: read 1.5 GB). The caching allocator reserves more than it has allocated, so each is rounded up by 1.3 (4.5 GB and 2.0 GB).
 #: A field larger than 2048 x 2048 is not covered. :func:`pipeline.parallelism.volume_worker_cap` caps the wells in
@@ -139,7 +138,7 @@ MEASURED_ON_GPU = "an NVIDIA L4"
 VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000,
                                          "cellpose_3d_crops": 2_350_000_000}
 #: The key of a nanowell run that segments crops (``--nanowell_segment_scope nanowells``) in native 3-D: a crop is far smaller than a
-#: field, and the GPU holds one crop at a time (``segment_many`` loops over them). M8 (NVIDIA L4) read 1,506 MB of peak
+#: field, and the GPU holds one crop at a time (``segment_many`` loops over them). ``m8`` (NVIDIA L4) read 1,506 MB of peak
 #: allocated memory for a crop of 160 x 160 at 5 and at 11 planes alike, but loading the model peaked higher, at 2,345 MB,
 #: and every worker loads it before its first crop; so the figure is the load's, 2.35 GB, which the crops never exceed. A tile scope
 #: segments whole tiles and keeps ``cellpose_3d``'s field figure.
@@ -429,7 +428,7 @@ def _tiles_along(length: float) -> int:
 
 def cellpose_3d_tiles(planes: int, rows: int, cols: int, anisotropy: float, diameter=None) -> int:
     """The network tiles Cellpose's 3-D mode runs for a volume: the resampled ``(Z, Y, X)`` volume is run through the network along
-    each axis, Z slices of ``Y x X`` tiles, X slices of ``Z x Y`` and Y slices of ``Z x X``. Reproduces M2's and M8's counts (see
+    each axis, Z slices of ``Y x X`` tiles, X slices of ``Z x Y`` and Y slices of ``Z x X``. Reproduces ``m2``'s and ``m8``'s counts (see
     :data:`NATIVE_3D_SECONDS_PER_TILE`)."""
     z, y, x = cellpose_resampled(planes, rows, cols, anisotropy, diameter)
     return int(z * _tiles_along(y) * _tiles_along(x) + x * _tiles_along(z) * _tiles_along(y) + y * _tiles_along(z) * _tiles_along(x))
@@ -843,8 +842,8 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
     each rule; *shape_features* and *measure_focus* are the 2-D run's own options.
 
     An smFISH channel's filtered stack (``correct_volume``'s fifth result, filtered as *volume_plan* chose) is written as the
-    ``_smfish`` image, one page per measured plane like every other stack, because Review's spot counts read it (row V9:
-    ``review.data.smfish_frames.spot_counts`` and ``spot_counts_3d`` over the whole stack).
+    ``_smfish`` image, one page per measured plane like every other stack, because Review's spot counts read it
+    (``review.data.smfish_frames.spot_counts`` and ``spot_counts_3d`` over the whole stack).
     """
     from pipeline import field_quality as _field_quality
     from pipeline.field_quality_record import FOCUS_COLUMN

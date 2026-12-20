@@ -1,10 +1,10 @@
-"""A nanowell run under *Whole volume* (tracker N5): the cells are 3-D objects, counted once, measured over every plane.
+"""A nanowell run under *Whole volume*: the cells are 3-D objects, counted once, measured over every plane.
 
 Small arrays, no rendering and no Cellpose: the segmenter is a threshold stand-in that takes a ``(Z, Y, X)`` stack
 (``is_volume``). What is asserted is the measure's contract: a cell spanning planes is one cell, assigned to a nanowell
 by its voxel-mean XY centroid; confluence, focus, the area estimate and the kept crop are read on the locating plane;
 integrated fluorescence is summed over every plane less each plane's own floor; the volume columns are the shared
-``zstack_quantify`` ones; Cellpose in 3-D is called through ``pipeline.cellpose.segment_volume`` (row V1) with the plan's
+``zstack_quantify`` ones; Cellpose in 3-D is called through ``pipeline.cellpose.segment_volume`` with the plan's
 anisotropy and method, checked against the real function's parameters where it exists.
 """
 
@@ -216,7 +216,7 @@ def test_every_keyword_the_wrapper_passes_is_a_parameter_of_the_real_engine(monk
 
     real = getattr(cellpose, "segment_volume", None)
     if real is None:
-        pytest.skip("pipeline.cellpose.segment_volume is not on this branch (row V1)")
+        pytest.skip("pipeline.cellpose.segment_volume is not on this branch")
     sent = []
 
     def spy(stack, **kwargs):
@@ -372,7 +372,7 @@ def test_confluence_and_focus_are_measured_on_the_locating_plane():
 
 def test_a_volume_run_segments_the_stack_as_imaged_scaled_by_the_locating_plane_and_says_the_rim_was_not_applied(
         monkeypatch):
-    """Q61/Q62 through the real wrapper: the engine is given crops of the stack as imaged (a rim-divided input would not
+    """Through the real wrapper: the engine is given crops of the stack as imaged (a rim-divided input would not
     equal them), every plane scaled by the locating plane's range, and the run log says so once."""
     from pipeline import cellpose
     from tests._nanowell_run_fixture import build_well

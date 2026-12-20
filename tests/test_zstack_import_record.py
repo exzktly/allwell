@@ -1,4 +1,4 @@
-"""The dataset records what the conversion did to Z (tracker row I5).
+"""The dataset records what the conversion did to Z.
 
 Every fixture is built so the right and the wrong answer differ: a stacked source is converted once kept and
 once projected (a record that says ``None`` for the projected one cannot be told from a 2-D plate), a depth is

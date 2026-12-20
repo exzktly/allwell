@@ -1,4 +1,4 @@
-"""Whole-volume segmentation of the public Fluo-N3DH-CHO stacks, scored against the challenge's segmentations (public-data lane, tracker row E7).
+"""Whole-volume segmentation of the public Fluo-N3DH-CHO stacks, scored against the challenge's segmentations (public-data lane).
 
 The first timepoints of both CHO sequences become the two fields of well ``A01`` (``tests/test_zstack_public_cho._Plate``),
 are run through the real ``process_microscopy.py`` with ``--z_handling volume`` once per method, and each run's 3-D ``_labels``
@@ -16,12 +16,12 @@ produced a score for every timepoint, that the scorer was given whole stacks, th
 truth than to the other field's, and that the run's record states the method used and any fallback.
 
 CHO's TIFF metadata carries no Z step, so the classical ``3d`` method is run twice: with no step, where the run falls back
-to linked and the record says so (section 8a Q36), and with the dataset's published voxel size. That figure is cited, not
+to linked and the record says so, and with the dataset's published voxel size. That figure is cited, not
 assumed: the Cell Tracking Challenge's 3-D datasets page lists Fluo-N3DH-CHO at "Voxel size (microns): 0.202 x 0.202 x 1.0",
 and the stack's own ``01/t000.tif`` carries an XResolution of 1622178304/32768 = 49,505 pixels per cm (ResolutionUnit cm),
 which is 0.2020 um. Both agree on 0.202 um pixels; the 1.0 um plane spacing is the page's alone.
 
-The classical cases are not scored twice. ``tests/test_zstack_public_classical_seeding.py`` (tracker row P21) owns the matched-
+The classical cases are not scored twice. ``tests/test_zstack_public_classical_seeding.py`` owns the matched-
 nuclei scorer (``_matched``) and the pinned counts (``MATCHED_3D``) for the segmenter called directly; this file imports them
 and requires that the *run* of ``--z_handling volume --z_volume_method 3d`` through ``process_microscopy.py`` (the path a
 user's run takes: reduction, scale, record, label writer) gives those same counts at t000, so a volume path that scrambles,
@@ -210,7 +210,7 @@ def test_each_method_is_scored_on_every_timepoint(label):
         assert scores["st"][key] == pytest.approx(_seg_by_contingency(silver[key], volume), abs=1e-12), key
     assert scores["st"] != scores["per_plane_st"] or label.startswith("classical 3d, Z step")
     if label == "classical 3d, Z step 1.0 um (cited)":
-        # The run's own labels, scored as the segmenter's were in P21's test (the same scorer, the same pinned counts).
+        # The run's own labels, scored as the segmenter's were in the classical-seeding test (the same scorer, the same pinned counts).
         for f in FIELDS:
             assert _matched(scores["labels"][(f, 0)], silver[(f, 0)]) == MATCHED_3D[SEQUENCE[f]], f
     elif module is None:

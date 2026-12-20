@@ -13,7 +13,7 @@ importer — ``services/remote_bootstrap``, the PyInstaller spec, the manifest t
 and the several ``util/`` and ``pipeline/`` docstrings that cite it by that
 path — keeps working unchanged. A re-export is a binding, though: a test that
 patches the name on ``remote_runner`` will not be seen by a reader that
-imports it from here (§6.4).
+imports it from here.
 
 :func:`repo_root` is the directory those paths are relative to. It lives beside
 the list because it is that list's other half, and because more than one stage

@@ -488,7 +488,7 @@ def _slice_areas(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
     ``min_nucleus_area_px`` is a 2-D area the user chose on a 2-D picture; compared with a voxel count, the same number would
     keep a nucleus a few planes deep that the 2-D run drops, and drop none. Comparing each nucleus's largest slice keeps the
-    number's meaning in a volume (§8a Q55). The ids are ascending, as :func:`_label_areas`'s are.
+    number's meaning in a volume. The ids are ascending, as :func:`_label_areas`'s are.
     """
     ids = np.unique(labels[labels > 0])
     best = np.zeros(ids.size, dtype=np.int64)

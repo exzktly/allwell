@@ -1,4 +1,4 @@
-"""Convert OME-TIFF reads a one-position file's ``T`` axis as time, not as fields (tracker row I14, ruling Q100).
+"""Convert OME-TIFF reads a one-position file's ``T`` axis as time, not as fields.
 
 A single-image OME file packs positions and timepoints into one ``T`` frame sequence, and the page's defaults read every
 frame as a field.  For a file that images one place over time that turned 43 timepoints into 43 fields of ``t0``.  The

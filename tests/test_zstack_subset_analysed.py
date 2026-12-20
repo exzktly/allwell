@@ -1,4 +1,4 @@
-"""Subset refuses to cut Z-planes from an analysed dataset, and says how the results were measured (I11b)."""
+"""Subset refuses to cut Z-planes from an analysed dataset, and says how the results were measured."""
 
 from __future__ import annotations
 

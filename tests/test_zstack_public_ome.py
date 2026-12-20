@@ -1,4 +1,4 @@
-"""The public ``tubhiswt-4D`` OME-TIFF set through Convert OME-TIFF, planes kept and planes projected, then T4's oracle (public-data lane, tracker row E3).
+"""The public ``tubhiswt-4D`` OME-TIFF set through Convert OME-TIFF, planes kept and planes projected, then T4's oracle (public-data lane).
 
 ``tubhiswt-4D`` is 86 files, ``tubhiswt_C{0,1}_TP{0..42}.ome.tif``, each a 10-plane 512 x 512 ``uint8`` page stack that the
 OME-XML of every file ties together (``TiffData`` elements carrying ``FileName`` and ``UUID``).  Measured here, for the
@@ -13,7 +13,7 @@ row's first question (does the converter accept a multi-file OME dataset at all)
   ``Frame order`` = ``time_in_pos``, which gives one well, one field, 43 timepoints (``t0`` .. ``t42``).
 * The OME names neither channel (``Channel`` has no ``Name``), so the converter's channels are ``c0`` and ``c1``.  The
   nuclear channel is therefore chosen by :func:`nuclear_channel`, which reads the names and, finding none, chooses by a
-  measurement the test then asserts.  Neither the tracker's "tubulin and histone" nor any name is relied on.
+  measurement the test then asserts.  Neither a "tubulin and histone" description nor any name is relied on.
 * There is no ``PhysicalSizeZ`` (nor X or Y), so the record's Z step is ``None``.
 
 The kept dataset is run with ``--z_handling max`` and the projected one with no Z flag, through T4's real run
@@ -199,7 +199,7 @@ def test_the_record_states_the_z_import_and_step(short):
         record = read_record(short.converted(mode))
         assert sorted(record["timepoints"]) == [f"t{t}" for t in SHORT]
         # The source states no step, so no acquired step is recorded. A kept stack says why its step is missing whether or not
-        # planes were cut (row I15); a projection stores one plane and owes no step, so it records no reason.
+        # planes were cut; a projection stores one plane and owes no step, so it records no reason.
         reason = "the source states no Z step" if mode == "kept" else None
         for name, tp in record["timepoints"].items():
             assert (tp["z_step_acquired_um"], tp["z_step_reason"]) == (None, reason), (mode, name)

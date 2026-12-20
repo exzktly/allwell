@@ -1,4 +1,4 @@
-"""A whole-volume run stores each cell's Z position and the tables' distances are in micrometres (row K5).
+"""A whole-volume run stores each cell's Z position and the tables' distances are in micrometres.
 
 What is stored and what is derived: the links file holds ``z_index`` (a cell's Z centroid in **original** plane indices) and
 only pixels and planes; ``step_um``, ``path_um``, ``net_um``, ``mean_step_um`` and ``msd_um2`` are made on read from the
@@ -270,7 +270,7 @@ def test_a_record_whose_timepoints_disagree_has_no_z_scale():
     record = _record()
     record["timepoints"]["T3"]["z_step_um"] = record["timepoints"]["T3"]["z_step_acquired_um"] = 3.0
     assert um_per_plane_index(record) is None
-    # Q153: with no step every timepoint agrees on, a typed Z step is the scale
+    # With no step every timepoint agrees on, a typed Z step is the scale
     assert um_per_plane_index(record, 4.0) == 4.0
     assert um_per_plane_index(None) is None and um_per_plane_index(new_record()) is None
     unstated = _record(acquired=None)
@@ -447,7 +447,7 @@ def test_the_tables_agree_with_the_fixture_s_arithmetic(tmp_path, cut):
         assert row.net_um == pytest.approx(want["net_um"], abs=5e-3)
 
 
-# --- K5 round 2: one Z step, in every table (user ruling Q150) --------------------------------------------------
+# --- K5 round 2: one Z step, in every table --------------------------------------------------
 
 from types import SimpleNamespace  # noqa: E402
 
@@ -633,7 +633,7 @@ def test_a_z_step_that_is_not_finite_is_not_stated():
     assert um_per_plane_index(_record(acquired=float("inf"), kept=None, planes=5)) is None
 
 
-# --- a typed Z step reaches the tracking step, locally and on a host (user ruling Q150) ---------------------------
+# --- a typed Z step reaches the tracking step, locally and on a host ---------------------------
 
 
 def _launch_argv(tmp_path, *flags, folder="well") -> list[str]:

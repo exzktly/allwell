@@ -1,4 +1,4 @@
-"""Best focus on an end plane is flagged per field, counted in the run summary and shown in QC Triage (row P8).
+"""Best focus on an end plane is flagged per field, counted in the run summary and shown in QC Triage.
 
 Fixtures are built so the right and wrong answers differ: one field is sharpest at plane 0 and another in the middle
 (so "always true" and "never true" both fail), a strided set whose last measured plane is not the stack's last plane

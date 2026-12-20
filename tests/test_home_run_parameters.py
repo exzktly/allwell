@@ -166,7 +166,7 @@ def test_debris_gating_stays_absent_for_a_run_that_did_not_use_it():
     assert "Debris gating" not in rows
 
 
-# ── Measured on: how each Z stack became the image a field was measured on (row P5) ──────────────────────────────
+# ── Measured on: how each Z stack became the image a field was measured on ──────────────────────────────
 
 def _ctx_with(info: dict):
     ctx = _ctx()
@@ -206,7 +206,7 @@ def test_no_row_for_a_plate_with_no_stacks_and_plane_1_for_one_that_had_them():
 
 
 def test_a_dataset_projected_at_import_reads_the_same_in_the_receipt_and_in_pipeline_info():
-    """Q93: Home's run summary and Pipeline info's row are one function's answer, the import-projected case included."""
+    """Home's run summary and Pipeline info's row are one function's answer, the import-projected case included."""
     from review.domain.z_view import pipeline_info_z_rows
     from util.acquisition_record import new_record, new_timepoint
 

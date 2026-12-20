@@ -1,4 +1,4 @@
-"""The acquisition record carries the Z step and the plane count (tracker row S4).
+"""The acquisition record carries the Z step and the plane count.
 
 Every fixture states a Z step that differs from the X/Y scale and a depth that differs from the timepoint
 count, so a reader that took the wrong axis, the wrong unit or the wrong dimension names a different number

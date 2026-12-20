@@ -1,4 +1,4 @@
-"""The four Z flags: parsed, validated, keyed in the settings digest, and quiet when absent (tracker row P1).
+"""The four Z flags: parsed, validated, keyed in the settings digest, and quiet when absent.
 
 Pure parsing: ``build_parser`` and ``z_options_from_args`` / ``settings_key_from_argv`` over argv lists, no run.
 """
@@ -13,7 +13,7 @@ from pipeline.cli_args import build_parser, settings_key_from_argv, z_options_fr
 BASE = ["--input_dir", "a", "--output_dir", "b", "--background", "sliding_disk"]
 
 #: The keys of these argvs, computed once on the tree before the four flags existed (commit 4e083edab, the base of
-#: row P1) by ``settings_key_from_argv``. A digest that moved here would make every plate measured so far look as if
+#: settings digest) by ``settings_key_from_argv``. A digest that moved here would make every plate measured so far look as if
 #: it had been measured with other settings.
 DEFAULT_KEY = ("1a95cdd6bbe71db6~c2b4ff09a5e65c33~79a4cab00448e386~f67850adb7141d5c~615f7bb03a079d23"
                "~138fba69dd8aacbb")
@@ -102,7 +102,7 @@ def test_nanowell_with_a_z_handling_is_accepted():
 
 
 def test_nanowell_with_whole_volume_is_accepted():
-    """Whole volume has a nanowell path (row N5): the combination is not refused, and every nanowell segmenter control is
+    """Whole volume has a nanowell path: the combination is not refused, and every nanowell segmenter control is
     accepted beside it, ``rim`` included (N5's answer: the stack is used as imaged and the run log says so)."""
     args = _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
     assert (args.z_handling, args.nanowell_format, args.nanowell_segment_on) == ("volume", "100um", "rim")
@@ -151,7 +151,7 @@ def test_settings_key_from_argv_applies_the_z_validation(tmp_path):
 
 
 def test_the_nanowell_settings_key_changes_with_the_handling(tmp_path):
-    """A nanowell well measured under one Z handling is not reused by a run under another (rows P1, V1b, N7): ``z_handling`` and
+    """A nanowell well measured under one Z handling is not reused by a run under another: ``z_handling`` and
     the Z step are keyed in nanowell mode as everywhere, so *Whole volume* never answers a well measured on its sharpest
     plane, nor one measured at another Z step. Values are compared as keys, not as a property of them."""
     nano = ["--input_dir", str(tmp_path), *BASE[2:], "--nanowell_format", "100um", "--phase_token", "BF"]

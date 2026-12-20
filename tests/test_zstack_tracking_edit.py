@@ -1,4 +1,4 @@
-"""K8: the mask editor on a whole-volume run, driven by the real tools: a redraw and an undo on one plane, a new cell's label, what the
+"""The mask editor on a whole-volume run, driven by the real tools: a redraw and an undo on one plane, a new cell's label, what the
 film and the editor read back, and a projection's outlines.
 
 The dataset is ``tests/test_zstack_tracking_film.py``'s: ``tests/fixtures/tracked_dataset.py``'s volume variant holding acquisition planes

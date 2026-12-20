@@ -1,4 +1,4 @@
-"""The classical segmenter on the public CHO stacks, seeded in micrometres (public-data lane, tracker row P21).
+"""The classical segmenter on the public CHO stacks, seeded in micrometres (public-data lane).
 
 ``Fluo-N3DH-CHO`` sequences 01 and 02, first timepoint: 0.202 um pixels (the dataset page's voxel size, 0.202 x 0.202 x 1.0
 um, and the TIFF's own resolution tag, 49,505 pixels per cm), nuclei about 14,000 voxels and 130 pixels across. The challenge's
@@ -8,7 +8,7 @@ the Li threshold the segmenter uses now (it gave 10 and 5 with Otsu; ``MATCHED_2
 
 The tolerance is one nucleus on the maximum projection. Both the projection and the whole volume are pinned on the number of
 the truth's nuclei matched at an intersection over union above 0.5 (``MATCHED_2D``, ``MATCHED_3D``): the volume's 10 of 10 and
-4 of 4 are measured (6 of 10 and 4 of 4 with Otsu, tracker row P22, whose comment sits beside the numbers).
+4 of 4 are measured (6 of 10 and 4 of 4 with Otsu; the comment beside the numbers says why).
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def test_the_default_seed_rule_on_the_max_projection_as_measured(stacks, seq):
 MATCHED_2D = {"01": 9, "02": 4}
 #: The same under the default seed rule (h-maxima): the one nucleus the spacing rule merged with its neighbour is found (10 of 10).
 MATCHED_2D_DEFAULT_SEEDS = {"01": 10, "02": 4}
-#: The whole volume, measured with Li's threshold: 10 of 10 and 4 of 4. With Otsu it was 6 of 10 and 4 of 4 (tracker row P22): the
+#: The whole volume, measured with Li's threshold: 10 of 10 and 4 of 4. With Otsu it was 6 of 10 and 4 of 4: the
 #: nuclei fade with depth (mean 73 on plane 0 to 24 on plane 4 of sequence 01, the background staying at about 7) and one Otsu
 #: threshold, 39.7 on sequence 01, lies above most of a deep nucleus (an intersection over union of 0.06 on plane 4); Li's lies in
 #: the 12 to 20 band where every nucleus is whole. The cost is a wider foreground (``VOLUME_LI_PLANE_IOU``).
@@ -147,7 +147,7 @@ def test_without_the_pixel_size_it_is_the_old_over_segmentation(stacks, seq):
     """Five pixels and no smoothing, with Li's threshold: 91 and 36 objects (188 and 64 with Otsu), against 10 and 4 nuclei."""
     raw, _truth = stacks[seq]
     assert _count(segment_classical(raw.max(0), seeds="spacing")) == {"01": 91, "02": 36}[seq]
-    # Without a pixel size the default rule is the spacing rule, because a depth in micrometres cannot be scaled (D2) ...
+    # Without a pixel size the default rule is the spacing rule, because a depth in micrometres cannot be scaled ...
     assert np.array_equal(segment_classical(raw.max(0)), segment_classical(raw.max(0), seeds="spacing"))
     # ... and asking for the depth of the dip anyway uses a depth of one pixel, which texture exceeds: 145 and 46 objects.
     assert _count(segment_classical(raw.max(0), seeds="h_maxima")) == {"01": 145, "02": 46}[seq]

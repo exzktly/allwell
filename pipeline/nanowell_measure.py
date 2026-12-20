@@ -1386,7 +1386,7 @@ def area_estimate(labels, pixel_size_um: float, geometries, counts: dict, *,
     count and the flag are ``None``, not zero.
 
     *labels* may be a ``(Z, Y, X)`` volume, and then *plane* (the position of the locating plane among the run's planes)
-    names the slice the area is read on: a Whole volume run's area estimate is the locating plane's (tracker §8a Q17), the
+    names the slice the area is read on: a Whole volume run's area estimate is the locating plane's, the
     foreground and the isolated cells' sizes both read there, while ``counts`` stay the 3-D objects'.
     """
     labels = np.asarray(labels)
@@ -1556,7 +1556,7 @@ def site_fluorescence(image, pixel_size_um: float, geometries, *, background: fl
     On a ``(Z, Y, X)`` stack (a Whole volume run) *background* is one level per plane (a length-Z array: a scalar is
     refused, since one level for every plane is a different measurement), and the site's integrated fluorescence is
     the sum over every plane of that plane's interior sum less that plane's level times the interior's pixel count
-    (tracker §8a Q17: integrated over the whole volume). The mean is that over the interior's voxels, and the
+    (integrated over the whole volume). The mean is that over the interior's voxels, and the
     ``background`` reported is the planes' mean level, which is the one level that gives the same two numbers. A site
     whose interior is unusable on any plane is ``None`` whole: summing the planes that were usable would be reported as
     if it were all of them.

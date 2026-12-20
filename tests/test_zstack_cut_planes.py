@@ -1,4 +1,4 @@
-"""A dataset a converter cut keeps the acquisition's plane numbers all the way through a run (tracker rows P13 and P17).
+"""A dataset a converter cut keeps the acquisition's plane numbers all the way through a run.
 
 A Subset cut or an import stride leaves each member holding only some of the acquired planes, and writes which
 (``plane_indices`` in the member, ``z_plane_indices_kept`` in the acquisition record). Every flag, every setting the run keys

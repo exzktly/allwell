@@ -1,4 +1,4 @@
-"""Every control of the Nanowells page reaches the new volume metrics (tracker N10, review round 2; CLAUDE.md §7.11).
+"""Every control of the Nanowells page reaches the new volume metrics (CLAUDE.md §7.11).
 
 ``test_zstack_nanowell_volume_page.py`` builds the dataset (a whole-volume run and its 2-D twin); this file takes one control
 at a time and asserts that the volume metrics follow it **the way the sibling metrics do**, each on a fixture where the

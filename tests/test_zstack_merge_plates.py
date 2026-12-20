@@ -1,4 +1,4 @@
-"""Merge Plates and Z: the step is calibration, a depth difference warns, the page says each source's Z (I12b)."""
+"""Merge Plates and Z: the step is calibration, a depth difference warns, the page says each source's Z."""
 
 from __future__ import annotations
 

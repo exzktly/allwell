@@ -1,4 +1,4 @@
-"""The tracking step reads a stack input as the run reduced it (row K0).
+"""The tracking step reads a stack input as the run reduced it.
 
 The fixture is a two-field, two-timepoint well whose raw nuclear members are five-plane stacks written with
 ``photometric="minisblack"`` (tifffile stores a three- or four-plane array as one planar-RGB page without it). Plane

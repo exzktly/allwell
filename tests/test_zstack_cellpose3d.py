@@ -1,4 +1,4 @@
-"""Whole volume with a Cellpose method (tracker row V1): the call Cellpose is given, the plan that picks it, the worker cap.
+"""Whole volume with a Cellpose method: the call Cellpose is given, the plan that picks it, the worker cap.
 
 Cellpose is not installed in CI, so the model is a stand-in that records every ``eval`` call (its keyword arguments, the
 shape and the values of what it was handed, and whether the calling thread was inside ``_deliberate_batch``) and returns a
@@ -117,7 +117,7 @@ def test_no_nucleus_channel_named_passes_the_stack_alone(fake):
 
 
 def test_stitched_planes_pass_stitch_threshold_and_never_do_3d_or_an_anisotropy(fake):
-    """The alternative of §8a Q134: Cellpose's own stitching, which needs no scale. A stack with neither flag would come back 2-D."""
+    """The alternative: Cellpose's own stitching, which needs no scale. A stack with neither flag would come back 2-D."""
     plan = plan_volume(_args(z_volume_method="linked", z_step_um=0.5, pixel_size_um=0.2), None, depth=11)
     assert plan.volume_method == "linked"
     segment_volume(None, plan, "cellpose", _volume(), [], cellpose_flow_threshold=0.4)
@@ -139,7 +139,7 @@ def test_the_stitched_planes_do_not_call_the_orchestrators_2d_segmenter(fake):
 
 
 def test_a_label_image_that_is_not_a_volume_is_refused_rather_than_returned(monkeypatch):
-    """M2: a stack handed to Cellpose with no 3-D flag returns one 2-D label image; a volume must never be one."""
+    """A stack handed to Cellpose with no 3-D flag returns one 2-D label image; a volume must never be one."""
     monkeypatch.setattr(cp, "_cellpose_model", lambda model_type=cp.DEFAULT_MODEL: FakeCellpose(np.ones((24, 24), np.int32)))
     with pytest.raises(RuntimeError, match=r"labels of shape \(24, 24\) for a stack of shape \(6, 24, 24\)"):
         cp.segment_volume(_volume(), anisotropy=None, native_3d=False)
@@ -152,7 +152,7 @@ def test_native_3d_without_an_anisotropy_is_refused_before_cellpose_is_called(fa
 
 
 def test_a_volume_is_not_a_deliberate_batch_so_cellpose_warnings_are_heard(fake):
-    """H5 scopes the muting of "3D stack used" to a batch of 2-D crops; a volume is not one (checked at the call, on its thread)."""
+    """The muting scopes the muting of "3D stack used" to a batch of 2-D crops; a volume is not one (checked at the call, on its thread)."""
     cp.segment_volume(_volume(), anisotropy=3.0)
     assert fake.calls[0]["batching"] is False
     assert not getattr(cp._BATCHING, "active", False)
@@ -169,7 +169,7 @@ def test_cellpose_defaults_to_native_3d_and_keeps_the_alternative(fake):
 
 
 def test_no_z_step_falls_back_to_stitched_planes_and_records_it_instead_of_refusing():
-    """Q36 refused Cellpose with no step because it had no per-plane path; Q134 gave it one (stitched planes need no scale)."""
+    """Cellpose with no step used to be refused because it had no per-plane path; it now has one (stitched planes need no scale)."""
     plan = plan_volume(_args(), None, depth=6)
     assert plan.volume_method == "linked"
     assert plan.fallbacks == ({"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"},)
@@ -185,9 +185,9 @@ def test_the_peak_key_follows_the_engine_and_the_method():
 # ── the worker cap: the host's and the GPU's, the smaller ────────────────────────────────────────────────────────────
 
 GB = 10 ** 9
-#: 11 planes of 2048 x 2048, 16-bit, one channel: M2's stack as the run sizes a group.
+#: 11 planes of 2048 x 2048, 16-bit, one channel: the ``m2`` measurement's stack as the run sizes a group.
 GROUP = 11 * 2048 * 2048 * 2
-#: Cellpose's resampled volume for M2's stack at anisotropy 3: 33 x 2048 x 2048 voxels at 135 bytes (M2's 18.7 GB).
+#: Cellpose's resampled volume for the ``m2`` stack at anisotropy 3: 33 x 2048 x 2048 voxels at 135 bytes (``m2``'s 18.7 GB).
 EXTRA = 18_685_624_320
 
 
@@ -367,7 +367,7 @@ def test_real_cellpose_segments_two_touching_spheres_as_two():
 
 
 class _PlateProbe:
-    """M2's stack as the input scan reports it: 11 planes of 2048 x 2048, 16-bit, one channel."""
+    """The ``m2`` measurement's stack as the input scan reports it: 11 planes of 2048 x 2048, 16-bit, one channel."""
     planes = 11
     member_bytes = GROUP
     plane_shape = (2048, 2048)
@@ -423,10 +423,10 @@ def test_the_input_scan_reports_the_shape_of_a_plane_and_the_gpus_free_memory(tm
 # ── the cost model against the recorded measurements ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("planes, rows, cols, anisotropy, measured_s", [
-    (11, 2048, 2048, 3.0, 2304.0),       # M2, the rendered plate
-    (5, 443, 512, 4.95, 151.8),          # M2, CHO
-    (5, 160, 160, 3.0, 17.3),            # M8, per crop
-    (11, 160, 160, 3.0, 18.2),           # M8, per crop
+    (11, 2048, 2048, 3.0, 2304.0),       # ``m2``, the rendered plate
+    (5, 443, 512, 4.95, 151.8),          # ``m2``, CHO
+    (5, 160, 160, 3.0, 17.3),            # ``m8``, per crop
+    (11, 160, 160, 3.0, 18.2),           # ``m8``, per crop
 ])
 def test_the_native_3d_time_model_reproduces_every_recorded_run(planes, rows, cols, anisotropy, measured_s):
     from pipeline.zstack_volume import NATIVE_3D_SECONDS_PER_TILE, cellpose_3d_tiles
@@ -463,7 +463,7 @@ def test_the_measurement_constants_live_in_the_volume_module_and_the_card_does_n
     assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent).returncode == 0
 
 
-# ── the arguments both paths share (row N5 calls ``cellpose.segment_volume`` with these) ──────────────────────────────
+# ── the arguments both paths share (the nanowell run calls ``cellpose.segment_volume`` with these) ──────────────────────────────
 
 def test_lowhigh_prescales_the_stack_and_turns_normalisation_off_as_the_2d_path_does(fake):
     vol = np.zeros((3, 20, 20), np.uint16)

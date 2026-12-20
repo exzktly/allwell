@@ -1,4 +1,4 @@
-"""The nanowell tile cache decodes a Z stack once and keeps what it needs (tracker row N2).
+"""The nanowell tile cache decodes a Z stack once and keeps what it needs.
 
 Five-plane ``uint16`` members written with ``pipeline.zstack.write_stack`` into one archive: the cache reads a member
 from the archive once however many reads of it a run asks for, keeps one stored plane in the member's own dtype and a

@@ -161,7 +161,7 @@ def read_pipeline_info(
         # from it to say what a pixel range is in µm (``review.features.qc.size_class_view.pixel_sizes``).
         "acquisition": (dict(data["acquisition"])
                         if isinstance(data.get("acquisition"), dict) else None),
-        # How the run treated a Z-stack (``handling``, ``page0_wells``, ...; Z_STACK_TRACKER §10.1). A sidecar
+        # How the run treated a Z-stack (``handling``, ``page0_wells``, ...). A sidecar
         # written before Z handling existed reads as ``{"handling": None}``, which is also what a run on a flat
         # input writes. Read by the decode door (``review.domain.z_view.resolve``), Pipeline Info's "Measured on"
         # row, the Home receipt, the Playground (P7) and the re-run warning (P9).

@@ -1,4 +1,4 @@
-"""The tracked dataset's volume variant has the answers it claims (row K11), and its 2-D output did not move.
+"""The tracked dataset's volume variant has the answers it claims, and its 2-D output did not move.
 
 ``tests/fixtures/tracked_dataset.build_tracked_dataset(depth=...)`` writes stacks and derives ``expected["volume"]``
 by arithmetic of its own, never through ``pipeline.track_tables``. Every other volume-tracking test takes those answers as

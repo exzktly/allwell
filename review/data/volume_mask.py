@@ -7,7 +7,7 @@ the plane's index whenever a range, a stride or a cut was used. Every read here 
 **acquisition plane index** (``ZRead(..., acquisition=True)``), and the door finds the page through the member's own plane list
 (``review.data.zip_members``); nothing here counts pages to find a plane.
 
-What the pages are worth: a plane's slice is the measured data (§6.14 rule 3) and is drawn as it is; a projection has no mask
+What the pages are worth: a plane's slice is the measured data and is drawn as it is; a projection has no mask
 of its own, so what it is drawn over is the union of every cell's footprint (:func:`projection`), outlined cell by cell so two
 cells stacked in Z whose footprints overlap are both outlined.
 
@@ -44,7 +44,7 @@ def is_volume(ctx) -> bool:
 
 def look_only(ctx, view: ZView | None = None) -> bool:
     """Whether the shown Z view (*view*, else the shared one) is look-only in this dataset: a plane or a projection of one
-    measured as an image per stack, a projection only of a whole volume, whose plane is the measured data (§6.14)."""
+    measured as an image per stack, a projection only of a whole volume, whose plane is the measured data."""
     shown = ctx.state.image_view.z_view if view is None else view
     return is_look_only(shown, volume=is_volume(ctx))
 

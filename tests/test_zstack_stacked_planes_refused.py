@@ -1,4 +1,4 @@
-"""An archive of one file per Z-plane is refused by the pipeline and by Analyze's planner (tracker row S3).
+"""An archive of one file per Z-plane is refused by the pipeline and by Analyze's planner.
 
 Measured before the refusal existed: with every channel holding every plane (``exp_C01_F001_GFP_z00.tif`` ..
 ``z10`` and the same for DAPI), ``find_image_groups_in_zip`` returns eleven groups, because the pipeline groups per

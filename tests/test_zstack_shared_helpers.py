@@ -1,11 +1,11 @@
 """The Z-stack work's shared helpers: one reading of the kept planes and the kept depth, and the guard that holds it.
 
-H9a's half. ``util.acquisition_record.dataset_z`` reads a record's ``z_plane_indices_kept`` once and returns ``kept`` (a
+``util.acquisition_record.dataset_z`` reads a record's ``z_plane_indices_kept`` once and returns ``kept`` (a
 tuple of acquisition indices, or ``None``), ``kept_differs`` (some timepoint is cut and no one list describes the
 dataset) and ``kept_depth`` (the depth the files hold); every reader of the key goes through them, and no module
 outside ``util/acquisition_record.py`` indexes the raw key of a ``dataset_z`` result (the guard below).
 
-Later H9 rows add their helpers' tests to this file, one section per row (H9b's follows H9a's, H9f's follows H9b's).
+Each later shared helper adds its tests to this file, one section per helper.
 """
 from __future__ import annotations
 
@@ -143,11 +143,11 @@ def test_every_reader_agrees_with_dataset_z(tmp_path, name):
 
 
 def test_source_planes_does_not_refuse_timepoints_that_keep_the_same_planes_but_state_different_depths(tmp_path):
-    """The measured divergence (audit A1): a Concatenate of two cut datasets states ``z_planes`` 11 and 12 and the same
+    """The measured divergence: a Concatenate of two cut datasets states ``z_planes`` 11 and 12 and the same
     kept planes. Review refused the record (``(None, None)``) and numbered pages from 1 while the run read the kept list.
     The planes are known; the acquired total is not (``dataset_z``: timepoints that disagree give ``None``), so the
     numbers are the acquisition's and every surface prints the plane number alone, never a total made of the held page
-    count (tracker §8a Q88); ``test_a_cut_dataset_of_unknown_acquired_depth_prints_no_total`` holds each surface."""
+    count; ``test_a_cut_dataset_of_unknown_acquired_depth_prints_no_total`` holds each surface."""
     from review.data.dataset_dims import original_numbers, source_numbering, source_planes
 
     root = _dataset(tmp_path, SAME_CUT_DIFFERENT_DEPTH)
@@ -269,7 +269,7 @@ def test_no_module_reads_the_raw_kept_list_of_a_dataset_z_result():
 
 
 
-# ── a cut dataset whose acquired depth is not known prints no total (tracker §8a Q88) ───────────────────────────────
+# ── a cut dataset whose acquired depth is not known prints no total ───────────────────────────────
 #: The two records that give ``source_planes`` ``(kept, None)``: timepoints that keep the same planes of stacks of different
 #: depths, and one cut timepoint with no ``z_planes`` and a depth per channel (what ``filter_record_to_planes`` writes for
 #: channels of different depths).
@@ -371,7 +371,7 @@ def test_the_triage_end_plane_row_of_a_cut_dataset_of_unknown_acquired_depth_nam
         "Best focus on the last plane (7 of 11).")
 
 
-# The surfaces that are given the kept planes and the acquired count rather than page numbers (tracker §8a Q88).
+# The surfaces that are given the kept planes and the acquired count rather than page numbers.
 _ALL_THREE = {"handling": "max", "planes_total": 3, "plane_indices": [2, 4, 6]}
 _TWO_OF_THREE = {"handling": "max", "planes_total": 3, "plane_indices": [2, 4]}
 _ONE_PLANE = {"handling": "plane", "plane_index": 4, "planes_total": 3}
@@ -411,7 +411,7 @@ def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknow
     assert cut == head + "plane 5 of 11."
 
 
-# ══ H9d: one acquisition-index-to-page mapping, one frame resolver, one bar sync, one bar construction ══════════════════
+# ══ one acquisition-index-to-page mapping, one frame resolver, one bar sync, one bar construction ══════════════════
 # A file a converter cut holds five planes of an eleven-plane acquisition: its pages are acquisition planes 3, 5, 7, 9, 11
 # (indices 2, 4, 6, 8, 10). The run records the acquisition's index, and every viewer's bar steps the file's pages.
 _CUT_FILE_DEPTH = 5
@@ -762,7 +762,7 @@ def test_one_module_owns_each_of_the_viewers_z_steps():
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# H9b -- one TIFF header, one page-0 read, one exact cast back (audit A4, A8, A9)
+# one TIFF header, one page-0 read, one exact cast back
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 ROWS, COLUMNS = 16, 20
@@ -841,7 +841,7 @@ def _archive(tmp_path, **members: bytes):
 
 
 def test_a_planar_colour_member_is_rows_by_columns_at_every_header_peek(tmp_path):
-    """The sites disagreed (audit A4): ``tracking._header`` gave ``(3, 16, 20)``, ``_tile_shape`` ``(16, 20)``."""
+    """The sites disagreed: ``tracking._header`` gave ``(3, 16, 20)``, ``_tile_shape`` ``(16, 20)``."""
     from pipeline import tracking
     from review.features.nanowell.full_montage_compute import _tile_shape
 
@@ -884,7 +884,7 @@ def test_read_page0_2d_refuses_a_colour_image_whose_planes_differ_naming_it():
 
 
 def test_every_page0_reader_is_that_one_read(tmp_path):
-    """The four copies (A8) agree with it on each kind of member, planar colour (the one that differs by shape) included."""
+    """The four copies agree with it on each kind of member, planar colour (the one that differs by shape) included."""
     from pipeline.auto_threshold import _read_one_plane
     from pipeline.io import load_2d_gray_with_ceiling
     from pipeline.nanowell_tiles import read_native
@@ -1014,7 +1014,7 @@ def test_no_module_outside_zstack_reads_a_header_for_a_shape():
     assert not offenders, (
         f"{len(offenders)} read(s) of a TIFF page's size outside {HEADER_HOME}: " + "; ".join(offenders)
         + ". Call pipeline.zstack.stack_header(data) -> (rows, columns, dtype, depth); a planar colour page's "
-        "`shape` leads with its colour planes, and the sites that read it by hand disagreed (audit A4)."
+        "`shape` leads with its colour planes, and the sites that read it by hand disagreed."
     )
 
 
@@ -1038,7 +1038,7 @@ def test_the_header_guard_sees_each_spelling():
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# H9f: one set of Z words (audit A12 to A17 and A24)
+# one set of Z words
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 from util.z_words import depth_range, lower_first, ordinal, plane_list, planes_phrase, planes_range  # noqa: E402
 
@@ -1069,7 +1069,7 @@ def test_depth_range_and_planes_range_and_lower_first():
 @pytest.mark.parametrize("numbers, expected", [
     ([4], "plane 4"), ([3, 4], "planes 3 to 4"), ([3, 4, 5], "planes 3 to 5"), ([3, 5, 7], "planes 3, 5, 7"),
     ([7, 3, 5], "planes 3, 5, 7"),                       # the words do not depend on the order given
-    ([3, 4, 5, 7, 9], "planes 3 to 5, 7, 9"),            # Q95: runs as 'to', gaps as commas
+    ([3, 4, 5, 7, 9], "planes 3 to 5, 7, 9"),            # runs as 'to', gaps as commas
     ([1, 2, 5, 6, 7, 10], "planes 1 to 2, 5 to 7, 10"),
     (list(range(1, 12)), "planes 1 to 11"),             # one run is never cut, however long
     ([1, 3, 5, 7, 9, 11], "planes 1, 3, 5, 7, 9, 11"),   # six items: whole
@@ -1092,7 +1092,7 @@ def test_plane_list_dedupes_and_says_nothing_for_no_planes():
 
 
 def test_every_plane_list_site_words_a_run_the_same_way():
-    """Q95: the converters' note, Analyze's readout and kept note, the cut Subset sentence and the zip reader's refusal all
+    """The converters' note, Analyze's readout and kept note, the cut Subset sentence and the zip reader's refusal all
     read the one rule."""
     from analyze.z_stack_section import kept_note, planes_readout
     from pipeline.explode_common import kept_planes_note
@@ -1345,7 +1345,7 @@ WORD_EXEMPT: dict[str, str] = {
     ),
     "review/core/z_bar_view.py::<module>": (
         "The Z bar's Show choices ('As measured', 'One plane', 'Max projection', 'Mean projection') are the bar's own "
-        "controls, which tracker row H9d owns and rewrites with the bar's sync; they are not a run's handling words."
+        "controls, which the bar's sync owns and rewrites; they are not a run's handling words."
     ),
 }
 
@@ -1452,7 +1452,7 @@ def test_the_z_words_are_written_in_one_place():
     assert not offenders, (
         f"{len(offenders)} hand-written Z word(s): " + "; ".join(offenders)
         + ". Call util.z_words (ordinal, planes_phrase, plane_list, planes_range) and "
-        "pipeline.zstack_record.handling_words / handling_phrase (audit A12, A15, A16, A17)."
+        "pipeline.zstack_record.handling_words / handling_phrase."
     )
 
 
@@ -1483,7 +1483,7 @@ def test_the_word_guard_sees_each_spelling():
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# H9g: the pipeline-side singles — one max/mean reduction, one ZSpec from a recorded block, one range parser
+# the pipeline-side singles — one max/mean reduction, one ZSpec from a recorded block, one range parser
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 #
 # The planes differ from one another in every pixel, in an order a wrong "which planes" or "which arithmetic" would show:
@@ -1604,7 +1604,7 @@ def test_the_triage_end_plane_row_survives_a_one_entry_range_in_the_record():
     assert text == "Best focus on an end plane. The stack may have missed focus."
 
 
-# ── the H9g guard ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the shared-singles guard ─────────────────────────────────────────────────────────────────────────────────────────────────────
 # Three things the audit found written twice, each decidable from the syntax tree:
 #   A7  a max accumulated plane by plane (`np.maximum(acc, plane, out=acc)` in a loop) outside pipeline/zstack.py;
 #   A10 a `ZSpec(...)` whose arguments are read out of a recorded block (`block.get("range_index")`) rather than built by
@@ -1729,7 +1729,7 @@ def test_no_module_reduces_planes_rebuilds_a_zspec_or_splits_a_range_by_hand():
     assert not offenders, (
         f"{len(offenders)} copy(ies) of a shared Z helper: " + "; ".join(offenders)
         + ". They are one reduction (reduce_pages), one ZSpec from a block (ZSpec.from_block) and one range parser "
-        "(parse_range); the reduction and spec copies disagreed on bad input (audit A7, A10), and the range split was a third copy (A11)."
+        "(parse_range); the reduction and spec copies disagreed on bad input, and the range split was a third copy."
     )
 
 
@@ -1760,10 +1760,10 @@ def test_the_converters_projections_are_that_running_max():
         assert np.array_equal(got, reduce_pages(stack, "max", [1, 4, 3]))
         assert not np.array_equal(got, reduce_pages(stack, "max", [1]))
 
-# ── H9c: one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
+# ── one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
 # Every probe of a dataset's or well's first image member goes through ``pipeline.zstack_record.probe_first_member`` /
 # ``first_member_depth``: one image per channel (the first of each by sorted name), the deepest of them, and one failure
-# value (1; ``unreadable`` for the caller that must tell a failure from a flat image). Tracker §10.18 A5 and Q92.
+# value (1; ``unreadable`` for the caller that must tell a failure from a flat image).
 GFP_FIRST_WRITTEN = "Exp1_GFP_A01_F001_0h.tif"          # 5 pages, kept planes [2, 4, 6, 8, 10]; written first
 BF_SORTS_FIRST = "Exp1_BF_A01_F001_0h.tif"              # 1 page; written second, and first by name
 
@@ -2099,11 +2099,11 @@ def test_every_exemption_of_the_first_image_walk_still_describes_one():
     assert not stale, f"exemptions that no longer match a walk (delete them): {stale}"
 
 
-# ══ H9e: one chip and note assembly (audit A18) and one field-record lookup (A23) ═══════════════════════════════════════
+# ══ one chip and note assembly and one field-record lookup ═══════════════════════════════════════
 # Every chip, label and note of a field is ``frame_load.field_chip`` / ``field_label``. A file a converter cut holds acquisition
 # planes 3, 5, 7, 9, 11 of 11; the run measured acquisition plane 7. Each caller reads ``As measured · plane 7 of 11`` (the
 # acquisition's number of the acquisition's total) and never ``plane 4 of 5`` (the page of the file). When the acquired depth is
-# not known (the record's timepoints state different depths) the number is printed with no total, never ``7 of 3`` (Q88).
+# not known (the record's timepoints state different depths) the number is printed with no total, never ``7 of 3``.
 _H9E_KNOWN = ((CUT,), 5, "As measured · plane 7 of 11")
 _H9E_UNKNOWN = (SAME_CUT_DIFFERENT_DEPTH, 3, "As measured · plane 7")
 
@@ -2265,7 +2265,7 @@ def test_the_image_table_labels_nothing_for_a_dataset_of_two_d_images(qtbot, tmp
     assert cell_z_token(ctx, {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}, ZView.MEASURED) == ""
 
 
-# ── one lookup of a field's record (A23) ─────────────────────────────────────────────────────────────────────────────────
+# ── one lookup of a field's record ─────────────────────────────────────────────────────────────────────────────────
 _FIELD_BLOCK = {"wells": {"A01": {"fields": [{"fov": "F001", "timepoint": "0h", "best_focus_plane_index": 3},
                                             {"fov": "F002", "timepoint": "0h", "best_focus_plane_index": 7}]}}}
 
@@ -2445,7 +2445,7 @@ def test_a_boolean_focus_plane_is_no_plane_to_any_reader():
     assert "best_focus_edge" not in acquisition
 
 
-# ── V10: the Z step clause ───────────────────────────────────────────────────
+# ── the Z step clause ───────────────────────────────────────────────────
 
 def test_the_step_clause_is_worded_once():
     from util.z_words import step_clause

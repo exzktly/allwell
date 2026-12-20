@@ -1,4 +1,4 @@
-"""K8: the film's Z bar on a phone: *Show* is in the Controls sheet, and choosing Max there changes the film.
+"""The film's Z bar on a phone: *Show* is in the Controls sheet, and choosing Max there changes the film.
 
 The bar's own *Show* has no room on a phone, so every page that has a bar puts the choice in its band
 (``review.core.z_bar_view.add_phone_show``). The page is the Tracking page built by ``tests/test_tracking_fits_a_phone.py``'s ``_phone``

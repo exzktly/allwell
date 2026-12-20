@@ -3,7 +3,7 @@ answers say, nucleus by nucleus.
 
 The plate is two wells of two fields, two timepoints, three channels (DAPI and GFP of five planes, BF of three), and
 every nucleus's GFP is ``g_cell * f(k)`` on plane *k*, so page 0, the plane asked for, the maximum, the mean and the
-best-focus plane give five different numbers (§8 Q11).  The run is the real pipeline: the real group function, the real
+best-focus plane give five different numbers.  The run is the real pipeline: the real group function, the real
 classical segmenter and the auto-threshold pass, with the flags the fixture names (``RUN_FLAGS``) so that the measured
 intensity is the raw one.  Each nucleus is found by its centroid, never by its position in the CSV.
 """
@@ -89,7 +89,7 @@ def test_the_record_says_which_planes_were_measured(case, rendered, tmp_path, mo
                 assert "z_planes" not in record and "best_focus_plane_index" not in record
                 continue
             assert record["z_planes"] == DEPTH
-            # The phase channel (BF, three planes) takes its own plane under every handling but `plane` (§8 Q9).
+            # The phase channel (BF, three planes) takes its own plane under every handling but `plane`.
             assert record["phase_plane_index"] == (plate.PLANE_INDEX if handling == "plane" else field.bf_plane)
             if handling == "best_focus":
                 assert record["best_focus_plane_index"] == field.best_focus_index

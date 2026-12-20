@@ -1,4 +1,4 @@
-"""The Z-stack work's Nanowells pages in a real ``ReviewApp`` (tracker C4): a whole-volume run's cell volume metric and a
+"""The Z-stack work's Nanowells pages in a real ``ReviewApp``: a whole-volume run's cell volume metric and a
 stack run's Z bar, each built from the rail through the feature registry.
 
 ``test_zstack_nanowell_volume_page.py`` and ``test_zstack_nanowell_bar.py`` drive the same pages in a minimal shell, which
@@ -143,7 +143,7 @@ def _array_tiles_of(ctx, st, qtbot, *, channel: str):
 
 
 def _show_at_desk_size(viewer_app, qtbot):
-    # The Array view draws only on a window of this size (tracker row N16: below it the figure stays empty), and the bar and
+    # The Array view draws only on a window of this size (below it the figure stays empty), and the bar and
     # the chip are visible only on a shown window.
     viewer_app.resize(1500, 900)
     viewer_app.show()

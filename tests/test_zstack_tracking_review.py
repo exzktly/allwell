@@ -1,4 +1,4 @@
-"""K10: re-measuring on a whole-volume run is the run's own 3-D measurement, or is refused with the reason.
+"""Re-measuring on a whole-volume run is the run's own 3-D measurement, or is refused with the reason.
 
 The fixture is a real archive of ``(Z, Y, X)`` members, a run of the real ``process_image_group`` with the volume
 handling (the arguments ``process_microscopy.main`` would give it, the plan resolved by ``resolve_volume_plan``), and the

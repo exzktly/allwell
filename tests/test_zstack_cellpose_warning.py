@@ -1,4 +1,4 @@
-"""Cellpose's "3D stack used" warning is muted only inside the deliberate 2-D batch (row H5).
+"""Cellpose's "3D stack used" warning is muted only inside the deliberate 2-D batch.
 
 ``_CellposeChatter`` used to drop that warning for the whole worker, so a real 3-D array handed to a 2-D model by
 mistake was silent too. These drive a stub model that logs the warning from ``eval``, as Cellpose does, through the

@@ -186,6 +186,43 @@ def threshold_volume_segmenter(level: float):
     return segment
 
 
+def stand_in_segment_volume(level: float, calls: list | None = None):
+    """A stand-in for ``pipeline.cellpose.segment_volume``, the one call both Cellpose volume methods go through, that
+    answers differently for the two as the real one does: ``native_3d=True`` labels the voxels above *level* as 3-D
+    objects (voxels joined across planes), and ``native_3d=False`` labels each plane in 2-D and then joins a plane's object
+    to the previous plane's whose overlap is at least ``STITCH_THRESHOLD`` of their union (Cellpose's stitching), so two
+    discs that touch on neighbouring planes but overlap by less than that stay two cells. *calls*, when given, collects
+    ``(native_3d, anisotropy)`` for each call."""
+    from pipeline.zstack_volume import STITCH_THRESHOLD
+
+    def segment_volume(stack, *, anisotropy, native_3d=True, **_ignored):
+        if calls is not None:
+            calls.append((bool(native_3d), anisotropy))
+        mask = np.asarray(stack) > level
+        if native_3d:
+            return ndimage.label(mask)[0].astype(np.int32)
+        out = np.zeros(mask.shape, dtype=np.int32)
+        next_id = 1
+        for z in range(mask.shape[0]):
+            labels, n = ndimage.label(mask[z])
+            for k in range(1, n + 1):
+                here = labels == k
+                joined = 0
+                if z:
+                    for other in np.unique(out[z - 1][here]):
+                        if other == 0:
+                            continue
+                        before = out[z - 1] == other
+                        if (here & before).sum() / (here | before).sum() >= STITCH_THRESHOLD:
+                            joined = int(other)
+                            break
+                if not joined:
+                    joined, next_id = next_id, next_id + 1
+                out[z][here] = joined
+        return out
+    return segment_volume
+
+
 def record_z_block(out_dir, z_block: dict, located) -> None:
     """Record a run's Z handling on disk as the pipeline writes it, so a real load reads it back: the ``z`` block of
     ``pipeline_info.json`` and, in every timepoint of every well's grid, each tile's ``geometry_plane_index`` (the plane its

@@ -47,8 +47,9 @@ import pytest
 
 from pipeline import nanowell_measure as nm
 from pipeline import nanowell_tiles as ntl
-from tests._nanowell_run_fixture import PX, build_well
-from tests._nanowell_stack import paint_cell_3d, stack_tiles, threshold_volume_segmenter, write_stack_archive
+from tests._nanowell_run_fixture import PX, build_well, threshold_segmenter
+from pipeline import cellpose
+from tests._nanowell_stack import paint_cell_3d, stack_tiles, stand_in_segment_volume, write_stack_archive
 from tests.test_nanowell_registration_reuse import WELL, _run
 from util.acquisition_record import write_record_file
 
@@ -131,16 +132,34 @@ def plate(tmp_path_factory):
     return Plate(tmp_path_factory.mktemp("n12"))
 
 
+def _real_factory_over_a_stand_in():
+    """``nm.cellpose_volume_segmenter`` itself (the factory the run calls, which hands the plan's method and anisotropy to
+    ``cellpose.segment_volume``), built over a 2-D stand-in that can name itself for the mask cache, as the real 2-D
+    segmenter can: ``_run`` replaces ``nm.cellpose_segmenter`` with a bare function that cannot."""
+    real = nm.cellpose_volume_segmenter
+
+    def build(diameter_px, plan, **options):
+        two_d = threshold_segmenter()
+        two_d.cache_identity = lambda: "threshold stand-in"
+        with pytest.MonkeyPatch.context() as inner:
+            inner.setattr(nm, "cellpose_segmenter", lambda *a, **k: two_d)
+            return real(diameter_px, plan, **options)
+    return build
+
+
 class Runs:
     """Each run of the plate, made once: under a flag set, or on a 2-D archive made of the plate's planes."""
 
     def __init__(self, plate):
         self.plate, self.done = plate, {}
+        self.engine_calls: dict = {}           # run key -> [(native_3d, anisotropy)] the engine was asked for
 
     def _make(self, key, plate_dir, *flags, scale="tile"):
         if key not in self.done:
+            calls = self.engine_calls.setdefault(key, [])
             with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(nm, "cellpose_volume_segmenter", lambda *a, **k: threshold_volume_segmenter(1.2))
+                mp.setattr(cellpose, "segment_volume", stand_in_segment_volume(1.2, calls))
+                mp.setattr(nm, "cellpose_volume_segmenter", _real_factory_over_a_stand_in())
                 self.done[key] = _run(mp, plate_dir, f"out_{key}", "--nanowell_empty_well", WELL,
                                        *(("--nanowell_segment_scale", scale) if scale else ()), *flags)
         return self.done[key]
@@ -358,3 +377,54 @@ def test_two_d_run_of_the_same_plate_is_unchanged(runs, plate):
     first_page = runs.planar("plane0", 0)
     assert (stacks / "nanowells" / f"{WELL}.csv").read_bytes() == (first_page / "nanowells" / f"{WELL}.csv").read_bytes()
     assert len(_sites(stacks)) > 100
+
+
+# ── the two volume methods, told apart ───────────────────────────────────────────────────────────────────────────
+def _z_block(out):
+    return json.loads((out / "pipeline_info.json").read_text())["z"]
+
+
+def _counts(out):
+    return {a: int(r["n_cells"]) for a, r in _sites(out).items() if r["n_cells"] != ""}
+
+
+def test_linked_and_3d_count_the_cells_the_way_each_method_labels_them(runs):
+    """``--z_volume_method`` reaches the engine as ``native_3d`` and the two methods count differently where their labelling does.
+
+    The stand-in engine (``stand_in_segment_volume``) joins voxels across planes under ``3d`` and joins a plane's object to the
+    previous plane's only when they overlap by half their union under ``linked`` (Cellpose's stitching), so on this fixture:
+
+    * ``3d``: the counts of ``EXPECTED_COUNTS`` (A 1, the stacked pair 2, the seam cell 1, the leaning cell 1).
+    * ``linked``: A 1 (its end discs are 0.556 of the middle's area, so they stay joined to it), the stacked pair 2 (each is two
+      equal discs), the seam cell **3** (radius 1.2 planes: its end discs are 0.306 of the middle's area, below a half, so
+      they are cells of their own) and the leaning cell **5** (seven discs, each overlapping the next by about a tenth of their
+      union: seven cells, of which the five whose centroids lie in the counting circle are counted; the first and last, at
+      55 µm, are outside it).
+
+    The run's ``z`` block names the method each time, and the engine was asked with the flag that method means (and, for 3-D,
+    the anisotropy the Z step and pixel size make: 2.0 / 4.3)."""
+    flags = ("--z_step_um", str(Z_STEP_UM))
+    three_d = runs.volume(*flags, "--z_volume_method", "3d")
+    linked = runs.volume(*flags, "--z_volume_method", "linked")
+    expected_linked = {**{a: 0 for a in _counts(linked)}, (4, 3): 1, (-5, 4): 2, (0, 0): 3, LEAN_ADDRESS: 5}
+    assert _counts(three_d) == {a: EXPECTED_COUNTS.get(a, 0) for a in _counts(three_d)}
+    assert _counts(linked) == expected_linked
+    assert (_z_block(three_d)["volume_method"], _z_block(three_d)["fallbacks"]) == ("3d", [])
+    assert (_z_block(linked)["volume_method"], _z_block(linked)["fallbacks"]) == ("linked", [])
+    asked_3d, asked_linked = (set(runs.engine_calls[k]) for k in ("volume--z_step_um2.0--z_volume_method3d",
+                                                                  "volume--z_step_um2.0--z_volume_method" + "linked"))
+    assert {native for native, _ in asked_3d} == {True} and {native for native, _ in asked_linked} == {False}
+    assert {round(a, 6) for _, a in asked_3d} == {round(Z_STEP_UM / PX, 6)}
+
+
+def test_a_run_with_no_z_step_asked_for_3d_records_the_fallback_and_counts_as_linked(runs):
+    """No Z step stated (the record holds none), the default method for Cellpose (3-D) cannot be worked: the run falls back to
+    plane stitching, records ``{"asked": "3d", "used": "linked", "reason": "no Z step"}``, and counts what ``linked`` counts
+    (the seam cell 3, the leaning cell 5), asking the engine for stitched planes."""
+    out = runs.volume("--z_volume_method", "3d")
+    block = _z_block(out)
+    assert block["volume_method"] == "linked"
+    assert block["fallbacks"] == [{"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"}]
+    linked = _counts(runs.volume("--z_step_um", str(Z_STEP_UM), "--z_volume_method", "linked"))
+    assert _counts(out) == linked
+    assert {native for native, _ in runs.engine_calls["volume--z_volume_method3d"]} == {False}

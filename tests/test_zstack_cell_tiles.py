@@ -181,10 +181,12 @@ def test_a_blank_tile_is_explained_under_the_count_by_the_real_loader(qtbot, wor
     assert label.text() == BLANK_LABEL
 
 
-def test_redrawing_outlines_does_not_count_the_blank_tile_twice(qtbot, world):
+def test_redrawing_outlines_does_not_count_the_blank_tile_twice(qtbot, world, monkeypatch):
     from review.features.image_browser.cell_browser import controller as C
 
     ctx, st, label = _blank_gallery(qtbot, world)
+    cells = list(st.cells)
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))     # the gallery is hand-built: collect what it holds
     C.redraw_outlines(ctx, "A01")
     qtbot.waitUntil(lambda: not st.loading_page, timeout=10000)
     assert label.text() == BLANK_LABEL

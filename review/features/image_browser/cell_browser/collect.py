@@ -502,7 +502,8 @@ def _source_mask(df, well, *, gate_mode, gates, ratios, nanowell_values, set_cel
         # own gate above, so don't also require Gate_Pass).
         return mask & df_included_mask(df, include_gate=False).to_numpy()
     if set_cells is not None:
-        # The set is the user's own list: no criteria and no inclusion layer.
+        # The set is the user's own list: no criteria and no inclusion layer (``collect_cells`` still drops a cell the
+        # track editor erased, which has no mask left).
         from domain.image_identity import cell_key_tuples_for_dataframe
         keys_of = cell_key_tuples_for_dataframe(df)
         if keys_of is None:
@@ -521,7 +522,7 @@ def _not_erased(df) -> np.ndarray:
     absent or unreadable column reads as all-pass, like every verdict)."""
     if _ERASED_VERDICT not in df.columns:
         return np.ones(len(df), dtype=bool)
-    return pd.to_numeric(df[_ERASED_VERDICT], errors="coerce").fillna(1).to_numpy() != 0
+    return pd.to_numeric(df[_ERASED_VERDICT], errors="coerce").fillna(1).eq(1).to_numpy()
 
 
 def _apply_sort(ctx, out, keys: list[SortKey], sort_cols: list[list]):

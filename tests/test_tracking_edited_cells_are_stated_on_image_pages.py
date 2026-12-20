@@ -228,3 +228,75 @@ def test_a_cell_erased_in_the_track_editor_is_not_a_tile_but_a_cell_that_failed_
     assert "1" not in after, f"nucleus 1 was erased in the track editor and is still a tile: {after}"
     assert after == [i for i in before if i != "1"], after
     assert "(1 removed; well A01)" in ctx.widgets.get("_cell_browser_count_label").text()
+
+
+class _RecordingLoader:
+    """Stands in for the thumbnail worker: which cells the gallery asked to have composed, and nothing is cut."""
+
+    def __init__(self):
+        self.asked: list[list[str]] = []
+
+    def load_page(self, cells, *_args, **_kw) -> None:
+        self.asked.append([str(c.nucleus_id) for c in cells if c.tp_token == "00h00m"])
+
+
+def _open_gallery(qtbot, world, monkeypatch):
+    from review.features.image_browser.cell_browser import controller as C
+
+    def _every_tile_shown(ctx) -> None:
+        ctx.runtime.cell_browser.state.loaded = len(ctx.runtime.cell_browser.state.cells)
+        C._update_count(ctx)
+
+    monkeypatch.setattr(C, "load_next_page", _every_tile_shown)
+    ctx = _page(qtbot, world, "Cell Browser")
+    loader = _RecordingLoader()
+    ctx.runtime.cell_browser.loader = loader
+    C.apply_filters(ctx, live_sync=True)
+    return ctx, loader
+
+
+def test_an_erase_saved_in_the_editor_takes_the_cell_out_of_the_open_gallery_and_withdrawing_it_brings_it_back(
+        qtbot, world, monkeypatch):
+    """The editor's own landing (``apply_mask_ops`` then ``withdraw_mask_ops``) reaches an already generated gallery:
+    its tiles and its count follow, with no new Generate. Leaving the cells alone, as the landing did when it only
+    recomposed the loaded tiles, keeps nucleus 1 on screen under a line that says it was removed."""
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    st = ctx.runtime.cell_browser.state
+    n = len(st.cells)
+    assert _first_timepoint_ids(ctx) == ["1", "2", "7", "8"]
+
+    erase = _op(world, "delete", label=1)
+    trc.apply_mask_ops(ctx, WELL, [erase])
+    qtbot.waitUntil(lambda: bool(loader.asked), timeout=20000)
+    assert _first_timepoint_ids(ctx) == ["2", "7", "8"]
+    assert loader.asked[-1] == ["2", "7", "8"]
+    assert (st.n_matched, st.loaded) == (n - 1, n - 1)
+    assert ctx.widgets.get("_cell_browser_count_label").text() == (
+        f"Showing {n - 1} / {n - 1} cells  ·  " + NOTICE_REMOVED)
+
+    assert trc.withdraw_mask_ops(ctx, WELL, [erase["id"]]) == 1
+    qtbot.waitUntil(lambda: len(loader.asked) == 2, timeout=20000)
+    assert _first_timepoint_ids(ctx) == ["1", "2", "7", "8"] and loader.asked[-1] == ["1", "2", "7", "8"]
+    assert ctx.widgets.get("_cell_browser_count_label").text() == f"Showing {n} / {n} cells"
+
+
+def test_a_saved_set_lists_a_member_that_failed_qc_but_not_one_the_editor_erased(qtbot, world, monkeypatch):
+    """The saved-set source applies no verdict of its own (the set is the user's list), except that an erased cell has
+    no mask left. Nucleus 2 fails QC and stays; nucleus 1 is erased and goes. Putting the exclusion only in the
+    criteria branch of ``_source_mask`` leaves 1 listed."""
+    from review.core.cell_sets import add_set
+    from review.features.image_browser.cell_browser import controller as C
+
+    monkeypatch.setattr(C, "load_next_page", lambda ctx: None)
+    ctx = _page(qtbot, world, "Cell Browser")
+    add_set(ctx, [(WELL, "001", "00h00m", 1), (WELL, "001", "00h00m", 2)], source="test", name="Pair")
+    _edit(world, ctx, world.op("delete", label=1))
+    frame = dl.get_rows(ctx, WELL)
+    frame["QC_Pass"] = 1
+    frame.loc[frame["nucleus_id"].astype(str) == "2", "QC_Pass"] = 0
+    ctx.runtime.cell_browser.state.saved_cells = "Pair"
+    listed = C.collect_cells(ctx, [], None, None, None, live_sync=True)
+    assert sorted(str(c.nucleus_id) for c in listed) == ["2"], [str(c.nucleus_id) for c in listed]

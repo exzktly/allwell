@@ -353,24 +353,35 @@ def _sync_empty_state(ctx) -> None:
 
 
 def redraw_outlines(ctx, well: str) -> None:
-    """A saved or withdrawn mask edit of *well*: compose the thumbnails already loaded again, so their outlines are the
-    edited cells'.
+    """A saved or withdrawn mask edit of *well*: collect the gallery's cells again and compose the loaded thumbnails
+    again, so the cells are the edited well's and their outlines are the edited cells'.
 
-    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, so an edit made
-    afterwards shows only on a new Generate. This asks the worker for the loaded cells again (one batch, in their order,
-    under a new generation so a page still being composed is dropped) and leaves the cells, the count and the sort alone.
+    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, and lists the cells
+    the well's rows held then, so an edit made afterwards (a cell erased, or its erasure withdrawn) shows only on a new
+    Generate. This collects with the criteria, pickers, sort and source of the last Generate (the cell collection reads
+    the held frame, which the landing has already replaced), keeps as many tiles loaded as the list's change in length
+    allows, and asks the worker for them in one batch under a new generation so a page still being composed is dropped.
     Nothing is done for a gallery not built, empty, or showing no cell of *well*.
     """
     cb = ctx.runtime.cell_browser
     st = cb.state
     if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None or st.loaded <= 0:
         return
-    shown = st.cells[:st.loaded]
-    if well not in {getattr(c, "well", None) for c in shown}:
+    if well not in {getattr(c, "well", None) for c in st.cells[:st.loaded]}:
         return
+    old_n = len(st.cells)
+    cells = collect_cells(ctx, st.criteria, st.timepoints, st.fovs, st.sort_keys, live_sync=True)
+    st.n_matched = len(cells)
+    st.cells = cells[:MAX_TOTAL]
+    st.loaded = min(len(st.cells), max(0, st.loaded + len(st.cells) - old_n))
+    shown = st.cells[:st.loaded]
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
+    _update_count(ctx)
+    if not shown:
+        st.loading_page = False
+        return
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
     st.loading_page = True
     refresh_controls(ctx)

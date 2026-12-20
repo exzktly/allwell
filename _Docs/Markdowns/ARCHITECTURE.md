@@ -19220,7 +19220,7 @@ its input.
   raw planes and `side_views.RAW_STRIPS` is drawn in the corner (`SideInputs.note`) and appended to the status sentence; on the flat-field
   Stage the strips are divided plane by plane by the field the XY image uses (`collect.flatfield_for_strips`, sharing `flatfield_field_async`'s
   one build, `side_views.flatfielded` on the worker; the field's token is in the stack's key). The strips' outlines use the included verdicts of
-  every label of the volume (`_volume_included`, keyed by field and `override_version`), since the page's own map covers the shown plane only.
+  every label of the volume (`_volume_included`, keyed by field and `override_version`; the ids are found on the worker and kept in `side_data[3]`), since the page's own map covers the shown plane only.
   While the canvas is shown `_side_views_page.apply_tool_lock` greys Delete cell, Crop cells and their scope controls
   (`set_cell_editing` calls it, so a refresh does not hand them back). A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the

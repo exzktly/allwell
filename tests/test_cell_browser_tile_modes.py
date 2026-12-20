@@ -18,6 +18,7 @@ from review.data import frame_load  # noqa: E402
 from review.features.image_browser.cell_browser import _tiles_load as tl  # noqa: E402
 from review.features.image_browser.cell_browser import controller as C  # noqa: E402
 from review.features.image_browser.cell_browser import tiles_compute as tc  # noqa: E402
+from review.features.image_browser.cell_browser import worker  # noqa: E402
 from review.features.image_browser.cell_browser.collect import CellDescriptor  # noqa: E402
 from tests.test_zstack_cell_crop import (  # noqa: E402,F401  (the fixtures are this file's too)
     LOW, SHAPED, _fields, _gap_world, _leave_the_process_wide_caches_empty, _World, world,
@@ -521,3 +522,31 @@ def test_the_count_line_names_each_channel_with_missing_planes():
     _ctx, st = _cb_ctx("raw")
     st.gaps = {"gfp": {3, 7}, "dapi": {5}}
     assert C._tile_mode_suffix(st).endswith("  ·  dapi has no image on plane 5.  ·  gfp has no image on planes 3, 7.")
+
+
+def test_a_side_view_of_a_channel_missing_planes_is_said_too(tmp_path, monkeypatch):
+    w = _gappy_world(tmp_path, monkeypatch)
+    cache: dict = {}
+    tile = tl.compose_cell_side(w.ctx, w.descriptor(SHAPED), ["gfp"], False, cache, 110, lut_by_channel=LUT)
+    assert tile is not None
+    # The cut runs over every plane of the field, so every plane the member lacks is named (acquisition planes 4, 5, 7 are numbers 5, 6, 8).
+    assert cache[tl.GAPS] == {"gfp": {5, 6, 8}}
+
+
+def test_the_pages_gaps_reach_the_count_line_when_the_page_finishes(qtbot, page):
+    ctx, _w = page
+    _choose(ctx, "planes")
+    _generate(qtbot, ctx)
+    C.on_page_finished(ctx, {"gen": ctx.runtime.cell_browser.gen, "count": 2, "unshown": {}, "gaps": {"gfp": [3, 7]}})
+    assert "gfp has no image on planes 3, 7." in ctx.widgets.get("_cell_browser_count_label").text()
+
+
+def test_the_loader_reports_the_gaps_of_the_page(tmp_path, monkeypatch, qtbot):
+    w = _gappy_world(tmp_path, monkeypatch)
+    w.ctx.state.image_view.set_lut("gfp", 0.0, 255.0)
+    loader = worker.CellImageLoader(w.ctx)
+    done: list = []
+    loader.page_finished.connect(done.append)
+    loader.load_page([w.descriptor(SHAPED)], 0, ["gfp"], False, 1, tile_mode=tc.PLANES)
+    qtbot.waitUntil(lambda: bool(done), timeout=20000)
+    assert done[0]["gaps"] == {"gfp": [5, 6, 8]}

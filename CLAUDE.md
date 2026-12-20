@@ -1083,6 +1083,41 @@ alongside what was fixed. Writing "declined, the module has two importers" is
 worth more than a closed row, because the next reader can tell a finding that was
 answered from one that was waved away.
 
+## 6.2 Worker rounds that converge
+
+On the Z-stack tracker, rows took four to six implement-and-review rounds each: K9 six, R17a and R32 four or more.
+Almost none of the findings were defects an earlier review had missed. Most were created by the previous round's own
+fix (the code that announced a removed criterion overwrote itself when two were removed; the fix that outlined cells
+on other planes scanned the whole label volume on the UI thread; the rewrite of a plane check broke on a strided
+volume), or by a ruling that arrived after the build had started. Each round is a build of several minutes and a
+review of several more, run one after the other, so a row that bounces five times costs an hour and a half of wall
+time for work that one careful round could have done. Four habits make a row converge in one or two rounds:
+
+1. **A worker applies a done-checklist before it reports, not the reviewer after.** Write it into every
+   implementation and fix brief:
+   - every new branch of the code has a test, and the worker shows that test failing when the branch is mutated;
+   - the fixtures are ones where right and wrong answers differ (§7.8 #2) — for this codebase that means an uneven Z
+     cut, a strided volume, two or more of whatever the code loops over, nothing selected, a missing pixel size, a
+     group mode with a stale selection — never only the even, single, happy-path input;
+   - no volume-sized or every-well work runs on the UI thread;
+   - the guard family runs as a set, with the touched files and `ruff check .`;
+   - any new user-visible string is listed for approval rather than written into the code.
+   Without the checklist a fix brief that says "fix findings 1 to 5" is read literally: the worker fixes exactly those
+   five and never asks what its new code can break, and the second-order defect becomes the next round's finding.
+2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not
+   try and the behaviours with no test that would fail if they broke — not to stop at the blocking ones. A review
+   that reports one blocking finding per pass turns one hour of reading into four rounds of building.
+3. **A row that has bounced twice gets its next fix round from Opus, not Sonnet** — and the reviewer who found the
+   defects, which already holds the code in context, is the cheapest Opus to give it to. A fresh reviewer then checks
+   that round.
+4. **Ask the user's rulings before the build starts.** Read the spec for every decision the user must make (a wording,
+   a behaviour where two readings are defensible, a scope question) and ask them together before the worker starts.
+   A ruling that arrives mid-build is a round spent building the wrong thing.
+
+Do not hold rows that depend on an unfinished row when the caps leave workers idle. Base the dependent row on the
+unfinished row's branch head and merge its later changes in; R17b, R30 and R31 sat waiting for R17a's acceptance with
+three worker slots empty before that was corrected.
+
 ## 7. Diagnosing a wrong number
 
 A plot that draws the wrong value — or quietly draws nothing — is almost never a

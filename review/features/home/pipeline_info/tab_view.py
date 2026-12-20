@@ -190,7 +190,8 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
         acquisition_rows.extend(pipeline_info_z_rows(
             z_block, acquisition_record(ctx), _grid_blocks(ctx) if handling else None,
             wells=dict(getattr(dataset, "well_paths", None) or {}),
-            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None))
+            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None,
+            engine=info.get("segmentation_method")))
         section("Acquisition", acquisition_rows)
         section("Channels", [
             ("Nuclear", info.get("nuclear_token")),

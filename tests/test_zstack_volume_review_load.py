@@ -166,11 +166,13 @@ def test_no_z_step_with_3d_asked_is_linked_and_the_record_says_so(runs):
     assert NO_Z_STEP_SENTENCE in nostep.log, "the run's log says what it did instead, in the approved words"
 
 
-@pytest.mark.xfail(strict=True, reason="Review's Pipeline info shows no fallback: pipeline_info_z_rows has no row for z['fallbacks'], "
-                   "so a 3-D run that fell back to linked reads exactly like one that asked for linked (audit row C7)")
 def test_review_s_pipeline_info_says_the_run_fell_back(runs):
-    rows = pipeline_info_z_rows(runs["nostep"].info["z"], None)
-    assert NO_Z_STEP_SENTENCE in [value for _name, value in rows]
+    nostep = runs["nostep"].info
+    rows = pipeline_info_z_rows(nostep["z"], None, engine=nostep.get("segmentation_method"))
+    assert ("Volume segmentation", NO_Z_STEP_SENTENCE) in rows
+    assert "Volume segmentation" not in dict(pipeline_info_z_rows(runs["3d"].info["z"], None)), "a run that did not fall back says nothing"
+    cellpose = dict(pipeline_info_z_rows(nostep["z"], None, engine="cellpose_cyto3"))
+    assert cellpose["Volume segmentation"] == "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."
 
 
 def test_review_s_pipeline_info_names_a_volume_run_s_handling(runs):

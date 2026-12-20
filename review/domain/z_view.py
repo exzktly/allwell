@@ -863,7 +863,7 @@ def mixed_clause(z_block: dict | None, wells) -> str:
 
 
 def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None,
-                         wells=None, execution: dict | None = None) -> list[tuple[str, object]]:
+                         wells=None, execution: dict | None = None, engine: str | None = None) -> list[tuple[str, object]]:
     """The Z rows of Home's Pipeline info, ``(name, value)``, a ``None`` value being ``not recorded``.
 
     ``Z planes``, ``Measured on`` (the one line Home's run summary shows too, :func:`pipeline.zstack_record.measured_on_words`) and
@@ -878,6 +878,9 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     ``Z step`` is the run's own record only: a run that recorded none reads ``not recorded``, followed by the acquisition
     record's reason for a null step when it states one (``Not recorded (the source states no Z step)``). A projected
     stack states no reason (it stores one plane, so no spacing is owed) and reads plain ``not recorded``.
+    Each of the run's ``fallbacks`` adds a ``Volume segmentation`` row holding the sentence the run's log said for it
+    (:func:`pipeline.zstack_volume.fallback_sentence`, worded for *engine*, the sidecar's ``segmentation_method``), so a
+    3-D run that fell back to linking the planes never reads like one that asked for it.
     """
     block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
@@ -908,6 +911,10 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS
         if any(isinstance(g, dict) and g.get(GEOMETRY_IMAGE_KEY) == GEOMETRY_PHASE_BEST_FOCUS for g in grids):
             rows.append(("Nanowells located on", LOCATED_ON_WORDS))
+    fallbacks = [f for f in (block.get("fallbacks") or []) if isinstance(f, dict)]
+    if fallbacks:
+        from pipeline.zstack_volume import fallback_sentence
+        rows.extend(("Volume segmentation", fallback_sentence(f, engine)) for f in fallbacks)
     return rows
 
 

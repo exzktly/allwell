@@ -1,0 +1,315 @@
+"""The Cell Inspector through the real builders and the real controls (CLAUDE.md §7.6, §7.8 rule 3).
+
+A whole-volume dataset on the minimal shell (``tests._minimal_shell``): a 5-plane stack whose plane *k* holds ``10 * (k + 1)``
+inside a disc, a label volume of two cells (cell 1 on pages 1, 2 and 4 with a different footprint on each, page 3 *empty*, so
+it skips plane 4; cell 2 a corner block), and the run's CSV row for cell 1. Every test presses the real control (the Scatter
+popup's *Inspect cell* button, the card's ⟳) and reads what the figure drew, not what the compute module returns."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+
+from review.core.focus_state import FocusedCell
+from tests.test_zstack_segmentation import DISC5, H5, LUT_0_100, W5, _World
+from tests.test_side_views_page import VOLUME, _record
+
+CELL = FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=1)
+#: voxels of cell 1 on each of the 5 pages: pages 1, 2 and 4 are occupied with different areas, page 3 is empty (a skipped plane)
+COUNTS = [0, 120, 70, 0, 63]
+
+
+def _labels():
+    labels = np.zeros((5, H5, W5), np.uint16)
+    labels[1][DISC5] = 1                                      # 10 x 12 = 120
+    labels[2, 15:25, 20:27] = 1                               # 10 x 7 = 70
+    labels[4, 16:23, 22:31] = 1                               # 7 x 9 = 63
+    labels[0:2, 2:8, 2:8] = 2
+    labels[1, 15:25, 32:36] = 3                               # touches cell 1's disc on page 1: its neighbour
+    labels[0, 0:5, 40:48] = 4                                 # on the field's top edge
+    return labels
+
+
+@pytest.fixture
+def world(qtbot, tmp_path, monkeypatch):
+    import tifffile
+
+    from review.data import frame_load
+    from review.data import image_discovery as D
+
+    w = _World(qtbot, tmp_path, block=VOLUME, depth=5)
+    tifffile.imwrite(w.mask_path, _labels(), photometric="minisblack", metadata={"axes": "ZYX"})
+    csv = w.mask_path.parent / "A01.csv"
+    csv.write_text("well,fov,timepoint,timepoint_hours,channel,nucleus_id,area_px,gfp_mean_intensity,volume_um3,z_extent_planes\n"
+                   "A01,F001,0,0.0,gfp,1,253,25.0,1234.4,3\nA01,F001,0,0.0,gfp,2,36,12.0,200.0,2\n")
+    D.invalidate_decode_cache()
+    ctx = w.ctx
+    ctx.state.repo.load_well("A01", csv)
+    ctx.state.dataset.acquisition_record = _record(2.0)
+    ctx.state.channel.fluor_channels = ["gfp"]
+    ctx.state.dataset.well_paths = {"A01": tmp_path}
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "nuclear_token": "dapi"}
+    raw, tophat, mask = (D.ImgRef(disk_path=p) for p in (w.raw_path, w.tophat_path, w.mask_path))
+
+    def scan(_ctx, cache, well, chan_lower, *, use_tophat=False, **_kw):
+        cache.setdefault((well, "__mask__", "raw"), {("F001", "0"): mask})
+        return {("F001", "0"): tophat if use_tophat else raw}
+
+    monkeypatch.setattr(frame_load, "load_well_channel", scan)
+    # the splitter the inspector's desk column docks into, as ``app_shell_view`` builds it (see tests/test_inspector_hosts.py)
+    from PySide6.QtWidgets import QSplitter, QWidget
+
+    from review.core import inspector_service as svc
+
+    split = QSplitter(w.window)
+    split.setGeometry(0, 0, 900, 700)
+    split.addWidget(QWidget())
+    split.show()
+    w.window._h_pane = split
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Image Browser")
+    w.refresh()
+    yield w
+    D.invalidate_decode_cache()
+
+
+def _until(w, condition, what, timeout=15000):
+    from pytestqt.exceptions import TimeoutError as QtTimeout
+
+    timed_out = False
+    try:
+        w.qtbot.waitUntil(condition, timeout=timeout)
+    except QtTimeout:
+        timed_out = True
+    assert not timed_out and condition(), f"never happened: {what}"
+
+
+def _texts(card) -> list[str]:
+    """Every string drawn on the card's figure."""
+    from matplotlib.text import Text
+
+    return [t.get_text() for t in card.figure.findobj(Text) if t.get_text()]
+
+
+def _open(w, cell=CELL):
+    """What the Scatter popup's and the tile's *Inspect cell* do: the service call."""
+    assert w.ctx.features.query("cell_inspector.open", w.ctx, cell, default=False)
+    card = w.ctx.widgets.get("_cell_inspector_card")
+    _until(w, lambda: card._drawn is not None or card.message.text() not in ("", "Reading the cell…"), "the cell was read and drawn")
+    return card
+
+
+def test_inspect_cell_draws_the_cell_the_bars_the_cuts_and_the_run_s_numbers(world):
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import focused_cell
+    from review.core.frame_render import lut_to_u8, tint_rgb
+
+    card = _open(world)
+    assert card._drawn is not None, card.message.text()
+    ctx = world.ctx
+    assert focused_cell(ctx) == CELL                                         # the focus is the app's one
+    assert svc.inspector(ctx).tabWidget("detail") is card and svc.inspector(ctx).currentTab() == "detail"
+    out = card._drawn
+    # the area bars: one per occupied plane, heights = the fixture's voxel counts x the pixel area; plane 4 (page 3) has no bar
+    bars = {int(round(p.get_x() + p.get_width() / 2)): p.get_height() for p in out["areas"].patches}
+    assert bars == {int(n): pytest.approx(c * 0.65 ** 2) for n, c in zip((2, 3, 5), (120, 70, 63))}
+    assert out["areas_data"].skipped == (4,)
+    # the XZ cut is the stack's row through the cell's centre, in the shared brightness window
+    stack = np.stack([np.full((H5, W5), k, np.uint16) for k in range(5)])
+    for k in range(5):
+        stack[k][DISC5] = 10 * (k + 1)
+    xz = out["triplet"]["xz"].images[0].get_array()
+    expected = tint_rgb(lut_to_u8(stack[:, 20, 2:50], *LUT_0_100), (255, 255, 255))
+    assert np.array_equal(np.asarray(xz), expected)
+    # the run's numbers, under the run's heading
+    texts = _texts(card)
+    assert "Values from the run" in texts and "1,234 µm³" in texts and "Cell 1" in texts
+    assert "This cell skips plane 4. Check the stitching." in texts
+
+
+def _count(ax, kind="Poly3DCollection") -> int:
+    return sum(1 for c in ax.collections if type(c).__name__ == kind)
+
+
+def test_the_turn_buttons_move_the_surface_by_45_degrees_and_draw_again(world, monkeypatch):
+    card = _open(world)
+    ax = card._drawn["surface"]
+    start = ax.azim
+    draws = []
+    monkeypatch.setattr(card.canvas, "draw_idle", lambda: draws.append(1))
+    card.right_btn.click()
+    card.right_btn.click()
+    assert (ax.azim - start) % 360 == pytest.approx(90.0)              # rules out a button connected to nothing / turning by one step
+    assert len(draws) == 2                                              # and each press drew again
+    card.left_btn.click()
+    assert (ax.azim - start) % 360 == pytest.approx(45.0)
+    card.reset_btn.click()
+    assert (ax.azim, ax.elev) == (-60.0, 20.0)
+
+
+def test_dragging_the_surface_turns_it_on_the_desk_and_not_when_the_form_is_the_phone_s(world):
+    from types import SimpleNamespace
+
+    card = _open(world)
+    ax = card._drawn["surface"]
+    ev = lambda x, y: SimpleNamespace(inaxes=ax, button=1, x=x, y=y)    # noqa: E731
+    start = ax.azim
+    card._on_press(ev(100.0, 100.0))
+    card._on_motion(ev(150.0, 100.0))
+    card._on_release(ev(150.0, 100.0))
+    assert ax.azim != start                                            # a drag turned it on the desk
+    card._apply_phone(True)
+    ax = card._drawn["surface"]
+    start = ax.azim
+    card._on_press(SimpleNamespace(inaxes=ax, button=1, x=100.0, y=100.0))
+    card._on_motion(SimpleNamespace(inaxes=ax, button=1, x=150.0, y=100.0))
+    assert ax.azim == start                                            # rules out a phone form that still drags (it scrolls the sheet)
+    assert "Drawn from the measured mask. Turn it with the buttons." in _texts(card)
+
+
+def test_a_second_cell_replaces_the_first_and_the_wrong_cell_is_never_drawn(world):
+    card = _open(world)
+    assert "Cell 1" in _texts(card)
+    second = FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2)
+    _open(world, second)
+    _until(world, lambda: "Cell 2" in _texts(card), "the second cell was drawn")
+    assert "Cell 1" not in _texts(card)
+    # cell 2 is on pages 0 and 1 (planes 1 and 2) with 36 pixels each: its bars are its own
+    heights = sorted(round(p.get_height() / 0.65 ** 2) for p in card._drawn["areas"].patches)
+    assert heights == [36, 36]
+
+
+def test_a_read_that_lands_after_another_cell_was_asked_for_is_dropped(world, monkeypatch):
+    import threading
+
+    from review.features.cell_inspector import worker
+
+    card = _open(world)
+    gate = threading.Event()
+    real = worker.load
+
+    def slow(ctx, cell, channel, **kw):
+        if cell.nucleus_id == 4:
+            gate.wait(10)                                               # cell 4's read is still going when cell 2 is asked for
+        return real(ctx, cell, channel, **kw)
+
+    monkeypatch.setattr(worker, "load", slow)
+    card.show_cell(FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=4))
+    card.show_cell(FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))
+    _until(world, lambda: "Cell 2" in _texts(card), "cell 2 drawn")
+    gate.set()
+    world.qtbot.wait(300)
+    assert "Cell 2" in _texts(card) and "Cell 4" not in _texts(card)    # rules out the slower, older read overwriting the figure
+
+
+def test_a_cell_that_is_no_longer_in_the_segmentation_is_named_and_nothing_is_drawn(world):
+    card = _open(world)                                                  # a picture is on screen first
+    assert card.figure.axes
+    card = _open(world, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=99))
+    _until(world, lambda: not card.figure.axes, "the old picture was cleared")
+    assert card.message.text() == "Cell #99 of A01, field F001, t 0 is no longer in the segmentation"   # rules out a stale picture
+
+
+def test_the_read_runs_off_the_gui_thread(world, monkeypatch):
+    import threading
+
+    from review.features.cell_inspector import collect
+
+    seen = []
+    real = collect.read_cell
+
+    def spy(*a, **k):
+        seen.append(threading.current_thread() is threading.main_thread())
+        return real(*a, **k)
+
+    monkeypatch.setattr(collect, "read_cell", spy)
+    _open(world)
+    assert seen == [False]                                              # rules out a whole-field decode on the UI thread
+
+
+def test_a_dataset_that_is_not_a_whole_volume_offers_no_inspector(world):
+    world.ctx.state.dataset.pipeline_info = {**world.ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
+    assert world.ctx.features.query("cell_inspector.can_inspect", world.ctx, default=None) is False
+    assert world.ctx.features.query("cell_inspector.open", world.ctx, CELL, default=None) is False
+    assert world.ctx.widgets.get_or_none("_cell_inspector_card") is None
+
+
+def test_the_neighbours_that_touch_it_are_drawn_only_when_asked_for(world):
+    card = _open(world)
+    ax = card._drawn["surface"]
+    assert _count(ax) == 1                                              # the cell alone
+    card.neighbours_box.setChecked(True)
+    ax = card._drawn["surface"]
+    assert _count(ax) == 2                                              # cell 3 touches cell 1; cell 2 and 4 do not
+    card.neighbours_box.setChecked(False)
+    assert _count(card._drawn["surface"]) == 1
+
+
+def test_a_cell_on_the_field_edge_says_so_and_one_inside_it_does_not(world):
+    card = _open(world)
+    assert "Cut at the field edge" not in _texts(card)
+    _open(world, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=4))
+    _until(world, lambda: "Cell 4" in _texts(card), "cell 4 drawn")
+    assert "Cut at the field edge" in _texts(card)
+
+
+def test_a_dataset_with_no_recorded_scale_draws_pixels_and_says_the_spacing_is_unknown(world):
+    ctx = world.ctx
+    ctx.state.dataset.acquisition_record = None
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info,
+                                       "z": {k: v for k, v in VOLUME.items() if k not in ("pixel_size_um", "z_step_um")}}
+    card = _open(world)
+    assert card._drawn["areas_data"].unit == "px²"
+    assert card._drawn["areas"].get_ylabel() == "px²"
+    heights = sorted(round(p.get_height()) for p in card._drawn["areas"].patches)
+    assert heights == [63, 70, 120]                                      # pixels, not micrometres
+    assert any(t.startswith("Z spacing unknown") for t in _texts(card))
+    assert "Scale not recorded: the surface is drawn with one voxel as one unit." in _texts(card)
+
+
+def test_an_unevenly_cut_volume_has_no_true_scale_and_says_so(world):
+    ctx = world.ctx
+    rec = _record(2.0)
+    rec["timepoints"]["0"].update(z_plane_indices_kept=[0, 1, 2, 5, 6], z_planes=7)
+    ctx.state.dataset.acquisition_record = rec
+    card = _open(world)
+    assert any(t.startswith("Z spacing unknown") for t in _texts(card))     # rules out a spacing made up for planes 3 and 6 apart
+
+
+def test_a_strided_volume_names_its_planes_by_the_acquisitions_numbers(world):
+    ctx = world.ctx
+    rec = _record(1.0)
+    rec["timepoints"]["0"].update(z_plane_indices_kept=[0, 2, 4, 6, 8], z_planes=9)
+    ctx.state.dataset.acquisition_record = rec
+    card = _open(world)
+    assert card._drawn["areas_data"].skipped == (7,)                         # page 3 is acquisition plane 7, not "plane 4"
+    assert "This cell skips plane 7. Check the stitching." in _texts(card)
+    assert sorted(int(round(p.get_x() + p.get_width() / 2)) for p in card._drawn["areas"].patches) == [3, 5, 9]
+
+
+def test_the_corrected_stage_without_a_corrected_stack_draws_raw_planes_and_says_so(world):
+    from review.domain import side_views as sv
+
+    world.ctx.state.review_image.image_source = "corrected"
+    card = _open(world)
+    assert any(sv.RAW_STRIPS in t for t in _texts(card))
+    world.ctx.state.review_image.image_source = "flatfield"
+    card.reload()
+    from review.features.cell_inspector.collect import FLATFIELD_NOTE
+    _until(world, lambda: any(FLATFIELD_NOTE in t for t in _texts(card)), "the flat-field note")
+
+
+def test_inspect_cell_replaces_the_scatter_popup_and_back_puts_it_back(world):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+
+    popup = QLabel("scatter popup", world.window)
+    svc.show_detail(world.ctx, popup, "Cell")
+    card = _open(world)
+    insp = svc.inspector(world.ctx)
+    assert insp.tabWidget("detail") is card
+    assert card.replaced is popup
+    card.back_btn.click()
+    assert insp.tabWidget("detail") is popup                                # rules out stacking under it or losing it

@@ -1,0 +1,259 @@
+"""The Tracking film's side views: an XZ strip under the frame and a YZ strip beside it, through the tracked cell.
+
+The dataset is ``tests/test_zstack_tracking_film.py``'s whole-volume fixture. Its raw stacks hold ``100 + 10 * page`` on the background
+and ``1000 + 100 * i + 10 * page`` on the 5 x 5 x 3 box of a cell (``i`` the timepoint index), the box centred on the stack position
+``tests.fixtures.tracked_dataset._zpos(n, i)``: so the number in a strip's pixel says which plane, which frame and whether the strip
+passed through the cell. ``CUT`` is a strided cut (acquisition planes 1, 3, 5, 7, 9 of ten: two acquired planes between neighbours, so
+the spacing is 2.0 micrometres, not 1.0), which is what lets a strip's stretch and plane numbers be told from the uncut ones.
+
+Every test enters through the page's real builder and the tracking page's own ``set_focus``; what is asserted is what reached the
+picture (the inputs the figure was drawn from, what it drew) and how many times the field's planes were read.
+"""
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+import pytest
+
+pytest.importorskip("tifffile")
+pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
+
+from review.core import side_views_figure as fig  # noqa: E402
+from review.data import frame_load  # noqa: E402
+from review.domain import side_views as sv  # noqa: E402
+from review.domain.z_view import ZView  # noqa: E402
+from review.features.tracking import _film_side, _film_side_view  # noqa: E402
+from tests.fixtures.tracked_dataset import Z_HALF, _zpos  # noqa: E402
+from tests.test_tracking_viewer import _focus  # noqa: E402
+from tests.test_tracking_fits_a_phone import phone_layout_on  # noqa: E402, F401
+from tests.test_zstack_tracking_phone import phone_shell  # noqa: E402, F401
+from tests.test_zstack_tracking_film import CUT, UNEVEN, _open_volume, _until, clean_memo, desk  # noqa: E402, F401
+
+
+def _on(qtbot, viewer, *, frames_wait: bool = True) -> None:
+    """Tick Side views and wait for the figure of the frame on show."""
+    viewer._sv.box.setChecked(True)
+    _drawn(qtbot, viewer)
+
+
+def _drawn(qtbot, viewer) -> None:
+    _until(qtbot, lambda: viewer._sv.inputs is not None and viewer._sv.inputs.cuts is not None and viewer._frame.figure_width() > 0,
+           "the figure was not drawn with strips")
+
+
+def _expected_column(frame, depth: int) -> list[float]:
+    """The raw pixel under the cell's centre on each page, by the fixture's script alone."""
+    z = _zpos(frame.nucleus_id, frame.index)
+    return [1000.0 + 100 * frame.index + 10 * p if abs(p - z) <= Z_HALF else 100.0 + 10 * p for p in range(depth)]
+
+
+def _on_show(viewer):
+    return viewer._frames[viewer._pos]
+
+
+def test_the_strips_are_cut_through_the_tracked_cell_and_say_how_z_is_drawn(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert not viewer._sv.active() and viewer._sv.section.isVisibleTo(viewer)       # offered, off until ticked
+    _on(qtbot, viewer)
+    inp, centre = viewer._sv.inputs, viewer._side // 2
+    assert inp.depth == len(CUT) and inp.plane_numbers == (2, 4, 6, 8, 10)         # the acquisition's own plane numbers
+    assert inp.cuts.xz[:, centre].tolist() == _expected_column(_on_show(viewer), len(CUT))      # through the cell, on every page
+    assert inp.cuts.yz[centre, :].tolist() == _expected_column(_on_show(viewer), len(CUT))
+    assert (inp.cuts.x, inp.cuts.y) == (centre, centre)
+    assert inp.um_per_plane == 2.0 and inp.aspect == sv.plane_aspect(0.75, 2.0)     # the strided cut: two acquired planes a page
+    text = viewer._sv.drawn["text"]
+    assert "true: 2.0 µm per plane" in text and any(line.startswith("Z stretched ×") for line in text), text
+    assert viewer._frame.figure_width() == viewer._frame.width()                    # laid out for the width it is shown at
+    assert not viewer._frame.message()
+
+
+def test_the_crosshair_follows_the_cell_from_frame_to_frame(qtbot, tmp_path):
+    """Each frame's window is centred on *that* frame's cell. Track 3 is nucleus 7, which climbs seven rows a frame and rises a plane at
+    the fourth frame: a window kept from the first frame would be 21 rows off by the fourth and its strips would miss the cell."""
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 3, frames=6)
+    _on(qtbot, viewer)
+    seen = []
+    for position in (1, 2, 3):
+        viewer.set_position(position)
+        _until(qtbot, lambda: viewer._sv.shown_frame is _on_show(viewer) and viewer._sv.inputs.cuts is not None,
+               f"frame {position} was not drawn")
+        frame = _on_show(viewer)
+        centre = viewer._side // 2
+        assert viewer._sv.inputs.cuts.xz[:, centre].tolist() == _expected_column(frame, len(CUT)), position
+        assert viewer._sv.inputs.cuts.yz[centre, :].tolist() == _expected_column(frame, len(CUT)), position
+        seen.append(tuple(frame.centre_rc))
+    assert len(set(seen)) == 3, "the fixture's cell did not move, so this test cannot tell a following window from a fixed one"
+
+
+def test_a_step_reads_the_fields_planes_once_and_stepping_back_reads_none(qtbot, tmp_path, monkeypatch):
+    """A frame's read is the image's stack and the label volume's: two ``field_stack`` calls, once for each frame the strips are drawn for."""
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    reads = []
+    real = frame_load.field_stack
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: reads.append(getattr(ref, "full_path_str", ref)) or real(ref, **kw))
+    _on(qtbot, viewer)
+    assert len(reads) == 2                                                          # the frame on show: its planes and its label volume
+    viewer.set_position(viewer._pos + 1)
+    _until(qtbot, lambda: len(viewer._sv.windows) == 2 and viewer._sv.shown_frame is _on_show(viewer), "the next frame was not drawn")
+    assert len(reads) == 4                                                          # one step: one more read of each
+    viewer.set_position(viewer._pos - 1)
+    _until(qtbot, lambda: viewer._sv.shown_frame is _on_show(viewer), "the first frame was not drawn again")
+    viewer._sv.mode = sv.MAX                                                        # a mode and a redraw are not reads
+    viewer._show_frame()
+    assert len(reads) == 4
+
+
+def test_the_choice_of_what_the_strips_show_is_the_pictures(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    window = next(iter(viewer._sv.windows.values()))
+    cut_xz = viewer._sv.inputs.cuts.xz.copy()
+    assert viewer._sv.inputs.cuts.mode == sv.CUT
+    viewer._sv.combo.setCurrentIndex(1)                                             # Max over the shown region, by the combo
+    _until(qtbot, lambda: viewer._sv.inputs.cuts.mode == sv.MAX, "the choice did not reach the figure")
+    assert np.array_equal(viewer._sv.inputs.cuts.xz, window.stack.max(axis=1))
+    assert np.array_equal(viewer._sv.inputs.cuts.yz, window.stack.max(axis=2).T)
+    assert not np.array_equal(viewer._sv.inputs.cuts.xz, cut_xz), "the fixture's window holds one cell: max and cut cannot be told apart"
+
+
+def test_the_cell_is_outlined_in_the_strips_where_it_lies_in_z(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    frame, inp, centre = _on_show(viewer), viewer._sv.inputs, viewer._side // 2
+    assert inp.focused == frame.nucleus_id
+    column = inp.cuts.xz_labels[:, centre]
+    z = _zpos(frame.nucleus_id, frame.index)
+    assert [int(v) for v in column] == [frame.nucleus_id if abs(p - z) <= Z_HALF else 0 for p in range(len(CUT))]
+
+
+def test_an_uneven_cut_draws_no_strips_and_says_why_without_reading(qtbot, tmp_path, monkeypatch):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=UNEVEN)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    reads = []
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: reads.append(ref))
+    viewer._sv.box.setChecked(True)
+    _until(qtbot, lambda: viewer._sv.inputs is not None and viewer._frame.figure_width() > 0, "nothing was drawn")
+    assert viewer._sv.inputs.cuts is None and viewer._sv.inputs.message.startswith("Side views need evenly spaced planes")
+    assert reads == []
+    assert viewer._sv.drawn["xz"] is None and viewer._sv.drawn["xy"] is not None   # the frame stays, the strips are not made up
+
+
+def test_a_run_without_a_stated_scale_says_so_and_does_not_draw_true_scale(qtbot, tmp_path, monkeypatch):
+    from review.data import dataset_dims
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    monkeypatch.setattr(dataset_dims, "dataset_scale", lambda _ctx: (None, None))
+    _on(qtbot, viewer)
+    assert viewer._sv.inputs.aspect is None and viewer._sv.inputs.um_per_plane is None
+    assert any(line.startswith(sv.SPACING_UNKNOWN) for line in viewer._sv.drawn["text"]), viewer._sv.drawn["text"]
+
+
+def test_the_strips_of_a_projected_frame_have_no_plane_line(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    assert viewer._sv.inputs.plane is not None and "plane 6" in viewer._sv.drawn["text"]
+    viewer.z_bar().set_view(ZView("max"))                                          # the Z bar's Max projection
+    _until(qtbot, lambda: viewer.z_bar().view() == ZView("max") and viewer._sv.inputs.plane is None and viewer._sv.inputs.cuts is not None,
+           "the strips of the projected frame were not drawn")
+    assert not any(line.startswith("plane ") for line in viewer._sv.drawn["text"])
+    assert viewer._sv.inputs.cuts.xz[:, viewer._side // 2].tolist() == _expected_column(_on_show(viewer), len(CUT))     # still the planes
+
+
+def test_the_corrected_source_says_when_the_strips_are_the_raw_planes(qtbot, tmp_path, monkeypatch):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    real = _film_side._ref
+    monkeypatch.setattr(_film_side, "_ref", lambda *a, tophat, **kw: None if tophat else real(*a, tophat=tophat, **kw))
+    viewer._source.setCurrentIndex(viewer._source.findData("Corrected"))
+    qtbot.waitUntil(lambda: viewer.loaded_count() == 4, timeout=10000)
+    _on(qtbot, viewer)
+    assert viewer._sv.inputs.note == sv.RAW_STRIPS
+    viewer._source.setCurrentIndex(viewer._source.findData("Raw"))
+    qtbot.waitUntil(lambda: viewer.loaded_count() == 4, timeout=10000)
+    _drawn(qtbot, viewer)
+    assert viewer._sv.inputs.note == ""                                             # Raw was asked for and Raw is shown: nothing to say
+
+
+def test_a_field_that_cannot_be_read_says_so_and_is_not_read_again(qtbot, tmp_path, monkeypatch):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    gate, reads = threading.Event(), []
+
+    def refuse(ref, **kw):
+        reads.append(ref)
+        gate.wait(10)
+        return None
+
+    monkeypatch.setattr(frame_load, "field_stack", refuse)
+    viewer._sv.box.setChecked(True)
+    _until(qtbot, lambda: viewer._sv.inputs is not None and viewer._sv.inputs.message == sv.READING, "no 'reading' sentence while it reads")
+    gate.set()
+    _until(qtbot, lambda: viewer._sv.inputs.message == sv.UNREADABLE, "the failure was not said")
+    assert viewer._sv.inputs.cuts is None
+    viewer._show_frame()
+    viewer._show_frame()
+    assert len(reads) == 1                                                          # a failure is remembered, not retried on every redraw
+
+
+def test_the_yz_strip_is_left_out_where_the_frame_would_get_too_narrow(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    viewer._frame.setFixedWidth(260)
+    _on(qtbot, viewer)
+    assert viewer._sv.drawn["yz"] is None and viewer._sv.narrow
+    assert _film_side_view.NARROW_TIP in viewer._sv.box.toolTip()
+    assert viewer._frame.figure_width() == 260
+    viewer._frame.setFixedWidth(640)
+    _until(qtbot, lambda: viewer._frame.figure_width() == 640 and viewer._sv.drawn["yz"] is not None, "the wide figure has no YZ strip")
+    assert not viewer._sv.narrow and _film_side_view.NARROW_TIP not in viewer._sv.box.toolTip()
+    lay = viewer._sv.drawn["layout"]
+    left, _top, width, _h = lay["yz"]
+    assert left + width <= viewer._frame.figure_width() * viewer._frame.devicePixelRatioF()       # it fits the width it was drawn for
+    assert viewer._frame.picture_box().width() <= viewer._frame.width()
+
+
+def test_a_field_of_one_plane_greys_the_box_with_the_reason(qtbot, tmp_path):
+    from review.core.z_bar_view import ONE_PLANE
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert viewer._sv.box.isEnabled() and viewer._sv.box.toolTip() == _film_side_view.TIP
+    viewer._z = viewer._z.__class__(True, viewer._z.view, viewer._z.plane, 1, viewer._z.numbers, viewer._z.total)
+    viewer._sv.sync()
+    assert not viewer._sv.box.isEnabled() and viewer._sv.box.toolTip() == ONE_PLANE
+    viewer._sv.box.setChecked(True)
+    assert not viewer._sv.active()                                                  # ticked or not, a field of one plane has no strips
+
+
+@pytest.mark.parametrize("held", ("upright", "sideways"))
+def test_a_phone_gets_the_xz_strip_and_the_sheet_says_why_there_is_no_yz(held, qtbot, qapp, tmp_path, phone_layout_on, phone_shell):
+    import json
+
+    from review.features.tracking import controller
+    from tests._screens import pump
+    from tests.test_tracking_fits_a_phone import _form, _phone
+
+    with _phone(qtbot, qapp, tmp_path, held, wells=("A01",), depth=len(CUT), plane_indices=CUT, z_step_um=1.0, pixel_size_um=0.75) as phone:
+        ctx = phone.ctx
+        info = {"handling": "volume", "planes_total": len(CUT), "plane_indices": list(CUT)}
+        ctx.state.dataset.pipeline_info["z"] = info
+        controller.set_focus(ctx, "A01", 3)
+        viewer = ctx.widgets.get("_tr_viewer")
+        qtbot.waitUntil(lambda: viewer.loaded_count() == 6, timeout=10000)
+        with _form(phone) as page:
+            pump(qapp, 20, 100)
+            viewer._frame.setFixedWidth(640)             # wide enough for a YZ strip: only the phone form leaves it out
+            viewer._sv.box.setChecked(True)
+            _drawn(qtbot, viewer)
+            assert viewer._phone and viewer._sv.inputs.phone and not viewer._sv.narrow
+            assert viewer._sv.drawn["yz"] is None and viewer._sv.drawn["xz"] is not None
+            assert viewer._sv.note.text() == sv.PHONE_NOTE and viewer._sv.note.isVisibleTo(viewer)
+            assert viewer._sv.inputs.cuts.xz[:, viewer._side // 2].tolist() == _expected_column(_on_show(viewer), len(CUT))

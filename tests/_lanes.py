@@ -272,6 +272,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_addressing.py": "Exact address conventions independent of image detection",
     "test_nanowell_anchors_follow_the_dataset_tools.py": "The nanowell anchors set by hand go where the tools put the images …",
     "test_nanowell_array_controls.py": "The Array view's band stays put, its overlays toggle with one button, its labels carry the …",
+    "test_nanowell_array_short_canvas.py": "the Array view on a canvas 89, 60 and 30 px tall keeps a positive panel height and its footer (tracker N16); renders a three-site scene with matplotlib, no tiles, no detection",
     "test_nanowell_array_refits_and_position_colours.py": "Two reported Nanowells defects",
     "test_nanowell_batch_release.py": "A batched nanowell run frees each batch's wells on the remote once the batch has ended",
     "test_nanowell_cell_dots.py": "The Array view's Cells layer: a dot at the centre of each cell the run counted (nanowell …",

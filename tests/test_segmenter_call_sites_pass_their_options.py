@@ -17,8 +17,25 @@ def _segmenter_calls(tree):
         if isinstance(node, ast.Call):
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-            if name == "cellpose_segmenter":
+            if name in ("cellpose_segmenter", "cellpose_volume_segmenter"):
                 yield node
+
+
+def _forwarded_options(tree) -> set[int]:
+    """Line numbers of the calls that pass on, as ``**name``, the very ``**name`` their own function was given: a
+    segmenter factory handing its caller's options to the one it builds on (``cellpose_volume_segmenter`` to
+    ``cellpose_segmenter``). The options are then the caller's to pass, and the caller is a call site this guard reads."""
+    import ast
+
+    forwarded = set()
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.args.kwarg is not None:
+            for call in ast.walk(fn):
+                if isinstance(call, ast.Call) and any(
+                        k.arg is None and isinstance(k.value, ast.Name) and k.value.id == fn.args.kwarg.arg
+                        for k in call.keywords):
+                    forwarded.add(call.lineno)
+    return forwarded
 
 
 def _offenders(sources) -> list[str]:
@@ -28,7 +45,10 @@ def _offenders(sources) -> list[str]:
 
     bad = []
     for name, tree in sources:
+        forwarded = _forwarded_options(tree)
         for call in _segmenter_calls(tree):
+            if call.lineno in forwarded and not any(k.arg == "model_type" for k in call.keywords):
+                continue
             starred = [k.value for k in call.keywords if k.arg is None]
             ok = any(isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute)
                      and v.func.attr == "segmenter_options" for v in starred)
@@ -57,3 +77,16 @@ def test_the_call_site_guard_bites():
     good = parse_text("seg = nm.cellpose_segmenter(d, **settings.segmenter_options())\n")
     assert _offenders([("bad.py", bad)]) == ["bad.py:1"]
     assert _offenders([("good.py", good)]) == []
+
+
+def test_the_guard_reads_the_volume_segmenter_and_a_forward_is_not_a_way_round_it():
+    from tests._repo_scan import parse_text
+
+    forwarding = parse_text("def cellpose_volume_segmenter(d, plan, **options):\n    return cellpose_segmenter(d, **options)\n")
+    stray = parse_text("def f(d, **options):\n    return cellpose_segmenter(d, **other)\n")
+    volume_bad = parse_text("seg = nm.cellpose_volume_segmenter(d, plan, model_type=m)\n")
+    volume_good = parse_text("seg = nm.cellpose_volume_segmenter(d, plan, **settings.segmenter_options())\n")
+    assert _offenders([("fwd.py", forwarding)]) == []
+    assert _offenders([("stray.py", stray)]) == ["stray.py:2"]
+    assert _offenders([("vb.py", volume_bad)]) == ["vb.py:1"]
+    assert _offenders([("vg.py", volume_good)]) == []

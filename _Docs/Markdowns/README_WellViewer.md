@@ -1072,8 +1072,8 @@ same way, so you never have to pick the inner one:
   `<selected folder>/out`.
 
 **Each image is one greyscale frame, or a stack of them.** A multi-page image is a Z stack
-(see [3a. Z stack](#3a-z-stack--how-a-stack-is-measured)): the run turns it into one frame
-by the choice made on the Z stack card, and a run given no Z setting measures its first
+(see [3a. Z stack](#3a-z-stack--how-a-stack-is-measured)): the run turns it into one frame,
+or measures it whole in 3-D, by the choice made on the Z stack card, and a run given no Z setting measures its first
 plane. An image saved as RGB whose three color planes are identical — a grey
 frame a program exported as color — is read as that grey frame. An image whose
 color planes differ has no single intensity per pixel, so the field it belongs
@@ -1531,13 +1531,12 @@ because its scale shifts even for the same cell's sharpness (see *Per-cell focus
 
 **Looking through a stack in Review.** A Z bar (a **Show** choice, ‹ › buttons and a slider) lets you look at other planes
 without changing any measurement. It is on Image Browser's Segmentation page, the Playground, the smFISH page and the
-Nanowells page (with **Full resolution**), and the Image Table has the equivalent **Plane** pin; Segmentation, the
-Playground and smFISH share one choice, so stepping one moves the other two; that choice is kept for the session only, is never
-written to the dataset, and is cleared when another dataset is loaded. The Nanowells bar and the Image Table's **Plane**
-are each their own page's. On a whole-volume run the Tracking page's films and track editor have a Z bar as well (one choice
-moves every Tracking window), and a whole-volume Nanowells array has one on its **Full resolution** view. The chip over the image says what you are looking at, such as `As measured · max of 11 planes` or
-`Plane 3 of 5 · measured on max projection`, and a plane the run did not measure reads `not measured`. Cell Browser and the plots show the image the run measured and have no Z control; Tracking
-has none either unless the run measured a whole volume, when its films and editor have a Z bar (see *Stacks: which image Tracking shows*). A dataset of 2-D images shows no bar and no chip, and neither does an older plate a converter projected: it shows no Z card and reads as 2-D.
+Nanowells page (with **Full resolution**), and the Image Table has the equivalent **Plane** pin. On a whole-volume run the
+Tracking page's films and track editor have one as well. Segmentation, the Playground, smFISH and Tracking's bars share one
+choice, so stepping any of them moves the others; that choice is kept for the session only, is never written to the dataset,
+and is cleared when another dataset is loaded. The Nanowells bar and the Image Table's **Plane** are each their own page's. The chip over the image says what you are looking at, such as `As measured · max of 11 planes` or
+`Plane 3 of 5 · measured on max projection`, and a plane the run did not measure reads `not measured`. Cell Browser and the plots show the image the run measured and have no Z control; Tracking's
+Z bar is described in *Stacks: which image Tracking shows*. A dataset of 2-D images shows no bar and no chip, and neither does an older plate a converter projected: it shows no Z card and reads as 2-D.
 
 **A TIFF this installation cannot decode.** A stack stored with a compression whose decoder is missing is named as an install
 problem, not as a bad file: `C03_GFP.tif is stored with LZW compression, which needs the imagecodecs package, and it is not
@@ -3620,7 +3619,7 @@ What this means in use:
 - **A multi-page image shows the image the run measured.** The image viewers
   decode a stack the way the run reduced it (its maximum or mean projection, its
   best-focus plane, its one plane, or, for a run given no Z setting, its first
-  plane), never an average over a page's width, and the Z bar steps through the
+  plane); a whole-volume run opens on the middle plane it measured; and the Z bar steps through the
   other planes (see *Looking through a stack in Review*).
 - **Live counts say when they cover part of the plate.** QC's "flagged" count,
   the crop's status line and Cell Gating's "Included for analysis" are
@@ -8708,7 +8707,7 @@ When the images are Z stacks, a run that measured one image per field (a plane, 
 from that image, whatever the Z bar's choice is for the other pages, and says so: the editor's frame chip's tooltip and the
 inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the same once for
 the whole track. A **whole-volume** run has no single image, so the films, the strip and the editor follow a **Z bar** (the same
-one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window; on a phone the *Show* choice, which the bar has no room for, is in the page's Controls sheet). Tracking opens on the
+one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every Tracking window and Image Browser's Segmentation, Playground and smFISH pages; on a phone the *Show* choice, which the bar has no room for, is in the page's Controls sheet). Tracking opens on the
 **middle plane the run measured**. On a plane each frame shows that plane and outlines the cell in its link colour where its object occupies
 the plane; on a plane it does not occupy, the film marks where the cell is with a thin dotted sand-coloured outline (on the same dark edge as the link colours) of its
 footprint, so the track can still be followed through the planes; a plane the run did not measure shows its image with no
@@ -8723,8 +8722,8 @@ numbers are the run's kind of numbers. A well the run kept from before Z handlin
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
 plane. On a **whole-volume** run a cell you redrew is re-measured by the run's own 3-D measurement, on the field's stacks corrected
 as the run corrected them, with the Z step and pixel size the run recorded; a label image that is not a stack is refused with the
-reason, never measured on one plane. A run given a blank-well correction, or a nanowell run, cannot be re-measured and says why
-(see *Without the raw images*, below).
+reason, never measured on one plane. Any run corrected with a plate-wide model (the BaSiC or empty-well flat-field, or the
+empty-well background), and any nanowell run, cannot be re-measured and says why (see *Without the raw images*, below).
 
 #### The tracking files
 
@@ -9020,7 +9019,7 @@ you redrew or drew is measured again from its new outline (see *Other pages foll
 this computer, Draw, Redraw, Erase cell and Merge are greyed out, with the reason in their tooltips and in the editor's note, and the
 link tools (Link, Cut, Remove from tracks) still work. An outline edit saved earlier whose images have since gone is not shown with
 stale numbers: that cell's measured columns are blank (NaN), never zero and never the old values, and the plots say why (see *Edited cells are stated on every plot*, above). A
-run that cannot be measured again at all, such as a nanowell run or one made with a blank-well flat-field or background model, gives
+run that cannot be measured again at all, such as a nanowell run or one corrected with a plate-wide model (the BaSiC or empty-well flat-field, or the empty-well background), gives
 the same blanks with the reason. Drawing and redrawing also need the run's recorded settings (`pipeline_info.json`): when they cannot be recovered the same four
 tools are greyed out with the reason, so a cell is never drawn only to come back blank. The archive may be spelled `A1.zip` or
 `A01.zip`. Loading another dataset closes the editor window, so an edit can never be saved into a dataset other than the one it

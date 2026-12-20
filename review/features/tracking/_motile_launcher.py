@@ -40,8 +40,9 @@ from datetime import datetime, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
-#: The newest ``bundle.json`` ``format_version`` this script can read (``bundle_compute.BUNDLE_FORMAT_VERSION``).
-SUPPORTED_BUNDLE_FORMAT = 1
+#: The ``bundle.json`` ``format_version``s this script reads: 1 is a 2-D field's bundle, 2 a whole-volume field's, whose
+#: manifest also states ``scale`` (``bundle_compute.FLAT_BUNDLE_FORMAT_VERSION`` and ``BUNDLE_FORMAT_VERSION``).
+SUPPORTED_BUNDLE_FORMAT = frozenset({1, 2})
 #: What ``done.json`` says about its own layout.
 DONE_FORMAT_VERSION = 1
 
@@ -188,8 +189,9 @@ def load_bundle(bundle):
     version = manifest.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool):
         raise BundleError("bundle.json has no format_version")
-    if version > SUPPORTED_BUNDLE_FORMAT:
-        raise BundleError(f"the bundle is format {version}, newer than this script reads ({SUPPORTED_BUNDLE_FORMAT})")
+    if version not in SUPPORTED_BUNDLE_FORMAT:
+        raise BundleError(
+            f"the bundle is format {version}, newer than this script reads ({max(SUPPORTED_BUNDLE_FORMAT)})")
     if not isinstance(manifest.get("session"), str) or not manifest["session"]:
         raise BundleError("bundle.json has no session")
     try:
@@ -261,6 +263,20 @@ def _versions():
         except metadata.PackageNotFoundError:
             out[name] = "unknown"
     return out
+
+
+def _scale_of(manifest, ndim) -> list[float] | None:
+    """The ``scale`` a volume bundle states for its ``ndim`` axes (``t, z, y, x``), or ``None`` when it states none.
+
+    Only a format 2 manifest has one; a format 1 manifest's is never read. A scale that is not one positive number per axis is
+    a :class:`BundleError`, because Motile Tracker would take a wrong one without saying so."""
+    if manifest.get("format_version", 1) < 2 or manifest.get("scale") is None:
+        return None
+    scale = manifest["scale"]
+    if (not isinstance(scale, list) or len(scale) != ndim
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < float("inf") for v in scale)):
+        raise BundleError(f"bundle.json states a scale of {scale!r}, not one positive number for each of the {ndim} axes")
+    return [float(v) for v in scale]
 
 
 def _write_graph(libs, bundle, rows):
@@ -371,9 +387,13 @@ def _run_window(libs, bundle, manifest, rows, self_check, progress):
     sent = _write_graph(libs, bundle, rows)
     viewer = libs.napari.Viewer()
     libs.StartupWidget(viewer, mode="editing")
-    viewer.add_image(libs.tifffile.imread(bundle / "nuclear.tif"), name="nuclear")
+    nuclear = libs.tifffile.imread(bundle / "nuclear.tif")
+    # Motile Tracker 5.0.1 takes the scale per axis, time included, on the image and on the import (measured, row M7)
+    scale = _scale_of(manifest, nuclear.ndim)
+    viewer.add_image(nuclear, name="nuclear", **({"scale": scale} if scale else {}))
     tracks = libs.import_from_geff(
         sent, node_name_map={"time": "t", "seg_id": "nucleus_id"}, segmentation_path=bundle / "labels.tif",
+        **({"scale": scale} if scale else {}),
     )
     tv = libs.TracksViewer.get_instance(viewer)
     tv.tracks_list.add_tracks(tracks, f"All-Well {manifest.get('well', '')} field {manifest.get('fov', '')}")

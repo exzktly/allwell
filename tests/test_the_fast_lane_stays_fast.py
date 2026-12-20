@@ -183,6 +183,22 @@ def test_two_guards_asking_for_the_same_file_get_the_same_tree():
     assert parse_source(path) is parse_source(path)
 
 
+def test_a_file_read_as_text_gets_the_tree_parse_source_holds():
+    """``parse_text(path.read_text())`` under any name is the tree ``parse_source(path)`` already holds.
+
+    The cache used to key on the name as well as the text, so a guard that read a file and parsed it under the default
+    name made a second tree of it. ``test_figure_pref_keys`` did that for the whole application: the worker held the tree
+    twice, about 650 MB for the life of the process (measured as resident memory after ``parsed_sources()`` and then
+    ``registered_figures()``: +670 MB then, +14 MB now). Two names for one text must be one object.
+    """
+    from tests._repo_scan import parse_text
+
+    path = python_sources()[0]
+    text = path.read_text(encoding="utf-8")
+    assert parse_text(text) is parse_source(path)
+    assert parse_text(text, "another_name.py") is parse_source(path)
+
+
 def test_rewriting_a_file_is_not_answered_from_the_cache(tmp_path):
     """The cache key is the source text, so a file rewritten in place — which
     is what ``test_guards_bite.py`` does between cases — is re-parsed.

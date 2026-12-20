@@ -146,7 +146,7 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     strip not drawn), the ``layout`` and the corner ``text`` lines, for the page's click mapping and for tests."""
     fig.clear()
     dpi = float(fig.dpi)
-    fw, fh = fig.get_size_inches() * dpi
+    fw, fh = (float(v) for v in fig.bbox.size)         # pixels; a SubFigure has a bbox and no size in inches
     fig.patch.set_facecolor(theme.Colors.plot_bg)
     h, w = inp.rgb.shape[:2]
     cuts = inp.cuts

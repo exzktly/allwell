@@ -348,6 +348,29 @@ def track_of(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> int | None
     return int(track.iloc[0]) if len(track) else None
 
 
+def track_frames(ctx, well: str, track_id: int) -> list[tuple[str, str, int | None]] | None:
+    """The frames of track *track_id* of *well*, first to last, as ``(fov, timepoint, nucleus_id)`` in order (service
+    ``tracking.track_frames``). A timepoint the track has no cell at (a correction linked across it) is a step of its own with
+    the nucleus id ``None``, so a caller names it instead of skipping it. ``None`` when the well has no usable tracks or the
+    track is not in them. Reads the well's tracks (files), so it belongs on a worker thread."""
+    from review.features.tracking import collect, film_compute
+
+    data = collect.collect_wells(ctx, [well], chosen(ctx).column).get(well)
+    if data is None or data.status.kind != "usable":
+        return None
+    frames = film_compute.track_frames(data.cells, int(track_id), data.timepoints)
+    if not frames:
+        return None
+    first = int(data.cells[data.cells["track_id"] == int(track_id)]["index"].min())
+    out: list[tuple[str, str, int | None]] = []
+    for i, f in enumerate(frames):
+        if f is not None:
+            out.append((f.fov, f.timepoint, f.nucleus_id))
+        else:
+            out.append((out[-1][0] if out else "", str(data.timepoints[first + i]), None))   # a gap keeps the field it fell in
+    return out
+
+
 def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
     """Show the track that holds a cell, on the Tracking page, at the cell's timepoint (service ``tracking.show_track``):
     ``True`` when it is shown. A cell in no track and a well the page is not about say so on the status line and return

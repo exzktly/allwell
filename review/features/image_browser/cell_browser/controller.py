@@ -48,6 +48,22 @@ class _CellThumb(QLabel):
         on_cell_clicked(self._ctx, self._desc)
         super().mousePressEvent(ev)
 
+    def contextMenuEvent(self, ev) -> None:  # Qt override
+        """Right-click a tile of a whole-volume dataset: *Inspect cell* (the Cell Inspector's service; no menu where there is none)."""
+        from PySide6.QtWidgets import QMenu
+
+        from review.core.focus_state import FocusedCell
+        from widgets.menu_exec import exec_transient_menu
+
+        ctx, d = self._ctx, self._desc
+        if not ctx.features.query("cell_inspector.can_inspect", ctx, default=False):
+            return
+        menu = QMenu(self)
+        act = menu.addAction("Inspect cell")
+        if exec_transient_menu(menu, ev.globalPos()) is act:
+            ctx.features.query("cell_inspector.open", ctx, FocusedCell(
+                well=d.well, fov=str(d.fov), tp=str(d.tp_token), nucleus_id=int(float(d.nucleus_id))), default=False)
+
 
 def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "") -> QWidget:
     """Build one grid tile for a composed cell (placeholder when rgb is None). *z_token* is the tile's Z identity token on a

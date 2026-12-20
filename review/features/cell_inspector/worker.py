@@ -1,0 +1,56 @@
+"""The inspector's read, one function: everything the figure needs about one cell, made without a window.
+
+It decodes a whole field (about 92 MB a channel) and runs marching cubes, so the card calls it through
+``core.worker_bridge.run_off_thread`` and a result for a cell no longer shown is dropped; the headless report and a PowerPoint
+export call it on their own thread, which is why it takes ``ctx`` and touches no widget."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from review.features.cell_inspector import collect
+from review.features.cell_inspector import inspector_compute as ic
+
+
+@dataclass(frozen=True)
+class Loaded:
+    data: ic.CellData
+    mesh: ic.Mesh | None
+    neighbours: tuple[ic.Mesh, ...]
+    left_out: int
+    #: ``[(fov, tp, nucleus_id | None)]`` over the cell's track, a gap's id ``None``; ``None`` for a cell in no track.
+    track: tuple | None
+    track_index: int | None
+
+
+#: A neighbour is drawn as a wireframe, so a coarser mesh than the cell's own is enough.
+NEIGHBOUR_FACES = 600
+
+
+def track_of(ctx, cell) -> tuple[tuple | None, int | None]:
+    """``(frames, index)`` of *cell*'s track from Tracking's services, ``(None, None)`` when this build has no Tracking, the cell
+    is in no track or the track has no frames."""
+    from domain.image_identity import normalize_fov, normalize_tp
+
+    track_id = ctx.features.query("tracking.track_of", ctx, cell.well, cell.fov, cell.tp, cell.nucleus_id, default=None)
+    if track_id is None:
+        return None, None
+    frames = ctx.features.query("tracking.track_frames", ctx, cell.well, track_id, default=None)
+    if not frames:
+        return None, None
+    here = [i for i, (f, t, n) in enumerate(frames)
+            if n == cell.nucleus_id and normalize_fov(f) == normalize_fov(cell.fov) and normalize_tp(t) == normalize_tp(cell.tp)]
+    return tuple(frames), (here[0] if here else None)
+
+
+def load(ctx, cell, channel: str, *, stage: str = "raw", with_track: bool = True) -> Loaded | str:
+    """The cell's data, surface, neighbours and track, or the sentence saying why it cannot be shown."""
+    data = collect.read_cell(ctx, cell, channel, stage=stage)
+    if isinstance(data, str):
+        return data
+    mesh = ic.mesh_of(data.mask, data.um_per_px, data.um_per_plane)
+    ids, left_out = ic.neighbour_ids(data.mask, data.others)
+    neighbours = tuple(m for m in (ic.mesh_of(data.others == i, data.um_per_px, data.um_per_plane, max_faces=NEIGHBOUR_FACES)
+                                   for i in ids) if m is not None)
+    track, index = track_of(ctx, cell) if with_track else (None, None)
+    return Loaded(data, mesh, neighbours, left_out, track, index)

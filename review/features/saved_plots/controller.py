@@ -1028,6 +1028,13 @@ def regenerate_missing_vectors(ctx, store, records, *,
                 on_progress(done, rec.title or rec.tab or "plot")
     try:
         for rec in missing:
+            service = render_service_for(ctx, rec.tab)
+            if service is not None:
+                # A feature that draws its own saved plots (the Cell Inspector) is asked, not replayed onto a tab.
+                if _regenerate_with_service(ctx, store, rec, service):
+                    regenerated.add(rec.id)
+                _report(rec)
+                continue
             card = _card_for_tab(ctx, cards_by_tab, rec.tab)
             if card is None or not hasattr(card, "captureVectorSvg"):
                 skipped_tabs.add(rec.tab or "?")
@@ -1114,6 +1121,30 @@ def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
     except Exception:
         swallowed("saved_plots: could not count the figure's panels")
         return False
+
+
+def render_service_for(ctx, tab: str):
+    """The per-feature render service for plots saved from *tab*, ``None`` when no feature in this build offers one.
+
+    A feature whose plots are not a tab's card (the Cell Inspector's is a card on the inspector's Detail tab) offers
+    ``<tab name, lower case, spaces as underscores>.render_saved`` (``cell_inspector.render_saved``): ``fn(ctx, rec) -> (png, svg,
+    reason)``, a drawing made from the record's parameters alone, with no tab, no restore and no widget. Saved Plots consults it
+    before the card path, so the headless report and the deck's repair draw such a plot without a window."""
+    if not tab:
+        return None
+    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.render_saved")
+
+
+def _regenerate_with_service(ctx, store, rec, service) -> bool:
+    """Keep the vector figure *service* draws for *rec* (False when it draws none: the plot stays a picture)."""
+    svg = b""
+    with swallow(f"saved_plots: redraw {rec.id!r} for the deck"):
+        _png, svg, reason = service(ctx, rec)
+        if reason:
+            svg = b""
+    if not svg:
+        return False
+    return store.attach_vector(ctx, rec, svg, persist=False) or store.hold_vector(ctx, rec, svg)
 
 
 def _regenerate_one(ctx, store, rec, card) -> bool:

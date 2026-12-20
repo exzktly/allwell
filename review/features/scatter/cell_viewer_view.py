@@ -257,6 +257,14 @@ class ScatterCellViewer(QWidget):
             self._show_track_btn.clicked.connect(self._show_track)
             jump.add(self._show_track_btn)
             jump.set_offered(self._show_track_btn, False)
+        # The per-cell 3-D inspector: reached by service (it is removable), offered for a whole-volume dataset's cell.
+        self._inspect_btn = None
+        if self.ctx.features.service("cell_inspector.open") is not None:
+            self._inspect_btn = buttons.default("Inspect cell")
+            self._inspect_btn.setToolTip("Open this cell in the 3-D inspector: its cuts, its surface and its area on each plane")
+            self._inspect_btn.clicked.connect(self._inspect_cell)
+            jump.add(self._inspect_btn)
+            jump.set_offered(self._inspect_btn, False)
         layout.addWidget(jump)
         self._jump_row = jump
 
@@ -274,6 +282,21 @@ class ScatterCellViewer(QWidget):
         if a is None:
             return
         self.ctx.features.query("tracking.show_track", self.ctx, a.well, a.fov, a.tp, a.nucleus_id, default=False)
+
+    def _inspect_cell(self) -> None:
+        from review.core.focus_state import FocusedCell
+
+        a = self.address
+        if a is not None:
+            self.ctx.features.query("cell_inspector.open", self.ctx, FocusedCell(
+                well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id), default=False)
+
+    def _refresh_inspect(self) -> None:
+        """*Inspect cell* is offered for a cell of a whole-volume dataset, and for no other."""
+        btn = self._inspect_btn
+        if btn is not None:
+            self._jump_row.set_offered(btn, self.address is not None and bool(
+                self.ctx.features.query("cell_inspector.can_inspect", self.ctx, default=False)))
 
     def _refresh_show_track(self) -> None:
         """*Show track* is offered for a cell the page knows a track of, and for no other."""
@@ -303,6 +326,7 @@ class ScatterCellViewer(QWidget):
         self.address = address
         self._show_in_seg_btn.setEnabled(address is not None)
         self._refresh_show_track()
+        self._refresh_inspect()
         self._title_label.setText(f"Cell · {address.caption}" if address else f"Cell · {well}")
         if address is None:
             self._show_problem(problem)

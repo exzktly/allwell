@@ -360,6 +360,8 @@ def _redraw_nanowell():
 
 
 _build_tracking = _lazy_build("review.features.tracking.tab_view", "build_tracking_tab")
+_state_cell_inspector = _lazy_state("review.features.cell_inspector.state", "CellInspectorState")
+_CELL_INSPECTOR = "review.features.cell_inspector.controller"
 _state_tracking = _lazy_state("review.features.tracking.state", "TrackingState")
 _TRACKING = "review.features.tracking.controller"
 _activate_tracking = _lazy_hook(_TRACKING, "tr_on_activate")
@@ -601,6 +603,16 @@ def _svc_saved_plots_report_pdf():
 def _svc_saved_plots_report_cover():
     from review.features.saved_plots._cover import cover_for
     return cover_for
+
+
+def _svc_saved_plots_save_figure():
+    from review.features.saved_plots.controller import save_figure_to_gallery
+
+    def save(ctx, *, tab: str, title: str, png: bytes, svg: bytes = b"", params: dict | None = None) -> str:
+        """File an already-drawn figure with the parameters naming what it shows (service ``saved_plots.save_figure``)."""
+        return save_figure_to_gallery(ctx, tab=tab, title=title, png_bytes=png, svg_bytes=svg, params=params or {},
+                                      panel_only=False)
+    return save
 
 
 def _svc_saved_plots_render():
@@ -1342,7 +1354,8 @@ def _features() -> list[FeatureDescriptor]:
             view_state_io=_tracking_view_state_io,
             per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
-                      "tracking.track_of": _svc_tracking("track_of")},
+                      "tracking.track_of": _svc_tracking("track_of"),
+                      "tracking.track_frames": _svc_tracking("track_frames")},
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),
@@ -1399,6 +1412,16 @@ def _features() -> list[FeatureDescriptor]:
             rail_sections=_MAIN, build=_build_saved_cells,
             on_activate=_activate_saved_cells,
         ),
+        # The per-cell 3-D inspector: no rail entry and no page. It is the card on the inspector's Detail tab, opened
+        # by an *Inspect cell* action on the Scatter cell popup, a Cell Browser tile and a nucleus in Segmentation, each a
+        # call to ``cell_inspector.open`` so a build without this feature offers none of them.
+        FeatureDescriptor(
+            name="Cell Inspector",
+            states=(StateSpec("cell_inspector", _state_cell_inspector),),
+            services={"cell_inspector.open": lambda: _import_attr(_CELL_INSPECTOR, "open_inspector"),
+                      "cell_inspector.can_inspect": lambda: _import_attr(_CELL_INSPECTOR, "can_inspect"),
+                      "cell_inspector.render_saved": lambda: _import_attr(_CELL_INSPECTOR, "render_saved")},
+        ),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(
             name="Saved Plots", group="Output", on_phone=True, icon="image",
@@ -1410,6 +1433,7 @@ def _features() -> list[FeatureDescriptor]:
             # through these, so the report names no feature.
             services={"saved_plots.gallery": _svc_saved_plots_gallery,
                       "saved_plots.render": _svc_saved_plots_render,
+                      "saved_plots.save_figure": _svc_saved_plots_save_figure,
                       "saved_plots.report_pdf": _svc_saved_plots_report_pdf,
                       "saved_plots.report_cover": _svc_saved_plots_report_cover},
         ),

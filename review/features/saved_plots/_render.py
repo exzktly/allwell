@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from review.core import plot_hold
 
 from .controller import (
-    absent_wells_sentence,
+    absent_wells_sentence, render_service_for,
     _card_for_tab, _gating_recompute_now, _reapply_target_tab,
     _redraw_keeps_the_scope, gallery_order, restore_saved_plot,
 )
@@ -53,8 +53,23 @@ def gallery(ctx) -> list:
     return gallery_order(store)
 
 
+def render_with_service(ctx, rec, service) -> RenderedPlot:
+    """What *service* draws for *rec*, as a :class:`RenderedPlot`: its reason when it draws nothing."""
+    try:
+        png, svg, reason = service(ctx, rec)
+    except Exception as exc:
+        _logger.exception("saved_plots: could not draw %r for a report", rec.id)
+        return RenderedPlot(reason=f"drawing it failed: {exc}")
+    if reason or not png:
+        return RenderedPlot(reason=reason or "the figure rendered no image")
+    return RenderedPlot(png=png, svg=svg or b"")
+
+
 def render_saved_plot(ctx, rec) -> RenderedPlot:
     """Replay *rec* on the open dataset and capture what it draws."""
+    service = render_service_for(ctx, rec.tab)
+    if service is not None:
+        return render_with_service(ctx, rec, service)
     store = get_store(ctx)
     card = _card_for_tab(ctx, ctx.runtime.saved_plots.cards_by_tab or {}, rec.tab)
     if card is None or not hasattr(card, "captureVectorSvg"):

@@ -4,7 +4,7 @@ Kept free of every import beyond the standard library so that
 ``scripts/lane_needed.py`` — which CI runs before it has installed the test
 stack — and ``tests/conftest.py``, which marks the tests, read one copy.
 
-Five rosters, each a lane of its own and each marked by the collection hook:
+Six rosters, each a lane of its own and each marked by the collection hook:
 
 ``NANOWELL_E2E_FILES`` (``nanowell_e2e``, ``scripts/test.sh --nanowell``)
     Rendered tiles through the real detection; seconds to a minute per test.
@@ -19,11 +19,16 @@ Five rosters, each a lane of its own and each marked by the collection hook:
     The Z-stack work's tests on the two public datasets (``scripts/fetch_public_data.py``), today the
     archives' shape checks and the best-focus score on CHO, from a download cache outside the tree. A fetch the network refuses skips the test, except under
     ``ALLWELL_PUBLIC_DATA_REQUIRED=1``, which CI sets.
+``GL_FILES`` (``gl_lane``, ``--gl``)
+    The 3-D view drawn for real: each test runs in a child process on an X server (``Xvfb``) the test starts,
+    with Mesa's software OpenGL, because the suite's offscreen platform has no OpenGL context. Needs vispy and
+    PyOpenGL (``tests/requirements-gl.txt``) and ``Xvfb``; without them it skips, except under
+    ``ALLWELL_GL_REQUIRED=1``, which CI sets.
 ``UI_LANE_FILES`` (``ui_lane``)
     GUI layout and appearance. Part of the *local* fast lane; CI leaves them
     out with ``--no-ui`` and never runs them.
 
-**When the gated lanes run.** Each of the first four has its own gate in
+**When the gated lanes run.** Each of the first five has its own gate in
 ``GATES`` and, on a branch, runs only the test files the change can reach.
 ``scripts/lane_needed.py <gate> --files`` names them: a changed roster file, a
 roster file that names a changed file by path (``process_microscopy.py``,
@@ -574,6 +579,12 @@ DOCS_ONLY_PATTERNS: tuple[str, ...] = (
     r"^tests/FAST_LANE\.md$",
 )
 
+#: The 3-D view drawn with real OpenGL (Mesa's software renderer on Xvfb). ``scripts/test.sh --gl``.
+GL_FILES: dict[str, str] = {
+    "test_view_3d_gl.py": "The 3-D view on real OpenGL: the graphics check passes under xcb with llvmpipe and refuses OpenGL 1.4 (MESA_GL_VERSION_OVERRIDE) without the app's process crashing; through the real Segmentation page builder the window draws a non-blank image, the cells' surfaces in the outline colour and the focused one in the accent, shrinks a field past a forced 3-D texture limit, a synthesised click selects the front cell, and five opens and closes and a quit with the window open exit cleanly",
+}
+
+
 #: The one file whose sole change is **version-only**: no test can be affected by
 #: the number. Pull requests no longer move it; ``version-bump.yml`` does, on main.
 VERSION_FILE = "version.py"
@@ -612,6 +623,10 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     "public-data": (
         (PUBLIC_DATA_FILES,),
         _HARNESS + (r"^scripts/fetch_public_data\.py$",),
+    ),
+    "gl": (
+        (GL_FILES,),
+        _HARNESS + (r"^tests/requirements-gl\.txt$",),
     ),
 }
 

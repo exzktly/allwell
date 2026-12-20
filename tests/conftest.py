@@ -43,6 +43,7 @@ from services import remote_fetch
 from services import remote_upload
 
 from tests._lanes import (  # noqa: F401  (NANOWELL_E2E_FILES is read from here too)
+    GL_FILES,
     NANOWELL_E2E_FILES,
     NANOWELL_FEATURE_FILES,
     PUBLIC_DATA_FILES,
@@ -1169,7 +1170,7 @@ def pytest_collection_modifyitems(config, items):
     local/manual full pass. The lightweight ``mock_app`` fixture is unaffected.
 
     The rosters in ``tests/_lanes.py`` mark their files for their own lanes:
-    ``nanowell_e2e``, ``nanowell_feature``, ``remote_lane`` and ``public_data`` (each run by its
+    ``nanowell_e2e``, ``nanowell_feature``, ``remote_lane``, ``public_data`` and ``gl_lane`` (each run by its
     own ``scripts/test.sh`` flag, and only when a change can reach it), and
     ``ui_lane`` (the layout tests the local fast lane runs and CI's leaves out
     with ``--no-ui``).
@@ -1180,6 +1181,7 @@ def pytest_collection_modifyitems(config, items):
                (NANOWELL_FEATURE_FILES, pytest.mark.nanowell_feature),
                (REMOTE_FILES, pytest.mark.remote_lane),
                (PUBLIC_DATA_FILES, pytest.mark.public_data),
+               (GL_FILES, pytest.mark.gl_lane),
                (UI_LANE_FILES, pytest.mark.ui_lane))
     for item in items:
         if "viewer_app" in getattr(item, "fixturenames", ()):

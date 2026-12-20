@@ -179,7 +179,7 @@ class View3dWindow(QDialog):
         from review.features.view_3d.canvas_view import VolumeCanvas
 
         self.canvas = VolumeCanvas(self.canvas_host, on_pick=self._picked, on_frame=self._frame,
-                                   cell_colour=theme.get_color("cell_outline"), focus_colour=theme.get_color("accent"))
+                                   cell_colour=theme.Colors.cell_outline, focus_colour=theme.Colors.accent)
         self.canvas_layout.addWidget(self.canvas.native)
 
     # ── the lines under the canvas ───────────────────────────────────────────────────────────────────────────────

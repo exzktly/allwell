@@ -60,6 +60,11 @@ class VolumeCanvas:
         self._canvas.events.draw.connect(self._draw_ended, position="last")
         self._canvas.events.mouse_press.connect(self._pressed)
         self._canvas.events.mouse_release.connect(self._released)
+        # A headlight: the surfaces are lit from the eye whichever way the view is turned (vispy's own mesh-shading example),
+        # so no side of a cell turns away into the dark.
+        self._shading = None
+        self._light = self._view.camera.transform.imap(np.array([0.0, 0.0, -1.0, 0.0]))
+        self._view.scene.transform.changed.connect(self._follow_light)
 
     # ── data ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -69,13 +74,20 @@ class VolumeCanvas:
         self._tint = tuple(float(t) / 255.0 for t in tint[:3])
         self._volume = scene.visuals.Volume(prepared.image, parent=self._view.scene, method="mip", clim=prepared.clim,
                                             cmap=self._colormap(1.0))
+        # Drawn after the surfaces and added to them: an opaque maximum projection paints its whole box, black included, over
+        # every surface inside it, so in *Image and masks* the cells would vanish. Added on a black background, the projection
+        # alone looks the same as drawn opaque.
+        self._volume.order = 1
+        self._volume.set_gl_state("additive", depth_test=False)
         meshes = prepared.meshes
         if meshes is not None and len(meshes.faces):
             self._face_label = meshes.face_label
             self._mesh = scene.visuals.Mesh(vertices=meshes.vertices, faces=meshes.faces,
                                             face_colors=vc.face_colours(meshes.face_label, focused, self._cell, self._focus),
                                             parent=self._view.scene)
-            self._mesh.attach(ShadingFilter(shininess=10))
+            self._shading = ShadingFilter(shininess=10)
+            self._mesh.attach(self._shading)
+            self._follow_light()
         self._labels = prepared.labels
         self.set_scale(scale)
         self.set_show(show)
@@ -86,8 +98,12 @@ class VolumeCanvas:
         for visual in (self._volume, self._mesh):
             if visual is not None:
                 visual.parent = None
-        self._volume = self._mesh = None
+        self._volume = self._mesh = self._shading = None
         self._labels = self._face_label = None
+
+    def _follow_light(self, _event=None) -> None:
+        if self._shading is not None:
+            self._shading.light_dir = self._view.camera.transform.map(self._light)[:3]
 
     def _colormap(self, gain: float) -> Colormap:
         r, g, b = (c * gain for c in self._tint)

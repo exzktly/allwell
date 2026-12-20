@@ -434,6 +434,7 @@ _ROSTER_MARKS = {
     "NANOWELL_FEATURE_FILES": ("nanowell_feature", "--nanowell-features"),
     "REMOTE_FILES": ("remote_lane", "--remote"),
     "PUBLIC_DATA_FILES": ("public_data", "--public-data"),
+    "GL_FILES": ("gl_lane", "--gl"),
     "UI_LANE_FILES": ("ui_lane", "--ui"),
 }
 
@@ -546,7 +547,7 @@ def test_the_script_runs_each_roster_in_its_own_lane_only():
     root = Path(__file__).resolve().parents[1]
     script = (root / "scripts" / "test.sh").read_text()
     fast = script.split('FAST="', 1)[1].split('"', 1)[0]
-    for mark in ("nanowell_e2e", "nanowell_feature", "remote_lane", "public_data"):
+    for mark in ("nanowell_e2e", "nanowell_feature", "remote_lane", "public_data", "gl_lane"):
         assert f"not {mark}" in fast, f"the fast lane runs the {mark} tests"
     assert "ui_lane" not in fast, "the local fast lane no longer runs the UI tests"
     assert 'MARK="$FAST"' in script
@@ -560,9 +561,9 @@ def test_ci_runs_every_gated_lane_behind_its_gate_and_never_the_ui_tests():
     workflow = (root / ".github" / "workflows" / "ci.yml").read_text()
     assert "scripts/test.sh --no-ui --junitxml=" in workflow, "CI's fast lane runs the UI tests"
     assert "scripts/test.sh --ui" not in workflow, "a CI job runs the UI tests"
-    for flag in ("--nanowell", "--nanowell-features", "--remote", "--public-data"):
+    for flag in ("--nanowell", "--nanowell-features", "--remote", "--public-data", "--gl"):
         assert f"scripts/test.sh {flag} --junitxml=" in workflow, f"CI no longer runs {flag}"
-    for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data"):
+    for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data", "gl"):
         assert f"python scripts/lane_needed.py {gate} --base" in workflow, f"CI skips the {gate} gate"
     assert workflow.count("full-ci") >= 5, "a job no longer runs whole under the full-ci label"
     assert workflow.count("python scripts/junit_gate.py") >= 5, \
@@ -575,7 +576,7 @@ def test_preflight_runs_every_gated_lane_behind_its_gate():
     root = Path(__file__).resolve().parents[1]
     preflight = (root / "scripts" / "preflight.sh").read_text()
     for flag, gate in (("--nanowell", "nanowell-e2e"), ("--nanowell-features", "nanowell-features"),
-                       ("--remote", "remote"), ("--public-data", "public-data")):
+                       ("--remote", "remote"), ("--public-data", "public-data"), ("--gl", "gl")):
         assert re.search(rf'gated_lane "[^"]+" {flag} {gate}\n', preflight), f"preflight skips {flag}"
 
 

@@ -3,10 +3,11 @@
 The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant (K11) written with its raw stacks (``with_images``) and the
 ``z`` block a whole-volume run puts in ``pipeline_info.json`` (the fixture writes none). Its raw and corrected images hold
 ``100 + 10 * page`` on the background and ``1000 + 100 * i + 10 * page`` on a cell (``i`` the timepoint index, ``page`` the stack
-position), so the page a frame was read from is the number in its pixels. ``UNEVEN`` holds acquisition planes 1, 2, 4, 5 and 9 of
-ten: the middle of the planes *measured* is acquisition plane 4 (page 2). A default that took half the number of planes measured
-(plane 2, page 1) or half the ten acquired (plane 5, page 3) reads another page and is seen. The tracker's own example (planes
-0, 2, 4, 6 of depth 8) cannot tell the middle measured plane from ``depth // 2``: both are 4.
+position), so the page a frame was read from is the number in its pixels. ``UNEVEN`` holds acquisition planes 1, 2, 4, 5 and 9 of ten: the middle of the planes *measured* is acquisition plane 4 (page 2 of
+those five). The default-plane test also puts a sixth, unmeasured plane (7) in the raw files, so they hold planes 1, 2, 4, 5, 7, 9:
+the middle measured plane is still plane 4 (page 2), while half the pages the files hold (``depth // 2``) is page 3, plane 5. With
+only the five measured pages in the file the two agree (page 2), and a default that took half the depth is not seen. The tracker's
+own example (planes 0, 2, 4, 6 of depth 8) cannot tell them apart either: both are 4.
 
 Every test enters through the page's real builder (``build_page``), and what is asserted is what reached the picture: the pixels the
 film read, the ``dashed`` flag and ink of the painted frame, the saved operation and the effective stack.
@@ -141,12 +142,21 @@ def _cell_values(viewer) -> dict[int, float]:
 
 
 def test_the_film_opens_on_the_middle_measured_plane(qtbot, tmp_path):
+    """The files hold planes 1, 2, 4, 5, 7, 9 (six pages); the run measured 1, 2, 4, 5, 9. Middle measured: plane 4, page 2. Half the
+    pages held (``depth // 2``): page 3, plane 5."""
+    ctx, _ds = _open_volume(qtbot, tmp_path, unmeasured_plane=7)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert ctx.state.image_view.z_view == ZView("plane", 2)                    # page 2 of the six the files hold, not page 3
+    assert viewer.z_bar().view() == ZView("plane", 2) and viewer.z_bar().isVisibleTo(viewer)
+    assert _cell_values(viewer) == {i: 1000.0 + 100 * i + 10 * 2 for i in (4, 5, 6, 7)}      # page 2's pixels (page 3's would read +30)
+    assert all(v.mask_crop is not None and v.mask_crop.any() for v in viewer._loaded.values())      # and plane 4 is measured: outlined
+
+
+def test_the_film_opens_on_the_middle_page_of_a_file_holding_only_the_measured_planes(qtbot, tmp_path):
     ctx, _ds = _open_volume(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
-    values = _cell_values(viewer)
-    assert values == {i: 1000.0 + 100 * i + 10 * 2 for i in (4, 5, 6, 7)}      # page 2: the middle of (1, 2, 4, 5, 9), not page 1 or 3
+    assert _cell_values(viewer) == {i: 1000.0 + 100 * i + 10 * 2 for i in (4, 5, 6, 7)}
     assert ctx.state.image_view.z_view == ZView("plane", 2)
-    assert viewer.z_bar().view() == ZView("plane", 2) and viewer.z_bar().isVisibleTo(viewer)
 
 
 def test_an_unmeasured_plane_shows_its_image_with_no_outlines(qtbot, tmp_path):

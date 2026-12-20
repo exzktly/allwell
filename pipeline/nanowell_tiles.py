@@ -526,6 +526,9 @@ class TileReads:
     def phase(self, tp, tile) -> np.ndarray | None:
         """The phase image the tile is measured on (§8 Q9): the geometry image under a projection and ``best_focus``
         (one read), the named plane under ``plane``."""
+        if self.handling == "volume":                     # MUTATION: page 0
+            stack = self.volume_stack(tp, tile)
+            return None if stack is None else stack[0]
         if self.handling != "plane":
             return self.geometry(tp, tile)
         member = self._member(tp, tile, None)

@@ -48,7 +48,7 @@ import math
 
 import numpy as np
 
-from pipeline.nanowell_lattice import LatticeFit
+from pipeline.nanowell_lattice import LatticeFit, basis_precision, reread_phase
 
 LATTICE = "lattice"
 OVERLAP = "overlap"
@@ -199,6 +199,7 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
     by_id = {t.tile_id: t for t in tiles}
     skipped, pairs = [], []
     reduced = _AperiodicTiles(images, pixel_size_um, tiles) if images is not None and pixel_size_um else None
+    shared = shared_bases({t.tile_id: t.fit for t in tiles if t.fit is not None and t.fit.ok})
     for i, j in neighbour_pairs(tiles):
         ti, tj = by_id[i], by_id[j]
         fi, fj = ti.fit, tj.fit
@@ -213,22 +214,20 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
             skipped.append(f"{i}-{j}: the two fits are not one lattice "
                            f"(basis differs by {np.abs(bi - bj).max():.2f} um)")
             continue
-        basis = (bi + bj) / 2
+        si, sj = shared[i], shared[j]
+        basis = (si.basis + sj.basis) / 2
         recorded = np.subtract(tj.recorded_left_top_um, ti.recorded_left_top_um)
-        phase = np.subtract(fi.phase_origin, fj.phase_origin)
-        sigma = math.sqrt(_SYSTEMATIC_SIGMA_UM ** 2 + sum(
-            (max(f.rms_residual or 0.0, _MIN_PHASE_SIGMA_UM) ** 2) / max(sum(f.inlier_mask), 1)
-            for f in (fi, fj)))
+        phase = np.subtract(si.phase_um, sj.phase_um)
         choice = choose_step(i, j, phase, basis, recorded, reduced=reduced,
                              preferred=None if preferred is None else preferred.get((i, j)))
-        pairs.append(_Pair(i, j, phase, basis, recorded, pitch, sigma, choice))
+        pairs.append(_Pair(i, j, phase, basis, recorded, pitch, choice, (fi, fj), (si, sj)))
     _settle_by_loops(tiles, pairs)
     if _open_loops(tiles, pairs) and any(p.choice.source in (STEP_CONTENT, STEP_CHAINED) for p in pairs):
         # Content's choices contradict one another: one of them is wrong and the loops cannot say which. The choices
         # made without content (the well's other timepoints, else the stage) are used instead when they close.
-        plain = [_Pair(p.i, p.j, p.phase, p.basis, p.recorded, p.pitch, p.sigma,
+        plain = [_Pair(p.i, p.j, p.phase, p.basis, p.recorded, p.pitch,
                        choose_step(p.i, p.j, p.phase, p.basis, p.recorded,
-                                   preferred=None if preferred is None else preferred.get((p.i, p.j))))
+                                   preferred=None if preferred is None else preferred.get((p.i, p.j))), p.fits, p.shared)
                  for p in pairs]
         if not _open_loops(tiles, plain):
             for old, new in zip(pairs, plain):
@@ -261,6 +260,74 @@ def lattice_phase_constraints(tiles, *, images: dict | None = None, pixel_size_u
     return constraints, skipped
 
 
+@dataclass(frozen=True)
+class SharedBasis:
+    """One tile's lattice read through the well's basis (:func:`shared_bases`)."""
+    basis: np.ndarray               # columns a1, a2 (um)
+    covariance: np.ndarray          # M: a position n steps away has a basis-borne variance of n @ M @ n (um^2)
+    phase_um: np.ndarray            # the tile's phase origin re-read through ``basis`` (tile-local um)
+    moved_um: float                 # how far that moved the phase origin from the tile's own fit's
+
+
+def shared_bases(fits: dict) -> dict[str, SharedBasis]:
+    """Each tile's lattice basis read through what every tile of the well says about it.
+
+    The tiles of a well see one array, so one basis; a tile whose own fit is on a handful of sites, or on sites in a
+    strip, has a basis that is loose in the very direction a long step multiplies (on rendered plates, 6-site fits
+    differed from the well's by 6-9 um per vector against a statistical 0.7 um, because the sites a corner tile holds
+    are cut by the tile's edge). Each tile's basis is the precision-weighted combination of its own fit and the others'
+    (:func:`pipeline.nanowell_lattice.basis_precision`), its own included: every tile takes the same mean, which
+    a thin fit barely moves and a well-fitted one dominates, and its phase origin is read again through that basis (:func:`pipeline.nanowell_lattice.reread_phase`).
+    A fit whose basis differs from the best-determined fit's by more than :data:`BASIS_MISMATCH_FRACTION` of a pitch
+    is not one lattice with it and adds nothing to the others', though it is still given theirs.
+
+    Because a well-fitted tile is given the mean too, a lattice whose pitch drifts across the well is placed slightly
+    worse than with each tile's own basis: measured on rendered 3 x 3 plates, no worse at a scale gradient of
+    0.2 %/mm, a worst tile of 0.9-1.0 px at 0.5 %/mm and 1.8-2.0 px at 1 %/mm (against 0.3-0.8 px unshared), which
+    is 3.5 % or more across a 7 mm well and not what a moulded array has.
+    """
+    if not fits:
+        return {}
+    precision = {k: basis_precision(f, _MIN_PHASE_SIGMA_UM) for k, f in fits.items()}
+    coefficients = {k: np.column_stack((f.a1, f.a2)).T for k, f in fits.items()}        # rows q, r; columns x, y
+    best = max(fits, key=lambda k: float(np.trace(precision[k])))
+    contributors = [k for k, f in fits.items()
+                    if np.abs(coefficients[k] - coefficients[best]).max() <= BASIS_MISMATCH_FRACTION * f.pitch]
+    out = {}
+    for k, f in fits.items():
+        weight, weighted = precision[k].copy(), precision[k] @ coefficients[k]
+        for other in contributors:
+            if other != k:
+                weight += precision[other]
+                weighted += precision[other] @ coefficients[other]
+        try:
+            basis, covariance = np.linalg.solve(weight, weighted).T, 2.0 * np.linalg.inv(weight)
+        except np.linalg.LinAlgError:
+            basis, covariance = coefficients[k].T, np.full((2, 2), math.inf)
+        phase = reread_phase(f, basis)
+        out[k] = SharedBasis(basis, covariance, phase, float(np.linalg.norm(phase - np.asarray(f.phase_origin))))
+    return out
+
+
+def lattice_sigma(fits, shared, basis, step_um) -> float:
+    """One lattice constraint's uncertainty (um): the two tiles' phase origins, the lattice's own non-uniformity, the
+    step between them times the basis' uncertainty, and how far reading each phase through the well's basis moved it.
+
+    The constraint reads each tile's phase at a site near the middle of its fitted sites and carries the two to one
+    another across *step_um*, the whole lattice vector between them: ``n`` steps of the basis. An error in that basis is
+    multiplied by ``n``, so a basis that is uncertain claims little over a long step and still counts over a short one.
+    The two tiles' bases (*shared*) draw on the same fits, so their errors are taken as fully shared: ``n`` steps carry
+    ``(sd_i + sd_j) / 2`` of the basis error, ``sd = sqrt(n @ M @ n)``. A tile whose phase moved when read through the
+    well's basis rests on sites that its own lattice and the well's disagree about, and that disagreement (the
+    sites' positions are cut by the tile's edge) is not in any residual; it is added, in quadrature, as it stands.
+    """
+    n = np.rint(np.linalg.solve(basis, np.asarray(step_um, dtype=float)))
+    spread = [math.sqrt(max(float(n @ s.covariance @ n), 0.0)) for s in shared]
+    phase = sum((max(f.rms_residual or 0.0, _MIN_PHASE_SIGMA_UM) ** 2) / max(sum(f.inlier_mask), 1) for f in fits)
+    moved = sum(s.moved_um ** 2 for s in shared)
+    return math.sqrt(_SYSTEMATIC_SIGMA_UM ** 2 + phase + moved + (sum(spread) / 2.0) ** 2)
+
+
 @dataclass
 class _Pair:
     """One neighbouring pair's lattice-phase measurement while its whole-vector choice is being settled."""
@@ -270,8 +337,14 @@ class _Pair:
     basis: np.ndarray
     recorded: np.ndarray
     pitch: float
-    sigma: float
     choice: "StepChoice"
+    fits: tuple[LatticeFit, LatticeFit]
+    shared: tuple["SharedBasis", "SharedBasis"]   # each tile's basis and phase read through the well's (:func:`shared_bases`)
+
+    @property
+    def sigma(self) -> float:
+        """The measurement's uncertainty (um) at the whole-vector step chosen so far (:func:`lattice_sigma`)."""
+        return lattice_sigma(self.fits, self.shared, self.basis, self.phase - self.choice.offset_um)
 
 
 def _settle_by_loops(tiles, pairs: list[_Pair]) -> None:
@@ -396,6 +469,28 @@ def _require_2d(tile_id, image) -> None:
     if np.ndim(image) != 2:
         raise ValueError(f"Tile {tile_id} is a {np.ndim(image)}-D array of shape {np.shape(image)}; registration "
                          "takes one 2-D image per tile, the tile's geometry image.")
+
+
+def _require_2d_or_volume(tiles: dict) -> int | None:
+    """The depth of the images in *tiles* (``tile id -> (image, left, top)``): ``None`` when every one is a 2-D array,
+    ``Z`` when every one is a ``(Z, Y, X)`` stack of the same depth.
+
+    Raise, naming the tiles and each one's depth, for a 2-D tile among stacks, stacks of two depths, or an image of any
+    other rank: one blend is of one kind of tile, and a mix would blend a plane of one tile with a different plane (or
+    with a projection) of another and say nothing. The loud refusal is :func:`_require_2d`'s, for the one function
+    (:func:`fused_crop`) that takes a volume."""
+    depths = {}
+    for name in sorted(tiles):
+        image = tiles[name][0]
+        if np.ndim(image) not in (2, 3):
+            raise ValueError(f"Tile {name} is a {np.ndim(image)}-D array of shape {np.shape(image)}; a blend takes "
+                             "2-D tiles or (Z, Y, X) stacks.")
+        depths[name] = None if np.ndim(image) == 2 else int(np.shape(image)[0])
+    if len(set(depths.values())) > 1:
+        listed = ", ".join(f"{name} ({'2-D' if d is None else f'{d} planes'})" for name, d in depths.items())
+        raise ValueError(f"The tiles to blend differ in depth: {listed}. A blend takes tiles that are all 2-D or all "
+                         "stacks of one depth.")
+    return next(iter(depths.values()), None)
 
 
 class _AperiodicTiles:
@@ -687,6 +782,41 @@ def correlate_overlap(image_i, image_j, expected_offset_px, *, search_radius: in
     return OverlapShift(True, "", offset, correction, peak, ratio, kept)
 
 
+#: The widest shift :func:`plane_shifts` looks for, px: a stage's drift over a stack is a few pixels, and a radius this
+#: far inside half a pitch keeps the lattice's periodicity out of reach (:func:`correlate_overlap`).
+PLANE_SHIFT_SEARCH_PX = 5
+#: The side of the central window each plane is correlated on, px: the shift is a property of the whole plane, so a
+#: window holding a few lattice pitches reads it as the whole tile does, at a fraction of the cost.
+PLANE_SHIFT_WINDOW_PX = 512
+
+
+def plane_shifts(stack, focus: int, *, search_radius: int = PLANE_SHIFT_SEARCH_PX,
+                 window: int = PLANE_SHIFT_WINDOW_PX) -> list[tuple[float, float] | None]:
+    """How far each plane of one ``(Z, Y, X)`` *stack* sits from plane *focus*: ``(dx, dy)`` px, the amount a feature of
+    the focus plane has moved by in that plane (``(0.0, 0.0)`` for the focus plane itself), and ``None`` for a plane the
+    correlation could not match (its overlap with the focus plane is weak or ambiguous, as a plane far out of focus or
+    contrast-inverted is). A plane that was not measured is never ``0``.
+
+    This is :func:`correlate_overlap`, the correlator registration uses, between the focus plane and each plane over the
+    central *window* px of both, within ``±search_radius`` px, with its sub-pixel peak. A drift every tile shares cannot
+    be seen by the tile-to-tile offsets registration solves for; it is seen here, in one tile against itself."""
+    stack = np.asarray(stack)
+    if stack.ndim != 3:
+        raise ValueError(f"plane_shifts takes one (Z, Y, X) stack, not a {stack.ndim}-D array of shape {stack.shape}.")
+    height, width = stack.shape[1:]
+    y0, x0 = max((height - window) // 2, 0), max((width - window) // 2, 0)
+    crop = stack[:, y0:y0 + window, x0:x0 + window]
+    out: list = []
+    for k in range(len(crop)):
+        if k == focus:
+            out.append((0.0, 0.0))
+            continue
+        found = correlate_overlap(crop[focus], crop[k], (0, 0), search_radius=search_radius)
+        # correlate_overlap gives plane k's origin in the focus plane's pixels, which is minus the content's shift.
+        out.append((-found.offset_px[0], -found.offset_px[1]) if found.ok else None)
+    return out
+
+
 def overlap_constraints(tiles, images: dict, pixel_size_um: float, pitch_um: float
                         , downsample: int = 1, expected: dict | None = None) -> tuple[list[PairConstraint], list[str]]:
     """Pairwise offsets from correlating each neighbouring pair's overlap.
@@ -795,7 +925,9 @@ def solve_placements(tiles, constraints, *, prior_sigma_um: float = PRIOR_SIGMA_
             note = ""
         else:
             residual, source = None, RECORDED
-            note = "no lattice fit and no usable overlap: kept at the recorded position"
+            why = "its lattice fit made no constraint with any neighbour" if t.fit is not None and t.fit.ok \
+                else "no lattice fit"
+            note = f"{why} and no usable overlap: kept at the recorded position"
         shift = common if t.tile_id in touched else np.zeros(2)
         correction = float(np.linalg.norm(solved[k] - np.asarray(t.recorded_left_top_um) - shift))
         solutions.append(TileSolution(t.tile_id, float(solved[k, 0]), float(solved[k, 1]), source,
@@ -972,13 +1104,21 @@ def build_montage(images: dict, positions_um: dict, pixel_size_um: float, *,
 # ── fused-site crops ─────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class FusedCrop:
-    crop: np.ndarray                        # float32; NaN where no tile covers
+    crop: np.ndarray                        # float32, (n, n) or a volume's (Z, n, n); NaN where no tile covers
     origin_um: tuple[float, float]          # common-frame position of the crop's pixel (0, 0) centre
     attributed_tile: str | None             # the tile holding most of the disk
     disk_fraction: dict = field(default_factory=dict)   # tile id -> share of the disk it covers
     uncovered_fraction: float = 0.0         # share of the disk no tile covers
     tiles_used: tuple[str, ...] = ()
     fused: bool = True                      # the row's flag: measured from a blend, not one tile
+
+
+def fused_crop_pixels(diameter_um: float, pixel_size_um: float, *, margin_um: float = 0.0) -> int:
+    """The side, in pixels, of the square :func:`fused_crop` makes for a *diameter_um* site at *margin_um*: the crop's
+    ``2 * (diameter / 2 + margin)`` µm over the pixel, rounded up, so a side of ``S`` pixels asked back in µm can come out as
+    ``S + 1`` when the division lands just above ``S`` in floating point (1536 pixels of 0.2 µm give 1537). It is the one place
+    that arithmetic is written; whoever has to know the crop's size before making it (the seam blend's memory) calls it."""
+    return int(math.ceil(2 * (diameter_um / 2 + margin_um) / pixel_size_um))
 
 
 def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float, *,
@@ -990,39 +1130,81 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     bilinearly at the crop's pixel centres from each covering tile and weighted
     by distance from that tile's edge. The site's cells belong to the tile
     holding most of its disk (a tie goes to the lexically first id), so a cell is counted once.
+
+    *tiles* may instead map to ``(Z, Y, X)`` stacks, all of one depth (a Whole volume run's tiles): the crop is then
+    ``(Z, n, n)``, plane *k* blended from every tile's plane *k*, the sampling coordinates and weights being the
+    crop's geometry and so made once per tile and applied to every plane. The attribution, the fractions and the
+    coverage are geometric too, and are the same for every plane. Tiles of mixed depths raise, naming each
+    (:func:`_require_2d_or_volume`); a stack of one plane is still a stack and gives ``(1, n, n)``.
     """
     from scipy import ndimage
 
+    depth = _require_2d_or_volume(tiles)
+    planes = 1 if depth is None else depth
     half = diameter_um / 2 + margin_um
-    n = int(math.ceil(2 * half / pixel_size_um))
+    n = fused_crop_pixels(diameter_um, pixel_size_um, margin_um=margin_um)
     cx, cy = float(site_xy_um[0]), float(site_xy_um[1])
     xs = cx - half + (np.arange(n) + 0.5) * pixel_size_um
     ys = cy - half + (np.arange(n) + 0.5) * pixel_size_um
     gx, gy = np.meshgrid(xs, ys)
     disk = np.hypot(gx - cx, gy - cy) <= diameter_um / 2
-    total = np.zeros((n, n))
     weight = np.zeros((n, n))
     counts = {}
     covered_any = np.zeros((n, n), dtype=bool)
-    for name in sorted(tiles):
-        image, left, top = tiles[name]
-        _require_2d(name, image)
-        image = np.asarray(image, dtype=np.float64)
-        u = (gx - left) / pixel_size_um - 0.5
-        v = (gy - top) / pixel_size_um - 0.5
-        inside = (u >= 0) & (u <= image.shape[1] - 1) & (v >= 0) & (v <= image.shape[0] - 1)
+
+    def coordinates(name) -> "tuple[np.ndarray, np.ndarray]":
+        """``(u, v)``: tile *name*'s pixel coordinates of the crop's pixels."""
+        _image, left, top = tiles[name]
+        return (gx - left) / pixel_size_um - 0.5, (gy - top) / pixel_size_um - 0.5
+
+    def geometry(name) -> "tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None":
+        """``(u, v, w, inside)`` of tile *name* at the crop's pixels, or ``None`` when the tile covers none of them."""
+        height, width = np.shape(tiles[name][0])[-2:]
+        u, v = coordinates(name)
+        inside = (u >= 0) & (u <= width - 1) & (v >= 0) & (v <= height - 1)
         if not inside.any():
+            return None
+        w = u + 1                                     # the distance to the tile's nearest edge, made in place
+        for edge in (width - u, v + 1, height - v):
+            np.minimum(w, edge, out=w)
+        np.maximum(w, 1e-3, out=w)
+        w[~inside] = 0.0
+        return u, v, w, inside
+
+    # The sampling geometry is the crop's, so it is the same for every plane. A 2-D crop keeps it from the first pass to
+    # the second. A stack holds only each covering tile's weight (8 bytes a pixel a tile) and makes the coordinates ``u`` and
+    # ``v`` again for each plane: all three float64 arrays of the crop's size per covering tile (96 bytes a pixel for four
+    # tiles) were the largest thing a seam tile's blend held, and making two of them costs a few percent of the interpolation
+    # they feed (making all three, the weight's edge distances included, cost a quarter more). The arithmetic is the same
+    # either way, so the result is too.
+    kept = {}
+    sampled = []
+    for name in sorted(tiles):
+        made = geometry(name)
+        if made is None:
             continue
-        sample = ndimage.map_coordinates(image, [v, u], order=1, mode="nearest")
-        ramp = np.minimum.reduce([u + 1, image.shape[1] - u, v + 1, image.shape[0] - v])
-        w = np.where(inside, np.maximum(ramp, 1e-3), 0.0)
-        total += sample * w
+        u, v, w, inside = made
         weight += w
         covered_any |= inside
         counts[name] = int((inside & disk).sum())
-    crop = np.full((n, n), np.nan, dtype=np.float32)
+        sampled.append(name)
+        kept[name] = (u, v, w) if depth is None else w
+        del made, u, v, w, inside
+    crop = np.full((planes, n, n), np.nan, dtype=np.float32)
     ok = weight > 0
-    crop[ok] = (total[ok] / weight[ok]).astype(np.float32)
+    for k in range(planes):
+        total = np.zeros((n, n))
+        for name in sampled:
+            if depth is None:
+                u, v, w = kept[name]
+            else:
+                (u, v), w = coordinates(name), kept[name]
+            image = tiles[name][0]
+            stack = np.asarray(image).reshape(planes, *np.shape(image)[-2:])
+            total += ndimage.map_coordinates(np.asarray(stack[k], dtype=np.float64), [v, u], order=1, mode="nearest") * w
+        crop[k][ok] = (total[ok] / weight[ok]).astype(np.float32)
+    if depth is None:
+        crop = crop[0]
     disk_total = int(disk.sum())
     fractions = {name: c / disk_total for name, c in counts.items() if c > 0}
     attributed = None

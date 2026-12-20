@@ -196,6 +196,7 @@ NANOWELL_E2E_FILES = {
     "test_nanowell_relabel.py": "Validate relabels a dataset whose timepoints were addressed a step apart; 150 s",
     "test_nanowell_infer.py": "array inference on rendered images; 210 s",
     "test_nanowell_cli.py": "process_microscopy.main in nanowell mode, end to end; 111 s",
+    "test_nanowell_lattice_placement.py": "a tile's lattice placement against the rendered truth, on rendered plates through locate_timepoint (tracker G5); about 15 s",
     "test_nanowell_detect.py": "lattice and site detection on rendered tiles; 52 s",
     "test_nanowell_resume.py": "a killed well resumes; 42 s",
     "test_nanowell_reanchor.py": "the end-of-run re-anchoring pass; 39 s",

@@ -85,3 +85,20 @@ def test_nothing_fused_changes_nothing():
     centres = np.array([[20.0, 30.0]])
     seams = ns.seam_tiles(_report(["L"]), centres, RECTS, _images(), DIAMETER, 30.0, 4.0, PX)
     assert seams.owners == ("L",) and not seams.images and not seams.reported
+
+
+def test_a_blend_whose_square_rounds_up_is_centred_on_the_site_and_the_square_is_the_one_the_memory_counts():
+    """At 0.7 µm a 450-pixel side asked of ``fused_crop`` comes back 451 pixels across (``ceil(450 * 0.7 / 0.7)``), and
+    ``blend_square`` says so. A 450 × 449 seam tile is cut from that square 0 columns and 1 row in (``(451 - 449) // 2``), so its
+    top edge is the square's own (``centre - side / 2``) plus one pixel; an offset taken from the tile's own longer side (450)
+    would cut it a row higher and put the tile a whole pixel off."""
+    px, nw, nh = 0.7, 450, 449
+    side, n = ns.blend_square(nw, nh, px)
+    assert (side, n) == (450 * 0.7, 451)
+    rng = np.random.default_rng(1)
+    big = rng.normal(size=(2, 1000, 1000)).astype(np.float32) + 100.0
+    centre = (350.0, 350.0)
+    image, (left, top) = ns._blend(centre, (nw * px, nh * px), {"A": (big, 0.0, 0.0)}, px)
+    assert image.shape == (2, nh, nw)
+    assert left == np.float64(centre[0] - side / 2)                          # 451 - 450 = 1: no whole pixel to cut
+    assert abs(top - (centre[1] - side / 2 + px)) < 1e-9                      # 451 - 449 = 2: one pixel in

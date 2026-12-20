@@ -652,6 +652,7 @@ class TimepointCheckpoints:
         from pipeline.fov_checkpoint import _save_fov_checkpoint
 
         payload = {"sites": measured.sites, "cells": measured.cells, "notes": measured.notes,
+                   "z_drift": measured.z_drift,
                    "template": {k: v for k, v in measured.template.items() if k != "_object"}}
         self.staging.mkdir(parents=True, exist_ok=True)
         template = measured.template.get("_object")
@@ -671,7 +672,8 @@ class TimepointCheckpoints:
         kept = nm.load_template(self._template_path(timepoint))
         if kept is not None:
             template["_object"] = kept[0]
-        return nr.Measured(timepoint, payload["sites"], payload["cells"], template, payload["notes"])
+        return nr.Measured(timepoint, payload["sites"], payload["cells"], template, payload["notes"],
+                           z_drift=payload.get("z_drift"))
 
     def _template_path(self, timepoint: str) -> Path:
         return self.staging / f"nw_{timepoint}.template.npz"

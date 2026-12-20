@@ -335,22 +335,28 @@ class ReturnOffer:
         """The original plane numbers the refused cell would be on, for the sentence's ``plane_list``.
 
         The cell's planes after the edit (the planes it has now, less the ones the return deletes, plus the ones it paints)
-        when those are not one run of consecutive planes. When they are one run (a cell moved across a gap: the editor
-        judges the paint before the deletes, so it is refused while the cell is on its old planes and its new one together),
-        the planes it has now and the ones it paints, which are what the editor refused."""
+        when those are not one run of adjacent pages of the label stack (the editor counts pieces over pages, so on a strided
+        or unevenly cut volume two planes far apart in acquisition can be neighbours). When they are one run (a cell moved
+        across a gap: the editor judges the paint before the deletes, so it is refused while the cell is on its old planes and
+        its new one together), the planes it has now and the ones it paints, which are what the editor refused. The sets are
+        kept in acquisition indices, which is what the operations name, and turned to plane numbers at the end."""
         from pipeline.zstack import plane_number
         from review.features.tracking import _frame_masks
 
         mine = [op for op in ops if cls._cell_of(op) == (timepoint, label)]
         have: set[int] = set()
+        pages: tuple[int, ...] = ()
         found = _frame_masks.edited_stack(ctx, cache, well, mine[0]["fov"], timepoint)
         if found is not None:
-            stack, indices = found
-            have = {plane_number(int(i)) for page, i in zip(stack, indices) if (page == label).any()}
-        deleted = {plane_number(op["plane_index"]) for op in mine if op["op"] == "delete" and "plane_index" in op}
-        painted = {plane_number(op["plane_index"]) for op in mine if op["op"] == "paint" and "plane_index" in op}
+            stack, pages = found
+            have = {int(i) for page, i in zip(stack, pages) if (page == label).any()}
+        deleted = {op["plane_index"] for op in mine if op["op"] == "delete" and "plane_index" in op}
+        painted = {op["plane_index"] for op in mine if op["op"] == "paint" and "plane_index" in op}
         after = (have - deleted) | painted
-        return after if after and max(after) - min(after) + 1 > len(after) else have | painted
+        at = {int(i): n for n, i in enumerate(pages)}
+        spots = sorted(at.get(i, -1) for i in after)
+        one_run = bool(spots) and spots[-1] - spots[0] + 1 == len(spots)
+        return {plane_number(i) for i in (have | painted if one_run else after)}
 
     @staticmethod
     def _cell_of(op: dict) -> tuple[str, int]:

@@ -218,11 +218,11 @@ def test_a_skipped_square_says_no_mask_and_its_tooltip_says_why(qtbot, tmp_path,
 def test_a_two_dimensional_dataset_does_not_offer_the_choice(qtbot, page):
     ctx, _w = page
     st = ctx.runtime.cell_browser.state
-    assert not ctx.widgets.get("_cell_browser_tiles_show").isHidden(), "a whole-volume dataset offers it"
+    assert ctx.widgets.get("_cell_browser_tiles_show").isVisibleTo(ctx.window), "a whole-volume dataset offers it"
     _choose(ctx, "planes")
     ctx.state.dataset.pipeline_info = {"z": {"handling": "max"}}
     ctx.widgets.get("_cell_browser_binder").refresh()
-    assert ctx.widgets.get("_cell_browser_tiles_show").isHidden(), "a dataset of 2-D images has one meaning for a tile: no choice"
+    assert not ctx.widgets.get("_cell_browser_tiles_show").isVisibleTo(ctx.window), "a dataset of 2-D images has one meaning for a tile: no choice"
     ctx.widgets.get("_cell_browser_generate_btn").click()
     assert st.tile_mode == "centre", "a staged strip does not apply to a dataset with no planes"
 

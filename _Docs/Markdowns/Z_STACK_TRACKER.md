@@ -616,6 +616,10 @@ column names are `done`. The reason for each place is written beside it.
 10. **K9** — after K7 and K8, and blocked on M7, which needs a host with a display; last of the feature rows for
     that reason.
 11. **D1**, **D2** — the documentation passes for what stage 2 changed, once the feature rows above are in.
+11a. **C0–C4** — slow-lane coverage, asked for by the user on 2026-12-20 before the GitHub slow-lane run: a survey of
+    the PRs merged since 2026-12-10 and of this branch found that no slow (real-app) test builds Tracking on a
+    whole-volume run, opens the track editor, or loads a whole-volume nanowell run, and that the every-page render
+    test cannot finish on GitHub. C0, C2 and C4 may start at once; C1 and C3 wait for K8.
 12. **W1** — the process row.
 13. **D3** — last: reconcile, move the deferred rows to §9, delete this file.
 
@@ -1438,6 +1442,17 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 | D4 | *Declined by the user on 2026-12-10: the tool is kept.* The measurement tool is removed once M2, M6, M8 and M10 are recorded here: the script, the launcher, the window, the button and its spec, the manifest line, the test file and its roster entry, and the paragraphs in ARCHITECTURE.md and the manual. (Decline this row to keep the tool) | `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`, `analyze/dialog_controls.py`, `analyze/remote_dialog.py`, `services/remote_manifest.py`, `tests/` | M2, M6, M8, M10 | declined |
 | W1 | The rows are worked by parallel Sonnet implementers in worktrees, and each result is reviewed by a fresh Opus reviewer before it is merged into the integration branch, as §10.0 sets out; a rejected result is fixed and reviewed again. Stays open until the last stage's pull request | this file, the integration branch | — | open |
 | D3 | Reconcile every finding of §3 against the tree, move the deferred rows to §9 with their decisions, then delete this file | this file | all | open |
+
+### C — slow-lane coverage (user, 2026-12-20: build these before the GitHub slow-lane run)
+
+| ID | Row | Main files | Depends | State |
+|---|---|---|---|---|
+| C0 | The every-page render test finishes on GitHub: in slow-lane runs 49175543582 (2026-12-13) and 48917290987 (2026-12-12) its batch ended `no report written (exit 124)` at `scripts/test_slow.sh`'s 1,800 s per-batch cap (the test is about 78 min locally, three cases at a time on 4 CPUs). Give it a job or shards of its own (per dataset), with caps that fit, so its result is read on GitHub | `.github/workflows/slow-lane.yml`, `scripts/test_slow.sh`, `tests/test_every_page_renders.py` | — | open |
+| C1 | A real `ReviewApp` builds Tracking on a whole-volume tracked dataset: the Table's Planes column and the inspector's Z position as literal values, the Z-step and drift notes, no builder error, the film's Z bar stepped with `.`, and *Show track* from Scatter into the never-opened page. `build_tracked_dataset(depth=…)` writes the run's `z` block into `pipeline_info.json` | new `tests/test_zstack_tracking_app.py`, `tests/_tracked_dataset.py` (or wherever `build_tracked_dataset` lives) | K8 | open |
+| C2 | A real `ReviewApp` opens the track editor from the viewer's *Edit in All-Well…*, makes one mask edit with its real tools, closes it, and the edit reaches Segmentation, Image Table and Cell Browser (outline and `mask_source.edit_notice`) and the Tracking Table, on the 2-D tracked dataset; a volume case once K8 is in | new `tests/test_tracking_editor_app.py` | — (volume case: K8) | open |
+| C3 | The every-page render test gains a `tracked-volume` dataset (desk and phone upright at least) and the Tracking film's Z bar joins `tests/_page_tour._z_bar_keys`, so the volume Tracking page, the image pages on stacked labels and the film's "▸ plane 2" stop are measured on every screen | `tests/_page_datasets.py`, `tests/_page_tour.py` | C0, C1, K8 | open |
+| C4 | A real `ReviewApp` loads a whole-volume nanowell run: the Metric combo offers cell volume, each Nanowells view draws with it, a saved plot restores it, and the Array view's Z bar steps with `.` (three-plane tiles written as `test_zstack_nanowell_bar` does, no rendering) | new `tests/test_zstack_nanowell_volume_app.py` | — | open |
+
 
 ## 8. Decisions made with the user
 

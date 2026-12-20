@@ -407,3 +407,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [22:55] deleted-tree failures found on pr-next 007688340: FieldScratch.close rmtree (K15), test_zstack_nanowell_volume_controls not in roster (N10), volume_card tracking test lacks importorskip. Fixed locally, tests running (b599r5xdt). G5 r2 done dce0288541; Opus review started.
 [23:00] pushed 0886c3e41 (deleted-tree fixes, K7 done). Deleted-tree re-run b0d8o711j. G2 r4 done bd447e43a; Opus re-review started. Opus: G5 review, G2 review. Sonnet: K8.
 [23:18] G5 ACCEPT (fixes inline, tests b7kziylhn). G2 r4 REJECT (square side rounds up at some px sizes) -> g2_fix4.md; Sonnet r5 starting.
+[23:46] container restart. G5 merged+done 76e817de3. K8 built af23af2a9 -> Opus review. G2 r5 built 2f3049640 -> Opus review. Deleted-tree: now 0 failed but passed+skipped != selected; diagnosis bernieox0. Pending wording Q (K15, K7, G2 drift, card shape, K8 PROJECTION_EDIT).
+[00:06] G2 r5 narrow REJECT -> g2_fix5.md (wiring test, drop fixed term). Sonnet r6 starting.

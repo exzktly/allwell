@@ -262,6 +262,9 @@ class ZBar(QWidget):
         lay.addWidget(self.show_combo)
         self.scrubber = StepScrubber(self, back_tip=BACK_TIP, forward_tip=FORWARD_TIP)
         self.scrubber.set_slider_max_width(theme.Metrics.form_column_w)
+        # A bar narrower than one row needs puts the slider on a row of its own, at the desk as on a phone: the film in the
+        # 350 px inspector held Show and a one-row scrubber 337 px wide, which a 350 px column cannot give once its margins are paid.
+        self.scrubber.set_stacked(True)
         lay.addWidget(self.scrubber, 1)
         self._loading_label = text_roles.help_text(LOADING_TEXT, self)
         self._loading_label.hide()
@@ -514,7 +517,6 @@ class ZBar(QWidget):
 
     def _apply_phone(self, phone: bool) -> None:
         """The phone's form: the slider on a full-width row of its own while the bar is too narrow for one row, the chevrons a thumb wide, Show out of the bar."""
-        self.scrubber.set_stacked(phone)
         self.scrubber.set_slider_max_width(None if phone else theme.Metrics.form_column_w)
         for button in (self.scrubber.back_button, self.scrubber.forward_button):
             touch_glyph.mark(button)

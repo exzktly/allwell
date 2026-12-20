@@ -113,7 +113,11 @@ class LabeledComboBox(QComboBox):
 
     def minimumSizeHint(self) -> QSize:
         if not self._label_shown:
-            return QComboBox.minimumSizeHint(self)
+            # Qt's own minimum for a combo is as wide as its widest entry, which held a band wider than the entry it shows:
+            # the Tracking page's Property box sat at 178 px for "Mean Intensity" once a whole-volume run added
+            # "smFISH Count (voxels)", and the band needed a second row. Never wider than what the box paints now.
+            own, shown = QComboBox.minimumSizeHint(self), self.sizeHint()
+            return QSize(min(own.width(), shown.width()), own.height())
         return self.sizeHint()
 
     def showPopup(self) -> None:

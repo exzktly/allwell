@@ -188,7 +188,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 options=_channel_options, visible=_traces_or_lineage, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
     ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(), bind="metric",
                 options=_metric_options, visible=_traces_or_lineage, disabled=_metric_disabled, tooltip=PROPERTY_TIP,
-                registry="_tr_metric_cb"),
+                compact=True, registry="_tr_metric_cb"),
     ControlSpec(id="x_mode", kind=k.SEGMENTED, label="Time axis", place=k.band(), bind="x_mode",
                 options=(Option("time", "Real time"), Option("since_birth", "Since birth")), visible=_traces,
                 tooltip=X_TIP, registry="_tr_x_seg"),

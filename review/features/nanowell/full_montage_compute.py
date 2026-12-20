@@ -218,10 +218,7 @@ class TileStore:
         plane cannot be told raises ``ValueError`` naming it, so :meth:`load` records it as failed and the figure
         says so, rather than drawing another plane."""
         name = getattr(tile, "tile", "")
-        try:
-            read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
-        except NotImplementedError as exc:             # a whole-volume run: said, as a tile that could not be read
-            raise ValueError(str(exc)) from exc
+        read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
         if read is None:
             raise ValueError(no_plane_sentence(name))
         return read_tile(self.source.archive, tile.member, read)

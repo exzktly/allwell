@@ -16029,7 +16029,11 @@ bar (`build_bar`, synced by `ZBar.sync`), the chip and the Shift + wheel hook (`
 registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call. *Show* is in the phone's Controls sheet
 through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
 over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on
-beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). The bar changes only the
+beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). A whole-volume run is offered the bar
+(`z_bar_compute.SHOWN_HANDLINGS` holds `volume`): `image_compute.tile_read` resolves *As measured* to the plane each tile was located on
+for a fluorescence channel as for phase (`geometry_plane_index`; a volume has no single measured image, so `z_view.resolve` is not
+asked), which the Extremes and Distribution crops share, and the chip words a plane or projection through `chip_text`'s volume tail
+(`… · showing GFP, plane 3 of 5 · measured as a whole volume`). The bar changes only the
 picture. No count, metric, table or observation on the page depends on it (those are the run's); while the view is a plane or
 a projection the figure's footer says so in the chip's words, and a nanowell's hover value (the readout chip and the card)
 is led by `measured: ` (`array_hover_compute.MEASURED_PREFIX`, `render_array(look_only=)`). The nanowell rings keep

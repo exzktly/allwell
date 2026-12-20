@@ -686,8 +686,9 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
 
     *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
     stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
-    ``NotImplementedError`` for *As measured* of a whole-volume run only, as :func:`chip_text` does, and ``ValueError`` for a
-    ``plane`` run with no ``plane_index``."""
+    ``ValueError`` for a ``plane`` run with no ``plane_index``. A whole-volume run reads
+    ``Located on phase, best-focus plane · showing GFP, plane 3 of 5 · measured as a whole volume`` for a plane (a projection
+    likewise), and ``… showing GFP as measured (best-focus plane) · measured as a whole volume`` under *As measured*."""
     block = z_block if isinstance(z_block, dict) else {}
     handling, total, _page0 = _block_facts(block, None)
     total = _planes_total(source_total, numbers, total, None)      # a cut file of unknown acquired depth has no total (Q88)
@@ -695,10 +696,17 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
         if (depth or 0) <= 1:
             return ""
         return chip_text(view, z_block=block, field_record=None, numbers=numbers, source_total=source_total, depth=depth)
-    if handling == "volume":
-        _refuse_volume()
     shown_channel = channel or "phase"
-    if view.kind != "measured":
+    if handling == "volume":
+        # A whole-volume run: a plane or a projection is a look of the measured volume, worded as every other viewer words
+        # it (:func:`chip_text`); *As measured* is the plane each tile was located on, which the page draws for every channel.
+        if view.kind != "measured":
+            volume_chip = chip_text(view, z_block=block, field_record=None, numbers=numbers, source_total=source_total,
+                                    depth=depth)
+            showing = f"{shown_channel}, {_lower_first(volume_chip)}"
+        else:
+            showing = f"{shown_channel} as measured (best-focus plane) \u00b7 {VOLUME_TAIL}"
+    elif view.kind != "measured":
         showing = f"{shown_channel}, {_lower_first(_shown(view, total, numbers))}"
     elif not channel:
         showing = f"{shown_channel} as measured (best-focus plane)"

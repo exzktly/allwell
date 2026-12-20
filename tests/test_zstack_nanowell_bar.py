@@ -248,8 +248,12 @@ def test_the_chip_words_every_handling_and_a_cut_dataset():
     assert nanowell_chip_text(view, {"handling": None}, "GFP") == "" == nanowell_chip_text(ZView("plane", 1), {}, "")
     assert nanowell_chip_text(view, {"handling": None}, "GFP", depth=1) == ""
     assert nanowell_chip_text(view, {}, "GFP", depth=11) == "As measured · plane 1 of 11"      # a stack from before the z block
-    with pytest.raises(NotImplementedError):
-        nanowell_chip_text(view, {"handling": "volume", "planes_total": 11}, "GFP")
+    # A whole-volume run: a plane or projection is a look of the volume (the shared tail); as measured is the located plane.
+    volume = {"handling": "volume", "planes_total": 11, "plane_indices": list(range(11))}
+    assert nanowell_chip_text(ZView("plane", 2), volume, "GFP") == located + "GFP, plane 3 of 11 \u00b7 measured as a whole volume"
+    assert nanowell_chip_text(ZView("max"), volume, "GFP") == located + "GFP, max of 11 planes \u00b7 measured as a whole volume"
+    assert nanowell_chip_text(view, volume, "GFP") == (
+        located + "GFP as measured (best-focus plane) \u00b7 measured as a whole volume")
 
 
 def test_a_look_marks_the_hover_values_as_the_run_s(stack_page, qtbot):
@@ -304,3 +308,71 @@ def test_the_view_is_never_saved(stack_page, qtbot):
     assert st.z_view == ZView("plane", 1)
     assert json.dumps(snapshot_nanowell(ctx), default=str, sort_keys=True) == at_measured
     assert at_measured != "{}"
+
+
+def _wait(qtbot, condition, timeout=20000):
+    """``waitUntil`` that fails as an assertion naming what the store drew, so a tile that was never drawn reads as one."""
+    from pytestqt.exceptions import TimeoutError as QtTimeout
+
+    try:
+        qtbot.waitUntil(condition, timeout=timeout)
+    except QtTimeout:
+        raise AssertionError("the tile store never drew every tile (no bar, or tiles that could not be read)") from None
+
+
+Z_VOLUME = {"handling": "volume", "planes_total": 3, "plane_indices": [0, 1, 2]}
+
+
+def test_a_whole_volume_run_has_the_bar_and_draws_its_fluorescence_tiles(stack_page, qtbot):
+    """A whole-volume run (N15): the bar is offered, *As measured* is the plane each tile was located on for GFP as for phase,
+    and a step reads that plane's pixels (every plane holds a different constant, so a wrong plane fails). Before, the bar was
+    absent and ``z_view.resolve`` raised for every GFP tile, so none was drawn."""
+    ctx = stack_page
+    st = ctx.state.feature_slice("nanowell")
+    st.data.z_block = dict(Z_VOLUME)
+    for block in st.data.grids["A01"].values():
+        for tile in block.get("tiles") or []:
+            tile["geometry_plane_index"] = 1                     # located on the middle plane, not the last
+    nwc.set_image_channel(ctx, "GFP")
+    image_cb = ctx.widgets.get("_nw_image_cb")
+    image_cb.setCurrentIndex(image_cb.findData("tiles"))
+    bar, chip = ctx.widgets.get("_nw_z_bar"), ctx.widgets.get("_nw_z_chip")
+    assert bar.isVisible() and bar.isEnabled(), "a whole-volume run offers the Z bar"
+    _wait(qtbot, lambda: st.tile_store is not None and st.tile_store.loaded() == len(VALUES), timeout=20000)
+    assert not st.tile_store.failed
+    for tile in VALUES:
+        assert _coarse(st, tile) == [float(_plane_value(tile, 1, channel="GFP"))], tile       # the located plane, GFP's pixels
+    assert chip.text() == ("Located on phase, best-focus plane \u00b7 showing GFP as measured (best-focus plane)"
+                           " \u00b7 measured as a whole volume")
+    before = st.tile_store
+    _press(qtbot, ctx, Qt.Key_Period)                            # `.` steps the plane
+    bar.flush()
+    assert st.z_view.kind == "plane" and st.tile_store is not before
+    plane = st.z_view.plane_index
+    _wait(qtbot, lambda: st.tile_store.loaded() == len(VALUES) and not st.tile_pending, timeout=20000)
+    for tile in VALUES:
+        assert _coarse(st, tile) == [float(_plane_value(tile, plane, channel="GFP"))], tile
+    assert chip.text() == (f"Located on phase, best-focus plane \u00b7 showing GFP, plane {plane + 1} of 3"
+                           " \u00b7 measured as a whole volume")
+    bar.set_view(ZView("plane", 2))
+    _wait(qtbot, lambda: st.tile_store.view == ZView("plane", 2) and st.tile_store.loaded() == len(VALUES), timeout=20000)
+    assert _coarse(st, "F1") == [float(_plane_value("F1", 2, channel="GFP"))]
+
+
+def test_a_whole_volume_run_cuts_its_gfp_crops_at_the_located_plane(stack_page, qtbot):
+    """The Extremes and Distribution crops are cut through the same ``tile_read``, so they draw on a volume run too."""
+    from review.features.nanowell import image_compute as ic
+
+    ctx = stack_page
+    st = ctx.state.feature_slice("nanowell")
+    st.data.z_block = dict(Z_VOLUME)
+    for block in st.data.grids["A01"].values():
+        for tile in block.get("tiles") or []:
+            tile["geometry_plane_index"] = 1
+    with zipfile.ZipFile(st.data.in_dir / "A01.zip") as zf:       # the crop's own reader, as Extremes and Distribution call it
+        why: list = []
+        crop = ic._owner_tile(zf, zf.namelist(), st.data, "A01", "t_c", "F0", tifffile, "GFP", why=why)
+    assert not why and crop is not None and np.unique(crop).tolist() == [_plane_value("F0", 1, channel="GFP")]
+    read = ic.tile_read(st.data, "A01", "t_c", "F0", "GFP", ZView.MEASURED)
+    assert read is not None and read.kind == "plane" and read.plane_index == 1
+    assert ic.tile_read(st.data, "A01", "t_c", "F0", "", ZView.MEASURED).plane_index == 1

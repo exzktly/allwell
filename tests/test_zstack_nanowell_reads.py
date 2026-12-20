@@ -216,9 +216,21 @@ def test_a_located_plane_zero_of_a_cut_dataset_is_not_page_zero(tmp_path):
     assert crops[("A01", 1, 0)]["t0"].image is None          # plane 0 is not held by a file of planes 3-9: said, not page 0
 
 
-def test_a_whole_volume_run_and_a_malformed_block_are_refused_in_words_not_raised(tmp_path):
-    refusals = {"volume": "Review does not yet show a whole-volume run's frame",
-                "max": "The dataset's z block says max but records no plane_indices."}
+def test_a_whole_volume_run_draws_its_gfp_at_each_tile_s_located_plane(tmp_path):
+    """N15: a volume has no single measured image, so *As measured* is the plane each tile was located on, for GFP as for phase
+    (F0 on plane 1, F1 on plane 3): the Extremes / Distribution crops and the Full-resolution tiles are drawn, never refused."""
+    data = _data(tmp_path, z_block={"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]})
+    crops = ic.crops_for_sites(data, _metrics(), [("A01", 0, 0), ("A01", 1, 0)], channel="GFP")
+    assert _crop_values(crops, ("A01", 0, 0)) == [GFP_PLANES["F0"][1]] == [50]
+    assert _crop_values(crops, ("A01", 1, 0)) == [GFP_PLANES["F1"][3]] == [91]
+    source, _why = fmc.montage_source(data, "A01", "t0", "GFP")
+    store = fmc.TileStore(source, data=data)
+    store.load(["F0", "F1"])
+    assert not store.failed and np.unique(store._coarse["F1"][max(store._coarse["F1"])]).tolist() == [91.0]
+
+
+def test_a_malformed_block_is_refused_in_words_not_raised(tmp_path):
+    refusals = {"max": "The dataset's z block says max but records no plane_indices."}
     for handling, said in refusals.items():
         data = _data(tmp_path, z_block={"handling": handling, "planes_total": 5})
         crop = ic.crops_for_sites(data, _metrics(), [("A01", 0, 0)], channel="GFP")[("A01", 0, 0)]["t0"]

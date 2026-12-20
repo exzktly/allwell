@@ -2137,7 +2137,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
-    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
+    is refused until it is built, and `--z_handling volume` with Cellpose or tracking (a nanowell run is allowed). A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the
@@ -8218,7 +8218,9 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     is not saved with the page. A chip over the figure says what the wells were located on beside what you are looking
     at (*Located on phase, best-focus plane · showing GFP, plane 6 of 11*). Only the picture changes: the wells
     stay where they were registered, **no count, value or table changes with the bar**, and while you are looking at a
-    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. The bar is absent on
+    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. On a whole-volume run the bar is offered too: *As measured* is the plane each tile was located on (for a fluorescence
+    channel as for phase), and a plane or a projection is a look of the measured volume, worded *… · measured as a whole
+    volume* in the chip. The bar is absent on
     the run montage, on the other views and on a dataset with no Z handling, and is greyed with *This field has one plane.*
     when the tiles hold one plane. The crops (Extremes, the window, the site detail) are cut at the bar's plane too, and
     their note says so in the chip's words; the Image Table's fluorescence montage follows the table's own **Plane**.

@@ -392,8 +392,8 @@ def _owner_tile(zf, names, data, well, tp, owner, tifffile, channel: str = "", *
         return None
     try:
         read = tile_read(data, well, tp, owner, channel, view)
-    except (NotImplementedError, ValueError) as exc:
-        # A whole-volume run (not yet shown) or a malformed ``z`` block: said, never a crash and never another plane.
+    except ValueError as exc:
+        # A malformed ``z`` block: said, never a crash and never another plane.
         log.warning("Nanowells: %s (%s at %s)", exc, well, tp)
         if why is not None:
             why.append(str(exc))
@@ -425,6 +425,8 @@ def tile_read(data, well: str, tp: str, tile: str, channel: str, view: ZView = Z
     * the phase image: the plane the tile was **located** on, which the grid block records per tile
       (``geometry_plane_index``, ``pipeline.nanowell_tiles``). A run with a handling and no such record for the tile
       gives ``None``, never page 0: a caller says so (:func:`no_plane_sentence`);
+    * a fluorescence channel of a whole-volume run: the same located plane as the phase image (a volume has no one measured
+      image; the plane is a look of the measured volume);
     * a fluorescence channel: the run's own handling. Under ``best_focus`` the plane is the one the tile's phase image
       was located on (``TileReads.channel`` follows it), so the tile's record stands in as the field's.
     """
@@ -438,7 +440,9 @@ def tile_read(data, well: str, tp: str, tile: str, channel: str, view: ZView = Z
     grid = ((getattr(data, "grids", None) or {}).get(well) or {}).get(tp) or {}
     row = next((t for t in grid.get("tiles") or [] if isinstance(t, dict) and str(t.get("tile")) == str(tile)), {})
     located = row.get(GEOMETRY_PLANE_KEY)
-    if phase:
+    if phase or handling == "volume":
+        # A whole volume has no single measured image (``resolve`` says so); on the page *as measured* is the plane the tile
+        # was located on, for every channel, so the fluorescence tile is the one under the phase tile's wells.
         read = None if located is None else ZRead("plane", int(located))
     else:
         read = resolve(view, z_block=block, field_record={FOCUS_PLANE_KEY: located}, phase=False, well=well)

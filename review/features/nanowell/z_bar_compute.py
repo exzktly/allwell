@@ -5,8 +5,8 @@ each raw tile the Array view's *Full resolution* layer draws, and nothing else o
 tables and the observations are the run's (the data ``Plane`` of per-plane results is not built); the page says so in the
 chip, which names what the wells were located on beside what is shown.
 
-The bar is offered on a dataset whose run recorded a Z handling that Review can show (``max``, ``mean``, ``best_focus``
-or ``plane``; a whole-volume run's frame is a later row's), and on one from before the ``z`` block whose raw tiles hold
+The bar is offered on a dataset whose run recorded a Z handling that Review can show (``max``, ``mean``, ``best_focus``,
+``plane`` or ``volume``), and on one from before the ``z`` block whose raw tiles hold
 more than one page (measured on page 0, and a stack all the same), while the Array view draws its raw tiles. A dataset
 with no handling and 1-page tiles is 2-D: no bar, and its page is as it always was.
 """
@@ -22,7 +22,7 @@ from review.domain.z_view import is_look_only, nanowell_chip_text
 log = logging.getLogger("review")
 
 #: The handlings whose raw tiles the page can show a plane of.
-SHOWN_HANDLINGS = ("max", "mean", "best_focus", "plane")
+SHOWN_HANDLINGS = ("max", "mean", "best_focus", "plane", "volume")
 
 
 @dataclass(frozen=True)
@@ -109,6 +109,6 @@ def chip_of_view(st, channel: str) -> str:
     try:
         return nanowell_chip_text(st.z_view, st.data.z_block, channel, numbers=shown.numbers, source_total=shown.total,
                                   depth=shown.depth)
-    except (NotImplementedError, ValueError) as exc:
+    except ValueError as exc:
         log.warning("Nanowells: Z chip not drawn: %s", exc)
         return ""

@@ -57,6 +57,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             yield name
             yield from _controls_sheet(shell, qapp, name, phone, opened)
             yield from _plane_two(win, qapp, kind, name, phone)
+            yield from _side_views(win, qapp, kind, name, phone)
             # On the nanowell and tracked datasets only: on the others the Nanowells and Tracking pages show their
             # empty states, and the pages opened over them would be measured as pages with nothing to show. Not where
             # the sheet's own walk runs, which opens these pages and every other page's besides.
@@ -129,6 +130,9 @@ def _z_bar_keys() -> dict[str, str]:
     return keys
 
 
+_FILM_VIEW = "Traces"                                       # the Tracking view the film is focused on (see ``_z_bar_keys``)
+
+
 def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     """On the ``stacks`` dataset, the page with its Z bar stepped to plane 2 by the key a person presses (``.``),
     yielded as ``"<page> ▸ plane 2"``: the look-only state (the chip's long sentence, Stage held to Raw, dashed outlines,
@@ -173,6 +177,51 @@ def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     from review.domain.z_view import ZView
 
     bar.set_view(ZView.MEASURED)
+    pump(qapp, 20, 300)
+
+
+#: The suffix of the stop on which a page's side views are drawn (``"<page> ▸ Side views"``), on the stacks datasets.
+SIDE_STOP = " ▸ Side views"
+
+
+def _side_toggle(ctx, name: str):
+    """The box or button that turns a page's side views on, found where its page registered it: the Segmentation page's tool-row button,
+    the Playground's Display checkbox, the Tracking film's box (all through the widgets they built, none by a name made up here)."""
+    if name == "Image Browser/Segmentation":
+        from review.features.image_browser.review_image import _side_views_page
+
+        return ctx.widgets.get_or_none(_side_views_page.BUTTON_KEY)
+    if name == "Image Browser/Playground":
+        return ctx.widgets.get_or_none("_playground_side_cb")
+    viewer = ctx.widgets.get_or_none("_tr_viewer")
+    return None if viewer is None else viewer._sv.box
+
+
+def _side_views(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
+    """On the stacks datasets, the page with its side views ticked, yielded as ``"<page> ▸ Side views"``: the picture that replaces
+    the image (a figure with two strips and a corner of text) is on screen only after the press, and no other stop of the tour pressed it.
+    The Tracking film has them on the tracked-volume dataset only (its film is the only one). The page is put back after."""
+    if kind not in STACK_READOUTS or name not in ("Image Browser/Segmentation", "Image Browser/Playground", f"Tracking/{_FILM_VIEW}"):
+        return
+    if name.startswith("Tracking/") != (kind == "tracked-volume"):
+        return                                              # the film's dataset has the film only; the image pages' have no film
+    if kind == "cho" and name != "Image Browser/Segmentation" and name != "Image Browser/Playground":
+        return
+    ctx = win._review._ctx
+    if name.startswith("Tracking/"):
+        viewer = ctx.widgets.get_or_none("_tr_viewer")
+        if viewer is None or not viewer.isVisible():
+            from review.features.tracking import controller as tracking
+
+            tracking.clear_focus(ctx)
+            tracking.set_focus(ctx, "A01", 6)
+            pump(qapp, 20, 450)
+    box = _side_toggle(ctx, name)
+    assert box is not None and box.isVisible() and box.isEnabled(), f"{name}: the side-views toggle is not on the page, so there is nothing to tick"
+    box.click()
+    pump(qapp, 20, 600)
+    yield name + SIDE_STOP
+    box.click()
     pump(qapp, 20, 300)
 
 

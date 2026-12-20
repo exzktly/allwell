@@ -2488,7 +2488,8 @@ review/
 │   ├── feature_registry.py           ← FeatureDescriptor + build_feature_registry (§5.3)
 │   ├── lazy.py                       ← call-time proxy so core never imports a feature
 │   ├── frame_render.py               ← build_frame_rgb: one frame + label mask → RGB; tint_rgb (the Tint rule)
-│   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it)
+│   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
+│   ├── side_views_load.py            ← `StackReader`: one field's stack read off the GUI thread, once per key, with a failure remembered (the Playground's; Segmentation keeps its own copy of the same logic)
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -2734,7 +2735,8 @@ review/
 │   ├── tracking/     controller.py, controls.py, collect.py, state.py, renderer.py, tab_view.py,
 │   │                 table_view.py, viewer_view.py, view_state_io.py, private `_*.py` helpers
 │   │                 (_roundtrip_controller, _return_controller, _motile_env, _motile_launcher,
-│   │                 _page_reads, _film_load, ...; _viewer_phone, _narrow_watch and _figure_phone
+│   │                 _page_reads, _film_load, _film_side (the film's side-views window read) and
+│   │                 _film_side_view (its toggle and figure), ...; _viewer_phone, _narrow_watch and _figure_phone
 │   │                 are the only modules that read phone layout), and a Qt-free
 │   │                 *_compute.py per concern (traces, lineage, divisions, motility, table, film,
 │   │                 units, time, caption, pick, cell_scope, bundle, roundtrip, link_state, editor,
@@ -2755,6 +2757,7 @@ review/
 │   ├── export/       service.py, style.py, properties_view.py (the right-hand Properties panel)
 │   ├── batch_export/ tab_view.py, base_panel.py, bar_panel.py,
 │   │                 scatter_panel.py, response_panel.py, nanowell_panel.py,
+│   │                 side_views_panel.py (the Segmentation page's side views, per group),
 │   │                 service.py,
 │   │                 _common.py, _line_series_runner.py,
 │   │                 _destinations.py (gallery + PowerPoint),
@@ -6181,6 +6184,20 @@ the drawn points, **the members that could not be placed with the reason each
 was left out**, and a row per fit including a refused one. A group with no
 placeable points writes nothing at all rather than blank axes beside an empty
 CSV.
+
+**Side views mode** (`side_views_panel.py`, "Segmentation (side views)") exports the Segmentation page's figure
+(`core/side_views_figure.draw_side_views`) for each export group's wells, one file per field (well, field, timepoint) and one CSV per group
+(`COLUMNS`: group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file). The choices the page offers are fixed:
+the strips are `side_views.MAX` over `whole(width, height)`, the crosshair is the field's centre, the XY panel is the plane the run measured
+(`frame_load.resolve_frame(...).measured_index`; a whole-volume run has none, so it is the maximum over the planes and the corner says so,
+`XY_PROJECTED`), named in the corner through `SideInputs.note`; the stretch is `plan_stretch`'s on a figure laid out at 1000 x 650 pixels
+(`FIGSIZE` at `LAYOUT_DPI`, saved at the Format's resolution), printed on every file and recorded in the CSV. One field's stack is read at a
+time (`frame_load.field_stack`) and a field of one plane is a CSV row with `ONE_PLANE_NOTE` and no figure; an unreadable stack fails the run
+(the all-or-nothing of every mode). `_has_saved_plots` is `False`: no deck and no gallery, since a gallery record restores a Plotting page
+and this figure has none. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
+tab (`QTabBar.setTabVisible`, because tabs are addressed by position) unless the dataset has stacks, on every `_show_batch_mode`; a saved view
+naming the mode on a dataset without stacks falls back to Line Graphs, and a run that is started anyway says `NO_STACKS`. The module reaches
+the page's side only through `review.core` and `review.data`.
 
 **Nanowells mode** (`nanowell_panel.py`) draws each figure through the
 Nanowells page's own composition, `nanowell/controller.draw_view` — the one
@@ -19225,6 +19242,21 @@ its input.
   (`set_cell_editing` calls it, so a refresh does not hand them back). A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
   XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus.
+- **Side views on the Playground.** A *Side views* checkbox and a *Side views show* choice in the dock's Display card (the tab has no tool
+  row), declared as `ControlSpec`s whose `visible` / `disabled` are predicates of the shown frame (`playground/_side_views.py`: `offered`,
+  `unavailable_reason`, `active`; `sync` re-reads the dock when they change, since the frame is resolved after the dock is drawn). Ticked, the
+  image's scroll area gives way to one matplotlib canvas (`CANVAS_KEY`, inserted under it in the column; `renderer.render_playground_display`
+  swaps them and draws through `_side_views.redraw`) holding `PlaygroundState.base_rgb` (the live correction, LUT, tint and every outline the
+  tab draws), the XZ strip and the YZ strip. The strips are the field's **raw planes** (the member `PlaygroundZ.ref`), read once per key
+  (member and stamp, well, field, timepoint; a loose file: path and stamp) by the shared `core/side_views_load.StackReader` on a worker and
+  assembled by `_assemble`; with the Stage above Raw the corner says `RAW_STRIPS`, with the live segmentation on it says `LIVE_NO_VOLUME`: the
+  strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
+  label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
+  `pipeline.zstack.read_plane` and states no Z step, so its strips print `Z spacing unknown`. A click on the XY axes sets the crosshair
+  (`side_x` / `side_y`), the wheel zooms the region, Shift + wheel steps the Z bar (`z_bar_view.scrub_from_scroll`); the Z-bar listener treats the page
+  as shown while the side canvas is (`zbar_view.z_view_listener`), so `.` steps the plane line while the image label is hidden. The status
+  line's second sentence is the cuts' own (`PlaygroundState.side_sentence`, after `Frame:`). A phone draws XZ only and the dock row says
+  why (`form_registry`, `adapt_on_register`).
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `projection`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines` over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true
@@ -19593,6 +19625,23 @@ service and is built only when that service exists; Scatter's cell viewer shows 
 `focused_track()`, draws each outline in the ink of the cell's link state (*Link states*, above) beside the legend and the state in
 words, and fills its action row with the *Edit in All-Well…* entry (`editor_view.add_entry`, `_tr_viewer_edit_btn`) that opens the
 editor on the cell's field.
+
+**The film's side views** (`_film_side.py`, the Qt-free read; `_film_side_view.py`, the toggle and the figure; hooks in `viewer_view.py`). A
+whole-volume run's film has a *Side views* section under the scrubber (`_viewer_phone.DESK_ORDER` / `PHONE_ORDER` hold `"side"`; the section is
+shown when `TrackZ.volume`, the box greyed with `ONE_PLANE` for a field of one plane). Ticked, `_show_frame` composes the frame as ever at the
+window's own size (`_compose(..., size=self._side)`) and hands it to `SideViews.show`, which draws `side_views_figure` into an Agg figure
+(`render_rgba`, laid out for the label's width and as tall as `fitted_height` says) and gives the label's `set_figure` the picture; the label then
+asks `heightForWidth` of the figure's own ratio. The crosshair is the window's centre, which is the tracked cell (`centred_crop` puts the cell's
+rounded centroid at `[side // 2, side // 2]`), so it follows the cell from frame to frame with nothing stored. **What is read:**
+`_film_side.read_window` on a worker (`run_off_thread`), for the frame on show only: the raw member's planes, or on Corrected the corrected
+member's when it holds the same page count (else the raw member and `RAW_STRIPS`), through `frame_load.field_stack`, and the label volume through
+`volume_mask.label_stack`; each plane is cut to the window and the whole stack dropped, so the bounded cache (`SideViews.windows`,
+`WINDOW_CACHE_MAX`) holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
+`mask_signature`; a failure is remembered in `failed` and not retried on redraw; a read that lands after `forget_images` (a dataset load) is
+dropped by `generation`. The mode (`MODES`) and the layout are made from the crops on the GUI thread (a step costs one figure draw, 10–25 ms on the
+tracked-volume fixture, and one read when the frame is new; stepping back reads nothing). The YZ strip is left out when `xy_width` would give the XY
+image less than `FRAME_MIN_PX` (the box's tooltip then adds `NARROW_TIP`), and always on a phone (`PHONE_NOTE` in the section). The film's scale bar
+and the caption's link-state outline styles apply to the XY picture only; the scale bar is not drawn in the figure.
 
 **Track corrections, and the one write path.** Track corrections live in `out/tracks/<WELL>_edits.json`, read and written only by
 `review/persistence/track_edits.py` (`read_edits`, `append_ops`, `remove_ops`); the one exception is that the Datasets tools copy
@@ -29397,7 +29446,9 @@ you're in before you type the command.
   plot, an Image Table). `tracked-volume` is `tests/fixtures/tracked_dataset.py` built with `depth=5`, `pixel_size_um=0.75` and `z_step_um=1.0`; on it the tour
   presses `.` on the Tracking film's Z bar (`_page_tour._z_bar_keys`, the film's `viewer_view.Z_BAR_KEY`, on the Traces view where the
   film is focused and opened), waits for it to read `4 / 5` (the film opens on its middle page, 3), and measures `"Tracking/Traces ▸ plane 2"`,
-  re-focusing the track first when a phone's Controls sheet closed the inspector that holds the film. Its seven cases take 558 s three
+  re-focusing the track first when a phone's Controls sheet closed the inspector that holds the film. On the stacks datasets it also ticks each
+  page's *Side views* toggle (Segmentation's button, the Playground's box, the film's box on `tracked-volume`; `_page_tour._side_views`,
+  found through the keys the pages registered) and measures `"<page> ▸ Side views"`. Its seven cases take 558 s three
   at a time and 116 s to 270 s alone. `stacks` is the `images` plate with every `in/` member an
   eleven-plane minisblack `ZYX` stack, the `out/` frames its max projection, the
   sidecar's `z` block written by `pipeline.zstack_record.z_block_for_run`, and GFP the

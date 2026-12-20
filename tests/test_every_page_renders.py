@@ -42,7 +42,7 @@ from pathlib import Path
 import pytest
 
 from tests._layout_checks import Finding
-from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
+from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SIDE_STOP, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
 from tests._page_datasets import DATASETS, TRACKED_KINDS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
@@ -231,6 +231,11 @@ def test_the_tour_reaches_every_page_the_screen_offers(rendered):
     assert not missing, f"{kind} on {screen}: the tour never reached {missing}"
     if kind == "tracked-volume":
         assert f"Tracking/Traces{PLANE_STOP}" in result, f"{kind} on {screen}: the tour never stepped the Tracking film's Z bar"
+    if kind == "tracked-volume":
+        assert f"Tracking/Traces{SIDE_STOP}" in result, f"{kind} on {screen}: the tour never drew the Tracking film's side views"
+    if kind in ("stacks", "cho"):
+        for page in ("Image Browser/Segmentation", "Image Browser/Playground"):
+            assert page + SIDE_STOP in result, f"{kind} on {screen}: the tour never drew {page}'s side views"
     if kind == "mini":
         assert any(p.startswith("datasets/") for p in result) and any(p.startswith("analyze/") for p in result)
     if screen == SHEET_PAGES_SCREEN:

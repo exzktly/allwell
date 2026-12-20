@@ -410,3 +410,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [23:46] container restart. G5 merged+done 76e817de3. K8 built af23af2a9 -> Opus review. G2 r5 built 2f3049640 -> Opus review. Deleted-tree: now 0 failed but passed+skipped != selected; diagnosis bernieox0. Pending wording Q (K15, K7, G2 drift, card shape, K8 PROJECTION_EDIT).
 [00:06] G2 r5 narrow REJECT -> g2_fix5.md (wiring test, drop fixed term). Sonnet r6 starting.
 [02:14] restart. G2 r6 merged 8771719af, G2 done e1f1ecf60 (296 passed). K8 REJECT -> k8_fix.md; Sonnet K8 r2 + Sonnet N12 starting. Deleted-tree diag br9eia0aa (temp edit to test_track_feature_removable.py, do not commit).
+[03:01] test_track_feature_removable whole file 12 passed; pushed d5c35da29. N12 built 1324e37f1 -> Opus review. K8 r2 Sonnet running.
+[03:02] N12 REJECT -> n12_fix.md; Sonnet r2 starting.

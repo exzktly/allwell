@@ -313,3 +313,120 @@ def test_inspect_cell_replaces_the_scatter_popup_and_back_puts_it_back(world):
     assert card.replaced is popup
     card.back_btn.click()
     assert insp.tabWidget("detail") is popup                                # rules out stacking under it or losing it
+
+
+FRAMES = (("F001", "0", 1), ("F001", "1", None), ("F001", "0", 2))      # cell 1, a timepoint with no cell, cell 2
+
+
+def _tracked(world, monkeypatch):
+    from review.features.cell_inspector import worker
+
+    monkeypatch.setattr(worker, "track_of", lambda _ctx, cell: (FRAMES, 0 if cell.nucleus_id == 1 else 2))
+    return _open(world)
+
+
+def test_an_untracked_dataset_has_no_track_row(world):
+    card = _open(world)
+    assert not card._track_row.isVisibleTo(card)
+
+
+def test_the_track_stepper_names_a_gap_and_steps_on_to_the_next_cell_and_says_where_the_track_ends(world, monkeypatch):
+    from review.core.cell_focus import focused_cell
+
+    card = _tracked(world, monkeypatch)
+    assert card._track_row.isVisibleTo(card)
+    assert card.track_label.text() == "t 0 of 3" and not card.prev_btn.isEnabled() and card.next_btn.isEnabled()
+    card.next_btn.click()
+    assert "No cell at t 1." in _texts(card) and "Cell 1" in _texts(card)   # a named step: the picture stays, nothing is skipped
+    assert focused_cell(world.ctx).nucleus_id == 1
+    assert card.prev_btn.isEnabled()
+    card.next_btn.click()
+    _until(world, lambda: "Cell 2" in _texts(card), "the track's next cell was drawn")
+    assert focused_cell(world.ctx).nucleus_id == 2                           # the focus is the app's: the step moved it
+    assert "Track ends at t 0." in _texts(card) and "No cell at t 1." not in _texts(card)
+    assert not card.next_btn.isEnabled()
+
+
+# ── Saved Plots, the headless report and the deck's repair ──────────────────────────────────────────────────────
+
+def _save_through_the_button(world, monkeypatch):
+    """Press the card's *Save to Saved Plots* and return what it filed (the service call's arguments), as a record."""
+    from types import SimpleNamespace
+
+    filed = {}
+    real = world.ctx.features.query
+
+    def spy(key, *a, **k):
+        if key == "saved_plots.save_figure":
+            filed.update(k)
+            return "Saved"
+        return real(key, *a, **k)
+
+    monkeypatch.setattr(world.ctx.features, "query", spy)
+    card = _open(world)
+    card.save_btn.click()
+    monkeypatch.setattr(world.ctx.features, "query", real)
+    assert filed, "the button filed nothing"
+    return SimpleNamespace(id="insp1", title=filed["title"], tab=filed["tab"], params=filed["params"], summary="", copied_from=""), filed
+
+
+def _delete_cell_1(world):
+    import tifffile
+
+    from review.data import image_discovery as D
+    from review.data import mask_source, volume_mask
+
+    labels = _labels()
+    labels[labels == 1] = 0
+    tifffile.imwrite(world.mask_path, labels, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    volume_mask.clear_edited()
+    mask_source.clear_mask_source()
+
+
+def test_the_save_button_files_the_picture_with_the_parameters_that_name_the_cell(world, monkeypatch):
+    rec, filed = _save_through_the_button(world, monkeypatch)
+    assert filed["png"][:8] == b"\x89PNG\r\n\x1a\n" and filed["svg"].lstrip().startswith((b"<?xml", b"<svg"))
+    assert filed["tab"] == "Cell Inspector" and filed["title"] == "Cell 1"
+    assert {k: filed["params"][k] for k in ("well", "fov", "tp", "nucleus_id", "channel")} == {
+        "well": "A01", "fov": "F001", "tp": "0", "nucleus_id": 1, "channel": "gfp"}
+
+
+def test_the_headless_report_draws_a_saved_inspector_and_names_a_cell_that_is_gone(world, monkeypatch, tmp_path):
+    import allwell_report
+
+    rec, _filed = _save_through_the_button(world, monkeypatch)
+    real = world.ctx.features.query
+    monkeypatch.setattr(world.ctx.features, "query",
+                        lambda key, *a, **k: [rec] if key == "saved_plots.gallery" else real(key, *a, **k))
+    out = tmp_path / "report"
+    manifest = allwell_report.Manifest(dataset=str(tmp_path), output=str(out), generated_at="", app_version="")
+    allwell_report._draw_all(world.ctx, manifest, out)
+    entry = manifest.plots[0]
+    assert entry.status == "drawn", entry.reason
+    png = out / entry.png
+    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and png.stat().st_size > 5000     # a drawn figure, not an empty file
+    assert (out / entry.svg).stat().st_size > 1000
+
+    _delete_cell_1(world)
+    again = allwell_report.Manifest(dataset=str(tmp_path), output=str(out), generated_at="", app_version="")
+    allwell_report._draw_all(world.ctx, again, out)
+    gone = again.plots[0]
+    assert gone.status == "not_drawn" and not gone.png                        # rules out the stored picture reported as drawn
+    assert gone.reason == "cell #1 of A01, field F001, t 0 is no longer in the segmentation"
+
+
+def test_the_decks_repair_draws_the_vector_from_the_data_and_keeps_nothing_for_a_cell_that_is_gone(world, monkeypatch):
+    from review.features.saved_plots import controller
+
+    rec, _filed = _save_through_the_button(world, monkeypatch)
+    kept = []
+    store = type("Store", (), {"attach_vector": lambda self, ctx, r, svg, persist=True: kept.append(svg) or True,
+                               "hold_vector": lambda self, ctx, r, svg: False})()
+    service = controller.render_service_for(world.ctx, rec.tab)
+    assert service is not None
+    assert controller._regenerate_with_service(world.ctx, store, rec, service) is True
+    assert len(kept) == 1 and kept[0].lstrip().startswith((b"<?xml", b"<svg"))
+    _delete_cell_1(world)
+    assert controller._regenerate_with_service(world.ctx, store, rec, service) is False
+    assert len(kept) == 1

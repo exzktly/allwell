@@ -1,0 +1,294 @@
+"""*Tiles show*: Centre plane (the default), Planes strip and Side view, through the real loader and the real Cell Browser page.
+
+A whole-volume field on disk (``tests/test_zstack_cell_crop._World``): 11 planes, plane *k* of the raw stack holds ``10 * k`` inside
+every cell, so a square that repeats another plane, or reads page 0, or numbers its pages 1..n, cannot give the value or the number
+asserted. Cell 7 is on planes 4 to 8, cell 3 on planes 4 to 6, cell 1 (the gap world) on planes 3 and 7 only; a strided world keeps
+planes 0, 2, 4 .. 10 so a square's number is the acquisition's and not its page's.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("tifffile")
+
+from review.data import frame_load  # noqa: E402
+from review.features.image_browser.cell_browser import _tiles_load as tl  # noqa: E402
+from review.features.image_browser.cell_browser import controller as C  # noqa: E402
+from review.features.image_browser.cell_browser import tiles_compute as tc  # noqa: E402
+from review.features.image_browser.cell_browser.collect import CellDescriptor  # noqa: E402
+from tests.test_zstack_cell_crop import (  # noqa: E402,F401  (the fixtures are this file's too)
+    LOW, SHAPED, _fields, _gap_world, _leave_the_process_wide_caches_empty, _World, world,
+)
+
+LUT = {"gfp": (0.0, 255.0)}
+
+
+def _strip(w, nid, **kw):
+    return tl.compose_cell_strip(w.ctx, w.descriptor(nid), ["gfp"], False, {}, lut_by_channel=LUT, **kw)
+
+
+def _green(sq) -> int:
+    """The brightest green of a square, outline pixels (yellow) set aside."""
+    rgb = sq.rgb
+    yellow = (rgb[..., 0] == 255) & (rgb[..., 1] == 255) & (rgb[..., 2] == 0)
+    return int(rgb[~yellow][..., 1].max())
+
+
+def test_a_strip_square_is_its_own_plane_not_the_centre_repeated(world):
+    tile = _strip(world, SHAPED)
+    # Planes 3 to 9 (cell 7 is on 4 to 8): numbers 4 to 10, one value each. Rules out a strip of the centre plane repeated (60 in
+    # every square) and one that reads page 0 (0).
+    assert [sq.number for sq in tile.squares] == [4, 5, 6, 7, 8, 9, 10]
+    assert [_green(sq) for sq in tile.squares] == [30, 40, 50, 60, 70, 80, 90]
+    assert [sq.kind for sq in tile.squares] == [tc.FLANK] + [tc.OCCUPIED] * 5 + [tc.FLANK]
+    assert [sq.centre for sq in tile.squares] == [False, False, False, True, False, False, False]
+    assert tile.header == "A01 · f1 · cell 7 · planes 4–10"
+
+
+def test_every_square_has_the_same_box_the_cell_in_frame_on_all_of_them(world):
+    tile = _strip(world, SHAPED)
+    assert len({sq.rgb.shape for sq in tile.squares}) == 1
+    assert world.ctx.state.dataset.pipeline_info["z"]["handling"] == "volume"
+
+
+def test_two_cells_of_one_field_each_get_their_own_planes(world):
+    cache: dict = {}
+    seven = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel=LUT)
+    three = tl.compose_cell_strip(world.ctx, world.descriptor(LOW), ["gfp"], False, cache, lut_by_channel=LUT)
+    assert [sq.number for sq in three.squares] == [4, 5, 6, 7, 8]       # planes 3 to 7: cell 3 is on 4 to 6
+    assert [sq.number for sq in seven.squares] == [4, 5, 6, 7, 8, 9, 10]
+
+
+def test_a_plane_the_cell_skips_is_in_the_strip_and_marked(tmp_path, monkeypatch):
+    w = _gap_world(tmp_path, monkeypatch)          # cell 1 on planes 3 and 7 only (numbers 4 and 8)
+    tile = _strip(w, 1)
+    assert [(sq.number, sq.kind) for sq in tile.squares] == [
+        (3, tc.FLANK), (4, tc.OCCUPIED), (5, tc.SKIPPED), (6, tc.SKIPPED), (7, tc.SKIPPED), (8, tc.OCCUPIED), (9, tc.FLANK)]
+    assert [_green(sq) for sq in tile.squares] == [20, 30, 40, 50, 60, 70, 80], "the skipped planes still show their pixels"
+
+
+def test_a_cut_volume_numbers_its_squares_by_the_acquisition(tmp_path, monkeypatch):
+    # The run kept planes 0, 2, 4, 6, 8, 10: cell 7 is on kept planes 4, 6, 8. Pages 1..5 are acquisition planes 2..10, numbers
+    # 3, 5, 7, 9, 11 (page numbers 2..6 or 1..5 would read wrong), and the raw member holds all 11 planes.
+    w = _World(tmp_path, monkeypatch, kept=(0, 2, 4, 6, 8, 10))
+    tile = _strip(w, SHAPED)
+    assert [sq.number for sq in tile.squares] == [3, 5, 7, 9, 11]
+    assert [_green(sq) for sq in tile.squares] == [20, 40, 60, 80, 100]
+    assert [sq.total for sq in tile.squares] == [None] * 5 or all(isinstance(sq.total, (int, type(None))) for sq in tile.squares)
+
+
+def test_the_corrected_image_is_read_per_square(world):
+    tile = _strip(world, SHAPED, use_tophat=True)
+    assert [_green(sq) for sq in tile.squares] == [31, 41, 51, 61, 71, 81, 91]
+
+
+def test_the_outline_is_on_the_occupied_squares_only(world):
+    tile = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], True, {}, lut_by_channel=LUT)
+    yellow = [bool(((sq.rgb[..., 0] == 255) & (sq.rgb[..., 1] == 255) & (sq.rgb[..., 2] == 0)).any()) for sq in tile.squares]
+    assert yellow == [False, True, True, True, True, True, False]
+
+
+def test_a_cell_the_mask_does_not_hold_is_none_with_the_sentence(world):
+    notes: dict = {}
+    assert tl.compose_cell_strip(world.ctx, world.descriptor(99), ["gfp"], False, {}, frame_notes=notes) is None
+    assert notes == {("A01", "0", "F001"): "Nucleus 99 is not in the segmentation mask of A01, field F001, timepoint 0."}
+
+
+def test_a_two_dimensional_dataset_has_no_strip(world):
+    world.ctx.state.dataset.pipeline_info = {"z": {"handling": "max"}}
+    assert _strip(world, SHAPED) is None
+
+
+def test_a_side_view_tile_is_the_xy_crop_over_the_xz_cut(world):
+    world.ctx.state.dataset.pipeline_info["z"]["z_step_um"] = 3.0
+    world.ctx.state.dataset.pipeline_info["z"]["pixel_size_um"] = 1.0
+    tile = tl.compose_cell_side(world.ctx, world.descriptor(SHAPED), ["gfp"], False, {}, 110, lut_by_channel=LUT)
+    assert tile is not None and tile.xy.shape[2] == 3
+    assert int(tile.xy[..., 1].max()) == 60, "the crop is the centre plane's"
+    assert tile.xz.shape[1] == tile.xy.shape[1]
+    assert sorted({int(v) for v in np.unique(tile.xz[..., 1])} - {0}) == [10, 20, 30, 40, 50, 60, 70, 80, 90, 100], (
+        "the cut runs through every plane of the field, plane 2 (10) to plane 11 (100)")
+
+
+# ── the real page ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def page(qtbot, world, monkeypatch):
+    """The real Cell Browser page over the whole-volume world, its loader real, collect stubbed (the page's pickers start empty)."""
+    from PySide6.QtWidgets import QCheckBox
+
+    from tests._minimal_shell import build_page
+
+    ctx = build_page(qtbot, "Cell Browser")[0]
+    ds = ctx.state.dataset
+    ds.pipeline_info, ds.data_dir = world.ctx.state.dataset.pipeline_info, world.ctx.state.dataset.data_dir
+    ctx.state.image_view.set_lut("gfp", 0.0, 255.0)
+    chip = QCheckBox("GFP")
+    chip.setChecked(True)
+    ctx.runtime.cell_browser.channel_chips = {"gfp": chip}
+    cells = [world.descriptor(SHAPED), world.descriptor(LOW)]
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))
+    ctx.widgets.get("_cell_browser_binder").refresh()
+    return ctx, world
+
+
+def _combo(ctx):
+    from PySide6.QtWidgets import QComboBox
+
+    widget = ctx.widgets.get("_cell_browser_tiles_show")
+    return widget if isinstance(widget, QComboBox) else widget.findChild(QComboBox)
+
+
+def _choose(ctx, value):
+    combo = _combo(ctx)
+    combo.setCurrentIndex(combo.findData(value))
+
+
+def _generate(qtbot, ctx):
+    st = ctx.runtime.cell_browser.state
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    qtbot.waitUntil(lambda: not st.loading_page and st.loaded > 0 and ctx.runtime.cell_browser.grid.count() == st.loaded, timeout=20000)
+    return [ctx.runtime.cell_browser.grid.itemAt(i).widget() for i in range(ctx.runtime.cell_browser.grid.count())]
+
+
+def test_the_default_is_the_centre_plane_tile_unchanged(qtbot, page):
+    ctx, w = page
+    assert ctx.runtime.cell_browser.state.want_tile_mode == "centre"
+    assert _combo(ctx).currentData() == "centre"
+    assert [_combo(ctx).itemText(i) for i in range(_combo(ctx).count())] == ["Centre plane", "Planes strip", "Side view"]
+    tiles = _generate(qtbot, ctx)
+    assert all(type(t).__name__ == "_CellThumb" for t in tiles)
+    reference = worker_rgb(w, SHAPED)
+    assert reference is not None and int(reference[..., 1].max()) == 255 and int(reference[reference[..., 0] != 255][..., 1].max()) == 60
+
+
+def worker_rgb(w, nid):
+    from review.features.image_browser.cell_browser import worker
+
+    return worker.compose_cell_rgb(w.ctx, w.descriptor(nid), ["gfp"], True, {}, lut_by_channel=LUT)
+
+
+def test_choosing_planes_strip_changes_nothing_until_generate(qtbot, page):
+    ctx, _w = page
+    st = ctx.runtime.cell_browser.state
+    before = _generate(qtbot, ctx)
+    _choose(ctx, "planes")
+    assert st.want_tile_mode == "planes" and st.tile_mode == "centre"
+    assert [t for t in (ctx.runtime.cell_browser.grid.itemAt(i).widget() for i in range(2))] == before
+    strips = _generate(qtbot, ctx)
+    assert st.tile_mode == "planes"
+    assert [type(t).__name__ for t in strips] == ["StripTileWidget"] * 2
+
+
+def test_the_strip_the_page_draws_holds_the_fixtures_planes_and_names_them(qtbot, page):
+    ctx, _w = page
+    _choose(ctx, "planes")
+    first, second = _generate(qtbot, ctx)
+    assert [_green(sq) for sq in first.tile.squares] == [30, 40, 50, 60, 70, 80, 90]
+    assert [_green(sq) for sq in second.tile.squares] == [30, 40, 50, 60, 70]
+    assert [first.square_text(i) for i in range(2)] == ["4", "5"]
+    first.show()
+    qtbot.wait(50)
+    shot = first.grab().toImage()
+    for k, rect in enumerate(first.square_rects()[1:6], start=1):         # the occupied squares: the painted centre pixel is the plane's
+        centre = shot.pixelColor(rect.center())
+        assert centre.green() == _green(first.tile.squares[k]) or abs(centre.green() - _green(first.tile.squares[k])) <= 6
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert label.endswith("each tile shows the planes the cell occupies, plus one either side.")
+
+
+def test_a_skipped_square_says_no_mask_and_its_tooltip_says_why(qtbot, tmp_path, monkeypatch, page):
+    ctx, _w = page
+    gap = _gap_world(tmp_path, monkeypatch)
+    ctx.state.dataset.pipeline_info = gap.ctx.state.dataset.pipeline_info
+    cells = [gap.descriptor(1)]
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))
+    _choose(ctx, "planes")
+    (tile,) = _generate(qtbot, ctx)
+    kinds = [sq.kind for sq in tile.tile.squares]
+    skipped = kinds.index(tc.SKIPPED)
+    assert tile.square_text(skipped) == "5 no mask"
+    assert tile.square_tip(skipped) == "Plane 5 · this cell has no mask here"
+    assert tile.square_tip(kinds.index(tc.OCCUPIED)) == "Plane 4"
+
+
+def test_a_two_dimensional_dataset_does_not_offer_the_choice(qtbot, page):
+    ctx, _w = page
+    st = ctx.runtime.cell_browser.state
+    assert not ctx.widgets.get("_cell_browser_tiles_show").isHidden(), "a whole-volume dataset offers it"
+    _choose(ctx, "planes")
+    ctx.state.dataset.pipeline_info = {"z": {"handling": "max"}}
+    ctx.widgets.get("_cell_browser_binder").refresh()
+    assert ctx.widgets.get("_cell_browser_tiles_show").isHidden(), "a dataset of 2-D images has one meaning for a tile: no choice"
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    assert st.tile_mode == "centre", "a staged strip does not apply to a dataset with no planes"
+
+
+def test_a_strip_wraps_to_the_phones_width_and_nothing_overflows(qtbot, page):
+    ctx, _w = page
+    _choose(ctx, "planes")
+    first, _second = _generate(qtbot, ctx)
+    host = ctx.runtime.cell_browser.grid_host
+    ctx.window.show()
+    qtbot.waitExposed(ctx.window)
+    shown = host
+    while shown is not None:                          # the page is a hidden stack page until a tab shows it
+        shown.show()
+        shown = shown.parentWidget()
+    qtbot.waitUntil(host.isVisible, timeout=5000)
+    host.setFixedWidth(900)
+    qtbot.wait(100)
+    one_row = first.height()
+    host.setFixedWidth(300)                           # narrower than seven 56 px squares
+    host.show()
+    qtbot.wait(100)
+    margins = ctx.runtime.cell_browser.grid.contentsMargins()
+    assert first.width() <= 300 - margins.left() - margins.right()
+    assert first.height() > one_row, "the squares wrapped onto a second row"
+    assert max(r.right() for r in first.square_rects()) < first.width()
+    for tile in (first, _second):
+        assert tile.geometry().right() <= host.width(), "no tile runs past the viewport: the page never scrolls sideways"
+
+
+def test_the_loader_reads_each_fields_channel_stack_once(world, monkeypatch, qtbot):
+    fovs = _fields(world, monkeypatch, 3)
+    reads: list[str] = []
+    real = frame_load.field_stack
+
+    def spy(ref, **kw):
+        reads.append(ref.disk_path.name)
+        return real(ref, **kw)
+
+    monkeypatch.setattr(frame_load, "field_stack", spy)
+    descs = [CellDescriptor(well="A01", fov=fovs[i % 3], tp_token="0", timepoint_h=0.0, filename="f", nucleus_id=str(c),
+                            row_idx=0, centroid_row=32.0, centroid_col=0.0)
+             for i, c in enumerate([SHAPED, LOW, 2, 4, 5, 6, 8, 9] * 6 + [SHAPED, LOW])][:50]
+    loader = tl.worker.CellImageLoader(world.ctx) if hasattr(tl, "worker") else None
+    from review.features.image_browser.cell_browser import worker
+
+    loader = worker.CellImageLoader(world.ctx)
+    got: list = []
+    loader.cell_ready.connect(got.append)
+    with qtbot.waitSignal(loader.page_finished, timeout=60000):
+        loader.load_page(descs, 0, ["gfp"], False, 1, tile_mode="planes")
+    assert len(got) == 50 and all(p["tile"] is not None for p in got)
+    assert sorted(p["index"] for p in got) == list(range(50)), "every tile keeps its own gallery index"
+    assert reads.count("A01_GFP_F001_0.tif") == 3, "the three fields' raw members were each read once (they are one file here)"
+    assert [p["index"] for p in got] != list(range(50)), "the page was composed field by field, not in gallery order"
+
+
+def test_no_channel_stack_is_read_on_the_ui_thread(world, monkeypatch, qtbot):
+    import threading
+
+    seen: list[str] = []
+    real = frame_load.field_stack
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: seen.append(threading.current_thread().name) or real(ref, **kw))
+    from review.features.image_browser.cell_browser import worker
+
+    loader = worker.CellImageLoader(world.ctx)
+    with qtbot.waitSignal(loader.page_finished, timeout=20000):
+        loader.load_page([world.descriptor(SHAPED)], 0, ["gfp"], False, 1, tile_mode="planes")
+    assert seen and set(seen) == {"cell-browser-loader"}

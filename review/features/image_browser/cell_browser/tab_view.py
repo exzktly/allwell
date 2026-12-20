@@ -158,7 +158,9 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # the viewport and the tiles (a phone gets one strip per row, its squares wrapped onto a second line).
     grid = FlowLayout(grid_host, margin=theme.Spacing.sm, h_spacing=theme.Spacing.xs, v_spacing=theme.Spacing.xs)
     sync_flow_height(grid_host)
-    grid_host.installEventFilter(_RefitTiles(grid_host, ctx))
+    refit = _RefitTiles(grid_host, ctx)
+    grid_host.installEventFilter(refit)
+    grid_host._refit_tiles = refit          # the filter's Python half must outlive this function
     scroll.setWidget(grid_host)
     from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 

@@ -18,6 +18,12 @@ The stack renderer (``tests/_nanowell_stack.py``, tracker row M11) is held the s
 filter per plane per tile (a 2 x 2 well of five planes under M11's model: ~0.25 s measured, 2.5 s allowed), and its
 focus plane is the rendered tile itself, byte for byte, so a stack test's "the focus plane" is the image the plate
 was rendered as.
+
+The 3-D painter (``paint_cell_3d``, tracker row N12) is held to the same two things: an oracle that tests every voxel of
+every stack (voxels and returned counts equal, on the phase and the fluorescence stack) and a time bound. It tests the
+bounding box of each ellipsoid only: 100 cells into the seven-plane stacks of a 2 x 2 well took 0.006 s measured against
+0.5 s allowed, where the whole-stack oracle took 30 s for the same cells, so a painter that has gone back to whole
+stacks fails the bound by two orders of magnitude and a loaded runner does not flake it.
 """
 
 from __future__ import annotations
@@ -29,9 +35,12 @@ import numpy as np
 
 from tests import _nanowell_synth as synth
 from tests._nanowell_run_fixture import PX, build_well, paint_cell
-from tests._nanowell_stack import stack_tiles
+from tests._nanowell_stack import paint_cell_3d, stack_tiles
 
 #: Tracker row M11's stack model at its stated values (``stack_tiles``' spec), noise off unless a test turns it on.
+#: ``paint_cell_3d``: 100 ellipsoids of 7-plane stacks on a 2 x 2 well, measured (this container) and allowed.
+PAINT_3D_SECONDS_MEASURED, PAINT_3D_SECONDS_ALLOWED = 0.006, 0.5
+
 M11_MODEL = dict(sigma_px_per_plane=1.5, contrast_per_plane=0.15, invert_beyond=3)
 
 
@@ -151,3 +160,56 @@ def test_stack_tiles_focus_plane_is_the_rendered_tile():
     name = next(iter(rendered.images))
     assert not np.array_equal(noisy[name][focus[name]], rendered.images[name])
     assert all(np.array_equal(noisy[n], again[n]) for n in noisy)
+
+
+def _paint_3d_by_whole_stack(rendered, stacks, site_um, *, z_centre, z_radius_planes, dx_um=0.0, dy_um=0.0,
+                             radius_px=4.0, amount=3.0, fluor=None, fluor_amount=5.0):
+    """The 3-D painter as first written: every voxel of every stack tested. The oracle for ``paint_cell_3d``."""
+    cx, cy = site_um[0] + dx_um, site_um[1] + dy_um
+    counts = {}
+    for name, stack in stacks.items():
+        left, top = rendered.true_left_top_um[name]
+        zz, yy, xx = np.mgrid[0:stack.shape[0], 0:stack.shape[1], 0:stack.shape[2]]
+        inside = ((((xx + 0.5) * PX + left - cx) ** 2 + ((yy + 0.5) * PX + top - cy) ** 2) / (radius_px * PX) ** 2
+                  + ((zz - z_centre) / z_radius_planes) ** 2) <= 1.0
+        stack[inside] += amount
+        if fluor is not None:
+            fluor[name][inside] += fluor_amount
+        counts[name] = int(inside.sum())
+    return counts
+
+
+def test_paint_cell_3d_paints_exactly_the_voxels_the_whole_stack_painter_paints():
+    """Cells in tiles, in overlaps and off every tile, with centres on and between planes, radii that reach past the
+    first and last planes: every voxel, and the count returned for each tile, equal the oracle's."""
+    rendered, _ = build_well(tile=(300, 300), seed=5)
+    rng = np.random.default_rng(7)
+    mine = stack_tiles(rendered, planes=7, focus_plane=3)
+    oracle = copy.deepcopy(mine)
+    zeros = {name: np.zeros_like(stack) for name, stack in mine.items()}
+    mine_fluor, oracle_fluor = copy.deepcopy(zeros), copy.deepcopy(zeros)
+    cells = [(site, float(rng.uniform(-1.0, 7.0)), float(rng.uniform(0.4, 3.5)), radius)
+             for site, radius in _cells(rendered, n=20)]
+    for site, z_centre, z_radius, radius in cells:
+        options = dict(z_centre=z_centre, z_radius_planes=z_radius, radius_px=radius, fluor_amount=2.0)
+        got = paint_cell_3d(rendered, mine, site, fluor=mine_fluor, **options)
+        want = _paint_3d_by_whole_stack(rendered, oracle, site, fluor=oracle_fluor, **options)
+        assert got == want
+    painted = sum(int((oracle_fluor[n] != 0).sum()) for n in oracle)
+    assert painted > 1000, "the fixture painted almost nothing, so the comparison below would measure nothing"
+    for name in oracle:
+        assert np.array_equal(mine[name], oracle[name]), name
+        assert np.array_equal(mine_fluor[name], oracle_fluor[name]), name
+
+
+def test_painting_a_3d_cell_costs_the_cell_not_the_stack():
+    rendered, _ = build_well(seed=5)
+    stacks = stack_tiles(rendered, planes=7, focus_plane=3)
+    cells = _cells(rendered, n=100)
+    started = time.perf_counter()
+    for site, radius in cells:
+        paint_cell_3d(rendered, stacks, site, z_centre=3.0, z_radius_planes=2.0, radius_px=radius)
+    took = time.perf_counter() - started
+    assert took < PAINT_3D_SECONDS_ALLOWED, (
+        f"painting {len(cells)} 3-D cells took {took:.2f} s against ~{PAINT_3D_SECONDS_MEASURED} s measured: "
+        "paint_cell_3d is testing whole stacks again rather than each ellipsoid's bounding box")

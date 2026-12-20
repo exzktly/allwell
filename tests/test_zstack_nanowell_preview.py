@@ -178,7 +178,7 @@ def _volume_segmenter(level):
 def volume_plate(tmp_path_factory):
     """The rendered stack well with one cell that exists on planes 3 to 5 only, in a nanowell, and the plan a run would
     resolve for it."""
-    from tests._nanowell_stack import paint_cell_3d
+    from tests._nanowell_stack import paint_cell_planes
 
     rendered, record = build_well(timepoint=TP)
     truth = dict(zip(rendered.array.addresses, rendered.sites_um))
@@ -186,7 +186,7 @@ def volume_plate(tmp_path_factory):
     cell_only = {name: np.zeros_like(stack) for name, stack in phase.items()}      # the cell alone: the oracle's footprint
     for plane, radius in zip(range(CELL_PLANES.start, CELL_PLANES.stop), CELL_RADII_PX):   # a different footprint on each plane
         for stacks_ in (phase, cell_only):
-            paint_cell_3d(rendered, stacks_, truth[(1, 2)], slice(plane, plane + 1), radius_px=radius)
+            paint_cell_planes(rendered, stacks_, truth[(1, 2)], slice(plane, plane + 1), radius_px=radius)
     fluor = {name: fluor_stack(image.shape, seed=n) for n, (name, image) in enumerate(rendered.images.items())}
     footprints = [(stack > 0).any(axis=0) for stack in cell_only.values()]
     return _plate(tmp_path_factory.mktemp("n6v"), record, phase, fluor), phase, [f for f in footprints if f.any()]

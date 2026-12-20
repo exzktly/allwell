@@ -423,15 +423,15 @@ def test_a_fused_site_in_a_volume_run_is_measured_once():
     """A cell on the two lower planes at the one site no tile holds whole: counted once, for the site, with its planes as
     imaged (two, not the three a blend of plane 0 broadcast would give), and its fluorescence the blended volume's."""
     from tests._nanowell_run_fixture import build_well
-    from tests._nanowell_stack import paint_cell_3d
+    from tests._nanowell_stack import paint_cell_planes
 
     rendered, record = build_well(overlap=0.03)
     site = _the_seam_site(rendered)
     stacks = _stacks(rendered)
-    paint_cell_3d(rendered, stacks, site, slice(0, 2), amount=3.0)
+    paint_cell_planes(rendered, stacks, site, slice(0, 2), amount=3.0)
     gfp = {t: np.stack([np.full(st.shape[1:], 10.0 * (z + 1), dtype=np.float32) for z in range(3)])
            for t, st in stacks.items()}
-    paint_cell_3d(rendered, gfp, site, slice(0, 2), amount=5.0)
+    paint_cell_planes(rendered, gfp, site, slice(0, 2), amount=5.0)
     lone = max(float((gfp[t][z] - 10.0 * (z + 1)).sum()) for t in gfp for z in range(2))
     plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
     out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), _volume_segmenter(level=1.2),

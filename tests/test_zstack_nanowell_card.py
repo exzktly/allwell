@@ -367,8 +367,40 @@ def test_a_seam_tile_of_a_stack_costs_its_covering_stacks_in_the_tile_threads(mo
     held = 2 * sum(img.nbytes for img in prep.images.values())
     monkeypatch.setattr(run, "_thread_share", lambda: held + int(2.5 * per_thread))
     assert run._seam_blend_bytes(11, prep.images['F0'].shape, 2, pixel_size_um=0.75) == (
-        4 * 11 * pixels * 2 + 11 * pixels * 4 + pixels * run.SEAM_BLEND_BYTES_PER_PX + run.SEAM_BLEND_FIXED_BYTES)
+        4 * 11 * pixels * 2 + 11 * pixels * 4 + pixels * run.SEAM_BLEND_BYTES_PER_PX)
     assert run._tile_threads_why(prep)[0] == 1                       # a seam tile's blend is counted: not two
+
+
+def test_the_tile_threads_blend_a_seam_tile_at_the_pixel_size_the_timepoint_was_located_at(monkeypatch):
+    """``_tile_threads_why`` hands ``_seam_blend_bytes`` the located pixel size (``prep.located.pixel_size_um``), which decides the
+    blend's square: a 450² seam tile is blended on a 451² square at 0.7 µm (``ceil(450 / 0.7)`` rounds up past it, so the square and a
+    copy are counted) and on a 450² one at 1.0 µm. The share is set to exactly twice what one thread costs at 1.0 µm, so a pixel size
+    taken as 1.0 instead of the located 0.7 holds two threads where the blend's real square holds one."""
+    import numpy as np
+
+    import pipeline.nanowell_parallel as parallel
+    import pipeline.nanowell_run as run
+
+    prep = _volume_prep(True)
+    prep.located.pixel_size_um = 0.7
+    prep.stack_planes, prep.stack_itemsize = 11, 2
+    prep.images["seam:0"] = np.zeros((450, 450), np.float32)
+    pixels, held = 450 * 450, 2 * sum(img.nbytes for img in prep.images.values())
+
+    def per_thread(pixel_size_um):
+        return (pixels * run.TILE_WORK_BYTES_PER_PX + run._stack_bytes(11, pixels, 2)
+                + run._seam_blend_bytes(11, (450, 450), 2, pixel_size_um=pixel_size_um))
+
+    assert per_thread(0.7) - per_thread(1.0) == 11 * (451 ** 2 - 450 ** 2) * 4 + 451 ** 2 * run.SEAM_BLEND_BYTES_PER_PX \
+        - 450 ** 2 * run.SEAM_BLEND_BYTES_PER_PX + 11 * 450 ** 2 * 4              # the two figures differ by the larger square and its copy
+    monkeypatch.setattr(parallel, "thread_budget", lambda environ=None: 4)
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda environ=None: True)
+    monkeypatch.setattr(run, "_thread_share", lambda: held + 2 * per_thread(1.0))
+    threads, why = run._tile_threads_why(prep)
+    assert threads == 1
+    assert why.startswith("memory:")
+    prep.located.pixel_size_um = 1.0
+    assert run._tile_threads_why(prep)[0] == 2                       # at 1.0 µm the same share holds two: the pixel size is read
 
 
 def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_figure(monkeypatch):
@@ -416,7 +448,7 @@ def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_fig
 @pytest.mark.parametrize("planes, width, height, pixel_size", [
     (3, 600, 600, 1.0), (9, 600, 600, 1.0), (60, 600, 450, 1.0), (11, 1024, 768, 1.0),
     (3, 1024, 512, 1.0),                                      # a rectangle of a quarter the square's pixels: copy and square both counted
-    (3, 320, 320, 1.0), (60, 300, 300, 1.0),                  # small tiles, where the interpolation's fixed overhead is the larger part
+    (3, 200, 200, 1.0), (60, 200, 200, 1.0), (3, 256, 256, 1.0), (60, 300, 300, 1.0),     # small tiles: 200² is the smallest the figure claims
     (120, 450, 450, 0.7), (80, 504, 504, 0.2),                 # squares whose crop rounds up to a pixel more than the tile: S + 1 square, copied
 ])
 def test_the_seam_blend_figure_covers_what_a_blend_holds_when_measured(planes, width, height, pixel_size):
@@ -426,8 +458,13 @@ def test_the_seam_blend_figure_covers_what_a_blend_holds_when_measured(planes, w
     tile's own pixels held 614 MiB where it stated 462 at 2048 x 1536 and 11 planes), and at a pixel size where the crop rounds up
     to a pixel more than the tile's side, which makes a square tile's blend a square plus a copy (1092 MiB held against 878 stated
     for 1536 x 1536 and 60 planes at 0.2 µm; the 450² case at 0.7 µm is the same shape, smaller). The figure is an upper bound,
-    not a fit: it stays above half of what is held."""
+    not a fit: it stays above half of what is held. It measures a **warm** blend, as a run pays: locating has imported
+    ``scipy.ndimage`` and the seam tiles' 2-D geometry blend has run ``fused_crop`` before any stack is blended, so a first blend
+    in a fresh process (which holds 14 MiB at 256² and 3 planes, mostly the import) is not the figure's subject; 200² is the
+    smallest size claimed."""
     import tracemalloc
+
+    import scipy.ndimage  # noqa: F401  # what locating has already imported by the time a stack is blended
 
     import numpy as np
 
@@ -460,12 +497,12 @@ def test_a_square_whose_crop_rounds_up_is_counted_on_the_larger_square_and_its_c
     tile is copied, and the figure counts both; at a pixel size that divides exactly (1.0) the same tile is a square and no copy."""
     import pipeline.nanowell_run as run
 
-    c, o, f = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE, run.SEAM_BLEND_FIXED_BYTES
+    c, o = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE
     rounds = run._seam_blend_bytes(10, (504, 504), 2, pixel_size_um=0.2)
-    assert rounds == 4 * 10 * 504 ** 2 * 2 + 10 * 505 ** 2 * o + 505 ** 2 * c + f + 10 * 504 ** 2 * o
+    assert rounds == 4 * 10 * 504 ** 2 * 2 + 10 * 505 ** 2 * o + 505 ** 2 * c + 10 * 504 ** 2 * o
     assert run._seam_blend_bytes(40, (450, 450), 2, pixel_size_um=0.7) == (
-        4 * 40 * 450 ** 2 * 2 + 40 * 451 ** 2 * o + 451 ** 2 * c + f + 40 * 450 ** 2 * o)
-    assert run._seam_blend_bytes(10, (504, 504), 2, pixel_size_um=1.0) == 4 * 10 * 504 ** 2 * 2 + 10 * 504 ** 2 * o + 504 ** 2 * c + f
+        4 * 40 * 450 ** 2 * 2 + 40 * 451 ** 2 * o + 451 ** 2 * c + 40 * 450 ** 2 * o)
+    assert run._seam_blend_bytes(10, (504, 504), 2, pixel_size_um=1.0) == 4 * 10 * 504 ** 2 * 2 + 10 * 504 ** 2 * o + 504 ** 2 * c
 
 
 def test_a_non_square_seam_tile_is_counted_on_its_square_and_its_copy():
@@ -473,11 +510,11 @@ def test_a_non_square_seam_tile_is_counted_on_its_square_and_its_copy():
     from the square; a square tile adds none."""
     import pipeline.nanowell_run as run
 
-    c, o, f = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE, run.SEAM_BLEND_FIXED_BYTES
+    c, o = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE
     figure = lambda planes, shape: run._seam_blend_bytes(planes, shape, 2, pixel_size_um=1.0)      # noqa: E731
-    assert figure(11, (1536, 2048)) == 4 * 11 * 1536 * 2048 * 2 + 11 * 2048 ** 2 * o + 2048 ** 2 * c + f + 11 * 1536 * 2048 * o
+    assert figure(11, (1536, 2048)) == 4 * 11 * 1536 * 2048 * 2 + 11 * 2048 ** 2 * o + 2048 ** 2 * c + 11 * 1536 * 2048 * o
     assert figure(11, (2048, 1536)) == figure(11, (1536, 2048))     # whichever way it lies
-    assert figure(11, (1024, 1024)) == 4 * 11 * 1024 ** 2 * 2 + 11 * 1024 ** 2 * o + 1024 ** 2 * c + f
+    assert figure(11, (1024, 1024)) == 4 * 11 * 1024 ** 2 * 2 + 11 * 1024 ** 2 * o + 1024 ** 2 * c
     assert figure(1, (1536, 2048)) == 0
 
 

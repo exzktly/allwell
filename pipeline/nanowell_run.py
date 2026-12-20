@@ -2185,16 +2185,14 @@ SEAM_BLEND_TILES = 4
 #: each covering tile's weights, the accumulated weight, the coordinates ``u`` and ``v`` of the plane being interpolated and what
 #: ``map_coordinates`` copies). Measured with ``tracemalloc`` over four uint16 tiles and one seam tile at 600², 1024² and 2048²
 #: and at 600 × 450 and 2048 × 1536, at 3 to 60 planes: 117 bytes a pixel of ``S²`` at 2048², 121 at 1024² and 134 at 600²;
-#: 150 leaves a margin over the largest. What a bytes-a-pixel figure cannot hold is the interpolation's own fixed overhead, which
-#: weighs more the smaller the tile (a first blend measured 14 MiB at 256² and 3 planes, 37 at 300² and 60, against 10 and 33 on this
-#: figure alone): :data:`SEAM_BLEND_FIXED_BYTES` is that.
+#: 150 leaves a margin over the largest. Measured warm, as a run pays it (locating has imported ``scipy.ndimage``, and the seam
+#: tiles' 2-D geometry blend has run ``fused_crop`` before any stack is blended), this figure alone covers the stack blend from
+#: 200² up: at 3 planes 5.3 MiB held at 200² against 6.2 stated, 8.4 at 256² against 10.1 and 11.4 at 300² against 13.9; at 60
+#: planes 14.0 at 200² against 14.9 and 30.9 at 300² against 33.5. Below 200² it undercounts by under 1 MiB (1.0 MiB held at
+#: 64² and 3 planes against 0.6 stated), which is not a size a seam tile has: it is cut from the overlap of tiles much larger. A
+#: first blend in a fresh process holds more on a small tile (14 MiB at 256² and 3 planes), but that is the cold import of
+#: ``scipy.ndimage``, which a run has already paid before it blends a stack.
 SEAM_BLEND_BYTES_PER_PX = 150
-
-#: The fixed part of what a blend holds, whatever the tile's size: ``fused_crop``'s per-call arrays and, on a process's first
-#: blend, the import of ``scipy.ndimage``, which the bytes a pixel do not cover on a small tile (14 MiB measured on a first blend
-#: at 256² and 3 planes, 37 at 300² and 60, against 10 and 33 on the bytes a pixel alone). 5 MiB brings both under the figure and
-#: keeps it above half of what a warm blend holds from 256² up; a tile smaller than that costs less than the figure says.
-SEAM_BLEND_FIXED_BYTES = 5 * 2 ** 20
 
 #: The bytes a pixel of one blended plane takes: ``fused_crop`` makes ``float32`` whatever the tiles' dtype.
 SEAM_BLEND_OUTPUT_ITEMSIZE = 4
@@ -2206,7 +2204,7 @@ def _seam_blend_bytes(planes: int, shape: tuple[int, int], itemsize: int = _STAC
     top of :func:`_stack_bytes`: the stacks of up to ``SEAM_BLEND_TILES`` covering tiles, as read (*itemsize* bytes a pixel),
     and, of the blend's square (``pipeline.nanowell_seams.blend_square``, the side the blend itself uses: the longer side, or
     one more where the crop rounds up), the output at ``SEAM_BLEND_OUTPUT_ITEMSIZE`` a pixel a plane and the working set
-    (``SEAM_BLEND_BYTES_PER_PX`` a pixel), plus ``SEAM_BLEND_FIXED_BYTES``. When the square is not the tile's own
+    (``SEAM_BLEND_BYTES_PER_PX`` a pixel). When the square is not the tile's own
     ``height`` × ``width`` the rectangle is copied out of it (``float32``, one copy of the tile's own planes), which is added;
     for a non-square tile that counts the copy as made while the square is still held, so the figure is an upper bound there
     (the working set is mostly freed by then). ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
@@ -2219,8 +2217,7 @@ def _seam_blend_bytes(planes: int, shape: tuple[int, int], itemsize: int = _STAC
     square = side * side
     output = planes * square * SEAM_BLEND_OUTPUT_ITEMSIZE
     copied = 0 if (side, side) == (height, width) else planes * pixels * SEAM_BLEND_OUTPUT_ITEMSIZE
-    return (SEAM_BLEND_TILES * planes * pixels * itemsize + output + square * SEAM_BLEND_BYTES_PER_PX
-            + SEAM_BLEND_FIXED_BYTES + copied)
+    return SEAM_BLEND_TILES * planes * pixels * itemsize + output + square * SEAM_BLEND_BYTES_PER_PX + copied
 
 
 def _stack_read_bytes(record: dict, tp, itemsize: int = _STACK_PIXEL_BYTES) -> int:

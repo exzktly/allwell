@@ -13279,9 +13279,12 @@ tile at 0.2 µm, or a 450-pixel one at 0.7 µm, is blended on a 1537² (451²) s
 counted with the copy whenever the blend's square is not the tile's own height × width (measured: 1092 MiB held at 1536² and
 60 planes at 0.2 µm against 878 stated before the helper, 193 against 122 at 450² and 120 planes at 0.7 µm). The copy is counted
 as made while the square is still held, which overstates a non-square tile (the working set is mostly freed by then): the figure
-is an upper bound there. A fixed `SEAM_BLEND_FIXED_BYTES` (5 MiB) covers what a bytes-a-pixel figure cannot on a small tile (the
-first blend's import of `scipy.ndimage`: 14 MiB measured at 256² and 3 planes, 37 at 300² and 60); the measured test keeps the
-figure above half of what a blend holds, from 300² up. Measured with `tracemalloc` on the whole seam blend (`nanowell_seams._blended_loader`: four uint16
+is an upper bound there. Measured warm, as a run pays it (locating has imported `scipy.ndimage`, and the seam tiles' 2-D geometry blend has run
+`fused_crop` before any stack is blended), the per-pixel figure alone covers the stack blend from 200² up (5.3 MiB held at 200² and
+3 planes against 6.2 stated, 8.4 at 256² against 10.1, 30.9 at 300² and 60 planes against 33.5) and undercounts by under 1 MiB
+below that, which is not a size a seam tile has. A first blend in a fresh process holds more on a small tile (14 MiB at 256² and 3
+planes); that is the cold `scipy.ndimage` import, which a run has already paid, so the measured test imports it first and
+measures what a run pays. The figure stays above half of what a blend holds, from 200² up. Measured with `tracemalloc` on the whole seam blend (`nanowell_seams._blended_loader`: four uint16
 2048² tiles and one 2048² seam tile) the peak above the inputs is 642 MiB at 11 planes and 802 MiB at 21 (its output 176 and
 336 MiB), and the blend takes about 11 s and 19 s on the one machine, against 12 s and 25 s when the weights were made again too. (The 712 → 34 MiB once written here measured a
 100 × 100 nanowell crop, which is not a seam tile's size.) The positions the blend uses are the registered ones, solved **once**, on each tile's geometry image (its locating,
@@ -14392,7 +14395,7 @@ count is an upper bound and the sentence says "up to N tiles (P placed and up to
 Z planes)"; the seam surround both the run and this count bin by is one function, `nanowell_seams.seam_surround_um`. The tile
 threads' memory counts a seam blend (`nanowell_run._seam_blend_bytes`: up to four covering stacks as read, the blended output
 at 4 bytes a pixel a plane, and `SEAM_BLEND_BYTES_PER_PX` (150, measured: §*Fused crops of a volume*) of working set, those two per pixel of the blend's
-square, `SEAM_BLEND_FIXED_BYTES`, and the rectangle's own copy added where the square is not the tile's own shape; the square's side
+square, and the rectangle's own copy added where the square is not the tile's own shape; the square's side
 is `nanowell_seams.blend_square`, shared with the blend) once the timepoint holds a seam tile. It lives in
 `pipeline/` because both the Analyze form (`nanowell_preflight.seam_site_estimate`, the overlap warning's) and this cost call it
 and shared code may not import a pane; its answers are kept by tile layout. The array is taken to fill the tiles, so the counts are

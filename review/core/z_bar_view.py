@@ -103,8 +103,8 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
     (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it. The item is
     registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does. A page built
-    while the phone layout is already on is put in its phone form here, once the item is in place: the shell adapts a declared widget
-    on its first Show only, and this item is hidden until the bar is shown."""
+    while the phone layout is already on has the item put in its phone form when it is registered (``adapt_on_register``): the shell
+    otherwise adapts a declared widget on its first Show only, and this item is hidden until the bar is shown."""
     from widgets.labeled_combo import unlabelled
 
     box = unlabelled("Show")

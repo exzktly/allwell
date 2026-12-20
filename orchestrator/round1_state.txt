@@ -445,3 +445,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [09:12] C3 done 9bab5bd11: 25/28; 3 real layout defects. c3_fix.md, Sonnet round 2 in .claude/worktrees/c3r2.
 [09:19] green2 b22da08cc merged (items 1-3 fixed; 4-7 not reproducible alone, likely worker crash/memory). Resume lane next.
 [09:32] test_progress_on_a_short_screen_fits fails in every full lane since 12-14 (order-dependent, UI roster). orderfix Sonnet started.
+[09:50] Fast lane b22da08cc: 12,596 reported; 2 errors were OOM-killed workers (worker 8.1 GB, kernel memcg OOM), xdist then idled (gdb: both workers waiting on lock) = the 'hang'. Unsettled 6 files re-run with 1 worker: 32 passed. Only open: test_progress_on_a_short_screen (orderfix worker). Finding: lane workers reach 4-7.5 GB since 12-14 -> run lanes with ALLWELL_TEST_WORKERS=1 while agents run; trace later.
+[09:53] orderfix c37c37208 merged (H16 done). Tracker H17-H19 added c2cef9e30. Sonnet H17+H18 started.
+[09:53] Sonnet H19 (lane worker memory) started.

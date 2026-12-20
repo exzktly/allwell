@@ -891,7 +891,9 @@ def tracking_options_from_args(args, error) -> dict | None:
             "phase_token": str(args.phase_token or ""),
             # the Z step as the run resolved it (the record's, else the one typed): the step uses it only when its own
             # reading of the acquisition record finds none (util.acquisition_record.um_per_plane_index)
-            "z_step_um": None if getattr(args, "z_step_um", None) is None else float(args.z_step_um)}
+            "z_step_um": None if getattr(args, "z_step_um", None) is None else float(args.z_step_um),
+            # likewise the XY pixel size: the step uses it only when the record states none
+            "pixel_size_um": None if getattr(args, "pixel_size_um", None) is None else float(args.pixel_size_um)}
 
 
 def _count_thresholds(args, error) -> dict:

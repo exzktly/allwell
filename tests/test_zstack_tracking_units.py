@@ -709,12 +709,12 @@ def test_the_typed_z_step_survives_the_remote_command_to_the_hosts_tracking_opti
         local, "/r/in", "/r/out", OutputFilter.FULL, LocalInputMode.ZIP)
     args = build_parser().parse_args([*remote[remote.index("--input_dir"):], "--track_python", "/host/python"])
     options = tracking_options_from_args(args, lambda message: pytest.fail(message))
-    assert options["z_step_um"] == 3.0 and options["z"]["handling"] == "volume"
+    assert options["z_step_um"] == 3.0 and options["pixel_size_um"] == 0.5 and options["z"]["handling"] == "volume"
     from pipeline import tracking_launch as tl
 
     argv = tl._step_argv(well="A01", in_zip=tmp_path / "i.zip", out_zip=tmp_path / "o.zip", tracks_dir=tmp_path / "t",
                          options=options)
-    assert argv[argv.index("--z_step_um") + 1] == "3.0"
+    assert argv[argv.index("--z_step_um") + 1] == "3.0" and argv[argv.index("--pixel_size_um") + 1] == "0.5"
 
 
 def test_an_uneven_cut_with_a_typed_step_uses_the_acquired_step_in_both_tables(tmp_path):
@@ -729,3 +729,33 @@ def test_an_uneven_cut_with_a_typed_step_uses_the_acquired_step_in_both_tables(t
     tracked = trk.well_scales(folder / "A01.zip", list(wf.WELL_TIMEPOINTS), volume=True, entered_z_step_um=3.0)
     assert plan.z_index_um == 2.0 and tracked["um_per_plane_index"] == 2.0
     assert um_per_plane_index(record, 3.0) == 2.0
+
+
+# --- a typed pixel size reaches the step, and the record still wins -----------------------------------------
+
+
+def test_a_typed_pixel_size_is_used_only_when_the_record_states_none(tmp_path, monkeypatch):
+    """The pixel size follows the Z step's rule: 0.75 typed with no pixel size recorded is the scale; 0.75 typed against a
+    recorded 0.5 gives 0.5 (a typed value that won would say 0.75)."""
+    none_recorded = _launch_and_track(tmp_path / "a", monkeypatch, _record(pixel=None, acquired=2.0, planes=5),
+                                      "--pixel_size_um", "0.75")
+    assert none_recorded["um_per_px"] == 0.75
+    recorded = _launch_and_track(tmp_path / "b", monkeypatch, _record(pixel=0.5, acquired=2.0, planes=5),
+                                 "--pixel_size_um", "0.75")
+    assert recorded["um_per_px"] == 0.5
+    untyped = _launch_and_track(tmp_path / "c", monkeypatch, _record(pixel=None, acquired=2.0, planes=5))
+    assert untyped["um_per_px"] is None and untyped["distances_3d_reason"] == NO_PIXEL_SIZE_SENTENCE
+
+
+def test_the_launcher_hands_the_step_the_typed_pixel_size_and_no_flag_when_none_was_typed(tmp_path):
+    assert "--pixel_size_um" not in _launch_argv(tmp_path)
+    argv = _launch_argv(tmp_path, "--pixel_size_um", "0.75")
+    assert argv[argv.index("--pixel_size_um") + 1] == "0.75"
+
+
+def test_a_typed_pixel_size_that_is_not_a_positive_number_counts_as_none():
+    from util.acquisition_record import square_pixel_size_um
+
+    empty = new_record()
+    assert [square_pixel_size_um(empty, entered=value) for value in (0.75, 0.0, -1.0, float("nan"), True, None)] == [
+        0.75, None, None, None, None, None]

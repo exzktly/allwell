@@ -375,14 +375,19 @@ def dataset_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) ->
     return out
 
 
-def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> float | None:
+def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0, entered: float | None = None) -> float | None:
     """The one XY pixel size of a movie, in micrometres: :func:`dataset_pixel_size_um`'s ``x`` when ``y`` is stated and agrees
     with it within *tolerance*, else ``None`` (a pixel that is not square has no one size). The number the Tracking page's
-    units and the tracking step's record both take, so a µm column and the record's ``um_per_px`` cannot differ."""
+    units and the tracking step's record both take, so a µm column and the record's ``um_per_px`` cannot differ.
+
+    *entered* (a typed ``--pixel_size_um``) is used only when the record states no such size, the rule the Z step follows
+    (:func:`um_per_plane_index`): the acquisition record always wins. A typed value that is not a positive finite number
+    counts as none."""
     both = dataset_pixel_size_um(record, timepoints, tolerance=tolerance)
     x, y = both["x"], both["y"]
     if x is None or y is None or abs(x - y) > tolerance * max(x, y):
-        return None
+        usable = isinstance(entered, (int, float)) and not isinstance(entered, bool) and math.isfinite(entered) and entered > 0
+        return float(entered) if usable else None
     return x
 
 

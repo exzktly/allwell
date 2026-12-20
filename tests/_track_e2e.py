@@ -104,7 +104,7 @@ def render_volume_plate(input_dir: Path, *, depth: int = 5, fields: tuple[str, .
 
 
 def write_acquisition_record(dataset_dir: Path, *, timepoints: tuple[str, ...], pixel_size_um: float, z_step_um: float) -> None:
-    """``<dataset_dir>/in/acquisition.json``, the file the tracking step reads its micrometre scales from (it takes no pixel-size flag):
+    """``<dataset_dir>/in/acquisition.json``, the file the tracking step reads its micrometre scales from first (a typed size counts only when it states none):
     every timepoint states the pixel size and the Z step."""
     from util import acquisition_record
 

@@ -309,11 +309,11 @@ def test_the_options_are_the_documented_dict():
                     "--track_interval_min", "30", "--track_python", "/h/python") == {
         "mode": "greedy_nodiv", "model": "ctc", "drift": False, "interval_min": 30.0, "python": "/h/python",
         "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
-        "z": _NO_Z, "phase_token": "", "z_step_um": None}
+        "z": _NO_Z, "phase_token": "", "z_step_um": None, "pixel_size_um": None}
     assert _options("--track", "ilp") == {
         "mode": "ilp", "model": "general_2d", "drift": True, "interval_min": None, "python": "",
         "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
-        "z": _NO_Z, "phase_token": "", "z_step_um": None}
+        "z": _NO_Z, "phase_token": "", "z_step_um": None, "pixel_size_um": None}
 
 
 _NO_Z = {"handling": None, "plane_index": None, "range_index": None, "step_every": None}

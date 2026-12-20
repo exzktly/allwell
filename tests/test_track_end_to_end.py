@@ -49,9 +49,11 @@ class Run:
             extra = ("--z_handling", "max")
         else:
             e2e.render_volume_plate(root / "in")
-            if kind == "volume":      # the step reads its scales from the acquisition record only (see the xfail below)
+            if kind != "volume_typed":      # "volume_typed" is the plate with the sizes typed and no record at all
                 e2e.write_acquisition_record(root, timepoints=e2e.TIMEPOINTS[:3], pixel_size_um=0.5, z_step_um=1.0)
-            extra = ("--z_handling", "volume", "--z_step_um", "1", "--pixel_size_um", "0.5")
+            # "volume_conflict" types a pixel size the record contradicts (the record states 0.5)
+            extra = ("--z_handling", "volume", "--z_step_um", "1",
+                     "--pixel_size_um", "0.75" if kind == "volume_conflict" else "0.5")
         with pytest.MonkeyPatch.context() as patch:
             oracle.run_plate(patch, root / "in", root / "out", extra=(
                 "--track", "greedy", "--track_no_drift", "--track_python", str(interpreter), *extra))
@@ -202,13 +204,17 @@ def test_under_volume_two_cylinders_that_differ_only_in_depth_stay_two_tracks(ru
     assert set(links["track_n_cells"]) == {3}
 
 
-@pytest.mark.xfail(strict=True, reason="--pixel_size_um reaches the run's own measurements but not the tracking step, which "
-                   "takes its pixel size from <in>/acquisition.json alone (pipeline.tracking.well_scales): a plate with "
-                   "the size typed and no record is tracked with um_per_px null and 3-D distances refused")
 def test_a_typed_pixel_size_reaches_the_tracking_record(runs):
     run = runs("volume_typed")
     assert run.record["parameters"]["um_per_plane_index"] == 1.0     # the typed Z step does reach it
     assert run.record["parameters"]["um_per_px"] == 0.5
+
+
+def test_a_typed_pixel_size_does_not_override_the_record(runs):
+    """The acquisition record wins over a typed value (the rule the Z step follows): 0.75 typed, 0.5 recorded."""
+    run = runs("volume_conflict")
+    assert run.record["parameters"]["um_per_px"] == 0.5
+    assert run.record["parameters"]["um_per_plane_index"] == 1.0
 
 
 def test_review_reads_each_volume_cell_with_its_own_depth(runs):

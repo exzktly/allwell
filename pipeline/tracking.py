@@ -2057,14 +2057,16 @@ def _well_record(
 
 
 def well_scales(
-    in_zip: Path, well_timepoints: Sequence[str], *, volume: bool, entered_z_step_um: float | None = None
+    in_zip: Path, well_timepoints: Sequence[str], *, volume: bool, entered_z_step_um: float | None = None,
+    entered_pixel_size_um: float | None = None,
 ) -> dict:
     """The scales a well's distances are made in, from the acquisition record beside its input archive.
 
     ``{"um_per_px", "um_per_plane_index", "distances_3d_reason"}``, read once per well from ``<in_zip's folder>/
     acquisition.json`` (``util.acquisition_record.read_record_file``). ``um_per_px`` is the one pixel size the record gives for
     every timepoint of the well (:func:`util.acquisition_record.square_pixel_size_um`, the number the Tracking page's units
-    use too), ``None`` when there is no record, it cannot be read (said on standard error), or it states none.
+    use too), ``None`` when there is no record, it cannot be read (said on standard error), or it states none and none was
+    entered: *entered_pixel_size_um*, the run's typed ``--pixel_size_um``, counts only when the record states none, as the Z step does.
     ``um_per_plane_index`` is micrometres between two **original** plane indices
     (:func:`util.acquisition_record.um_per_plane_index`, given *entered_z_step_um*, the Z step the run used, which counts only when the
     record states none; the acquired spacing: ``z_index`` counts original planes, and
@@ -2087,7 +2089,7 @@ def well_scales(
     except AcquisitionRecordError as err:
         print(f"the acquisition record {path.name} is not used for distances in micrometres: {err}", file=sys.stderr)
         record = None
-    pixel = None if record is None else square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
+    pixel = square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE, entered=entered_pixel_size_um)
     plane = um_per_plane_index(record, entered_z_step_um) if volume else None
     return {
         "um_per_px": pixel,
@@ -2159,6 +2161,7 @@ def track_well(
     z_spec=None,
     phase_token: str = "",
     z_step_um: float | None = None,
+    pixel_size_um: float | None = None,
 ) -> dict:
     """Track every field of one well and write its files; returns the record written.
 
@@ -2189,7 +2192,8 @@ def track_well(
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
     well_tps = list(frames.timepoints)
-    scales = well_scales(in_zip, well_tps, volume=z["handling"] == "volume", entered_z_step_um=z_step_um)
+    scales = well_scales(in_zip, well_tps, volume=z["handling"] == "volume", entered_z_step_um=z_step_um,
+                         entered_pixel_size_um=pixel_size_um)
     fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
     listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}
     version = linker_versions()["trackastra"]
@@ -2530,6 +2534,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--z_step_um", type=float, default=None,
                         help="the Z step the run used, in micrometres between adjacent stored planes: taken only when the "
                              "acquisition record states none")
+    parser.add_argument("--pixel_size_um", type=float, default=None,
+                        help="the XY pixel size the run used, in micrometres: taken only when the acquisition record states "
+                             "none")
     parser.add_argument("--phase_token", default="",
                         help="the run's phase channel: when it is the nuclear channel it takes its own best plane")
     return parser
@@ -2617,6 +2624,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             mode=args.mode, model=args.model, drift_correction=not args.no_drift,
             interval_min=args.interval_min, device=args.device, tile_max_cells=args.tile_max_cells,
             exchange=write_export, z_spec=z_spec, phase_token=args.phase_token, z_step_um=args.z_step_um,
+            pixel_size_um=args.pixel_size_um,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
         traceback.print_exc(file=sys.stderr)

@@ -457,3 +457,23 @@ def test_a_single_plane_channel_does_not_vote_on_the_numbering(tmp_path):
     with zipfile.ZipFile(archive) as zf:
         assert zf.read("exp_BF_A01_f0_t0.tif") == bf.read_bytes()
     assert "Planes numbered from 0." in summary
+
+
+def test_the_refusal_names_the_file_the_preview_names_whatever_order_the_disk_lists(tmp_path, monkeypatch):
+    """The disk's listing order is the filesystem's choice (on CI it listed B01 first); the convert's refusal must
+    still name the file the preview names, A01, not whichever multi-page file the listing happened to reach first."""
+    folder = tmp_path / "z_loose"
+    _write_multipage(folder, with_z_token=True)
+    grouped = il_apply.group_files_by_well_counting
+
+    def backwards(*args, **kwargs):
+        by_well, unreadable = grouped(*args, **kwargs)
+        return {w: list(reversed(f)) for w, f in reversed(list(by_well.items()))}, unreadable
+
+    monkeypatch.setattr(il_apply, "group_files_by_well_counting", backwards)
+    preview = ilc.scan_folder(folder, filename_schema=SCHEMA, filename_sep=SEP, probe_pages=True)
+    with pytest.raises(ValueError) as caught:
+        il_apply.convert_to_new_destination(
+            folder, tmp_path / "refused", filename_schema=SCHEMA, filename_sep=SEP, workers=1)
+    assert str(caught.value) == preview.problem()
+    assert str(caught.value).startswith("exp_GFP_A01_f0_t0_z1.tif already holds 11 planes")

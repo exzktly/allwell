@@ -29787,7 +29787,11 @@ help while `qtbot` still holds the app).
    rewritten in place (which is what `test_guards_bite.py` does between cases)
    is re-parsed rather than answered stale. A guard handed a file's *text*
    rather than its path goes through `parse_text(source, filename)`, the same
-   cache. **The trees are shared: read them, never mutate one.** Because they
+   cache, and the name is not part of the key (no node records it): a guard
+   that read a repository file and parsed it under the default name once made
+   a second tree of the whole application, about 650 MB held by the worker for
+   the life of the process (`tests/test_the_fast_lane_stays_fast.py::test_a_file_read_as_text_gets_the_tree_parse_source_holds`).
+   **The trees are shared: read them, never mutate one.** Because they
    never change, `tests/_repo_scan` also records the first `ast.walk` of each
    shared tree and replays it for later walks of that tree, in the same order —
    a guard walks the trees again and again, and the walk is a generator written

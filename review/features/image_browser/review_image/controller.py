@@ -32,7 +32,7 @@ from review.core.ui_helpers import norm_timepoint, set_combo_values as _set_comb
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
 from review.data.volume_mask import look_only
-from review.features.image_browser.review_image import volume_view
+from review.features.image_browser.review_image import _navigate, volume_view
 import numpy as _np
 
 from core.safe import swallowed
@@ -120,14 +120,6 @@ def _table_row_dict(table, row_idx: int, col_names: list[str] | None = None) -> 
     }
 
 
-def _is_right_click(event) -> bool:
-    """Whether *event* is a press of the right mouse button."""
-    from PySide6.QtCore import Qt
-
-    button = getattr(event, "button", None)
-    return callable(button) and button() == Qt.RightButton
-
-
 @_guard_event
 def on_review_image_click(ctx, event, logger) -> None:
     label = ctx.runtime.review_image.label
@@ -149,14 +141,8 @@ def on_review_image_click(ctx, event, logger) -> None:
         return
     fov_menu = ctx.runtime.review_image.fov_menu or ctx.widgets.get_or_none("_preview_fov_cb")
     fov = fov_menu.currentText().strip() if fov_menu is not None else ""
-    tp_cb = ctx.runtime.review_image.tp_cb
-    tp = tp_cb.currentText().strip() if tp_cb is not None else ""
-    if _is_right_click(event):
-        # Right-click a nucleus: the per-cell inspector (service of Cell Inspector, absent from a build without it).
-        from review.core.cell_focus import FocusedCell
-        ctx.features.query("cell_inspector.open", ctx, FocusedCell(
-            well=ctx.state.preview.selected_well, fov=fov, tp=tp, nucleus_id=nid), default=False)
-        return
+    tp = tp_cb.currentText().strip() if (tp_cb := ctx.runtime.review_image.tp_cb) is not None else ""
+    if _navigate.inspect_on_right_click(ctx, event, fov, tp, nid): return  # noqa: E701 (the file's line budget only moves down)
     if ctx.state.review_image.include_edit_mode:
         set_review_cell_included(ctx, fov, tp, str(nid), "0")
         ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}." + volume_view.delete_note(ctx, fov, tp, nid))

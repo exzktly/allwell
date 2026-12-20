@@ -31,7 +31,7 @@ from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
-from review.features.tracking import _frame_masks, _mask_projector, _viewer_phone, mask_preview_compute
+from review.features.tracking import _frame_masks, collect, film_compute, _mask_projector, _viewer_phone, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
@@ -353,8 +353,6 @@ def track_frames(ctx, well: str, track_id: int) -> list[tuple[str, str, int | No
     ``tracking.track_frames``). A timepoint the track has no cell at (a correction linked across it) is a step of its own with
     the nucleus id ``None``, so a caller names it instead of skipping it. ``None`` when the well has no usable tracks or the
     track is not in them. Reads the well's tracks (files), so it belongs on a worker thread."""
-    from review.features.tracking import collect, film_compute
-
     data = collect.collect_wells(ctx, [well], chosen(ctx).column).get(well)
     if data is None or data.status.kind != "usable":
         return None

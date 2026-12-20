@@ -8,6 +8,7 @@ module-level state. The store lives in the feature runtime namespace
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
 
 from review.core.lazy import lazy, lazy_names
@@ -1123,7 +1124,7 @@ def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
         return False
 
 
-def render_service_for(ctx, tab: str):
+def render_service_for(ctx, tab: str) -> Callable | None:
     """The per-feature render service for plots saved from *tab*, ``None`` when no feature in this build offers one.
 
     A feature whose plots are not a tab's card (the Cell Inspector's is a card on the inspector's Detail tab) offers

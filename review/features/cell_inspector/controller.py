@@ -17,6 +17,7 @@ import io
 from review.core.focus_state import FocusedCell
 from review.features.cell_inspector import inspector_compute as ic
 from review.features.cell_inspector import renderer, worker
+from review.features.cell_inspector.inspector_view import CellInspectorCard
 
 KEY = "_cell_inspector_card"
 TAB = "Cell Inspector"
@@ -36,7 +37,6 @@ def open_inspector(ctx, cell: FocusedCell) -> bool:
     """Focus *cell* and show it on the Detail tab; ``False`` (nothing opened) for a dataset that is not a whole volume."""
     from review.core import inspector_service
     from review.core.cell_focus import set_focused_cell
-    from review.features.cell_inspector.inspector_view import CellInspectorCard
 
     if not can_inspect(ctx):
         return False

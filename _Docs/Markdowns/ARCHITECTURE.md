@@ -19225,6 +19225,24 @@ its input.
   (`set_cell_editing` calls it, so a refresh does not hand them back). A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
   XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus.
+- **The per-cell 3-D inspector (`review/features/cell_inspector/`).** A descriptor with no rail entry, group or parent, offering
+  services `cell_inspector.open`, `.can_inspect` and `.render_saved`; Segmentation (right-click, `_navigate.inspect_on_right_click`),
+  the Cell Browser tile menu and the Scatter popup's *Inspect cell* reach it only through `ctx.features.query`, so a build without
+  it offers no action. It acts only where `volume_mask.is_volume(ctx)`. `controller.open_inspector` focuses the cell
+  (`cell_focus.set_focused_cell`) and lends `inspector_view.CellInspectorCard` to the inspector's Detail tab through
+  `inspector_service.show_detail`; **Back** restores the widget `setTabWidget` returned. `collect.read_cell` reads through the
+  shared readers (`cell_crop.volume_site`, `volume_mask.label_stack`, `frame_load.field_stack`, `dataset_dims.dataset_scale`,
+  `data_loading.get_rows`) and `worker.load` runs on `core.worker_bridge.run_off_thread` (a request counter drops a stale result);
+  the mesh is `skimage.measure.marching_cubes` with `step_size` raised until it has at most `inspector_compute.MAX_FACES` faces
+  (a 3,000-face surface redraws in about 50 ms at 320 x 200 px on matplotlib 3.9, so drag-to-rotate is desk only and the phone
+  turns by buttons). `renderer.draw_inspector` is the one drawing for the card, the phone sheet, a Saved Plots replay and the
+  headless report; it draws R17a's `draw_side_views` into a sub-figure. A plane the cell has no voxel on is *not occupied*
+  or *skipped* and has no bar. Measurements are the run's own columns only. `tracking.track_frames` supplies the track
+  stepper (a gap is a step with nucleus id `None`).
+- **Saved Plots render services.** `saved_plots.controller.render_service_for(ctx, tab)` looks up the service
+  `<tab, lower-cased, spaces as underscores>.render_saved`; `_render.render_saved_plot` and the deck's
+  `regenerate_missing_vectors` call it before the card path, so a figure with no card on screen (the inspector's) is redrawn
+  from its record: `(png, svg, reason)`, the reason naming a cell no longer in the segmentation.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `projection`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines` over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true

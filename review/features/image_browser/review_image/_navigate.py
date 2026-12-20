@@ -111,3 +111,19 @@ def show_field(ctx, well: str, fov: str, timepoint: str) -> None:
         _logger.exception("could not open %s field %s at %s in Segmentation",
                           well, fov, timepoint)
         ctx.notify.set_status(f"Could not open the field in Segmentation: {exc}")
+
+
+def inspect_on_right_click(ctx, event, fov: str, tp: str, nucleus_id: int) -> bool:
+    """A right-click on a nucleus opens the per-cell inspector on it (service ``cell_inspector.open``: nothing in a build without the
+    Cell Inspector, nothing for a dataset that is not a whole volume). ``True`` when *event* was a right-button press, so the caller
+    does not also treat it as the left click's focus and edit."""
+    from PySide6.QtCore import Qt
+
+    from review.core.focus_state import FocusedCell
+
+    button = getattr(event, "button", None)
+    if not (callable(button) and button() == Qt.RightButton):
+        return False
+    ctx.features.query("cell_inspector.open", ctx, FocusedCell(
+        well=ctx.state.preview.selected_well, fov=fov, tp=tp, nucleus_id=int(nucleus_id)), default=False)
+    return True

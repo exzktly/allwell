@@ -9219,6 +9219,19 @@ says `Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.` 
 their scope controls are greyed (`Not available while side views are shown.`); turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
 one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
 
+**Inspect cell (a dataset measured as a whole volume).** Right-click a nucleus on Segmentation, right-click a tile in the Cell
+Browser, or press **Inspect cell** in the Scatter cell popup, and the inspector's Detail tab shows that cell in three dimensions:
+its crop cut through its centre (XY, XZ and YZ, the Z stretched to true scale where the run recorded the plane spacing), a surface
+drawn from its measured mask that you turn with the mouse (or **⟲** / **⟳**, 45° a press; **Reset view** returns it), the area of
+the cell on each plane it occupies (a plane it skips is named, never drawn as zero), and the values the run measured: volume, the
+planes it spans, the centre plane and the channel's mean. **Show neighbours** draws the cells that touch it as a faint wireframe.
+**Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (a flat-field
+Stage is shown as raw planes, and the card says so). On a tracked dataset **‹** and **›** step the card along the cell's track,
+and a timepoint where the track has no cell says so. **Back** returns the tab to what it held. **Save to Saved Plots** files the
+figure; the headless report and the PowerPoint export redraw it from the cell's current mask, and a cell that is no longer in the
+segmentation is reported, not drawn. On a phone the surface is turned by the buttons only, so a swipe still scrolls the sheet.
+A dataset of 2-D images offers no Inspect cell.
+
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
 measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
 **Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys
@@ -10212,7 +10225,8 @@ python allwell_report.py --dataset /data/plate-01 --output /reports/plate-01
 ```
 
 draws every saved plot of a dataset from its **current** data — the same as
-pressing Restore on each — without opening a window, and writes:
+pressing Restore on each — without opening a window (a saved Cell Inspector figure is redrawn from the cell's current mask; a cell
+no longer in the segmentation is listed in the manifest with the reason and not drawn), and writes:
 
 ```
 /reports/plate-01/

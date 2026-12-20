@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QScroll
 from review.core.focus_state import FocusedCell
 from review.features.cell_inspector import inspector_compute as ic
 from review.features.cell_inspector import renderer, worker
+from review.features.cell_inspector.collect import channels_of
 from ui import buttons, theme
 from widgets import form_registry
 from widgets.canvas import make_canvas, pin_min_height
@@ -158,8 +159,6 @@ class CellInspectorCard(QWidget):
     # ── showing a cell ──────────────────────────────────────────────────────
 
     def _fill_channels(self) -> None:
-        from review.features.cell_inspector.collect import channels_of
-
         chans = channels_of(self.ctx)
         want = self.st.channel or str(self.ctx.state.channel.active_image_channel or "")
         blocked = self.channel_box.blockSignals(True)

@@ -2,7 +2,7 @@
 
 The bar's own *Show* has no room on a phone, so every page that has a bar puts the choice in its band
 (``review.core.z_bar_view.add_phone_show``). The page is the Tracking page built by ``tests/test_tracking_fits_a_phone.py``'s ``_phone``
-(touch sizes, the phone layout on before the page is built, the Controls sheet as ``PhoneShell`` lays it out; the Show item reaches its phone form when the page builds it, with no call from the test) on the whole-volume fixture of ``tests/test_zstack_tracking_film.py``.
+(touch sizes, the phone layout on before the page is built, the Controls sheet as ``PhoneShell`` lays it out; a real ``PhoneShell`` is built before the page, as the app builds one, and the Show item reaches its phone form when the page registers it, with no call from the test) on the whole-volume fixture of ``tests/test_zstack_tracking_film.py``.
 """
 from __future__ import annotations
 
@@ -23,6 +23,22 @@ from tests._screens import pump  # noqa: E402
 from review.features.tracking._film_load import DASHED, SOLID  # noqa: E402
 
 
+@pytest.fixture
+def phone_shell(qtbot):
+    """The app's ``PhoneShell``, built before the page as ``allwell.py`` builds it: it is what hands a Show item registered with
+    ``adapt_on_register`` the phone's form (``build_page`` makes only the Review page, and no shell)."""
+    from PySide6.QtWidgets import QWidget
+
+    from ui.phone_shell import PhoneHandles, PhoneShell
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    shell = PhoneShell(host, PhoneHandles())
+    shell.desk_button.setParent(host)
+    shell._rail_status.setParent(host)
+    yield shell
+
+
 def _make_it_a_volume(ctx, ds) -> None:
     """The ``z`` block a whole-volume run writes (the fixture writes none), on the dataset the page already loaded."""
     info = {"handling": "volume", "planes_total": len(UNEVEN), "plane_indices": list(UNEVEN)}
@@ -34,7 +50,7 @@ def _make_it_a_volume(ctx, ds) -> None:
 
 
 @pytest.mark.parametrize("held", ("upright", "sideways"))
-def test_the_controls_sheet_offers_show_for_the_film_and_choosing_max_draws_footprints(held, qtbot, qapp, tmp_path, phone_layout_on):
+def test_the_controls_sheet_offers_show_for_the_film_and_choosing_max_draws_footprints(held, qtbot, qapp, tmp_path, phone_layout_on, phone_shell):
     with _phone(qtbot, qapp, tmp_path, held, wells=("A01",), depth=len(UNEVEN), plane_indices=UNEVEN, z_step_um=1.0,
                 pixel_size_um=0.75) as phone:
         ctx = phone.ctx

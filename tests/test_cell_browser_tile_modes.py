@@ -197,7 +197,8 @@ def test_the_strip_the_page_draws_holds_the_fixtures_planes_and_names_them(qtbot
         centre = shot.pixelColor(rect.center())
         assert centre.green() == _green(first.tile.squares[k]) or abs(centre.green() - _green(first.tile.squares[k])) <= 6
     label = ctx.widgets.get("_cell_browser_count_label").text()
-    assert label.endswith("each tile shows the planes the cell occupies, plus one either side.")
+    assert label.splitlines()[0] == "Showing 2 / 2 cells  ·  each tile shows the planes the cell occupies, plus one either side."
+    assert len(label.splitlines()) == 2, "the note rides the count's line: the label in the band grows no line for it"
 
 
 def test_a_skipped_square_says_no_mask_and_its_tooltip_says_why(qtbot, tmp_path, monkeypatch, page):
@@ -382,7 +383,7 @@ def test_a_side_view_gallery_prints_the_shared_stretch_under_the_count_and_each_
     lines = ctx.runtime.cell_browser.state.side_lines
     assert len(lines) == 2 and lines[0] == lines[1], "the two cells' boxes are the same size, so they share one stretch"
     text = ctx.widgets.get("_cell_browser_count_label").text()
-    assert text.splitlines()[-1] == " · ".join(lines[0]) and text.splitlines()[-1].startswith("Z stretched ×")
+    assert text.splitlines()[0] == "Showing 2 / 2 cells  ·  " + " · ".join(lines[0]) and "Z stretched ×" in text.splitlines()[0]
     assert [t.corner_text() for t in tiles] == [f"×{t.tile.plan.factor}" for t in tiles]
     assert tiles[0].toolTip() == "\n".join(lines[0])
 

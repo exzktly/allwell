@@ -437,7 +437,7 @@ def _update_count(ctx) -> None:
     if lbl is None or not shiboken6.isValid(lbl):      # the page was torn down while its last tiles were composed
         return
     st = ctx.runtime.cell_browser.state
-    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx) + _tile_mode_line(st)
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tile_mode_suffix(st) + _tiles_note_line(ctx)
                 + _unshown_lines(st))
 
 
@@ -473,14 +473,15 @@ def _tiles_note_line(ctx) -> str:
 STRIP_NOTE = "each tile shows the planes the cell occupies, plus one either side."
 
 
-def _tile_mode_line(st) -> str:
-    """The line under the count that says what a Planes strip or Side view tile is: for strips, which planes; for side views, the
-    Z stretch when every tile of the page shares one (``tiles_compute.shared_stretch``; else each tile prints its own ``×N``)."""
+def _tile_mode_suffix(st) -> str:
+    """What a Planes strip or Side view tile is, after the count on its line (as the edit notice is, so the count label does not
+    grow a line: it sits in a control band one row high): for strips, which planes; for side views, the Z stretch when every
+    tile of the page shares one (``tiles_compute.shared_stretch``; else each tile prints its own ``×N``)."""
     if st.tile_mode == PLANES:
-        return f"\n{STRIP_NOTE}"
+        return f"  ·  {STRIP_NOTE}"
     if st.tile_mode == SIDE:
         shared = shared_stretch(list(st.side_lines.values()))
-        return f"\n{' · '.join(shared)}" if shared else ""
+        return f"  ·  {' · '.join(shared)}" if shared else ""
     return ""
 
 

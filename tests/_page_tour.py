@@ -201,7 +201,8 @@ def _planes_strip(win, qapp, name: str, phone: bool) -> Iterator[str]:
         return
     widget = ctx.widgets.get_or_none("_cell_browser_tiles_show")
     combo = widget if isinstance(widget, QComboBox) else None if widget is None else widget.findChild(QComboBox)
-    assert combo is not None and widget.isVisibleTo(win), f"{name}: a whole-volume dataset offers no Tiles show choice"
+    assert combo is not None, f"{name}: a whole-volume dataset offers no Tiles show choice"
+    assert phone or widget.isVisibleTo(win), f"{name}: the Tiles show choice is not on the desk's band"
     combo.setCurrentIndex(combo.findData("planes"))
     controller.apply_filters(ctx, live_sync=True)
     pump(qapp, 20, 450)

@@ -1720,6 +1720,10 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q193 | R30 on the flat-field Stage | Apply the flat field per plane exactly as side views do; the raw-planes note is dropped | R30 | user |
 | Q194 | R30 "Show in Scatter" link | Build it within R30, with a Scatter service that selects and highlights one cell | R30 | user |
 | Q195 | Cell Browser: a kept criterion whose column none of the gallery's wells has (e.g. a Split View selection) empties the gallery with no message | The status line says "No cells match: the selected wells have no <column> column." (one per criterion, joined with the removal sentences); the criterion is kept | R32 | user |
+| Q196 | R30 wording: "Show in Scatter", "This cell is not plotted in Scatter: it is filtered out, or its well is not selected."; and a flat-field build that fails | Approved; the card also says "Shown without the flat field: it could not be built." | R30 | user |
+| Q197 | R31 strip brightness: one window per strip or per square | One window per strip (a dim edge plane reads dim); replaces the brief's per-square rule | R31 | user |
+| Q198 | R31 gaps: the flat-field Stage; a channel missing some planes; the control on a 2-D dataset | Flat field applied per plane as in side views; the count line says "<channel> has no image on planes 3, 7."; the control stays hidden on 2-D | R31 | user |
+| Q199 | R31 tile wording (square tooltips "Plane 5 of 11" / "Plane 5" / "… · this cell has no mask here", control tooltip, the count-line mode note, the shared stretch lines) | Approved as written | R31 | user |
 
 ## 8b. Questions held for the user
 

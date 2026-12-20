@@ -456,3 +456,89 @@ def test_on_a_phone_the_card_declares_its_form_fits_the_width_and_never_scrolls_
     assert card.scroll.verticalScrollBar().maximum() > 0                    # and the height is read by scrolling down
     apply(False)
     assert not card._buttons_only
+
+
+# ── the three ways in ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_scatter_popups_inspect_button_opens_the_inspector_on_that_cell_and_is_absent_for_a_2d_dataset(world):
+    from PySide6.QtWidgets import QApplication
+
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import focused_cell
+    from review.features.scatter.cell_viewer_view import ScatterCellViewer
+
+    ctx = world.ctx
+    viewer = ScatterCellViewer(world.window, ctx)
+    viewer.resize(420, 700)
+    viewer.show()
+    viewer.show_cell("A01", 1, "2")                                      # the second row of the well: nucleus 2
+    QApplication.processEvents()
+    assert viewer._inspect_btn is not None and viewer._inspect_btn.text() == "Inspect cell"
+    assert viewer._inspect_btn.isVisibleTo(viewer)
+    viewer._inspect_btn.click()                                          # the real control
+    card = ctx.widgets.get("_cell_inspector_card")
+    _until(world, lambda: card._drawn is not None, "the inspector drew")
+    assert focused_cell(ctx).nucleus_id == 2 and "Cell 2" in _texts(card)       # rules out a button that opens another cell
+    assert svc.inspector(ctx).tabWidget("detail") is card
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
+    viewer.show_cell("A01", 0, "1")
+    QApplication.processEvents()
+    assert not viewer._inspect_btn.isVisibleTo(viewer)                   # a 2-D dataset offers no action
+
+
+def test_a_cell_browser_tile_offers_inspect_cell_on_a_right_click(world, monkeypatch):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QContextMenuEvent
+
+    from review.core.cell_focus import focused_cell
+    from review.features.image_browser.cell_browser import controller as cb
+    from review.features.image_browser.cell_browser.collect import CellDescriptor
+
+    ctx = world.ctx
+    desc = CellDescriptor(well="A01", fov="F001", tp_token="0", timepoint_h=0.0, filename="f", nucleus_id="2", row_idx=1,
+                          centroid_row=5.0, centroid_col=5.0)
+    tile = cb._CellThumb(ctx, desc, world.window)
+    chosen = []
+
+    def pick(menu, _pos):
+        chosen.append([a.text() for a in menu.actions()])
+        return menu.actions()[0]
+
+    import widgets.menu_exec as me
+    monkeypatch.setattr(me, "exec_transient_menu", pick)
+    tile.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(3, 3), QPoint(3, 3)))
+    assert chosen == [["Inspect cell"]]
+    card = ctx.widgets.get("_cell_inspector_card")
+    _until(world, lambda: card._drawn is not None, "the inspector drew")
+    assert focused_cell(ctx).nucleus_id == 2
+    # a 2-D dataset: no menu at all
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
+    tile.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(3, 3), QPoint(3, 3)))
+    assert chosen == [["Inspect cell"]]                                  # not asked again
+
+
+def test_a_right_click_on_a_nucleus_in_segmentation_opens_the_inspector_and_a_left_click_does_not(world):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from review.features.image_browser.review_image import controller as ri
+
+    ctx = world.ctx
+    label = ctx.runtime.review_image.label
+    scale = float(ctx.runtime.review_image.scale or 1.0)
+    pm = label.pixmap()
+    off_x, off_y = max(0, (label.width() - pm.width()) // 2), max(0, (label.height() - pm.height()) // 2)
+    mask = label._mask_arr
+    ys, xs = np.nonzero(mask == 1)
+    assert len(ys), "cell 1 is on the plane the page shows"
+    pos = QPointF((xs[0] + 0.5) * scale + off_x, (ys[0] + 0.5) * scale + off_y)
+
+    def press(button):
+        return QMouseEvent(QEvent.MouseButtonRelease, pos, pos, button, button, Qt.NoModifier)
+
+    ri.on_review_image_click(ctx, press(Qt.LeftButton), ri._logger)
+    assert ctx.widgets.get_or_none("_cell_inspector_card") is None       # the left click keeps what it did: focus, not the inspector
+    ri.on_review_image_click(ctx, press(Qt.RightButton), ri._logger)
+    card = ctx.widgets.get("_cell_inspector_card")
+    _until(world, lambda: card._drawn is not None, "the inspector drew")
+    assert "Cell 1" in _texts(card)

@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from review.features.tracking import bundle_compute, controller, roundtrip_compute
+from review.features.tracking import _frame_masks, bundle_compute, controller, roundtrip_compute
 from review.persistence.mask_edits import read_mask_edits
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 
@@ -341,7 +341,6 @@ class ReturnOffer:
         its new one together), the planes it has now and the ones it paints, which are what the editor refused. The sets are
         kept in acquisition indices, which is what the operations name, and turned to plane numbers at the end."""
         from pipeline.zstack import plane_number
-        from review.features.tracking import _frame_masks
 
         mine = [op for op in ops if cls._cell_of(op) == (timepoint, label)]
         have: set[int] = set()

@@ -1071,8 +1071,10 @@ same way, so you never have to pick the inner one:
 - A folder containing an `in/` subfolder → input = that `in/`, output =
   `<selected folder>/out`.
 
-**Each image is one greyscale frame.** A multi-page image is read as its first
-page. An image saved as RGB whose three color planes are identical — a grey
+**Each image is one greyscale frame, or a stack of them.** A multi-page image is a Z stack
+(see [3a. Z stack](#3a-z-stack--how-a-stack-is-measured)): the run turns it into one frame
+by the choice made on the Z stack card, and a run given no Z setting measures its first
+plane. An image saved as RGB whose three color planes are identical — a grey
 frame a program exported as color — is read as that grey frame. An image whose
 color planes differ has no single intensity per pixel, so the field it belongs
 to fails with `… is a color image` in the run's `errors/` folder, naming the
@@ -1395,11 +1397,12 @@ on:
 A **Phase** channel measured on a projection or on the best-focus plane uses its own best-focus plane whatever
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
 contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
-is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
-segmenter, StarDist, Cellpose and the seeded watershed (below); the command line accepts it with a nanowell run too, and refuses each plane separately outright (`Each plane separately is not
-available yet.`).
+is not offered on the card, which has no row for it, and the command line refuses it outright (`Each plane separately is not
+available yet.`). Whole volume runs from the card (above) and from the command line (`--z_handling volume`, with
+`--z_volume_method {3d,linked}`, `--smfish_filter_z {3d,per_plane}`, `--z_step_um` and `--pixel_size_um`) with the classical
+segmenter, StarDist, Cellpose and the seeded watershed, and in a nanowell run.
 
-**What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
+**What a whole-volume run (`--z_handling volume`, the card's *Whole volume (3-D)*) writes per cell.** One row per 3-D cell. Its
 intensity columns cover every voxel of the cell. The columns that describe shape (`area_px` and every `shape_*` column)
 describe the cell's **footprint**: the pixels any of its planes covers, as seen from above; `shape_centroid_row` and `shape_centroid_col` are the mean row and column of the
 cell's voxels. Added to them: `volume_um3` (voxels times the pixel area times the **effective** spacing between the
@@ -1529,10 +1532,12 @@ because its scale shifts even for the same cell's sharpness (see *Per-cell focus
 **Looking through a stack in Review.** A Z bar (a **Show** choice, ‹ › buttons and a slider) lets you look at other planes
 without changing any measurement. It is on Image Browser's Segmentation page, the Playground, the smFISH page and the
 Nanowells page (with **Full resolution**), and the Image Table has the equivalent **Plane** pin; Segmentation, the
-Playground and smFISH share one choice, so stepping one moves the other two; the Nanowells bar and the Image Table's **Plane**
-are each their own page's. The chip over the image says what you are looking at, such as `As measured · max of 11 planes` or
-`Plane 3 of 5 · measured on max projection`, and a plane the run did not measure reads `not measured`. Tracking, the Cell Browser
-and the plots show the image the run measured and have no Z control. A dataset of 2-D images shows no bar and no chip, and neither does an older plate a converter projected: it shows no Z card and reads as 2-D.
+Playground and smFISH share one choice, so stepping one moves the other two; that choice is kept for the session only, is never
+written to the dataset, and is cleared when another dataset is loaded. The Nanowells bar and the Image Table's **Plane**
+are each their own page's. On a whole-volume run the Tracking page's films and track editor have a Z bar as well (one choice
+moves every Tracking window), and a whole-volume Nanowells array has one on its **Full resolution** view. The chip over the image says what you are looking at, such as `As measured · max of 11 planes` or
+`Plane 3 of 5 · measured on max projection`, and a plane the run did not measure reads `not measured`. Cell Browser and the plots show the image the run measured and have no Z control; Tracking
+has none either unless the run measured a whole volume, when its films and editor have a Z bar (see *Stacks: which image Tracking shows*). A dataset of 2-D images shows no bar and no chip, and neither does an older plate a converter projected: it shows no Z card and reads as 2-D.
 
 **A TIFF this installation cannot decode.** A stack stored with a compression whose decoder is missing is named as an install
 problem, not as a bad file: `C03_GFP.tif is stored with LZW compression, which needs the imagecodecs package, and it is not
@@ -1752,8 +1757,8 @@ the measurement shows, not that 60 µm is the best radius: on the CHO 3-D stack 
 15 objects where 120 µm finds 13 (ten cells are there), and 120 µm was equal or better on
 every row measured. 60 µm is the default chosen, and a radius you type, or a saved job
 stored, is used as typed. A command-line run with `--background robust_mesh` and no
-radius now takes the same scaled radius when a pixel size is recorded (it used 100 px
-before), so such a run's settings key changes from what an earlier build recorded. In the
+radius takes the same scaled radius when a pixel size is recorded, so its settings key differs from the key of a run that
+used 100 px. In the
 Image Browser's Playground the Radius box opens on the radius the dataset's run used when it was run with the chosen method, else on the same default, and follows the
 method and the dataset until you type one. The radius a run used, and whether it was scaled, is recorded in
 `pipeline_info.json` (`background_radius`), and an incremental run over wells
@@ -2126,7 +2131,7 @@ skip what is done".
     date, so for those — a plate you last analysed some time ago — **Redo it** is still
     how you make a settings change take effect.
 
-    **Z stacks on the command line.** `--z_handling {max,mean,best_focus,plane}` says what each
+    **Z stacks on the command line.** `--z_handling {max,mean,best_focus,plane,volume}` says what each
     multi-page image is measured on (its maximum or mean projection, its sharpest plane, or one plane
     named by `--z_plane_index`); `--z_range_index A:B` (first to last, inclusive) and `--z_step_every N`
     narrow which planes are considered. The flags count planes from 0; the app shows plane numbers, which
@@ -2137,7 +2142,8 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
-    is refused until it is built, and `--z_handling volume` with Cellpose or tracking (a nanowell run is allowed). A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
+    is refused (`Each plane separately is not available yet.`); `--z_handling volume` measures the whole stack in 3-D
+    (see *3a. Z stack*), with `--z_volume_method`, `--smfish_filter_z`, `--z_step_um` and `--pixel_size_um` beside it. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the
@@ -3611,9 +3617,11 @@ What this means in use:
   answer until an edit that changes which cells count, so a field drawn again
   (another channel, a LUT or zoom change, a new fraction-on threshold) reads
   nothing.
-- **A multi-page image shows its first plane.** Until Z viewing exists, the
-  image viewers show a stack's first plane, the same plane the pipeline
-  measures, not an average of its planes.
+- **A multi-page image shows the image the run measured.** The image viewers
+  decode a stack the way the run reduced it (its maximum or mean projection, its
+  best-focus plane, its one plane, or, for a run given no Z setting, its first
+  plane), never an average over a page's width, and the Z bar steps through the
+  other planes (see *Looking through a stack in Review*).
 - **Live counts say when they cover part of the plate.** QC's "flagged" count,
   the crop's status line and Cell Gating's "Included for analysis" are
   recalculated on every edit, so they count the wells in memory; when those are
@@ -8713,7 +8721,10 @@ words. **Re-measuring** a cell you redrew reads the raw frames the way the run r
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane. On a **whole-volume** run a cell you redrew is re-measured by the run's own 3-D measurement, on the field's stacks corrected
+as the run corrected them, with the Z step and pixel size the run recorded; a label image that is not a stack is refused with the
+reason, never measured on one plane. A run given a blank-well correction, or a nanowell run, cannot be re-measured and says why
+(see *Without the raw images*, below).
 
 #### The tracking files
 
@@ -13776,7 +13787,11 @@ per cell, with overrides persisted to `cell_overrides.json` next to the
 CSVs.
 
 Every column is measured on the one image the run segmented, so intensities, area, shape and smFISH counts all depend on a
-Z stack's handling. `qc_edge_focus` (per-cell focus, when **Measure per-cell focus** is on) is singled out because its scale
+Z stack's handling. A whole-volume run (*Whole volume (3-D)*) has no single image: its row is one 3-D cell, its intensities cover
+every voxel of the cell, `area_px` and the `shape_*` columns describe the cell's footprint seen from above, and it adds
+`volume_um3` (or `volume_vox` when the Z step or the pixel size is not known, never both), `centroid_z_um` (or `centroid_z_index`
+without a Z step), `z_extent_planes` and `qc_touches_z_end`, and, once the smFISH page's *Apply global threshold* has counted an smFISH channel, `<token>_smfish_spots3d` beside the
+voxel count `<token>_smfish_count` (see *3a. Z stack*). `qc_edge_focus` (per-cell focus, when **Measure per-cell focus** is on) is singled out because its scale
 shifts even for the same cell's sharpness: it is on another scale under a projection than under one plane (see *Per-cell focus*). A CSV has no
 plane or projection column; which image a dataset was measured on is the `z` block of `pipeline_info.json` (see *Z stack*).
 

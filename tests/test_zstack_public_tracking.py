@@ -153,9 +153,30 @@ def _check_ran(result: dict, n: int) -> None:
     assert result["n_truth_links"] > 0 and result["n_run_links"] > 0 and result["n_run_links_between_matched"] > 0
 
 
+#: Floors under the short runs' scores, each a little under what the run measured with Trackastra 0.5.3 on CPU (the scores
+#: printed by ``_measure``), so a regression in segmentation, the frames handed to the linker or the reading of its links
+#: fails here rather than only moving a printed number. Measured on 2026-12-20, five timepoints of sequence 01:
+#: max projection 31/48 markers matched (TRA rule), links 15/37 reproduced, 15/15 correct;
+#: whole volume 48/48 matched, links 35/37 reproduced, 35/35 correct.
+FLOORS = {
+    "max": {"detection_recall": 0.6, "recall": 0.35, "precision": 0.95},
+    "volume": {"detection_recall": 0.95, "recall": 0.9, "precision": 0.95},
+}
+
+
+def _check_floors(result: dict) -> None:
+    precision = result["n_run_links_correct"] / result["n_run_links_between_matched"]
+    got = {"detection_recall": result["detection_recall"], "recall": result["recall"], "precision": precision}
+    floors = FLOORS[result["handling"]]
+    assert all(got[k] is not None and got[k] >= floors[k] for k in floors), (
+        f"CHO 01 tracking under --z_handling {result['handling']} fell under its floors: {got} against {floors}")
+
+
 @pytest.mark.timeout(600)
 def test_short_tracking_run_is_scored():
-    _check_ran(_measure(SHORT_TIMEPOINTS), SHORT_TIMEPOINTS)
+    result = _measure(SHORT_TIMEPOINTS)
+    _check_ran(result, SHORT_TIMEPOINTS)
+    _check_floors(result)
 
 
 @pytest.mark.slow
@@ -166,4 +187,6 @@ def test_twenty_timepoints_are_scored():
 
 @pytest.mark.timeout(600)
 def test_short_volume_tracking_run_is_scored_in_three_dimensions():
-    _check_ran(_measure(SHORT_TIMEPOINTS, "volume"), SHORT_TIMEPOINTS)
+    result = _measure(SHORT_TIMEPOINTS, "volume")
+    _check_ran(result, SHORT_TIMEPOINTS)
+    _check_floors(result)

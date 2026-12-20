@@ -38,7 +38,7 @@ class InspectorInputs:
 
 def _text(fig, x: float, y: float, s: str, **kw):
     kw.setdefault("color", theme.Colors.text_secondary)
-    kw.setdefault("fontsize", 8.5)
+    kw.setdefault("fontsize", theme.PlotType.small)
     return fig.text(x, y, s, **kw)
 
 
@@ -93,7 +93,7 @@ def _draw_surface(fig, inp: InspectorInputs) -> None:
     mesh = inp.mesh
     if mesh is None:
         fig.text(0.5, 0.5, "There is no surface to draw for this cell.", ha="center", va="center",
-                 color=theme.Colors.text_secondary, fontsize=9)
+                 color=theme.Colors.text_secondary, fontsize=theme.PlotType.body)
         return
 
     def xyz(m: ic.Mesh) -> np.ndarray:
@@ -121,9 +121,9 @@ def _draw_surface(fig, inp: InspectorInputs) -> None:
         bar = ic.scale_bar_um(float((hi - lo).max()))
         x0, y0, z0 = mid[0] - half, mid[1] - half, mid[2] - half
         ax.plot([x0, x0 + bar], [y0, y0], [z0, z0], color=theme.Colors.text_primary, linewidth=1.5)
-        ax.text(x0 + bar / 2, y0, z0, f"{bar} µm", color=theme.Colors.text_secondary, fontsize=8, ha="center", va="top")
+        ax.text(x0 + bar / 2, y0, z0, f"{bar} µm", color=theme.Colors.text_secondary, fontsize=theme.PlotType.small, ha="center", va="top")
     else:
-        fig.text(0.5, 0.02, ic.SPACING_UNKNOWN_SURFACE, ha="center", color=theme.Colors.text_secondary, fontsize=8)
+        fig.text(0.5, 0.02, ic.SPACING_UNKNOWN_SURFACE, ha="center", color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)
     ax._aw_surface = True
 
 
@@ -132,7 +132,7 @@ def _draw_areas(fig, areas: ic.PlaneAreas, centre_number: int | None) -> None:
     ax.set_facecolor(theme.Colors.plot_bg)
     for spine in ax.spines.values():
         spine.set_color(theme.Colors.hairline)
-    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=8, length=2)
+    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=theme.PlotType.small, length=2)
     for p in areas.planes:
         if p.state == ic.OCCUPIED:
             ax.bar(p.number, p.area, width=0.7,
@@ -144,10 +144,10 @@ def _draw_areas(fig, areas: ic.PlaneAreas, centre_number: int | None) -> None:
     numbers = [p.number for p in areas.planes]
     ax.set_xticks(numbers if len(numbers) <= 12 else numbers[:: max(1, len(numbers) // 8)])
     ax.set_ylim(bottom=0)
-    ax.set_ylabel(areas.unit, color=theme.Colors.text_secondary, fontsize=8)
+    ax.set_ylabel(areas.unit, color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)
     skip = ic.skip_sentence(areas.skipped)
     if skip:
-        fig.text(0.04, 0.12, skip, color=theme.Colors.warn, fontsize=8.5)
+        fig.text(0.04, 0.12, skip, color=theme.Colors.warn, fontsize=theme.PlotType.small)
 
 
 def draw_inspector(fig, inp: InspectorInputs) -> dict:
@@ -164,24 +164,24 @@ def draw_inspector(fig, inp: InspectorInputs) -> dict:
     for sub in (head, tri, surf, bars, nums):
         sub.patch.set_facecolor(theme.Colors.plot_bg)
 
-    _text(head, 0.03, 0.62, ic.title(data.nucleus_id), color=theme.Colors.text_primary, fontsize=12, fontweight="bold")
+    _text(head, 0.03, 0.62, ic.title(data.nucleus_id), color=theme.Colors.text_primary, fontsize=theme.PlotType.title, fontweight="bold")
     _text(head, 0.03, 0.18, ic.subtitle(data.well, data.fov, data.tp))
 
     triplet = draw_side_views(tri, triplet_inputs(data, inp.phone))
 
     _draw_surface(surf, inp)
-    _text(surf, 0.03, 0.02, ic.hint(inp.buttons_only), fontsize=8)
+    _text(surf, 0.03, 0.02, ic.hint(inp.buttons_only), fontsize=theme.PlotType.small)
     note = ic.neighbours_note(inp.left_out) if inp.show_neighbours else ""
     if note:
-        _text(surf, 0.03, 0.09, note, fontsize=8)
+        _text(surf, 0.03, 0.09, note, fontsize=theme.PlotType.small)
 
     centre = data.plane_numbers[data.centre_page] if 0 <= data.centre_page < len(data.plane_numbers) else None
-    _text(bars, 0.03, 0.9, "Area on each plane", color=theme.Colors.text_primary, fontsize=9)
+    _text(bars, 0.03, 0.9, "Area on each plane", color=theme.Colors.text_primary, fontsize=theme.PlotType.body)
     _draw_areas(bars, areas, centre)
 
     rows = ic.measurement_rows(data, areas)
     y = 0.9
-    _text(nums, 0.03, y, ic.RUN_VALUES, color=theme.Colors.text_primary, fontsize=9)
+    _text(nums, 0.03, y, ic.RUN_VALUES, color=theme.Colors.text_primary, fontsize=theme.PlotType.body)
     lines = [ic.RUN_VALUES]
     for label, value in rows:
         y -= 0.13

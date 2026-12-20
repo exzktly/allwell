@@ -16,6 +16,16 @@
 #   scripts/test_slow.sh --batch 1          # one file per process (safest)
 #   scripts/test_slow.sh --shard 3/6        # shard 3 of 6, for a CI matrix
 #   scripts/test_slow.sh -k threshold       # extra args go to pytest
+#   scripts/test_slow.sh --only tests/test_every_page_renders.py --batch 1 -k "cho-desk"
+#                                           # just that file, with a selection of its cases
+#
+# tests/test_every_page_renders.py is not in the round-robin: on its own it is about
+# 78 minutes of work on four CPUs (42 app constructions, each in a process of its own),
+# which no shard's batch cap holds, and it twice ended `no report written (exit 124)`
+# in a shard. It is run through `--only`, a dataset (or a few screens of one) per
+# process, which is how `.github/workflows/slow-lane.yml` splits it across runners.
+# Locally, run the whole of it with
+# `scripts/test.sh tests/test_every_page_renders.py -m ""`.
 #
 # Exit status: 0 only when every batch produced a report with no failures and
 # no errors. A batch that crashes before writing its report fails the run — that
@@ -41,10 +51,14 @@ SHARD_TOTAL=1
 # --timeout=300 below, so this only has to catch the signal-proof C-level case —
 # which means erring high costs nothing and erring low fails green batches.
 BATCH_TIMEOUT="${SLOW_BATCH_TIMEOUT:-1800}"
+# Files the round-robin leaves out, each run through `--only` instead (see the header).
+SEPARATE_FILES=(tests/test_every_page_renders.py)
+ONLY=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --batch) BATCH="$2"; shift 2 ;;
+        --only) ONLY="$2"; shift 2 ;;
         --shard)
             SHARD_INDEX="${2%%/*}"
             SHARD_TOTAL="${2##*/}"
@@ -69,16 +83,32 @@ rm -f ".coverage.slow-${SHARD_INDEX}-"*
 # Discover the lane from pytest's own marker rather than by grepping for fixture
 # names: conftest.py applies `slow` by fixture closure, so the marker is the only
 # thing that knows the real membership.
-echo "Collecting the slow lane..."
-mapfile -t ALL_FILES < <(
-    python -m pytest -m slow --collect-only -q 2>/dev/null \
-        | grep -oP '^\s*<Module \K[^>]+' \
-        | sort -u
-)
+if [[ -n "$ONLY" ]]; then
+    # One named file, whatever its cases' selection (`-k`, after the options) is.
+    ALL_FILES=("${ONLY#tests/}")
+else
+    echo "Collecting the slow lane..."
+    mapfile -t ALL_FILES < <(
+        python -m pytest -m slow --collect-only -q 2>/dev/null \
+            | grep -oP '^\s*<Module \K[^>]+' \
+            | sort -u
+    )
 
-if [[ ${#ALL_FILES[@]} -eq 0 ]]; then
-    echo "ERROR: collected no slow test files — collection itself failed." >&2
-    exit 1
+    if [[ ${#ALL_FILES[@]} -eq 0 ]]; then
+        echo "ERROR: collected no slow test files — collection itself failed." >&2
+        exit 1
+    fi
+
+    # Take out the files that are run through `--only`.
+    KEPT=()
+    for f in "${ALL_FILES[@]}"; do
+        skip=0
+        for sep in "${SEPARATE_FILES[@]}"; do
+            [[ "tests/$f" == "$sep" ]] && skip=1
+        done
+        (( skip )) || KEPT+=("$f")
+    done
+    ALL_FILES=("${KEPT[@]}")
 fi
 
 # Deal out files round-robin so each shard gets a mix of cheap and expensive

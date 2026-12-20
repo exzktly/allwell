@@ -29823,7 +29823,8 @@ help while `qtbot` still holds the app).
    against each copy.
 
 **The slow lane runs on demand, not on PRs and not on a schedule** —
-`.github/workflows/slow-lane.yml`, six sharded runners, dispatched by hand from
+`.github/workflows/slow-lane.yml`, six round-robin shards plus eight runners for the
+every-page test (below), dispatched by hand from
 the Actions tab or started by pushing a commit to a `slow-lane/<name>` branch
 (the route for a session that may push but may not dispatch workflows; no
 ordinary branch matches it); `scripts/test_slow.sh` runs the same lane locally. It is not a
@@ -29832,6 +29833,23 @@ profile is fragile under parallel load. It exists because the ~270 tests it
 covers previously had *no* automated coverage anywhere, so a test could sit red
 indefinitely with nothing to report it — several did, each one a `ctx`-taking
 function called with the raw app from the day that function migrated.
+
+**The every-page test has runners of its own.** `tests/test_every_page_renders.py` is
+42 app constructions (six datasets × seven screens), about 78 minutes of work on four
+CPUs, more than a shard's 30-minute batch cap (`SLOW_BATCH_TIMEOUT`), so
+`scripts/test_slow.sh` leaves it out of the round-robin (`SEPARATE_FILES`) and runs it
+through `--only tests/test_every_page_renders.py -k <cases>`. `slow-lane.yml`'s matrix
+has one entry per dataset (`mini`, `nanowell`, `images`, `stacks`, `tracked`: seven cases
+each) and three for `cho` (three, two and two cases), each with its own batch and job
+cap. The caps assume a two-CPU runner takes twice the four-CPU time, which has not been
+measured: ~21 minutes for a dataset's three waves of three cases, ~24 for `cho`'s widest
+slice, caps at about twice that. The selection is by case id (`<dataset>-<screen>`), so a
+dataset or screen added to `tests/_page_datasets.py` / `tests/_screens.py` needs an entry;
+`tests/test_the_slow_lane_splits_the_page_tour.py` fails until every case is selected by
+exactly one runner and a batch cap leaves room for the job's setup. The runners set
+`ALLWELL_PUBLIC_DATA_REQUIRED=1`, so a `cho` archive that cannot be fetched fails rather
+than skips. `test_the_design_pending_findings_still_fire` reads every case at once and so
+cannot run on a slice; the runners deselect it, and a whole local run is where it runs.
 
 It used to also fire on a 04:00 UTC cron, which is where "run it by hand" came
 from being advice rather than the only route. Six shards of up to 75 minutes ran

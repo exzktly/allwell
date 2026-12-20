@@ -53,19 +53,50 @@ concurrency:
 
 jobs:
   slow:
-    name: pytest (slow lane) ${{ matrix.shard }}/6
+    name: pytest (slow lane) ${{ matrix.name }}
     runs-on: ubuntu-latest
-    # A shard runs ~14 of the 82 files, and app construction dominates: the
-    # heaviest single batch measured ~12 minutes on its own. 75 leaves a shard
-    # that draws two expensive batches room to finish rather than being cut off
-    # mid-run, which would report as a failure.
-    timeout-minutes: 75
+    # Two kinds of entry share this job (the matrix below). A round-robin shard runs ~14 of the
+    # ~80 files, and app construction dominates: the heaviest single batch measured ~12 minutes
+    # on its own, so 75 leaves a shard that draws two expensive batches room to finish rather
+    # than being cut off mid-run, which would report as a failure.
+    #
+    # An every-page entry runs one slice of tests/test_every_page_renders.py (the `-k`), with a
+    # cap sized from that slice's cases (the matrix comment says how).
+    timeout-minutes: ${{ matrix.job_minutes }}
     strategy:
-      # One shard's failure should not cancel the others — we want the full
+      # One entry's failure should not cancel the others — we want the full
       # picture from a dispatched run, not the first casualty.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        include:
+          - { name: "1/6", shard: 1, artifact: "shard-1", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "2/6", shard: 2, artifact: "shard-2", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "3/6", shard: 3, artifact: "shard-3", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "4/6", shard: 4, artifact: "shard-4", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "5/6", shard: 5, artifact: "shard-5", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "6/6", shard: 6, artifact: "shard-6", job_minutes: 75, batch_seconds: 1800 }
+          # tests/test_every_page_renders.py is not dealt to a shard (scripts/test_slow.sh leaves it
+          # out): 6 datasets x 7 screens is 42 app constructions, each in a process of its own, about
+          # 78 minutes on four CPUs three at a time, and a shard's batch cap is 30 minutes — it
+          # ended `no report written (exit 124)` there twice. So each dataset is a runner of its
+          # own, selected by `-k` on the case ids (`<dataset>-<screen>`), and each runs its cases
+          # three at a time (PARALLEL_CASES), which on a two-CPU runner is crowded.
+          #
+          # The sizing assumes a two-CPU runner takes twice the four-CPU time (not measured), from
+          # CLAUDE.md §2: the first five datasets are ~7,500 s of work for 35 cases, so a dataset's
+          # seven cases are three waves of ~210 s on four CPUs, ~420 s on two: ~21 minutes, with
+          # ~5 minutes of setup. `cho` was measured at 2,142 s for its seven cases on four CPUs
+          # (three waves of ~714 s), ~24 minutes for one wave of three cases on two, so its
+          # cases are dealt three, two and two. Each batch cap is about twice the estimate and the
+          # job's cap is the batch's plus the setup and the upload.
+          - { name: "every page: mini", artifact: "mini", every_page_k: "mini-", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: nanowell", artifact: "nanowell", every_page_k: "nanowell-", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: images", artifact: "images", every_page_k: "images-", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: stacks", artifact: "stacks", every_page_k: "stacks-", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: tracked", artifact: "tracked", every_page_k: "tracked-", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: cho 1/3", artifact: "cho-1-3", every_page_k: "cho-desk or cho-phone-upright or cho-phone-sideways", job_minutes: 60, batch_seconds: 3000 }
+          - { name: "every page: cho 2/3", artifact: "cho-2-3", every_page_k: "cho-phone-duo-upright or cho-phone-duo-sideways", job_minutes: 60, batch_seconds: 3000 }
+          - { name: "every page: cho 3/3", artifact: "cho-3-3", every_page_k: "cho-phone-duo-folded or cho-phone-tablet-sideways", job_minutes: 60, batch_seconds: 3000 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -110,16 +141,31 @@ jobs:
           # alone reports every full-app-only module as unreached, and acting on
           # that list would delete live code.
           ALLWELL_COVERAGE: ${{ inputs.coverage && '1' || '' }}
+          SLOW_BATCH_TIMEOUT: ${{ matrix.batch_seconds }}
+          # A page tour whose public archive could not be fetched must fail, not skip, or the
+          # cho runners would be green having rendered nothing.
+          ALLWELL_PUBLIC_DATA_REQUIRED: ${{ matrix.every_page_k && '1' || '' }}
+          EVERY_PAGE_K: ${{ matrix.every_page_k }}
+          SHARD: ${{ matrix.shard }}
+          BATCH: ${{ github.event.inputs.batch || '2' }}
         run: |
-          scripts/test_slow.sh \
-            --shard ${{ matrix.shard }}/6 \
-            --batch ${{ github.event.inputs.batch || '2' }}
+          if [[ -n "$EVERY_PAGE_K" ]]; then
+            # `design_pending` is the one test that reads every case at once (its entries
+            # may fire on any dataset), so a slice cannot judge it; the whole file run
+            # locally does.
+            scripts/test_slow.sh \
+              --only tests/test_every_page_renders.py --batch 1 \
+              -k "($EVERY_PAGE_K) and not design_pending"
+          else
+            scripts/test_slow.sh --shard "$SHARD/6" --batch "$BATCH"
+          fi
       - name: Upload coverage data
-        if: always() && inputs.coverage
+        if: always() && inputs.coverage && matrix.shard
         uses: actions/upload-artifact@v4
         with:
-          name: slow-lane-coverage-shard-${{ matrix.shard }}
-          # One file per shard, combined against the fast lane's locally.
+          name: slow-lane-coverage-${{ matrix.artifact }}
+          # Only the round-robin shards: the every-page cases run in subprocesses of their own,
+          # so a runner of those has no coverage data to send. One file per shard, combined against the fast lane's locally.
           # ``relative_files`` is on in pyproject, so a runner's checkout path
           # does not make these a different set of files from anyone else's.
           path: .coverage*
@@ -129,7 +175,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: slow-lane-reports-shard-${{ matrix.shard }}
+          name: slow-lane-reports-${{ matrix.artifact }}
           path: .pytest-slow-reports/
           # The report directory is dot-prefixed, so every path under it counts
           # as hidden and upload-artifact@v4 skips it by default — the run then

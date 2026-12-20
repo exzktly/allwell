@@ -20,6 +20,7 @@ from PySide6.QtGui import QImage, QPixmap
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import mask_signature
+from review.data import volume_mask
 from review.data.volume_mask import clear_edited, is_volume, look_only, open_on_plane, shown_plane
 from review.domain.z_view import (
     EDIT_LOOK_ONLY, NO_FOCUS_RECORD, NO_MEASURED_IMAGE, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
@@ -433,7 +434,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
         # Tracking feature is in the build; the original image otherwise.
-        center_int = volume_view.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
+        center_int = volume_mask.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
         padded = _np.pad(center_int, 1, mode="constant", constant_values=0)
         center = padded[1:-1, 1:-1]
         boundary = (center > 0) & (

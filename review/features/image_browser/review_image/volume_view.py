@@ -9,9 +9,8 @@ from __future__ import annotations
 import numpy as np
 
 from review.core.z_bar_view import NO_MEASURED_IMAGE  # noqa: F401  (the one wording, shared with the Nanowells page)
-from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data import volume_mask
-from review.data.volume_mask import edited_stack, footprints, is_volume, plane_slice, shown_plane
+from review.data.volume_mask import footprints, is_volume, plane_slice, shown_plane
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
 from review.domain.z_view import edit_notice
 
@@ -40,24 +39,6 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
     if found is None:
         return None, None, why_undecodable(ctx, mask_ref, None)
     return found[0], found[1], ""
-
-
-def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
-    """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.
-
-    A plane of a whole volume is the page of the **edited whole stack** (:func:`review.data.volume_mask.edited_stack`), kept per
-    field so stepping the Z bar does not apply the corrections again. Anything else (a projection, a dataset of 2-D images, a
-    well with no corrections file, a stack that does not decode, a plane the stack does not hold) goes through the seam as it
-    is, or is returned as it is when nothing could change it."""
-    if plane is None or mask_ref is None:
-        return edit_frame_mask(ctx, well, fov, tp, labels)
-    if mask_signature(ctx, well) is None:
-        return labels                                  # no corrections file for the well: nothing to apply, nothing to keep
-    found = edited_stack(ctx, mask_ref, well, fov, tp)
-    if found is None:
-        return edit_frame_mask(ctx, well, fov, tp, labels)
-    edited, planes = found
-    return edited[planes.index(int(plane))] if int(plane) in planes else labels
 
 
 def armed_note(ctx, shown: tuple | None) -> str:

@@ -627,7 +627,7 @@ def test_as_measured_is_not_offered_for_a_volume_with_a_real_page(world):
     """The Show list of a whole-volume dataset has no *As measured*: the entry is greyed with the reason and left out of the list."""
     from PySide6.QtCore import Qt
 
-    from review.features.image_browser.review_image.volume_view import NO_MEASURED_IMAGE
+    from review.domain.z_view import NO_MEASURED_IMAGE
 
     combo = world.ctx.widgets.get("_review_image_z_bar").show_combo
     assert combo.itemText(0) == "As measured"

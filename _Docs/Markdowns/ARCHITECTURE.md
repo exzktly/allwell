@@ -19333,7 +19333,7 @@ projection is the maximum of the planes' labels plus the stack itself, from whic
 `FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor
 edits the plane on show through V5's API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
 cell's label is minted against the whole original stack (`_frame_masks.original_stack`), the preview judges the whole edited stack
-with each page's acquisition plane (`mask_preview_compute.preview(..., planes_of)`), and under a projection the mask tools are
+with each page's acquisition plane (`mask_preview_compute.preview(..., planes_of)`), an erase sends a `delete` with no plane (it removes the cell from every plane) and says so with `volume_mask.delete_note`, the sentence Segmentation's delete says (`_frame_masks.delete_note`), and under a projection the mask tools are
 disabled with `z_note_compute.PROJECTION_EDIT` (the link tools stay). `film_compute.enlarge` and `outline_and_halo` stay two-dimensional:
 they are given one plane's crop.
 `z_note_compute.measured_z_note` (`frame_load.field_chip` for the view shown, given the acquisition record's numbering of a cut dataset and the

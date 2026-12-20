@@ -82,6 +82,16 @@ def edited_stack(ctx, cache: dict, well: str, fov: str, timepoint: str,
     return found
 
 
+def delete_note(ctx, cache: dict, well: str, fov: str, timepoint: str, label: int) -> str:
+    """`` Delete removes the cell from every plane (4 to 8).`` for cell *label* of a field-frame, said with an erase in a whole-volume
+    run (``""`` elsewhere): an erase sends a ``delete`` with no plane, and the writer removes the cell from every plane, which is
+    what Segmentation's delete says in the same words (``review.data.volume_mask.delete_note``)."""
+    if not volume_mask.is_volume(ctx):
+        return ""
+    _prime(ctx, cache, well)
+    return volume_mask.delete_note(ctx, frame_load.mask_ref(cache, well, timepoint, fov), label)
+
+
 @dataclass(frozen=True)
 class ShownMask:
     """The label image a frame is drawn and picked from, and, for a projection, the stack its footprints are drawn from."""

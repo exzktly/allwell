@@ -123,3 +123,19 @@ def test_a_projection_is_outlined_in_the_editor_on_the_look_only_dash(qtbot, tmp
     drawn = np.array([[editor.outline_ink_at(r, c) is not None for c in range(width)] for r in range(height)])
     assert solid.any() and (solid & ~dash).any()                                 # the premise: the dash leaves out part of the footprint outline
     assert np.array_equal(drawn, solid & dash)                                   # drawn on exactly the dash, over exactly the footprints
+
+
+def test_erasing_a_cell_on_a_volume_says_it_leaves_every_plane_in_segmentations_words(qtbot, tmp_path):
+    ctx, ds, editor, driver = _editor_on_page(qtbot, tmp_path, 1)
+    before, _planes = _stack(ctx)
+    assert [p for p in range(5) if (before[p] == 1).any()] == [0, 1, 2]            # cell 1: acquisition planes 1, 3 and 5, numbered 2 to 6
+    driver.tool("Erase cell")
+    driver.click(8.5, 8.5)
+    (op,) = _saved(ds)
+    assert (op["op"], op["label"]) == ("delete", 1) and "plane_index" not in op     # the whole cell, on no plane
+    assert editor.message_text() == "Erased cell 1. Delete removes the cell from every plane (2 to 6). Cell 1 was removed."     # the editor's own report follows
+    assert volume_mask.delete_note(ctx, _mask_ref(ctx, TP0), 1).strip() in editor.message_text()      # Segmentation's own sentence
+    after, _planes = _stack(ctx)
+    assert not (after == 1).any()                                                  # and it did: no plane holds the cell
+    assert editor.tools().undo()
+    assert editor.message_text().startswith("Undone: erased cell 1.") and "Delete removes" not in editor.message_text()                       # the note is not part of the edit's own words

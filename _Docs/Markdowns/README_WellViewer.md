@@ -8704,8 +8704,9 @@ the plane; on a plane it does not occupy, the film marks where the cell is with 
 footprint, so the track can still be followed through the planes; a plane the run did not measure shows its image with no
 outlines at all. A *Max* or *Mean* projection draws each tracked cell's whole
 footprint with a **dashed** outline and is look-only: the editor's drawing tools are off with the note `Edit masks on a plane, in
-Image Browser ▸ Segmentation.`, while linking and cutting tracks still work. In the editor, on a plane, drawing, redrawing or
-erasing a cell changes that plane of the cell (erasing removes the whole cell). A dataset of flat (2-D) images shows no such
+Image Browser ▸ Segmentation.`, while linking and cutting tracks still work. In the editor, on a plane, drawing or redrawing a
+cell changes that plane of the cell; erasing a cell removes it from every plane, and the editor says so as Segmentation does
+(`Delete removes the cell from every plane (4 to 8).`). A dataset of flat (2-D) images shows no such
 words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first

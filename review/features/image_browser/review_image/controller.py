@@ -32,6 +32,7 @@ from review.core.ui_helpers import norm_timepoint
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
+from review.data.volume_mask import look_only
 from review.features.image_browser.review_image import volume_view
 import numpy as _np
 
@@ -518,7 +519,7 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
                 # The cell's numbers were measured on the measured image: while a plane or a projection is shown the
                 # pixel value above is the shown pixel's, and these are not (§6.4 rule 3).
                 view = getattr(getattr(ctx.state, "image_view", None), "z_view", None)
-                extra = f"  {MEASURED_PREFIX if view is not None and volume_view.look_only(ctx, view) else ''}cell:{nid}"
+                extra = f"  {MEASURED_PREFIX if view is not None and look_only(ctx, view) else ''}cell:{nid}"
                 mfi_by_nid = ctx.state.review_image.mfi_by_nid or {}
                 mfi = mfi_by_nid.get(nid)
                 if mfi is not None:

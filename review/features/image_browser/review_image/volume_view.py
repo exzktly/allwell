@@ -9,9 +9,10 @@ from __future__ import annotations
 import numpy as np
 
 from review.data.mask_source import edit_frame_mask, mask_signature
-from review.data.volume_mask import cell_plane_span, clear_edited, edited_stack, footprints, is_volume, look_only, open_on_plane, plane_slice, shown_plane, stack_of  # noqa: F401
+from review.data import volume_mask
+from review.data.volume_mask import edited_stack, footprints, is_volume, plane_slice, shown_plane
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
-from review.domain.z_view import NO_MEASURED_IMAGE, delete_notice, edit_notice  # noqa: F401
+from review.domain.z_view import edit_notice
 
 
 def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_undecodable) -> tuple:
@@ -84,15 +85,8 @@ def armed_note(ctx, shown: tuple | None) -> str:
 
 
 def delete_note(ctx, fov: str, tp: str, nid: int) -> str:
-    """`` Delete removes the cell from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere. The
-    planes are the cell's voxels' in the label stack, not the cell table's ``z_extent_planes``, so the sentence and the table
-    cannot disagree about where the cell is."""
-    from review.data.dataset_dims import source_planes
-
+    """:func:`review.data.volume_mask.delete_note` for the field-frame of *fov* and *tp* the page resolves: `` Delete removes the cell
+    from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere."""
     if not is_volume(ctx):
-        return ""
-    mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)[1]
-    if mask_ref is None:
-        return ""
-    span = cell_plane_span(mask_ref, int(nid), source_planes(ctx)[0])
-    return "" if span is None else " " + delete_notice(*span)
+        return ""                  # no refs are resolved for a dataset of 2-D images
+    return volume_mask.delete_note(ctx, review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)[1], nid)

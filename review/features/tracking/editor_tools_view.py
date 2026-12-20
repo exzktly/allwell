@@ -616,7 +616,9 @@ class EditorTools:
             self._show_picks()
             self._say(f"Cell {label} picked. Click around its new edge.")
         elif tool == tc.ERASE:
-            self._commit(tc.MASK, [self._mask_op("delete", tp, label=label)], f"Erased cell {label}.")
+            editor = self._editor
+            note = _frame_masks.delete_note(editor.ctx, editor._cache, editor.well, editor.fov, tp, label)   # read before the cell is gone
+            self._commit(tc.MASK, [self._mask_op("delete", tp, label=label)], f"Erased cell {label}.", said=note)
         elif tool == tc.MERGE:
             self.picks = [v for v in self.picks if v != label] if label in self.picks else [*self.picks, label]
             self._show_picks()
@@ -863,9 +865,10 @@ class EditorTools:
         else:
             trc.apply_track_ops(editor.ctx, editor.well, ops)
 
-    def _commit(self, kind: str, ops: list[dict], words: str) -> bool:
+    def _commit(self, kind: str, ops: list[dict], words: str, *, said: str = "") -> bool:
         """Preview *ops*, and save them only when the preview applies every one (row U5). A refusal is shown with its reason
-        and nothing is written. Returns whether they were saved."""
+        and nothing is written. *said* follows *words* in what is shown (not in the history's words, which Undo repeats). Returns whether they were
+        saved."""
         if self._dataset_moved():
             return False
         report = self._preview(kind, ops)
@@ -881,7 +884,7 @@ class EditorTools:
             return False
         self.history.saved(tc.Entry(kind, tuple(ops), words))
         self._refused = False
-        self._finished(words + (tc.removed_words(report) if kind == tc.MASK else ""))
+        self._finished(words + said + (tc.removed_words(report) if kind == tc.MASK else ""))
         return True
 
     def _finished(self, words: str) -> None:

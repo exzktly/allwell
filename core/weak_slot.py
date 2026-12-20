@@ -22,6 +22,8 @@ def weak_ctx_slot(ctx: Any, handler: Callable[..., Any]) -> Callable[..., None]:
 
     The returned callable accepts exactly the arguments the signal emits, so it connects where ``lambda a, b: handler(ctx, a, b)``
     did. *handler* must not itself close over *ctx* (a module-level function taking it as the first argument).
+    *ctx* must support weak references: a ``ViewerContext`` does, a ``types.SimpleNamespace`` stand-in does not and raises
+    ``TypeError`` here, at connect time.
     """
     ref = weakref.ref(ctx)
 

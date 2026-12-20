@@ -150,3 +150,27 @@ def test_the_focus_chip_and_the_z_line_do_not_keep_the_window(qtbot, qapp):
     ref = _dispose(ctx, qapp)
     del ctx, window, parent, band
     assert _collected(ref), "the deleted window's context is still held by the focus chip's or the z line's bus connection"
+
+
+def test_the_weakly_named_connections_still_deliver_while_the_window_lives(qtbot, tmp_path, qapp):
+    """The other wrong implementation: a weak slot that never calls its handler frees the window too.
+
+    The Cell Browser loader's ``page_finished`` must still finish the page (clear ``loading_page``), and the inspector's
+    ``closeRequested`` must still close it (clear ``wanted``), through the connections this file holds weak.
+    """
+    from review.core import inspector_service
+    from tests._spec_pages import SPEC_PAGES
+
+    build, views_of, *_rest = SPEC_PAGES["review.features.image_browser.cell_browser.controls"]
+    ctx = build(qtbot, tmp_path)
+    views_of(ctx)[0][1]()
+    pump(qapp, 10, 50)
+    runtime = ctx.runtime.cell_browser
+    runtime.state.loading_page = True
+    runtime.loader.page_finished.emit({"gen": runtime.gen or 0})
+    assert runtime.state.loading_page is False, "the loader's page_finished no longer reaches the controller"
+
+    h = inspector_service.host(ctx)
+    h.wanted = True
+    h.inspector.closeRequested.emit()
+    assert h.wanted is False, "the inspector's closeRequested no longer reaches close()"

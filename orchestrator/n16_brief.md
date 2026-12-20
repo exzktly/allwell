@@ -1,0 +1,11 @@
+# N16 — the Array view raises in a short window
+
+Work in /home/user/allwell/.claude/worktrees/n16 (local branch n16, from origin/zstack/pr-next). Push after every commit: timeout 110 git push origin n16:zstack/n16.
+Read /tmp/claude-0/s/965629431244/scratchpad/round_brief.md, the tracker row N16, and finding 5 of /tmp/claude-0/s/965629431244/scratchpad/c4_review1.txt. Probe: /tmp/claude-0/s/965629431244/scratchpad/probe_small_window.py (a pytest file; copy into tests/ temporarily and run with -m "" -s; delete it before committing).
+
+Defect (pre-existing, also on origin/main): Nanowells ▸ Array view, window 836x409 at any dpi (836x500 at dpi 200, this container's matplotlibrc): review/features/nanowell/renderer.py _array_axes calls fig.add_axes with a negative height, because top = 1 - 22/fig_pt and the footer-based bottom cross; nothing clamps them. Traceback: controller.redraw → draw_array → renderer.render_array → _array_axes → "ValueError: Width and height specified must be non-negative"; the user sees "Nanowells: the page could not be drawn".
+
+Fix at the cause: when the canvas is too short for the header and footer, the axes must still get a positive height (e.g. clamp and let the footer/header shrink or be dropped, the way sibling renderers in the app handle a short canvas — search for how other renderers clamp add_axes rectangles and reuse that helper if one exists; do not copy logic). Never draw a degraded figure silently: if text is dropped for lack of room, the figure must still say something is missing only if the app's existing convention does so; follow the sibling renderers.
+Test: a renderer-level test (no full app) that renders the array at a figure size equivalent to the 89 px canvas under both dpi 100 and 200, asserts no raise and a positive axes height; mutation: remove the clamp → the test fails with the ValueError/AssertionError. Plus run the probe once at 836x409 with an empty MATPLOTLIBRC (CI's dpi) and with the container's, and report.
+Run: the nanowell renderer's test files and their importers (find them), the guard family as a set, ruff. ALLWELL_TEST_WORKERS=1, one pytest at a time; full-app files only with -m "" alone. Never a whole lane. No new user-visible wording unless unavoidable (quote it). Update ARCHITECTURE if it describes the array layout.
+Report items with evidence and final commit hash.

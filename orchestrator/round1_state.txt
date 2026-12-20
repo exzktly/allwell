@@ -418,3 +418,7 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [06:09] USER: before the slow-lane run, review the last 10 days of PRs and decide whether new slow-lane tests are needed for cell tracking or 3-D work; if so build them first. Opus survey agent started.
 [06:16] Slow-coverage survey -> rows C0-C4 (9d7356d51). Starting C0 (worktree .claude/worktrees/c0, branch c0w -> push zstack/c0) and C4 (c4 -> zstack/c4). C1/C3 wait for K8; C2 after K8.
 [06:34] C0 review REJECT (guard ignores -k suffix, no at-least-one check, docs). c0_fix.md; Sonnet r2 in worktree c0r2.
+[06:36] C4 review REJECT (volume Full resolution gap → N15 row; tests 1/4 weak; N16 pre-existing short-window). Q154 pending for 9am, default taken. N15 Sonnet started (worktree n15). C4 r2 waits on N15.
+[06:37] C0 r2 6e2a6e80e verified inline (mutation bites, 18 passed), merged, C0 done.
+[06:43] K8 r3 done e21aca67e; Opus re-review next.
+[06:48] N15 built 20f22cb61; Opus review started. New string pending: 'Located on phase, best-focus plane · showing GFP as measured (best-focus plane) · measured as a whole volume'.

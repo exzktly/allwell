@@ -57,6 +57,8 @@ class CellBrowserState:
     #: A page is being composed by the worker; "Load next" is greyed meanwhile.
     loading_page: bool = False
     cells: list[CellDescriptor] = field(default_factory=list)
+    #: Generate has run, so an empty ``cells`` is a result (an edit may bring a cell back), not a gallery never made.
+    generated: bool = False
     loaded: int = 0
     #: Tiles that could not be drawn for a reason the loader named (``frame_notes``): sentence -> how many.
     unshown: dict[str, int] = field(default_factory=dict)

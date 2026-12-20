@@ -22,6 +22,7 @@ from review.features.image_browser.cell_browser.collect import (
     Criterion,
     SortKey,
     collect_cells,
+    gallery_source_wells,
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
 from review.features.image_browser.review_image._navigate import show_in_segmentation
@@ -187,6 +188,7 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     if len(cells) > MAX_TOTAL:
         cells = cells[:MAX_TOTAL]
     st.cells = cells
+    st.generated = True
     st.loaded = 0
     st.unshown = {}
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
@@ -361,30 +363,48 @@ def redraw_outlines(ctx, well: str) -> None:
     Generate. This collects with the criteria, pickers, sort and source of the last Generate (the cell collection reads
     the held frame, which the landing has already replaced), keeps as many tiles loaded as the list's change in length
     allows, and asks the worker for them in one batch under a new generation so a page still being composed is dropped.
-    Nothing is done for a gallery not built, empty, or showing no cell of *well*.
+    Nothing is done for a gallery not built, one never generated, or one whose source wells do not include *well*.
+    The gallery may be empty (its last cell was just erased): that is what brings a withdrawn erase back.
     """
     cb = ctx.runtime.cell_browser
     st = cb.state
-    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None or st.loaded <= 0:
+    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None:
         return
-    if well not in {getattr(c, "well", None) for c in st.cells[:st.loaded]}:
+    if not (st.generated or st.loaded > 0) or well not in gallery_source_wells(ctx, st):
         return
-    old_n = len(st.cells)
+    old = st.cells
     cells = collect_cells(ctx, st.criteria, st.timepoints, st.fovs, st.sort_keys, live_sync=True)
     st.n_matched = len(cells)
     st.cells = cells[:MAX_TOTAL]
-    st.loaded = min(len(st.cells), max(0, st.loaded + len(st.cells) - old_n))
+    st.loaded = min(len(st.cells), max(0, st.loaded + len(st.cells) - len(old)))
     shown = st.cells[:st.loaded]
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
     _update_count(ctx)
     if not shown:
+        # Nothing to compose, so no page is coming to re-enable the buttons or to say why the grid is empty.
         st.loading_page = False
+        _set_apply_busy(ctx, False)
+        _set_status(ctx, _empty_gallery_hint(st))
+        _sync_empty_state(ctx)
         return
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
     st.loading_page = True
     refresh_controls(ctx)
+
+
+def _cell_identity(c) -> tuple:
+    return (c.well, c.fov, c.tp_token, str(c.nucleus_id))
+
+
+def _loaded_after_recollect(was_shown, cells, fallback: int) -> int:
+    """How many of the re-collected *cells* are loaded: up to and including the last cell that was on screen and is
+    still listed, so a cell erased (or brought back) past the loaded tiles changes no tile count, and one inside them
+    does. With none of the tiles on screen left, *fallback* (the old count, or a first page) capped at the list."""
+    shown = {_cell_identity(c) for c in was_shown}
+    last = max((i for i, c in enumerate(cells) if _cell_identity(c) in shown), default=None)
+    return min(len(cells), fallback) if last is None else last + 1
 
 
 def _clear_grid(ctx) -> None:
@@ -415,6 +435,8 @@ def _edit_notice_suffix(ctx, st) -> str:
     from review.data.mask_source import edit_notice_line
 
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
+    if not wells and st.generated:                  # an emptied gallery still says which edit emptied it
+        wells = set(gallery_source_wells(ctx, st))
     notice = edit_notice_line(ctx, sorted(w for w in wells if w))
     return f"  ·  {notice}" if notice else ""
 

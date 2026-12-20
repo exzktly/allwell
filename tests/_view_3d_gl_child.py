@@ -15,15 +15,19 @@ import sys
 import numpy as np
 import pytest
 
-if os.environ.get("ALLWELL_GL_CHILD") != "1":
-    pytest.skip("run by tests/test_view_3d_gl.py in a child process on a real display", allow_module_level=True)
+from PySide6.QtCore import QPoint, Qt
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
-
-from tests.test_side_views_page import _join_reads, _until, volume_world  # noqa: E402,F401  (the fixture)
-from tests.test_zstack_segmentation import H5, W5  # noqa: E402
+from tests.test_side_views_page import _join_reads, _until, volume_world  # noqa: F401  (the fixture)
+from tests.test_zstack_segmentation import H5, W5
 
 BUTTON = "_review_image_3d_btn"
+
+
+@pytest.fixture(autouse=True)
+def _only_in_the_child():
+    """Run only as the parent's child, on its display: named directly under the offscreen platform there is no context."""
+    if os.environ.get("ALLWELL_GL_CHILD") != "1":
+        pytest.skip("run by tests/test_view_3d_gl.py in a child process on a real display")
 
 
 def _open(w, override=None):

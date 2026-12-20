@@ -23,7 +23,12 @@ from pathlib import Path
 
 import pytest
 
+from tests import _view_3d_gl_child as _child  # noqa: F401  (see below)
 from tests._skip_or_fail import skip_or_fail
+
+# The child module is imported and never called here: ``scripts/lane_needed.py`` selects this lane by following imports
+# from its roster file, and the bodies that drive the app live in the child, so without this import no change to the app
+# would reach the lane. Importing the module (not its functions) keeps pytest from collecting the bodies here.
 
 REPO = Path(__file__).resolve().parent.parent
 CHILD = "tests/_view_3d_gl_child.py"

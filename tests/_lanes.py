@@ -626,7 +626,10 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     ),
     "gl": (
         (GL_FILES,),
-        _HARNESS + (r"^tests/requirements-gl\.txt$",),
+        # Two reaches no import graph follows: the canvas is imported inside a function (the vispy rule), and the window
+        # reads the Segmentation page's field through registry services, looked up by name (``image_browser.read_stack``).
+        _HARNESS + (r"^tests/requirements-gl\.txt$", r"^review/features/view_3d/[^/]+\.py$",
+                    r"^review/features/image_browser/review_image/_(side_views_page|view_3d_entry)\.py$"),
     ),
 }
 

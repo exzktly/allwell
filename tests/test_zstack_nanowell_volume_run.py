@@ -14,11 +14,18 @@ The cells, each in a nanowell of its own, chosen so that the plausible wrong ans
   planes projected) 1, so both wrong counts fail.
 * **S**, a cell in the one nanowell no tile holds whole (it is in the seam between all four): 1 cell, from the fused
   site, not one per tile that sees part of it.
-* **L**, a cell that leans: seven discs, one on each plane, from 52 µm out from its nanowell's centre on plane 0 to 52 µm
-  the other way on plane 6. The voxel-mean centroid is at the nanowell's centre; plane 0's centroid, 50 µm out, is
-  beyond the counting circle (0.9 of the radius, 44 µm). A centroid taken from the first plane drops this cell.
+* **L**, a cell that leans: seven discs, one on each plane, from the corner of the nanowell's crop on plane 0 (9 pixels out
+  on each axis, 55 µm from its centre) to the opposite corner on plane 6. The voxel-mean centroid is at the nanowell's
+  centre; plane 0's centroid is beyond the counting circle (0.9 of the radius, 44 µm), and still inside the crop a
+  segmenter is given (the crop is a square, 1.2 radii each way, so only its corners are out there). A centroid taken
+  from the first plane drops this cell.
 
 Every other nanowell is empty and must count 0. Each tile is sharp on plane 3, so "the locating plane" is a plane the run found rather than the first.
+
+The runs use ``--nanowell_segment_scale tile``: the default (``levelled``) sets everything outside each nanowell's
+interior circle flat before the segmenter sees it, so a cell can never have a centroid outside the circle there and the
+leaning cell could not tell a first-plane centroid from the voxel mean. A, P1, P2 and S lie inside their circles and read
+the same under either scale.
 
 The runs are made once per module (each is seconds) and each test reads what it needs from them.
 """
@@ -57,7 +64,7 @@ CELLS = {
     "S": ((0, 0), dict(z_centre=3.0, z_radius_planes=1.2), 5.0),
 }
 LEAN_ADDRESS = (2, 3)
-LEAN_FIRST_PLANE_UM, LEAN_RADIUS_PX = 52.0, 3.0
+LEAN_OFFSET_PX, LEAN_RADIUS_PX = 9.0, 3.0
 #: What each nanowell must count; every other measured nanowell counts 0.
 EXPECTED_COUNTS = {(4, 3): 1, (-5, 4): 2, (0, 0): 1, LEAN_ADDRESS: 1}
 
@@ -73,10 +80,11 @@ def _stand_in(level=1.2):
 
 
 def _lean_paints():
-    """The leaning cell's seven discs: ``(plane, dx_um)``, one plane each, 52 µm out on plane 0 and 52 µm the other way on
-    plane 6; each overlaps the next by more than half its width, also two planes apart."""
-    step = 2 * LEAN_FIRST_PLANE_UM / (DEPTH - 1)
-    return [(k, LEAN_FIRST_PLANE_UM - step * k) for k in range(DEPTH)]
+    """The leaning cell's seven discs: ``(plane, dx_um, dy_um)``, one plane each, 9 pixels out on both axes from the nanowell's
+    centre on plane 0 (12.7 pixels, 55 µm, from it) to 9 pixels out the other way on plane 6; each overlaps the next by a
+    third of its width, and all lie inside the crop a segmenter is given (13.8 pixels each way)."""
+    step = 2 * LEAN_OFFSET_PX / (DEPTH - 1)
+    return [(k, (LEAN_OFFSET_PX - step * k) * PX, (LEAN_OFFSET_PX - step * k) * PX) for k in range(DEPTH)]
 
 
 def _voxels(rendered, tile, site, **paint):
@@ -109,8 +117,8 @@ class Plate:
             self.painted[name] = counts
             self.truth[name] = _voxels(rendered, holder, site, **paint)[0]
         self.lean_site = site_of[LEAN_ADDRESS]
-        for plane, dx in _lean_paints():
-            paint_cell_3d(rendered, self.phase, self.lean_site, z_centre=float(plane), z_radius_planes=0.9, dx_um=dx,
+        for plane, dx, dy in _lean_paints():
+            paint_cell_3d(rendered, self.phase, self.lean_site, z_centre=float(plane), z_radius_planes=0.9, dx_um=dx, dy_um=dy,
                           radius_px=LEAN_RADIUS_PX, amount=PHASE_AMOUNT)
         self.counts_of_p1_and_p2 = [Counter(self.truth[n].tolist()) for n in ("P1", "P2")]
 
@@ -137,7 +145,8 @@ class Runs:
         if key not in self.done:
             with pytest.MonkeyPatch.context() as mp:
                 mp.setattr(nm, "cellpose_volume_segmenter", lambda *a, **k: _stand_in())
-                self.done[key] = _run(mp, plate_dir, f"out_{key}", "--nanowell_empty_well", WELL, *flags)
+                self.done[key] = _run(mp, plate_dir, f"out_{key}", "--nanowell_empty_well", WELL,
+                                       "--nanowell_segment_scale", "tile", *flags)
         return self.done[key]
 
     def volume(self, *flags):
@@ -206,15 +215,17 @@ def test_the_painted_cells_are_where_the_cases_need_them(plate):
                 and top <= plate.lean_site[1] - 60 and plate.lean_site[1] + 60 <= top + plate.rendered.plan.extent_um[1])
     left, top = plate.rendered.true_left_top_um[tile]
     alone = {tile: np.zeros((DEPTH, *plate.rendered.images[tile].shape), dtype=np.float32)}
-    for plane, dx in _lean_paints():
-        paint_cell_3d(plate.rendered, alone, plate.lean_site, z_centre=float(plane), z_radius_planes=0.9, dx_um=dx,
+    for plane, dx, dy in _lean_paints():
+        paint_cell_3d(plate.rendered, alone, plate.lean_site, z_centre=float(plane), z_radius_planes=0.9, dx_um=dx, dy_um=dy,
                       radius_px=LEAN_RADIUS_PX, amount=1.0)
     z, y, x = np.nonzero(alone[tile])
     x_um, y_um = (x + 0.5) * PX + left - plate.lean_site[0], (y + 0.5) * PX + top - plate.lean_site[1]
     crop = (abs(x_um) <= 1.2 * radius) & (abs(y_um) <= 1.2 * radius)
     first = crop & (z == 0)
-    assert abs(x_um[first].mean()) > 0.9 * radius + 3.0, "the first plane's centroid must be outside the counting circle"
-    assert abs(x_um[crop].mean()) < 0.9 * radius / 2, "the voxel mean must be well inside it"
+    assert np.hypot(x_um[first].mean(), y_um[first].mean()) > 0.9 * radius + 8.0, (
+        "the first plane's centroid must be outside the counting circle")
+    assert np.hypot(x_um[crop].mean(), y_um[crop].mean()) < 0.9 * radius / 2, "the voxel mean must be well inside it"
+    assert first.sum() == (z == 0).sum() > 0, "no part of the first plane's disc is outside the crop"
 
 
 # ── the counts ───────────────────────────────────────────────────────────────────────────────────────────────────

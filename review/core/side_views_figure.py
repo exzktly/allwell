@@ -144,7 +144,7 @@ def _style(ax, *, ticks: bool) -> None:
     ax.set_facecolor(theme.Colors.plot_bg)
     for spine in ax.spines.values():
         spine.set_color(theme.Colors.hairline)
-    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=8, length=2)
+    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=theme.PlotType.small, length=2)
     if not ticks:
         ax.set_xticks([])
         ax.set_yticks([])
@@ -234,7 +234,7 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     if cuts is None and inp.message:
         left, top, bw, bh = lay["xz"]
         fig.text((left + bw / 2) / fw, 1.0 - (top + max(bh, 24) / 2) / fh, inp.message, ha="center", va="center",
-                 color=theme.Colors.text_secondary, fontsize=9, wrap=True)
+                 color=theme.Colors.text_secondary, fontsize=theme.PlotType.body, wrap=True)
     text = corner_text(inp, plan)
     if cuts is not None:
         _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note)
@@ -248,7 +248,7 @@ def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, not
         left, top, _w, _h = lay["xz"]
         x = fw - _PAD
         y = 1.0 - (top + 4) / fh
-        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=8.5, linespacing=1.4)
+        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=theme.PlotType.small, linespacing=1.4)
     else:
         ax_xz.text(0.99, 0.95, "\n".join(sv.stretch_lines(lay["plan"]) + ([note] if note else [])), transform=ax_xz.transAxes, ha="right", va="top",
-                   color=theme.Colors.text_secondary, fontsize=8)
+                   color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)

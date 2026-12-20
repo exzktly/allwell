@@ -27,8 +27,7 @@ from review.features.image_browser.review_image.callbacks import (  # noqa: F401
 )
 from review.core.channel_state_controller import set_active_image_channel
 from review.data.curation import apply_curation_to_cache
-from review.core.ui_helpers import set_combo_values as _set_combo_values
-from review.core.ui_helpers import norm_timepoint
+from review.core.ui_helpers import norm_timepoint, set_combo_values as _set_combo_values
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc

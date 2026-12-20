@@ -1,0 +1,10 @@
+# C8 + C9 + C10 — nanowell whole volume end to end, Review reading it, and the nanowell+tracking refusal
+Worktree: /home/user/allwell/.claude/worktrees/c8 (branch c8, from origin/zstack/pr-next). Push to zstack/c8. Read $S/e2e_common.md first (S=/tmp/claude-0/s/965629431244/scratchpad).
+
+C8 (nanowell-e2e lane, tests/test_zstack_nanowell_volume_run.py): today its stand-in segmenter answers the same whether native 3-D or stitched planes is asked, so linked and 3d are never told apart. Put the stand-in at pipeline.cellpose.segment_volume (read pipeline/cellpose.py and nanowell_seams first) and make native_3d True and False differ: per-plane label then stitch by overlap vs a 3-D label. On the file's P1/P2 and leaning cells the two give different per-nanowell counts; run --z_volume_method linked and 3d and assert each exact count, pipeline_info z.volume_method, and a run with no Z step records {"asked":"3d","used":"linked","reason":"no Z step"} and gives the linked counts. Keep added cost small (reuse the rendered tiles; one extra run at most per method) and update its cost in tests/_lanes.py.
+
+C9 (new file tests/test_zstack_nanowell_volume_review_load.py, nanowell-e2e lane unless it can reuse cached output cheaply): read that run's output through Review's nanowell collect (review/features/nanowells/… — find the collect the page uses): per-nanowell counts equal the file's EXPECTED_COUNTS, the cell-volume metric's value equals len(truth["A"])*PX*PX*2.0 (or what the file's truth gives — derive, don't guess), the Z bar's located plane is the run's locating plane (3 in that fixture; confirm).
+
+C10 (tests/test_track_launch.py or a nanowell-features file): subprocess `python process_microscopy.py` with --nanowell_format 100um --phase_token BF --track greedy on a tiny plate, 2-D and with --z_handling volume: exit code 2, stderr contains exactly "--track cannot be combined with --nanowell_format: nanowell runs are not tracked.", and the output dir has no results files.
+
+Run the nanowell-e2e files you touch with ALLWELL_TEST_WORKERS=1 scripts/test.sh <file> (each may take minutes; nothing else at the same time).

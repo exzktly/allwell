@@ -79,12 +79,46 @@ def _sites_the_run_measures(record: dict, well="A01", timepoint="0h", pitch=172.
     return total - round(np.mean([f for _t, f in owned])), total
 
 
-PER_PLAN, ALL_SITES = _sites_the_run_measures(_record(11))
+def _seam_tiles_the_run_blends(record: dict, well="A01", timepoint="0h", pitch=172.0, diameter=98.75, by_phase=False):
+    """How many seam tiles a run blends over one placed (well, timepoint), at most (the largest over the 8 lattice offsets; *by_phase*
+    gives each offset's): its blend sites at the 8 lattice offsets, binned the way
+    ``nanowell_seams.seam_tiles`` bins them (a bin as wide as a real tile less ``2 * (radius + surround)``, never under a pitch), written
+    out here rather than read from the estimate."""
+    import math
+
+    import numpy as np
+
+    from pipeline.nanowell_measure import template_half
+    from pipeline.tile_grid import ownership_report, place_from_record, tiles_from_record
+
+    tiles, size, pixel, overlap = tiles_from_record(record, well, timepoint)
+    plan = place_from_record(tiles, tile_size_px=size, pixel_size_um=pixel, declared_overlap_percent=overlap)
+    rects = [p.rectangle() for p in plan.placements]
+    width, height = rects[0].right - rects[0].left, rects[0].bottom - rects[0].top
+    px = float(pixel["x"])
+    reach = 2 * (diameter / 2 + template_half(diameter / 2 / px) * px + 0.5 * pitch)
+    step = (max(width - reach, pitch), max(height - reach, pitch))
+    step_y = pitch * math.sqrt(3) / 2
+    left, top = min(r.left for r in rects), min(r.top for r in rects)
+    right, bottom = max(r.right for r in rects), max(r.bottom for r in rects)
+    counts = []
+    for k in range(8):
+        points = []
+        for j, y in enumerate(np.arange(top + diameter + step_y * ((k * 3) % 8) / 8, bottom - diameter, step_y)):
+            xs = np.arange(left + diameter + (pitch / 2 if j % 2 else 0.0) + pitch * k / 8, right - diameter, pitch)
+            points += [(x, y) for x in xs]
+        blend = ownership_report(plan, np.array(points), diameter, diameter / 10).blend_indices
+        counts.append(len({(math.floor(points[i][0] / step[0]), math.floor(points[i][1] / step[1])) for i in blend}))
+    return counts if by_phase else max(counts)
 
 
-def test_the_fixture_has_seam_sites_the_run_does_not_measure():
-    """A count of every site of the lattice would be larger: the volume run measures no seam site."""
-    assert 0 < PER_PLAN < ALL_SITES
+_NO_SEAM, ALL_SITES = _sites_the_run_measures(_record(11))
+PER_PLAN = ALL_SITES                      # a seam site is measured too: from a seam tile blended from its covering tiles
+
+
+def test_the_fixture_has_seam_sites_and_the_cost_counts_them():
+    """The lattice has sites on a seam, and the volume run measures them (each from a seam tile), so the cost counts every site."""
+    assert 0 < _NO_SEAM < ALL_SITES == PER_PLAN
 
 
 @pytest.mark.parametrize("planes", [5, 11])
@@ -111,16 +145,20 @@ def test_every_timepoint_is_segmented():
     assert cost.seconds == pytest.approx(3 * 2 * PER_PLAN * 353 * SECONDS_A_TILE)
 
 
-def test_a_whole_tile_scope_costs_the_tile_and_the_field_figure():
+def test_a_whole_tile_scope_costs_every_tile_and_every_seam_tile():
     """Under ``--nanowell_segment_scope tile`` the run segments each 700 x 700 tile whole in 3-D and takes no crops: the unit
-    is the tile (rescale 1, anisotropy 3, 11 planes: 33 x 700 x 700, 3 tiles along 700 in Y and X, 1 along 33)."""
+    is the tile (rescale 1, anisotropy 3, 11 planes: 33 x 700 x 700, 3 tiles along 700 in Y and X, 1 along 33). Each seam tile the
+    run blends for the sites on a seam is segmented whole too, so it is counted beside the 4 placed tiles of each of the 2 wells."""
     from math import ceil
 
+    seam_tiles = _seam_tiles_the_run_blends(_record(11))
+    assert seam_tiles > 0, "the fixture's lattice has blend sites, or this test measures nothing"
     cost = nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11)
     along = ceil(1.2 * 700 / 256)
     tiles = 33 * along * along + 700 * 1 * along + 700 * 1 * along
-    assert (cost.scope, cost.crops, cost.gpu_bytes) == ("tile", 2 * 4, GPU_BYTES_FIELD)
-    assert cost.seconds == pytest.approx(2 * 4 * tiles * SECONDS_A_TILE)
+    assert (cost.scope, cost.crops, cost.gpu_bytes) == ("tile", 2 * (4 + seam_tiles), GPU_BYTES_FIELD)
+    assert cost.seam_tiles == 2 * seam_tiles                         # the sentence splits the tiles into placed and seam
+    assert cost.seconds == pytest.approx(2 * (4 + seam_tiles) * tiles * SECONDS_A_TILE)
 
 
 def test_without_a_z_step_the_planes_are_stitched_and_cost_by_the_megapixel():
@@ -160,9 +198,39 @@ def test_the_sentence_names_the_timepoints_when_there_are_several():
     assert f"for up to {4 * PER_PLAN:,} nanowells in 2 wells over 2 timepoints (4 tiles" in _sentence(cost)
 
 
+def test_the_seam_tile_count_is_the_largest_over_the_lattice_offsets_not_their_mean():
+    """The fixture's well A01 bins 0, 0, 0, 0, 3, 3, 6 and 7 seam tiles at its eight offsets (mean 2): the count the cost states
+    is the 7, so "up to" is true of every offset; the mean would be below what four of the eight lattices blend."""
+    from pipeline.nanowell_seams import seam_tile_estimate, seam_surround_um
+    from pipeline.tile_grid import place_from_record, tiles_from_record
+
+    record = _record(11)
+    by_phase = _seam_tiles_the_run_blends(record, by_phase=True)
+    assert sorted(by_phase) == [0, 0, 0, 0, 3, 3, 6, 7] and round(sum(by_phase) / 8) == 2
+    tiles, size, pixel, overlap = tiles_from_record(record, "A01", "0h")
+    plan = place_from_record(tiles, tile_size_px=size, pixel_size_um=pixel, declared_overlap_percent=overlap)
+    surround = seam_surround_um(98.75, 172.0, float(pixel["x"]))
+    assert seam_tile_estimate(plan, 172.0, 98.75, 9.875, surround) == 7
+
+
+def test_the_seam_surround_is_one_function_the_run_and_the_cost_both_call(monkeypatch):
+    """The surround a seam tile keeps (the crop half-width and half a pitch) decides the bins, so the run and the card's count must
+    not each write it: the value is the formula, and replacing the function changes the count the cost states."""
+    import pipeline.nanowell_seams as seams
+    from pipeline.nanowell_measure import template_half
+
+    assert seams.seam_surround_um(98.75, 172.0, 0.75) == template_half(98.75 / 2 / 0.75) * 0.75 + 0.5 * 172.0
+    tile = {**OPTS, "nanowell_segment_scope": "tile"}
+    honest = nanowell_volume_cost(_record(11), tile, planes=11).seam_tiles
+    monkeypatch.setattr(seams, "seam_surround_um", lambda diameter, pitch, px: 0.0)
+    assert nanowell_volume_cost(_record(11), tile, planes=11).seam_tiles != honest
+
+
 def test_a_whole_tile_scope_is_worded_without_crops():
     sentence = _sentence(nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11))
-    assert "for 8 tiles in 2 wells (4 tiles \u00d7 11 planes), segmentation of each whole tile on one GPU" in sentence
+    seam_tiles = _seam_tiles_the_run_blends(_record(11))
+    assert (f"for up to {2 * (4 + seam_tiles)} tiles ({2 * 4} placed and up to {2 * seam_tiles} seam tiles) in 2 wells "
+            "(4 tiles a well \u00d7 11 planes), segmentation of each whole tile on one GPU") in sentence
     assert "nanowells" not in sentence and sentence.endswith("and about 4.5 GB of GPU memory at a time.")
 
 
@@ -257,7 +325,7 @@ def _volume_prep(native: bool, scope: str = "nanowells"):
     scale = VolumeScale(2.25, 0.75, 0.75) if native else VolumeScale(None, 0.75, 0.75)
     plan = VolumePlan("3d" if native else "linked", None, scale)
     return SimpleNamespace(cellpose=True, volume=object(), settings=SimpleNamespace(volume_plan=plan, segment_scope=scope),
-                           images={"F0": np.zeros((100, 100), np.float32)})
+                           located=SimpleNamespace(pixel_size_um=0.75), images={"F0": np.zeros((100, 100), np.float32)})
 
 
 def test_free_gpu_memory_does_not_raise_the_tile_threads_the_host_memory_holds_to_one(monkeypatch):
@@ -276,6 +344,63 @@ def test_free_gpu_memory_does_not_raise_the_tile_threads_the_host_memory_holds_t
     monkeypatch.setattr(run, "_thread_share", lambda: held + int(1.5 * pixels * run.TILE_WORK_BYTES_PER_PX))
     threads, why = run._tile_threads_why(prep)
     assert (threads, why.startswith("memory:")) == (1, True)
+
+
+def test_a_seam_tile_of_a_stack_costs_its_covering_stacks_in_the_tile_threads(monkeypatch):
+    """A thread that blends a seam tile of an 11-plane stack holds up to four covering tiles' stacks as read and the seam tile's
+    blend (its output and working set), so a share that holds two threads' tile reads and work holds only one once a seam tile is among the timepoint's images."""
+    import numpy as np
+
+    import pipeline.nanowell_parallel as parallel
+    import pipeline.nanowell_run as run
+
+    prep = _volume_prep(True)
+    pixels = prep.images["F0"].size
+    prep.stack_planes, prep.stack_itemsize = 11, 2
+    held = 2 * prep.images["F0"].nbytes
+    per_thread = pixels * run.TILE_WORK_BYTES_PER_PX + run._stack_bytes(11, pixels, 2)
+    monkeypatch.setattr(parallel, "thread_budget", lambda environ=None: 4)
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda environ=None: True)
+    monkeypatch.setattr(run, "_thread_share", lambda: held + int(2.5 * per_thread))
+    assert run._tile_threads_why(prep)[0] == 2                       # no seam tile: two threads' reads fit
+    prep.images["seam:0"] = np.zeros((100, 100), np.float32)
+    held = 2 * sum(img.nbytes for img in prep.images.values())
+    monkeypatch.setattr(run, "_thread_share", lambda: held + int(2.5 * per_thread))
+    assert run._seam_blend_bytes(11, prep.images['F0'].shape, 2, pixel_size_um=0.75) == (
+        4 * 11 * pixels * 2 + 11 * pixels * 4 + pixels * run.SEAM_BLEND_BYTES_PER_PX)
+    assert run._tile_threads_why(prep)[0] == 1                       # a seam tile's blend is counted: not two
+
+
+def test_the_tile_threads_blend_a_seam_tile_at_the_pixel_size_the_timepoint_was_located_at(monkeypatch):
+    """``_tile_threads_why`` hands ``_seam_blend_bytes`` the located pixel size (``prep.located.pixel_size_um``), which decides the
+    blend's square: a 450² seam tile is blended on a 451² square at 0.7 µm (``ceil(450 / 0.7)`` rounds up past it, so the square and a
+    copy are counted) and on a 450² one at 1.0 µm. The share is set to exactly twice what one thread costs at 1.0 µm, so a pixel size
+    taken as 1.0 instead of the located 0.7 holds two threads where the blend's real square holds one."""
+    import numpy as np
+
+    import pipeline.nanowell_parallel as parallel
+    import pipeline.nanowell_run as run
+
+    prep = _volume_prep(True)
+    prep.located.pixel_size_um = 0.7
+    prep.stack_planes, prep.stack_itemsize = 11, 2
+    prep.images["seam:0"] = np.zeros((450, 450), np.float32)
+    pixels, held = 450 * 450, 2 * sum(img.nbytes for img in prep.images.values())
+
+    def per_thread(pixel_size_um):
+        return (pixels * run.TILE_WORK_BYTES_PER_PX + run._stack_bytes(11, pixels, 2)
+                + run._seam_blend_bytes(11, (450, 450), 2, pixel_size_um=pixel_size_um))
+
+    assert per_thread(0.7) - per_thread(1.0) == 11 * (451 ** 2 - 450 ** 2) * 4 + 451 ** 2 * run.SEAM_BLEND_BYTES_PER_PX \
+        - 450 ** 2 * run.SEAM_BLEND_BYTES_PER_PX + 11 * 450 ** 2 * 4              # the two figures differ by the larger square and its copy
+    monkeypatch.setattr(parallel, "thread_budget", lambda environ=None: 4)
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda environ=None: True)
+    monkeypatch.setattr(run, "_thread_share", lambda: held + 2 * per_thread(1.0))
+    threads, why = run._tile_threads_why(prep)
+    assert threads == 1
+    assert why.startswith("memory:")
+    prep.located.pixel_size_um = 1.0
+    assert run._tile_threads_why(prep)[0] == 2                       # at 1.0 µm the same share holds two: the pixel size is read
 
 
 def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_figure(monkeypatch):
@@ -316,5 +441,80 @@ def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_fig
 
     assert cap(run_spec("--nanowell_segment_scope", "tile")) == 2
     assert cap(run_spec("--nanowell_segment_scope", "nanowells")) == 3
+
+
+
+
+@pytest.mark.parametrize("planes, width, height, pixel_size", [
+    (3, 600, 600, 1.0), (9, 600, 600, 1.0), (60, 600, 450, 1.0), (11, 1024, 768, 1.0),
+    (3, 1024, 512, 1.0),                                      # a rectangle of a quarter the square's pixels: copy and square both counted
+    (3, 200, 200, 1.0), (60, 200, 200, 1.0), (3, 256, 256, 1.0), (60, 300, 300, 1.0),     # small tiles: 200² is the smallest the figure claims
+    (120, 450, 450, 0.7), (80, 504, 504, 0.2),                 # squares whose crop rounds up to a pixel more than the tile: S + 1 square, copied
+])
+def test_the_seam_blend_figure_covers_what_a_blend_holds_when_measured(planes, width, height, pixel_size):
+    """``SEAM_BLEND_BYTES_PER_PX`` is a measurement, not a guess: blending a seam tile from four uint16 tiles with ``tracemalloc``
+    holds no more above the tiles' own stacks than ``_seam_blend_bytes`` states for the output and the working set, square and
+    non-square alike (the blend asks for a square of the longer side, and a rectangle is copied out of it; a figure counted on the
+    tile's own pixels held 614 MiB where it stated 462 at 2048 x 1536 and 11 planes), and at a pixel size where the crop rounds up
+    to a pixel more than the tile's side, which makes a square tile's blend a square plus a copy (1092 MiB held against 878 stated
+    for 1536 x 1536 and 60 planes at 0.2 µm; the 450² case at 0.7 µm is the same shape, smaller). The figure is an upper bound,
+    not a fit: it stays above half of what is held. It measures a **warm** blend, as a run pays: locating has imported
+    ``scipy.ndimage`` and the seam tiles' 2-D geometry blend has run ``fused_crop`` before any stack is blended, so a first blend
+    in a fresh process (which holds 14 MiB at 256² and 3 planes, mostly the import) is not the figure's subject; 200² is the
+    smallest size claimed."""
+    import tracemalloc
+
+    import scipy.ndimage  # noqa: F401  # what locating has already imported by the time a stack is blended
+
+    import numpy as np
+
+    import pipeline.nanowell_run as run
+    from pipeline.nanowell_seams import _blended_loader
+
+    px = pixel_size
+    rng = np.random.default_rng(0)
+    rects = {f"t{i}": (x * px, y * px, (x + width) * px, (y + height) * px)
+             for i, (x, y) in enumerate([(0, 0), (width - 148, 0), (0, height - 148), (width - 148, height - 148)])}
+    stacks = {t: rng.integers(0, 60000, (planes, height, width), dtype=np.uint16) for t in rects}
+    frames = {"seam:0": (((width - 74.0) * px, (height - 74.0) * px), (width * px, height * px))}
+    load = _blended_loader(lambda t: stacks[t], frames, rects, px)
+    tracemalloc.start()
+    tracemalloc.reset_peak()
+    before = tracemalloc.get_traced_memory()[0]
+    out = load("seam:0")
+    peak = tracemalloc.get_traced_memory()[1] - before
+    tracemalloc.stop()
+    assert out.shape == (planes, height, width) and out.dtype == np.float32
+    stated = (run._seam_blend_bytes(planes, (height, width), 2, pixel_size_um=px)
+              - run.SEAM_BLEND_TILES * planes * width * height * 2)
+    assert peak <= stated, (peak, stated)
+    assert peak > stated / 2, "the figure is far above what a blend holds: it would cap threads for memory they do not use"
+
+
+def test_a_square_whose_crop_rounds_up_is_counted_on_the_larger_square_and_its_copy():
+    """``fused_crop`` makes ``ceil(side / pixel)`` pixels across, which is one more than the tile's side where the division lands
+    just above it (504 pixels of 0.2 µm, 450 of 0.7 µm): the blend is then a 505² (451²) square from which the 504² (450²)
+    tile is copied, and the figure counts both; at a pixel size that divides exactly (1.0) the same tile is a square and no copy."""
+    import pipeline.nanowell_run as run
+
+    c, o = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE
+    rounds = run._seam_blend_bytes(10, (504, 504), 2, pixel_size_um=0.2)
+    assert rounds == 4 * 10 * 504 ** 2 * 2 + 10 * 505 ** 2 * o + 505 ** 2 * c + 10 * 504 ** 2 * o
+    assert run._seam_blend_bytes(40, (450, 450), 2, pixel_size_um=0.7) == (
+        4 * 40 * 450 ** 2 * 2 + 40 * 451 ** 2 * o + 451 ** 2 * c + 40 * 450 ** 2 * o)
+    assert run._seam_blend_bytes(10, (504, 504), 2, pixel_size_um=1.0) == 4 * 10 * 504 ** 2 * 2 + 10 * 504 ** 2 * o + 504 ** 2 * c
+
+
+def test_a_non_square_seam_tile_is_counted_on_its_square_and_its_copy():
+    """The blend's square (the longer side squared) carries the output and the working set, and a rectangle adds the copy cut
+    from the square; a square tile adds none."""
+    import pipeline.nanowell_run as run
+
+    c, o = run.SEAM_BLEND_BYTES_PER_PX, run.SEAM_BLEND_OUTPUT_ITEMSIZE
+    figure = lambda planes, shape: run._seam_blend_bytes(planes, shape, 2, pixel_size_um=1.0)      # noqa: E731
+    assert figure(11, (1536, 2048)) == 4 * 11 * 1536 * 2048 * 2 + 11 * 2048 ** 2 * o + 2048 ** 2 * c + 11 * 1536 * 2048 * o
+    assert figure(11, (2048, 1536)) == figure(11, (1536, 2048))     # whichever way it lies
+    assert figure(11, (1024, 1024)) == 4 * 11 * 1024 ** 2 * 2 + 11 * 1024 ** 2 * o + 1024 ** 2 * c
+    assert figure(1, (1536, 2048)) == 0
 
 

@@ -922,6 +922,9 @@ class Measured:
     #: site index -> (offset, gain) each site was brought to the template's levels with (``nanowell_measure.rim_suppress``);
     #: not written, kept for a caller that suppresses a site again (Test detection's crops).
     levels: dict = field(default_factory=dict)
+    #: A Whole volume timepoint's plane drift (:func:`_plane_drift`), written into its grid block as :data:`Z_DRIFT_KEY`
+    #: and kept with its checkpoint; ``None`` for any other run.
+    z_drift: dict | None = None
 
 
 def _roster_positions(located: Located, radius_um: float | None, sites=None):
@@ -1395,7 +1398,8 @@ def _segmenter_rim(settings: NanowellSettings, fit_sites, rim, reference_rim) ->
 
 RIM_NOT_APPLIED_NOTE = ("Whole volume: the cell count is made on the stack as imaged, not divided by the empty-nanowell "
                         "template, which exists on the plane the wells were located on only")
-SEAM_NOT_MEASURED_NOTE = "fused sites are not yet measured in a Whole volume run"
+#: The grid block's key holding a Whole volume timepoint's plane drift (:func:`_plane_drift`).
+Z_DRIFT_KEY = "z_drift"
 
 
 @dataclass(frozen=True)
@@ -1733,13 +1737,16 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
                               positions_um=located.positions)
     fused = set(report.fused_indices)
     out = Measured(located.timepoint, notes=list(located.notes))
+    if volume is not None:
+        out.z_drift = _plane_drift(images, volume, px)
+        out.notes += [drift_sentence(out.z_drift)] if out.z_drift else []
     kind = located.fit.kind if located.fit is not None else None
     # The fused sites are given an image to be counted on (an edge site its holding tile, a blend site a seam tile
     # blended from every tile covering it), so a nanowell on a seam has a count like any other (pipeline.nanowell_seams).
-    located, images, channels, report, seams = _with_seam_tiles(located, images, channels, report, centres, settings,
-                                                                volume=volume is not None)
+    located, images, channels, report, seams, volume = _with_seam_tiles(located, images, channels, report, centres,
+                                                                        settings, volume=volume)
     if volume is not None:
-        out.notes += _volume_notes(settings, report.blend_indices)
+        out.notes += _volume_notes(settings)
     geoms, by_tile = _owned_geometries(located, images, settings, centres, report)
     # The format check's second half, which needs fitted nanowells and so could not run while locating (the montage
     # is too coarse to fit them): the sites fitted here at full resolution against the setting's diameter. A
@@ -1802,14 +1809,110 @@ def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeI
                                         **settings.segmenter_options())
 
 
-def _volume_notes(settings: NanowellSettings, blend_indices) -> list[str]:
+def _volume_notes(settings: NanowellSettings) -> list[str]:
     """What a timepoint of a Whole volume run says it did not do as a 2-D run does, for its notes (Details and the run
-    log): the rim is not divided out of the segmenter's input when the run asked for that, and the nanowells on a seam
-    between tiles are not measured."""
-    notes = [RIM_NOT_APPLIED_NOTE] if settings.segment_on == "rim" else []
-    if blend_indices:
-        notes.append(f"{len(blend_indices)} nanowell(s) lie on a seam between tiles: {SEAM_NOT_MEASURED_NOTE}")
-    return notes
+    log): the rim is not divided out of the segmenter's input when the run asked for that."""
+    return [RIM_NOT_APPLIED_NOTE] if settings.segment_on == "rim" else []
+
+
+#: How many tiles of a timepoint :func:`_plane_drift` reads the planes of: the drift it measures is the one every tile
+#: shares, so a spread of tiles states it as well as all of them do, at the price of reading a few stacks, not a plate's.
+PLANE_DRIFT_TILES = 9
+
+
+def _plane_drift(images: dict, volume: VolumeInputs, px: float) -> dict | None:
+    """How far each plane of a Whole volume timepoint sits from the focus plane, for the record (tracker Q144).
+
+    The tiles are registered **once**, on their locating (best-focus) planes, and that layout is used for every plane:
+    a stage drift shared by every tile is invisible to the tile-to-tile offsets registration solves for, and registering
+    each plane alone made tile pairs disagree by up to 6-8 px from plane to plane on the same geometry (tracker M11).
+    So the drift is measured here and stated, and the wells are not moved for it. Each sampled tile's planes are
+    correlated against its own locating plane (:func:`pipeline.tile_register.plane_shifts`, the registration's own
+    correlator); the *focus plane* is the median of the tiles' locating planes (an actual plane of the stack), and a tile
+    whose locating plane is another is brought to it by subtracting its own measured shift of the focus plane. A plane's
+    shift is the median over the tiles that matched it. The focus plane is the reference (``(0, 0)``) and is left out of
+    ``max_shift_px``; a tile counts in ``tiles_measured`` only when it matched at least one other plane, and when none did
+    ``max_shift_px`` is ``None`` (not measured), never ``0``.
+
+    ``{"focus_plane_index", "tiles" (sampled), "tiles_total" (the timepoint's), "tiles_measured", "planes": [{"plane_index", "shift_px": [dx, dy] | None,
+    "shift_um": [dx, dy] | None, "tiles"}], "max_shift_px", "max_shift_um"}``, plane indices being acquisition indices. A
+    plane no tile could match has ``None`` shifts, never zero. ``None`` for a stack of one plane or no stack at all."""
+    from pipeline.nanowell_seams import is_seam_tile
+    from pipeline.tile_register import plane_shifts
+
+    tiles = sorted(t for t in images if not is_seam_tile(t))
+    tiles_total = len(tiles)
+    if len(tiles) > PLANE_DRIFT_TILES:
+        tiles = [tiles[round(k * (len(tiles) - 1) / (PLANE_DRIFT_TILES - 1))] for k in range(PLANE_DRIFT_TILES)]
+    # One tile's stack is held at a time: its shifts against its own locating plane are all that is kept of it.
+    reads = {}
+    for tile in tiles:
+        planes = volume.planes(tile)
+        stack = volume.phase(tile) if planes is not None else None
+        if stack is not None and planes is not None:
+            reads[tile] = (list(planes[0]), planes[1], plane_shifts(stack, planes[1]))
+        del stack
+    if not reads or max(len(r[0]) for r in reads.values()) < 2:
+        return None
+    focuses = sorted(indices[at] for indices, at, _shifts in reads.values())
+    focus = focuses[(len(focuses) - 1) // 2]
+    every = sorted({i for indices, _at, _shifts in reads.values() for i in indices})
+    found: dict = {i: [] for i in every}
+    measured = 0
+    for indices, _at, shifts in reads.values():
+        if focus not in indices or shifts[indices.index(focus)] is None:
+            continue
+        fx, fy = shifts[indices.index(focus)]
+        matched = {i: (shift[0] - fx, shift[1] - fy) for i, shift in zip(indices, shifts)
+                   if shift is not None and i != focus}
+        # The focus plane is the reference, so it matches itself on every tile: a tile counts as measured only when
+        # it matched some other plane, or "0.00 px" would be reported for tiles that matched nothing.
+        if not matched:
+            continue
+        measured += 1
+        found[focus].append((0.0, 0.0))
+        for i, shift in matched.items():
+            found[i].append(shift)
+    planes_out = []
+    for i in every:
+        if found[i]:
+            dx, dy = (float(v) + 0.0 for v in np.median(np.asarray(found[i]), axis=0))
+            planes_out.append({"plane_index": int(i), "shift_px": [round(dx, 3), round(dy, 3)],
+                               "shift_um": [round(dx * px, 3), round(dy * px, 3)], "tiles": len(found[i])})
+        else:
+            planes_out.append({"plane_index": int(i), "shift_px": None, "shift_um": None, "tiles": 0})
+    largest = max((math.hypot(*p["shift_px"]) for p in planes_out if p["shift_px"] and p["plane_index"] != focus),
+                  default=None)
+    return {"focus_plane_index": int(focus), "tiles": len(reads), "tiles_total": tiles_total,
+            "tiles_measured": measured, "planes": planes_out,
+            "max_shift_px": None if largest is None else round(largest, 3),
+            "max_shift_um": None if largest is None else round(largest * px, 3)}
+
+
+def drift_sentence(drift: dict) -> str:
+    """What Details says of a timepoint's plane drift (:func:`_plane_drift`), and the run log of the well's largest.
+    Plane numbers are one-based, as the Z controls say them."""
+    focus = drift["focus_plane_index"] + 1
+    if drift["max_shift_px"] is None:
+        return (f"The planes' drift from the focus plane (plane {focus}) was not measured: no other plane of any tile matched "
+                "it. The wells were registered once, on the focus plane, and serve every plane.")
+    unmatched = sum(1 for p in drift["planes"] if p["shift_px"] is None)
+    left_out = f" {unmatched} plane(s) could not be matched to it and are left out." if unmatched else ""
+    of_well = (f" (of {drift['tiles_total']} in the well)"
+               if drift.get("tiles_total") and drift["tiles_total"] != drift["tiles"] else "")
+    return (f"The planes drift from the focus plane (plane {focus}) by up to {drift['max_shift_px']:.2f} px "
+            f"({drift['max_shift_um']:.2f} µm), the median over {drift['tiles_measured']} of the {drift['tiles']} "
+            f"tile(s) sampled{of_well}.{left_out} The wells were registered once, on the focus plane, and are not moved for it.")
+
+
+def _say_plane_drift(note, outcome: "WellOutcome") -> None:
+    """Once per well, in the run log, the largest plane drift any of its timepoints measured."""
+    blocks = {tp: b[Z_DRIFT_KEY] for tp, b in outcome.timepoints.items() if b.get(Z_DRIFT_KEY)}
+    if not blocks:
+        return
+    tp = max(blocks, key=lambda t: -1.0 if blocks[t]["max_shift_px"] is None else blocks[t]["max_shift_px"])
+    more = f" (the largest of {len(blocks)} timepoints, at {tp})" if len(blocks) > 1 else ""
+    _say(note, drift_sentence(blocks[tp]) + more)
 
 
 def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels, *, volume: bool = False) -> list[str]:
@@ -1841,32 +1944,33 @@ def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels,
 
 
 def _with_seam_tiles(located: Located, images: dict, channels: dict | None, report, centres,
-                     settings: NanowellSettings, *, volume: bool = False):
-    """``(located, images, channels, report, seams)`` with every fused site given an owner it can be counted on:
+                     settings: NanowellSettings, *, volume: VolumeInputs | None = None):
+    """``(located, images, channels, report, seams, volume)`` with every fused site given an owner it can be counted on:
     the seam tiles' positions and images added beside the real tiles', the channels answering a seam tile id with
     that channel blended the same way, and *report*'s owners naming the new owners (``pipeline.nanowell_seams``).
     Nothing changes when no site is fused.
 
-    In a Whole volume run (*volume*) only the edge sites get an owner (the tile that holds them): blending a seam tile
-    needs the stacks blended plane by plane, which is not built, and a nanowell on a seam is left without an owner, so its
-    row has no count rather than a count from one tile's part of it. *report* keeps naming the blend sites."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_tiles
+    In a Whole volume run (*volume*) a seam tile is a stack too: its phase stack and every channel's stack are the
+    covering tiles' stacks blended plane by plane at the tiles' registered positions (``tile_register.fused_crop``), its
+    planes are those of the tile its sites are reported under, and its 2-D geometry image (confluence, focus, the area
+    estimate) is blended in 2-D as for any run. The returned *volume* answers a seam tile id with these."""
+    from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_surround_um, seam_tiles
 
     if not report.fused_indices:
-        return located, images, channels, report, SeamTiles(report.owners)
+        return located, images, channels, report, SeamTiles(report.owners), volume
     px = located.pixel_size_um
     pitch = located.pitch_um or settings.pitch_um
     diameter = located.diameter_um or settings.diameter_um
     rectangles = rectangles_of(located.plan, located.positions)
-    surround = nm.template_half(diameter / 2 / px) * px + 0.5 * pitch
-    seams = seam_tiles(replace(report, blend_indices=()) if volume else report, centres, rectangles, images, diameter,
-                       pitch, surround, px)
+    surround = seam_surround_um(diameter, pitch, px)
+    seams = seam_tiles(report, centres, rectangles, images, diameter, pitch, surround, px)
     if seams.positions:
         located = replace(located, positions={**located.positions, **seams.positions})
         images = {**images, **seams.images}
         channels = seams.channels(channels, rectangles, px)
-    return located, images, channels, replace(report, owners=seams.owners), seams
+        if volume is not None:
+            volume = VolumeInputs(*seams.volume(volume.phase, volume.planes, rectangles, px))
+    return located, images, channels, replace(report, owners=seams.owners), seams, volume
 
 
 def _finish_timepoint(prep: _Prepared, *, on_segmented=None, inspect: dict | None = None) -> Measured:
@@ -2070,6 +2174,52 @@ def _stack_bytes(planes: int, pixels: int, itemsize: int = _STACK_PIXEL_BYTES) -
     return planes * pixels * itemsize + pixels * STACK_WORK_BYTES_PER_PX
 
 
+#: How many tiles a seam tile of a Whole volume run is blended from at most: the tiles meeting at a corner of the plate's
+#: layout. :func:`pipeline.nanowell_seams._blended_loader` holds each covering tile's whole stack while it blends them.
+SEAM_BLEND_TILES = 4
+
+#: What blending a seam tile holds a pixel of the blend's square (``S`` × ``S``, ``S`` the side ``pipeline.nanowell_seams.blend_square``
+#: gives: the seam tile's longer side, or one more where ``fused_crop``'s rounding up adds a pixel; the blend asks
+#: ``pipeline.tile_register.fused_crop`` for that square and crops the tile's rectangle from it), whatever the depth,
+#: beyond the covering tiles' stacks and the blended output: the sampling geometry of ``fused_crop`` (the crop's pixel centres,
+#: each covering tile's weights, the accumulated weight, the coordinates ``u`` and ``v`` of the plane being interpolated and what
+#: ``map_coordinates`` copies). Measured with ``tracemalloc`` over four uint16 tiles and one seam tile at 600², 1024² and 2048²
+#: and at 600 × 450 and 2048 × 1536, at 3 to 60 planes: 117 bytes a pixel of ``S²`` at 2048², 121 at 1024² and 134 at 600²;
+#: 150 leaves a margin over the largest. Measured warm, as a run pays it (locating has imported ``scipy.ndimage``, and the seam
+#: tiles' 2-D geometry blend has run ``fused_crop`` before any stack is blended), this figure alone covers the stack blend from
+#: 200² up: at 3 planes 5.3 MiB held at 200² against 6.2 stated, 8.4 at 256² against 10.1 and 11.4 at 300² against 13.9; at 60
+#: planes 14.0 at 200² against 14.9 and 30.9 at 300² against 33.5. Below 200² it undercounts by under 1 MiB (1.0 MiB held at
+#: 64² and 3 planes against 0.6 stated), which is not a size a seam tile has: it is cut from the overlap of tiles much larger. A
+#: first blend in a fresh process holds more on a small tile (14 MiB at 256² and 3 planes), but that is the cold import of
+#: ``scipy.ndimage``, which a run has already paid before it blends a stack.
+SEAM_BLEND_BYTES_PER_PX = 150
+
+#: The bytes a pixel of one blended plane takes: ``fused_crop`` makes ``float32`` whatever the tiles' dtype.
+SEAM_BLEND_OUTPUT_ITEMSIZE = 4
+
+
+def _seam_blend_bytes(planes: int, shape: tuple[int, int], itemsize: int = _STACK_PIXEL_BYTES, *,
+                      pixel_size_um: float) -> int:
+    """What a thread that blends a seam tile of *planes* planes and *shape* ``(height, width)`` at *pixel_size_um* holds on
+    top of :func:`_stack_bytes`: the stacks of up to ``SEAM_BLEND_TILES`` covering tiles, as read (*itemsize* bytes a pixel),
+    and, of the blend's square (``pipeline.nanowell_seams.blend_square``, the side the blend itself uses: the longer side, or
+    one more where the crop rounds up), the output at ``SEAM_BLEND_OUTPUT_ITEMSIZE`` a pixel a plane and the working set
+    (``SEAM_BLEND_BYTES_PER_PX`` a pixel). When the square is not the tile's own
+    ``height`` × ``width`` the rectangle is copied out of it (``float32``, one copy of the tile's own planes), which is added;
+    for a non-square tile that counts the copy as made while the square is still held, so the figure is an upper bound there
+    (the working set is mostly freed by then). ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
+    from pipeline.nanowell_seams import blend_square
+
+    if planes <= 1:
+        return 0
+    height, width = int(shape[0]), int(shape[1])
+    pixels, side = height * width, blend_square(width, height, pixel_size_um)[1]
+    square = side * side
+    output = planes * square * SEAM_BLEND_OUTPUT_ITEMSIZE
+    copied = 0 if (side, side) == (height, width) else planes * pixels * SEAM_BLEND_OUTPUT_ITEMSIZE
+    return SEAM_BLEND_TILES * planes * pixels * itemsize + output + square * SEAM_BLEND_BYTES_PER_PX + copied
+
+
 def _stack_read_bytes(record: dict, tp, itemsize: int = _STACK_PIXEL_BYTES) -> int:
     """:func:`_stack_bytes` for a tile of timepoint *tp*, sized from the record's ``tile_size_px`` and its depth;
     ``0`` when the record states no planes or one plane, or no tile size."""
@@ -2164,9 +2314,11 @@ def _tile_threads(prep: _Prepared) -> int:
 def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
     """``(how many of a timepoint's tiles to measure at once, what decided it)``: the worker's threads, fewer when
     that many tiles' working memory (``TILE_WORK_BYTES_PER_PX``) would not fit in the threads' share beside this
-    timepoint's tiles and the next one's, being prepared; one when the count is Cellpose's on a CPU, whose own
+    timepoint's tiles and the next one's, being prepared (and, for a stack's seam tiles, ``SEAM_BLEND_TILES`` covering
+    stacks a thread holds while it blends one: :func:`_seam_blend_bytes`); one when the count is Cellpose's on a CPU, whose own
     threads already use the cores and which nothing else could overlap with."""
     from pipeline.nanowell_parallel import gpu_in_use, thread_budget
+    from pipeline.nanowell_seams import is_seam_tile
 
     threads = thread_budget()
     if threads <= 1:
@@ -2174,13 +2326,16 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
     if prep.cellpose and not gpu_in_use():
         return 1, "Cellpose has no GPU here and uses every core itself"
     pixels = max((np.asarray(img).size for img in prep.images.values()), default=0)
+    seam_shapes = {tuple(np.shape(img)[-2:]) for t, img in prep.images.items() if is_seam_tile(t)}
     share = _thread_share()
     if not pixels or share is None:
         return threads, f"the worker's {threads} threads"
     held = 2 * sum(np.asarray(img).nbytes for img in prep.images.values())
     planes = int(getattr(prep, "stack_planes", 0) or 0)
     itemsize = int(getattr(prep, "stack_itemsize", 0) or _STACK_PIXEL_BYTES)
-    fits = (share - held) // (pixels * TILE_WORK_BYTES_PER_PX + _stack_bytes(planes, pixels, itemsize))
+    seams = max((_seam_blend_bytes(planes, shape, itemsize, pixel_size_um=prep.located.pixel_size_um)
+                 for shape in seam_shapes), default=0)          # the timepoint's tile pixel size, as the blend uses
+    fits = (share - held) // (pixels * TILE_WORK_BYTES_PER_PX + _stack_bytes(planes, pixels, itemsize) + seams)
     if fits < threads:
         return max(1, fits), _with_planes(f"memory: {share / 2 ** 30:.1f} GB for the worker's threads, "
                                           f"{held / 2 ** 30:.1f} GB of it two timepoints' tiles", planes)
@@ -3255,6 +3410,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
                 future.cancel()
             wait([f for f in started.values() if isinstance(f, Future)])
     flag_template_drift(outcome.timepoints, timepoints)     # the caller re-runs it over kept timepoints too
+    _say_plane_drift(note, outcome)
     steps.finish()
     outcome.inspection = steps.inspected
     return outcome
@@ -3295,6 +3451,8 @@ def _record_measured(outcome: WellOutcome, tp, measured, consistency, reference,
                  roster_size=len(measured.sites),
                  template={k: v for k, v in measured.template.items() if k != "_object"},
                  notes=list(measured.notes))
+    if measured.z_drift:
+        block[Z_DRIFT_KEY] = measured.z_drift
     status = None if agree is None else agree.status
     if (reference is not None and status == "consistent" and tp in anchored
             and len(measured.sites) != reference["roster_size"]):

@@ -13088,7 +13088,9 @@ plane. The key hashes those pixels, so a placement solved on one kind of image i
 Registration takes one 2-D image per tile and raises otherwise: `tile_register._require_2d(tile_id, image)` raises a
 `ValueError` naming the tile, its dimensionality and its shape, and is called by `register_tiles` (over every image at
 entry), `build_montage`, `overlap_constraints` and `correlate_overlap` (which has no tile ids and names `i` and `j`),
-`_AperiodicTiles.get` and `fused_crop`, and by `nanowell_run.locate_timepoint` and `_rebuilt` before any image is read.
+`_AperiodicTiles.get`, and by `nanowell_run.locate_timepoint` and `_rebuilt` before any image is read. `fused_crop` is the one
+entry that takes a volume: it takes tiles that are all 2-D or all `(Z, Y, X)` stacks of one depth (`_require_2d_or_volume`,
+which names every tile and its depth when they differ, and refuses any other rank).
 A tile with no image (its key absent from `images`) stays `None` (an acquisition gap is a status, not an error); a stack reaching registration is a
 programming error, so nothing turns the exception into a status and the well's traceback in `errors/` is the record.
 
@@ -13302,7 +13304,43 @@ so uncovered pixels are marked and not painted as data. `fused_crop` samples eve
 tile covering a seam site bilinearly at the crop's pixel centres and blends them
 by distance from each tile's edge; the site's cells belong to the tile holding the
 most of its disk (a tie goes to the lexically first id),
-and the crop reports the share of the disk no tile covers. Neither does any
+and the crop reports the share of the disk no tile covers. **Fused crops of a volume.** Given stacks, `fused_crop`
+returns a `(Z, n, n)` crop whose plane *k* is the blend of every tile's plane *k*: each tile's sampling coordinates and
+weights are geometry, the same for every plane, and the attribution, the disk fractions and the
+coverage are geometric too, so they are the same for every plane (a 2-D call is byte-identical to what it was, and so is each
+plane of a stack: `test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane` compares both
+with the earlier code, on square and on wide and tall tiles). A 2-D crop keeps each tile's `u`, `v` and weight arrays from the weights' pass to the interpolation; a
+stack keeps only each covering tile's weight (8 bytes a pixel a tile) and makes `u` and `v` again for each plane rather than
+holding them, because all three float64 arrays of the crop's size per covering tile (96 bytes a pixel for four tiles) were the
+largest thing a seam blend held (making the weight's edge distances again as well cost a quarter more time on a 2048² blend; `u`
+and `v` alone cost less than the interpolation they feed). The pixels
+are read one plane at a time (one plane of one tile is converted to float64, accumulated into that plane's float64 sum and
+written to the float32 crop), so what the blend holds above the tiles' own stacks is the float32 output (4 bytes a pixel a
+plane) and a working set (`SEAM_BLEND_BYTES_PER_PX`, 150, measured at 117 to 134) that does not grow with the planes, not a float64 copy of every covering
+tile's whole stack. **Both are per pixel of the blend's square**: `nanowell_seams._blend` asks `fused_crop` for a square of the seam
+tile's longer side and cuts the tile's rectangle from it, so a 2048 × 1536 tile holds 2048² pixels of output and working set,
+plus one float32 copy of its own 2048 × 1536 planes (`_seam_blend_bytes` takes the tile's shape and the pixel size). The square's
+side is `nanowell_seams.blend_square`, which both `_blend` and `_seam_blend_bytes` call, because `fused_crop` rounds its side
+up (`tile_register.fused_crop_pixels`, `ceil(side / pixel)`) and the division can land just above the tile's side: a 1536-pixel
+tile at 0.2 µm, or a 450-pixel one at 0.7 µm, is blended on a 1537² (451²) square and copied out of it, so a square tile is
+counted with the copy whenever the blend's square is not the tile's own height × width (measured: 1092 MiB held at 1536² and
+60 planes at 0.2 µm against 878 stated before the helper, 193 against 122 at 450² and 120 planes at 0.7 µm). The copy is counted
+as made while the square is still held, which overstates a non-square tile (the working set is mostly freed by then): the figure
+is an upper bound there. Measured warm, as a run pays it (locating has imported `scipy.ndimage`, and the seam tiles' 2-D geometry blend has run
+`fused_crop` before any stack is blended), the per-pixel figure alone covers the stack blend from 200² up (5.3 MiB held at 200² and
+3 planes against 6.2 stated, 8.4 at 256² against 10.1, 30.9 at 300² and 60 planes against 33.5) and undercounts by under 1 MiB
+below that, which is not a size a seam tile has. A first blend in a fresh process holds more on a small tile (14 MiB at 256² and 3
+planes); that is the cold `scipy.ndimage` import, which a run has already paid, so the measured test imports it first and
+measures what a run pays. The figure stays above half of what a blend holds, from 200² up. Measured with `tracemalloc` on the whole seam blend (`nanowell_seams._blended_loader`: four uint16
+2048² tiles and one 2048² seam tile) the peak above the inputs is 642 MiB at 11 planes and 802 MiB at 21 (its output 176 and
+336 MiB), and the blend takes about 11 s and 19 s on the one machine, against 12 s and 25 s when the weights were made again too. (The 712 → 34 MiB once written here measured a
+100 × 100 nanowell crop, which is not a seam tile's size.) The positions the blend uses are the registered ones, solved **once**, on each tile's geometry image (its locating,
+best-focus plane), and used for every plane: registering each plane alone made tile pairs disagree by up to 6-8 px between
+planes of the same geometry, which the tiles' real layout cannot do (tracker M11, Q144). What that leaves unseen is a
+stage drift every tile shares, which tile-to-tile offsets cannot show; `plane_shifts(stack, focus)` measures it, one tile
+against itself, with `correlate_overlap` on the central 512 px within ±5 px, giving each plane's `(dx, dy)` from the focus
+plane or `None` for a plane that does not match (never zero), and `nanowell_run._plane_drift` states it (§6.2i, *Stacks*).
+Neither does any
 photometric matching between tiles: a gain or vignetting difference between
 neighbours shows as a seam in a blend.
 
@@ -13982,7 +14020,15 @@ tile, and its `owner` (and its cells' `fov`) names a real tile — the one cover
 (`SeamTiles.reported`). The seam tile's segmentation numbers its cells from 1 again, so its cells are renumbered
 past the largest label any cell of the reported tile holds (`nanowell_run._renumber_seam_cells`): with the seam
 image's own labels a seam cell shared its `(fov, nucleus_id)` with the reported tile's cell of the same number, and
-every per-cell identity Review keys on that pair reached two cells. A site with no owner at all is counted by no tile, so `site_state` sees an undefined count
+every per-cell identity Review keys on that pair reached two cells. **In a Whole volume run a seam tile is a stack.** Its
+phase stack and each fluorescence channel's stack are the covering tiles' stacks blended plane by plane
+(`SeamTiles.volume` wraps the run's `VolumeInputs`; `nanowell_run._with_seam_tiles` returns the wrapped one), at the
+positions registered once on the geometry images, with a plane's median filling the pixels no tile covers. A seam tile's
+stack is read again for each use and never kept, because a stack is a tile's whole depth. Its **locating plane** is that of
+the tile most of its sites are reported under (`SeamTiles.locating`, ties to the lexically first id): its confluence,
+focus and area estimate are read on the 2-D geometry image blended in 2-D as for any run, which, where neighbouring
+tiles' locating planes differ, blends two focus planes. A nanowell on a seam is therefore counted once, from the seam
+tile, in a volume run as in a plane run. A site with no owner at all is counted by no tile, so `site_state` sees an undefined count
 for it. A cell in the overlap of two tiles
 is therefore counted by the one tile that owns the site, and a cell on a rim or between
 sites belongs to none. Beside each count the row records what the segmenter was given: `level_offset` and
@@ -14365,15 +14411,39 @@ segment on the rim-divided image, that a volume does not (`RIM_NOT_APPLIED_NOTE`
 plane's own floor times the interior's pixel count (`site_floor_levels` finds the floor per plane; a site unusable on any plane is
 undefined whole), and a site's reported `background` is the mean of its planes' floors, so it is exact for the site's whole interior and only approximate when a reader
 subtracts it from a cell's voxel-mean intensity (a cell holds more voxels on some planes than on others); the empty reference well's single level cannot serve and
-is replaced by a note. Blend (seam) sites are not
-measured in a volume run (`SEAM_NOT_MEASURED_NOTE`) until fused volumes exist.
+is replaced by a note. Blend (seam) sites are measured
+from a seam tile blended plane by plane (§6.2i, the passage on seam tiles above).
+
+**The planes' drift from the focus plane is stated.** The tiles are registered once, on the focus plane (the geometry
+image each tile is located on), and that layout serves every plane, so the wells are never moved for a drift between
+planes. `nanowell_run._plane_drift(images, volume, px)` measures it for the record: for up to `PLANE_DRIFT_TILES` (9) tiles
+spread over the sorted ids, `tile_register.plane_shifts` correlates each plane with the tile's own locating plane; the
+well's focus plane is the median of the tiles' locating planes, a tile located on another plane is brought to it by
+subtracting its own shift of it, and a plane's shift is the median over the tiles that matched it (`None` when none did,
+never zero). The focus plane is the reference (`(0, 0)` on every measured tile) and is not part of `max_shift_px`; a tile is
+`tiles_measured` only when it matched at least one *other* plane, and when none did on any tile the sentence says the drift was
+not measured instead of reporting 0.00 px. Only one tile's stack is read at a time, and only its shifts kept. The sentence names
+the sample, and the well: "the median over 7 of the 9 tile(s) sampled (of 25 in the well)" (the clause is left out when every tile of the well was sampled) (`tiles_measured`, `tiles`,
+`tiles_total`). The timepoint's grid block gets `z_drift` (`focus_plane_index`, `tiles`, `tiles_total`, `tiles_measured`, `planes` with
+`plane_index`, `shift_px`, `shift_um`, `tiles`, and `max_shift_px` / `max_shift_um`), the checkpoint keeps it, the
+sentence `drift_sentence` builds is in the timepoint's notes (Details), and the run log says the largest of the well's
+timepoints once. A real stage's drift cannot be rendered; the measurement is checked on stacks shifted by a known amount.
 
 **What a Whole volume nanowell run costs** is one function, `nanowell_parallel.nanowell_volume_cost(record, opts, *, planes)`
 (Qt-free, reads no image), returning a `NanowellVolumeCost` of seconds and GPU bytes with the wells, tiles, planes, timepoints and
 crops (or, under `--nanowell_segment_scope tile`, tiles) they were made of. The record's tiles are placed as the run places them
-(`tile_grid.place_from_record`), and the nanowells a run measures are `total - seams` of `tile_grid.seam_site_estimate` per
+(`tile_grid.place_from_record`), and the nanowells a run measures are the `total` of `tile_grid.seam_site_estimate` per
 placed (well, timepoint): the estimator lays the format's lattice over the tiles at eight offsets and asks `ownership_report`,
-the run's own code, which sites sit on a seam, which a volume run does not measure (`SEAM_NOT_MEASURED_NOTE`). It lives in
+the run's own code, which sites sit on a seam; those are measured too, each from a seam tile. Under the tile scope each seam tile is
+segmented whole like a placed tile, so the unit count is the placed tiles plus `nanowell_seams.seam_tile_estimate` (the blend
+sites of the same eight lattices, binned by `seam_bins`, the function `seam_tiles` bins with, **the largest of the eight
+counts**: the mean undercounts, a fixture well binning 0, 0, 0, 0, 3, 3, 6 and 7 seam tiles at its eight offsets), so the
+count is an upper bound and the sentence says "up to N tiles (P placed and up to S seam tiles) in W wells (T tiles a well ×
+Z planes)"; the seam surround both the run and this count bin by is one function, `nanowell_seams.seam_surround_um`. The tile
+threads' memory counts a seam blend (`nanowell_run._seam_blend_bytes`: up to four covering stacks as read, the blended output
+at 4 bytes a pixel a plane, and `SEAM_BLEND_BYTES_PER_PX` (150, measured: §*Fused crops of a volume*) of working set, those two per pixel of the blend's
+square, and the rectangle's own copy added where the square is not the tile's own shape; the square's side
+is `nanowell_seams.blend_square`, shared with the blend) once the timepoint holds a seam tile. It lives in
 `pipeline/` because both the Analyze form (`nanowell_preflight.seam_site_estimate`, the overlap warning's) and this cost call it
 and shared code may not import a pane; its answers are kept by tile layout. The array is taken to fill the tiles, so the counts are
 upper bounds. The time is `pipeline.zstack_volume`'s tile model, not a per-plane constant: native 3-D Cellpose takes the slower of

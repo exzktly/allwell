@@ -427,3 +427,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [07:03] K8 r3 review REJECT (footprint vs max-projection untestable; faint mark brightest; perf). k8_fix3.md; default dotted mark pending user. Sonnet r4 in k8r3.
 [07:12] K8 r4 verified inline (mutation bites; 18+34 passed) → done. N15 r2 verified (18 passed) → done. Starting Sonnet C1, C2, C4 r2.
 [07:23] C1 built ca88e67a2; Opus review started. Note: feature_removable whole reported 8 passed (earlier 12).
+[07:26] C4 r2 62a264f0f verified inline (3 passed), merged, done.
+[07:32] C2 built ae34b98ed (2 pass + strict xfail for Image Table volume defect → new row R24). Opus C2 review + Sonnet R24 (worktree r24 from zstack/c2) started.
+[07:38] C1 review REJECT (literal z block; film shown not asserted). c1_fix.md; Sonnet r2.

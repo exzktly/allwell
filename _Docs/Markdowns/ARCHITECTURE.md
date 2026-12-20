@@ -30024,8 +30024,8 @@ a run whose measured intensity is the raw one: `--background none --flatfield no
 **The tracked volume.** `tests/fixtures/tracked_dataset.build_tracked_dataset(..., depth=D, z_step_um=, plane_indices=)` is the tracked
 dataset of a whole-volume run: the same nine-nucleus script, with every label and raw member a `(D, 64, 64 * k)` stack
 written by `pipeline.zstack.write_stack` (carrying `plane_indices`), each nucleus a 5 x 5 x 3 box at a known stack position
-that moves in X, Y and Z, an acquisition record holding the Z step and the plane cut as the importers write them, and a
-tracking record of a volume run (`provenance["z"]["handling"] == "volume"`, `z_planes` the depth). Without `depth` the output
+that moves in X, Y and Z, an acquisition record holding the Z step and the plane cut as the importers write them, a
+tracking record of a volume run (`provenance["z"]["handling"] == "volume"`, `z_planes` the depth), and the `z` block a whole-volume run writes into `pipeline_info.json` (`handling` `volume`, `planes_total` the depth, `plane_indices`, `z_step_um`), which is what makes Review treat the dataset as a volume. `tests/test_zstack_tracking_app.py` loads it in a real `ReviewApp`. Without `depth` the output
 is byte-identical to what it was before the variant, which `tests/test_tracked_dataset_fixture.py` pins by one digest per file the fixture owns (decoded arrays, not archive headers; the files written through `track_tables` and the acquisition record are left out). `expected["<well>"]["volume"]`
 holds each cell's `z_index` (the mean over the cell's voxels of their acquisition index, as `pipeline/tracking.py`'s `cell_centroids` computes it, so a cut stack
 and its stack positions are told apart and an uneven cut gives a fraction), each linked cell's `step_um`, and each track's `Planes` words (the range rounded half up, then plane numbers, indices plus one),

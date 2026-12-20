@@ -9,9 +9,10 @@ from __future__ import annotations
 import numpy as np
 
 from review.data.mask_source import edit_frame_mask, mask_signature
-from review.data.volume_mask import cell_plane_span, clear_edited, edited_stack, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
+from review.data import volume_mask
+from review.data.volume_mask import edited_stack, footprints, is_volume, plane_slice, shown_plane
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
-from review.domain.z_view import ZView, delete_notice, edit_notice, volume_default_plane
+from review.domain.z_view import edit_notice
 
 
 def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_undecodable) -> tuple:
@@ -40,9 +41,6 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
     return found[0], found[1], ""
 
 
-#: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out and its tooltip says so.
-NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
-
 def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
     """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.
 
@@ -59,17 +57,6 @@ def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | Non
         return edit_frame_mask(ctx, well, fov, tp, labels)
     edited, planes = found
     return edited[planes.index(int(plane))] if int(plane) in planes else labels
-
-
-def open_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
-    """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
-    view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it."""
-    from review.data.dataset_dims import measured_page
-
-    page = measured_page(volume_default_plane(z_block), depth, numbers)
-    view = ZView("plane", page if page is not None else 0)
-    ctx.state.image_view.set_z_view(view)
-    return view
 
 
 def armed_note(ctx, shown: tuple | None) -> str:
@@ -98,15 +85,8 @@ def armed_note(ctx, shown: tuple | None) -> str:
 
 
 def delete_note(ctx, fov: str, tp: str, nid: int) -> str:
-    """`` Delete removes the cell from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere. The
-    planes are the cell's voxels' in the label stack, not the cell table's ``z_extent_planes``, so the sentence and the table
-    cannot disagree about where the cell is."""
-    from review.data.dataset_dims import source_planes
-
+    """:func:`review.data.volume_mask.delete_note` for the field-frame of *fov* and *tp* the page resolves: `` Delete removes the cell
+    from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere."""
     if not is_volume(ctx):
-        return ""
-    mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)[1]
-    if mask_ref is None:
-        return ""
-    span = cell_plane_span(mask_ref, int(nid), source_planes(ctx)[0])
-    return "" if span is None else " " + delete_notice(*span)
+        return ""                  # no refs are resolved for a dataset of 2-D images
+    return volume_mask.delete_note(ctx, review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)[1], nid)

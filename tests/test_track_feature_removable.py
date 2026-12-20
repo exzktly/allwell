@@ -452,6 +452,12 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                             "that test when the feature is absent",
     "tests/test_zstack_tracking_review_store.py": "``pytest.importorskip(\"review.features.tracking.units_compute\")`` at the top skips the "
                                                   "whole file when ``review.features.tracking`` is absent; the store, page and inspector it drives are the feature's",
+    "tests/test_zstack_tracking_film.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                          "skips the whole file when the feature is absent; the film, the page and the Z bar it drives are the feature's",
+    "tests/test_zstack_tracking_edit.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                          "skips the whole file when the feature is absent; the mask editor it drives is the feature's",
+    "tests/test_zstack_tracking_phone.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                           "skips the whole file when the feature is absent; the page it builds at phone size is the feature's",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }

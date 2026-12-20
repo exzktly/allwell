@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import fit_control, fit_square
@@ -68,9 +68,15 @@ class FrameBar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName(FRAME_BAR_NAME)
-        lay = QHBoxLayout(self)
+        # Two rows: the Z bar of a whole-volume run above (hidden for a run of one image per field), and the frame row, the one
+        # every method here places into (``_row``).
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(0)
+        lay = QHBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.sm)
+        self._column.addLayout(lay)
         # The step buttons, the readout and the slider are the shared scrubber's (``widgets.step_scrubber``), the same parts
         # the Z bar is built from; what stays here is the lineage band's axis and the jump row.
         self.scrubber = StepScrubber(self, back_tip="Previous frame. Key: \u2190.", forward_tip="Next frame. Key: \u2192.",
@@ -120,6 +126,16 @@ class FrameBar(QWidget):
             self.jump_row.show()
         else:
             self._row.removeWidget(self.jump_row)
+
+    def frame_row(self) -> QHBoxLayout:
+        """The row the step buttons, the slider, the key and the jumps are laid out in (the Z bar, when shown, is above it)."""
+        return self._row
+
+    def set_z_bar(self, bar: QWidget) -> None:
+        """Put the editor's Z bar (``review.core.z_bar_view.build_bar``) in a row of its own above the frame row, so the slider
+        (and the lineage band's time axis, which is the slider's) keep the width they have."""
+        bar.setParent(self)
+        self._column.insertWidget(0, bar)
 
     def set_trailing(self, widget: QWidget | None) -> None:
         """Put *widget* in this row right of the slider (before the jumps when they are inline); ``None`` takes the one there

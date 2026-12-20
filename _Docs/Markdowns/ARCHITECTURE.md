@@ -19150,10 +19150,10 @@ its input.
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`; `cell_plane_span`; `look_only`, true
   for a projection). `review/features/image_browser/review_image/volume_view.py` holds the Segmentation page's volume decisions
-  (`decode_mask`, `open_on_plane`, `armed_note`, `delete_note`) so `renderer.py` and `controller.py` stay inside their budgets. A
+  (`decode_mask`, `armed_note`, `delete_note`; `open_on_plane` lives in `review.data.volume_mask`, which Tracking's film and editor open on too) so `renderer.py` and `controller.py` stay inside their budgets. A
   volume dataset opens on its middle measured plane (`z_view.volume_default_plane`, which takes the middle from
   `pipeline.zstack.middle_plane`, the rule `pipeline.io.load_2d_reduced` uses for a blank field); the Show list has no *As measured*
-  for it (`review.core.z_bar_view.sync_measured_entry` greys the entry with `volume_view.NO_MEASURED_IMAGE` and leaves it out of the
+  for it (`review.core.z_bar_view.sync_measured_entry` greys the entry with `z_view.NO_MEASURED_IMAGE` and leaves it out of the
   list, the same function that greys it for a loose file in the Playground); a page picked by the user becomes an acquisition plane
   only through `pipeline.zstack.plane_index` / `plane_number`; *Plane* draws the plane's solid outlines and
   keeps the tools, a projection draws dashed footprints and greys the tools with `z_view.EDIT_PROJECTION`, and a plane the run did
@@ -19311,13 +19311,36 @@ numbers did. A whole-volume run (`handling == "volume"`) is read whole: `_correc
 called, with the scale of `plan_volume` re-derived from the sidecar's `execution_options` and the input's acquisition record
 (`remeasure_compute.volume_measure`, planned at the plate's depth the run's `z` block records as `planes_total`, or, when the block records none, with no depth so that `plan_volume` applies the run's own fallback to the record's held depth; carried on
 `QuantSettings.volume`); a label image that is not a stack is refused, never measured on one plane. The track store does not use it on a volume: `track_store._edited_frame` reads the member whole through
-`effective_mask.read_label_stack` and applies the edits to the volume. The mask projector's one call,
-`effective_mask.read_label_frame(archive, entry.member)` in `_mask_projector.py`, still passes no plane and so raises `ValueError` on a
-volume label archive, until the film and editor read planes. A seeded-watershed volume run keeps its focus
+`effective_mask.read_label_stack` and applies the edits to the volume. The mask projector reads the same way
+(`_mask_projector._labels`: `read_label_stack`, then `effective_frame(..., plane_indices=)`), so the plan it measures is the
+whole volume's, each saved edit applied at its own plane. A seeded-watershed volume run keeps its focus
 column: its focus is read over the cell labels (`zstack_quantify.centre_plane_focus`), not at seed nuclei, so
-`NO_FOCUS_SEEDS` applies to a 2-D run only. Tracking's own images follow the same rule: `_film_load.load_frames` and
-`editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW` in `review/features/tracking/z_note_compute.py`; no Tracking surface follows the shared Z view),
-and `z_note_compute.measured_z_note` (`frame_load.field_chip` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
+`NO_FOCUS_SEEDS` applies to a 2-D run only. Tracking's own images follow one rule, held by `review/features/tracking/z_note_compute.py`. A run of one image per field
+(`TRACKING_Z`, `ZView.MEASURED`) is read at the run's measured image and the Z bars stay hidden. A whole-volume run follows the
+**shared Z view** (`track_z(ctx)`, resolved on the GUI thread into a `TrackZ`: the view, the acquisition plane the page is, the
+depth and the file's numbering; `follow_z_view` is the weak listener that reloads the film and the editor when any bar or the
+Image Browser's Segmentation page changes it). It opens on the middle measured plane (`volume_mask.open_on_plane`, the Segmentation
+page's own opening). The film (`_film_load.load_frames`) and the editor (`editor_view.read_frame`) read the frame through
+`_frame_masks.frame_image` (`frame_load.load_frame_array` at the plane, by acquisition index) and the mask through
+`_frame_masks.shown_mask`: a plane is the page of the **edited whole stack** (`volume_mask.edited_stack`, the one Segmentation reads, so
+both draw the same plane of the same cell; `ShownMask.elsewhere` carries the whole stack so that, on a measured plane the tracked
+cell's object does not occupy, the film draws its footprint there in the one off-plane ink `Colors.track_off_plane` — `Loaded.style == FAINT`,
+one thin dotted line (`viewer_view.FAINT_DOT_PX` pixels of ink and as many of gap, on diagonal bands, finer than the look-only dash) on the same unbroken `ink_dark` halo as every link ink, held CIEDE2000 18 or more from each of them under every simulated vision by
+`tests/test_tracking_link_inks_are_colour_blind_safe.py` — and not nothing, which would read like a plane with no mask at all; occupancy is read from the voxels of the
+edited stack, as `volume_mask.cell_plane_span` reads it, not from the cell table's centroid or the store's Z range; the editor draws no off-plane mark), a plane the run did not measure is an
+empty label image (its image, no outlines, no faint mark), and a
+projection is the maximum of the planes' labels plus the stack itself, from which each cell's own footprint
+(`pipeline.zstack_cells.cell_footprints`) is drawn **dashed** with the shared look-only rule (`ui.dash_mask.look_only_dash_mask`;
+`Loaded.style == DASHED` in the film (`_film_load`'s one `SOLID` / `DASHED` / `FAINT` value, which `viewer_view._paint` takes), `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`
+(`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the film's puts its *Show* choice in the page's control band, which `tab_view` registers under
+`viewer_view.BAND_KEY`, as `viewer_view.PHONE_SHOW_KEY`, shown in the phone's Controls sheet only, and the editor, a desk window, has none; the editor's sits in a row of its own above its frame bar,
+`FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor
+edits the plane on show through V5's API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
+cell's label is minted against the whole original stack (`_frame_masks.original_stack`), the preview judges the whole edited stack
+with each page's acquisition plane (`mask_preview_compute.preview(..., planes_of)`), an erase sends a `delete` with no plane (it removes the cell from every plane) and says so with `volume_mask.delete_note`, the sentence Segmentation's delete says (`_frame_masks.delete_note`), and under a projection the mask tools are
+disabled with `z_note_compute.PROJECTION_EDIT` (the link tools stay). `film_compute.enlarge` and `outline_and_halo` stay two-dimensional:
+they are given one plane's crop.
+`z_note_compute.measured_z_note` (`frame_load.field_chip` for the view shown, given the acquisition record's numbering of a cut dataset and the
 depth of a stack from before Z handling (`frame_load.dataset_depth`), and empty, logged once per dataset, for a block the other viewers draw no chip for) is the tooltip of the
 editor's frame chip, one line of the inspector's frame summary (`SummaryState.z_note`) and, once per page, a line of the film page's note;
 the chip's own words, and so the toolbar's width, are the 2-D words. A phase nuclear channel (a label-free run) reads its own best-focus plane, as
@@ -19408,7 +19431,11 @@ two features share live in `review/data/smfish_frames.py` (Qt-free, in every bui
 `make_classifier` (finding a frame's smFISH image and label image in `<WELL>_out.zip`), `fov_tp_extractor` (reading the field and
 timepoint out of a member name from the sidecar), `saved_thresholds` (the one reader of the sidecar block, which
 `persistence/smfish.py` also uses) and `spot_counts`, the counting rule, which the apply-global worker calls too, so the CSV and the
-overlay count the same way. A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
+overlay count the same way. On a whole-volume run the plan builder is handed the field-frame's `ZYX` label stack (`_mask_projector._labels`),
+the edited cell is re-measured in 3-D, but its smFISH spots are not counted: `Overlay.count` meets a `ZYX` label stack, gives
+that column no count and says why (`_smfish_overlay.VOLUME_COUNT_NOT_DONE`, *counting smFISH spots in a whole volume's edited cells is
+not done*, a `MaskPlan.shortfalls` entry the pages state through `_mask_notice.edit_notice`), never a count in the wrong cell
+(`tests/test_tracking_mask_projector.py::test_a_volume_plan_measures_the_edited_cell_in_3d_and_names_what_it_could_not_count`). A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
 from the raw frame and the top-hat alone and never from the masks; so a cell no edit touched has the same count in the edited label
 image as in the original, and the neighbours of an edit are left as the CSV counts them (only reshaped and created cells are counted;
 `tests/test_tracking_mask_smfish_overlay.py` compares both label images). The counted columns are the channels the sidecar holds a
@@ -25756,8 +25783,8 @@ per-field checkpoints, resume). The path, in order:
   sidecar, else its parent's), read once per pass; the pass's log line then says `N cells (whole volume, one mean per 3-D cell)`. `review.data.effective_mask.read_label_frame(archive,
   member, *, plane=None)` reads through `open_stack`: with no plane a one-page member is returned as before and a stack raises
   `<member> is a stack of N planes; this view reads one plane.`; with a plane (an **acquisition (original) plane index**, the number the member's plane tag holds and the Z index in a cell's row
-  uses) it maps through the member's plane indices and returns that page, or raises naming the planes the member holds. Tracking passes no plane, so a
-  volume dataset's tracking is still refused until the tracking rows lift it. `track_tables.label_frames` lists a stacked
+  uses) it maps through the member's plane indices and returns that page, or raises naming the planes the member holds. Tracking's mask projector reads a volume member whole
+  (`read_label_stack`), and its film and editor read a plane of the edited stack, not a plane of this function. `track_tables.label_frames` lists a stacked
   member from the zip directory without opening it. Nothing in `services/` decodes a `_labels` member (the fetch and zipper move
   bytes); the remote readers that list `<well>_out.zip` and the in-stream fetcher require an archive, which a volume run now writes.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from

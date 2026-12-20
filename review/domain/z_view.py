@@ -42,6 +42,8 @@ NO_FOCUS_RECORD = "No best-focus plane is recorded for this field."
 OLD_WELL_TAIL = "measured by an earlier version"
 #: The tail of the chip on a whole-volume run, for a plane and for a projection alike (§6.13, §6.14 rule 2).
 VOLUME_TAIL = "measured as a whole volume"
+#: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out and its tooltip says so.
+NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
 #: The sentence under a cell surface's count on a whole-volume dataset, where a tile is the plane its cell is centred on.
 VOLUME_TILES_NOTE = "Tiles show each cell's centre plane."
 

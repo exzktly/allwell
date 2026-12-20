@@ -8694,11 +8694,20 @@ dashboard a tracked run gains a **Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures
 
-When the images are Z stacks, the Tracking page draws every frame of a track (the films, the strip and the editor) from the
-plane or projection the run measured, whatever the Z bar's choice is for the other pages, and says so: the editor's frame
-chip's tooltip and the inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the
-same once for the whole track. There is no Z control on the page: the track and its outlines belong to the measured image. A dataset of
-flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
+When the images are Z stacks, a run that measured one image per field (a plane, a best-focus plane or a projection) is drawn
+from that image, whatever the Z bar's choice is for the other pages, and says so: the editor's frame chip's tooltip and the
+inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the same once for
+the whole track. A **whole-volume** run has no single image, so the films, the strip and the editor follow a **Z bar** (the same
+one Image Browser has: *Show*, a plane slider and the `,` and `.` keys; one choice moves every window; on a phone the *Show* choice, which the bar has no room for, is in the page's Controls sheet). Tracking opens on the
+**middle plane the run measured**. On a plane each frame shows that plane and outlines the cell in its link colour where its object occupies
+the plane; on a plane it does not occupy, the film marks where the cell is with a thin dotted sand-coloured outline (on the same dark edge as the link colours) of its
+footprint, so the track can still be followed through the planes; a plane the run did not measure shows its image with no
+outlines at all. A *Max* or *Mean* projection draws each tracked cell's whole
+footprint with a **dashed** outline and is look-only: the editor's drawing tools are off with the note `Edit masks on a plane, in
+Image Browser ▸ Segmentation.`, while linking and cutting tracks still work. In the editor, on a plane, drawing or redrawing a
+cell changes that plane of the cell; erasing a cell removes it from every plane, and the editor says so as Segmentation does
+(`Delete removes the cell from every plane (4 to 8).`). A dataset of flat (2-D) images shows no such
+words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
@@ -9021,7 +9030,8 @@ inside its new outline with the threshold the last **Apply global threshold** us
 **Discard corrections** brings the original counts back). The cells around an edit keep the counts the run wrote, since a cell's spots
 depend only on its own pixels. Until **Apply global threshold** has been used there is no threshold to count with, so an edited cell's
 count stays blank; the same happens, with the reason in the plots' note, when a field has no smFISH image in the well's archive or the
-cell could not be re-measured. Apply global threshold counts the edited cells again at the new threshold, in the background, before
+cell could not be re-measured. On a whole-volume run an edited cell's spots are not counted at all (the plots' note says *counting smFISH
+spots in a whole volume's edited cells is not done*). Apply global threshold counts the edited cells again at the new threshold, in the background, before
 the plots refresh.
 
 **Cells beside an edit.** The `qc_region_area` column of a cell is read from the whole label image of its frame, so drawing, redrawing or

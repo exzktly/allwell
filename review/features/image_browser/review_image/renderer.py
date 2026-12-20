@@ -20,9 +20,9 @@ from PySide6.QtGui import QImage, QPixmap
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import mask_signature
-from review.data.volume_mask import is_volume, look_only, shown_plane
+from review.data.volume_mask import clear_edited, is_volume, look_only, open_on_plane, shown_plane
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, NO_MEASURED_IMAGE, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
     look_only_reason, measured_read, ragged_text,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
@@ -705,7 +705,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
     phase = frame.phase
     if volume and view.kind == "measured":
-        view = volume_view.open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
+        view = open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     if volume and view.kind == "plane" and read is not False:
         # A plane of a volume is read by its acquisition index, so the raw member, the corrected stack and the label stack, which
@@ -742,7 +742,7 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
     bar.sync(stacks=zf.stacks, depth=zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total,
              no_input_reason=NEEDS_IN_FOLDER)
     sync_measured_entry(bar, ctx.widgets.get_or_none("_review_image_phone_show"),
-                        reason=volume_view.NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
+                        reason=NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
     sync_phone_show(ctx)
 
 
@@ -1572,7 +1572,7 @@ def invalidate_review_image_frame_cache(ctx) -> None:
     ctx.state.review_image.frame_cache = None
     ctx.state.review_image.include_cache.clear()
     ctx.state.review_image.override_version += 1
-    volume_view.clear_edited()
+    clear_edited()
     # The dataset-wide answers kept beside the frame cache (does it hold stacks, which planes do its files hold) are the
     # previous dataset's once the data is swapped. This runs before the on_dataset_loaded hooks, and smFISH's hook reads them
     # before Image Browser's own ``clear_caches`` runs, so they are dropped here, not only there.

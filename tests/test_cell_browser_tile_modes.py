@@ -550,3 +550,23 @@ def test_the_loader_reports_the_gaps_of_the_page(tmp_path, monkeypatch, qtbot):
     loader.load_page([w.descriptor(SHAPED)], 0, ["gfp"], False, 1, tile_mode=tc.PLANES)
     qtbot.waitUntil(lambda: bool(done), timeout=20000)
     assert done[0]["gaps"] == {"gfp": [5, 6, 8]}
+
+
+def test_a_strip_header_is_never_clipped_in_whatever_font_the_run_has(qtbot, world):
+    """Measured in the font this process draws in (Inter here, DejaVu Sans on CI, wider): at every width from one square to the
+    strip's own, the header label is tall enough for its text wrapped to that width, and the squares start below it."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QFontMetrics
+
+    from review.features.image_browser.cell_browser.tiles_view import StripTileWidget
+
+    tile = _strip(world, SHAPED)
+    widget = StripTileWidget(world.ctx, world.descriptor(SHAPED), tile)
+    qtbot.addWidget(widget)
+    fm = QFontMetrics(widget._header.font())
+    for available in range(0, widget.natural_width() + 1, 20):
+        widget.fit_width(available)
+        room = widget._header.width()
+        needed = fm.boundingRect(QRect(0, 0, room, 10000), int(Qt.TextWordWrap), tile.header).height()
+        assert widget._header.height() >= needed, f"the header is clipped at {available} px wide: {needed} px of text in {widget._header.height()}"
+        assert widget.square_rects()[0].top() >= widget._header.geometry().bottom()

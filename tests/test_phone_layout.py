@@ -26,9 +26,16 @@ from ui import theme
 
 
 @pytest.fixture(autouse=True)
-def _restore_scale_and_flag():
-    """Token classes and the flag are process-wide; a worker runs many files."""
+def _restore_scale_and_flag(qapp):
+    """Token classes, the flag and the application style sheet are process-wide; a worker runs many files.
+
+    The sheet matters as much as the other two: a test here that applied ``theme.qss()`` without giving the old sheet
+    back left the whole application sheet on for every later file in the worker, and
+    ``test_analyze_phone_view.py::test_progress_on_a_short_screen_fits_the_page_without_scrolling`` then laid the
+    Progress page out under it and showed a scroll bar it does not show under the bare sheet."""
+    sheet_before = qapp.styleSheet()
     yield
+    qapp.setStyleSheet(sheet_before)
     theme.apply_ui_scale(1.0)
     theme.set_touch_unit(None)
     phone_layout.set_on(False)

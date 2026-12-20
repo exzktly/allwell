@@ -437,3 +437,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [08:17] R24 review REJECT (hover prefix, numbering, 3 untested mutations; Segmentation projection drops plane edits → R27). FOUND: pr-next red on 4 fast-lane guards (K8) + idle-memory order leak → green_fix.md, Sonnet started.
 [08:17] R27 row added. R24 r2 + R27 brief r24_fix.md; Sonnet started in worktree r24.
 [08:23] green fix e10bd3176 verified inline (mutation bites; guard set green), merged into pr-next + docstring fix.
+[08:30] R24 r2 + R27 done 1ce4164c2; Opus re-review started.

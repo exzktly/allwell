@@ -1719,6 +1719,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q192 | R30 inspector wording (buttons Save to Saved Plots, Channel, the turn and timepoint arrows, Inspect cell; the notices listed in the R30 report) | Approved in house style: plane lists by the shared plane_list form, "Z spacing unknown: planes drawn ×N" as in side views | R30 | user |
 | Q193 | R30 on the flat-field Stage | Apply the flat field per plane exactly as side views do; the raw-planes note is dropped | R30 | user |
 | Q194 | R30 "Show in Scatter" link | Build it within R30, with a Scatter service that selects and highlights one cell | R30 | user |
+| Q195 | Cell Browser: a kept criterion whose column none of the gallery's wells has (e.g. a Split View selection) empties the gallery with no message | The status line says "No cells match: the selected wells have no <column> column." (one per criterion, joined with the removal sentences); the criterion is kept | R32 | user |
 
 ## 8b. Questions held for the user
 

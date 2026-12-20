@@ -1,0 +1,12 @@
+# K8 round 4 (Opus REJECT of zstack/k8 e21aca67e)
+
+Work in /home/user/allwell/.claude/worktrees/k8r3 (local branch k8r3). First merge origin/zstack/pr-next (fetch first). Push after every commit: timeout 110 git push origin k8r3:zstack/k8.
+Review: /tmp/claude-0/s/965629431244/scratchpad/k8_review3.txt (read all of it).
+
+1. (blocking) No test tells a cell's footprint from the max projection's labels. Mutating _film_load (labels = shown.labels), _frame_masks.footprint_labels (np.where(stack.max(0)==label, label, 0)) and editor_compute.footprint_rgba (outline each label of stack.max(0)) left film+edit+phone green (17 passed).
+   Fix: give one K8 test (or the volume fixture, if no other test's numbers move — check) two cells that overlap in XY on different planes with the higher label on top in the max projection (e.g. label 2 on pages 1-3, label 7 covering half of it on page 4). Assert the LOWER cell's whole footprint outline in the film's dashed frame, in the editor's projection pixels, and in the faint mark. Build every expected outline BY HAND from the fixture's boxes — never through footprint_labels / footprint_rgba / any function under test. Run the review's three-site mutation and show it fails.
+2. The off-plane mark is no longer faint: #F0C060 is the brightest outline (12.41:1 vs track_linked 9.04:1). Orchestrator's default overnight (pending the user's ruling): keep the hue, make the mark a thin DOTTED line (dashes are taken by projections), so its weight is below the solid link outlines. Make the style one constant so it is easy to change. Keep the colour-blind test. Test the dotted pattern by pixels (some outline pixels drawn, a regular gap pattern), and that a solid off-plane mark fails it. Keep README's description accurate ("a thin dotted sand-coloured outline"); call it faint only if it is.
+3. Performance: footprint_labels finds every cell's footprint to return one (0.214 s vs 0.033 s on 11x2048x2048 with 1,500 cells). Compute the one label directly ((stack == label).any(0), or within its bounding box). Same result: the new test from item 1 covers it.
+4. Do NOT run scripts/test.sh --ui or the every-page test; the orchestrator runs them.
+Run: test_zstack_tracking_film.py + _edit.py -m "" (alone), _phone.py + test_z_bar_phone_show_follows_the_layout.py -m "", test_tracking_link_inks_are_colour_blind_safe.py, the guard family as a set, ruff. ALLWELL_TEST_WORKERS=1, one pytest at a time. No new wording beyond README's description (quote it).
+Report items with evidence (mutations) and final hash.

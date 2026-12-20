@@ -1,6 +1,6 @@
 # C4 round 2 (Opus REJECT of zstack/c4 77d7dc341) — start after N15 merges into zstack/pr-next
 
-Work on zstack/c4, merged with the current origin/zstack/pr-next first (it carries N15). Review: /tmp/claude-0/s/965629431244/scratchpad/c4_review1.txt.
+Work in /home/user/allwell/.claude/worktrees/c4r2 (local branch c4r2, from origin/zstack/c4); merge origin/zstack/pr-next first (it carries N15; expect a textual conflict in tests/test_zstack_nanowell_bar.py — keep both sides, then use tests/_nanowell_stack.record_z_block from N15 for finding 5). Push: timeout 110 git push origin c4r2:zstack/c4. N15 changed the default: a volume run has NO As measured and opens on the middle plane — test that, not the located plane. Review: /tmp/claude-0/s/965629431244/scratchpad/c4_review1.txt.
 1. Test 2 (or a third test) covers the WHOLE-VOLUME run's Array view at Full resolution, as the row asks: the bar is offered, "." steps planes, GFP tiles are drawn with that plane's pixels. Drop the `max` substitution, or keep it as an extra case with its reason.
 2. Fix the test's stated reason: nanowell_chip_text's NotImplementedError is unreachable (chip_of_view/chip return "" first and catch it); the docstring and the ARCHITECTURE line must not claim it.
 3. Test 1's "every view draws with it": assert what each view DREW (a label or value per view that differs between metric "volume" and "n"). Mutation B (draw_view swaps metric "volume" for "n") must fail. Give the volume fixture raw tiles so Full resolution is exercised, or say why the other test covers it.

@@ -158,7 +158,7 @@ def page_cells_of(descriptors: list[CellDescriptor]) -> dict[tuple[str, str, str
 
 
 def centre_plane_token(ctx, desc: CellDescriptor, channels: list[str], cache: dict) -> str:
-    """The identity token of a whole-volume tile, ``Z:center 6/11`` (§6.16): the plane the cell is centred on
+    """The identity token of a whole-volume tile, ``Z:center 6/11``: the plane the cell is centred on
     (:func:`review.data.cell_crop.volume_site`, found already for the tile and kept in *cache*), numbered and counted as the
     shared chip and label number the first channel's member (:func:`review.data.frame_load.plane_view`). ``""`` for a dataset
     that is not a whole volume and for a cell with no centre plane."""

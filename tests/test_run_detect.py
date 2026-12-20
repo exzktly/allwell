@@ -368,7 +368,7 @@ def test_a_concatenated_plate_s_prefix_is_not_taken_for_the_channel_when_the_sam
     assert {layout.nuclear_token, *layout.fluor_tokens, layout.phase_token} - {""} == {"PHASE", "GFP", "RFP"}
 
 
-# ── Z stacks (row P4): a stack input defaults to the max projection ──────────
+# ── Z stacks: a stack input defaults to the max projection ──────────
 
 def _stack_plate(root: Path, depth: int, wells=("A01", "A02")) -> Path:
     """``in/<well>.zip`` per well, members *depth* pages deep (1 = a plain 2-D image)."""

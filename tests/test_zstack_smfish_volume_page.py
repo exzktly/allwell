@@ -1,4 +1,4 @@
-"""V9: the smFISH page in a whole-volume dataset, through the real page builder in the minimal shell (CLAUDE.md §7.8 rule 3).
+"""The smFISH page in a whole-volume dataset, through the real page builder in the minimal shell (CLAUDE.md §7.8 rule 3).
 
 Four things the page does for a volume dataset, each asserted at the boundary the user (or the worker) sees:
 

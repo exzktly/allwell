@@ -1,4 +1,4 @@
-"""A nanowell run on stacks: every tile is located on its own sharpest phase plane, whatever it is measured on (row N1).
+"""A nanowell run on stacks: every tile is located on its own sharpest phase plane, whatever it is measured on.
 
 Rendered tiles are made into five-plane stacks (``tests/_nanowell_stack.py``) whose tiles are sharp on *different*
 planes, with page 0 defocused, and run through ``process_microscopy.main`` on the harness of

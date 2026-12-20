@@ -21,7 +21,7 @@ The rule
 
 What it gets wrong
 ------------------
-These are the three shapes of failure, written here because the accuracy evidence (tracker row E7, which scores linked
+These are the three shapes of failure, written here because the accuracy evidence (the public-data test that scores linked
 masks against ``Fluo-N3DH-CHO``'s reference stacks) measures them, and because the choice of a true 3-D segmentation as
 the default for the engines that offer one rests on them:
 

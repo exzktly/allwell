@@ -1,6 +1,6 @@
-"""K8: the film and the mask editor on a whole-volume run: a plane by default, projections look-only.
+"""The film and the mask editor on a whole-volume run: a plane by default, projections look-only.
 
-The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant (K11) written with its raw stacks (``with_images``) and the
+The dataset is ``tests/fixtures/tracked_dataset.py``'s volume variant written with its raw stacks (``with_images``) and the
 ``z`` block a whole-volume run puts in ``pipeline_info.json`` (the fixture writes it). Its raw and corrected images hold
 ``100 + 10 * page`` on the background and ``1000 + 100 * i + 10 * page`` on a cell (``i`` the timepoint index, ``page`` the stack
 position), so the page a frame was read from is the number in its pixels. ``UNEVEN`` holds acquisition planes 1, 2, 4, 5 and 9 of ten: the middle of the planes *measured* is acquisition plane 4 (page 2 of
@@ -514,5 +514,5 @@ def files_saying(sentence: str, files) -> list[str]:
 
 
 def test_the_sentence_that_tracked_runs_measure_a_projection_is_in_no_source_file():
-    """A run of the tracker no longer measures a projection (K7), so no page says it does."""
+    """A run of the tracker no longer measures a projection, so no page says it does."""
     assert files_saying(THE_REMOVED_SENTENCE, python_sources()) == []

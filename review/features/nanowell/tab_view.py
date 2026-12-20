@@ -427,7 +427,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     install_canvas_wheel_scroll(card.canvas, figure_scroll)
     reg.register("_nw_figure_scroll", figure_scroll)
     figure_layout.addWidget(figure_scroll)
-    # The Z bar under the figure (tracker N9): the page's own look through the stack the wells were located on.
+    # The Z bar under the figure: the page's own look through the stack the wells were located on.
     build_z_bar(ctx, band=band, layout=figure_layout, page=main, canvas=card.canvas,
                 on_view=lambda view: nwc.set_z_view(ctx, view), channel_of=nwc.page_image_channel)
     figures = wrap_with_empty_state(ctx.window, figure_host, icon="hexagon", reason=nwc.nanowell_empty_reason)

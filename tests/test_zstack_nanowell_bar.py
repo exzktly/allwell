@@ -1,4 +1,4 @@
-"""The Nanowells page's Z bar: a look through the stack the wells were located on (tracker N9). Builds the real page.
+"""The Nanowells page's Z bar: a look through the stack the wells were located on. Builds the real page.
 
 The bar is the page's **display** control. It changes which plane of each raw tile the Array view's *Full resolution* layer
 draws, it is the page's own view (``NanowellState.z_view``, never the one the three single-frame viewers share), and the
@@ -334,7 +334,7 @@ def test_the_view_is_never_saved(stack_page, qtbot):
     assert at_measured != "{}"
 
 
-# ── a whole-volume run (N15): no single measured image, so the page opens on a plane and has no As measured ──────────
+# ── a whole-volume run: no single measured image, so the page opens on a plane and has no As measured ──────────
 Z_VOLUME = {"handling": "volume", "planes_total": 3, "plane_indices": [0, 1, 2]}
 #: Where each tile's wells were located, none of them the middle plane the page opens on, and not all the same plane.
 VOLUME_LOCATED = {"F0": 0, "F1": 2, "F2": 0, "F3": 2}
@@ -356,7 +356,7 @@ def volume_page(montage_page, qtbot):
 
 
 def test_a_whole_volume_run_opens_on_its_middle_plane_with_no_as_measured(volume_page, qtbot):
-    """§6.14 rule 1: no single measured image, so the bar has no *As measured* and the page opens on the middle plane (the
+    """No single measured image, so the bar has no *As measured* and the page opens on the middle plane (the
     same ``volume_default_plane`` rule every viewer opens on), not on the plane any tile was located on (0 and 2), and draws
     every GFP tile at it. The bar is offered, its first plane is not skipped by ``.`` and ``,``, and the chip says it."""
     from review.core.z_bar_view import NO_MEASURED_IMAGE

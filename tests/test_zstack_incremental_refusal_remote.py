@@ -1,4 +1,4 @@
-"""A remote incremental run never adds to a well measured here with other settings (tracker row P12).
+"""A remote incremental run never adds to a well measured here with other settings.
 
 The host never sees ``--incremental`` (``RemoteRunner._build_remote_argv`` strips it), and the client's split takes a
 well's finished groups whatever settings they were made under, so before this refusal the rows the host computed were
@@ -131,7 +131,7 @@ def test_a_recovered_run_under_the_same_settings_is_staged_incrementally(tmp_pat
 
 
 def test_a_nanowell_incremental_remote_run_is_refused_before_staging_by_the_mixed_refusal(tmp_path, monkeypatch):
-    """Q68 for the client's refusal itself (the runner's nanowell refusal comes first in a run, so this asks it
+    """The client's refusal itself (the runner's nanowell refusal comes first in a run, so this asks it
     directly): nanowell mode is not exempt."""
     from pathlib import Path
 

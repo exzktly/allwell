@@ -12,7 +12,7 @@ follow the app's one Z view (``ctx.state.image_view.z_view``, the view Segmentat
 opens on a plane, the middle measured plane (:func:`review.data.volume_mask.open_on_plane`). :func:`track_z` resolves it once,
 on the GUI thread, into a :class:`TrackZ` a worker then reads with: the acquisition plane a plane view names, or the projection
 (maximum or mean) a projection view names. A plane is the measured data (solid outlines, editable); a projection is look-only
-(footprints dashed, the mask tools disabled, §6.14).
+(footprints dashed, the mask tools disabled).
 """
 
 from __future__ import annotations
@@ -27,11 +27,11 @@ from review.data.frame_load import acquisition_plane, dataset_depth, field_chip
 from review.data.volume_mask import is_volume, open_on_plane
 from review.domain.z_view import ZView
 
-#: The sentence the mask tools are disabled with in a projection of a volume (§6.13): a projection has no mask of its own.
+#: The sentence the mask tools are disabled with in a projection of a volume: a projection has no mask of its own.
 PROJECTION_EDIT = "Edit masks on a plane, in Image Browser \u25b8 Segmentation."
 
 #: Tracking has no Z control for a run that measured one image per field: every frame it draws is the image the run measured
-#: (§6.4 rule 6), whatever the shared Z view says.
+#:, whatever the shared Z view says.
 TRACKING_Z_VIEW = ZView.MEASURED
 
 

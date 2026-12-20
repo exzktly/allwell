@@ -1,4 +1,4 @@
-"""Every frame a 2-D run loads is reduced by the Z handling (tracker row P2).
+"""Every frame a 2-D run loads is reduced by the Z handling.
 
 The stacks here are built so that every wrong plane gives a different number: plane *k* holds ``100 * (k + 1)`` in a
 disc, and exactly one *middle* plane is sharp (hard edge) while the others are Gaussian-blurred, so neither page 0 nor

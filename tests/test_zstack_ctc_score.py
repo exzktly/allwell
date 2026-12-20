@@ -1,4 +1,4 @@
-"""The Cell Tracking Challenge scorer (``tests/_ctc_score.py``) against cases worked by hand (tracker rows E6 and E7).
+"""The Cell Tracking Challenge scorer (``tests/_ctc_score.py``) against cases worked by hand.
 
 The scorer is what makes the public tracking measurement trustworthy, so every answer here is worked out on paper
 in the docstring of its case and written as a literal. Nothing is computed with the scorer's own helpers.
@@ -272,7 +272,7 @@ def test_seg_score_refuses_an_empty_truth():
 
 
 def test_the_scorer_imports_nothing_from_the_app():
-    """The scorer must be independent of what it scores (tracker K11's warning): numpy and the standard library."""
+    """The scorer must be independent of what it scores : numpy and the standard library."""
     tree = parse_source(Path(ctc.__file__))
     imported = set()
     for node in ast.walk(tree):

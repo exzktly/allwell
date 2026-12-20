@@ -955,7 +955,7 @@ def _smfish_redraw(ctx) -> None:
     from skimage.segmentation import find_boundaries
     bnd = find_boundaries(labels, mode="outer")
     if looking:
-        # Look-only (§6.4 rule 3): the outlines belong to the measured image, so they are drawn dashed (a pattern, not a
+        # Look-only: the outlines belong to the measured image, so they are drawn dashed (a pattern, not a
         # colour) whatever the overlay switch says, and no spot is drawn.
         ctx.runtime.smfish.ax_img.contour(
             bnd.astype(np.uint8), levels=[0.5], colors="red", linewidths=0.5, linestyles=LOOK_ONLY_LINESTYLE

@@ -1,4 +1,4 @@
-"""The OME-TIFF and ND2 converters leave ``in/acquisition.json`` beside the archives (tracker I5).
+"""The OME-TIFF and ND2 converters leave ``in/acquisition.json`` beside the archives.
 
 Every stage coordinate in these fixtures is distinct per position **and** per timepoint, so a record that
 read the wrong Image, the wrong frame or the wrong timepoint for a tile names a different number than the

@@ -7846,7 +7846,7 @@ def test_kept_planes_guard_names_the_function_that_holds_the_read():
     assert len(found) == 1 and found[0].startswith("probe.py:4 ") and " in inner;" in found[0], found
 
 
-# -- the header guard (tests/test_zstack_shared_helpers.py, tracker H9b): a TIFF page's or series' shape read by hand --
+# -- the header guard (tests/test_zstack_shared_helpers.py): a TIFF page's or series' shape read by hand --
 
 HEADER_READ_VIOLATIONS = {
     "series_zero_shape": "def f(tif):\n    return tif.series[0].shape\n",
@@ -7885,7 +7885,7 @@ def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
     assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []
 
 
-# -- the Z-words guard (tests/test_zstack_shared_helpers.py, tracker H9f): an ordinal, a Z-plane count or a handling's label
+# -- the Z-words guard (tests/test_zstack_shared_helpers.py): an ordinal, a Z-plane count or a handling's label
 #    written by hand instead of through util.z_words / pipeline.zstack_record ---------------------------------------------
 
 Z_WORD_VIOLATIONS = {
@@ -7938,7 +7938,7 @@ def test_the_z_words_guard_clears_what_is_not_a_hand_written_word(shape):
     assert _word_violations(ast.parse(Z_WORD_CLEAN[shape])) == []
 
 
-# -- the H9g guard (tests/test_zstack_shared_helpers.py, tracker H9g): a max loop, a ZSpec from a block, a range split --
+# -- the shared-singles guard (tests/test_zstack_shared_helpers.py): a max loop, a ZSpec from a block, a range split --
 
 SINGLES_VIOLATIONS = {
     "a_max_loop_over_planes": ("import numpy as np\n\n\ndef f(planes):\n    acc = planes[0].copy()\n"
@@ -8001,7 +8001,7 @@ def test_the_singles_guard_exempts_only_the_home_of_the_helpers():
     assert len(_singles_reads(ast.parse(home), home=False)) >= 2
 
 
-# -- the Z-view guard (tests/test_zstack_frame_reads_name_a_view.py, tracker T3): a frame decoded with no view named --
+# -- the Z-view guard (tests/test_zstack_frame_reads_name_a_view.py): a frame decoded with no view named --
 
 Z_VIEW_VIOLATIONS = {
     "frame_door_bare": "def f(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1')\n",

@@ -1,4 +1,4 @@
-"""Z-stack row V6: a cell tile of a whole-volume dataset is the cell's own centre plane, on both tile surfaces.
+"""A cell tile of a whole-volume dataset is the cell's own centre plane, on both tile surfaces.
 
 No app is built. A whole-volume field is served through the real decode door: an 11-plane raw stack whose plane *k* holds the
 value ``10 * k`` inside the cells, and the run's label stack of the measured planes, tagged with the acquisition plane each
@@ -286,7 +286,7 @@ def test_one_cells_centre_plane_is_found_in_a_stack_of_many_cells():
         cell_centre_plane(stack, 3, [0, 2, 4, 6, 8, 10])
 
 
-# ── V6 round 2 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the gap note: a cell with no pixels on its centre plane ──────────────────────
 
 GAP_NOTE = "This cell has no pixels on its centre plane; outline not drawn."
 
@@ -407,7 +407,7 @@ def test_the_edited_stack_store_keeps_at_most_four_stacks_and_drops_the_oldest(w
     assert kept == fovs[2:], "the two oldest fields were dropped, the four newest kept in order"
 
 
-# ── V6 round 3 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the same note through the real loader and controller ─────────────────────────
 
 def test_the_gap_note_reaches_the_built_tile_through_the_loader_and_the_controller(tmp_path, monkeypatch, qtbot):
     """The path the app takes: the loader's ``cell_ready`` payload is handed to ``on_cell_ready``, which builds the tile."""

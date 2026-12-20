@@ -12,8 +12,8 @@ MODELS: tuple[str, ...] = ("general_2d", "ctc")
 MODEL_LABELS: dict[str, str] = {"general_2d": "General 2D", "ctc": "Cell Tracking Challenge"}
 #: The models that link ``(T, Z, Y, X)`` stacks. Trackastra 0.5.3 ships ``pretrained.json`` with ``"dimensionality": [2, 3]``
 #: for ``ctc`` and ``[2]`` for ``general_2d``, and ``general_2d`` raises ``ValueError: Expected 2D data, got 3D data`` on a
-#: volume (``trackastra/data/data.py`` and ``wrfeat.py``); the same refusal was measured on ``Fluo-N3DH-CHO`` (tracker M6,
-#: ruled Q135), where ``ctc`` linked the volumes (111 nodes, 100 links). The linking modes (``greedy``, ``greedy_nodiv``,
+#: volume (``trackastra/data/data.py`` and ``wrfeat.py``); the same refusal was measured on ``Fluo-N3DH-CHO`` (the ``m6`` case of
+#: ``pipeline/zstack_measure.py``), where ``ctc`` linked the volumes (111 nodes, 100 links). The linking modes (``greedy``, ``greedy_nodiv``,
 #: ``ilp``) work on the graph of candidate edges the model scored, whatever the dimension, so each takes a volume.
 VOLUME_MODELS: tuple[str, ...] = ("ctc",)
 #: The model a whole-volume run links with: the first of :data:`VOLUME_MODELS`.

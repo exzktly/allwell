@@ -43,7 +43,7 @@ def _loaded_ctx(tmp_path):
 
 
 def test_as_measured_reads_each_fields_recorded_plane(tmp_path):
-    # The run records the acquisition's plane number (P13), so a measured read is marked acquisition-numbered
+    # The run records the acquisition's plane number, so a measured read is marked acquisition-numbered
     # and the decode door finds the page that holds it.
     ctx = _loaded_ctx(tmp_path)
     assert read_for_field(ctx, ZView.MEASURED, "A01", "gfp", "0", "1") == ZRead("plane", 3, acquisition=True)

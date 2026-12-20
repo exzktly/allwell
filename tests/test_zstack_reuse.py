@@ -1,4 +1,4 @@
-"""A well measured before Z handling existed is kept, and an incremental run never mixes handlings (tracker row P1).
+"""A well measured before Z handling existed is kept, and an incremental run never mixes handlings.
 
 ``main`` runs for real over a small plate (the harness of ``tests/_pipeline_plate``: the well pool replaced by a serial
 loop, the segmenter stubbed). The plate has a well whose DAPI images are all three-page stacks (``C01``) and a well of

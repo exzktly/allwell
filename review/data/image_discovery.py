@@ -293,7 +293,7 @@ def _source_mtime_ns(ref: ImgRef) -> int:
     return source_stamp(ref)[0]
 
 
-#: Tag of a cache key that holds a stack member's raw bytes rather than a decoded frame. Measured (tracker M1):
+#: Tag of a cache key that holds a stack member's raw bytes rather than a decoded frame. Measured:
 #: one plane of a stored 11 x 2048 x 2048 member costs 100-240 ms through the archive and about 100 ms from the
 #: member's bytes in memory, and 4-5 times that if the member is deflated, so stepping through planes re-reads the
 #: member once and decodes a page after that. The bytes share the decoded cache's one budget (the pixel share of

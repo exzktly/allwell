@@ -363,7 +363,7 @@ def synchronised(fn: Callable | None) -> Callable | None:
     return call
 
 
-# ── what a Whole volume run costs (tracker N7) ────────────────────────────────────────────────────────────────────────
+# ── what a Whole volume run costs ────────────────────────────────────────────────────────────────────────
 #
 # One function, :func:`nanowell_volume_cost`, serves the Analyze form's preflight sentence; the GPU figure it states is the one
 # the run's worker cap reads (``zstack_volume.nanowell_crops_key`` through ``fit_volume_workers``).

@@ -1,4 +1,4 @@
-"""Row K6: a volume run's exchange archive carries Z (``pipeline.tracking._field_graph``, ``_write_geff``, ``write_export``).
+"""A volume run's exchange archive carries Z (``pipeline.tracking._field_graph``, ``_write_geff``, ``write_export``).
 
 The graph test needs no ``geff``. The tests that read a store back with ``geff`` start with ``importorskip("geff")`` and skip
 where it is not installed (the default test stack); the rest go through the step's own entry point (``main``) with the GEFF

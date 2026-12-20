@@ -396,6 +396,13 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
     diffuse Li's threshold lies low, so a mask takes in a nucleus's halo (on plane 0 the intersection over union with the truth is 0.90 and
     0.66 where Otsu gave 0.85 and 0.71, and a synthetic stack's foreground against its pre-blur truth fell from 0.94 to 0.76) and, on
     an embryo, its autofluorescence. A per-plane threshold was measured too (7 of 10) and judges an empty plane against itself.
+
+    A plane that holds no signal is never labelled. The smoothing spreads a plane's neighbours onto it along Z (0.6 um is 0.6 of a plane
+    at 1 um steps) and Li's threshold can lie below that blur, so a background plane between two nuclei became foreground (109 voxels
+    between two cylinders on planes 0-1 and 3-4, where the unsmoothed volume has none). A plane is kept only when a voxel of the
+    unsmoothed volume reaches the threshold the same method finds on the unsmoothed volume (``_foreground`` of the raw volume). The
+    smoothing, the method and the seeds are unchanged and the CHO stacks' numbers do not move. The limit: it judges a whole plane, so
+    a dim object's halo on a plane another object occupies is still labelled (``tests/test_zstack_classical3d.py``).
     """
     if None in (scale.z_um, scale.y_um, scale.x_um):
         raise ValueError("segment_classical_3d needs the Z step and the pixel size; plan_volume falls back to linking without.")
@@ -404,6 +411,7 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
         raise ValueError(f"segment_classical_3d takes a ZYX volume, got shape {vol.shape}")
     sigma = tuple(_px(um).sigma for um in (scale.z_um, scale.y_um, scale.x_um))
     mask = _foreground(ndi.gaussian_filter(vol, sigma, mode="nearest"), foreground, scale)     # smoothed in micrometres, like the 2-D path's
+    mask &= _foreground(vol, foreground, scale).any(axis=(1, 2))[:, None, None]
     if not np.any(mask):
         return np.zeros(vol.shape, dtype=np.int32)
     distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um), return_indices=False)

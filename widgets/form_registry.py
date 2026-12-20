@@ -41,6 +41,7 @@ import weakref
 from collections.abc import Callable
 
 import shiboken6
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QWidget
 
 from util import aw_safe
@@ -89,6 +90,23 @@ def declare(widget: QWidget, kind: str) -> None:
 ADAPT_ON_REGISTER_PROPERTY = "adaptOnRegister"
 
 
+class _WeakQtMethod:
+    """A Qt method bound to a QObject, held without holding the QObject: called, it gives the bound method back,
+    or ``None`` once the object is gone (the same contract as :class:`weakref.WeakMethod`)."""
+
+    __slots__ = ("_ref", "_name")
+
+    def __init__(self, method: Callable) -> None:
+        self._ref = weakref.ref(method.__self__)
+        self._name = method.__name__
+
+    def __call__(self) -> Callable | None:
+        owner = self._ref()
+        if owner is None or not shiboken6.isValid(owner):
+            return None
+        return getattr(owner, self._name)
+
+
 def register(widget: QWidget, apply: Callable[[bool], None], *, adapt_on_register: bool = False) -> None:
     """Give *widget* a form of its own: ``apply(True)`` puts it in the alternate
     form, ``apply(False)`` back in the default one. Kind :data:`CUSTOM`.
@@ -101,6 +119,10 @@ def register(widget: QWidget, apply: Callable[[bool], None], *, adapt_on_registe
     import inspect
     if inspect.ismethod(apply) and apply.__self__ is widget:
         apply = weakref.WeakMethod(apply)
+    elif inspect.isbuiltin(apply) and isinstance(getattr(apply, "__self__", None), QObject):
+        # A Qt method, of the widget itself (``btn.setVisible``, as the inspector's band buttons register) or of
+        # another widget whose Python attributes reach this one: held strongly, either closes the cycle.
+        apply = _WeakQtMethod(apply)
     _custom[widget] = apply
     widget.setProperty(ADAPT_ON_REGISTER_PROPERTY, bool(adapt_on_register))
     declare(widget, CUSTOM)
@@ -118,7 +140,7 @@ def kind_of(widget: QWidget) -> str | None:
 def custom_apply(widget: QWidget) -> Callable[[bool], None] | None:
     """The callable :func:`register` stored for *widget*, or ``None``."""
     apply = _custom.get(widget)
-    if isinstance(apply, weakref.WeakMethod):
+    if isinstance(apply, (weakref.WeakMethod, _WeakQtMethod)):
         apply = apply()
     return apply
 

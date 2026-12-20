@@ -29815,6 +29815,18 @@ help while `qtbot` still holds the app).
    Ctrl-C prints only what it reached. The report records each crashed worker
    as a failure of the test it was running ("worker 'gw0' crashed while running
    …").
+
+   **A worker's resident memory is bounded by what the application lets go.** A worker's memory grows with every
+   window a test builds, and a module-level `weakref.WeakKeyDictionary` whose *value* reaches its own key makes a weak
+   key strong: the entry, the key and everything the value reaches stay for the process. Two did —
+   `review.core.inspector_service._pushed_by` (a page to the control that pushed it; the control's panel reaches the
+   page, the window's context and its event bus) and `widgets.form_registry._custom` (a widget to the callable it
+   registered; a Qt method of the widget itself, or of another widget that reaches it, closed the loop). `_pushed_by` holds its anchor weakly; `_custom` holds a bound method or a Qt method weakly and any other callable (a lambda, a closure, a callable object) strongly, because nothing else would keep it alive, so such a callable must not capture its own widget (the ones registered hold weak references themselves). Both are exercised by
+   `tests/test_a_page_the_inspector_dropped_is_not_kept.py`, which collects a closed window and a registered widget. Over
+   the thirty desk cases of `test_a_spec_page_fits_once_its_row_is_pressed.py` the worker's resident memory fell from
+   706 MB to 533 MB, and over the file's ninety cases from 1,239 MB to 767 MB. A new weak-keyed registry holds its
+   values weakly too, or holds only values that cannot reach the key.
+
    A run started inside a test (the harness's own tests drive the script
    against a stand-in repository, with `PYTEST_CURRENT_TEST` inherited from
    pytest) writes no report unless it is given `ALLWELL_TEST_REPORT`, so it

@@ -311,6 +311,9 @@ def retry(ctx) -> None:
 
 
 #: The control that pushed each page (``push``'s *anchor*), so a mode change can tell the modes' pages apart.
+#: Both ends are weak. A page is the key and its anchor the value, and the anchor's own panel reaches the page it
+#: opens (and the window's context behind it); a strong value would hold its key for ever, so every page ever pushed
+#: kept its context, event bus and widget wrappers alive for the whole session.
 _pushed_by: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
@@ -336,7 +339,8 @@ def page_mode_changed(ctx) -> None:
     from review.core import inspector_panels
 
     def _other_mode_s(widget) -> bool:
-        anchor = _pushed_by.get(widget)
+        ref = _pushed_by.get(widget)
+        anchor = ref() if ref is not None else None
         return anchor is not None and shiboken6.isValid(anchor) and not inspector_panels._is_current(
             ctx, anchor, hidden_ok=True)
     insp.dropPages("data", _other_mode_s)
@@ -521,7 +525,7 @@ def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
     h.wanted = True
     insp.pushPage(key, title, widget, tab=tab, large=large, owned=owned)
     if anchor is not None:
-        _pushed_by[widget] = anchor
+        _pushed_by[widget] = weakref.ref(anchor)
     return True
 
 

@@ -1706,6 +1706,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q179 | R17a: Delete cell and Crop cells while side views are shown; which image the strips cut | The tools are disabled with "Not available while side views are shown."; the strips follow the Stage, as the XY image does | R17a | user |
 | Q180 | R17a: the strips' missing states, and an unevenly cut volume | "Reading the stack…", "This field's stack could not be read.", "The stack does not match the image shown." on the figure and the status line; an uneven cut shows no strips: "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8." | R17a | user |
 | Q181 | R17a: unknown Z step, and the brightest-value status line | Planes stretched by the 96 px rule, the corner saying "Z spacing unknown: planes drawn ×N"; the brightest-value line drops the click sentence and gives inclusive ranges counted from 1 | R17a | user |
+| Q182 | K9: the reason given when a returned paint would split a cell | Return-specific: "1 could not be applied: cell 1 would be split in two (planes 2 to 4 and 6); edit it one plane at a time in Motile Tracker."; when none applies: "None of the corrections for A01 · field 001 could be applied, so nothing was written: <reasons>. Discard the return to dismiss it." | K9 | user |
 
 ## 8b. Questions held for the user
 

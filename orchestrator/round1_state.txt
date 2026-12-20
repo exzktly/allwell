@@ -422,3 +422,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [06:37] C0 r2 6e2a6e80e verified inline (mutation bites, 18 passed), merged, C0 done.
 [06:43] K8 r3 done e21aca67e; Opus re-review next.
 [06:48] N15 built 20f22cb61; Opus review started. New string pending: 'Located on phase, best-focus plane · showing GFP as measured (best-focus plane) · measured as a whole volume'.
+[06:53] N16 f49f13ec8 verified inline (6 pass / 6 fail mutated), merged, done.
+[06:58] N15 review REJECT; default changed to §6.14 rule (no As measured, middle plane). n15_fix.md; Sonnet r2 in worktree n15.

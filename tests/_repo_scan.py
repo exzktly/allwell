@@ -18,7 +18,6 @@ that is not a script, a test, or a build artifact.
 from __future__ import annotations
 
 import ast
-from functools import lru_cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -89,7 +88,7 @@ def rel(path: Path) -> str:
 # clock — it was the second-largest cost in it, behind the widgets every test
 # used to leave behind.
 #
-# The cache is keyed on the source *text*, not on the path or its stat.
+# The cache is keyed on the source *text*, not on the path, the name it is asked for under, or its stat.
 # Reading the whole tree costs 0.026 s against 2.8 s to parse it, so re-reading
 # every time is close to free — and it is the only key that cannot go stale.
 # `tests/test_guards_bite.py` rewrites a synthetic file in place between cases;
@@ -105,10 +104,22 @@ def rel(path: Path) -> str:
 # about handing back the same object.
 
 
-@lru_cache(maxsize=None)
+_TREES: dict[str, ast.Module] = {}
+
+
 def _parse_text(source: str, filename: str) -> ast.Module:
-    tree = ast.parse(source, filename=filename)
-    _SHARED[id(tree)] = [tree, None]
+    """The one tree for this *source text*, whatever name it is asked for under.
+
+    The cache is keyed on the text alone. A name is only a label on a syntax error — no node records it — and when it
+    was part of the key, a guard that read a repository file's text and parsed it under the default name ("<unknown>") got a second, separate tree of the
+    whole application: 650 MB for the life of the worker, because ``test_figure_pref_keys`` did exactly that beside the
+    other guards' ``parse_source``. Keyed on the text, the two calls are one tree.
+    """
+    tree = _TREES.get(source)
+    if tree is None:
+        tree = ast.parse(source, filename=filename)
+        _TREES[source] = tree
+        _SHARED[id(tree)] = [tree, None]
     return tree
 
 

@@ -19382,8 +19382,8 @@ projection is the maximum of the planes' labels plus the stack itself, from whic
 `Loaded.style == DASHED` in the film (`_film_load`'s one `SOLID` / `DASHED` / `FAINT` value, which `viewer_view._paint` takes), `editor_compute.footprint_rgba` in the editor). Each window builds its own `ZBar`
 (`viewer_view.Z_BAR_KEY`, `editor_view.Z_BAR_KEY`; the film's puts its *Show* choice in the page's control band, which `tab_view` registers under
 `viewer_view.BAND_KEY`, as `viewer_view.PHONE_SHOW_KEY`, shown in the phone's Controls sheet only, and the editor, a desk window, has none; the editor's sits in a row of its own above its frame bar,
-`FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, now in `review.domain.z_view`). The editor
-edits the plane on show through `review.domain.z_view`'s plane API: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
+`FrameBar.set_z_bar`), and its *Show* list leaves out *As measured* (`NO_MEASURED_IMAGE`, in `review.domain.z_view`). The editor
+edits the plane on show, addressed by plane: a drawn shape (`add`, `redraw`; `editor_tools_compute.PLANE_OPS`) carries `plane_index`, a new
 cell's label is minted against the whole original stack (`_frame_masks.original_stack`), the preview judges the whole edited stack
 with each page's acquisition plane (`mask_preview_compute.preview(..., planes_of)`), an erase sends a `delete` with no plane (it removes the cell from every plane) and says so with `volume_mask.delete_note`, the sentence Segmentation's delete says (`_frame_masks.delete_note`), and under a projection the mask tools are
 disabled with `z_note_compute.PROJECTION_EDIT` (the link tools stay). `film_compute.enlarge` and `outline_and_halo` stay two-dimensional:

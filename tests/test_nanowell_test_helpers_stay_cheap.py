@@ -194,6 +194,11 @@ def test_paint_cell_3d_paints_exactly_the_voxels_the_whole_stack_painter_paints(
     # include them, which a cell between planes (whose every disc is smaller than its widest) never tests.
     cells += [((left + k * PX / 2, top + k * PX / 4), 2.0, 1.5, 4.0)
               for left, top in rendered.true_left_top_um.values() for k in range(-6, 6)]
+    # Cells centred on a pixel's centre exactly, with a whole-pixel radius: the pixels at ``centre +- radius`` are exactly on
+    # the ellipse's edge in X and Y, and a bounding box tightened by one pixel on any side (every other cell above has its
+    # centre between pixel centres, so its box has pixels of slack) would drop them.
+    left, top = next(iter(rendered.true_left_top_um.values()))
+    cells += [((left + (i + 0.5) * PX, top + (i + 0.5) * PX), 1.0, 1.0, r) for i in (50, 120) for r in (2.0, 3.0, 4.0, 5.0)]
     for site, z_centre, z_radius, radius in cells:
         options = dict(z_centre=z_centre, z_radius_planes=z_radius, radius_px=radius, fluor_amount=2.0)
         got = paint_cell_3d(rendered, mine, site, fluor=mine_fluor, **options)

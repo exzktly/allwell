@@ -390,6 +390,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
     # The "flatfield" stage and "raw" stage resolve the SAME raw file ref, so
     # the source mode must be part of the cache key or they would collide.
     image_source = state.review_image.image_source
+    mask_sig = mask_signature(ctx, well, plane=volume_plane)
     cache_key = (
         getattr(fluor_ref, "full_path_str", id(fluor_ref)),
         getattr(mask_ref, "full_path_str", id(mask_ref)),
@@ -398,7 +399,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         zf.read,
         # The saved mask corrections (``review.data.mask_source``): saving one changes the file, so the decoded
         # outline below is read again.
-        mask_signature(ctx, well, plane=volume_plane),
+        mask_sig,
     )
     cached = state.review_image.frame_cache
     if cached is not None and cached.get("key") == cache_key:
@@ -452,7 +453,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
                 "boundary": boundary,
             }
 
-    ic_key = (well, fov, tp, state.review_image.override_version)
+    # The label image the map is built from changes when a mask correction is saved, which moves neither the field nor the counter.
+    ic_key = (well, fov, tp, state.review_image.override_version, mask_sig)
     include_by_nid = state.review_image.include_cache.get(ic_key)
     if include_by_nid is None:
         include_by_nid = review_build_include_map(ctx, center, well, fov, tp)
@@ -490,7 +492,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # cached map computed under a different cutoff is served back.
         threshold = on_cutoff_for_column(ctx, state.channel.active_val_col)
         tm_key = (
-            well, fov, tp, state.review_image.override_version,
+            well, fov, tp, state.review_image.override_version, mask_sig,
             state.channel.active_val_col, threshold,
             tuple(sorted(fluor_gates.items())),
         )
@@ -501,7 +503,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
                 state.review_image.threshold_map_cache.clear()
             state.review_image.threshold_map_cache[tm_key] = above_by_nid
 
-    size_classes = _size_classes_here(ctx, center, well, fov, tp)
+    size_classes = _size_classes_here(ctx, center, well, fov, tp, mask_sig)
 
     preserve_view = bool(state.review_image.preserve_view_on_refresh)
     state.review_image.preserve_view_on_refresh = False
@@ -1669,7 +1671,7 @@ def _size_rule(ctx):
     return rule if isinstance(rule, SizeClassRule) else None
 
 
-def _size_classes_here(ctx, center, well: str, fov: str, tp: str) -> tuple | None:
+def _size_classes_here(ctx, center, well: str, fov: str, tp: str, mask_sig=None) -> tuple | None:
     """``(rule, {nid: class})`` for the displayed field, the map ``None`` when the cells could not be classified
     (no area column, no rows); ``None`` as a whole when no complete size-class rule is set, so the outlines are
     drawn as they always were. Cached per field, override version and rule."""
@@ -1677,7 +1679,7 @@ def _size_classes_here(ctx, center, well: str, fov: str, tp: str) -> tuple | Non
     if rule is None or not rule.active():
         return None
     cache = ctx.state.review_image.size_class_cache
-    key = (well, fov, tp, ctx.state.review_image.override_version, rule.key())
+    key = (well, fov, tp, ctx.state.review_image.override_version, mask_sig, rule.key())
     if key not in cache:
         if len(cache) > 32:
             cache.clear()

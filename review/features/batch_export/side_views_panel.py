@@ -1,0 +1,245 @@
+"""Batch Export's Side views mode: for every export group, one figure per field of its wells, and one CSV naming what each shows.
+
+A figure is the Segmentation page's side-views picture (``review.core.side_views_figure``, the one the page, the Playground and the
+Tracking film draw) of **one field**: the XY image, an XZ strip under it and a YZ strip beside it. A batch run has no crosshair to
+move and no zoom, so the choices the page offers are fixed, and the figure says what they are (Q166):
+
+* the strips are the **maximum over the whole field** (``side_views.MAX`` over ``whole(width, height)``), so every cell in the field
+  is in them and not only the ones under a crosshair nobody placed;
+* the XY panel is the **plane the run measured the field on**, named in the figure's corner (``plane N``); a field the run measured
+  no single plane of (a whole-volume run, or a best-focus field with no recorded plane) shows the maximum over the planes, and says so;
+* Z is drawn at true micrometre scale, stretched by the smallest whole factor that brings the strip to the figure's minimum
+  thickness (``side_views.plan_stretch``), and the factor and the true spacing are printed on every file. The stretch is not an option.
+
+The mode is offered only on a dataset whose images are stacks (``tab_view._sync_side_views_tab``), and a run on one that is not says so.
+Nothing here reads a screen: the figure is laid out at a fixed 1,000 x 650 pixels (saved at the Format's own resolution), so the
+stretch a file carries is the same wherever the run was started.
+
+**What is read.** One field's stack at a time (``frame_load.field_stack``, the one reader of a member's every plane), the label volume
+of a whole-volume run for the record that the cut passes through cells (not outlined: a maximum over a region has no cut to outline),
+and nothing else: no figure is drawn from a field whose stack did not decode, the run stops and names it (the same all-or-nothing
+as every Batch Export run). A field of one plane has no side view and is named in the CSV's ``note`` column, not dropped.
+
+**The CSV** is one per group, not one per run: ``group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file``,
+a row for every field of the group's wells (``file`` empty for a field that drew none), so the numbers beside each picture are the ones
+printed on it.
+
+Image Browser is a removable feature and this module is imported by Batch Export, so everything it takes from the page's side comes
+through ``review.core`` and ``review.data``, never from ``review.features.image_browser``.
+"""
+
+from __future__ import annotations
+
+import csv
+import logging
+import re
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtWidgets import QLabel, QMessageBox, QWidget
+
+from review.domain import side_views as sv
+from review.features.batch_export import _modes
+from review.features.batch_export._common import BarGroup, unique_export_stem
+from review.features.batch_export._page import form_wide
+from review.features.batch_export._panels import Panel
+from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from ui import theme
+from widgets.form_grid import FormGrid
+
+_logger = logging.getLogger("review")
+
+#: The figure's size in pixels as it is laid out (and so the stretch is chosen); the file is saved at the Format's resolution.
+LAYOUT_DPI = 100.0
+FIGSIZE = (10.0, 6.5)
+
+#: What the Plot form says about the figure (the choices a run does not offer, because Q166 fixes them).
+FORM_NOTE = ("One figure per field of each group's wells. The strips are the maximum over the whole field; the image is the "
+             "plane the run measured, named on the figure; Z is stretched by the factor printed on it.")
+#: Why a run on a dataset of 2-D images has no side views.
+NO_STACKS = "This dataset has no Z stacks, so there are no side views to export."
+#: The corner line that names the XY panel, for a field the run measured on one plane (the plane's number follows in the readout) and for one it did not.
+XY_MEASURED = "XY: the measured plane"
+XY_PROJECTED = "XY: maximum over the planes (no single plane was measured)"
+#: The CSV's ``note`` for a field of one plane.
+ONE_PLANE_NOTE = "one plane: no side view"
+
+COLUMNS = ("group", "well", "field", "timepoint", "plane", "mode", "x", "y", "z_stretch", "um_per_plane", "note", "file")
+
+
+def has_stacks(ctx) -> bool:
+    """Whether the open dataset's images are stacks (the mode is offered only then)."""
+    from review.data.dataset_dims import dataset_has_stacks
+
+    return bool(ctx.state.dataset.well_paths) and dataset_has_stacks(ctx)
+
+
+def _safe(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_\-]", "_", str(text))
+
+
+class SideViewsBatchExportPanel(BatchExportPanel):
+    """Batch exporter for the Segmentation page's side views."""
+
+    _SOURCE_TAB = "Segmentation"
+    _PANELS = (Panel("plot", "Plot"),)
+    _SHARE_X = ()
+    _X_PANELS = None
+    _WRITES_CELL_ROWS = False
+    _INCLUDES_SPREAD = False
+    _INCLUDES_FOLD_CHANGE = False
+    _CHANNEL_COMBO_ATTRS = ()
+
+    def _mode_key(self) -> str:
+        return "side_views"
+
+    def _mode_title(self) -> str:
+        return _modes.label("side_views")
+
+    def _has_saved_plots(self) -> bool:
+        """No deck and no gallery: a gallery record restores a Plotting page's figure, and this figure has no page to restore to."""
+        return False
+
+    def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
+        # No Axes block (a figure of images has no axis to limit) and no per-cell rows.
+        self._x_min_edit = self._x_max_edit = self._x_scale_cb = None
+        self._build_output_header_and_io(output)
+        note = QLabel(FORM_NOTE)
+        note.setWordWrap(True)
+        note.setProperty("textRole", "help")
+        form_wide(plot, note)
+
+    # ── the run ──────────────────────────────────────────────────────────────────────────────────────────
+
+    def _run_batch(self) -> None:
+        from review.data.dataset_dims import source_planes
+
+        if self._run_is_refused():
+            return
+        if not has_stacks(self._ctx):
+            QMessageBox.warning(self, "No Z stacks", NO_STACKS)
+            return
+        uneven = sv.uneven_planes(source_planes(self._ctx)[0])
+        if uneven:
+            QMessageBox.warning(self, "Uneven planes", uneven)
+            return
+        channel = str(self._ctx.state.channel.active_image_channel or "").strip()
+        if not channel:
+            QMessageBox.warning(self, "No channel", "Choose the image channel to draw on the Segmentation page first.")
+            return
+        groups = [g for g in self._groups_for_export() if g.wells]
+        if not groups:
+            QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
+            return
+        out_dir = self._resolve_out_dir()
+        if out_dir is None:
+            return
+        self._log_sample_definitions_snapshot(groups)
+        used_stems: set = set()
+        fmt = self._out.fmt
+
+        def _progress(grp: BarGroup, step: int, total: int) -> str:
+            return f"Exporting '{grp.name}' ({step}/{total})…"
+
+        def _run_group(grp: BarGroup, write_dir: Path) -> str | None:
+            return self._export_group(grp, write_dir, channel, fmt, used_stems)
+
+        self._run_batch_jobs(jobs=groups, progress_text_fn=_progress, run_job_fn=_run_group,
+                             success_text=f"Exported {len(groups)} group(s)",
+                             status_text=f"Side views batch export: {len(groups)} group(s)", out_dir=out_dir)
+
+    def _fields_of(self, cache: dict, well: str, channel: str) -> list[tuple]:
+        """``[(fov, timepoint, ref)]`` of *well*'s fields in *channel*, in the dataset's order."""
+        from review.data import frame_load
+
+        found = frame_load.load_well_channel(self._ctx, cache, well, channel.lower()) or {}
+        return [(fov, tp, ref) for (fov, tp), ref in sorted(found.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1])))]
+
+    def _export_group(self, grp: BarGroup, write_dir: Path, channel: str, fmt: str, used_stems: set) -> str | None:
+        stem = unique_export_stem("side_views_" + _safe(grp.name), used_stems)
+        rows: list[dict] = []
+        drawn = 0
+        for well in grp.wells:
+            cache: dict = {}
+            for fov, tp, ref in self._fields_of(cache, well, channel):
+                name = f"{stem}_{_safe(well)}_{_safe(fov)}_{_safe(tp)}.{fmt}"
+                try:
+                    made = self._figure_of(cache, well, fov, tp, ref, channel)
+                    if isinstance(made, dict):                       # a field of one plane: a row that says so, no picture
+                        rows.append({"group": grp.name, "well": well, "field": fov, "timepoint": tp, **made})
+                        continue
+                    fig, row = made
+                    self._save_figure(fig, self._out_path(write_dir, name), fmt, group=grp,
+                                      title=f"{grp.name} — {well} field {fov} {tp}")
+                except Exception as exc:
+                    _logger.exception("Batch export: side views of %s %s %s failed", well, fov, tp)
+                    return f"{grp.name} {well} field {fov} {tp}: {exc}"
+                rows.append({"group": grp.name, "well": well, "field": fov, "timepoint": tp, **row,
+                             "file": name if self._out_path(write_dir, name) is not None else ""})
+                drawn += 1
+        if not rows:
+            return SkippedJob(f"{grp.name}: none of its wells has an image in {channel} — nothing exported")
+        try:
+            self._write_rows(self._out_path(write_dir, f"{stem}_fields.csv"), rows)
+        except OSError as exc:
+            return f"{grp.name} CSV: {exc}"
+        if not drawn:
+            return SkippedJob(f"{grp.name}: none of its fields holds more than one plane — no side views drawn")
+        return None
+
+    def _figure_of(self, cache: dict, well: str, fov: str, tp: str, ref, channel: str):
+        """``(figure, csv row)`` for one field, or the row's fields (a dict) for a field with one plane. Raises when the stack does not decode."""
+        from matplotlib.figure import Figure
+
+        from review.core import side_views_figure as fig
+        from review.core.frame_render import lut_to_u8, tint_rgb
+        from review.data import frame_load
+        from review.data.dataset_dims import dataset_is_volume, dataset_scale
+        from review.data.image_repository import ImageRepository
+
+        ctx = self._ctx
+        depth = int(ImageRepository.page_count(ref))
+        if depth <= 1:
+            return {"plane": "", "mode": "", "x": "", "y": "", "z_stretch": "", "um_per_plane": "", "note": ONE_PLANE_NOTE, "file": ""}
+        stack = frame_load.field_stack(ref)
+        if stack is None or stack.shape[0] != depth:
+            raise ValueError("the field's planes could not be read")
+        _d, h, w = stack.shape
+        zf = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=channel.lower(), depth=depth)
+        page = None if dataset_is_volume(ctx) else zf.measured_index      # a whole-volume run measured no single plane
+        lo, hi = (float(v) for v in np.percentile(stack, (1.0, 99.8)))
+        xy = stack[page] if page is not None else stack.max(axis=0)
+        rgb = tint_rgb(lut_to_u8(xy, lo, hi), (255, 255, 255))
+        region = sv.whole(w, h)
+        x, y = sv.clamp_point(w // 2, h // 2, w, h)
+        cuts = sv.side_cuts(stack, x, y, region, sv.MAX)
+        um_px, um_plane = dataset_scale(ctx)
+        inp = fig.SideInputs(
+            rgb=rgb, cuts=cuts, depth=depth, plane=page, plane_numbers=zf.numbers, aspect=sv.plane_aspect(um_px, um_plane),
+            um_per_plane=um_plane, lut=(lo, hi), tint=(255, 255, 255), phone=False,
+            note=f"{well} · field {fov} · {tp}\n" + (XY_MEASURED if page is not None else XY_PROJECTED))
+        figure = Figure(figsize=FIGSIZE, dpi=LAYOUT_DPI, facecolor=theme.CPub.bg)
+        drawn = fig.draw_side_views(figure, inp, region)
+        plan = drawn["layout"]["plan"]
+        number = "" if page is None else (int(zf.numbers[page]) if zf.numbers is not None else page + 1)
+        row = {"plane": number if number != "" else "max", "mode": sv.MAX, "x": x, "y": y, "z_stretch": plan.factor,
+               "um_per_plane": "" if plan.um_per_plane is None else plan.um_per_plane,
+               "note": "" if plan.known else sv.SPACING_UNKNOWN.rstrip("× ")}
+        return figure, row
+
+    @staticmethod
+    def _write_rows(path, rows: list[dict]) -> None:
+        if path is None:
+            return
+        tmp = Path(str(path) + ".part")
+        with open(tmp, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=COLUMNS)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({c: row.get(c, "") for c in COLUMNS})
+        tmp.replace(path)
+
+
+def build_side_views_batch_panel(ctx, parent: QWidget | None = None):
+    """Construct the panel. A function so the tab builder needs no import."""
+    return SideViewsBatchExportPanel(ctx, parent, use_sidebar_groups=False)

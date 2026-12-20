@@ -19,7 +19,6 @@ import pytest
 pytest.importorskip("tifffile")
 pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
 
-from review.core import side_views_figure as fig  # noqa: E402
 from review.data import frame_load  # noqa: E402
 from review.domain import side_views as sv  # noqa: E402
 from review.domain.z_view import ZView  # noqa: E402
@@ -235,7 +234,6 @@ def test_a_field_of_one_plane_greys_the_box_with_the_reason(qtbot, tmp_path):
 
 @pytest.mark.parametrize("held", ("upright", "sideways"))
 def test_a_phone_gets_the_xz_strip_and_the_sheet_says_why_there_is_no_yz(held, qtbot, qapp, tmp_path, phone_layout_on, phone_shell):
-    import json
 
     from review.features.tracking import controller
     from tests._screens import pump

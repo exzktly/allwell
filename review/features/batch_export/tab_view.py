@@ -28,6 +28,10 @@ _build_response_panel = _lazy(
 _build_nanowell_panel = _lazy(
     "review.features.batch_export.nanowell_panel",
     "build_nanowell_batch_panel")
+#: The Side views mode's panel, the same way: offered where the build has the Segmentation page, and only on a dataset of stacks.
+_build_side_views_panel = _lazy(
+    "review.features.batch_export.side_views_panel",
+    "build_side_views_batch_panel")
 
 
 class _ResponsiveScroll(QScrollArea):
@@ -80,6 +84,28 @@ def _offered_modes(ctx) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _side_views_offered(ctx) -> bool:
+    """Whether the Side views mode is on offer now: the dataset's images are stacks (Q166). Asked each time the page is shown, since a
+    dataset is loaded after the bar is built."""
+    from review.features.batch_export.side_views_panel import has_stacks
+
+    return has_stacks(ctx)
+
+
+def _sync_side_views_tab(ctx) -> None:
+    """Show or hide the Side views tab in the mode bar by whether the open dataset has stacks. Hidden, not removed: the bar's tabs are
+    indexed by position, which is how a click finds its mode."""
+    state = ctx.runtime.batch_export.inline_state
+    bar = (state or {}).get("mode_bar")
+    if bar is None:
+        return
+    modes = state.get("modes") or _offered_modes(ctx)
+    on = _side_views_offered(ctx)
+    for idx, (_label, key) in enumerate(modes):
+        if key == "side_views":
+            bar.setTabVisible(idx, on)
+
+
 def _refresh_mode_buttons(ctx, mode: str) -> None:
     """Sync the mode bar's selected tab with the active builder."""
     state = ctx.runtime.batch_export.inline_state
@@ -114,6 +140,8 @@ def _build_mode_panel(ctx, mode: str, host):
             ctx, host, scatter_mode="aggregate", use_sidebar_groups=False)
     if mode == "nanowell":
         return _build_nanowell_panel(ctx, host)
+    if mode == "side_views":
+        return _build_side_views_panel(ctx, host)
     if mode == "response":
         # Through a proxy rather than an import statement: the panel module
         # reaches Response Curves' collector and renderer, and there is no
@@ -128,6 +156,9 @@ def _show_batch_mode(ctx, mode: str) -> None:
         return
 
     offered = {key for _lbl, key in (state.get("modes") or _offered_modes(ctx))}
+    if "side_views" in offered and not _side_views_offered(ctx):
+        offered.discard("side_views")                     # a dataset of 2-D images has no side views to export
+    _sync_side_views_tab(ctx)
     if mode not in offered:
         # Includes a mode this build does not offer — a saved view naming
         # ``response`` in a profile without Response Curves, say. Falling back
@@ -203,6 +234,7 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
         open_batch_export_shim,
         open_bar_batch_export_shim,
         open_nanowell_batch_export_shim,
+        open_side_views_batch_export_shim,
         open_response_batch_export_shim,
         open_scatter_cells_batch_export_shim,
         open_scatter_agg_batch_export_shim,
@@ -215,6 +247,7 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
         "scatter_agg": open_scatter_agg_batch_export_shim,
         "response": open_response_batch_export_shim,
         "nanowell": open_nanowell_batch_export_shim,
+        "side_views": open_side_views_batch_export_shim,
     }
 
     def _on_mode_changed(idx: int) -> None:

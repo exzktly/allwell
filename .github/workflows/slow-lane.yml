@@ -55,8 +55,9 @@ jobs:
   slow:
     name: pytest (slow lane) ${{ matrix.name }}
     runs-on: ubuntu-latest
-    # Two kinds of entry share this job (the matrix below). A round-robin shard runs ~14 of the
-    # ~80 files, and app construction dominates: the heaviest single batch measured ~12 minutes
+    # Two kinds of entry share this job (the matrix below). A round-robin shard runs ~31 of the
+    # 185 files left once the every-page file is taken out (measured: `scripts/test_slow.sh --shard N/6`
+    # prints its count), and app construction dominates: the heaviest single batch measured ~12 minutes
     # on its own, so 75 leaves a shard that draws two expensive batches room to finish rather
     # than being cut off mid-run, which would report as a failure.
     #
@@ -82,21 +83,25 @@ jobs:
           # own, selected by `-k` on the case ids (`<dataset>-<screen>`), and each runs its cases
           # three at a time (PARALLEL_CASES), which on a two-CPU runner is crowded.
           #
-          # The sizing assumes a two-CPU runner takes twice the four-CPU time (not measured), from
-          # CLAUDE.md §2: the first five datasets are ~7,500 s of work for 35 cases, so a dataset's
-          # seven cases are three waves of ~210 s on four CPUs, ~420 s on two: ~21 minutes, with
-          # ~5 minutes of setup. `cho` was measured at 2,142 s for its seven cases on four CPUs
-          # (three waves of ~714 s), ~24 minutes for one wave of three cases on two, so its
-          # cases are dealt three, two and two. Each batch cap is about twice the estimate and the
-          # job's cap is the batch's plus the setup and the upload.
-          - { name: "every page: mini", artifact: "mini", every_page_k: "mini-", job_minutes: 50, batch_seconds: 2400 }
-          - { name: "every page: nanowell", artifact: "nanowell", every_page_k: "nanowell-", job_minutes: 50, batch_seconds: 2400 }
-          - { name: "every page: images", artifact: "images", every_page_k: "images-", job_minutes: 50, batch_seconds: 2400 }
-          - { name: "every page: stacks", artifact: "stacks", every_page_k: "stacks-", job_minutes: 50, batch_seconds: 2400 }
-          - { name: "every page: tracked", artifact: "tracked", every_page_k: "tracked-", job_minutes: 50, batch_seconds: 2400 }
-          - { name: "every page: cho 1/3", artifact: "cho-1-3", every_page_k: "cho-desk or cho-phone-upright or cho-phone-sideways", job_minutes: 60, batch_seconds: 3000 }
-          - { name: "every page: cho 2/3", artifact: "cho-2-3", every_page_k: "cho-phone-duo-upright or cho-phone-duo-sideways", job_minutes: 60, batch_seconds: 3000 }
-          - { name: "every page: cho 3/3", artifact: "cho-3-3", every_page_k: "cho-phone-duo-folded or cho-phone-tablet-sideways", job_minutes: 60, batch_seconds: 3000 }
+          # The sizing rests on a measurement. Runs 47494156249 and 47477362440 ran the every-page
+          # batch (18 cases, three at a time) on GitHub's two-vCPU runner in 986 s and 993 s, against
+          # ~1,140 s locally on four CPUs: the runner took about 0.87x the local time, not twice it.
+          # From CLAUDE.md §2 the first five datasets are ~7,500 s of work for 35 cases, so a dataset's
+          # seven cases are three waves of ~210 s: ~11 minutes, with ~5 of setup. `cho` was measured at
+          # 2,142 s for its seven cases on four CPUs (three waves of ~714 s), so its slices are dealt
+          # three, two and two: one wave of ~12 minutes each. The caps are deliberately generous, about
+          # three times those figures (2,400 s batch / 50 min job for a dataset, 3,000 s / 60 min for a
+          # `cho` slice), because a case is a subprocess whose cost varies with the runner it lands on;
+          # tighten them only with a stated margin.
+          # Each `every_page_k` is the whole `-k` expression the run step passes unchanged.
+          - { name: "every page: mini", artifact: "mini", every_page_k: "(mini-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: nanowell", artifact: "nanowell", every_page_k: "(nanowell-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: images", artifact: "images", every_page_k: "(images-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: stacks", artifact: "stacks", every_page_k: "(stacks-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: tracked", artifact: "tracked", every_page_k: "(tracked-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: cho 1/3", artifact: "cho-1-3", every_page_k: "(cho-desk or cho-phone-upright or cho-phone-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
+          - { name: "every page: cho 2/3", artifact: "cho-2-3", every_page_k: "(cho-phone-duo-upright or cho-phone-duo-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
+          - { name: "every page: cho 3/3", artifact: "cho-3-3", every_page_k: "(cho-phone-duo-folded or cho-phone-tablet-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -150,12 +155,13 @@ jobs:
           BATCH: ${{ github.event.inputs.batch || '2' }}
         run: |
           if [[ -n "$EVERY_PAGE_K" ]]; then
-            # `design_pending` is the one test that reads every case at once (its entries
-            # may fire on any dataset), so a slice cannot judge it; the whole file run
-            # locally does.
+            # The matrix value is the whole `-k` expression, passed as it is: it is what
+            # tests/test_the_slow_lane_splits_the_page_tour.py evaluates. It deselects
+            # `design_pending`, the one test that reads every case at once (its entries may
+            # fire on any dataset), so a slice cannot judge it; the whole file run locally does.
             scripts/test_slow.sh \
               --only tests/test_every_page_renders.py --batch 1 \
-              -k "($EVERY_PAGE_K) and not design_pending"
+              -k "$EVERY_PAGE_K"
           else
             scripts/test_slow.sh --shard "$SHARD/6" --batch "$BATCH"
           fi

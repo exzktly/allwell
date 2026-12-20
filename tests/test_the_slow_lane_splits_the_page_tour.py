@@ -18,6 +18,7 @@ from _pytest.mark.expression import Expression
 
 from tests._page_datasets import DATASETS
 from tests._screens import SCREENS
+from tests._track_build import in_this_build
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "slow-lane.yml"
@@ -37,18 +38,48 @@ def _page_tour_entries() -> list[dict]:
     return [entry for entry in _entries() if entry.get("every_page_k")]
 
 
-def _selects(expression: str, case_id: str) -> bool:
-    """``-k`` semantics: a name matches an identifier when it contains it."""
-    return Expression.compile(f"({expression}) and not design_pending").evaluate(lambda ident: ident in case_id)
+def _selects(expression: str, *names: str) -> bool:
+    """``-k`` semantics, on the exact string the workflow passes: an identifier matches when a name contains it, and
+    case is ignored (pytest lowercases both sides)."""
+    lowered = [name.lower() for name in names]
+    return Expression.compile(expression).evaluate(lambda ident: any(ident.lower() in name for name in lowered))
+
+
+#: What pytest's ``-k`` sees of the one test that reads every case together (its name and its module's).
+DESIGN_PENDING_TEST = ("test_the_design_pending_findings_still_fire", "test_every_page_renders")
 
 
 def test_every_case_is_selected_by_exactly_one_runner():
     case_ids = [f"{dataset}-{screen}" for dataset in DATASETS for screen in SCREENS]
-    taken = {case: [entry["name"] for entry in _page_tour_entries() if _selects(entry["every_page_k"], case)]
+    taken = {case: [entry["name"] for entry in _page_tour_entries()
+                    if _selects(entry["every_page_k"], case, "test_every_page_renders")]
              for case in case_ids}
     assert all(len(runners) == 1 for runners in taken.values()), (
         "every (dataset, screen) must be rendered by exactly one every-page runner in slow-lane.yml; "
         f"not once: { {case: runners for case, runners in taken.items() if len(runners) != 1} }")
+
+
+def test_every_runner_selects_a_case_and_leaves_the_design_pending_test_to_a_whole_run():
+    case_ids = [f"{dataset}-{screen}" for dataset in DATASETS for screen in SCREENS]
+    empty = []
+    for entry in _page_tour_entries():
+        if not any(_selects(entry["every_page_k"], case, "test_every_page_renders") for case in case_ids):
+            # The tracked runner selects nothing in a build without Tracking (``DATASETS`` leaves ``tracked`` out
+            # there). On GitHub the tree always has the feature, so it selects; in a deleted copy pytest collects
+            # nothing for it and ``scripts/test_slow.sh`` fails the run ("No tests ran"), which is right.
+            if "tracked-" in entry["every_page_k"].lower() and not in_this_build():
+                continue
+            empty.append(entry["name"])
+    assert not empty, f"these every-page runners select no case, so they would run nothing: {empty}"
+    reads_everything = [entry["name"] for entry in _page_tour_entries()
+                        if _selects(entry["every_page_k"], *DESIGN_PENDING_TEST)]
+    # Today a case-id selection already misses that test (its name carries no `<dataset>-` id), so the deselection is
+    # redundant; it is required in words anyway, so a later `-k` on something its name does contain cannot pull it in.
+    unnamed = [entry["name"] for entry in _page_tour_entries() if "not design_pending" not in entry["every_page_k"]]
+    assert not unnamed, f"these runners' -k expression does not say `not design_pending`: {unnamed}"
+    assert not reads_everything, (
+        "a slice cannot judge `test_the_design_pending_findings_still_fire`, which reads every case at once; "
+        f"these runners' -k expression does not deselect it: {reads_everything}")
 
 
 def test_the_shards_leave_the_page_tour_to_its_runners():

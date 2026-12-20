@@ -109,6 +109,7 @@ else
         (( skip )) || KEPT+=("$f")
     done
     ALL_FILES=("${KEPT[@]}")
+    echo "Left out of the round-robin: ${SEPARATE_FILES[*]}. Run it with: scripts/test.sh tests/test_every_page_renders.py -m \"\""
 fi
 
 # Deal out files round-robin so each shard gets a mix of cheap and expensive

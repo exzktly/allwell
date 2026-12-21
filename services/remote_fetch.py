@@ -113,7 +113,7 @@ from services.remote_transport import (
     delete_remote_paths,
     pull_small_file,
 )
-from services.remote_finished_wells import pull_done_record, pull_settings_marker
+from services.remote_finished_wells import pull_again_after_a_stop, pull_done_record, pull_settings_marker
 from services.remote_scratch import (
     _new_transit_dir,
     _transit_dir,
@@ -1265,13 +1265,13 @@ class Fetcher:
         it does not have.
         """
         pull_settings_marker(
-            pull_small_file, self.host,
+            pull_again_after_a_stop(pull_small_file), self.host,
             f"{self.run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
             self.run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
             stop_event=self._stop, what=f"the settings marker for {well}",
         )
         # And the record of which of its FOV-groups finished — the fields that held no cells among them.
-        pull_done_record(pull_small_file, self.host, self.run.remote_output_dir, self.run.local_output_dir, well,
+        pull_done_record(pull_again_after_a_stop(pull_small_file), self.host, self.run.remote_output_dir, self.run.local_output_dir, well,
                          incremental=self.run.merges_into_local(well), stop_event=self._stop,
                          what=f"the record of finished FOV-groups for {well}")
 
@@ -1830,10 +1830,10 @@ class FetchedOutputVerifier:
         # The record of which settings produced it, as the in-stream fetch brings (`Fetcher._pull_settings_marker`):
         # without it a well recovered here reads as grandfathered.
         pull_settings_marker(
-            pull_small_file, self.host, f"{run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
+            pull_again_after_a_stop(pull_small_file), self.host, f"{run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
             run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
             stop_event=self._cancelled, what=f"the settings marker for {well}")
-        pull_done_record(pull_small_file, self.host, run.remote_output_dir, run.local_output_dir, well,
+        pull_done_record(pull_again_after_a_stop(pull_small_file), self.host, run.remote_output_dir, run.local_output_dir, well,
                          incremental=merging, stop_event=self._cancelled,
                          what=f"the record of finished FOV-groups for {well}")
         run.fetched_wells.add(well)

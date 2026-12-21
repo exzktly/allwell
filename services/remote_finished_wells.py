@@ -511,6 +511,30 @@ def finished_on_remote(listing: RemoteOutputs | None) -> frozenset[str]:
 UNKNOWN_SETTINGS = "unknown-fetch-failed"
 
 
+#: How long a bookkeeping pull made after a Stop may take: these files are a few hundred bytes, so a host that answers
+#: at all answers well inside it.
+_AFTER_STOP_PULL_TIMEOUT_S = 15.0
+
+
+def pull_again_after_a_stop(pull):
+    """*pull* (``remote_transport.pull_small_file``) for the settings marker and finished-groups record of a well whose
+    output is already here, repeating a pull the Stop cut once without the Stop.
+
+    ``pull_small_file`` gives up when its *stop_event* is set. A Stop that lands between a well's output arriving and its
+    marker being pulled would then leave the well here with the sentinel :data:`UNKNOWN_SETTINGS` (``pull_settings_marker``)
+    and its remote copy deleted, and the incremental resume refuses the well: "cannot add to A01: it was measured with
+    other settings". A Stop is meant to cut the large transfers, not to strand a finished well, so the cut pull is made
+    again with no stop event, bounded by :data:`_AFTER_STOP_PULL_TIMEOUT_S`. A pull that fails on its own is not
+    repeated: it is the unknown-settings case the sentinel is for."""
+    def pull_bookkeeping_file(host, remote_path, dest, *, stop_event=None, **kwargs) -> bool:
+        ok = pull(host, remote_path, dest, stop_event=stop_event, **kwargs)
+        if not ok and stop_event is not None and stop_event.is_set():
+            kwargs["timeout"] = min(float(kwargs.get("timeout", _AFTER_STOP_PULL_TIMEOUT_S)), _AFTER_STOP_PULL_TIMEOUT_S)
+            ok = pull(host, remote_path, dest, stop_event=None, **kwargs)
+        return ok
+    return pull_bookkeeping_file
+
+
 def pull_settings_marker(pull, host, remote_path: str, dest: Path, **kwargs) -> bool:
     """Bring a well's ``.aw_settings`` marker back beside its freshly fetched output with *pull*
     (``remote_transport.pull_small_file``, passed in by the caller so a test's stand-in for it is the one used).

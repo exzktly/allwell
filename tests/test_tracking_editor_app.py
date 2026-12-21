@@ -306,11 +306,14 @@ def test_a_mask_edit_made_in_the_editor_reaches_every_page(viewer_app, qtbot, tm
     assert pages.table_grid_png() != before_grid                              # and the grid holds the new picture
 
     _page(ctx, "Cell Browser")                                                # the count says so before anything is pressed
+    # The editor's save collects the open gallery again (``controller.redraw_outlines``, with the last Generate's criteria), so the created
+    # cell is listed at once: 50 tiles stay loaded, of 51 cells. Nothing is pressed for it, and a Generate later changes neither number.
     _until(qtbot, lambda: len(pages.tiles) == composed_before + 50 and not ctx.runtime.cell_browser.state.loading_page,
            "the Cell Browser's 50 loaded tiles were not composed again after the save", timeout=20000)
     assert [d.nucleus_id for d, _rgb in pages.tiles[-50:]] == [d.nucleus_id for d, _rgb in pages.tiles[composed_before - 50:composed_before]]
-    assert ctx.widgets.get("_cell_browser_count_label").text() == f"Showing 50 / 50 cells  ·  {NOTICE}" + TILES_NOTE
-    _cell_browser_generate(qtbot, ctx, 50)                             # the list is collected again: the created cell is the 51st
+    assert len(ctx.runtime.cell_browser.state.cells) == 51
+    assert ctx.widgets.get("_cell_browser_count_label").text() == f"Showing 50 / 51 cells  ·  {NOTICE}" + TILES_NOTE
+    _cell_browser_generate(qtbot, ctx, 50)                             # a Generate collects it afresh: the created cell is still the 51st
     assert ctx.widgets.get("_cell_browser_count_label").text() == f"Showing 50 / 51 cells  ·  {NOTICE}" + TILES_NOTE
     QTest.mouseClick(ctx.widgets.get("_cell_browser_load_more_btn"), Qt.LeftButton)
     _until(qtbot, lambda: ctx.runtime.cell_browser.grid.count() == 51 and not ctx.runtime.cell_browser.state.loading_page,

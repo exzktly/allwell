@@ -259,7 +259,8 @@ def test_a_phone_draws_the_xz_strip_only_and_the_controls_sheet_says_why(world):
         w.qtbot.wait(50)
         assert _drawn(w)["yz"] is not None and note.isHidden()
     finally:
-        phone_layout.set_on(False)
+        shell.set_on(False)                            # the shell's own exit restyles the application back to the desk's sheet,
+        phone_layout.set_on(False)                     # which the bare flag below leaves in its phone form for the next file
 
 
 def test_follow_selected_cell_puts_the_crosshair_on_the_cell_and_a_click_is_not_undone(world):
@@ -753,7 +754,8 @@ def test_the_phone_draws_the_note_in_the_xz_strip(world):
         _turn_on(w)
         assert any(RAW in t.get_text() for t in _drawn(w)["xz"].texts)
     finally:
-        phone_layout.set_on(False)
+        shell.set_on(False)                            # the shell's own exit restyles the application back to the desk's sheet,
+        phone_layout.set_on(False)                     # which the bare flag below leaves in its phone form for the next file
 
 
 # ── the flat-field Stage: the strips divide it out of every plane ────────────────────────────────────────────────

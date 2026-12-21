@@ -29993,6 +29993,23 @@ help while `qtbot` still holds the app).
    them against its own `importer` / `compute` fixture, so every case still runs
    against each copy.
 
+13. **A test leaves phone layout as it found it.** Two process-wide switches survive a test that
+    turns phone layout on: `core.phone_layout`'s flag and the touch unit `ui.theme` adds to the
+    application style sheet. `phone_layout.set_on(False)` clears only the flag; the touch unit is
+    dropped by `PhoneShell.set_on(False)` (it restyles the application). A test that ended with the
+    bare flag reset left the phone sheet on, and the files run after it on the same worker were
+    laid out under phone padding (a button row needing 395 px where 264 were free) while passing
+    alone, so the failures appeared in about fourteen victims, files away from the cause.
+    `tests/conftest.py::_a_test_leaves_the_layout_as_it_found_it` (autouse, per test) reads both
+    switches at the start and the end of every test, fails the test that changed them with its node
+    id and the before and after values, and restores the desk so one leak is one failure. It is
+    relative to the start so a module fixture that holds phone layout for a whole file is not
+    reported against each test, and `_a_file_leaves_the_desk_layout` (autouse, per file) asserts
+    the desk at the end of a file for what a module fixture's own cleanup missed. The per-test cost
+    is two `sys.modules` lookups and two attribute reads, no string compared (no 74 KB sheet is
+    hashed); a module nobody imported cannot have changed. `tests/test_a_test_leaves_the_layout_as_it_found_it.py`
+    runs real tests under the re-exported fixtures in a subprocess and holds the three outcomes.
+
 **The slow lane runs on demand, not on PRs and not on a schedule** —
 `.github/workflows/slow-lane.yml`, six round-robin shards plus eight runners for the
 every-page test (below), dispatched by hand from

@@ -58,12 +58,14 @@ def drawn(monkeypatch):
 
     calls = Calls()
     calls.texts = []
+    calls.layouts = []
     real = fig.draw_side_views
 
     def spy(figure, inp, region=None):
         calls.append((inp, region))
         made = real(figure, inp, region)
         calls.texts.append(made["text"])                       # what the figure printed in its corner
+        calls.layouts.append(made["layout"])
         return made
 
     monkeypatch.setattr(fig, "draw_side_views", spy)
@@ -71,7 +73,8 @@ def drawn(monkeypatch):
 
 
 def _rows(out):
-    return list(csv.DictReader((out / "side_views_Drug_A_fields.csv").open()))
+    """The run's one CSV (``side_views_fields.csv``), named here and not read from the module."""
+    return list(csv.DictReader((out / "side_views_fields.csv").open()))
 
 
 def test_a_run_writes_one_figure_per_field_each_cut_from_its_own_field(qtbot, tmp_path, drawn):
@@ -79,7 +82,7 @@ def test_a_run_writes_one_figure_per_field_each_cut_from_its_own_field(qtbot, tm
     panel._run_batch()
     names = sorted(f.name for f in out.glob("side_views_*"))
     expected = sorted(f"side_views_Drug_A_{well}_001_{timepoint_token(i)}.png" for well in ("A01", "A02") for i in range(TIMEPOINTS))
-    assert names == sorted(expected + ["side_views_Drug_A_fields.csv"])
+    assert names == sorted(expected + ["side_views_fields.csv"])
     assert all((out / n).stat().st_size > 0 for n in names)
     assert len(drawn) == 2 * TIMEPOINTS
     # each figure is the field of its own timepoint: the brightest voxel of a field is 1000 + 100 * i + 10 * (a plane of 0..4)
@@ -114,17 +117,34 @@ def test_the_strips_are_the_maximum_over_the_whole_field_and_the_crosshair_is_it
 
 
 def test_the_stretch_is_printed_and_recorded_for_every_file_and_is_the_rule_s(qtbot, tmp_path, drawn):
+    from matplotlib.textpath import TextPath
+
+    from review.features.batch_export import side_views_panel
+    from ui import theme
+
     panel, _ctx, out = _open(qtbot, tmp_path)
     panel._run_batch()
     rows = _rows(out)
     aspect = 1.0 / 0.75                                                              # 1.0 um a plane, 0.75 um a pixel
-    # the figure is 1000 x 650 pixels as laid out; the XY image is 64 x 64, so by the layout's own arithmetic (padding 6, tick room 26,
-    # gap 8) the strip's true thickness is depth * aspect * scale screen pixels, with scale limited by the width: the rule then stretches
-    # it by the smallest whole factor that makes it 96 thick
-    for factor in {int(r["z_stretch"]) for r in rows}:
-        scale = (1000 - 26 - 6 - 8 - 0) / (64 + DEPTH * aspect * factor)
-        assert DEPTH * aspect * factor * scale >= sv.MIN_STRIP_PX
-        assert factor == 1 or DEPTH * aspect * (factor - 1) * scale < sv.MIN_STRIP_PX * 1.05, "stretched by more than the rule asks"
+    width, height = (v * side_views_panel.LAYOUT_DPI for v in side_views_panel.FIGSIZE)
+    for row, lay, (inp, _region) in zip(rows, drawn.layouts, drawn, strict=True):
+        factor = int(row["z_stretch"])
+        # The margin left of the XY image is the padding plus the widest tick label, measured here in the tick type size: the
+        # figure's tick labels are the plane numbers 1, 3 and 5 of a five-plane field (no recorded numbers).
+        widest = max(TextPath((0, 0), t, size=theme.PlotType.small).get_extents().width for t in ("1", "3", "5"))
+        left = lay["xy"][0]
+        assert left > fig._PAD + widest * side_views_panel.LAYOUT_DPI / 72.0, "the margin holds the tick labels"
+        assert left == pytest.approx(fig._PAD + fig._tick_label_px(["1", "3", "5"], side_views_panel.LAYOUT_DPI))
+        # With that margin the scale is the room left over (desk form: the YZ strip beside the image, the XZ strip under it) ...
+        def scale(f):
+            strip = DEPTH * aspect * f
+            return min((width - left - fig._PAD - fig._GAP) / (64 + strip), (height - 2 * fig._PAD - fig._GAP) / (64 + strip))
+
+        assert lay["scale"] == pytest.approx(scale(factor), rel=1e-9)
+        # ... and the factor is the smallest whole one that makes the strip at least the minimum thick at that scale.
+        assert DEPTH * aspect * factor * scale(factor) >= sv.MIN_STRIP_PX
+        assert DEPTH * aspect * (factor - 1) * scale(factor) < sv.MIN_STRIP_PX, "stretched by more than the rule asks"
+        assert inp.depth == DEPTH
     assert len({r["z_stretch"] for r in rows}) == 1 and int(rows[0]["z_stretch"]) > 1   # the fixture is one the rule must stretch
     assert {float(r["um_per_plane"]) for r in rows} == {1.0}
     assert all(f"Z stretched ×{r['z_stretch']}" in text and "true: 1.0 µm per plane" in text for r, text in zip(rows, drawn.texts, strict=True))   # printed on every file
@@ -157,7 +177,9 @@ def test_a_run_without_a_recorded_scale_says_so_in_the_file_and_the_figure(qtbot
     panel, _ctx, out = _open(qtbot, tmp_path, pixel_size_um=None)
     panel._run_batch()
     assert all(inp.aspect is None for inp, _r in drawn)
-    assert {r["um_per_plane"] for r in _rows(out)} == {""} and all(r["note"].startswith("Z spacing unknown") for r in _rows(out))
+    # the pixel size is unknown, so the strip cannot be drawn at true scale; the Z step (1 µm in the fixture) is still recorded and printed
+    assert {r["um_per_plane"] for r in _rows(out)} == {"1.0"} and all(r["note"].startswith("Z spacing unknown") for r in _rows(out))
+    assert all("true: 1.0 µm per plane" in text for text in drawn.texts)
 
 
 def test_the_destinations_are_files_only(qtbot, tmp_path):
@@ -174,6 +196,7 @@ def test_a_dataset_with_no_stacks_is_refused_and_the_mode_is_not_offered(qtbot, 
     from review.data import dataset_dims
 
     monkeypatch.setattr(dataset_dims, "dataset_has_stacks", lambda _ctx: False)        # what both the run and the bar ask
+    ctx.state.review_image.has_stacks = None                                            # the answer is kept per dataset; a new dataset asks again
     said = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: said.append(a[-1]))
     panel._run_batch()
@@ -240,3 +263,99 @@ def test_an_export_of_more_than_200_figures_asks_first_and_one_of_200_does_not(q
         assert len(started) == 1, "Yes starts it"
     else:
         assert asked == [] and len(started) == 1, "exactly 200 figures is not asked about"
+
+
+def _one_plane_in(monkeypatch, wells):
+    """Make every field of *wells* read as one plane (``ImageRepository.page_count``, what the run asks before decoding)."""
+    from review.data.image_repository import ImageRepository
+
+    real = ImageRepository.page_count
+    monkeypatch.setattr(ImageRepository, "page_count",
+                        staticmethod(lambda ref: 1 if ref is not None and any(f"{w}.zip" in str(ref.zip_path) for w in wells) else real(ref)))
+
+
+def test_a_field_of_one_plane_gets_a_row_saying_so_and_no_figure(qtbot, tmp_path, drawn, monkeypatch):
+    from review.features.batch_export import side_views_panel
+
+    panel, _ctx, out = _open(qtbot, tmp_path)
+    _one_plane_in(monkeypatch, ("A02",))
+    panel._run_batch()
+    rows = _rows(out)
+    assert [r["well"] for r in rows] == ["A01"] * TIMEPOINTS + ["A02"] * TIMEPOINTS
+    a02 = [r for r in rows if r["well"] == "A02"]
+    assert all(r["note"] == side_views_panel.ONE_PLANE_NOTE and r["file"] == "" and r["plane"] == "" for r in a02)
+    assert len(drawn) == TIMEPOINTS and not list(out.glob("side_views_Drug_A_A02_*"))
+
+
+def test_a_group_whose_fields_all_hold_one_plane_is_skipped_by_name_and_still_listed(qtbot, tmp_path, drawn, monkeypatch):
+    from review.features.batch_export import side_views_panel
+    from review.features.batch_export.base_panel import SkippedJob
+
+    panel, _ctx, out = _open(qtbot, tmp_path)
+    _one_plane_in(monkeypatch, ("A01", "A02"))
+    outcomes = []
+    real = side_views_panel.SideViewsBatchExportPanel._export_group
+
+    def spy(self, *a, **k):
+        outcomes.append(real(self, *a, **k))
+        return outcomes[-1]
+
+    monkeypatch.setattr(side_views_panel.SideViewsBatchExportPanel, "_export_group", spy)
+    panel._run_batch()
+    assert len(outcomes) == 1 and isinstance(outcomes[0], SkippedJob)
+    assert str(outcomes[0]) == "Drug A: none of its fields holds more than one plane — no side views drawn"
+    assert drawn == [] and not list(out.glob("side_views_Drug_A_*"))
+
+
+def test_a_dataset_cut_to_uneven_planes_is_refused_for_the_whole_run(qtbot, tmp_path, drawn, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from review.data import dataset_dims
+
+    panel, _ctx, out = _open(qtbot, tmp_path)
+    monkeypatch.setattr(dataset_dims, "source_planes", lambda _ctx: ((2, 4, 7), 10))
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: said.append(a[-1]))
+    panel._run_batch()
+    assert said == ["Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8."]
+    assert drawn == [] and not out.exists()
+    monkeypatch.setattr(dataset_dims, "source_planes", lambda _ctx: ((2, 4, 6), 10))   # evenly spaced: the run goes ahead
+    panel._run_batch()
+    assert said == ["Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8."] and len(drawn) == 2 * TIMEPOINTS
+
+
+def test_a_run_of_two_groups_writes_one_csv_holding_both(qtbot, tmp_path, drawn):
+    panel, _ctx, out = _open(qtbot, tmp_path)
+    panel._groups = [BarGroup("Drug A", solo_wells=["A01"]), BarGroup("Drug B", solo_wells=["A02"])]
+    panel._run_batch()
+    assert sorted(f.name for f in out.glob("*.csv")) == ["side_views_fields.csv"]
+    rows = _rows(out)
+    assert [(r["group"], r["well"]) for r in rows] == [("Drug A", "A01")] * TIMEPOINTS + [("Drug B", "A02")] * TIMEPOINTS
+    assert {r["file"] for r in rows if r["group"] == "Drug B"} == {f"side_views_Drug_B_A02_001_{timepoint_token(i)}.png" for i in range(TIMEPOINTS)}
+
+
+def test_each_well_is_listed_once_per_run_by_the_count_and_the_export_together(qtbot, tmp_path, drawn, monkeypatch):
+    panel, _ctx, _out = _open(qtbot, tmp_path)
+    listed = []
+    real = panel._fields_of
+    monkeypatch.setattr(panel, "_fields_of", lambda cache, well, channel: listed.append(well) or real(cache, well, channel))
+    panel._run_batch()
+    assert listed == ["A01", "A02"] and len(drawn) == 2 * TIMEPOINTS
+    panel._run_batch()                                                   # a new run lists again: the images may have changed between runs
+    assert listed == ["A01", "A02"] * 2
+
+
+def test_the_status_line_names_every_field_as_it_is_drawn_and_the_window_repaints_between(qtbot, tmp_path, drawn, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    panel, _ctx, _out = _open(qtbot, tmp_path)
+    seen, events = [], []
+    real_set = panel._prog_lbl.setText
+    monkeypatch.setattr(panel._prog_lbl, "setText", lambda text: seen.append(text) or real_set(text))
+    monkeypatch.setattr(QApplication, "processEvents", staticmethod(lambda *a: events.append(len(drawn))))
+    panel._run_batch()
+    fields = [t for t in seen if "field " in t and " of " in t]
+    n = 2 * TIMEPOINTS
+    assert fields == [f"Exporting 'Drug A' (1/1): field {i} of {n} ({w} 001 {timepoint_token(t)})…"
+                      for i, (w, t) in enumerate(((w, t) for w in ("A01", "A02") for t in range(TIMEPOINTS)), 1)]
+    assert set(range(n)) <= set(events), "the window gets a turn before each field is drawn, not only between groups"

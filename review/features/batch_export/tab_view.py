@@ -85,10 +85,11 @@ def _offered_modes(ctx) -> tuple[tuple[str, str], ...]:
 
 
 def has_stacks(ctx) -> bool:
-    """Whether the open dataset's images are stacks (the Side views mode is offered only then)."""
-    from review.data.dataset_dims import dataset_has_stacks
+    """Whether the open dataset's images are stacks (the Side views mode is offered only then): the single-frame viewers' one rule,
+    answered once per dataset (``dataset_dims.dataset_offers_z_bar``, which may open an image to answer)."""
+    from review.data.dataset_dims import dataset_offers_z_bar
 
-    return bool(ctx.state.dataset.well_paths) and dataset_has_stacks(ctx)
+    return bool(ctx.state.dataset.well_paths) and dataset_offers_z_bar(ctx)
 
 
 def _side_views_offered(ctx) -> bool:

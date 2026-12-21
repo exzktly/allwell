@@ -20,9 +20,14 @@ of a whole-volume run for the record that the cut passes through cells (not outl
 and nothing else: no figure is drawn from a field whose stack did not decode, the run stops and names it (the same all-or-nothing
 as every Batch Export run). A field of one plane has no side view and is named in the CSV's ``note`` column, not dropped.
 
-**The CSV** is one per group, not one per run: ``group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file``,
-a row for every field of the group's wells (``file`` empty for a field that drew none), so the numbers beside each picture are the ones
-printed on it.
+**The CSV** is one per run (:data:`CSV_NAME`): ``group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file``,
+a row for every field of every group's wells (``file`` empty for a field that drew none), so the numbers beside each picture are the
+ones printed on it. It is written with the last group, into the same staging as the figures, so it is committed with them or not at all.
+
+**The run's cost.** One field is a decode of every plane, a percentile over the stack and a figure: a second or more at 11 x 2048².
+The run stays on the GUI thread, as every Batch Export mode does, and lets the window repaint and says which field it is drawing after
+every field (not only between groups), so a group of a hundred fields is not a frozen window. The fields of each well are listed once
+per run: the count that decides whether to ask first (:meth:`figure_count`) keeps its listing for the run to use.
 
 Image Browser is a removable feature and this module is imported by Batch Export, so everything it takes from the page's side comes
 through ``review.core`` and ``review.data``, never from ``review.features.image_browser``.
@@ -66,6 +71,8 @@ XY_PROJECTED = "XY: maximum over the planes (no single plane was measured)"
 ONE_PLANE_NOTE = "one plane: no side view"
 
 COLUMNS = ("group", "well", "field", "timepoint", "plane", "mode", "x", "y", "z_stretch", "um_per_plane", "note", "file")
+#: The run's one CSV.
+CSV_NAME = "side_views_fields.csv"
 
 
 #: An export that would write more figures than this asks first; one of exactly this many does not.
@@ -130,6 +137,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         if not groups:
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
+        self._scan = {}
         if not self._confirm_figure_count(groups, channel):
             return
         out_dir = self._resolve_out_dir()
@@ -138,12 +146,20 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         self._log_sample_definitions_snapshot(groups)
         used_stems: set = set()
         fmt = self._out.fmt
+        rows: list[dict] = []
 
         def _progress(grp: BarGroup, step: int, total: int) -> str:
             return f"Exporting '{grp.name}' ({step}/{total})…"
 
         def _run_group(grp: BarGroup, write_dir: Path) -> str | None:
-            return self._export_group(grp, write_dir, channel, fmt, used_stems)
+            step = next(i for i, g in enumerate(groups, 1) if g is grp)
+            outcome = self._export_group(grp, write_dir, channel, fmt, used_stems, rows, (step, len(groups)))
+            if step == len(groups) and rows and not (isinstance(outcome, str) and not isinstance(outcome, SkippedJob)):
+                try:
+                    self._write_rows(self._out_path(write_dir, CSV_NAME), rows)
+                except OSError as exc:
+                    return f"{CSV_NAME}: {exc}"
+            return outcome
 
         self._run_batch_jobs(jobs=groups, progress_text_fn=_progress, run_job_fn=_run_group,
                              success_text=f"Exported {len(groups)} group(s)",
@@ -151,12 +167,21 @@ class SideViewsBatchExportPanel(BatchExportPanel):
 
     def figure_count(self, groups: list, channel: str) -> int:
         """How many figures the export would write: one per field of every group's wells (a well in two groups is drawn for each).
-        A field of one plane is counted too, so this is the most it can write."""
+        A field of one plane is counted too, so this is the most it can write. Each well's listing is kept for the run (``_scan``),
+        which draws from it rather than listing the well again."""
         total = 0
         for grp in groups:
             for well in grp.wells:
-                total += len(self._fields_of({}, well, channel))
+                total += len(self._listing(well, channel)[1])
         return total
+
+    def _listing(self, well: str, channel: str) -> tuple[dict, list[tuple]]:
+        """``(cache, fields)`` of *well*: listed once per run (:meth:`_fields_of`) and kept in ``_scan``."""
+        scan = self.__dict__.setdefault("_scan", {})
+        if (well, channel) not in scan:
+            cache: dict = {}
+            scan[(well, channel)] = (cache, self._fields_of(cache, well, channel))
+        return scan[(well, channel)]
 
     def _confirm_figure_count(self, groups: list, channel: str) -> bool:
         """Whether to go on: asked only when the export would write more than :data:`CONFIRM_ABOVE` figures."""
@@ -173,13 +198,22 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         found = frame_load.load_well_channel(self._ctx, cache, well, channel.lower()) or {}
         return [(fov, tp, ref) for (fov, tp), ref in sorted(found.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1])))]
 
-    def _export_group(self, grp: BarGroup, write_dir: Path, channel: str, fmt: str, used_stems: set) -> str | None:
+    def _export_group(self, grp: BarGroup, write_dir: Path, channel: str, fmt: str, used_stems: set, rows: list,
+                      step: tuple[int, int] = (1, 1)) -> str | None:
+        """Draw every field of *grp*'s wells into *write_dir*, adding a CSV row for each to *rows* (the run's)."""
+        from PySide6.QtWidgets import QApplication
+
         stem = unique_export_stem("side_views_" + _safe(grp.name), used_stems)
-        rows: list[dict] = []
+        first = len(rows)
         drawn = 0
-        for well in grp.wells:
-            cache: dict = {}
-            for fov, tp, ref in self._fields_of(cache, well, channel):
+        listed = [(well, self._listing(well, channel)) for well in grp.wells]
+        total = sum(len(fields) for _w, (_c, fields) in listed)
+        done = 0
+        for well, (cache, fields) in listed:
+            for fov, tp, ref in fields:
+                done += 1
+                self._prog_lbl.setText(f"Exporting '{grp.name}' ({step[0]}/{step[1]}): field {done} of {total} ({well} {fov} {tp})…")
+                QApplication.processEvents()                     # the window repaints and the line moves after every field
                 name = f"{stem}_{_safe(well)}_{_safe(fov)}_{_safe(tp)}.{fmt}"
                 try:
                     made = self._figure_of(cache, well, fov, tp, ref, channel)
@@ -195,12 +229,8 @@ class SideViewsBatchExportPanel(BatchExportPanel):
                 rows.append({"group": grp.name, "well": well, "field": fov, "timepoint": tp, **row,
                              "file": name if self._out_path(write_dir, name) is not None else ""})
                 drawn += 1
-        if not rows:
+        if len(rows) == first:
             return SkippedJob(f"{grp.name}: none of its wells has an image in {channel} — nothing exported")
-        try:
-            self._write_rows(self._out_path(write_dir, f"{stem}_fields.csv"), rows)
-        except OSError as exc:
-            return f"{grp.name} CSV: {exc}"
         if not drawn:
             return SkippedJob(f"{grp.name}: none of its fields holds more than one plane — no side views drawn")
         return None

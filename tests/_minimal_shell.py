@@ -34,6 +34,16 @@ from pathlib import Path
 import pytest
 
 
+class _NoPersistence:
+    """The shell's persistence registry, with nothing behind it: ``save`` writes nothing and says nothing. A minimal shell has no
+    dataset folder to write ``persistence.json`` into, and a page that saves as part of what it does (Batch Export saves the export
+    groups when a run starts) would otherwise log an ``AttributeError`` on ``None`` in every test of it. Only ``save`` is here: a
+    page that relies on the rest of the registry still finds it missing, as it did before."""
+
+    def save(self, *_args, **_kwargs) -> None:
+        return None
+
+
 def minimal_shell(qtbot):
     """``(ctx, window)``: a production ``ViewerContext`` with no ``ReviewApp``."""
     from PySide6.QtWidgets import QMainWindow
@@ -59,6 +69,7 @@ def minimal_shell(qtbot):
         features=features,
         _window=window,
     )
+    object.__setattr__(ctx, "persistence", _NoPersistence())     # attached after construction, as the app attaches its registry
     return ctx, window
 
 

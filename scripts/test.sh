@@ -314,8 +314,40 @@ if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWE
     fi
 fi
 
+# Every run gets a base temp directory of its own. Left to pytest, every run in the container draws a numbered
+# directory from one shared pool (/tmp/pytest-of-<user>/pytest-<N>), and nothing marks which run owns which: a worker
+# that cleared pytest-15* and pytest-16* to free disk took the directory of a reviewer's every-page run that was still
+# going, which then wrote into deleted files and reported nothing useful. Here the directory is named after this run's
+# pid (exec keeps it), so a cleanup can tell a live run's directory from a dead one's, and the ones whose run has
+# ended are removed at the next start, keeping the newest three for reading after a failure. A --basetemp of the
+# caller's own wins; a run started from inside a test keeps pytest's default, as it does for the JUnit report.
+BASETEMP=()
+OWN_BASETEMP=""
+for arg in "$@"; do
+    [[ "$arg" == --basetemp* ]] && OWN_BASETEMP=1
+done
+if [[ -z "$OWN_BASETEMP" && -z "${PYTEST_CURRENT_TEST:-}" ]]; then
+    bt_root="${ALLWELL_TEST_TEMP_ROOT:-${TMPDIR:-/tmp}/aw-bt}"
+    mkdir -p "$bt_root"
+    # Directories are <lane>-<pid>; one whose pid is no longer running belongs to a finished run.
+    dead=()
+    while IFS= read -r dir; do
+        pid="${dir##*-}"
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        kill -0 "$pid" 2>/dev/null || dead+=("$dir")
+    done < <(ls -1dt "$bt_root"/*-* 2>/dev/null)
+    for dir in "${dead[@]:3}"; do
+        rm -rf -- "$dir"
+    done
+    basetemp="$bt_root/$LANE_NAME-$$"
+    rm -rf -- "$basetemp"
+    BASETEMP=("--basetemp=$basetemp")
+    echo "scripts/test.sh: temp -> $basetemp (this run's own)" >&2
+fi
+
 exec python -m pytest -m "$MARK" -q \
     "${LANE_ARGS[@]+"${LANE_ARGS[@]}"}" \
+    "${BASETEMP[@]+"${BASETEMP[@]}"}" \
     "${RESULTS[@]+"${RESULTS[@]}"}" \
     "${REPORT[@]+"${REPORT[@]}"}" \
     "${XDIST[@]+"${XDIST[@]}"}" \

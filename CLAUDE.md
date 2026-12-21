@@ -527,10 +527,12 @@ were all its own. Two belonged to other runs that were still going, one of them 
 reviewer's 25-minute every-page run, which went on writing into deleted files: its
 result was worthless and nothing in it said so. Three rules follow:
 
-- **Each run passes its own base temp:** `scripts/test.sh … --basetemp=<your scratch
-  dir>/bt-<n>`, with a fresh `n` per run (pytest empties the directory when a run
-  starts, so two runs must never share one). Every brief for a subagent that runs
-  tests says so.
+- **Each run has its own base temp, and `scripts/test.sh` gives it one:**
+  `${TMPDIR:-/tmp}/aw-bt/<lane>-<pid>`, named on stderr; at each start it removes
+  finished runs' directories beyond the newest three and never a live run's
+  (ARCHITECTURE.md §10.4). So go through `scripts/test.sh`, never a bare `python -m
+  pytest`, which draws from the shared pool again. A `--basetemp` you pass wins:
+  never pass two runs the same one, because pytest empties it when a run starts.
 - **Never delete anything under `/tmp/pytest-of-*`**, whatever the numbers look like.
   When the disk is full (§ *Disk space* of the environment notes), delete only
   directories under your own scratch directory, build artifacts you made, or stale

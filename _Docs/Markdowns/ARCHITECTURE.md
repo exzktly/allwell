@@ -29896,7 +29896,18 @@ help while `qtbot` still holds the app).
    INTERNALERROR after a worker crash suppressed it, and a run stopped with
    Ctrl-C prints only what it reached. The report records each crashed worker
    as a failure of the test it was running ("worker 'gw0' crashed while running
-   …").
+   …"). Each run also gets a base temp directory of its own:
+   unless the caller passes `--basetemp`, `scripts/test.sh` hands pytest
+   `${ALLWELL_TEST_TEMP_ROOT:-${TMPDIR:-/tmp}/aw-bt}/<lane>-<pid>` and names it
+   on stderr. Left to pytest, every run in the container draws a numbered
+   directory from the one pool `/tmp/pytest-of-<user>/pytest-<N>`, nothing marks
+   which run owns which, and a worker clearing disk once removed a running
+   every-page run's directory. The pid in the name (the script `exec`s pytest,
+   so it is the run's own) lets the script tell a finished run's directory from
+   a live one: at each start it removes the finished ones beyond the newest three
+   and never one whose pid is running. A run started from inside a test keeps
+   pytest's default. `tests/test_each_run_has_its_own_temp.py` drives the script
+   for all three.
 
    **A worker's resident memory is bounded by what the application lets go.** A worker's memory grows with every
    window a test builds, and a module-level `weakref.WeakKeyDictionary` whose *value* reaches its own key makes a weak

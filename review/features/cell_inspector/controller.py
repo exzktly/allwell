@@ -59,8 +59,8 @@ def open_inspector(ctx, cell: FocusedCell, *, view: dict | None = None) -> bool:
     asked = card.st.request
     set_focused_cell(ctx, cell)                       # the card follows the focus (Q203): this is what shows the cell
     if card.st.request == asked and (card.cell != cell or view):
-        # Nothing was read: a focus already on *cell* emits nothing, and a card not yet on the Detail tab does not follow
-        # it. A saved view (Restore) is read even for the cell on show, or the card would keep its old channel and angle
+        # Nothing was read: a focus already on *cell* emits nothing, a card not yet on the Detail tab does not follow it,
+        # and one that does reads it only a turn later (``_on_focus``); reading it here clears that pending read. A saved view (Restore) is read even for the cell on show, or the card would keep its old channel and angle
         # drawn under controls that say the saved ones.
         card.show_cell(cell)
     return inspector_service.show_detail(ctx, card, ic.title(cell.nucleus_id), fill=True)

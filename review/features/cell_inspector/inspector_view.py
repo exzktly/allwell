@@ -2,8 +2,15 @@
 
 One card per Review window, lent to the inspector's **Detail** tab (``review.core.inspector_service.show_detail``), so it replaces
 what the tab held (the Scatter popup, the track viewer) and *Back* puts that back, lent the way it was. It follows the app's one
-focused cell (``review.core.focus_state``, Q203): while it is the Detail tab's, focusing another cell anywhere shows that cell,
-read at the page's Stage and brightness as they are then, with the channel list of the open dataset.
+focused cell (``review.core.focus_state``, Q203): while it is the Detail tab's, focusing another cell on Segmentation, in the Cell
+Browser or along the card's track shows that cell, read at the page's Stage and brightness as they are then, with the channel list
+of the open dataset. A pick on the Scatter Plot is the exception: it shows the Scatter popup on the Detail tab in the card's place,
+as it always has, and the popup's *Inspect cell* brings the card back on that cell.
+
+**Read only while shown (Q208).** A focus that arrives while the card is not on screen (another tab of the inspector, the
+inspector closed) is remembered and read when the card is shown again; a focus is read one event-loop turn after it arrives, so
+the pick that also takes the Detail tab (the Scatter popup) has done so first and nothing is read for a card that is no longer
+shown.
 
 **Following the page (Q203).** While the card is the Detail tab's, it also follows the page's Stage, the channel's shared
 brightness window and the dataset's channel list: a change to the Stage or the channel list reads the cell again, and a
@@ -62,6 +69,9 @@ SHOW_IN_SCATTER = "Show in Scatter Plot"
 READING = "Reading the cell…"
 #: How often, in milliseconds, a visible card compares the page's Stage, window and channels with what it read at.
 FOLLOW_MS = 400
+#: Why *Save to Saved Plots* / *Show in Scatter Plot* are not offered at a moment (their tooltip while disabled).
+NOTHING_TO_SAVE = "Nothing to save yet: the cell is not drawn."
+NO_CELL_SHOWN = "No cell is shown."
 PREVIOUS = "Previous timepoint"
 NEXT = "Next timepoint"
 
@@ -91,6 +101,8 @@ class CellInspectorCard(QWidget):
         #: ``((well, fov, tp, channel), ImgRef | None)``: the raw stack the flat-field Stage's field is built from, found on a
         #: worker once per cell and channel (``collect.raw_ref``), so the card asks the page's one field of that stack (Q209).
         self._raw: tuple | None = None
+        #: A focused cell not read yet because the card was not on show when it arrived (:meth:`_on_focus`).
+        self._pending: FocusedCell | None = None
         self._build_ui()
         self._follow = QTimer(self)
         self._follow.setInterval(FOLLOW_MS)
@@ -189,6 +201,16 @@ class CellInspectorCard(QWidget):
             foot.set_offered(self.scatter_btn, False)          # a build without the Scatter offers no link to it
         self._foot = foot
         root.addWidget(foot)
+        self._refresh_commands()
+
+    def _refresh_commands(self) -> None:
+        """*Save to Saved Plots* only with a picture drawn, *Show in Scatter Plot* only with a cell; each says why when it is not."""
+        drawn = self._loaded is not None
+        self.save_btn.setEnabled(drawn)
+        self.save_btn.setToolTip("" if drawn else NOTHING_TO_SAVE)
+        has_cell = self.cell is not None
+        self.scatter_btn.setEnabled(has_cell)
+        self.scatter_btn.setToolTip("" if has_cell else NO_CELL_SHOWN)
 
     def glyph_buttons(self) -> tuple:
         """The buttons drawn as one glyph, which the phone form widens to the touch floor."""
@@ -229,7 +251,10 @@ class CellInspectorCard(QWidget):
     def showEvent(self, event) -> None:  # Qt override
         super().showEvent(event)
         self._follow.start()
-        self._follow_the_page()                 # what changed while it was hidden
+        if self._pending is not None and self._pending != self.cell:
+            self.show_cell(self._pending)       # a focus that arrived while the card was hidden
+        else:
+            self._follow_the_page()             # what changed while it was hidden
 
     def hideEvent(self, event) -> None:  # Qt override
         self._follow.stop()
@@ -273,10 +298,22 @@ class CellInspectorCard(QWidget):
         return self.ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(self.ctx).tabWidget("detail") is self
 
     def _on_focus(self, cell: FocusedCell | None) -> None:
+        """Remember the focused cell and read it a turn later, when the pick that focused it has finished with the Detail tab."""
         from review.data.volume_mask import is_volume
 
+        self._pending = None                # the newest focus decides: an older one still waiting is not read
         if cell is None or cell == self.cell or not self.on_show() or not is_volume(self.ctx):
             return
+        self._pending = cell
+        QTimer.singleShot(0, self, self._read_pending)
+
+    def _read_pending(self) -> None:
+        """Read the remembered focus now if the card is on screen as the Detail tab's; else :meth:`showEvent` reads it."""
+        if not shiboken6.isValid(self):
+            return
+        cell = self._pending
+        if cell is None or cell == self.cell or not self.isVisible():
+            return                          # hidden (a pick took the Detail tab, or another tab is up): showEvent reads it
         self.show_cell(cell)
 
     def _on_dataset(self) -> None:
@@ -285,12 +322,13 @@ class CellInspectorCard(QWidget):
 
         self.st.request += 1                                    # a read still on its way is for the last dataset: dropped
         self.cell, self._loaded, self._drawn, self._track, self._gap, self._asked = None, None, None, None, "", None
-        self._raw = None
+        self._raw, self._pending = None, None
         self.st.track_index = None
         self.figure.clear()
         self.canvas.draw_idle()
         self._fill_channels()
         self._track_row.setVisible(False)
+        self._refresh_commands()
         said = "" if not self.on_show() or is_volume(self.ctx) else collect.NOT_VOLUME
         self.message.setText(said)
         self.message.setVisible(bool(said))
@@ -337,6 +375,7 @@ class CellInspectorCard(QWidget):
         """Show *cell* (the focused one): read it on a worker at the page's Stage and brightness as they are now, then draw."""
         self._top.set_offered(self.back_btn, self.replaced is not None)
         self.cell = cell
+        self._pending = None
         self._gap = ""
         self._fill_channels()
         self.reload()
@@ -362,6 +401,8 @@ class CellInspectorCard(QWidget):
         if track is None:
             self._track = None              # another cell than the track's: its own is read with it
         self._loaded = None
+        self._gap = ""                      # the cell on show is read again: the stepper is back on its own frame
+        self._refresh_commands()
         self.message.setText(READING)
         self.message.setVisible(True)
         flat = None
@@ -419,6 +460,7 @@ class CellInspectorCard(QWidget):
             self.canvas.draw_idle()
             self.message.setText(result[:1].upper() + result[1:] if result else result)
             self._refresh_track()
+            self._refresh_commands()
             return
         if self._asked is not None and self._asked[2] != result.lut:
             result = _in_window(result, self._asked[2])     # the page's window moved while the cell was read
@@ -426,14 +468,27 @@ class CellInspectorCard(QWidget):
         self._track = (result.track, result.ends_early) if result.track else None
         self.st.track_index = result.track_index
         if result.data.note == collect.FLATFIELD_FAILED:
-            self.message.setText(collect.FLATFIELD_FAILED)          # drawn, but not as the Stage asked: the card and the status line say so
-            self.message.setVisible(True)
-            self.ctx.notify.set_status(collect.FLATFIELD_FAILED)
-        else:
-            self.message.setText("")
-            self.message.setVisible(False)
+            self.ctx.notify.set_status(collect.FLATFIELD_FAILED)   # drawn, but not as the Stage asked: the status line says so too
+        self._show_standing()
         self._redraw()
         self._refresh_track()
+        self._refresh_commands()
+
+    def _standing(self) -> str:
+        """What the card's line says for as long as the picture on show stands: its shortfalls (a flat field that could not be
+        built, a cell the run's table has no row for), ``""`` when it has none."""
+        loaded = self._loaded
+        if loaded is None:
+            return ""
+        said = [collect.FLATFIELD_FAILED] if loaded.data.note == collect.FLATFIELD_FAILED else []
+        if not loaded.data.row:
+            said.append(ic.NO_RUN_ROW)
+        return "\n".join(said)
+
+    def _show_standing(self) -> None:
+        said = self._standing()
+        self.message.setText(said)
+        self.message.setVisible(bool(said))
 
     # ── drawing ─────────────────────────────────────────────────────────────
 
@@ -601,11 +656,11 @@ class CellInspectorCard(QWidget):
         if said:
             self.ctx.notify.set_status(str(said))
             self._gap = ""
-            self.message.setText(str(said))
+            standing = self._standing()
+            self.message.setText(f"{said}\n{standing}" if standing else str(said))
             self.message.setVisible(True)
         else:
-            self.message.setText("")
-            self.message.setVisible(False)
+            self._show_standing()           # the picture's own shortfalls stay said
 
     def save_to_gallery(self) -> None:
         """File the picture in Saved Plots with the parameters that name the cell, so a report can draw it again. The picture

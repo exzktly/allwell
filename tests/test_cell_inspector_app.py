@@ -998,13 +998,19 @@ def test_the_run_s_numbers_are_the_row_at_the_cell_s_own_timepoint(world):
     assert "1,234 µm³" in texts and "9,999 µm³" not in texts
 
 
-def test_cell_row_mask_compares_the_field_normalised_and_the_timepoint_as_text():
+def test_cell_row_mask_compares_the_field_and_the_timepoint_normalised():
     import pandas as pd
 
     from domain.image_identity import cell_row_mask
 
     rows = pd.DataFrame({"fov": ["001", "1", "2"], "timepoint": ["0", "1", "0"], "nucleus_id": [5, 5, 5]})
     assert list(cell_row_mask(rows, "1", "0", 5)) == [True, False, False]
+    # A table that writes its timepoints as floats or with a unit is the same timepoint as the address's bare number, both
+    # ways round: compared as text, "24.0" is not "24" and the cell would have no row.
+    floats = pd.DataFrame({"fov": ["1", "1", "1"], "timepoint": ["24.0", "48.0", "24h"], "nucleus_id": [5, 5, 6]})
+    assert list(cell_row_mask(floats, "1", "24", 5)) == [True, False, False]
+    assert list(cell_row_mask(floats, "1", "24", 6)) == [False, False, True]
+    assert list(cell_row_mask(rows, "1", "1.0", 5)) == [False, True, False]
     assert cell_row_mask(rows.drop(columns="nucleus_id"), "1", "0", 5) is None
     no_tp = rows.drop(columns="timepoint")
     assert list(cell_row_mask(no_tp, "1", "7", 5)) == [True, True, False]   # no timepoint column: not narrowed by it
@@ -1409,3 +1415,161 @@ def test_show_in_scatter_says_when_a_cells_id_is_not_a_number(world, monkeypatch
 
     _scatter(world, monkeypatch, [("A01", "F001", "0", 1)])
     assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", "x7", default=None) == sc.NO_CELL_ID
+
+
+# ── Round 5: what the card reads and when, what it offers, and what it says ────────────────────────────────────────────
+
+CELL3 = FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=3)          # in the labels, not in the run's table
+
+
+def test_a_cell_the_run_s_table_has_no_row_for_says_so_on_the_figure_and_the_card(world):
+    from review.features.cell_inspector import inspector_compute as ic
+
+    card = _open(world, CELL3)
+    assert card._drawn is not None, card.message.text()
+    texts = _texts(card)
+    assert ic.NO_RUN_ROW.startswith("The run's table has no row for this cell")
+    assert " ".join(texts).count("The run's table has no row for this cell") == 1      # on the figure, under the heading
+    assert ic.NO_RUN_ROW in card.message.text() and not card.message.isHidden()          # and on the card's line
+    card.show_cell(CELL)                                                     # a cell the table has: neither says it
+    _until(world, lambda: "Cell 1" in _texts(card), "cell 1 drawn")
+    assert not any("has no row" in t for t in _texts(card)) and card.message.isHidden()
+
+
+def test_the_renderer_says_a_missing_row_only_when_the_row_is_missing():
+    from review.features.cell_inspector import inspector_compute as ic
+    from review.features.cell_inspector import renderer
+    from types import SimpleNamespace
+
+    def said(row):
+        data = SimpleNamespace(row=row, window_rule="", channel="gfp", at_edge=False, centre_page=-1, plane_numbers=())
+        inp = SimpleNamespace(data=data, track_lines=(), extra=())
+        return " ".join(renderer._sentences(inp))
+
+    assert "has no row for this cell" in said({})
+    assert "has no row for this cell" not in said({"volume_um3": 1.0})
+    assert ic.NO_RUN_ROW.split()[0] == "The"
+
+
+def test_a_new_dataset_during_a_read_drops_the_read(world, monkeypatch):
+    import threading
+
+    from review.features.cell_inspector import worker
+
+    card = _open(world)
+    gate = threading.Event()
+    real = worker.load
+
+    def slow(ctx, cell, channel, **kw):
+        if cell.nucleus_id == 2:
+            gate.wait(10)                                                   # cell 2's read is going when the dataset changes
+        return real(ctx, cell, channel, **kw)
+
+    monkeypatch.setattr(worker, "load", slow)
+    card.show_cell(FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))
+    world.ctx.bus.dataset_loaded.emit(world.ctx.state.dataset)
+    assert card.cell is None and card._drawn is None
+    gate.set()
+    world.qtbot.wait(600)
+    assert card._loaded is None and card._drawn is None and "Cell 2" not in _texts(card)   # the old dataset's cell never lands
+
+
+def test_a_scatter_pick_keeps_the_scatter_popup_on_the_detail_tab_and_reads_nothing(world, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from review.core import inspector_service as svc
+    from review.features.cell_inspector import worker
+    from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
+
+    card = _open(world)
+    reads = []
+    real = worker.load
+    monkeypatch.setattr(worker, "load", lambda ctx, cell, channel, **kw: reads.append(cell.nucleus_id) or real(ctx, cell, channel, **kw))
+    open_scatter_cell_viewer(world.ctx, "A01", "", "2", 1)                  # a pick on the Scatter: nucleus 2
+    for _ in range(5):
+        QApplication.processEvents()
+    world.qtbot.wait(300)
+    viewer = world.ctx.runtime.scatter.cell_viewer
+    assert svc.inspector(world.ctx).tabWidget("detail") is viewer            # the popup, as before (Q203, Q208)
+    assert reads == [] and card.cell == CELL                                 # and the hidden card read nothing
+    viewer._inspect_btn.click()                                              # the popup's *Inspect cell* brings the card back
+    _until(world, lambda: "Cell 2" in _texts(card), "the card on the picked cell")
+    assert svc.inspector(world.ctx).tabWidget("detail") is card and reads == [2]
+
+
+def test_a_focus_while_the_card_is_hidden_is_read_when_it_is_shown_again(world, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+
+    card = _open(world)
+    insp = svc.inspector(world.ctx)
+    card.hide()                                                              # still the Detail tab's, not on screen
+    assert card.on_show() and not card.isVisible()
+    request = card.st.request
+    set_focused_cell(world.ctx, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))
+    world.qtbot.wait(300)
+    assert card.st.request == request and card.cell == CELL                 # nothing read while hidden
+    card.show()
+    _until(world, lambda: "Cell 2" in _texts(card), "the focus that arrived while hidden")
+    assert insp.tabWidget("detail") is card
+
+
+def test_a_newer_focus_replaces_one_still_waiting_and_inspect_on_the_shown_cell_reads_no_other(world):
+    from review.core.cell_focus import set_focused_cell
+
+    card = _open(world)
+    card.hide()
+    set_focused_cell(world.ctx, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))
+    set_focused_cell(world.ctx, CELL)                                        # back to the cell on show before it is shown
+    request = card.st.request
+    card.show()
+    world.qtbot.wait(300)
+    assert card.st.request == request and card.cell == CELL and "Cell 2" not in _texts(card)
+
+
+def test_save_and_scatter_are_offered_only_with_something_to_act_on_and_say_why_not(world, monkeypatch):
+    import threading
+
+    from review.features.cell_inspector import inspector_view as iv
+    from review.features.cell_inspector import worker
+
+    from review.features.cell_inspector import controller
+    card = controller._card(world.ctx)
+    assert not card.save_btn.isEnabled() and card.save_btn.toolTip() == iv.NOTHING_TO_SAVE
+    assert not card.scatter_btn.isEnabled() and card.scatter_btn.toolTip() == iv.NO_CELL_SHOWN
+    card = _open(world)
+    assert card.save_btn.isEnabled() and card.scatter_btn.isEnabled() and card.save_btn.toolTip() == ""
+    gate = threading.Event()
+    real = worker.load
+    monkeypatch.setattr(worker, "load", lambda *a, **k: gate.wait(10) and real(*a, **k))
+    card.show_cell(FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))
+    assert not card.save_btn.isEnabled() and card.save_btn.toolTip() == iv.NOTHING_TO_SAVE    # reading: nothing to save
+    assert card.scatter_btn.isEnabled()                                                      # but there is a cell
+    gate.set()
+    _until(world, lambda: card.save_btn.isEnabled(), "save offered once drawn")
+    card.show_cell(FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=9))                # a cell that is gone
+    _until(world, lambda: "no longer in the segmentation" in card.message.text(), "the gone cell named")
+    assert not card.save_btn.isEnabled() and card.save_btn.toolTip() == iv.NOTHING_TO_SAVE
+    world.ctx.bus.dataset_loaded.emit(world.ctx.state.dataset)
+    assert not card.scatter_btn.isEnabled() and card.scatter_btn.toolTip() == iv.NO_CELL_SHOWN
+
+
+def test_show_in_scatter_keeps_the_flat_field_shortfall_on_the_card(world, monkeypatch):
+    from review.features.cell_inspector.collect import FLATFIELD_FAILED
+
+    _flat_world(world, monkeypatch, build_fails=True)
+    _scatter(world, monkeypatch, [("A01", "F001", "0", 1)])
+    card = _open(world)
+    assert FLATFIELD_FAILED in card.message.text()
+    card.scatter_btn.click()                                                 # found and ringed: it says nothing new
+    assert card.message.text() == FLATFIELD_FAILED and not card.message.isHidden()
+
+
+def test_a_stage_reload_after_a_gap_step_clears_the_gap_line(world, monkeypatch):
+    card, _reads = _tracked(world, monkeypatch)
+    card.next_btn.click()
+    assert "No cell at t 1." in _texts(card) and card.track_label.text() == "Frame 2 of 3"
+    card.reload()                                                            # what a Stage change does
+    _until(world, lambda: card._drawn is not None and card.message.isHidden(), "cell 1 read again")
+    assert "No cell at t 1." not in _texts(card)
+    assert card.track_label.text() == "Frame 1 of 3"                         # the stepper is back on the cell on show

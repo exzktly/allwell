@@ -291,6 +291,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a7ea9cb297701714a` | D1 round 2 doc fixes |
 | `agent-a7ec63bca27628833` | Review P22 round 5 (Opus) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
+| `agent-a7f41ac4d011959f5` | R31 fresh Opus review (round 5) |
 | `agent-a7fc7fa09847ba6a2` | V11 fix round 2 (Sonnet) |
 | `agent-a806f5028da58405b` | P24 lane selection imports (Sonnet) |
 | `agent-a8118f76199152471` | Spec rows I (importers) |

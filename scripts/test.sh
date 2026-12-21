@@ -346,51 +346,56 @@ if [[ -z "$OWN_BASETEMP" && -z "${PYTEST_CURRENT_TEST:-}" ]]; then
 fi
 
 # A container-wide gate, so test runs started side by side (several agents, a coordinator, a person) cannot together
-# take the container past its memory and have the kernel kill one of them. At most two runs hold a slot at once; a
-# heavy run — any lane, more than one xdist worker, or a -m that lets the slow full-app tests in — takes both; and no
-# run starts while less than ALLWELL_TEST_GATE_MIN_MB (4,000) of memory is free. The slots are flock locks on files
-# under ALLWELL_TEST_GATE_DIR, held on file descriptors 8 and 9, which survive the exec below, so a slot is freed
-# exactly when this run's pytest ends, however it ends. A run started by another run (a harness test driving this
-# script) inherits ALLWELL_TEST_GATE_HELD and passes straight through: waiting for a slot its parent holds would
-# never end. ALLWELL_TEST_GATE=0 turns the gate off, which a CI runner, running one job, has no need of either way.
+# take the container past its memory and have the kernel kill one of them. Four slots, and a run takes as many as it
+# has xdist workers (one for a serial or one-worker run, the CPU count for "auto"), two for the every-page tour, which
+# renders three cases at a time in subprocesses, never more than four. A run starts only when its slots are free and
+# at least ALLWELL_TEST_GATE_MIN_MB (4,000) plus 1,500 MB per slot it takes is free: the measured peak of a lane worker
+# is about 2.7 GB, of a one-worker full-app file about 2. The slots are flock locks on files under
+# ALLWELL_TEST_GATE_DIR, held on file descriptors 5 to 8, which survive the exec below, so they are freed exactly when
+# this run's pytest ends, however it ends. A run started by another run (a harness test driving this script) inherits
+# ALLWELL_TEST_GATE_HELD and passes straight through: waiting for a slot its parent holds would never end.
+# ALLWELL_TEST_GATE=0 turns the gate off, which a CI runner, running one job, has no need of either way.
 if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] && command -v flock > /dev/null; then
     gate_dir="${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}"
     gate_min_mb="${ALLWELL_TEST_GATE_MIN_MB:-4000}"
     mkdir -p "$gate_dir"
-    heavy=1
-    if [[ "$LANE_NAME" == files && ( "$workers" == 0 || "$workers" == 1 ) ]]; then
-        heavy=0
-        prev=""
-        for arg in "$@"; do
-            if [[ "$prev" == -m && "$arg" != *"not slow"* ]]; then
-                heavy=1
-            fi
-            prev="$arg"
-        done
-    fi
+    case "$workers" in
+        0 | 1) weight=1 ;;
+        auto) weight=$(nproc 2> /dev/null || echo 4) ;;
+        *) weight="$workers" ;;
+    esac
+    [[ "$weight" =~ ^[0-9]+$ ]] || weight=4
+    for arg in "$@"; do
+        [[ "$arg" == *test_every_page_renders* ]] && (( weight < 2 )) && weight=2
+    done
+    (( weight > 4 )) && weight=4
+    (( weight < 1 )) && weight=1
     waited=0
     while :; do
         free_mb=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 999999)
-        if (( free_mb >= gate_min_mb )); then
-            if (( heavy )); then
-                exec 8> "$gate_dir/slot1" 9> "$gate_dir/slot2"
-                if flock -n 8; then
-                    flock -n 9 && break
-                    flock -u 8
+        if (( free_mb >= gate_min_mb + 1500 * weight )); then
+            got=()
+            for n in 1 2 3 4; do
+                fd=$((4 + n))
+                eval "exec $fd> \"\$gate_dir/slot$n\""
+                if flock -n "$fd"; then
+                    got+=("$fd")
+                    (( ${#got[@]} == weight )) && break
+                else
+                    eval "exec $fd>&-"
                 fi
-            else
-                exec 9> "$gate_dir/slot1"
-                flock -n 9 && break
-                exec 9> "$gate_dir/slot2"
-                flock -n 9 && break
-            fi
+            done
+            (( ${#got[@]} == weight )) && break
+            for fd in "${got[@]}"; do
+                eval "exec $fd>&-"
+            done
         fi
-        (( waited % 60 == 0 )) && echo "scripts/test.sh: waiting for a test slot ($( ((heavy)) && echo heavy || echo light) run, ${free_mb} MB free)" >&2
+        (( waited % 60 == 0 )) && echo "scripts/test.sh: waiting for $weight test slot(s) of 4 (${free_mb} MB free)" >&2
         sleep 5
         waited=$((waited + 5))
     done
     export ALLWELL_TEST_GATE_HELD=1
-    echo "scripts/test.sh: test slot taken ($( ((heavy)) && echo 'heavy: both slots' || echo light))" >&2
+    echo "scripts/test.sh: test slots taken ($weight of 4)" >&2
 fi
 
 exec python -m pytest -m "$MARK" -q \

@@ -63,8 +63,6 @@ def _playground(qtbot, tmp_path):
     from review.features.image_browser.playground.state import PlaygroundState
     from ui import theme
 
-    T.playground_repopulate_dropdowns = lambda *_a: None
-    T.render_playground_display = lambda *_a: None
     win = types.SimpleNamespace(_app_state=types.SimpleNamespace(
         playground=PlaygroundState(), image_view=ImageViewState(), dataset=DatasetState()))
     ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(), state=win._app_state)
@@ -104,6 +102,14 @@ def phone_page(request, qtbot, qapp, tmp_path, monkeypatch):
 
     monkeypatch.setattr(phone_layout, "is_on", lambda: True)
     qapp.setStyleSheet(theme.qss())
+    if request.param == "Playground":
+        # The dock is built with the frame selectors and the render stubbed. These were plain assignments to
+        # ``tab_view``, never undone, so every later test that built the dock on this worker got a dock whose
+        # selectors were never filled (``test_playground_controls_are_specs.py`` saw a combo holding only '—').
+        from review.features.image_browser.playground import tab_view as T
+
+        monkeypatch.setattr(T, "playground_repopulate_dropdowns", lambda *_a: None)
+        monkeypatch.setattr(T, "render_playground_display", lambda *_a: None)
     page = BUILDERS[request.param](qtbot, tmp_path)
     page.name = request.param
     page.window.resize(PHONE.width(), PHONE.height())

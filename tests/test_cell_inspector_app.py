@@ -599,11 +599,16 @@ def test_a_right_click_in_edit_mode_on_a_volume_excludes_the_nucleus_and_opens_n
     ys, xs = np.nonzero(label._mask_arr == 1)
     pos = QPointF((xs[0] + 0.5) * scale + off_x, (ys[0] + 0.5) * scale + off_y)
     excluded = []
-    monkeypatch.setattr(ri, "set_review_cell_included", lambda c, fov, tp, nid, value: excluded.append((nid, value)))
+    monkeypatch.setattr(ri, "set_review_cell_included",
+                        lambda c, fov, tp, nid, value: excluded.append((fov, tp, nid, value)))
     ctx.state.review_image.include_edit_mode = True
     ri.on_review_image_click(ctx, QMouseEvent(QEvent.MouseButtonRelease, pos, pos, Qt.RightButton, Qt.RightButton,
                                               Qt.NoModifier), ri._logger)
-    assert excluded == [("1", "0")]
+    # the nucleus of the field and timepoint the page shows, as its menus read
+    shown = (ctx.runtime.review_image.fov_menu or ctx.widgets.get("_preview_fov_cb")).currentText().strip(), \
+        ctx.runtime.review_image.tp_cb.currentText().strip()
+    assert all(shown), shown
+    assert excluded == [(*shown, "1", "0")]
     assert ctx.widgets.get_or_none("_cell_inspector_card") is None
 
 

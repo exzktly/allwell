@@ -153,3 +153,26 @@ def test_the_shared_stretch_is_none_when_tiles_disagree():
     assert tc.shared_stretch([("a",), ("a",)]) == ("a",)
     assert tc.shared_stretch([("a",), ("b",)]) == ()
     assert tc.shared_stretch([]) == ()
+
+
+def test_a_cells_objects_in_its_label_stack_are_its_footprint_its_pages_and_its_slice_on_each():
+    # Cell 5 is at x 10-19 on page 1 and x 30-39 rows 4-7 on page 3, and skips page 2: its footprint box spans both, padded,
+    # and is neither page's own; cell 2 is one pixel on page 0. Expected boxes are worked out from np.where, not find_objects.
+    from review.data.cell_crop import CELL_PAD_PX, StackObjects
+
+    stack = np.zeros((5, 60, 80), np.int32)
+    stack[1, 20:30, 10:20] = 5
+    stack[3, 4:8, 30:40] = 5
+    stack[0, 50, 70] = 2
+
+    def padded(rows, cols):
+        return (max(0, rows.min() - CELL_PAD_PX), max(0, cols.min() - CELL_PAD_PX),
+                min(60, rows.max() + 1 + CELL_PAD_PX), min(80, cols.max() + 1 + CELL_PAD_PX))
+
+    objects = StackObjects(stack)
+    _z, rows, cols = np.where(stack == 5)
+    assert objects.footprint_box(5) == padded(rows, cols)
+    assert objects.occupied(5) == (1, 3)
+    assert objects.on_page(1, 5) == (slice(20, 30), slice(10, 20)) and objects.on_page(2, 5) is None
+    assert objects.footprint_box(2) == padded(np.array([50]), np.array([70])) and objects.occupied(2) == (0,)
+    assert objects.footprint_box(4) is None and objects.occupied(4) == () and objects.footprint_box(99) is None

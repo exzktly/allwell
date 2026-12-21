@@ -66,7 +66,7 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
         thumb.on_click = lambda: on_cell_clicked(ctx, desc)
         spot = getattr(desc, "spot_count", None)
         if spot is not None:
-            thumb.set_caption(f"{spot} spot" + ("" if spot == 1 else "s"))
+            thumb.set_caption(spot_caption(spot))
         return thumb
     thumb = _CellThumb(ctx, desc)
     thumb.setToolTip(identity)
@@ -84,12 +84,17 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.Spacing.xs)
         col.addWidget(thumb, 0, Qt.AlignHCenter)
-        cap = QLabel(f"{spot} spot" + ("" if spot == 1 else "s"), container)
+        cap = QLabel(spot_caption(spot), container)
         cap.setProperty("textRole", "help")
         cap.setAlignment(Qt.AlignCenter)
         col.addWidget(cap, 0, Qt.AlignHCenter)
         return container
     return thumb
+
+
+def spot_caption(spot: int) -> str:
+    """The caption under a tile of a cell with a spot count: ``1 spot``, ``3 spots`` (one per tile, whatever it shows)."""
+    return f"{spot} spot" + ("" if spot == 1 else "s")
 
 
 def cell_tooltip(desc, z_token: str = "", z_note: str = "") -> str:

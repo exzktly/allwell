@@ -140,30 +140,61 @@ def _padded(sl_y: slice, sl_x: slice, shape: tuple[int, int]) -> tuple[int, int,
             min(shape[0], sl_y.stop + CELL_PAD_PX), min(shape[1], sl_x.stop + CELL_PAD_PX))
 
 
+class StackObjects:
+    """Where each cell of a field's label stack (``ZYX``) is: ``scipy.ndimage.find_objects`` of the whole stack, and of each page
+    on its first ask. The one place a cell's footprint over every plane, its slice on one page and the pages it occupies are
+    found, for the sites of the tiles (:func:`_build_sites`) and the Cell Browser's strips (``cell_browser._tiles_load``). It
+    holds the stack only while it is in use: the tables built from it keep the answers, not the stack."""
+
+    def __init__(self, stack: np.ndarray) -> None:
+        from scipy import ndimage as ndi
+
+        self._ndi = ndi
+        self._stack = stack
+        self.shape = (int(stack.shape[1]), int(stack.shape[2]))
+        #: ``find_objects`` of the whole stack: cell *n*'s ``(z, y, x)`` slices at ``n - 1``, ``None`` for an absent id.
+        self.footprint = ndi.find_objects(stack)
+        self._pages: dict[int, list] = {}
+
+    def on_page(self, page: int, cell: int) -> tuple[slice, slice] | None:
+        """Cell *cell*'s ``(y, x)`` slices on *page* of the stack, ``None`` when it has no pixel there."""
+        if page not in self._pages:
+            self._pages[page] = self._ndi.find_objects(self._stack[page])
+        found = self._pages[page]
+        return found[cell - 1] if cell - 1 < len(found) else None
+
+    def footprint_box(self, cell: int) -> tuple[int, int, int, int] | None:
+        """The padded box (:data:`CELL_PAD_PX`) of the cell's footprint over **every** plane it occupies, ``None`` for an id the
+        stack does not hold."""
+        where = self.footprint[cell - 1] if cell - 1 < len(self.footprint) else None
+        return None if where is None else _padded(where[1], where[2], self.shape)
+
+    def occupied(self, cell: int) -> tuple[int, ...]:
+        """The pages the cell has pixels on, in order (a page between two of them that it skips is not one)."""
+        where = self.footprint[cell - 1] if cell - 1 < len(self.footprint) else None
+        if where is None:
+            return ()
+        return tuple(page for page in range(where[0].start, where[0].stop) if self.on_page(page, cell) is not None)
+
+
 def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int] = frozenset()
                  ) -> tuple[tuple[int, int], dict[int, VolumeSite]]:
     """``((height, width), {cell id: VolumeSite})`` for every cell of a field's label stack. Each cell's centre plane is one
-    pass over the voxels (``pipeline.zstack_cells.cell_centre_planes``), its box comes from ``scipy.ndimage.find_objects`` (of
-    the whole stack for a cell with no pixels on its centre plane, of that plane's page otherwise) and not from a per-cell
-    ``np.where`` over the frame. The label crop is copied out (so the table holds nothing of the stack) only for the cells in *want*:
+    pass over the voxels (``pipeline.zstack_cells.cell_centre_planes``), its box comes from ``scipy.ndimage.find_objects``
+    (:class:`StackObjects`: of the whole stack for a cell with no pixels on its centre plane, of that plane's page otherwise) and
+    not from a per-cell ``np.where`` over the frame. The label crop is copied out (so the table holds nothing of the stack) only for the cells in *want*:
     measured on 1,500 cells of one field, a copy for every cell is 21 MiB a field, and a metric-sorted page of 50 tiles in 50
     fields would hold about a GiB of crops no tile reads."""
-    from scipy import ndimage as ndi
-
     from pipeline.zstack_cells import cell_centre_planes
 
-    shape = (int(stack.shape[1]), int(stack.shape[2]))
-    footprint = ndi.find_objects(stack)
-    pages: dict[int, list] = {}
+    objects = StackObjects(stack)
+    shape = objects.shape
     sites: dict[int, VolumeSite] = {}
     for cell, plane in cell_centre_planes(stack, planes).items():
         page_no = planes.index(plane)
-        if page_no not in pages:
-            pages[page_no] = ndi.find_objects(stack[page_no])
-        here = pages[page_no][cell - 1] if cell - 1 < len(pages[page_no]) else None
+        here = objects.on_page(page_no, cell)
         on_plane = here is not None
-        sl_y, sl_x = (here if on_plane else footprint[cell - 1][1:])
-        box = _padded(sl_y, sl_x, shape)
+        box = _padded(here[0], here[1], shape) if on_plane else objects.footprint_box(cell)
         crop = stack[page_no][box[0]:box[2], box[1]:box[3]].copy() if cell in want else None
         sites[cell] = VolumeSite(plane, box, crop, on_plane, shape)
     return shape, sites

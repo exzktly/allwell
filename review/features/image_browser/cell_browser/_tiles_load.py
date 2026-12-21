@@ -18,7 +18,7 @@ from __future__ import annotations
 import numpy as np
 
 from pipeline.zstack import held_planes, plane_number
-from review.data.cell_crop import _field_stack, _padded, volume_site
+from review.data.cell_crop import StackObjects, _field_stack, volume_site
 from review.data.volume_mask import is_volume
 from review.features.image_browser.cell_browser import tiles_compute as tc
 from review.features.image_browser.cell_browser.collect import CellDescriptor
@@ -117,12 +117,10 @@ def _channel_stacks(ctx, cache: dict, desc: CellDescriptor, channels: list[str],
 
 def _field_table(ctx, cache: dict, desc: CellDescriptor):
     """``((height, width), planes, {cell id: (occupied pages, padded box)})`` for every cell of the field's label stack, built on
-    the first ask and kept in *cache* (so a page's cells of the field share one pass: ``scipy.ndimage.find_objects`` on each page,
-    not a search of the stack per cell); ``None`` for a field with no label stack. A cell's box is its footprint over every plane
-    it occupies (``find_objects`` of the whole stack, the box ``cell_crop._build_sites`` gives a cell off its centre plane),
-    padded (:data:`review.data.cell_crop.CELL_PAD_PX`), so the cell is in frame on every square."""
-    from scipy import ndimage as ndi
-
+    the first ask and kept in *cache* (so a page's cells of the field share one pass, ``review.data.cell_crop.StackObjects``, not a
+    search of the stack per cell); ``None`` for a field with no label stack. A cell's box is its footprint over every plane it
+    occupies, padded (``StackObjects.footprint_box``, the box ``cell_crop._build_sites`` gives a cell off its centre plane), so the
+    cell is in frame on every square."""
     from review.data.mask_source import mask_signature
 
     key = (desc.well, "__strips__", str(desc.tp_token), str(desc.fov), mask_signature(ctx, desc.well))
@@ -132,16 +130,10 @@ def _field_table(ctx, cache: dict, desc: CellDescriptor):
     table = None
     if found is not None:
         stack, planes = found
-        shape = (int(stack.shape[1]), int(stack.shape[2]))
-        footprint = ndi.find_objects(stack)
-        pages = [ndi.find_objects(stack[page]) for page in range(len(planes))]
-        cells: dict[int, tuple[tuple[int, ...], tuple[int, int, int, int]]] = {}
-        for nid, where in enumerate(footprint, start=1):
-            if where is not None:
-                occupied = tuple(page for page in range(where[0].start, where[0].stop)
-                                 if nid - 1 < len(pages[page]) and pages[page][nid - 1] is not None)
-                cells[nid] = (occupied, _padded(where[1], where[2], shape))
-        table = (shape, planes, cells)
+        objects = StackObjects(stack)
+        cells = {nid: (objects.occupied(nid), objects.footprint_box(nid))
+                 for nid, where in enumerate(objects.footprint, start=1) if where is not None}
+        table = (objects.shape, planes, cells)
     cache[key] = table
     return table
 

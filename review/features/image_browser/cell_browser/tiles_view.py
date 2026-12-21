@@ -42,6 +42,21 @@ def square_tip(number: int, total: int | None, kind: str) -> str:
     return f"{text} · {SKIPPED_TIP}" if kind == SKIPPED else text
 
 
+#: How opaque the dark ground under a tile's painted words is (of 255): enough for a number to read over a bright picture, while
+#: the picture still shows through.
+CHIP_ALPHA = 210
+
+
+def paint_chip(painter: QPainter, chip: QRect, text: str, ink: str) -> None:
+    """*text* in *ink*, centred on a dark chip filling *chip*: the canvas colour at :data:`CHIP_ALPHA`. Every word a tile paints
+    over its picture (a square's plane number and ``no mask``, a side view's ``×N``) is drawn by this."""
+    ground = QColor(theme.Colors.canvas)
+    ground.setAlpha(CHIP_ALPHA)
+    painter.fillRect(chip, ground)
+    painter.setPen(QColor(ink))
+    painter.drawText(chip, Qt.AlignCenter, text)
+
+
 class _Tile(QWidget):
     """A tile that focuses its cell when pressed, with an optional caption (the spot count) under its picture."""
 
@@ -182,12 +197,7 @@ class StripTileWidget(_Tile):
     @classmethod
     def _label(cls, painter: QPainter, rect: QRect, text: str, ink: str, centred: bool) -> None:
         """*text* in *ink* on a dark chip inside *rect* (so a number reads over any picture)."""
-        chip = cls.chip_rect(painter.font(), rect, text, centred)
-        bg = QColor(theme.Colors.canvas)
-        bg.setAlpha(210)
-        painter.fillRect(chip, bg)
-        painter.setPen(QColor(ink))
-        painter.drawText(chip, Qt.AlignCenter, text)
+        paint_chip(painter, cls.chip_rect(painter.font(), rect, text, centred), text, ink)
 
     def event(self, ev) -> bool:  # Qt override
         if ev.type() == QEvent.ToolTip:
@@ -243,11 +253,7 @@ class SideTileWidget(_Tile):
         text = self.corner_text()
         fm = QFontMetrics(painter.font())
         chip = QRect(self.width() - fm.horizontalAdvance(text) - 6, top + 1, fm.horizontalAdvance(text) + 4, fm.height())
-        bg = QColor(theme.Colors.canvas)
-        bg.setAlpha(210)
-        painter.fillRect(chip, bg)
-        painter.setPen(QColor(theme.Colors.text_primary))
-        painter.drawText(chip, Qt.AlignCenter, text)
+        paint_chip(painter, chip, text, theme.Colors.text_primary)
         painter.end()
 
 

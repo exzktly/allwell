@@ -30,6 +30,11 @@ from tests._skip_or_fail import skip_or_fail
 # from its roster file, and the bodies that drive the app live in the child, so without this import no change to the app
 # would reach the lane. Importing the module (not its functions) keeps pytest from collecting the bodies here.
 
+#: ``scripts/test.sh``'s ``--timeout 90`` is a bound on a test, and each of these starts an Xvfb client and a child pytest: the parents
+#: wait for a child for up to ``CHILD_TIMEOUT_S``, so their own bound is longer than that (a bound shorter than the child's never
+#: let the child's own timeout, which names the body and its output, speak).
+pytestmark = pytest.mark.timeout(300)
+
 REPO = Path(__file__).resolve().parent.parent
 CHILD = "tests/_view_3d_gl_child.py"
 REQUIRED = "ALLWELL_GL_REQUIRED"

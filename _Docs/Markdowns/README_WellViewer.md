@@ -9974,28 +9974,38 @@ elsewhere paints it yellow here when it is in this field; when it is in another 
 `The selected cell is in another field (B02 · field F003 · t 12).`
 
 **Opening it.** Press **3-D view** on Segmentation's tool row under the image, or **Open in 3-D view** under the track viewer's
-frame. There is one window: pressing either again shows the new field in it. The window does not block the rest of the app. A
+frame (which first switches Segmentation to the cell's field, then opens the window in the track viewer's channel). There is one
+window: pressing either again shows the new field in it. The window does not block the rest of the app. A
 dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
 sheet says `3-D view needs a desk-sized window. Side views show this field in depth on a phone.`, and switching an open window
 to phone layout closes it.
 
-**The controls.** **Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
+**The controls.** **Channel** chooses the image channel drawn (it opens on the Segmentation page's, or the track viewer's, and a
+change reads that channel's stack for the same field; its brightness range is the one saved for it, else the stack's own, and its
+colour is the page's); a channel with no stack in the field says `MCHERRY has no stack of two or more planes in this field.`
+**Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
 surfaces show through it). **Z stretch** draws the planes further apart: *×1 (true scale)* (the default), ×2, ×4 or ×8.
-**Reset view** turns the field back to where it started.
+**Reset view** turns the field back to where it started; a new Z stretch keeps the angle you turned to.
 
 **The lines under the picture** each appear only when they apply:
 
 - `A rendering, not a measurement: how big a cell looks here depends on brightness and on the drawn surface.` — always. The
   numbers are in the CSVs and on the plots; read sizes there, never off this picture.
 - `Z at true scale · 0.2 µm per plane`, or `Z stretched ×4 · true: 0.2 µm per plane`. A dataset that does not record its pixel
-  size or Z step is drawn with one plane per pixel and says `Z spacing unknown: planes drawn ×1`.
+  size or Z step is drawn with one plane per pixel and says `Z spacing unknown: planes drawn ×1`, or `Pixel size unknown: planes
+  drawn ×1` when it is the pixel size that is not recorded.
+- `The raw planes are drawn: this run kept no corrected stack.` — the Stage asks for the corrected image and the run saved no
+  stack holding these planes, so the window draws the raw ones, as Side views do.
+- `The flat-field could not be built (<reason>): the planes are drawn uncorrected.` — on the flat-field Stage the planes are divided
+  by the flat-field, as the image beside them is; where that could not be built they are drawn as read, and this says so.
 - `XY shown at 1/2: this computer draws at most 2,048 pixels a side.` — a field wider than the graphics can hold in one 3-D
   image is shrunk across (keeping each block's brightest pixel, so a small bright cell is not lost), never cut.
 - `Masks: 180 of 240 cells drawn (limit 500,000 faces).` — the surfaces of a crowded field are built nearest the selected cell
   first (or nearest the middle of the field) until a budget of faces is reached; the cells left out are counted here, never dropped
   silently. `3 cells are too small to draw at this size.` counts cells that leave no surface once shrunk.
 - `This run made no whole-volume masks, so only the image is drawn.` — a run that segmented a projection or one plane has no
-  surfaces to draw.
+  surfaces to draw. `This field's cell masks could not be read, so only the image is drawn.` and `The cell masks do not match this
+  stack's size, so only the image is drawn.` say the other two reasons a field has no surfaces.
 - `Click a cell to select it; drag to turn; scroll to zoom.`
 - `Drawing without a graphics card (llvmpipe …): turning may be slow.` — the computer draws in software.
 - `Last frame 40 ms` — how long the last picture took to draw.
@@ -10003,7 +10013,8 @@ surfaces show through it). **Z stretch** draws the planes further apart: *×1 (t
 **What it will not draw, and why.** A dataset cut to planes that are not evenly spaced is refused with the planes named
 (`This field cannot be drawn in 3-D: its planes were kept unevenly (planes 3, 5, 8), so there is no single plane spacing.`), as
 Side views do. A field with more planes than the graphics can hold is refused with both numbers rather
-than drawn with planes missing. While the stack is read the window says `Reading the stack…`; one that cannot be read says
+than drawn with planes missing. While the stack is read the window says `Reading the stack…` (`Building the flat-field…` while the flat-field Stage's field is
+built first); one that cannot be read says
 `Could not read this field's stack:` and the reason.
 
 **When this computer cannot draw it.** The first time the window opens in a session, All-Well checks the computer's graphics
@@ -10016,7 +10027,7 @@ drawing failed (with the error); this build does not include the 3-D drawing pac
 signal); or it did not answer in 20 s. **Check again** runs the check again (after a driver update, or with another display
 attached), and **Copy details** copies the check's full report for a bug report.
 
-**What it is not.** It shows one channel, one timepoint and the planes as stored. It is not a measurement, it does not step
+**What it is not.** It shows one channel at a time, one timepoint and the planes as stored. It is not a measurement, it does not step
 through time, it draws no clipping plane and it saves no picture; Side views and the Segmentation page's Z bar remain the way to
 read a field plane by plane.
 
@@ -13973,6 +13984,10 @@ tracker row. On macOS do it on an Intel Mac, on an Apple Silicon Mac, and in a v
 - **M7. No graphics card (the virtual machine).** M1 to M6 again; also record what the check reports. If it refuses, the window
   must show its sentence and the app must not crash.
 - **M8. Intel against Apple Silicon.** Each needs its own build (the app is not universal2); compare M2's sizes.
+- **M9. No Dock bounce, no flash.** The graphics check draws its test scene on a canvas that is never shown (it is rendered
+  offscreen in the check's own process). Open the window for the first time in a session and watch the Dock and the screen: no
+  second Dock icon bouncing, no window flashing. If the check reports `the test drawing failed` on a Mac and the same
+  machine draws the window itself, record that on the tracker row: it would mean a hidden canvas cannot be drawn there.
 
 On Windows, on a machine with a graphics card and in a virtual machine or remote desktop session without one:
 

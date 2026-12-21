@@ -131,6 +131,7 @@ def test_the_frozen_app_runs_the_check_through_the_launcher_sentinel(monkeypatch
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert probe_argv() == [sys.executable, "--run-gl-probe"]
     src = (REPO / "all_well_launcher.py").read_text(encoding="utf-8")
+    assert '"--run-gl-probe"' in src, "the launcher dispatches the sentinel the frozen app's check runs by"
     branch = src.split('"--run-gl-probe"', 1)[1].split("if len(sys.argv)", 1)[0]
     assert "ensure_std_streams" in branch and "view_3d._gl_probe import main" in branch
 

@@ -427,8 +427,10 @@ jobs:
       - name: Install Qt system libraries and Xvfb
         if: steps.gl.outputs.run == 'true'
         run: |
-          scripts/install_qt_system_libs.sh
-          sudo apt-get install -y --no-install-recommends xvfb
+          # Xvfb, the xcb platform plugin's libraries and Mesa's software GL driver (llvmpipe) come through the same
+          # mirrors as the Qt libraries: a bare apt-get here read the runner's own sources, which are the ones that go down.
+          scripts/install_qt_system_libs.sh xvfb libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libgl1-mesa-dri
       - name: Install Python dependencies
         if: steps.gl.outputs.run == 'true'
         run: |

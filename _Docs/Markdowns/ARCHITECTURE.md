@@ -9164,20 +9164,33 @@ page shows, at its preview timepoint) as a maximum-intensity `Volume`, and each 
 as a shaded surface in one `Mesh`, under a turntable camera. It is a non-modal `QDialog` (`window_view.View3dWindow`, one per
 session, re-targeted rather than duplicated), not a page: its `FeatureDescriptor("3-D View")` in `features/registry.py` has no
 group and no builder, only a `StateSpec("view_3d")` (`state.View3dState`: the cached graphics verdict, the Show and Z-stretch
-choices, the open window, the off-thread bridges in flight) and three services, `view_3d.open`, `view_3d.can_open` and
+choices, the open window, the off-thread bridges in flight, each forgotten when it has delivered) and three services, `view_3d.open`, `view_3d.can_open` and
 `view_3d.phone_note`. Its two entry points ask for those services and are built only when the service exists, so deleting the
 descriptor (or the package, `tests/test_feature_removal.py`) removes the buttons with it: **3-D view** on the Segmentation page's
 tool row (`review_image/_view_3d_entry.py`, offered only for a dataset of stacks at the desk, disabled for a one-plane field), and
-**Open in 3-D view** under the track viewer's frame (`tracking/viewer_view.open_in_3d`, which first opens the cell in Segmentation
-through `image_browser.show_cell`, because the window reads Segmentation's field). The feature is in every build, `thin`
+**Open in 3-D view** under the track viewer's frame (`tracking/viewer_view.open_in_3d`, which first switches Segmentation to the
+cell's field through `image_browser.show_cell`, because the window reads Segmentation's field, and then calls `view_3d.open` with
+the film's channel; its tooltip says that Segmentation is switched). The feature is in every build, `thin`
 included (the user's ruling): whether a computer can draw it is decided at run time by the graphics check, never by the build.
 
-**It reads nothing new.** The Image Browser exposes R17a's side-views reader as services — `image_browser.stack_source` (a
-`StackSource`: well, field, timepoint, the stack and mask refs, whether the run is whole-volume, the channel, its LUT and tint,
-the focused cell), `image_browser.read_stack` (`_side_views_page._assemble` with no flat-field: `frame_load.field_stack` and
-`volume_mask.label_stack`) and `image_browser.included_ids` (the side views' included-cell rule). µm per pixel and per plane come
+**It reads nothing new.** The Image Browser exposes R17a's side-views reader as services — `image_browser.stack_source(ctx,
+channel=None)` (a `StackSource`: well, field, timepoint, the stack and mask refs, whether the run is whole-volume, the channel, its
+LUT and tint, the focused cell; for a channel other than the page's the refs come from `ImageRepository.images_for_well` resolved by
+the same Stage rule as the page, the LUT is that channel's saved range or `(0, 0)`, which `collect.prepare` reads as the data's own,
+and the tint is the page's), `image_browser.flat_plan` (the flat-field the Stage divides out, `(token, field, per_plane, pending)`,
+and the reason a build failed, both from the strips' own `flatfield_for_strips`), `image_browser.read_stack(ctx, src, flat)`
+(`_side_views_page._assemble`: `frame_load.field_stack`, divided by the flat-field on the flat-field Stage, and
+`volume_mask.label_stack`) and `image_browser.included_ids` (the side views' included-cell rule). So on the flat-field Stage the
+window draws the pixels the XY image shows. The controller asks for the plan on the GUI thread before it starts the read and, while
+the field is still being built (the page's own preview builds it once per field and the window starts no second build), looks at
+the cache again every 200 ms (`controller.FLAT_POLL_MS`) up to `FLAT_POLLS` times, saying `Building the flat-field…`; a build that
+failed is said under the picture and the planes are drawn as read. The raw-planes note (the Stage asks for the corrected image and the
+run kept no stack holding these planes) is `StackSource.raw_note`, the strips' own rule. µm per pixel and per plane come
 from `dataset_dims.dataset_scale`, which already gives µm between *stored* planes, so an evenly cut stack needs no correction;
-an unevenly cut one is refused before any read with `volume_compute.uneven_refusal` (the K9 rule: no single spacing exists).
+an unevenly cut one is refused before any read with `volume_compute.uneven_refusal`, which shares the side views' rule and plane
+list (`side_views.uneven_plane_list`; the K9 rule: no single spacing exists). The window's **Channel** combo lists the
+quantified channels and the nuclear stain (`controller.channels`); a change calls `controller.set_channel`, which asks
+`stack_source` for that channel and reads again, and a channel with no stack of two or more planes in the field says so.
 
 **The graphics check, and why it is a child process.** vispy below OpenGL 2.1 segfaults, and under the offscreen platform it
 raises at context creation; either inside the app's process would take the app down or leave a half-built canvas. So the first
@@ -9205,7 +9218,10 @@ computer that fails the check, therefore never loads vispy.
 than the limit is refused rather than cut. Surfaces come from `skimage.measure.marching_cubes` at step 2 on each cell's padded
 box, built in `volume_compute.build_order` order (the focused cell first, then by distance from it or from the field's centre,
 ties by id) until `FACE_BUDGET = 500,000` faces; the cells left out and the cells too small to leave a surface are counted in the
-window's lines, never dropped silently. A run with no whole-volume masks draws the image only and says so. Meshes are built in
+window's lines, never dropped silently. A field drawn with no surfaces says which of three things happened
+(`collect.Prepared.masks`, `volume_compute.WHY_*`): the run made no whole-volume masks, the label volume could not be read, or it is
+not this stack's shape. The image is kept in the stack's own dtype after the shrink (vispy scales it to float32 once itself), so the
+window holds no second full-size copy. Meshes are built in
 voxel index space and one `STTransform` applies the µm scale and the Z stretch (×1, ×2, ×4, ×8; ×1 is true scale), so a stretch
 change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (R17a's
 `side_views.SPACING_UNKNOWN`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
@@ -9215,7 +9231,8 @@ draw events.
 
 **Selection is the app's one focused cell.** A click (press and release within 4 px; more is a drag) casts a ray from the eye
 through the pixel into the label volume on the CPU (`volume_compute.first_label_along`, nearest the eye first) and calls
-`cell_focus.focus_cell`; the window recolours on `focused_cell_changed` (one upload of face colours, `theme.Colors.accent` for the
+`cell_focus.focus_cell`; the window recolours on `focused_cell_changed` (`MeshData.set_face_colors` and `mesh_data_changed`: a
+colour upload with no mesh rebuild, `theme.Colors.accent` for the
 focused cell and `theme.Colors.cell_outline` for the rest — `theme.get_color` has no legacy entry for either and answers black).
 A cell focused in another field leaves the window on its field and adds a line naming where the cell is. The Cell Browser rings
 the focused cell's tile through the same event (`image_browser/cell_browser/controller.ring_focused`, a `focused` property styled in
@@ -9229,7 +9246,11 @@ button is switched off (vispy #2724 reports a crash there).
 `test_view_3d_probe.py` (every verdict from a synthetic report, the real probe under offscreen answering *no context*, the frozen
 argv and the launcher branch, a timeout, a crash by signal and by exit code), `test_view_3d_window.py` (through the real
 Segmentation builder with a recording canvas: the fallback, the stride, the included cells, the stretch, a click, a focus
-elsewhere, the uneven refusal, a run with no volume masks, phone layout, closing), `test_cell_browser_rings_the_focused_cell.py`,
+elsewhere, the uneven refusal, a run with no volume masks, phone layout, closing), `test_view_3d_window_reads.py` (the same
+builder: the flat-field Stage's pixels, the wait for its build and its failure, the raw-planes note, the three reasons for no
+surfaces, the Channel combo and a channel passed in, the stale-target drops, the entry button's one-plane state, a cell opened in a
+second field), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
+triggers match, and each trigger matches a file), `test_cell_browser_rings_the_focused_cell.py`,
 `test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, and the GL lane (§10.4) on a real context.
 
 ### 5.11 The Spatial feature

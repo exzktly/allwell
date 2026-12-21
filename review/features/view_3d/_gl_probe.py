@@ -38,7 +38,7 @@ def _draw() -> None:
     from vispy.visuals.filters import ShadingFilter
 
     vispy.use("pyside6")
-    canvas = scene.SceneCanvas(size=(64, 64), show=True, bgcolor="black")
+    canvas = scene.SceneCanvas(size=(64, 64), show=False, bgcolor="black")
     try:
         view = canvas.central_widget.add_view()
         view.camera = scene.TurntableCamera(fov=0)

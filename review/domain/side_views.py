@@ -35,6 +35,9 @@ MODES = ((CUT, "Cut through the crosshair"), (MAX, "Max over the shown region"))
 
 #: Printed (followed by the factor) when the Z step (or the pixel size it is compared with) is not recorded.
 SPACING_UNKNOWN = "Z spacing unknown: planes drawn ×"
+#: The same head when the Z step is recorded and the pixel size is not (a loose file that records only its step): the spacing is known and
+#: printed beneath, so what stops the strip being drawn at true scale is the pixel size.
+PIXEL_SIZE_UNKNOWN = "Pixel size unknown: planes drawn ×"
 #: Printed when the strips are at true scale.
 TRUE_SCALE = "Z at true scale"
 #: What the Controls sheet says on a phone, where the YZ strip has no room.
@@ -75,6 +78,15 @@ def visible_region(width: int, height: int, zoom: float, centre: tuple[float, fl
     x0 = max(0, min(width - w, x0))
     y0 = max(0, min(height - h, y0))
     return Region(x0, x0 + w, y0, y0 + h)
+
+
+def clamp_centre(width: int, height: int, zoom: float, centre: tuple[float, float]) -> tuple[float, float]:
+    """*centre* held where ``visible_region`` can still centre on it at zoom *zoom*: no further than half the shown region from
+    either edge. A drag that pans past the image's edge stops there, so dragging back moves the region at once rather than
+    first paying back the distance dragged beyond the edge."""
+    region = visible_region(width, height, zoom, (width / 2, height / 2))
+    half_w, half_h = (region.x1 - region.x0) / 2, (region.y1 - region.y0) / 2
+    return (max(half_w, min(width - half_w, float(centre[0]))), max(half_h, min(height - half_h, float(centre[1]))))
 
 
 def clamp_point(x: float, y: float, width: int, height: int) -> tuple[int, int]:
@@ -184,9 +196,11 @@ def plan_stretch(depth: int, aspect: float | None, scale: float, um_per_plane: f
 
 def stretch_lines(plan: StretchPlan) -> list[str]:
     """The lines printed in the figure's corner about Z: ``Z stretched ×3`` and ``true: 2.0 µm per plane``; ``Z at true scale``
-    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the scale is not recorded, followed by
-    the spacing when that alone is (the strip cannot be drawn at true scale without the pixel size, but the step is still a fact)."""
-    head = (f"{SPACING_UNKNOWN}{plan.factor}" if not plan.known
+    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the Z step is not recorded; and
+    ``Pixel size unknown: planes drawn ×3`` followed by the spacing when the step is recorded and the pixel size is not (the strip
+    cannot be drawn at true scale without the pixel size, but the step is still a fact, and the head must not deny it)."""
+    head = (f"{SPACING_UNKNOWN}{plan.factor}" if not plan.known and plan.um_per_plane is None
+            else f"{PIXEL_SIZE_UNKNOWN}{plan.factor}" if not plan.known
             else f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE)
     return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
 
@@ -241,9 +255,14 @@ def uneven_planes(kept) -> str:
     return "" if step is not None else f"Side views need evenly spaced planes; this dataset keeps {plane_list(plane_number(i) for i in kept)}."
 
 
+def plane_readout(plane_number: int) -> str:
+    """The corner's plane line: ``plane 6``."""
+    return f"plane {plane_number}"
+
+
 def readout(x: int, y: int, plane_number: int | None) -> list[str]:
     """The corner's position lines: ``x 1,204 · y 688`` and ``plane 6`` (none when no plane is shown)."""
     lines = [f"x {x:,} · y {y:,}"]
     if plane_number is not None:
-        lines.append(f"plane {plane_number}")
+        lines.append(plane_readout(plane_number))
     return lines

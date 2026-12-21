@@ -26,7 +26,8 @@ def _job(log, key, gate=None, result=_READ):
 
 
 def test_a_burst_of_requests_starts_the_first_and_the_last_and_only_the_last_lands(qtbot):
-    reader, log, landed = StackReader(), [], []
+    # Room for two results, so a read that was no longer wanted and kept anyway would still be there to see.
+    reader, log, landed = StackReader(keep=2), [], []
     gate = threading.Event()
     assert reader.get("a", _job(log, "a", gate), lambda: landed.append("a")) == sv.READING
     for key in "bcd":
@@ -83,3 +84,34 @@ def test_keep_holds_that_many_results_the_least_recently_used_dropped_first(qtbo
         if key == "b":
             reader.get("a", _job([], "a"), lambda: None)                # "a" used again: "b" is now the oldest
     assert list(reader.held) == ["a", "c"]
+
+
+def test_asking_again_after_a_clear_waits_for_the_cleared_job_which_stops(qtbot):
+    """Side views unticked and ticked again during a long correction: the same key is asked for after the clear. The cleared job is
+    told it is superseded (although its key is wanted again), and the new request waits for it, so two never run at once."""
+    reader, log, landed = StackReader(), [], []
+    live, peak, told = [0], [0], []
+    started, release = threading.Event(), threading.Event()
+
+    def looping(key):
+        def run():
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+            log.append(key)
+            started.set()
+            release.wait(5)
+            told.append(reader.superseded(key))
+            live[0] -= 1
+            return SUPERSEDED if told[-1] else (f"planes of {key}",)
+        return run
+
+    reader.get("k", looping("k"), lambda: landed.append("first"))
+    assert started.wait(5)
+    reader.clear()
+    assert reader.get("k", looping("k"), lambda: landed.append("second")) == sv.READING
+    assert reader.started == 1 and reader.queued is not None, "the second request waits behind the cleared job"
+    release.set()
+    qtbot.waitUntil(lambda: landed == ["second"], timeout=5000)
+    reader.wait()
+    assert told == [True, False], "the cleared job stops; the one started after it runs to the end"
+    assert peak[0] == 1 and reader.started == 2 and list(reader.held) == ["k"]

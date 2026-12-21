@@ -231,7 +231,11 @@ class ExportRun:
 
     def __init__(self, *, jobs: list, progress_text: Callable, run_job: Callable, prepare: Callable | None,
                  begin: Callable, commit: Callable, discard: Callable, finish: Callable,
-                 on_progress: Callable, inline: bool = False, same_dataset: Callable | None = None) -> None:
+                 on_progress: Callable, inline: bool = False, same_dataset: Callable | None = None,
+                 on_all_skipped: Callable | None = None) -> None:
+        #: ``() -> str | None``, on the worker, after a run in which every job was skipped (nothing was committed): a
+        #: mode's chance to write what is still worth keeping; a returned sentence is reported as an error.
+        self._on_all_skipped = on_all_skipped
         self.jobs = jobs
         #: ``() -> bool``: is the open dataset still the one the run started on? Asked at every checkpoint.
         self._same_dataset = same_dataset
@@ -364,6 +368,10 @@ class ExportRun:
                 # manifest with ``{"files": [], "count": 0}`` while that run's files stay on disk — an audit record
                 # contradicting the directory it describes.
                 self._discard(staging)
+                if not out.errors and self._on_all_skipped is not None:
+                    note = self._on_all_skipped()
+                    if note:
+                        out.errors.append(note)
             else:
                 # The last point at which a cancel can still stop the run: the commit below moves files into the
                 # output folder, and a cancel that arrives during it is honoured at its end (the run is then

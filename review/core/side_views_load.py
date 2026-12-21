@@ -46,7 +46,8 @@ class StackReader:
     def __init__(self, keep: int = 1) -> None:
         self.keep = max(1, int(keep))
         self.held: OrderedDict = OrderedDict()   # key -> result tuple, least recently used first
-        self.running: object = None              # the key of the read under way
+        self.running: object = None              # the key of the read under way (``None`` once cleared, even while it still runs)
+        self.inflight: int | None = None         # the generation of the job on a worker now, cleared or not (``None``: no job runs)
         self.queued: tuple | None = None         # (key, job, on_landed): the one request waiting behind it
         self.wanted: object = None               # the key most recently asked for
         self.failed: set = set()
@@ -70,14 +71,18 @@ class StackReader:
         return self.running
 
     def superseded(self, key) -> bool:
-        """Whether a read of *key* is no longer the one wanted (safe to ask from the worker: one attribute read)."""
-        return self.wanted != key
+        """Whether the job running now (there is at most one) is no longer wanted: another key is asked for, or the reader was cleared
+        after the job started, even if the same key was asked for again since (that request waits for this job to end and starts
+        afresh). Safe to ask from the worker: attribute reads."""
+        return self.wanted != key or self.inflight != self.generation
 
     # ── the reader ──────────────────────────────────────────────────────────────────────────────────────────────────
 
     def clear(self) -> None:
         """Forget everything (the dataset changed, or the surface's side views were switched off). A read under way lands, finds
-        that its generation is gone, and is dropped; the waiting request is dropped with it."""
+        that its generation is gone, and is dropped; the waiting request is dropped with it. It is still the one job on a worker until it
+        lands (a looping job stops at its next :meth:`superseded`), so a request made before then waits behind it rather than
+        starting a second job beside it."""
         self.generation += 1
         self.held.clear()
         self.failed.clear()
@@ -95,8 +100,8 @@ class StackReader:
         if self.running == key:
             self.queued = None                        # the newest request is the one under way: nothing waits behind it
             return sv.READING
-        if self.running is not None:
-            self.queued = (key, job, on_landed)       # replaces any earlier waiting request
+        if self.running is not None or self.inflight is not None:
+            self.queued = (key, job, on_landed)       # replaces any earlier waiting request (and waits behind a cleared job too)
             return sv.READING
         self._start(key, job, on_landed)
         return sv.READING
@@ -105,13 +110,19 @@ class StackReader:
         self.running = key
         self.started += 1
         generation = self.generation
+        self.inflight = generation
         bridge = None
 
         def landed(result=None) -> None:
             if bridge in self.bridges:
                 self.bridges.remove(bridge)
+            self.inflight = None
             if generation != self.generation:
-                return                                 # cleared while it ran: nothing of it is kept, nothing waits behind it
+                # Cleared while it ran: nothing of it is kept. A request made after the clear waited behind it, and starts now.
+                waiting, self.queued = self.queued, None
+                if waiting is not None and waiting[0] not in self.held:
+                    self._start(*waiting)
+                return
             self.running = None
             wanted = key == self.wanted
             if result is SUPERSEDED or not wanted:

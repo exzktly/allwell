@@ -59,6 +59,7 @@ def drawn(monkeypatch):
     calls = Calls()
     calls.texts = []
     calls.layouts = []
+    calls.made = []
     real = fig.draw_side_views
 
     def spy(figure, inp, region=None):
@@ -66,6 +67,7 @@ def drawn(monkeypatch):
         made = real(figure, inp, region)
         calls.texts.append(made["text"])                       # what the figure printed in its corner
         calls.layouts.append(made["layout"])
+        calls.made.append(made)
         return made
 
     monkeypatch.setattr(fig, "draw_side_views", spy)
@@ -103,7 +105,7 @@ def _raw_stack(ds_dir, well: str, tp: str) -> np.ndarray:
         return tifffile.imread(io.BytesIO(archive.read(name)))
 
 
-def test_the_strips_are_the_maximum_over_the_whole_field_and_the_crosshair_is_its_centre(qtbot, tmp_path, drawn):
+def test_the_strips_are_the_maximum_over_the_whole_field_and_no_crosshair_is_drawn(qtbot, tmp_path, drawn):
     panel, _ctx, _out = _open(qtbot, tmp_path)
     panel._run_batch()
     inp, region = drawn[0]
@@ -114,6 +116,11 @@ def test_the_strips_are_the_maximum_over_the_whole_field_and_the_crosshair_is_it
     assert np.array_equal(inp.cuts.xz, raw.max(axis=1))                               # over every row of the field
     assert np.array_equal(inp.cuts.yz, raw.max(axis=2).T)                             # over every column
     assert not np.array_equal(inp.cuts.xz, raw[:, 32, :]), "the field's cells are all on its centre row: max and cut cannot be told apart"
+    # A maximum over the whole field passes through no one point: no crosshair, no accent line in a strip, no x / y readout.
+    assert inp.crosshair is False
+    made = drawn.made[0]
+    assert [len(made[k].lines) for k in ("xy", "xz", "yz")] == [0, 0, 0], "a crosshair or a cut line was drawn"
+    assert not any(line.startswith("x ") for line in made["text"]), made["text"]
 
 
 def test_the_stretch_is_printed_and_recorded_for_every_file_and_is_the_rule_s(qtbot, tmp_path, drawn):
@@ -148,7 +155,7 @@ def test_the_stretch_is_printed_and_recorded_for_every_file_and_is_the_rule_s(qt
     assert len({r["z_stretch"] for r in rows}) == 1 and int(rows[0]["z_stretch"]) > 1   # the fixture is one the rule must stretch
     assert {float(r["um_per_plane"]) for r in rows} == {1.0}
     assert all(f"Z stretched ×{r['z_stretch']}" in text and "true: 1.0 µm per plane" in text for r, text in zip(rows, drawn.texts, strict=True))   # printed on every file
-    assert all(r["mode"] == "max" and r["x"] == "32" and r["y"] == "32" for r in rows)
+    assert all(r["mode"] == "max" for r in rows) and "x" not in rows[0] and "y" not in rows[0], "no crosshair, so no x / y column"
 
 
 def test_the_xy_panel_is_the_measured_plane_named_on_the_figure(qtbot, tmp_path, drawn):
@@ -157,8 +164,12 @@ def test_the_xy_panel_is_the_measured_plane_named_on_the_figure(qtbot, tmp_path,
     inp, _region = drawn[0]
     assert inp.plane == 3 and "XY: the measured plane" in inp.note and "A01 · field 001 · 00h00m" in inp.note
     raw = _raw_stack(tmp_path / "ds", "A01", timepoint_token(0))
-    lo, hi = np.percentile(raw, (1.0, 99.8))
+    lo, hi = float(raw[3].min()), float(raw[3].max())                                # no saved range: the first field's own image
     from review.core.frame_render import lut_to_u8
+
+    assert inp.lut == (lo, hi)
+    assert "plane 4" in drawn.made[0]["text"], "the measured plane is named by its number"
+    assert drawn.made[0]["xz"].lines and len(drawn.made[0]["xz"].lines) == 1, "the plane line, and no crosshair line"
 
     assert np.array_equal(inp.rgb[..., 0], lut_to_u8(raw[3], lo, hi))                # the XY image is page 3, not the maximum over the planes
     assert not np.array_equal(inp.rgb[..., 0], lut_to_u8(raw.max(axis=0), lo, hi))
@@ -178,7 +189,11 @@ def test_a_run_without_a_recorded_scale_says_so_in_the_file_and_the_figure(qtbot
     panel._run_batch()
     assert all(inp.aspect is None for inp, _r in drawn)
     # the pixel size is unknown, so the strip cannot be drawn at true scale; the Z step (1 µm in the fixture) is still recorded and printed
-    assert {r["um_per_plane"] for r in _rows(out)} == {"1.0"} and all(r["note"].startswith("Z spacing unknown") for r in _rows(out))
+    rows = _rows(out)
+    assert {r["um_per_plane"] for r in rows} == {"1.0"}
+    # the CSV's note is the figure's own head line, a whole sentence with its factor, and it names the pixel size, not the spacing
+    assert [r["note"] for r in rows] == [text[0] for text in drawn.texts]
+    assert all(text[0].startswith("Pixel size unknown: planes drawn ×") and text[0].rsplit("×", 1)[1].isdigit() for text in drawn.texts)
     assert all("true: 1.0 µm per plane" in text for text in drawn.texts)
 
 
@@ -307,6 +322,10 @@ def test_a_group_whose_fields_all_hold_one_plane_is_skipped_by_name_and_still_li
     assert len(outcomes) == 1 and isinstance(outcomes[0], SkippedJob)
     assert str(outcomes[0]) == "Drug A: none of its fields holds more than one plane — no side views drawn"
     assert drawn == [] and not list(out.glob("side_views_Drug_A_*"))
+    # Nothing was drawn, so the runner committed nothing, and the CSV is written alone: the skipped fields are still listed, and why.
+    rows = _rows(out)
+    assert [(r["well"], r["timepoint"]) for r in rows] == [(w, timepoint_token(i)) for w in ("A01", "A02") for i in range(TIMEPOINTS)]
+    assert {r["note"] for r in rows} == {side_views_panel.ONE_PLANE_NOTE} and {r["file"] for r in rows} == {""}
 
 
 def test_a_dataset_cut_to_uneven_planes_is_refused_for_the_whole_run(qtbot, tmp_path, drawn, monkeypatch):
@@ -361,3 +380,66 @@ def test_the_status_line_names_every_field_as_it_is_drawn_and_the_run_never_pump
     assert fields == [f"Exporting 'Drug A' (1/1): field {i} of {n} ({w} 001 {timepoint_token(t)})…"
                       for i, (w, t) in enumerate(((w, t) for w in ("A01", "A02") for t in range(TIMEPOINTS)), 1)]
     assert events == [], "the run reports through the worker's queued progress signal; it never pumps the GUI's event loop itself"
+
+
+
+def _field_brightness(raw) -> float:
+    return float(raw.max(axis=0).max())
+
+
+def test_every_field_of_a_run_is_drawn_in_the_page_s_saved_range_and_tint(qtbot, tmp_path, drawn):
+    from review.core.frame_render import lut_to_u8, tint_rgb
+
+    panel, ctx, out = _open(qtbot, tmp_path)
+    ctx.state.image_view.lut_by_channel["gfp"] = (150.0, 900.0)          # what the Brightness page saved for the channel
+    ctx.state.review_image.tint_color = (255, 0, 160)
+    panel._run_batch()
+    assert len(drawn) == 2 * TIMEPOINTS
+    for (inp, _region), row in zip(drawn, _rows(out), strict=True):
+        assert inp.lut == (150.0, 900.0) and inp.tint == (255, 0, 160) and inp.publication is True
+        raw = _raw_stack(tmp_path / "ds", row["well"], row["timepoint"])
+        assert np.array_equal(inp.rgb, tint_rgb(lut_to_u8(raw.max(axis=0), 150.0, 900.0), (255, 0, 160)))
+        assert (float(row["lut_lo"]), float(row["lut_hi"])) == (150.0, 900.0)
+
+
+def test_with_no_saved_range_every_field_takes_the_first_field_s_range(qtbot, tmp_path, drawn):
+    panel, ctx, out = _open(qtbot, tmp_path)
+    assert ctx.state.image_view.lut_by_channel.get("gfp") is None
+    panel._run_batch()
+    raws = [_raw_stack(tmp_path / "ds", w, timepoint_token(i)) for w in ("A01", "A02") for i in range(TIMEPOINTS)]
+    # The fixture's timepoints differ in brightness, so a range chosen field by field would differ from field to field.
+    assert len({_field_brightness(r) for r in raws}) == TIMEPOINTS
+    first = raws[0].max(axis=0)
+    window = (float(first.min()), float(first.max()))
+    assert [inp.lut for inp, _r in drawn] == [window] * len(drawn)
+    assert {(float(r["lut_lo"]), float(r["lut_hi"])) for r in _rows(out)} == {window}
+    assert ctx.state.image_view.lut_by_channel.get("gfp") is None, "the run reads the page's range; it does not set one"
+
+
+def test_the_saved_file_keeps_the_figure_s_own_style_on_a_white_page(qtbot, tmp_path, monkeypatch):
+    """What reached the file: the Properties style pass ran (``save_export_figure``), and the figure is still its own: no grid line over
+    a strip, the tick labels in the size the margin was measured for, the page white and the text in the publication ink."""
+    from review.features.batch_export import base_panel
+    from ui import theme
+
+    real = base_panel.save_export_figure
+    saved = []
+
+    def spy(figure, path, fmt, **kw):
+        real(figure, path, fmt, **kw)
+        saved.append(figure)
+
+    monkeypatch.setattr(base_panel, "save_export_figure", spy)
+    panel, _ctx, _out = _open(qtbot, tmp_path)
+    panel._run_batch()
+    assert len(saved) == 2 * TIMEPOINTS
+    import matplotlib.colors as mcolors
+
+    for figure in saved:
+        for ax in figure.axes:
+            assert not any(line.get_visible() for line in ax.get_xgridlines() + ax.get_ygridlines()), "a grid line over the image"
+            sizes = {t.get_fontsize() for t in ax.get_xticklabels() + ax.get_yticklabels() if t.get_text()}
+            assert sizes <= {theme.PlotType.small}, sizes
+        assert mcolors.to_hex(figure.patch.get_facecolor()) == theme.CPub.bg.lower()
+        inks = {mcolors.to_hex(t.get_color()) for t in figure.texts}
+        assert inks == {theme.CPub.text_muted.lower()}, inks

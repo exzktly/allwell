@@ -197,6 +197,50 @@ def _side_toggle(ctx, name: str):
     return None if viewer is None else viewer._sv.box
 
 
+def side_inputs(ctx, name: str):
+    """The ``SideInputs`` *name*'s side views were last drawn from, or ``None`` before the first draw: the Tracking film keeps them on
+    its viewer's ``SideViews``, the image pages on their canvas."""
+    if name.startswith("Tracking/"):
+        viewer = ctx.widgets.get_or_none("_tr_viewer")
+        side = getattr(viewer, "_sv", None)
+        return getattr(side, "inputs", None)
+    if name == "Image Browser/Playground":
+        from review.features.image_browser.playground._side_views import CANVAS_KEY
+    else:
+        from review.features.image_browser.review_image._side_views_page import CANVAS_KEY
+    return getattr(ctx.widgets.get_or_none(CANVAS_KEY), "_side_inputs", None)
+
+
+def side_views_settled(inp, before) -> bool:
+    """Whether *inp* is a draw made after the press (not the *before* the press left on the canvas) that shows what a person
+    would wait for: the strips, or a message other than ``Reading the stack…``, which is only the read off the GUI thread
+    still going."""
+    from review.domain import side_views as sv
+
+    if inp is None or inp is before:
+        return False
+    return inp.cuts is not None or (bool(inp.message) and inp.message != sv.READING)
+
+
+#: The longest the tour waits for a page's stack to be read and its strips drawn. The stacks datasets' fields read in well under a
+#: second here; this is the bound past which a stop that never draws is a finding, not a slow read.
+SIDE_VIEWS_WAIT_S = 30.0
+
+
+def wait_for_side_views(qapp, read, before, name: str, limit_s: float = SIDE_VIEWS_WAIT_S) -> None:
+    """Pump until ``read()`` is a settled draw (``side_views_settled``), so the stop measures the strips rather than the
+    ``Reading the stack…`` placeholder a fixed wait can catch. Raises when *limit_s* passes first."""
+    import time
+
+    end = time.monotonic() + limit_s
+    while not side_views_settled(read(), before):
+        if time.monotonic() > end:
+            raise AssertionError(f"{name}: the side views were not drawn within {limit_s:.0f} s of ticking them "
+                                 f"(last drawn: {read()!r:.200})")
+        pump(qapp, 5, 50)
+    pump(qapp, 20, 120)
+
+
 def _side_views(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     """On the stacks datasets, the page with its side views ticked, yielded as ``"<page> ▸ Side views"``: the picture that replaces
     the image (a figure with two strips and a corner of text) is on screen only after the press, and no other stop of the tour pressed it.
@@ -221,8 +265,9 @@ def _side_views(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     # control that is built and enabled), and the figure that replaces the image is what the stop measures.
     assert box is not None and box.isEnabled() and (phone or box.isVisible()), (
         f"{name}: the side-views toggle is not on the page, so there is nothing to tick")
+    before = side_inputs(ctx, name)
     box.click()
-    pump(qapp, 20, 600)
+    wait_for_side_views(qapp, lambda: side_inputs(ctx, name), before, name)
     yield name + SIDE_STOP
     box.click()
     pump(qapp, 20, 300)

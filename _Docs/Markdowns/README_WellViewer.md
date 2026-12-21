@@ -9861,9 +9861,11 @@ exact correction and segmentation code).
   segmentation on it says `The live segmentation is one plane, so it has no side view.` While the planes are being corrected the strips say
   `Correcting every plane of the stack for the side views…`, with the expected time for a slow correction (Sliding disk on an 11-plane
   2048 × 2048 stack: about 35 s); changing a setting meanwhile stops the old correction and starts the new one. Hovering the image shows the
-  pixel's value; dragging it pans the region the strips cover, and a click (without dragging) moves the crosshair. Unticking Side views frees
+  pixel's value; dragging it pans the region the strips cover (it stops at the image's edge, so dragging back moves it at once), and a
+  click (without dragging) moves the crosshair. Unticking Side views frees
   the stacks it held. Z is drawn as on the Segmentation page, with the stretch and the true spacing printed. A loose stack records no pixel
-  size, so its strips say `Z spacing unknown`, and print the Z step when the file records one. A field of one
+  size, so its strips say `Z spacing unknown`; when the file records its Z step they say `Pixel size unknown: planes drawn ×N` and print
+  the step. A field of one
   plane greys the box (`This field has one plane.`); on a phone only the XZ strip is drawn and the Controls sheet says why.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
@@ -10383,10 +10385,17 @@ so every cell in the field is in them; the image is the **plane the run measured
 (`XY: the measured plane`, with its number) — a whole-volume run measured no single plane, so there the image is the maximum over the
 planes and the corner says `XY: maximum over the planes (no single plane was measured)`; and Z is drawn at true scale, stretched by
 the smallest whole factor that makes a strip 96 pixels thick, with `Z stretched ×3` and `true: 2.0 µm per plane` printed on **every**
-file. A dataset that does not record its Z step is drawn the same way and the file says `Z spacing unknown: planes drawn ×6`. The
-crosshair is the field's centre. One CSV per run, `side_views_fields.csv`, lists each field of every group with its plane, crosshair, stretch and
-spacing and the file written for it. An export that would write more than 200 figures asks `This writes N figures. Continue?` before it
+file. A dataset that does not record its Z step is drawn the same way and the file says `Z spacing unknown: planes drawn ×6`; one
+that records its Z step but not its pixel size says `Pixel size unknown: planes drawn ×6` and prints the step. Since the strips are a
+maximum over the whole field rather than a cut through one point, no crosshair is drawn; the corner names the plane. Every figure of
+a run is drawn with the Segmentation page's **Brightness** for the channel and its **LUT** colour, the same for every field, so two
+fields can be compared by eye; when the page has no brightness saved for the channel, the first field's range is used for the whole
+run. The figures are drawn on a white page with dark text, and the Properties style (type sizes, grid) is not laid over them. One
+CSV per run, `side_views_fields.csv`, lists each field of every group with its plane, stretch, spacing, the display range it was drawn
+with (`lut_lo`, `lut_hi`) and the file written for it; a field drawn without a known scale has the figure's own warning as its note.
+An export that would write more than 200 figures asks `This writes N figures. Continue?` before it
 starts, and the status line names each field as it is drawn; a field of one plane has a row that says `one plane: no side view` and no picture.
+When every field holds one plane, no figure is written but the CSV still is, so the run says what it left out.
 The CSV records the Z step even when the pixel size is unknown. A dataset
 cut to planes that are not evenly spaced is refused with the same sentence the page shows. There is no deck and no gallery
 destination for this mode: a gallery record restores a Plotting page's figure, and these have no page to restore to.

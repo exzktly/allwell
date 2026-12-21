@@ -248,3 +248,17 @@ def test_the_run_draws_every_figure_from_what_it_read_at_the_start_not_from_the_
     gate.release.set()
     _finished(qtbot, panel)
     assert len(seen) == FIGURES and set(seen) == {1.0}, seen
+
+
+def test_a_run_whose_every_group_is_skipped_still_writes_its_csv_alone_from_the_worker(qtbot, tmp_path, gate, monkeypatch):
+    from review.data.image_repository import ImageRepository
+    from tests.test_batch_export_side_views_mode import _rows
+
+    panel, _ctx, out = _open(qtbot, tmp_path)
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda ref: 1))
+    panel._run_batch()
+    _finished(qtbot, panel)
+    rows = _rows(out)
+    assert len(rows) == FIGURES and all(r["file"] == "" for r in rows), rows
+    assert [p.name for p in out.iterdir()] == ["side_views_fields.csv"], "the CSV alone: no figure, no manifest, no staging"
+    assert gate.threads == []

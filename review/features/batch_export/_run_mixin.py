@@ -110,7 +110,7 @@ class BatchRunMixin:
 
     def _run_batch_jobs(
         self, *, jobs: list, progress_text_fn, run_job_fn,
-        success_text: str, status_text: str, out_dir: Path | None, prepare_fn=None,
+        success_text: str, status_text: str, out_dir: Path | None, prepare_fn=None, on_all_skipped=None,
     ) -> None:
         """Run each job into a staging dir off the GUI thread, committing atomically on full success.
 
@@ -140,6 +140,7 @@ class BatchRunMixin:
             jobs=jobs, progress_text=progress_text_fn, run_job=run_job_fn, prepare=prepare_fn,
             begin=lambda: self._begin_run(len(jobs)), commit=self._commit_run, discard=self._discard_run,
             finish=self._finish_run, on_progress=self._on_run_progress, inline=_inline(),
+            on_all_skipped=on_all_skipped,
             same_dataset=lambda: self._ctx.state.dataset.data_dir == self._run_dataset)
         self._export_run = run
         self._run_ctl = run.control

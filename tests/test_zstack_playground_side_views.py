@@ -520,6 +520,61 @@ def test_a_drag_pans_the_region_and_a_click_still_moves_the_crosshair(world):
     assert (w.st.side_x, w.st.side_y) == (30, 30) and w.st.side_centre is None, "a click moves it, and the region follows it again"
 
 
+def test_a_drag_past_the_edge_stops_there_so_dragging_back_moves_the_region_at_once(world):
+    """Panning past the image's edge holds the region at the edge; the next drag back must move it straight away, not first
+    pay back the distance dragged beyond the edge (where the stored centre would otherwise have run off to)."""
+    w = world
+    w.st.zoom = 2.0
+    C.playground_on_change(w.ctx)
+    w.tick()
+    h, wd = w.st.base_rgb.shape[:2]
+    shown = int(round(wd / 2.0))
+    start = _screen(w, 32, 32)
+    far = QPoint(start.x() - 4 * w.canvas.width(), start.y())        # far to the left: the region runs to the right edge
+    QTest.mousePress(w.canvas, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(w.canvas, far)
+    QTest.mouseRelease(w.canvas, Qt.LeftButton, Qt.NoModifier, far)
+    w.qtbot.wait(30)
+    assert w.drawn["xy"].get_xlim()[1] >= wd - 0.5 - 1e-6, "the region reached the right edge"
+    assert w.st.side_centre[0] == wd - shown / 2, "the stored centre stops where the region stops"
+    at_edge = w.drawn["xy"].get_xlim()
+    begin, back = _screen(w, wd - 10, 32), _screen(w, wd - 6, 32)   # four pixels back towards the left
+    QTest.mousePress(w.canvas, Qt.LeftButton, Qt.NoModifier, begin)
+    QTest.mouseMove(w.canvas, back)
+    QTest.mouseRelease(w.canvas, Qt.LeftButton, Qt.NoModifier, back)
+    w.qtbot.wait(30)
+    after = w.drawn["xy"].get_xlim()
+    assert after[0] < at_edge[0] - 2, f"dragging back moved the region at once: {at_edge} -> {after}"
+
+
+def test_a_centre_kept_from_a_closer_zoom_moves_at_once_after_zooming_out(world):
+    """A centre at the edge at zoom 2 lies beyond the edge at zoom 1.5; a drag after zooming out moves the region by the
+    whole distance dragged, not by what is left after paying back the difference."""
+    w = world
+    h, wd = w.st.base_rgb.shape[:2]
+    w.st.zoom, w.st.side_centre = 2.0, (wd - 16.0, 32.0)             # the right edge at zoom 2
+    C.playground_on_change(w.ctx)
+    w.st.zoom = 1.5
+    C.playground_on_change(w.ctx)
+    w.tick()
+    at_edge = w.drawn["xy"].get_xlim()
+    assert at_edge[1] >= wd - 0.5 - 1e-6
+    begin, back = _screen(w, wd - 10, 32), _screen(w, wd - 6, 32)   # four pixels back towards the left
+    QTest.mousePress(w.canvas, Qt.LeftButton, Qt.NoModifier, begin)
+    QTest.mouseMove(w.canvas, back)
+    QTest.mouseRelease(w.canvas, Qt.LeftButton, Qt.NoModifier, back)
+    w.qtbot.wait(30)
+    moved = at_edge[0] - w.drawn["xy"].get_xlim()[0]
+    assert abs(moved - 4) <= 1, f"the region moved by the whole drag of 4 pixels, not {moved}"
+
+
+def test_a_centre_is_held_where_the_region_can_centre_on_it():
+    assert sv.clamp_centre(64, 64, 2.0, (-500.0, 900.0)) == (16.0, 48.0)
+    assert sv.clamp_centre(64, 64, 2.0, (20.0, 30.0)) == (20.0, 30.0)
+    assert sv.clamp_centre(64, 64, 1.0, (5.0, 60.0)) == (32.0, 32.0), "at zoom 1 the whole image shows: one centre"
+    assert sv.clamp_centre(65, 64, 3.0, (0.0, 0.0)) == (11.0, 10.5), "an odd side: half of round(65 / 3) = 22"
+
+
 def test_a_loose_stack_with_a_recorded_z_step_prints_the_step_when_the_pixel_size_is_not(world, tmp_path):
     w = world
     path = tmp_path / "loose_step.tif"
@@ -528,5 +583,6 @@ def test_a_loose_stack_with_a_recorded_z_step_prints_the_step_when_the_pixel_siz
     write_stack(str(path), w.stack, z_step_um=0.5)                  # the step a stack written by All-Well records
     C.playground_open_loose_image(w.ctx, str(path))
     w.tick()
-    assert "Z spacing unknown: planes drawn ×" in w.text()
+    # the step is a fact, so the head names what is missing (the pixel size) rather than denying the spacing printed under it
+    assert "Pixel size unknown: planes drawn ×" in w.text() and "Z spacing unknown" not in w.text()
     assert "true: 0.5 µm per plane" in w.text()

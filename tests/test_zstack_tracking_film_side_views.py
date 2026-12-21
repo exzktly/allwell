@@ -322,3 +322,41 @@ def test_the_toggle_and_the_choice_are_the_pages_state(qtbot, tmp_path):
     viewer._sv.box.setChecked(False)
     assert st.film_side_views is False and not viewer._sv.reader.held, "the windows are dropped when nothing draws them"
     assert viewer._frame.figure_width() == 0, "the frame alone is drawn again"
+
+
+def _pixels(image) -> np.ndarray:
+    """The ``(h, w, 3)`` colours of *image* read one pixel at a time through Qt (no buffer arithmetic of ours)."""
+    return np.array([[[c.red(), c.green(), c.blue()] for c in (image.pixelColor(x, y) for x in range(image.width()))]
+                     for y in range(image.height())], dtype=np.uint8)
+
+
+@pytest.mark.parametrize("side", [49, 50, 51, 52])
+def test_the_frame_s_pixels_are_read_whatever_the_row_padding(side):
+    from PySide6.QtGui import QImage
+
+    rng = np.random.default_rng(side)
+    rgb = np.ascontiguousarray(rng.integers(0, 256, (side, side, 3), dtype=np.uint8))
+    image = QImage(rgb.data, side, side, 3 * side, QImage.Format_RGB888).copy()        # what the film's painter returns
+    assert np.array_equal(_film_side_view.rgb_of(image), _pixels(image))
+    assert np.array_equal(_film_side_view.rgb_of(image), rgb)
+
+
+def test_the_figure_s_frame_is_the_film_s_own_frame_at_an_odd_window(qtbot, tmp_path, monkeypatch):
+    from review.features.tracking import viewer_view
+
+    composed = []
+    real = viewer_view._compose
+
+    def spy(*args, **kwargs):
+        composed.append(real(*args, **kwargs))
+        return composed[-1]
+
+    monkeypatch.setattr(viewer_view, "_compose", spy)
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    side = viewer._side
+    assert side % 2 == 1 and (3 * side) % 4 != 0, "the window must be one whose rows a QImage pads"
+    native = next(im for im in reversed(composed) if im.width() == side)
+    assert viewer._sv.inputs.rgb.shape == (side, side, 3)
+    assert np.array_equal(viewer._sv.inputs.rgb, _pixels(native)), "the XY panel is not the film's frame, pixel for pixel"

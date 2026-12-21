@@ -263,7 +263,7 @@ class AppRuntime:
         # current frame identity key (``ctx.runtime.playground.frame_key`` <->
         # ``app._playground_frame_key``), the reference-field worker bridge
         # (``.ref_bridge``), the live-StarDist worker bridge (``.seg_bridge``),
-        # and the pan-drag origin tuple (``.pan_drag``). Live session objects the
+        # the pan-drag origin tuple (``.pan_drag``) and the side views' press on the image (``.side_drag``). Live session objects the
         # Playground controller reads/writes, never persisted.
         object.__setattr__(self, "playground", _FeatureRuntime(s, "_playground_"))
         # Home's sub-tab notebook (prefix ``_home_``): the ``QTabWidget`` itself

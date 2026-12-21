@@ -25,6 +25,23 @@ from tests.test_zstack_segmentation import DISC5, H5, PLANE_RUN, W5, _grey, _Wor
 THIN = {"x": 0.65, "y": 0.65}
 
 
+
+def _reader(w):
+    return w.ctx.state.review_image.side_reader
+
+
+def _held(w):
+    """``(key, stack, labels, ids)`` the page's shared reader holds, or ``None``."""
+    return _reader(w).data if _reader(w) is not None else None
+
+
+def _loading(w):
+    return _reader(w).loading if _reader(w) is not None else None
+
+
+def _bridges(w):
+    return _reader(w).bridges if _reader(w) is not None else []
+
 def _record(z_step: float | None, pixel=THIN) -> dict:
     return {"format_version": 1, "source_files": [], "tiles": [], "timepoints": {"0": {
         "pixel_size_um": pixel, "z_step_um": z_step, "z_step_acquired_um": z_step, "z_planes": 5, "z_import": "kept",
@@ -76,7 +93,7 @@ def _drawn(w):
 
 def _turn_on(w):
     _button(w).click()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None
+    _until(w, lambda: _held(w) is not None
            and getattr(_canvas(w), "_side_drawn", None) is not None and _canvas(w)._side_drawn["xz"] is not None,
            "the stack was read and the strips drawn")
     w.qtbot.wait(50)
@@ -449,7 +466,7 @@ def test_the_ui_thread_never_walks_the_label_volume(volume_world, monkeypatch):
     w.refresh()
     w.qtbot.wait(60)
     assert seen == [], f"np.unique over a volume on the UI thread: {seen}"
-    assert list(w.ctx.state.review_image.side_data[3]) == [0, 1, 2], "the ids came with the stack"
+    assert list(_held(w)[3]) == [0, 1, 2], "the ids came with the stack"
     assert sum(_outlines(_drawn(w)["xz"]).values()) == 2
 
 
@@ -498,7 +515,7 @@ def test_while_the_stack_is_read_the_figure_and_the_status_line_say_so(world, mo
     _wait_sentence(w, "Reading the stack…")
     assert "Reading the stack…" in _say_in_figure(w) and _drawn(w)["xz"] is None
     gate.set()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None, "the stack was read")
+    _until(w, lambda: _held(w) is not None, "the stack was read")
     w.qtbot.wait(50)
     assert _drawn(w)["xz"] is not None and "Reading the stack…" not in _say_in_figure(w)
     assert w.status.startswith("Side views cut through")
@@ -528,7 +545,7 @@ def test_an_unevenly_cut_dataset_shows_no_strips_and_reads_nothing(world, monkey
     sentence = "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8."
     _wait_sentence(w, sentence)
     assert sentence in _say_in_figure(w) and _drawn(w)["xz"] is None
-    assert calls == [] and w.ctx.state.review_image.side_loading is None, "no stack is read for a cut the strips cannot describe"
+    assert calls == [] and _loading(w) is None, "no stack is read for a cut the strips cannot describe"
 
 
 # ── a second field: the strips are the shown field's, whenever a read lands ──────────────────────────────────────
@@ -566,8 +583,8 @@ def test_moving_to_another_field_draws_that_fields_strips_not_the_last_ones(worl
     _click_image(w, 25, 20)
     assert _disc_values(w) == [_grey(10 * (k + 1)) for k in range(5)]
     menu.setCurrentIndex(1)                                  # F002
-    _until(w, lambda: (w.ctx.state.review_image.side_data or (None,))[0] is not None
-           and "F002" in w.ctx.state.review_image.side_data[0], "F002's stack was read")
+    _until(w, lambda: (_held(w) or (None,))[0] is not None
+           and "F002" in _held(w)[0], "F002's stack was read")
     w.qtbot.wait(60)
     _click_image(w, 25, 20)
     assert _disc_values(w) == [_grey(10 * (k + 1) + 3) for k in range(5)], "the strips are F002's, not F001's left over"
@@ -592,14 +609,14 @@ def test_a_read_that_lands_after_the_field_changed_is_not_drawn(world, tmp_path,
 
     monkeypatch.setattr(frame_load, "field_stack", read)
     _button(w).click()                                       # F001's read starts and waits at the gate
-    _until(w, lambda: w.ctx.state.review_image.side_loading is not None, "F001's read started", 5000)
+    _until(w, lambda: _loading(w) is not None, "F001's read started", 5000)
     menu.setCurrentIndex(1)                                  # F002 is shown; its own read is not gated
-    _until(w, lambda: (w.ctx.state.review_image.side_data or (None,))[0] is not None, "F002's stack was read")
+    _until(w, lambda: (_held(w) or (None,))[0] is not None, "F002's stack was read")
     w.qtbot.wait(60)
     gate.set()                                               # F001's read lands now, over a page that shows F002
-    _until(w, lambda: not w.ctx.state.review_image.side_bridges, "F001's late read landed")
+    _until(w, lambda: not _bridges(w), "F001's late read landed")
     w.qtbot.wait(60)
-    assert "F002" in w.ctx.state.review_image.side_data[0]
+    assert "F002" in _held(w)[0]
     # F001's late result was dropped, so nothing had to put F002 back: a result stored over the shown field would have had F002
     # read a second time.
     assert [("F002" in r) for r in reads].count(True) == 1 and [("F001" in r) for r in reads].count(True) == 1
@@ -661,7 +678,7 @@ def test_the_strips_are_cut_from_the_stage_the_image_shows_not_always_the_raw_st
     w.ctx.state.review_image.image_source = "raw"
     w.ctx.state.review_image.clear_caches()
     w.refresh()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None, "the stack was read")
+    _until(w, lambda: _held(w) is not None, "the stack was read")
     w.qtbot.wait(60)
     assert [int(_strip(_drawn(w)["xz"])[k, 25, 0]) for k in range(5)] == [_grey(10 * (k + 1)) for k in range(5)]
 
@@ -687,7 +704,7 @@ def test_a_run_with_no_corrected_stack_draws_the_raw_planes_and_says_so_on_the_f
     w.ctx.state.review_image.image_source = "raw"
     w.ctx.state.review_image.clear_caches()
     w.refresh()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None, "the stack was read")
+    _until(w, lambda: _held(w) is not None, "the stack was read")
     w.qtbot.wait(60)
     assert RAW not in _drawn(w)["text"] and RAW not in w.status
 
@@ -752,7 +769,12 @@ def test_the_phone_draws_the_note_in_the_xz_strip(world):
     try:
         shell.set_on(True)
         _turn_on(w)
-        assert any(RAW in t.get_text() for t in _drawn(w)["xz"].texts)
+        ax = _drawn(w)["xz"]
+        notes = [t for t in ax.texts if RAW in " ".join(t.get_text().split())]   # the corner block wraps to the strip: the same words
+        assert notes, [t.get_text() for t in ax.texts]
+        renderer = ax.figure.canvas.get_renderer()
+        box, room = notes[0].get_window_extent(renderer), ax.get_window_extent(renderer)
+        assert room.x0 - 1 <= box.x0 and box.x1 <= room.x1 + 1, "the wrapped note runs out of the XZ strip"
     finally:
         shell.set_on(False)                            # the shell's own exit restyles the application back to the desk's sheet,
         phone_layout.set_on(False)                     # which the bare flag below leaves in its phone form for the next file
@@ -800,7 +822,7 @@ def test_on_the_flat_field_stage_every_plane_has_its_own_gaussian_field(volume_w
     D.invalidate_decode_cache()
     w = _flatfield_world(w, "gaussian")
     _flat_row_matches_the_image(w, y=5)                       # a row off the cell: the whole row, no column skipped
-    stack = w.ctx.state.review_image.side_data[1]
+    stack = _held(w)[1]
     for k in (0, 4):                                          # neither is the shown plane (2)
         plane = raw[k].astype(np.float32)
         expected = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
@@ -832,7 +854,7 @@ def test_a_stack_is_not_read_again_for_the_flat_field_but_is_when_the_stage_beco
     raw_row = _strip(_drawn(w)["xz"])[2].copy()
     renderer.set_review_image_source(w.ctx, "flatfield")
     w.wait_for_frame()
-    _until(w, lambda: not w.ctx.state.review_image.side_bridges, "the read for the new Stage landed")
+    _until(w, lambda: not _bridges(w), "the read for the new Stage landed")
     w.qtbot.wait(60)
     row = _flat_row_matches_the_image(w, y=5, turn_on=False)
     assert not np.array_equal(row, raw_row), "the strip changed with the Stage"

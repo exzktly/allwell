@@ -124,16 +124,12 @@ class ReviewImageState:
     side_followed_nid: int | None = None
     #: Whether the page is in its phone form (XZ strip only), which the strip control's declared form sets.
     side_phone: bool = False
-    #: ``(key, stack, labels)``: the shown field's whole stack (``ZYX``) and its label volume (``None`` for a dataset of one mask
-    #: per image), and the key they were read for. The bridges of the workers reading one (a garbage-collected bridge never
-    #: delivers), the key a read is under way for, the ids of the included cells and the plane frame of the last refresh.
-    side_data: tuple | None = None
-    side_loading: object = None
-    #: The key of a field whose stack would not decode (never read again until the field changes), and the side-views sentence of
-    #: the last draw (the status line's first sentence while side views are shown).
-    side_failed: object = None
+    #: The shown field's whole stack (``ZYX``), its label volume and its ids, read off the UI thread by the shared reader
+    #: (``review.core.side_views_load.StackReader``, held as ``object`` so this module imports nothing; its ``data`` is
+    #: ``(key, stack, labels, ids)``), and the side-views sentence of the last draw (the status line's first sentence while
+    #: side views are shown).
+    side_reader: object = None
     side_sentence: str = ""
-    side_bridges: list = field(default_factory=list)
     side_included: frozenset | None = None
     #: ``(key, ids)``: the ids of the included cells over the whole label volume, for the strips (``side_included`` is those on the
     #: shown plane only, and a cell the cut passes through on other planes is not among them).
@@ -207,9 +203,8 @@ class ReviewImageState:
         self.has_stacks = None
         self.source_planes = None
         self.z_warm.clear()
-        self.side_data = None
-        self.side_loading = None
-        self.side_failed = None
+        if self.side_reader is not None:
+            self.side_reader.clear()
         self.side_volume_included = None
         self.side_sentence = ""
         self.side_x = self.side_y = self.side_followed_nid = None

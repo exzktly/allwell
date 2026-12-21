@@ -135,6 +135,11 @@ def test_an_unrecorded_z_step_draws_one_plane_one_pixel_and_says_it_is_unknown()
     assert sv.stretch_lines(plan) == ["Z spacing unknown: planes drawn ×6"]
 
 
+def test_a_recorded_step_with_no_pixel_size_names_the_pixel_size_and_prints_the_step():
+    plan = sv.plan_stretch(11, None, 1.47, 2.0)                 # the aspect is unknown (no pixel size); the step is recorded
+    assert sv.stretch_lines(plan) == ["Pixel size unknown: planes drawn ×6", "true: 2.0 µm per plane"]
+
+
 def test_a_cut_file_s_plane_gap_scales_the_aspect():
     assert sv.plane_aspect(0.5, 2.0, plane_gap=3) == pytest.approx(12.0)
 

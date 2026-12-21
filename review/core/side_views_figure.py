@@ -19,6 +19,7 @@ pixels when true scale is thinner (``review.domain.side_views.plan_stretch``, Q1
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,6 +57,28 @@ class SideInputs:
     phone: bool = False                  # XZ only
     note: str = ""                       # said in the corner beside the strips (they are the raw planes, not the Stage's)
     message: str = ""                    # drawn in the strips' place while they cannot be (reading, unreadable, mismatch, uneven)
+    crosshair: bool = True               # the crosshair and its x / y readout (off for a maximum over a whole field: no cut is drawn)
+    publication: bool = False            # drawn for a file (white page, ``theme.CPub`` inks) rather than for the screen
+
+
+#: The attribute that keeps the Properties style pass (``review.core.plot_style.apply_export_style_prefs``) off the figure's axes: the
+#: figure is laid out around its own measured tick labels (:func:`_tick_label_px`) and is images, so the pass's type sizes, grid,
+#: limits and ticks would only break it (grid lines over the strips, tick labels larger than the margin measured for them).
+OWN_STYLE_ATTR = "_aw_own_style"
+
+
+@dataclass(frozen=True)
+class _Inks:
+    bg: str
+    text: str
+    edge: str
+
+
+def _inks(inp: SideInputs) -> _Inks:
+    """The background, the text and the edge ink: the screen's, or the publication page's for a file."""
+    if inp.publication:
+        return _Inks(theme.CPub.bg, theme.CPub.text_muted, theme.CPub.spine)
+    return _Inks(theme.Colors.plot_bg, theme.Colors.text_secondary, theme.Colors.hairline)
 
 
 def _px(points_dpi: float, px: float) -> float:
@@ -101,6 +124,52 @@ def layout(width_px: float, height_px: float, region: sv.Region, depth: int, asp
     return {"scale": scale, "plan": plan, "xy": xy, "xz": xz, "yz": yz}
 
 
+def plane_ticks(depth: int, plane_numbers) -> tuple[list[int], list[str]]:
+    """``(pages, labels)``: the pages of a *depth*-page stack the strips mark with a tick (first, middle, last) and the plane
+    number each is labelled with (the acquisition's own, else counted from 1). The one rule :func:`draw_side_views` draws with
+    and :func:`layout`'s margin is measured from, so a surface that lays the figure out before drawing it reserves the same room."""
+    d = max(1, int(depth))
+    pages = [0, d // 2, d - 1] if d > 2 else list(range(d))
+    labels = [str(int(plane_numbers[i]) if plane_numbers is not None and i < len(plane_numbers) else i + 1) for i in pages]
+    return pages, labels
+
+
+def _width_layout(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+                  phone: bool, dpi: float, plane_numbers) -> dict:
+    """The layout of a figure *width_px* wide and far taller than it needs, so the width alone decides the scale."""
+    _pages, labels = plane_ticks(depth, plane_numbers)
+    return layout(width_px, 8.0 * max(width_px, 1.0), region, max(1, depth), aspect, um_per_plane, phone, dpi, labels)
+
+
+def fitted_height(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+                  phone: bool, dpi: float, plane_numbers=None) -> int:
+    """How tall a figure *width_px* wide (at *dpi*) must be to hold *region*'s image and its strips with nothing left over: what a
+    surface that is sized by its width (the Tracking film's frame) asks for before it draws. *plane_numbers* label the ticks, whose
+    width is part of the margin (:func:`plane_ticks`)."""
+    _left, top, _w, height = _width_layout(width_px, region, depth, aspect, um_per_plane, phone, dpi, plane_numbers)["xz"]
+    return int(math.ceil(top + height + _PAD))
+
+
+def xy_width(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+             phone: bool, dpi: float, plane_numbers=None) -> float:
+    """The width, in pixels, the XY image is drawn at in a figure *width_px* wide (at the height :func:`fitted_height` gives)."""
+    return _width_layout(width_px, region, depth, aspect, um_per_plane, phone, dpi, plane_numbers)["xy"][2]
+
+
+def render_rgba(inp: SideInputs, width_px: int, height_px: int, region: sv.Region | None = None, dpi: float = 100.0) -> tuple:
+    """Draw *inp* with :func:`draw_side_views` into an off-screen figure of *width_px* x *height_px* pixels and return ``(rgba, drawn)``:
+    the ``(height, width, 4)`` ``uint8`` picture and what the figure drew. Matplotlib's Agg canvas alone, so a Qt surface that is not
+    a matplotlib canvas (the film's frame label) can show the figure."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(width_px / dpi, height_px / dpi), dpi=dpi)
+    canvas = FigureCanvasAgg(fig)
+    drawn = draw_side_views(fig, inp, region)
+    canvas.draw()
+    return np.asarray(canvas.buffer_rgba()).copy(), drawn
+
+
 def _rect(fig_w: float, fig_h: float, box: tuple) -> list[float]:
     left, top, width, height = box
     return [left / fig_w, 1.0 - (top + height) / fig_h, width / fig_w, height / fig_h]
@@ -127,11 +196,12 @@ def _outline(ax, cols, rows, labels: np.ndarray, *, included, focused, dpi: floa
                    linewidths=_px(dpi, _hairline_px() * (_FOCUS_WEIGHT if is_focus else 1)))
 
 
-def _style(ax, *, ticks: bool) -> None:
-    ax.set_facecolor(theme.Colors.plot_bg)
+def _style(ax, inks: _Inks, *, ticks: bool) -> None:
+    setattr(ax, OWN_STYLE_ATTR, True)
+    ax.set_facecolor(inks.bg)
     for spine in ax.spines.values():
-        spine.set_color(theme.Colors.hairline)
-    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=theme.PlotType.small, length=2)
+        spine.set_color(inks.edge)
+    ax.tick_params(colors=inks.text, labelsize=theme.PlotType.small, length=2)
     if not ticks:
         ax.set_xticks([])
         ax.set_yticks([])
@@ -153,7 +223,10 @@ def corner_text(inp: SideInputs, plan: sv.StretchPlan) -> list[str]:
         if inp.plane is not None:
             numbers = inp.plane_numbers
             number = int(numbers[inp.plane]) if numbers is not None and 0 <= inp.plane < len(numbers) else inp.plane + 1
-        lines += sv.readout(cuts.x, cuts.y, number)
+        if inp.crosshair:
+            lines += sv.readout(cuts.x, cuts.y, number)
+        elif number is not None:
+            lines.append(sv.plane_readout(number))
     if inp.note:
         lines.append(inp.note)
     return lines
@@ -165,13 +238,13 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     fig.clear()
     dpi = float(fig.dpi)
     fw, fh = fig.get_size_inches() * dpi
-    fig.patch.set_facecolor(theme.Colors.plot_bg)
+    inks = _inks(inp)
+    fig.patch.set_facecolor(inks.bg)
     h, w = inp.rgb.shape[:2]
     cuts = inp.cuts
     region = (cuts.region if cuts is not None else region) or sv.whole(w, h)
     d = max(1, inp.depth)
-    ticks = [0, d // 2, d - 1] if d > 2 else list(range(d))
-    labels = [str(int(inp.plane_numbers[i]) if inp.plane_numbers is not None and i < len(inp.plane_numbers) else i + 1) for i in ticks]
+    ticks, labels = plane_ticks(d, inp.plane_numbers)
     lay = layout(fw, fh, region, d, inp.aspect, inp.um_per_plane, inp.phone, dpi, labels)
     plan, scale = lay["plan"], lay["scale"]
     accent, ink = theme.Colors.accent, theme.Colors.cell_outline
@@ -180,7 +253,7 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     ax_xy.imshow(inp.rgb, extent=(-0.5, w - 0.5, h - 0.5, -0.5), interpolation="nearest", aspect="auto")
     ax_xy.set_xlim(region.x0 - 0.5, region.x1 - 0.5)
     ax_xy.set_ylim(region.y1 - 0.5, region.y0 - 0.5)
-    _style(ax_xy, ticks=False)
+    _style(ax_xy, inks, ticks=False)
     ax_xz = ax_yz = None
     if cuts is not None:
         a = plan.aspect
@@ -192,13 +265,14 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
                      interpolation="nearest", aspect="auto")
         ax_xz.set_xlim(region.x0 - 0.5, region.x1 - 0.5)
         ax_xz.set_ylim(d * a, 0)
-        _style(ax_xz, ticks=True)
+        _style(ax_xz, inks, ticks=True)
         ax_xz.set_xticks([])
         ax_xz.set_yticks([zs[i] for i in ticks])
         ax_xz.set_yticklabels(labels)
         if cuts.xz_labels is not None:
             _outline(ax_xz, xs, zs, cuts.xz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
-        ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _hairline_px()))
+        if inp.crosshair:
+            ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _hairline_px()))
         if inp.plane is not None:
             ax_xz.axhline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _hairline_px()))
         if lay["yz"] is not None:
@@ -207,35 +281,62 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
                          interpolation="nearest", aspect="auto")
             ax_yz.set_xlim(0, d * a)
             ax_yz.set_ylim(region.y1 - 0.5, region.y0 - 0.5)
-            _style(ax_yz, ticks=True)
+            _style(ax_yz, inks, ticks=True)
             ax_yz.set_yticks([])
             ax_yz.xaxis.tick_top()
             ax_yz.set_xticks([zs[i] for i in ticks])
             ax_yz.set_xticklabels(labels)
             if cuts.yz_labels is not None:
                 _outline(ax_yz, zs, ys, cuts.yz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
-            ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _hairline_px()))
+            if inp.crosshair:
+                ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _hairline_px()))
             if inp.plane is not None:
                 ax_yz.axvline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _hairline_px()))
-        _cross(ax_xy, cuts.x, cuts.y, region, theme.Spacing.sm / scale, accent, _px(dpi, _hairline_px()))
+        if inp.crosshair:
+            _cross(ax_xy, cuts.x, cuts.y, region, theme.Spacing.sm / scale, accent, _px(dpi, _hairline_px()))
     if cuts is None and inp.message:
         left, top, bw, bh = lay["xz"]
         fig.text((left + bw / 2) / fw, 1.0 - (top + max(bh, 24) / 2) / fh, inp.message, ha="center", va="center",
-                 color=theme.Colors.text_secondary, fontsize=theme.PlotType.body, wrap=True)
+                 color=inks.text, fontsize=theme.PlotType.body, wrap=True)
     text = corner_text(inp, plan)
     if cuts is not None:
-        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note)
+        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note, inks.text)
     return {"xy": ax_xy, "xz": ax_xz, "yz": ax_yz, "layout": lay, "text": text}
 
 
-def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "") -> None:
+def _wrap_into(fig, ax, label, lines: list[str]) -> None:
+    """Break *label*'s lines so none is wider than *ax* (a phone's strip is as wide as its image, which can be narrower than a
+    sentence): measured with the figure's own renderer, wrapping each line at the character count that fits, never by a guess in pixels."""
+    import textwrap
+
+    try:
+        renderer = fig.canvas.get_renderer()
+        room = ax.get_window_extent(renderer).width * 0.98
+        wide = label.get_window_extent(renderer).width
+    except (AttributeError, RuntimeError):
+        return                                                 # a figure with no renderer cannot be measured, and is left as drawn
+    if wide <= room or wide <= 0:
+        return
+    longest = max(len(line) for line in lines)
+    width = max(8, int(longest * room / wide))
+    while True:
+        wrapped = [piece for line in lines for piece in textwrap.wrap(line, width) or [""]]
+        label.set_text("\n".join(wrapped))
+        if label.get_window_extent(renderer).width <= room or width <= 8:
+            return
+        width -= 2
+
+
+def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "", ink: str = theme.Colors.text_secondary) -> None:
     """The corner block: in the empty cell right of the XZ strip on a desk, inside the XZ strip's top-right corner on a phone
     (which has no YZ strip, so no empty cell)."""
     if lay["yz"] is not None:
         left, top, _w, _h = lay["xz"]
         x = fw - _PAD
         y = 1.0 - (top + 4) / fh
-        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=theme.PlotType.small, linespacing=1.4)
+        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=ink, fontsize=theme.PlotType.small, linespacing=1.4)
     else:
-        ax_xz.text(0.99, 0.95, "\n".join(sv.stretch_lines(lay["plan"]) + ([note] if note else [])), transform=ax_xz.transAxes, ha="right", va="top",
-                   color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)
+        lines = sv.stretch_lines(lay["plan"]) + ([note] if note else [])
+        label = ax_xz.text(0.99, 0.95, "\n".join(lines), transform=ax_xz.transAxes, ha="right", va="top",
+                           color=ink, fontsize=theme.PlotType.small)
+        _wrap_into(fig, ax_xz, label, lines)

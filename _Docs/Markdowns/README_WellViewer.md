@@ -8897,6 +8897,19 @@ card to look at next is lit at the track's first or last frame. **Open in Segmen
 Image Browser) opens the field at the current timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
 view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
 
+**Side views on the film.** On a whole-volume run, a **Side views** box under the scrubber replaces the frame with the frame and two
+strips cut through the tracked cell: an XZ strip under it and a YZ strip beside it, drawn as on the Segmentation page (Z at true
+scale, stretched only where a strip would be thinner than 96 pixels, with the factor and the true spacing printed in the corner). The
+crosshair is the cell, so it follows the cell from frame to frame, and the plane line is the Z bar's plane; the cell is outlined in the
+strips where it lies in Z. **Side views show** chooses *Cut through the crosshair* or *Max over the shown region* (the window). The
+strips are cut from the planes of the Source you chose (the raw planes, or the corrected stack where the run kept one that holds the
+same planes; otherwise the raw planes, and the corner says `Strips show the raw planes: this run kept no corrected stack.`). Only the
+frame on show reads its planes, off the main window (`Reading the stack…` meanwhile); a frame whose planes cannot be read says
+`This field's stack could not be read.`; stepping back to a frame already read reads nothing. In a panel too narrow to give the frame its
+usual width beside a YZ strip the YZ strip is left out (the box's tooltip says `YZ needs a wider panel.`), and on a phone only the XZ
+strip is drawn and the sheet says why. A dataset cut to planes that are not evenly spaced shows no strips and says so. The film's
+scale bar and caption stay on the image beside the strips. Dragging the scrubber across many frames reads only the frame you stop on.
+
 #### Edited cells are stated on every plot
 
 When a well has saved mask edits (cells removed, reshaped or drawn), every plot that can show it carries a line at the foot of the
@@ -9226,7 +9239,9 @@ that will not decode says `This field's stack could not be read.` (and is not tr
 image's size says `The stack does not match the image shown.`, and a dataset cut to planes that are not evenly spaced shows no strips and
 says `Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.` While Side views are on, Delete cell, Crop cells and
 their scope controls are greyed (`Not available while side views are shown.`); turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
-one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
+one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why. The same views are on the
+[Playground](#playground) (the **Side views** box in the Display section), on the [track viewer](#the-track-viewer)'s film, and
+in [Batch Export](#batch-export) as a mode of its own.
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
 measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
@@ -9837,6 +9852,21 @@ exact correction and segmentation code).
   "Max of 11 planes · loose file, not measured". On a phone, **Show** is in the
   controls panel. A field with one plane, or with no input image, shows the bar
   greyed with the reason rather than hiding it.
+- **Side views** — on a dataset of stacks, a **Side views** box in the Display section replaces the image with the image, an XZ strip
+  under it and a YZ strip beside it, through a crosshair you place by clicking the image (the wheel zooms the region the strips cover;
+  Shift + wheel steps the plane; **Side views show** chooses *Cut through the crosshair* or *Max over the shown region*). The image is the
+  tab's own (the live correction, the LUT, the tint, every outline it draws); the strips have the same correction laid over
+  every plane (computed in the background; where it cannot be, because a reference field is still being built, the strips are the raw
+  planes and the corner says `Strips show the raw planes: this run kept no corrected stack.`), and with the live
+  segmentation on it says `The live segmentation is one plane, so it has no side view.` While the planes are being corrected the strips say
+  `Correcting every plane of the stack for the side views…`, with the expected time for a slow correction (Sliding disk on an 11-plane
+  2048 × 2048 stack: about 35 s); changing a setting meanwhile stops the old correction and starts the new one. Hovering the image shows the
+  pixel's value; dragging it pans the region the strips cover (it stops at the image's edge, so dragging back moves it at once), and a
+  click (without dragging) moves the crosshair. Unticking Side views frees
+  the stacks it held. Z is drawn as on the Segmentation page, with the stretch and the true spacing printed. A loose stack records no pixel
+  size, so its strips say `Z spacing unknown`; when the file records its Z step they say `Pixel size unknown: planes drawn ×N` and print
+  the step. A field of one
+  plane greys the box (`This field has one plane.`); on a phone only the XZ strip is drawn and the Controls sheet says why.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the
@@ -10274,7 +10304,8 @@ panel-local state so a batch run isn't tied to whatever the on-screen
 plot has set.
 
 Pick the mode from the tabs at the top of the page — *Bar Plots · Line Graphs ·
-Response Curves · Scatter Plot (cells) · Scatter Plot (aggregate) · Nanowells*, where every other page's tabs are.
+Response Curves · Scatter Plot (cells) · Scatter Plot (aggregate) · Nanowells · Segmentation (side views)*, where every other page's tabs are
+(the last is there only on a dataset of stacks).
 Each mode is called by the Plotting page it exports, in Plotting's order.
 The page is titled with the mode (*Batch Export · Bar Plots*); **Sync from app** beside
 the title replaces the export groups with the app's replicate sets, and
@@ -10336,6 +10367,29 @@ it: that exclusion is the page's own, so take the well out of the group to leave
 the group with no nanowell table is named on the figure and gets its own row in the CSV; a group with none at all is skipped and
 the run says so. Saved Plots records made by this mode restore the Nanowells page
 to the figure's view and metric.
+
+**Segmentation (side views)** (on a dataset of stacks; the tab is not in the bar on a dataset of 2-D images) exports the
+Segmentation page's [side views](#segmentation) for every group's wells: one figure per field (well, field and timepoint), in
+the group's files as `side_views_<group>_<well>_<field>_<timepoint>`. It offers no options of its own, because the choices the page
+lets you make are fixed here and each figure says what they were: the XZ and YZ strips are the **maximum over the whole field**,
+so every cell in the field is in them; the image is the **plane the run measured** for the field, named in the figure's corner
+(`XY: the measured plane`, with its number) — a whole-volume run measured no single plane, so there the image is the maximum over the
+planes and the corner says `XY: maximum over the planes (no single plane was measured)`; and Z is drawn at true scale, stretched by
+the smallest whole factor that makes a strip 96 pixels thick, with `Z stretched ×3` and `true: 2.0 µm per plane` printed on **every**
+file. A dataset that does not record its Z step is drawn the same way and the file says `Z spacing unknown: planes drawn ×6`; one
+that records its Z step but not its pixel size says `Pixel size unknown: planes drawn ×6` and prints the step. Since the strips are a
+maximum over the whole field rather than a cut through one point, no crosshair is drawn; the corner names the plane. Every figure of
+a run is drawn with the Segmentation page's **Brightness** for the channel and its **LUT** colour, the same for every field, so two
+fields can be compared by eye; when the page has no brightness saved for the channel, the first field's range is used for the whole
+run. The figures are drawn on a white page with dark text, and the Properties style (type sizes, grid) is not laid over them. One
+CSV per run, `side_views_fields.csv`, lists each field of every group with its plane, stretch, spacing, the display range it was drawn
+with (`lut_lo`, `lut_hi`) and the file written for it; a field drawn without a known scale has the figure's own warning as its note.
+An export that would write more than 200 figures asks `This writes N figures. Continue?` before it
+starts, and the status line names each field as it is drawn; a field of one plane has a row that says `one plane: no side view` and no picture.
+When every field holds one plane, no figure is written but the CSV still is, so the run says what it left out.
+The CSV records the Z step even when the pixel size is unknown. A dataset
+cut to planes that are not evenly spaced is refused with the same sentence the page shows. There is no deck and no gallery
+destination for this mode: a gallery record restores a Plotting page's figure, and these have no page to restore to.
 
 Fold change is a setting the Response panel does not carry: response
 curves normalise through the shared fold-change setting on the plotting band,

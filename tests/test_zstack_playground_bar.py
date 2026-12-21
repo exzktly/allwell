@@ -128,7 +128,8 @@ def test_the_bar_sits_under_the_canvas(qapp, monkeypatch):
     bar = ctx.widgets.get(zbar_view.BAR_KEY)
     column = bar.parentWidget().layout()
     assert column.indexOf(win._playground_image_canvas) == 0
-    assert column.indexOf(bar) == 1
+    assert column.indexOf(ctx.widgets.get('_playground_side_canvas')) == 1      # the side views' canvas takes the image's place, hidden
+    assert column.indexOf(bar) == 2
     assert bar.isHidden()                                   # no frame: nothing to step
     assert ctx.widgets.get_or_none(zbar_view.PHONE_SHOW_KEY) is not None
 

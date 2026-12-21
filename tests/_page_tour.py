@@ -57,6 +57,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             yield name
             yield from _controls_sheet(shell, qapp, name, phone, opened)
             yield from _plane_two(win, qapp, kind, name, phone)
+            yield from _side_views(win, qapp, kind, name, phone)
             # On the nanowell and tracked datasets only: on the others the Nanowells and Tracking pages show their
             # empty states, and the pages opened over them would be measured as pages with nothing to show. Not where
             # the sheet's own walk runs, which opens these pages and every other page's besides.
@@ -129,6 +130,9 @@ def _z_bar_keys() -> dict[str, str]:
     return keys
 
 
+_FILM_VIEW = "Traces"                                       # the Tracking view the film is focused on (see ``_z_bar_keys``)
+
+
 def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     """On the ``stacks`` dataset, the page with its Z bar stepped to plane 2 by the key a person presses (``.``),
     yielded as ``"<page> ▸ plane 2"``: the look-only state (the chip's long sentence, Stage held to Raw, dashed outlines,
@@ -173,6 +177,99 @@ def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     from review.domain.z_view import ZView
 
     bar.set_view(ZView.MEASURED)
+    pump(qapp, 20, 300)
+
+
+#: The suffix of the stop on which a page's side views are drawn (``"<page> ▸ Side views"``), on the stacks datasets.
+SIDE_STOP = " ▸ Side views"
+
+
+def _side_toggle(ctx, name: str):
+    """The box or button that turns a page's side views on, found where its page registered it: the Segmentation page's tool-row button,
+    the Playground's Display checkbox, the Tracking film's box (all through the widgets they built, none by a name made up here)."""
+    if name == "Image Browser/Segmentation":
+        from review.features.image_browser.review_image import _side_views_page
+
+        return ctx.widgets.get_or_none(_side_views_page.BUTTON_KEY)
+    if name == "Image Browser/Playground":
+        return ctx.widgets.get_or_none("_playground_side_cb")
+    viewer = ctx.widgets.get_or_none("_tr_viewer")
+    return None if viewer is None else viewer._sv.box
+
+
+def side_inputs(ctx, name: str):
+    """The ``SideInputs`` *name*'s side views were last drawn from, or ``None`` before the first draw: the Tracking film keeps them on
+    its viewer's ``SideViews``, the image pages on their canvas."""
+    if name.startswith("Tracking/"):
+        viewer = ctx.widgets.get_or_none("_tr_viewer")
+        side = getattr(viewer, "_sv", None)
+        return getattr(side, "inputs", None)
+    if name == "Image Browser/Playground":
+        from review.features.image_browser.playground._side_views import CANVAS_KEY
+    else:
+        from review.features.image_browser.review_image._side_views_page import CANVAS_KEY
+    return getattr(ctx.widgets.get_or_none(CANVAS_KEY), "_side_inputs", None)
+
+
+def side_views_settled(inp, before) -> bool:
+    """Whether *inp* is a draw made after the press (not the *before* the press left on the canvas) that shows what a person
+    would wait for: the strips, or a message other than ``Reading the stack…``, which is only the read off the GUI thread
+    still going."""
+    from review.domain import side_views as sv
+
+    if inp is None or inp is before:
+        return False
+    return inp.cuts is not None or (bool(inp.message) and inp.message != sv.READING)
+
+
+#: The longest the tour waits for a page's stack to be read and its strips drawn. The stacks datasets' fields read in well under a
+#: second here; this is the bound past which a stop that never draws is a finding, not a slow read.
+SIDE_VIEWS_WAIT_S = 30.0
+
+
+def wait_for_side_views(qapp, read, before, name: str, limit_s: float = SIDE_VIEWS_WAIT_S) -> None:
+    """Pump until ``read()`` is a settled draw (``side_views_settled``), so the stop measures the strips rather than the
+    ``Reading the stack…`` placeholder a fixed wait can catch. Raises when *limit_s* passes first."""
+    import time
+
+    end = time.monotonic() + limit_s
+    while not side_views_settled(read(), before):
+        if time.monotonic() > end:
+            raise AssertionError(f"{name}: the side views were not drawn within {limit_s:.0f} s of ticking them "
+                                 f"(last drawn: {read()!r:.200})")
+        pump(qapp, 5, 50)
+    pump(qapp, 20, 120)
+
+
+def _side_views(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
+    """On the stacks datasets, the page with its side views ticked, yielded as ``"<page> ▸ Side views"``: the picture that replaces
+    the image (a figure with two strips and a corner of text) is on screen only after the press, and no other stop of the tour pressed it.
+    The Tracking film has them on the tracked-volume dataset only (its film is the only one). The page is put back after."""
+    if kind not in STACK_READOUTS or name not in ("Image Browser/Segmentation", "Image Browser/Playground", f"Tracking/{_FILM_VIEW}"):
+        return
+    if name.startswith("Tracking/") != (kind == "tracked-volume"):
+        return                                              # the film's dataset has the film only; the image pages' have no film
+    if kind == "cho" and name != "Image Browser/Segmentation" and name != "Image Browser/Playground":
+        return
+    ctx = win._review._ctx
+    if name.startswith("Tracking/"):
+        viewer = ctx.widgets.get_or_none("_tr_viewer")
+        if viewer is None or not viewer.isVisible():
+            from review.features.tracking import controller as tracking
+
+            tracking.clear_focus(ctx)
+            tracking.set_focus(ctx, "A01", 6)
+            pump(qapp, 20, 450)
+    box = _side_toggle(ctx, name)
+    # On a phone the toggle lives in the ⚙ Controls sheet, not on the page: it is pressed there by the program (``click`` works on a
+    # control that is built and enabled), and the figure that replaces the image is what the stop measures.
+    assert box is not None and box.isEnabled() and (phone or box.isVisible()), (
+        f"{name}: the side-views toggle is not on the page, so there is nothing to tick")
+    before = side_inputs(ctx, name)
+    box.click()
+    wait_for_side_views(qapp, lambda: side_inputs(ctx, name), before, name)
+    yield name + SIDE_STOP
+    box.click()
     pump(qapp, 20, 300)
 
 

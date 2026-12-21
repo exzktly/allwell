@@ -664,7 +664,7 @@ def resolve_identity_column(df, *names: str) -> str | None:
 
 
 
-def cell_row_mask(rows, fov: Any, timepoint: Any, nucleus_id: Any):
+def cell_row_mask(rows, fov: Any, timepoint: Any, nucleus_id: Any) -> pd.Series | None:
     """Boolean ``Series`` over *rows* marking the cell ``(fov, timepoint, nucleus_id)``, ``None`` when *rows* has no nucleus-id
     column. The one rule a caller that looks one cell up in a well's table uses (Tracking's ``track_of``, the Cell Inspector's
     row): the field is compared normalised (:func:`normalize_fov`, so an address's ``"001"`` is the table's ``"1"`` and a table

@@ -626,10 +626,15 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     ),
     "gl": (
         (GL_FILES,),
-        # Two reaches no import graph follows: the canvas is imported inside a function (the vispy rule), and the window
-        # reads the Segmentation page's field through registry services, looked up by name (``image_browser.read_stack``).
+        # Two reaches the import graph does not make. The lane's tests reach the window and the Segmentation page's stack reader
+        # only through ``registry.py``'s service factories, which name a module and an attribute as strings, and the graph follows
+        # the names a changed definition's importers take, so a change inside ``canvas_view``, ``controller``, ``volume_compute``
+        # or ``_side_views_page.read_stack`` reached no roster file (measured: with these two patterns removed, each of those
+        # changes selected nothing). ``_view_3d_entry`` needs no pattern: the graph reaches it through the page builder the lane's
+        # child process drives. ``tests/test_gl_lane_triggers_cover_the_3d_view.py`` holds that every service the 3-D view calls
+        # resolves to a module these patterns match, and that each pattern still matches a file.
         _HARNESS + (r"^tests/requirements-gl\.txt$", r"^review/features/view_3d/[^/]+\.py$",
-                    r"^review/features/image_browser/review_image/_(side_views_page|view_3d_entry)\.py$"),
+                    r"^review/features/image_browser/review_image/_side_views_page\.py$"),
     ),
 }
 

@@ -589,9 +589,11 @@ def _flat_world(world, monkeypatch, pending_first=False, build_fails=False):
     field = np.linspace(0.5, 2.0, H5 * W5, dtype=np.float32).reshape(H5, W5)
     calls = []
 
-    def fake(ctx, channel, tp, well, on_ready, owner=None, *, wait=False):
+    def fake(ctx, channel, tp, well, on_ready, owner=None, stack_ref=None, *, wait=False):
         assert not wait, "the card waited for the field on the GUI thread"
         assert owner == "cell_inspector", owner                              # one waiter for the card, however often it asks
+        # the field is the cell's raw stack's (Q209): the card names that stack, so the page's one build of it is shared
+        assert str(getattr(stack_ref, "disk_path", "")) == str(world.raw_path), stack_ref
         calls.append(on_ready)
         wait = pending_first and len(calls) == 1
         return ("field", 1, 1), (None if wait or build_fails else field), False, wait
@@ -644,7 +646,7 @@ def test_a_saved_flat_field_figure_is_drawn_with_the_field_by_the_report(world, 
     field = np.linspace(0.5, 2.0, H5 * W5, dtype=np.float32).reshape(H5, W5)
     built, started = [], []
     monkeypatch.setattr(ri_collect, "_flatfield_setup", lambda *a, **k: (None, "key", "basic", "gfp", []))
-    monkeypatch.setattr(ri_collect, "flatfield_field_for", lambda *a, **k: built.append(a) or field)
+    monkeypatch.setattr(ri_collect, "flatfield_field_for", lambda *a, **k: built.append(k) or field)
     monkeypatch.setattr(ri_collect, "flatfield_field_async", lambda *a, **k: started.append(a) or (None, True))
     drawn = []
     real = renderer.export
@@ -653,6 +655,7 @@ def test_a_saved_flat_field_figure_is_drawn_with_the_field_by_the_report(world, 
                                   "channel": "gfp", "stage": "flatfield"})
     png, svg, reason = controller.render_saved(world.ctx, rec)
     assert reason == "" and png and len(built) == 1 and started == []       # built in place, nothing started on a worker
+    assert str(getattr(built[0].get("stack_ref"), "disk_path", "")) == str(world.raw_path)     # of the cell's raw stack (Q209)
     # page 0 of the raw crop holds two values (0 outside the disc, 10 in it); divided by a field that varies it holds many
     assert len(np.unique(drawn[0].data.intensity[0])) > 2
 
@@ -740,6 +743,62 @@ def test_a_flat_field_that_was_built_says_nothing_of_the_kind(world, monkeypatch
     card = _open(world)
     assert card._drawn is not None and card.message.isHidden()
     assert not any("could not be built" in t for t in _texts(card))
+
+
+@pytest.mark.parametrize("range_index", [None, [1, 3]], ids=["every plane", "planes 2 to 4"])
+def test_the_flat_field_stage_divides_by_the_runs_one_gaussian_field_of_the_stack_shared_with_the_page(world, range_index, monkeypatch):
+    """Q209 through the real ``flatfield_for_strips``: every plane is divided by the one Gaussian field the run built from the mean
+    of the planes it considered, the field the page builds and caches for that stack (one build for the page and the card), and
+    the headless report draws with the same field. Each plane's background is a gradient of its own strength, so each plane's
+    own estimate, the shown plane's and the mean of every page (when the run considered a range) all give other numbers."""
+    import tifffile
+
+    import pipeline.flatfield as ffc
+    from review.data import image_discovery as D
+    from review.data.cell_crop import padded_box
+    from review.features.cell_inspector import controller, renderer
+    from review.features.image_browser.review_image import collect as ri_collect
+    from scipy import ndimage as ndi
+    from tests.test_side_views_page import _run_gaussian_field
+
+    w = world
+    ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+    raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    block = w.ctx.state.dataset.pipeline_info["z"]
+    if range_index is not None:
+        block["range_index"] = range_index
+    w.ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "gaussian"}
+    w.ctx.state.review_image.image_source = "flatfield"
+    D.invalidate_decode_cache()
+    field = _run_gaussian_field(w.raw_path, block)
+    every_page = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    if range_index is not None:
+        assert not np.allclose(field, every_page, rtol=1e-4), "the fixture tells the range's mean from every page's"
+    _sz, sy, sx = ndi.find_objects((_labels() == 1).astype(np.uint8))[0]
+    r0, c0, r1, c1 = padded_box(sy, sx, (H5, W5))
+    want = np.stack([ffc.apply_flatfield(raw[k].astype(np.float32), field) for k in range(5)])[:, r0:r1, c0:c1]
+    for k in range(5):
+        own = ffc.apply_flatfield(raw[k].astype(np.float32), ffc.estimate_gaussian_flatfield(raw[k].astype(np.float32)))
+        assert not np.allclose(own[r0:r1, c0:c1], want[k], rtol=1e-4), f"the fixture tells plane {k}'s own field from the run's"
+
+    card = _open(w)
+    assert card._drawn is not None, card.message.text()
+    assert np.array_equal(card._loaded.data.intensity, want), "every plane is divided by the run's one field, to the byte"
+    ri = w.ctx.state.review_image
+    keys = [k for k in ri.flatfield_field_cache if "gaussian" in k]
+    assert len(keys) == 1, keys                                             # the stack's field, built once and cached
+    ref = card._raw[1]
+    token, shared, _estimate, pending = ri_collect.flatfield_for_strips(w.ctx, "gfp", "0", "A01", lambda: None, "page.strips",
+                                                                        stack_ref=ref)
+    assert not pending and shared is ri.flatfield_field_cache[keys[0]][0]   # the page's strips get the card's build
+
+    ri.flatfield_field_cache.clear()                                        # the report builds it again, on its own thread
+    drawn = []
+    real = renderer.export
+    monkeypatch.setattr(renderer, "export", lambda inp: drawn.append(inp) or real(inp))
+    _png, _svg, reason = controller.render_saved(w.ctx, type("Rec", (), {"params": card.params(), "title": "Cell 1"})())
+    assert reason == "" and np.array_equal(drawn[0].data.intensity, want) and not ri.flatfield_building
 
 
 # ── the review's fix round: restore, focus, the reads behind the picture, the ways in ───────────────────────────

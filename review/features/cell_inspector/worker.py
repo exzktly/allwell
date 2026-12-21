@@ -29,6 +29,9 @@ class Loaded:
     #: The Stage the cell was read at (the page's when it was asked for): what a saved picture of it records, never the
     #: page's Stage at the moment of saving.
     stage: str = "raw"
+    #: The brightness window the read was asked for (:func:`collect.read_cell`'s *lut*): the card compares it with the page's
+    #: window when the read lands, and draws the crop again in the page's if it moved meanwhile.
+    lut: object = collect.PAGE_WINDOW
 
 
 #: A neighbour is drawn as a wireframe, so a coarser mesh than the cell's own is enough.
@@ -74,4 +77,4 @@ def load(ctx, cell, channel: str, *, stage: str = "raw", with_track: bool = True
         track = track_of(ctx, cell)
     frames, ends_early = track if track is not None else (None, False)
     index = _index_in(frames, cell) if frames else None
-    return Loaded(data, mesh, meshes, left_out, frames, index, ends_early, neighbours, stage)
+    return Loaded(data, mesh, meshes, left_out, frames, index, ends_early, neighbours, stage, lut)

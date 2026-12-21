@@ -118,7 +118,9 @@ def render_saved(ctx, rec) -> tuple[bytes, bytes, str]:
         return b"", b"", collect.NOT_VOLUME_REASON
     stage, channel = str(p.get("stage") or "raw"), str(p.get("channel") or "")
     show_neighbours = bool(p.get("show_neighbours"))
-    flat = collect.flat_for(ctx, cell, channel, lambda: None, wait=True)[0] if stage == "flatfield" else None
+    flat = None
+    if stage == "flatfield":                  # the page's one field of the cell's raw stack (Q209), built here: no event loop
+        flat = collect.flat_for(ctx, cell, channel, collect.raw_ref(ctx, cell, channel), lambda: None, wait=True)[0]
     loaded = worker.load(ctx, cell, channel, stage=stage, with_track=False, flat=flat, neighbours=show_neighbours,
                          lut=saved_window(p))
     if isinstance(loaded, str):

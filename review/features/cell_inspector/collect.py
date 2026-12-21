@@ -49,8 +49,10 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     """``CellData`` for *cell* (a ``FocusedCell``) shown in *channel*, or a sentence saying why it cannot be drawn.
 
     *stage* is the page's Stage: ``corrected`` reads the run's corrected stack where it holds these planes (else the raw planes, and
-    says so, :data:`~review.domain.side_views.RAW_STRIPS`); ``flatfield`` divides *flat* (``(field, per_plane, failed)`` from :func:`flat_for`)
-    out of every raw plane exactly as the side views do (``side_views.flatfielded``); anything else reads the raw planes.
+    says so, :data:`~review.domain.side_views.RAW_STRIPS`); ``flatfield`` divides *flat* (``(field, estimate, failed)`` from
+    :func:`flat_for`) out of every raw plane exactly as the side views do (``side_views.flatfielded``): by the one field the
+    page built for the stack (Q209), or, where there is no stack field to build (no Z handling, one page), by the stack's own
+    estimate; anything else reads the raw planes.
 
     *lut* is the brightness window to draw in: a ``(lo, hi)`` shared window, ``None`` for the crop's own (automatic) one, or
     :data:`PAGE_WINDOW` (the default) for the channel's shared window as the page holds it now. The card reads the page's
@@ -91,10 +93,10 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     if corrected:
         tophat = frame_load.load_well_channel(ctx, cache, cell.well, lower, use_tophat=True)
         stack_ref = frame_load.match_image_ref(tophat, cell.fov, cell.tp)[0] if tophat else None
-    raw_ref = frame_load.match_image_ref(frame_load.load_well_channel(ctx, cache, cell.well, lower), cell.fov, cell.tp)[0]
+    raw = raw_ref(ctx, cell, channel, cache)
     if stack_ref is None or ImageRepository.page_count(stack_ref) != depth:
         note = sv.RAW_STRIPS if corrected else note
-        stack_ref = raw_ref
+        stack_ref = raw
     if stack_ref is None:
         return f"no {channel} image for this field and timepoint"
     stack = frame_load.field_stack(stack_ref)
@@ -103,7 +105,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     if stack.shape != labels.shape:
         return sv.MISMATCH
     if stage == "flatfield" and flat is not None:
-        stack = sv.flatfielded(stack, flat[0], flat[1])
+        stack = sv.flatfielded(stack, flat[0], estimate=flat[1])
         note = FLATFIELD_FAILED if flat[2] else note
     crop = stack[:, r0:r1, c0:c1].astype(np.float32)
     lab = labels[:, r0:r1, c0:c1]
@@ -124,17 +126,30 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
 FLAT_OWNER = "cell_inspector"
 
 
-def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:
-    """``((field, per_plane, failed), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the Segmentation
-    page's side views use (the Image Browser's ``image_browser.flatfield_for_strips`` service). *pending* is true while the page's field
-    is being built on a worker (*on_ready* runs when it lands); with *wait* (the headless report, which has no event loop) the service
-    builds the field on the calling thread and starts nothing on a worker, so a caller never draws an uncorrected plane for a
-    corrected one. Call it on the GUI thread unless *wait*. ``(None, False)`` in a build without the Image Browser, which has no
-    flat-field to apply."""
+def raw_ref(ctx, cell, channel: str, cache: dict | None = None):
+    """The raw stack member of *cell*'s field in *channel* (an ``ImgRef``), or ``None`` when the dataset has none: what the
+    flat-field Stage's one field of the stack is built from (Q209, :func:`flat_for`). Scans the well's files, so the card calls
+    it on a worker."""
+    from review.data import frame_load
+
+    lower = str(channel).strip().lower()
+    found = frame_load.load_well_channel(ctx, {} if cache is None else cache, cell.well, lower)
+    return frame_load.match_image_ref(found, cell.fov, cell.tp)[0]
+
+
+def flat_for(ctx, cell, channel: str, stack_ref, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:
+    """``((field, estimate, failed), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the
+    Segmentation page's side views use (the Image Browser's ``image_browser.flatfield_for_strips`` service), given the cell's raw
+    stack *stack_ref* (:func:`raw_ref`). A ``gaussian`` field is then the stack's one field from the mean of the planes the run
+    considers (Q209), built and cached once for the page and the card alike. *pending* is true while a field is being built on a
+    worker (*on_ready* runs when it lands); with *wait* (the headless report, which has no event loop) the service builds the
+    field on the calling thread and starts nothing on a worker, so a caller never draws an uncorrected plane for a corrected one.
+    Call it on the GUI thread unless *wait*. ``(None, False)`` in a build without the Image Browser, which has no flat-field to
+    apply."""
     got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, FLAT_OWNER,
-                             wait=wait, default=None)
+                             stack_ref=stack_ref, wait=wait, default=None)
     if got is None:
         return None, False
-    token, field, per_plane, pending = got
-    failed = not pending and field is None and not per_plane and token[0] == "field"     # a built-field method whose build gave nothing
-    return (field, per_plane, failed), bool(pending)
+    token, field, estimate, pending = got
+    failed = not pending and field is None and not estimate and token[0] == "field"     # a built-field method whose build gave nothing
+    return (field, estimate, failed), bool(pending)

@@ -7,7 +7,8 @@ read at the page's Stage and brightness as they are then, with the channel list 
 
 **Following the page (Q203).** While the card is the Detail tab's, it also follows the page's Stage, the channel's shared
 brightness window and the dataset's channel list: a change to the Stage or the channel list reads the cell again, and a
-change to the window draws the crop again in it (the crop is the cell's own, so no field is read for that). The window has a
+change to the window draws the crop again in it (the crop is the cell's own, so no field is read for that; while a read
+is on its way the change only moves the window it lands in, so dragging the page's brightness never restarts a read). The window has a
 dozen writers across the Image Browser, the Scatter popup and the Cell Browser and none of them announces it, so the card
 compares what it asked for with the page every :data:`FOLLOW_MS` while it is visible (three small values; no read unless one
 moved) rather than depending on each writer remembering to tell it. A picture records the Stage and window it was *read at*
@@ -84,8 +85,12 @@ class CellInspectorCard(QWidget):
         self._gap: str = ""
         #: ``(frames, ends_early)`` of the track on show (``worker.track_of``), kept across the steps along it.
         self._track: tuple | None = None
-        #: ``(stage, channels, window)`` of the page when the cell on show was last asked for (:meth:`_page_view`).
+        #: ``(stage, channels, window)`` of the page when the cell on show was last asked for (:meth:`_page_view`); a window
+        #: change while the read is on its way moves only the window here, and the read lands in it (:meth:`_landed`).
         self._asked: tuple | None = None
+        #: ``((well, fov, tp, channel), ImgRef | None)``: the raw stack the flat-field Stage's field is built from, found on a
+        #: worker once per cell and channel (``collect.raw_ref``), so the card asks the page's one field of that stack (Q209).
+        self._raw: tuple | None = None
         self._build_ui()
         self._follow = QTimer(self)
         self._follow.setInterval(FOLLOW_MS)
@@ -254,17 +259,11 @@ class CellInspectorCard(QWidget):
 
     def _rewindow(self, window) -> None:
         """Draw the crop on show in the channel's shared *window* (``None``: its own), without reading the field again."""
-        from dataclasses import replace
-
-        from review.data.cell_crop import display_window
-
         self._asked = (*self._asked[:2], window)
         loaded = self._loaded
         if loaded is None:
-            self.reload()                       # still reading: ask again with the new window
-            return
-        lo_hi, rule = display_window(loaded.data.intensity, window)
-        self._loaded = replace(loaded, data=replace(loaded.data, window=lo_hi, window_rule=rule))
+            return                              # still reading (or nothing to show): the read lands in this window (_landed)
+        self._loaded = _in_window(loaded, window)
         self._redraw()
 
     def on_show(self) -> bool:
@@ -286,6 +285,7 @@ class CellInspectorCard(QWidget):
 
         self.st.request += 1                                    # a read still on its way is for the last dataset: dropped
         self.cell, self._loaded, self._drawn, self._track, self._gap, self._asked = None, None, None, None, "", None
+        self._raw = None
         self.st.track_index = None
         self.figure.clear()
         self.canvas.draw_idle()
@@ -366,7 +366,11 @@ class CellInspectorCard(QWidget):
         self.message.setVisible(True)
         flat = None
         if stage == "flatfield":
-            flat, pending = collect.flat_for(ctx, cell, channel, lambda: self._flat_ready(request))
+            key = (cell.well, cell.fov, cell.tp, str(channel).lower())
+            if self._raw is None or self._raw[0] != key:
+                self._find_raw(request, key)
+                return                      # the raw stack is being found on a worker; _raw_found asks again
+            flat, pending = collect.flat_for(ctx, cell, channel, self._raw[1], lambda: self._flat_ready(request))
             if pending:
                 return                      # the page's field is being built; _flat_ready asks again when it lands
 
@@ -385,6 +389,23 @@ class CellInspectorCard(QWidget):
             lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat, neighbours=neighbours, track=track, lut=lut),
             on_done=_done, on_failed=_failed)
 
+    def _find_raw(self, request: int, key: tuple) -> None:
+        """Find the cell's raw stack (``collect.raw_ref``, a scan of the well's files) on a worker, then read the cell again."""
+        from core.worker_bridge import run_off_thread
+
+        cell, channel, ctx = self.cell, self.st.channel, self.ctx
+
+        def _found(ref, _request=request):
+            if _request == self.st.request and shiboken6.isValid(self):
+                self._raw = (key, ref)
+                self.reload()
+
+        def _failed(text, _request=request):
+            if _request == self.st.request and shiboken6.isValid(self):
+                self._landed(f"The cell could not be read: {text}")
+
+        self._bridge = run_off_thread(lambda: collect.raw_ref(ctx, cell, channel), on_done=_found, on_failed=_failed)
+
     def _flat_ready(self, request: int) -> None:
         if request == self.st.request and shiboken6.isValid(self):
             self.reload()
@@ -399,6 +420,8 @@ class CellInspectorCard(QWidget):
             self.message.setText(result[:1].upper() + result[1:] if result else result)
             self._refresh_track()
             return
+        if self._asked is not None and self._asked[2] != result.lut:
+            result = _in_window(result, self._asked[2])     # the page's window moved while the cell was read
         self._loaded = result
         self._track = (result.track, result.ends_early) if result.track else None
         self.st.track_index = result.track_index
@@ -596,6 +619,16 @@ class CellInspectorCard(QWidget):
             svg=svg, params=self.params(), default=None)
         if status:
             self.ctx.notify.set_status(str(status))
+
+
+def _in_window(loaded, window):
+    """*loaded* with its crop drawn in *window* (the channel's shared ``(lo, hi)``, or ``None`` for the crop's own): no read."""
+    from dataclasses import replace
+
+    from review.data.cell_crop import display_window
+
+    lo_hi, rule = display_window(loaded.data.intensity, window)
+    return replace(loaded, data=replace(loaded.data, window=lo_hi, window_rule=rule), lut=window)
 
 
 def _figure():

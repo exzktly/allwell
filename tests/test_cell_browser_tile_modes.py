@@ -784,3 +784,27 @@ def test_a_field_of_another_shape_is_not_divided_and_is_said(world, qtbot):
                      flat={("A01", "0", "gfp"): (np.ones((4, 4), np.float32), False)})
     qtbot.waitUntil(lambda: bool(done), timeout=20000)
     assert done[0]["flat_refused"] and not done[0]["flat_divided"]
+
+
+def test_a_gaussian_field_divides_each_whole_plane(world):
+    # ``gaussian`` estimates each plane's field from the whole plane, so the field's stack is divided once and then cropped.
+    from review.domain.side_views import flatfielded
+
+    cache = {tl.FLAT: {("A01", "0", "gfp"): (None, True)}}
+    tile = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel={"gfp": (0.0, 2.0)})
+    raw = tl.channel_stack(world.ctx, {}, "A01", "gfp", "F001", "0", False, None)[0]
+    divided = flatfielded(raw, None, True)
+    _, _, kept = tl._channel_stacks(world.ctx, cache, world.descriptor(SHAPED), ["gfp"], False, None)[0]
+    assert kept is None and cache.get(tl.FLAT_DIVIDED)
+    undivided = _strip(world, SHAPED)
+    assert [_green(sq) for sq in tile.squares] != [_green(sq) for sq in undivided.squares]
+    held = cache[tl._HELD][1]["gfp"][0]
+    assert np.array_equal(held, divided)
+
+
+def test_finishing_a_page_after_its_buttons_are_gone_raises_nothing(qtbot, page):
+    import shiboken6
+
+    ctx, _w = page
+    shiboken6.delete(ctx.runtime.cell_browser.generate_btn)
+    C._set_apply_busy(ctx, False)          # a page torn down while its last page composed: nothing to re-enable, and no error

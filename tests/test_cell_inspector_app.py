@@ -582,6 +582,31 @@ def test_a_right_click_on_a_nucleus_in_segmentation_opens_the_inspector_and_a_le
     assert "Cell 1" in _texts(card)
 
 
+def test_a_right_click_in_edit_mode_on_a_volume_excludes_the_nucleus_and_opens_no_inspector(world, monkeypatch):
+    """Edit mode keeps what any click on a nucleus did there: it excludes it, right-click included, on a whole-volume dataset
+    too. The inspector is reached outside Edit mode, or from the Cell Browser's *Inspect cell*."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from review.features.image_browser.review_image import controller as ri
+
+    ctx = world.ctx
+    assert ctx.features.query("cell_inspector.can_inspect", ctx, default=False), "the dataset is one the inspector draws"
+    label = ctx.runtime.review_image.label
+    scale = float(ctx.runtime.review_image.scale or 1.0)
+    pm = label.pixmap()
+    off_x, off_y = max(0, (label.width() - pm.width()) // 2), max(0, (label.height() - pm.height()) // 2)
+    ys, xs = np.nonzero(label._mask_arr == 1)
+    pos = QPointF((xs[0] + 0.5) * scale + off_x, (ys[0] + 0.5) * scale + off_y)
+    excluded = []
+    monkeypatch.setattr(ri, "set_review_cell_included", lambda c, fov, tp, nid, value: excluded.append((nid, value)))
+    ctx.state.review_image.include_edit_mode = True
+    ri.on_review_image_click(ctx, QMouseEvent(QEvent.MouseButtonRelease, pos, pos, Qt.RightButton, Qt.RightButton,
+                                              Qt.NoModifier), ri._logger)
+    assert excluded == [("1", "0")]
+    assert ctx.widgets.get_or_none("_cell_inspector_card") is None
+
+
 def _flat_world(world, monkeypatch, pending_first=False, build_fails=False):
     """The flat-field Stage with a field that differs from pixel to pixel; ``flatfield_for_strips`` is the page's one source."""
     from review.features.image_browser.review_image import collect as ri_collect

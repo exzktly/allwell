@@ -5,7 +5,7 @@ Both take effect at once, so the store's ``write`` hands each to the card, which
 (``CellInspectorCard.channel_chosen`` / ``neighbours_chosen``). The channel's entries are the open dataset's channels
 as the card last listed them (``cell_crop.popup_channels``, refreshed each time a cell is shown).
 
-Not specs: the turn buttons, *Back*, the track steps and *Save to Saved Plots* / *Show in Scatter*, which are commands
+Not specs: the turn buttons, *Back*, the track steps and *Save to Saved Plots* / *Show in Scatter Plot*, which are commands
 of the card rather than settings."""
 
 from __future__ import annotations

@@ -109,9 +109,48 @@ def test_every_called_service_key_is_declared():
     )
 
 
+#: Services addressed by a key the caller builds rather than writes: a declared key ending in one of these suffixes is
+#: called by the function named, which builds ``<feature>.<suffix>`` from a value it holds. Each entry says why the key
+#: cannot be a literal; :func:`test_each_computed_key_is_built_where_the_roster_says` holds the function to it.
+COMPUTED_KEY_SUFFIXES: dict[str, tuple[str, str, str]] = {
+    ".render_saved": (
+        "review/features/saved_plots/controller.py", "render_service_for",
+        "Saved Plots draws a record through the service of the feature that saved it, named from the record's tab; it "
+        "cannot name the feature itself, or every feature that saves its own drawing would be a literal in Saved Plots"),
+    ".restore_saved": (
+        "review/features/saved_plots/controller.py", "restore_service_for",
+        "Saved Plots' Restore hands a record to the feature that saved it, named from the record's tab, for the same "
+        "reason as render_saved"),
+}
+
+
+def _built_suffixes(path: str, function: str) -> set[str]:
+    """The suffixes the f-strings inside *function* of *path* end in (``f"{x}.render_saved"`` gives ``.render_saved``)."""
+    from pathlib import Path
+
+    tree = parse_source(Path(__file__).resolve().parents[1] / path)
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == function:
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.JoinedStr) and sub.values and isinstance(sub.values[-1], ast.Constant):
+                    found.add(str(sub.values[-1].value))
+    return found
+
+
+def test_each_computed_key_is_built_where_the_roster_says():
+    """A roster entry describes a real call: its function builds a key ending in the suffix, and some feature declares one."""
+    declared = _declared_keys()
+    for suffix, (path, function, why) in COMPUTED_KEY_SUFFIXES.items():
+        assert why, suffix
+        assert suffix in _built_suffixes(path, function), f"{path}::{function} builds no key ending {suffix!r}"
+        assert any(k.endswith(suffix) for k in declared), f"no feature declares a {suffix!r} service: delete the entry"
+
+
 def test_every_declared_service_is_called():
     declared = _declared_keys()
     called = set(_called_keys())
+    called |= {k for k in declared if any(k.endswith(suffix) for suffix in COMPUTED_KEY_SUFFIXES)}
 
     unused = sorted(declared - called)
     assert not unused, (

@@ -6467,6 +6467,14 @@ everything core used to hard-code:
   catches the service left behind by a rewritten call site, which would
   otherwise sit there looking like live wiring.
 
+  A key built at run time cannot be read off a call: Saved Plots finds a
+  tab's `render_saved` and `restore_saved` by a key it computes from the tab's
+  name. Such keys are a roster in that test (`COMPUTED_KEY_SUFFIXES`), each
+  suffix with the function that builds it and a written reason; a declared key
+  ending in a rostered suffix counts as called, and a second test holds that
+  the named function really builds that suffix, so the roster cannot outlive
+  the call.
+
 `parent` links a sub-leaf to its composite container (Plotting / Image Browser /
 Home); `registry.sub_leaves(parent)` enumerates a container's
 sub-tabs from the descriptor list, so a container never hard-codes its leaf names
@@ -19242,9 +19250,9 @@ its input.
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
   XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus; it is a band control spec (`review/features/preview/controls.py`, `side_follow`, on `ReviewImageState.side_follow`) rendered by `_side_views_page.build` through the page's `_review_image_binder`, offered only while the side views are shown (the binder is refreshed whenever `set_shown` changes that).
 - **The per-cell 3-D inspector (`review/features/cell_inspector/`).** A descriptor with no rail entry, group or parent, offering
-  services `cell_inspector.open`, `.can_inspect`, `.render_saved` and `.restore_saved`; Segmentation (right-click,
-  `_navigate.inspect_on_right_click`, which answers whether the inspector opened, so a right-click that opened nothing goes on to
-  the click's focus or exclusion), the Cell Browser tile menu (`_CellThumb.contextMenuEvent`; the tile's press visits the cell on
+  services `cell_inspector.open`, `.can_inspect`, `.render_saved` and `.restore_saved`; Segmentation (right-click outside Edit mode,
+  `_navigate.inspect_on_right_click`, asked only after `on_review_image_click` has handled Edit mode, where any click excludes the
+  nucleus; it answers whether the inspector opened, so a right-click that opened nothing goes on to the click's focus), the Cell Browser tile menu (`_CellThumb.contextMenuEvent`; the tile's press visits the cell on
   the left button only), the Cell Browser band's *Inspect cell* (the `inspect_cell` spec in `cell_browser/controls.py`, visible only
   while a cell is focused and `cell_inspector.can_inspect` answers true; on a phone it is in the page's Controls sheet, the
   visible way in where a right-click is only the remote-desktop viewer's undiscoverable gesture) and the Scatter popup's *Inspect
@@ -19257,10 +19265,12 @@ its input.
   `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `inspector_view.FOLLOW_MS`
   compares `_page_view()` (the Stage, the channel list from `cell_crop.popup_channels`, the chosen channel's shared window) with
   what the last read asked for (`_asked`). A Stage or channel-list change reads the cell again (refilling the Channel list first);
-  a window change alone re-windows the loaded crop on the GUI thread (`_rewindow`, `cell_crop.display_window` over a crop of a few
-  thousand voxels) with no read. A hidden card stops its timer and catches up on `showEvent`. `worker.Loaded` records the Stage the
+  a window change alone re-windows the loaded crop on the GUI thread (`_rewindow`, `_in_window`: `cell_crop.display_window` over a
+  crop of a few thousand voxels) with no read. A window change while a read is in flight only updates `_asked`, so a brightness
+  drag never restarts the read; `_landed` puts the result into the window last asked for when it differs from the one the read
+  was given (`worker.Loaded.lut`). A hidden card stops its timer and catches up on `showEvent`. `worker.Loaded` records the Stage the
   picture was read at, and `params()` files that Stage and the window the crop was drawn in (`window`, `window_rule`), never the
-  page's value at save time, so a record always describes the picture saved. **Back** gives the tab back what it held, lent the way it was (`Inspector.tabFilled`). **Show in Scatter** calls
+  page's value at save time, so a record always describes the picture saved. **Back** gives the tab back what it held, lent the way it was (`Inspector.tabFilled`). **Show in Scatter Plot** calls
   `scatter.show_cell` (`features/scatter/controller.py`: focus the cell, bring up the Scatter Plot, switch a per-well plot to one
   point per cell and say so with `SWITCHED_TO_CELLS`, redraw, paint the focus ring, and answer `NOT_PLOTTED` when no ring was
   drawn); the page change gives the Detail tab to the Scatter's page, so the card lends itself again with no Back.
@@ -19271,7 +19281,10 @@ its input.
   `core.worker_bridge.run_off_thread` (a request counter drops a stale result). The worker meshes the touching cells only while
   *Show neighbours* is on (turning it on reads again), and a track read once (`tracking.track_frames`) is passed back in for every
   step along it. On the flat-field Stage the card asks `collect.flat_for` on the GUI thread, which asks the Image Browser's
-  `image_browser.flatfield_for_strips` service (`review_image.collect.flatfield_for_strips`: the field the side views divide by;
+  `image_browser.flatfield_for_strips` service (`review_image.collect.flatfield_for_strips`: the field the side views divide by,
+  named by the cell's raw stack, `collect.raw_ref`, found once per well, field, timepoint and channel on a worker and cached on the
+  card as `_raw`, so a `gaussian` field is the page's one field of that stack, from the mean of the run's considered planes, and
+  one build serves the page and the card;
   the card waits while the page builds it off the GUI thread, and the report passes `wait=True`, which builds it once on the calling
   thread and starts no worker build) and the worker applies
   `side_views.flatfielded` to the raw stack (a built-field method whose build gave nothing is `failed`: the planes stay raw and
@@ -19291,7 +19304,9 @@ its input.
   (`inspector_compute.centroid_row`: `centroid_z_um`, else `centroid_z_index` shown as a 1-based plane number); the plane the XY
   cut is drawn on is the viewer's choice and is said in a sentence after the values (`inspector_compute.centre_note`), never as a
   run value. The surface's scale bar and the Tracking film's share one rule, `review/domain/scale_bar.py` (`SCALE_BAR_UM`,
-  `largest_bar`, `bar_label`); each passes its own fit (half the surface's extent, a third of the film's window).
+  `largest_bar`, `bar_label`); each passes its own fit (half the surface's extent, a third of the film's window). The rule's test
+  (`tests/test_scale_bar_rule.py`) imports only the domain module; each page's use is tested in a file of its own feature's
+  profile glob (`test_tracking_film_scale_bar.py`, `test_cell_inspector_scale_bar.py`), so removing either page removes its half.
   `renderer.export` is the saved picture: drawn offscreen at `FIG_W_IN` by `figure_height_in` at `SAVED_DPI`, with no interaction
   hint and no stepper line, by the card's *Save to Saved Plots* and by `controller.render_saved` (the headless report) alike, so
   the two are one drawing. `controller.restore_saved` is Saved Plots' *Restore* for such a record: it opens the card on the record's cell at its

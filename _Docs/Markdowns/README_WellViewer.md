@@ -9239,8 +9239,9 @@ or a two-finger tap), which nothing on the screen tells you about, so the visibl
 button and the Cell Browser's **Inspect cell**, which is in the page's ⚙ Controls sheet. A right-click on a dataset of 2-D images
 does what it always did (it picks the nucleus), and such a dataset offers no Inspect cell.
 
-On a whole-volume dataset, a right-click on a nucleus in Segmentation's **Edit** mode (the include / exclude editing) opens the
-inspector on it too, rather than excluding it; a left-click still excludes or includes the nucleus as before.
+In Segmentation's **Edit** mode (the include / exclude editing) a click on a nucleus excludes it, a right-click included, on a
+whole-volume dataset as on any other: Edit mode opens no inspector. Leave Edit mode to inspect a cell from Segmentation, or use the
+Cell Browser's **Inspect cell**.
 
 The card shows, top to bottom: the cell's crop cut through its centre (XY, XZ and YZ, the Z stretched to true scale where the run
 recorded the plane spacing); a surface drawn from its measured mask, labelled with its scale bar (*Scale bar: 5 µm*), that you turn
@@ -9253,19 +9254,21 @@ Then comes the brightness the picture is drawn in, in the Scatter popup's words 
 GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell*). **Show neighbours** draws the cells that touch
 it as a faint wireframe (they are hidden while you drag, so the cell turns smoothly, and drawn again when you let go).
 **Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
-Stage divides the same field out of every plane as the side views do; if the field could not be built, the planes are drawn without
+Stage divides every plane by the one field the side views use for that stack, built from the mean of the planes the run
+considered, so a run limited to a range of planes gets the field of that range; if the field could not be built, the planes are drawn without
 it and the card, the status line and the strips say *Shown without the flat field: it could not be built.*).
 
 The card follows the cell you focus anywhere in the app: while it is on the Detail tab, picking another cell on Segmentation, in the
 Cell Browser, on the Scatter Plot or on the track shows that cell. It follows the page as well while it is shown: changing the
 **Stage** reads the cell again at the new Stage, changing the channel's brightness (its LUT) draws the cell again in the new window
-at once, and a channel added to or removed from the dataset appears in or leaves the **Channel** list. While another pick holds the
+at once (a change made while the cell is still being read waits for that read and is drawn in the last window you set, without
+reading the cell again), and a channel added to or removed from the dataset appears in or leaves the **Channel** list. While another pick holds the
 Detail tab the card reads nothing; it catches up when it is shown again. Opening another dataset empties the card.
 
 On a tracked dataset **‹** and **›** step the card along the cell's track (*Frame 3 of 12*); a timepoint where the track has no cell
 says so, and the card says *Track ends at t …* on a track's last frame only when that is before the movie's last timepoint. A step
 onto a cell no longer in the segmentation says so and keeps the buttons, so you can step back. **Back** returns the tab to what it
-held. **Show in Scatter** takes you to the Scatter Plot with the cell ringed, and the card stays on the Detail tab there (with no
+held. **Show in Scatter Plot** takes you to the Scatter Plot with the cell ringed, and the card stays on the Detail tab there (with no
 Back: what it replaced belonged to the page you left). If the Scatter was drawing one point per well it is switched to one point per
 cell and the status line says so; a cell the plot does not draw is named (filtered out, or its well is not selected), as is a cell whose id is not a number
 (*This cell's id is not a number, so Scatter cannot find it.*).
@@ -9274,7 +9277,9 @@ cell and the status line says so; a cell the plot does not draw is named (filter
 turned it to, together with the channel, the Stage and the brightness window the picture was actually read and drawn at (if you
 change the Stage and save before the card has read the cell again, the record names the Stage of the picture you saved, not the
 page's new one). **Restore** in Saved Plots opens the card on that cell at that angle, channel and *Show neighbours*, even when that
-cell is already on show, and changes nothing else: your gates and selections stay as they are. The PowerPoint export always places
+cell is already on show, and changes nothing else: your gates and selections stay as they are. The restored card is read at the
+Stage and brightness the page has now, not the ones saved with the record, because the card follows the page; the picture as saved is the one
+in the Saved Plots gallery, and setting the page's Stage and brightness back before restoring reads the cell as it was saved. The PowerPoint export always places
 the saved picture as it was saved and never redraws it, so export stays fast (a mask corrected since then shows on the slide only
 once you save the cell again; a saved picture that somehow has no vector copy is placed as its PNG). The headless report redraws
 it from the cell's current mask at the saved angle, channel, Stage and brightness window, and a cell that is no longer in the

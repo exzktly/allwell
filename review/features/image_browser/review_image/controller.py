@@ -139,13 +139,12 @@ def on_review_image_click(ctx, event, logger) -> None:
     nid = int(mask_arr[y, x])
     if nid <= 0:
         return
-    fov_menu = ctx.runtime.review_image.fov_menu or ctx.widgets.get_or_none("_preview_fov_cb")
-    fov = fov_menu.currentText().strip() if fov_menu is not None else ""
-    tp = tp_cb.currentText().strip() if (tp_cb := ctx.runtime.review_image.tp_cb) is not None else ""
-    if _navigate.inspect_on_right_click(ctx, event, fov, tp, nid): return  # noqa: E701 (the file's line budget only moves down)
+    fov, tp = _navigate.shown_field(ctx)
     if ctx.state.review_image.include_edit_mode:
         set_review_cell_included(ctx, fov, tp, str(nid), "0")
         ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}." + volume_view.delete_note(ctx, fov, tp, nid))
+        return
+    if _navigate.inspect_on_right_click(ctx, event, fov, tp, nid):
         return
     from review.core.cell_focus import focus_cell
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)

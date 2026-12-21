@@ -58,7 +58,7 @@ ROTATE_LEFT = "Rotate left 45°"
 ROTATE_RIGHT = "Rotate right 45°"
 RESET_VIEW = "Reset view"
 SHOW_NEIGHBOURS = controls.SHOW_NEIGHBOURS
-SHOW_IN_SCATTER = "Show in Scatter"
+SHOW_IN_SCATTER = "Show in Scatter Plot"
 READING = "Reading the cell…"
 #: How often, in milliseconds, a visible card compares the page's Stage, window and channels with what it read at.
 FOLLOW_MS = 400

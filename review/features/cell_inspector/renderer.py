@@ -53,10 +53,9 @@ class InspectorInputs:
     show_hint: bool = False
 
 
-def _text(fig, x: float, y: float, s: str, **kw):
-    kw.setdefault("color", theme.Colors.text_secondary)
-    kw.setdefault("fontsize", theme.PlotType.small)
-    return fig.text(x, y, s, **kw)
+def _text(fig, x: float, y: float, s: str, *, color: str | None = None, fontsize: float | None = None, **kw):
+    """A line of the figure's text, in the secondary text ink and the small plot size unless the caller names its own."""
+    return fig.text(x, y, s, color=color or theme.Colors.text_secondary, fontsize=fontsize or theme.PlotType.small, **kw)
 
 
 def _xy_rgb(data: ic.CellData) -> np.ndarray:

@@ -2489,7 +2489,7 @@ review/
 │   ├── lazy.py                       ← call-time proxy so core never imports a feature
 │   ├── frame_render.py               ← build_frame_rgb: one frame + label mask → RGB; tint_rgb (the Tint rule)
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
-│   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, failures remembered
+│   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -6187,13 +6187,23 @@ CSV.
 
 **Side views mode** (`side_views_panel.py`, "Segmentation (side views)") exports the Segmentation page's figure
 (`core/side_views_figure.draw_side_views`) for each export group's wells, one file per field (well, field, timepoint) and one CSV per run, `CSV_NAME`
-(`COLUMNS`: group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file), written with the last group into the
+(`COLUMNS`: group, well, field, timepoint, plane, mode, z_stretch, um_per_plane, lut_lo, lut_hi, note, file), written with the last group into the
 same staging, so it is committed with the figures or not at all; `um_per_plane` is the recorded Z step even when the pixel size is not, as on
-the figure. The choices the page offers are fixed:
-the strips are `side_views.MAX` over `whole(width, height)`, the crosshair is the field's centre, the XY panel is the plane the run measured
+the figure, and a field without a known scale has the figure's own head line as its note (`side_views.stretch_lines`: `Z spacing unknown`,
+or `PIXEL_SIZE_UNKNOWN` when a Z step is recorded and the pixel size is not). When every group's fields hold one plane, no figure is drawn,
+the batch runner discards the staging, and the CSV is written alone afterwards (`_drew_any` / `_failed`), so the run still says which fields
+it left out. The choices the page offers are fixed:
+the strips are `side_views.MAX` over `whole(width, height)`, so no crosshair is drawn and no `x · y` readout printed
+(`SideInputs.crosshair=False`; the corner still names the plane, `plane_readout`), the XY panel is the plane the run measured
 (`frame_load.resolve_frame(...).measured_index`; a whole-volume run has none, so it is the maximum over the planes and the corner says so,
 `XY_PROJECTED`), named in the corner through `SideInputs.note`; the stretch is `plan_stretch`'s on a figure laid out at 1000 x 650 pixels
-(`FIGSIZE` at `LAYOUT_DPI`, saved at the Format's resolution), printed on every file and recorded in the CSV. One field's stack is read at a
+(`FIGSIZE` at `LAYOUT_DPI`, saved at the Format's resolution), printed on every file and recorded in the CSV. Every field of a run is
+drawn in one display range and one tint, read once when the run starts: the Segmentation page's Brightness for the channel
+(`ImageViewState.lut_by_channel`, `_page_window`) and its LUT (`ReviewImageState.tint_color`, `_page_tint`, white when unset), or, when the
+page has saved no range for the channel, the first field's measured plane's minimum and maximum, kept for the rest of the run; the range is
+recorded per row as `lut_lo` / `lut_hi`. The figure is drawn for a file (`SideInputs.publication=True`: `theme.CPub`'s white page and
+inks) and its axes carry `side_views_figure.OWN_STYLE_ATTR`, which `plot_style.apply_export_style_prefs` skips: the figure is images laid
+out around its own measured tick labels, so the batch's type sizes, grid and limits would break it. One field's stack is read at a
 time (`frame_load.field_stack`), on the GUI thread as every mode's run is, with `QApplication.processEvents` and the status line
 (`field i of n`) after every field rather than every group; each well's fields are listed once per run (`_listing`, kept in `_scan` by the
 count and reused by the export) and a field of one plane is a CSV row with `ONE_PLANE_NOTE` and no figure; an unreadable stack fails the run
@@ -19261,7 +19271,9 @@ its input.
   which `store_reference` bumps each time a field is filed, so a field rebuilt under the same key re-corrects the planes, where an `id()` could
   be reused by a new array after the old one was collected; the live frame's memo is keyed the same way); its job runs
   `process_microscopy.correct_single_frame` on each plane on a worker, asking `StackReader.superseded` between planes and giving up
-  (`SUPERSEDED`) once a newer setting is wanted, so a radius box stepped through ten values runs at most the first and the last. While it runs
+  (`SUPERSEDED`) once a newer setting is wanted or the reader was cleared (`StackReader.inflight` names the generation on the worker, and a
+  job whose generation a `clear` has moved past stops at its next step; a request made meanwhile waits for it, so two corrections never run
+  at once), so a radius box stepped through ten values runs at most the first and the last. While it runs
   the strips and the status line say `correcting_sentence` (`Correcting every plane of the stack for the side views…`, with `(about N s)` when
   `CORRECTION_S_PER_MVOXEL`, measured on 2048 x 2048 planes, puts it above five seconds: about 35 s for Sliding disk on 11 planes). The raw
   stack (90 MB a channel at 11 x 2048²) and the corrected one (185 MB, float32) are kept only while the strips are drawn: `sync` calls
@@ -19270,9 +19282,11 @@ its input.
   corrected) the strips are the raw planes and the corner says the shared `side_views.RAW_STRIPS`. With the live segmentation on the corner says `LIVE_NO_VOLUME`: the
   strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
   label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
-  the decode door (`frame_load.field_stack` of an `ImgRef` to its path) and states no pixel size, so its strips print `Z spacing unknown`, followed by `true: X µm per plane` when the
-  file records its Z step (`StackSource.z_step_um`). A click on the XY axes (a press and release within the platform's drag distance, `QApplication.startDragDistance`) sets the crosshair
-  (`side_x` / `side_y`) and lets the region follow it again; a drag pans the region (`PlaygroundState.side_centre`, the drag's start held in
+  the decode door (`frame_load.field_stack` of an `ImgRef` to its path) and states no pixel size, so its strips print `Z spacing unknown`, or,
+  when the file records its Z step (`StackSource.z_step_um`), `Pixel size unknown: planes drawn ×N` followed by `true: X µm per plane`
+  (`side_views.PIXEL_SIZE_UNKNOWN`: the step is known, so it is the pixel size the scale waits on). A click on the XY axes (a press and release within the platform's drag distance, `QApplication.startDragDistance`) sets the crosshair
+  (`side_x` / `side_y`) and lets the region follow it again; a drag pans the region (`PlaygroundState.side_centre`, held by `side_views.clamp_centre` where the region can still centre on it, so a
+  drag past the image's edge stops there and a drag back moves the region at once; the drag's start held in
   `ctx.runtime.playground.side_drag`); a hover shows the pixel's value as a tooltip (`controller.pixel_text`, the image label's own text);
   the wheel zooms the region, Shift + wheel steps the Z bar (`z_bar_view.scrub_from_scroll`); the Z-bar listener treats the page
   as shown while the side canvas is (`zbar_view.z_view_listener`), so `.` steps the plane line while the image label is hidden. The status

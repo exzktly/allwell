@@ -30035,6 +30035,29 @@ help while `qtbot` still holds the app).
    them against its own `importer` / `compute` fixture, so every case still runs
    against each copy.
 
+13. **A test leaves phone layout and the palette as it found them.** Three process-wide pieces of state survive a test
+    that changes them: `core.phone_layout`'s flag, the touch unit `ui.theme` adds to the application style sheet, and the
+    colour tokens on `ui.theme.Colors` (the active palette). `phone_layout.set_on(False)` clears only the flag; the touch
+    unit is dropped by `PhoneShell.set_on(False)` (it restyles the application). A test that ended with the bare flag reset
+    left the phone sheet on, and the files run after it on the same worker were laid out under phone padding (a button row
+    needing 395 px where 264 were free) while passing alone, so the failures appeared in about fourteen victims, files away
+    from the cause. The palette leaked the same way: `theme.apply_theme("grey")` or `ui.palette_setting.apply_startup_palette()`
+    from a fixture that never applied `blue` again left `Colors.canvas` at `#141618`, and `test_tracking_editor_canvas.py`
+    (which reads the blue baseline `#0B0F17` at import) failed twice in a lane while passing alone.
+    `tests/conftest.py::_a_test_leaves_the_layout_as_it_found_it` (autouse, per test) reads the flag, the touch unit and a
+    shallow copy of the colour tokens at the start and the end of every test, fails the test that changed them with its
+    node id and the before and after values (the first few tokens that differ, `canvas` first), and restores the desk and
+    the starting palette (tokens set back directly, no theme hooks fired, then `theme.refresh_legacy_palette()`) so one
+    leak is one failure. It is relative to the start so a module fixture that holds phone layout or a palette for a whole
+    file is not reported against each test, and `_a_file_leaves_the_desk_layout` (autouse, per file) asserts at the end of a
+    file that phone layout is off, the touch unit unset and the palette the one the file started with, for what a module
+    fixture's own cleanup missed. The per-test cost is a few `sys.modules` lookups, two attribute reads and one ~10 µs copy
+    of the tokens, no string compared (no 74 KB sheet is hashed); a module nobody imported cannot have changed.
+    `tests/test_a_test_leaves_the_layout_as_it_found_it.py` runs real tests under the re-exported fixtures in a subprocess
+    and holds the outcomes, the grey-palette leak included. A fixture that stubs a module's function patches it with
+    `monkeypatch`, never by assigning to the module (`tests/_zstack_phone_pages.py` assigned `tab_view.playground_repopulate_dropdowns`
+    and left the Playground dock unpopulated for every later test on the worker).
+
 **The slow lane runs on demand, not on PRs and not on a schedule** —
 `.github/workflows/slow-lane.yml`, six round-robin shards plus eight runners for the
 every-page test (below), dispatched by hand from

@@ -1202,6 +1202,15 @@ below answers one of those mistakes.
 8. **Estimate from the measured rate, including the failure rate.** ETAs given that night assumed rows would pass their
    next review, while the record showed nearly every review rejecting. Take round durations and the bounce rate from the
    agents' recorded run times and the state log, give a range, and say what moved it since the last estimate.
+9. **A status update has one shape.** When the user asks for status, or a scheduled status check-in fires, answer in
+   this form and no other. Give every time in the user's time zone (Pacific for this user). Open with a single line,
+   "Status at <time>:". Then a table with one row per tracker row that is in progress or waiting, plus the finished
+   rows since the last update, with the columns **Row** (its id and a few words naming it), **Where it is** (the step
+   and any commit, measured, never remembered), **Next** (the step after it, with its usual duration) and **Expected**
+   (a time or time range). Paused rows get one line naming their hand-off branch. Under the table, a **Machine
+   state** list: the test-gate slots, the disk free, and the backup loop's last pass. End with one line on what a
+   rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
+   reports and the record at the moment of writing.
 
 ## 7. Diagnosing a wrong number
 

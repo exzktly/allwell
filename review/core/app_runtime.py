@@ -29,6 +29,8 @@ Deliberately NOT serialized: ``persistence/`` must never touch ``AppRuntime``
 
 from __future__ import annotations
 
+from review.core import thread_scoped
+
 
 class _AppAttrStore:
     """A dict-like *view* over an object's attributes (``get`` → ``getattr``,
@@ -70,11 +72,21 @@ class _FeatureRuntime:
         object.__setattr__(self, "_store", store)
         object.__setattr__(self, "_prefix", prefix)
 
+    #: Any field may be shown differently to one thread (``review.core.thread_scoped``): Batch Export's Scatter figure
+    #: sets the page's axis columns for the length of one draw, on its worker thread.
+    THREAD_SCOPED = thread_scoped.ANY
+
     def __setattr__(self, name: str, value) -> None:
+        if thread_scoped._live and thread_scoped.assign(self, name, value):
+            return
         self._store[f"{self._prefix}{name}"] = value
 
     def __getattr__(self, name: str):
         # Only reached for names not in __slots__ — i.e. the runtime fields.
+        if thread_scoped._live:
+            hit, value = thread_scoped.lookup(self, name)
+            if hit:
+                return value
         return self._store.get(f"{self._prefix}{name}")
 
 
@@ -263,7 +275,7 @@ class AppRuntime:
         # current frame identity key (``ctx.runtime.playground.frame_key`` <->
         # ``app._playground_frame_key``), the reference-field worker bridge
         # (``.ref_bridge``), the live-StarDist worker bridge (``.seg_bridge``),
-        # and the pan-drag origin tuple (``.pan_drag``). Live session objects the
+        # the pan-drag origin tuple (``.pan_drag``) and the side views' press on the image (``.side_drag``). Live session objects the
         # Playground controller reads/writes, never persisted.
         object.__setattr__(self, "playground", _FeatureRuntime(s, "_playground_"))
         # Home's sub-tab notebook (prefix ``_home_``): the ``QTabWidget`` itself

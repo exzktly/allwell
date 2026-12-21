@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+import weakref
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +24,7 @@ import shiboken6
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from review.core.side_views_load import weakly
 from review.domain import side_views as sv
 from review.features.image_browser.review_image import _view_3d_entry
 from review.features.image_browser.review_image.collect import (
@@ -118,12 +120,21 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
         with swallow("Side views: redrawing after the mode changed failed", level=logging.WARNING):
             redraw(ctx)
 
+    # The form registry keys its callables weakly on ``note_item``, so the callable may hold neither it (its own key: the entry
+    # would never be dropped) nor the context, which reaches it through the widget registry; either kept a closed shell alive
+    # for the process (tests/test_a_closed_shell_is_freed.py).
+    note_ref, ctx_ref = weakref.ref(note_item), weakly(ctx)
+
     def phone_form(phone: bool) -> None:
-        ri.side_phone = bool(phone)
-        note_item.setVisible(bool(phone) and ri.side_views)
-        if ri.side_views:
+        held, live = note_ref(), ctx_ref()
+        if held is None or live is None or not shiboken6.isValid(held):
+            return
+        state = live.state.review_image
+        state.side_phone = bool(phone)
+        held.setVisible(bool(phone) and state.side_views)
+        if state.side_views:
             with swallow("Side views: redrawing for the phone form failed", level=logging.WARNING):
-                redraw(ctx)
+                redraw(live)
 
     btn.toggled.connect(toggled)
     mode.currentIndexChanged.connect(mode_changed)
@@ -301,7 +312,7 @@ def _fields_for_channel(ctx, well: str, fov: str, tp: str, channel: str) -> _Fie
 
 
 def _flat_plan(ctx, f: _Fields, on_ready=None, owner=None) -> tuple:
-    """``(token, field, per_plane, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
+    """``(token, field, estimate, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
     the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``. While the field is being built,
     *on_ready* is registered as *owner*'s waiter (``collect.flatfield_field_async``) and runs when the build lands; by default
     that is the page's own redraw, as ``"page.strips"``."""
@@ -310,14 +321,28 @@ def _flat_plan(ctx, f: _Fields, on_ready=None, owner=None) -> tuple:
     channel = f.channel or str(ctx.state.channel.active_image_channel or "")
     if on_ready is None:
         on_ready, owner = (lambda: _on_flat_ready(ctx)), "page.strips"
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, on_ready, owner)
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, on_ready, owner, stack_ref=f.stack_ref,
+                                measured=_measured_read(ctx, f, channel))
+
+
+def _measured_read(ctx, f: _Fields, channel: str) -> ZRead | None | bool:
+    """The read of the frame the run measured this field on (``frame_load.read_for_field`` under ``ZView.MEASURED``), whose
+    Gaussian estimate is the field a run other than a whole volume divided the field by; ``False`` when a best-focus field has no
+    recorded plane (the measured view then shows no frame, so no strips are drawn to divide). ``None`` for a whole volume, whose field is the stack's own (Q209) and needs no frame named."""
+    from review.data.frame_load import base_channel, read_for_field
+    from review.data.volume_mask import is_volume
+    from review.domain.z_view import ZView
+
+    if is_volume(ctx):
+        return None
+    return read_for_field(ctx, ZView.MEASURED, f.well, base_channel(channel.upper()).strip().lower(), f.tp, f.fov)
 
 
 def _flat_failure(ctx, flat: tuple) -> str:
     """Why the flat-field of *flat* (a :func:`_flat_plan`) could not be built, ``""`` when it was, or none was asked for. A failed
     build is cached as ``(None, reason)`` under the token's key, and the planes are then drawn as read."""
-    token, field, per_plane, pending = flat
-    if not token or token[0] != "field" or field is not None or per_plane or pending:
+    token, field, estimate, pending = flat
+    if not token or token[0] != "field" or field is not None or estimate or pending:
         return ""
     entry = ctx.state.review_image.flatfield_field_cache.get(token[1])
     return str(entry[1] or "") if entry else ""
@@ -359,46 +384,34 @@ def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
     return stack, labels, (np.unique(labels) if labels is not None else None)
 
 
-def _data(ctx, f: _Fields) -> tuple | str | None:
-    """``(stack, labels, ids)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
-    saying why not while they are being read or cannot be. A read is started once per key: the redraw it ends with finds the
-    result (or the failure, remembered in ``side_failed``) and starts nothing."""
-    from core.worker_bridge import run_off_thread
-    from review.data import volume_mask
+def reader(ctx):
+    """The page's one stack reader (``review.core.side_views_load.StackReader``, made on first use: the state module holds it as an
+    object and imports nothing)."""
+    from review.core.side_views_load import StackReader
 
     ri = ctx.state.review_image
+    if ri.side_reader is None:
+        ri.side_reader = StackReader()
+    return ri.side_reader
+
+
+def _data(ctx, f: _Fields) -> tuple | str | None:
+    """``(stack, labels, ids)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
+    saying why not while they are being read or cannot be. The shared reader starts a read once per key, at most one at a time, and
+    remembers a failure, so the redraw a read ends with finds the result and starts nothing."""
+    from review.data import volume_mask
+
     flat = _flat_plan(ctx, f)
     if flat[3]:
         return sv.READING                               # the flat-field is being built (it redraws when it lands)
     key = _key(ctx, f, flat[0])
-    if ri.side_data is not None and ri.side_data[0] == key:
-        return ri.side_data[1], ri.side_data[2], ri.side_data[3]
-    if ri.side_failed == key:
-        return sv.UNREADABLE
-    if ri.side_loading == key:
-        return sv.READING
     volume = volume_mask.is_volume(ctx) and f.mask_ref is not None
-    ri.side_loading = key
-    bridge = None
 
-    def landed(result=None) -> None:
-        if bridge in ri.side_bridges:
-            ri.side_bridges.remove(bridge)
-        if ri.side_loading != key:
-            return                                      # another field is shown now: this one is not drawn
-        ri.side_loading = None
-        if isinstance(result, tuple):
-            ri.side_data = (key, result[0], result[1], result[2])
-        else:
-            if isinstance(result, str):
-                _logger.warning("Side views: reading the stack failed: %s", result)
-            ri.side_failed = key                        # not read again until the field (the key) changes
-        if ri.side_views:
+    def landed() -> None:
+        if ctx.state.review_image.side_views:
             _redraw_page(ctx)
 
-    bridge = run_off_thread(lambda: _assemble(ctx, f, volume, flat), on_done=landed, on_failed=landed)
-    ri.side_bridges.append(bridge)
-    return sv.READING
+    return reader(ctx).get(key, lambda: _assemble(ctx, f, volume, flat), landed)
 
 
 @dataclass(frozen=True)
@@ -470,7 +483,7 @@ def stack_source(ctx, channel: str | None = None, frame: tuple | None = None) ->
 
 def flat_plan(ctx, src: StackSource, on_ready=None, owner=None) -> tuple:
     """The ``image_browser.flat_plan`` service, GUI thread: ``(flat, failure)`` for *src* — *flat* is what :func:`read_stack` divides
-    out (``(token, field, per_plane, pending)``, :data:`NO_FLAT` off the flat-field Stage), *failure* the reason a flat-field
+    out (``(token, field, estimate, pending)``, :data:`NO_FLAT` off the flat-field Stage), *failure* the reason a flat-field
     build failed (``""`` when it did not). While ``flat[3]`` (pending) is true the field is being built: *on_ready* is then
     registered under *owner* and called once when the build lands (``collect.flatfield_field_async``), and the caller asks
     again."""
@@ -493,15 +506,9 @@ def included_ids(ctx, src: StackSource, ids) -> frozenset:
 
 def wait_for_reads(ctx, timeout_s: float = 10.0) -> None:
     """Let the reads under way land (a read that outlives its page reads files that are gone). For a page's teardown."""
-    import time
-
-    from PySide6.QtWidgets import QApplication
-
     ri = ctx.state.review_image
-    end = time.monotonic() + timeout_s
-    while ri.side_bridges and time.monotonic() < end:
-        QApplication.processEvents()
-        time.sleep(0.01)
+    if ri.side_reader is not None:
+        ri.side_reader.wait(timeout_s)
 
 
 # ── drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -565,7 +572,8 @@ def _volume_included(ctx, f: _Fields, ids) -> frozenset:
     worker, so no pass over its voxels is made here), once per
     field and edit."""
     ri = ctx.state.review_image
-    key = (ri.side_data[0] if ri.side_data is not None else None, ri.override_version)
+    held = ri.side_reader.data if ri.side_reader is not None else None
+    key = (held[0] if held is not None else None, ri.override_version)
     if ri.side_volume_included is not None and ri.side_volume_included[0] == key:
         return ri.side_volume_included[1]
     found = review_build_include_map(ctx, ids, f.well, f.fov, f.tp)

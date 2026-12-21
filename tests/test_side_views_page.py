@@ -25,6 +25,23 @@ from tests.test_zstack_segmentation import DISC5, H5, PLANE_RUN, W5, _grey, _Wor
 THIN = {"x": 0.65, "y": 0.65}
 
 
+
+def _reader(w):
+    return w.ctx.state.review_image.side_reader
+
+
+def _held(w):
+    """``(key, stack, labels, ids)`` the page's shared reader holds, or ``None``."""
+    return _reader(w).data if _reader(w) is not None else None
+
+
+def _loading(w):
+    return _reader(w).loading if _reader(w) is not None else None
+
+
+def _bridges(w):
+    return _reader(w).bridges if _reader(w) is not None else []
+
 def _record(z_step: float | None, pixel=THIN) -> dict:
     return {"format_version": 1, "source_files": [], "tiles": [], "timepoints": {"0": {
         "pixel_size_um": pixel, "z_step_um": z_step, "z_step_acquired_um": z_step, "z_planes": 5, "z_import": "kept",
@@ -76,7 +93,7 @@ def _drawn(w):
 
 def _turn_on(w):
     _button(w).click()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None
+    _until(w, lambda: _held(w) is not None
            and getattr(_canvas(w), "_side_drawn", None) is not None and _canvas(w)._side_drawn["xz"] is not None,
            "the stack was read and the strips drawn")
     w.qtbot.wait(50)
@@ -449,7 +466,7 @@ def test_the_ui_thread_never_walks_the_label_volume(volume_world, monkeypatch):
     w.refresh()
     w.qtbot.wait(60)
     assert seen == [], f"np.unique over a volume on the UI thread: {seen}"
-    assert list(w.ctx.state.review_image.side_data[3]) == [0, 1, 2], "the ids came with the stack"
+    assert list(_held(w)[3]) == [0, 1, 2], "the ids came with the stack"
     assert sum(_outlines(_drawn(w)["xz"]).values()) == 2
 
 
@@ -498,7 +515,7 @@ def test_while_the_stack_is_read_the_figure_and_the_status_line_say_so(world, mo
     _wait_sentence(w, "Reading the stack…")
     assert "Reading the stack…" in _say_in_figure(w) and _drawn(w)["xz"] is None
     gate.set()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None, "the stack was read")
+    _until(w, lambda: _held(w) is not None, "the stack was read")
     w.qtbot.wait(50)
     assert _drawn(w)["xz"] is not None and "Reading the stack…" not in _say_in_figure(w)
     assert w.status.startswith("Side views cut through")
@@ -528,7 +545,7 @@ def test_an_unevenly_cut_dataset_shows_no_strips_and_reads_nothing(world, monkey
     sentence = "Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8."
     _wait_sentence(w, sentence)
     assert sentence in _say_in_figure(w) and _drawn(w)["xz"] is None
-    assert calls == [] and w.ctx.state.review_image.side_loading is None, "no stack is read for a cut the strips cannot describe"
+    assert calls == [] and _loading(w) is None, "no stack is read for a cut the strips cannot describe"
 
 
 # ── a second field: the strips are the shown field's, whenever a read lands ──────────────────────────────────────
@@ -566,8 +583,8 @@ def test_moving_to_another_field_draws_that_fields_strips_not_the_last_ones(worl
     _click_image(w, 25, 20)
     assert _disc_values(w) == [_grey(10 * (k + 1)) for k in range(5)]
     menu.setCurrentIndex(1)                                  # F002
-    _until(w, lambda: (w.ctx.state.review_image.side_data or (None,))[0] is not None
-           and "F002" in w.ctx.state.review_image.side_data[0], "F002's stack was read")
+    _until(w, lambda: (_held(w) or (None,))[0] is not None
+           and "F002" in _held(w)[0], "F002's stack was read")
     w.qtbot.wait(60)
     _click_image(w, 25, 20)
     assert _disc_values(w) == [_grey(10 * (k + 1) + 3) for k in range(5)], "the strips are F002's, not F001's left over"
@@ -592,14 +609,14 @@ def test_a_read_that_lands_after_the_field_changed_is_not_drawn(world, tmp_path,
 
     monkeypatch.setattr(frame_load, "field_stack", read)
     _button(w).click()                                       # F001's read starts and waits at the gate
-    _until(w, lambda: w.ctx.state.review_image.side_loading is not None, "F001's read started", 5000)
+    _until(w, lambda: _loading(w) is not None, "F001's read started", 5000)
     menu.setCurrentIndex(1)                                  # F002 is shown; its own read is not gated
-    _until(w, lambda: (w.ctx.state.review_image.side_data or (None,))[0] is not None, "F002's stack was read")
+    _until(w, lambda: (_held(w) or (None,))[0] is not None, "F002's stack was read")
     w.qtbot.wait(60)
     gate.set()                                               # F001's read lands now, over a page that shows F002
-    _until(w, lambda: not w.ctx.state.review_image.side_bridges, "F001's late read landed")
+    _until(w, lambda: not _bridges(w), "F001's late read landed")
     w.qtbot.wait(60)
-    assert "F002" in w.ctx.state.review_image.side_data[0]
+    assert "F002" in _held(w)[0]
     # F001's late result was dropped, so nothing had to put F002 back: a result stored over the shown field would have had F002
     # read a second time.
     assert [("F002" in r) for r in reads].count(True) == 1 and [("F001" in r) for r in reads].count(True) == 1
@@ -661,7 +678,7 @@ def test_the_strips_are_cut_from_the_stage_the_image_shows_not_always_the_raw_st
     w.ctx.state.review_image.image_source = "raw"
     w.ctx.state.review_image.clear_caches()
     w.refresh()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None, "the stack was read")
+    _until(w, lambda: _held(w) is not None, "the stack was read")
     w.qtbot.wait(60)
     assert [int(_strip(_drawn(w)["xz"])[k, 25, 0]) for k in range(5)] == [_grey(10 * (k + 1)) for k in range(5)]
 
@@ -687,7 +704,7 @@ def test_a_run_with_no_corrected_stack_draws_the_raw_planes_and_says_so_on_the_f
     w.ctx.state.review_image.image_source = "raw"
     w.ctx.state.review_image.clear_caches()
     w.refresh()
-    _until(w, lambda: w.ctx.state.review_image.side_data is not None, "the stack was read")
+    _until(w, lambda: _held(w) is not None, "the stack was read")
     w.qtbot.wait(60)
     assert RAW not in _drawn(w)["text"] and RAW not in w.status
 
@@ -752,7 +769,12 @@ def test_the_phone_draws_the_note_in_the_xz_strip(world):
     try:
         shell.set_on(True)
         _turn_on(w)
-        assert any(RAW in t.get_text() for t in _drawn(w)["xz"].texts)
+        ax = _drawn(w)["xz"]
+        notes = [t for t in ax.texts if RAW in " ".join(t.get_text().split())]   # the corner block wraps to the strip: the same words
+        assert notes, [t.get_text() for t in ax.texts]
+        renderer = ax.figure.canvas.get_renderer()
+        box, room = notes[0].get_window_extent(renderer), ax.get_window_extent(renderer)
+        assert room.x0 - 1 <= box.x0 and box.x1 <= room.x1 + 1, "the wrapped note runs out of the XZ strip"
     finally:
         shell.set_on(False)                            # the shell's own exit restyles the application back to the desk's sheet,
         phone_layout.set_on(False)                     # which the bare flag below leaves in its phone form for the next file
@@ -785,9 +807,21 @@ def _flat_row_matches_the_image(w, y=20, turn_on=True):
     return strip_row
 
 
-def test_on_the_flat_field_stage_every_plane_has_its_own_gaussian_field(volume_world):
-    """Each plane's background is a gradient of its own strength, so one plane's estimate is not another's. Wrong implementation: the
-    field estimated once (from the first plane, or the shown one) and divided out of every plane."""
+def _run_gaussian_field(path, block):
+    """The run's own Gaussian field of the stack at *path* under the z *block*: ``load_volume``'s considered planes, reduced and
+    estimated by ``pipeline.zstack_volume._gaussian_fields`` (the oracle, Q209)."""
+    from pipeline.zstack import ZSpec
+    from pipeline.zstack_volume import _gaussian_fields, load_volume
+
+    nir, _stacks, _acq, _ceilings = load_volume(path, [], [], None, ZSpec.from_block(block))
+    return _gaussian_fields("n", [], nir, [])["n"]
+
+
+@pytest.mark.parametrize("range_index", [None, [1, 3]], ids=["every plane", "planes 2 to 4"])
+def test_on_the_flat_field_stage_every_plane_is_divided_by_the_run_s_one_gaussian_field(volume_world, range_index):
+    """Each plane's background is a gradient of its own strength, so a field from one plane, or each plane's own, is not the
+    field from the mean of the considered planes, which is what the run divides every plane by (Q209). Wrong implementations: each
+    plane's own estimate (the rule this replaced), the shown plane's, the mean of every page when the run considered a range."""
     import tifffile
 
     import pipeline.flatfield as ffc
@@ -795,20 +829,28 @@ def test_on_the_flat_field_stage_every_plane_has_its_own_gaussian_field(volume_w
 
     w = volume_world
     ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
-    raw = np.stack([np.tile(300 + 50 * (k + 1) * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
     tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    block = w.ctx.state.dataset.pipeline_info["z"]
+    if range_index is not None:
+        block["range_index"] = range_index
     D.invalidate_decode_cache()
     w = _flatfield_world(w, "gaussian")
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_building, "the stack's field was built")
+    w.refresh()
+    w.wait_for_frame()
     _flat_row_matches_the_image(w, y=5)                       # a row off the cell: the whole row, no column skipped
-    stack = w.ctx.state.review_image.side_data[1]
-    for k in (0, 4):                                          # neither is the shown plane (2)
+    stack = _held(w)[1]
+    field = _run_gaussian_field(w.raw_path, block)
+    every_page = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    if range_index is not None:
+        assert not np.allclose(field, every_page, rtol=1e-4), "the fixture tells the range's mean from every page's"
+    for k in range(5):
         plane = raw[k].astype(np.float32)
-        expected = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
-        assert not np.allclose(expected, plane, rtol=1e-6, atol=1e-3), f"the fixture's gradient is divided out of plane {k}"
-        borrowed = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(raw[0].astype(np.float32)))
-        if k:
-            assert not np.allclose(borrowed, expected, rtol=1e-5, atol=1e-4), "the fixture tells one plane's field from another's"
-        assert np.allclose(stack[k], expected, rtol=1e-5), f"plane {k} is divided by its own Gaussian field"
+        expected = ffc.apply_flatfield(plane, field)
+        own = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
+        assert not np.allclose(own, expected, rtol=1e-4), f"the fixture tells plane {k}'s own field from the run's"
+        assert np.array_equal(stack[k], expected), f"plane {k} is divided by the run's one field, to the byte"
     assert RAW not in _drawn(w)["text"]
 
 
@@ -832,7 +874,7 @@ def test_a_stack_is_not_read_again_for_the_flat_field_but_is_when_the_stage_beco
     raw_row = _strip(_drawn(w)["xz"])[2].copy()
     renderer.set_review_image_source(w.ctx, "flatfield")
     w.wait_for_frame()
-    _until(w, lambda: not w.ctx.state.review_image.side_bridges, "the read for the new Stage landed")
+    _until(w, lambda: not _bridges(w), "the read for the new Stage landed")
     w.qtbot.wait(60)
     row = _flat_row_matches_the_image(w, y=5, turn_on=False)
     assert not np.array_equal(row, raw_row), "the strip changed with the Stage"
@@ -855,7 +897,7 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     field = np.ones((H5, W5), np.float32)
     state = {"ready": False, "on_ready": None, "owners": set()}
 
-    def build(ctx, channel, arr, tp, well, on_ready, owner=None):
+    def build(ctx, channel, arr, tp, well, on_ready, owner=None, stack_ref=None, measured=None):
         state["owners"].add(owner)
         if owner == "page.strips":          # the strips' own waiter: the XY image's repaint does not redraw them
             state["on_ready"] = on_ready
@@ -871,3 +913,121 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     state["ready"] = True
     state["on_ready"]()
     _until(w, lambda: getattr(_canvas(w), "_side_drawn", None) is not None and _canvas(w)._side_drawn["xz"] is not None, "the strips were drawn")
+
+
+# ── a run other than a whole volume: the field its measured frame was divided by (Q211) ──────────────────────────────
+
+_PROJECTION_RUNS = [
+    ("plane", PLANE_RUN, 3),
+    ("max", {"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}, None),
+    ("best_focus", {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}, 3),
+]
+
+
+def _gradient_stack(w):
+    """Five planes, each a gradient of its own strength and alternating direction, written as the field's raw member: no plane's
+    Gaussian field is another's, the max projection's (a V, no plane's shape) or the mean's. The base keeps every value in range."""
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+    raw = np.stack([np.tile(3000 + 50 * (k + 1) ** 2 * (-1) ** k * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    return raw
+
+
+def _flat_strips(w):
+    """The side views' flat-fielded stack once the field is built and the strips drawn. A run that reduced its stack has a
+    flat-field image only as measured (``renderer.couple_stage_to_z_view``), so the view is the measured one."""
+    w = _flatfield_world(w, "gaussian")
+    w.ctx.state.image_view.set_z_view(ZView.MEASURED)
+    w.refresh()
+    w.wait_for_frame()
+    assert w.ctx.state.review_image.image_source == "flatfield", "the flat-field Stage is shown"
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_building, "the run's field was built")
+    w.refresh()
+    w.wait_for_frame()
+    _turn_on(w)
+    return _held(w)[1]
+
+
+@pytest.mark.parametrize("label,block,focus", _PROJECTION_RUNS, ids=[r[0] for r in _PROJECTION_RUNS])
+def test_a_projection_or_plane_runs_strips_are_divided_by_the_field_its_measured_frame_was(qtbot, tmp_path, monkeypatch,
+                                                                                           label, block, focus):
+    """A run other than a whole volume measured one 2-D frame of the field and divided it by that frame's own Gaussian estimate
+    (``process_microscopy``: ``estimate_gaussian_flatfield(img)``), so every plane of the strips is divided by that field. The
+    oracle is the run's own read of the member, ``pipeline.io.load_2d_reduced``. Wrong implementations: the mean of the planes
+    (Q209's whole-volume rule, which refused a ``plane`` block outright), each plane's own field, the shown plane's (plane 3)."""
+    import pipeline.flatfield as ffc
+    from pipeline.io import load_2d_reduced
+    from pipeline.zstack import ZSpec
+    from review.data import frame_load
+
+    w = _World(qtbot, tmp_path, block=dict(block), depth=5)
+    w.ctx.state.dataset.acquisition_record = _record(0.2)
+    if label == "plane":
+        w.ctx.state.dataset.pipeline_info["z"] = {**block, "plane_index": focus, "plane_indices": [focus]}
+    if label == "best_focus":
+        monkeypatch.setattr(frame_load, "field_record", lambda *_a: {"best_focus_plane_index": focus})
+    raw = _gradient_stack(w)
+    stack = _flat_strips(w)
+    spec = ZSpec.from_block(w.ctx.state.dataset.pipeline_info["z"])
+    frame = load_2d_reduced(str(w.raw_path), spec, focus_index=focus if label == "best_focus" else None).image
+    field = ffc.estimate_gaussian_flatfield(frame)
+    mean_field = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    assert not np.allclose(field, mean_field, rtol=1e-6), "the fixture tells the run's field from the mean of the planes'"
+    for k in range(5):
+        plane = raw[k].astype(np.float32)
+        expected = ffc.apply_flatfield(plane, field)
+        if k != (focus if focus is not None else -1):
+            own = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
+            assert not np.allclose(own, expected, rtol=1e-6), f"the fixture tells plane {k}'s own field from the run's"
+        assert np.array_equal(stack[k], expected), f"{label}: plane {k} is divided by the field the run divided its frame by"
+    assert "could not" not in w.status and "no focus plane" not in w.status
+
+
+def test_a_best_focus_field_with_no_recorded_plane_has_no_run_field_to_divide_by(tmp_path):
+    """A best-focus field whose plane the run did not record names no measured frame (``read_for_field`` answers ``False``), so
+    there is no field of the run's: the build fails with the reason rather than estimating another frame's field. In the app the
+    measured view of such a field shows no image, so no strips are drawn to divide; this pins the build's own answer. Wrong
+    implementations: page 0's estimate (``array(z=False)`` read as no z), the mean of the planes."""
+    import tifffile
+
+    from review.data.image_discovery import ImgRef
+    from review.features.image_browser.review_image import collect
+
+    path = tmp_path / "A01_f00_gfp.tif"
+    ramp = np.linspace(-1.0, 1.0, 40, dtype=np.float32)
+    tifffile.imwrite(path, np.stack([np.tile(3000 + 500 * k * ramp, (30, 1)) for k in range(5)]).astype(np.uint16),
+                     photometric="minisblack", metadata={"axes": "ZYX"})
+    block = {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}
+    assert collect._stack_gaussian_field(ImgRef(disk_path=path), block, (0, 1, 2, 3, 4), False) == (
+        None, "the run recorded no focus plane for this field")
+
+
+def test_the_field_a_reduced_run_divided_by_is_cached_per_measured_read(tmp_path):
+    """Two reads of one member (plane 1, plane 3) are two fields, so each has its own cache key: a key of the member alone would
+    hand the second read the first one's field. A whole volume's key names the volume, whatever read is passed."""
+    import types
+
+    import tifffile
+
+    from review.data.image_discovery import ImgRef
+    from review.domain.z_view import ZRead
+    from review.features.image_browser.review_image import collect
+
+    path = tmp_path / "A01_f00_gfp.tif"
+    tifffile.imwrite(path, np.zeros((5, 8, 8), np.uint16), photometric="minisblack", metadata={"axes": "ZYX"})
+    ref = ImgRef(disk_path=path)
+
+    def key(handling, read):
+        ctx = types.SimpleNamespace(state=types.SimpleNamespace(dataset=types.SimpleNamespace(
+            pipeline_info={"z": {"handling": handling, "planes_total": 5}})))
+        return collect._stack_gaussian_key(ctx, "gfp", ref, read)
+
+    one, three = ZRead("plane", 1), ZRead("plane", 3)
+    assert key("plane", one) != key("plane", three)
+    assert key("plane", one) == key("plane", ZRead("plane", 1))
+    assert key("volume", one) == key("volume", three) and key("volume", one)[-1] == "volume"

@@ -39,7 +39,7 @@ INSPECTOR_HANDLE_NAME = "TrackEditorInspectorHandle"
 BAND_HANDLE_NAME = "TrackEditorBandHandle"
 
 #: The tooltips of the two handles, by whether the panel is open.
-INSPECTOR_HANDLE_TIPS = {True: "Fold the cell inspector to the right.", False: "Open the cell inspector."}
+INSPECTOR_HANDLE_TIPS = {True: "Fold the Cell details panel to the right.", False: "Open the Cell details panel."}
 BAND_HANDLE_TIPS = {True: "Fold the lineages down, giving their height to the frames.", False: "Open the lineages."}
 
 

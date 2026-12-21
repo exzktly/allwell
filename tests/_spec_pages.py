@@ -553,7 +553,13 @@ def _cell_browser_views(ctx):
             st().cells, st().loaded = cells, 0
             ctx.widgets.get("_cell_browser_binder").refresh()
         return show
-    return [("nothing left", put([])), ("cells left", put(list(range(10))))]
+    def whole_volume():
+        # A dataset measured as a whole volume offers Tiles show (the control's visible predicate reads only the z block), so the
+        # walk writes the tile mode and checks every home shows it.
+        ctx.state.dataset.pipeline_info["z"] = {"handling": "volume", "planes_total": 5}
+        put(list(range(10)))()
+
+    return [("nothing left", put([])), ("cells left", put(list(range(10)))), ("a whole volume", whole_volume)]
 
 
 def _image_table_page(qtbot, tmp_path):
@@ -838,6 +844,16 @@ WALK_EXEMPT = {
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
                                             "set_focus and the real viewer (choices, typed range, bad text)",
+    "review.features.cell_inspector.controls": "the inspector card's Channel and Show neighbours, built with the card, "
+                                               "which appears on the Detail tab only once a cell is inspected; "
+                                               "tests/test_cell_inspector_app.py chooses a channel through the real "
+                                               "combo (the cell is read again in it) and turns the switch on and off "
+                                               "(the neighbours are meshed, drawn and hidden), and a restore checks "
+                                               "the switch shows the saved value",
+    "review.features.tracking._film_side_view": "the film's Side views box and mode, rendered into the track viewer's "
+                                                "film section, which appears only once a track of a whole-volume run is "
+                                                "focused; tests/test_zstack_tracking_film_side_views.py ticks the box and "
+                                                "picks the mode through the real viewer and checks TrackingState and the figure",
     "review.features.tracking.editor_frame_bar_view": "one switch spec (Auto-advance after link) in the track "
                                                       "editor's own window, not a Review page, so no page walk "
                                                       "reaches it; tests/test_tracking_editor_header.py presses it "
@@ -1050,3 +1066,4 @@ def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables
 
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.view_3d.", SPEC_PAGES, WALK_EXEMPT)
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.cell_inspector.", SPEC_PAGES, WALK_EXEMPT)

@@ -145,6 +145,9 @@ class _ImportBlocker:
     # Tracking owns files in four packages, so this package-only block is the lighter half; the whole of it, the join and
     # the form's section included, is tests/test_track_feature_removable.py.
     ("tracking", "Tracking"),
+    # No rail entry: Segmentation, the Cell Browser and the Scatter popup reach it by service only, so a build without it
+    # boots, loads and draws them with no Inspect cell anywhere.
+    ("cell_inspector", "Cell Inspector"),
     # The 3-D view: a window with no rail entry, reached only through its services.
     ("view_3d", "3-D View"),
     # Home's removable sub-tabs. The container package stays; only the

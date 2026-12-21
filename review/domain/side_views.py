@@ -35,6 +35,9 @@ MODES = ((CUT, "Cut through the crosshair"), (MAX, "Max over the shown region"))
 
 #: Printed (followed by the factor) when the Z step (or the pixel size it is compared with) is not recorded.
 SPACING_UNKNOWN = "Z spacing unknown: planes drawn ×"
+#: The same head when the Z step is recorded and the pixel size is not (a loose file that records only its step): the spacing is known and
+#: printed beneath, so what stops the strip being drawn at true scale is the pixel size.
+PIXEL_SIZE_UNKNOWN = "Pixel size unknown: planes drawn ×"
 #: Printed when the strips are at true scale.
 TRUE_SCALE = "Z at true scale"
 #: What the Controls sheet says on a phone, where the YZ strip has no room.
@@ -75,6 +78,15 @@ def visible_region(width: int, height: int, zoom: float, centre: tuple[float, fl
     x0 = max(0, min(width - w, x0))
     y0 = max(0, min(height - h, y0))
     return Region(x0, x0 + w, y0, y0 + h)
+
+
+def clamp_centre(width: int, height: int, zoom: float, centre: tuple[float, float]) -> tuple[float, float]:
+    """*centre* held where ``visible_region`` can still centre on it at zoom *zoom*: no further than half the shown region from
+    either edge. A drag that pans past the image's edge stops there, so dragging back moves the region at once rather than
+    first paying back the distance dragged beyond the edge."""
+    region = visible_region(width, height, zoom, (width / 2, height / 2))
+    half_w, half_h = (region.x1 - region.x0) / 2, (region.y1 - region.y0) / 2
+    return (max(half_w, min(width - half_w, float(centre[0]))), max(half_h, min(height - half_h, float(centre[1]))))
 
 
 def clamp_point(x: float, y: float, width: int, height: int) -> tuple[int, int]:
@@ -162,8 +174,9 @@ def plane_aspect(um_per_px: float | None, um_per_plane: float | None, plane_gap:
 @dataclass(frozen=True)
 class StretchPlan:
     """How a strip's planes are drawn. ``aspect`` is the drawn height of one plane in image pixels (stretch included),
-    ``factor`` the whole-number stretch (1: none) and ``known`` whether the micrometre scale is recorded. ``um_per_plane`` is
-    the spacing between two stored planes in micrometres, ``None`` when unknown."""
+    ``factor`` the whole-number stretch (1: none) and ``known`` whether the micrometre scale is recorded (the pixel size and the
+    plane spacing both). ``um_per_plane`` is the spacing between two stored planes in micrometres, ``None`` when unknown; it can be
+    known while the scale is not (a loose file that records its Z step and no pixel size), and is printed all the same."""
 
     aspect: float
     factor: int
@@ -178,30 +191,76 @@ def plan_stretch(depth: int, aspect: float | None, scale: float, um_per_plane: f
     known = aspect is not None
     base = aspect if known else 1.0
     factor = z_stretch(depth * base * scale)
-    return StretchPlan(base * factor, factor, known, um_per_plane if known else None)
+    return StretchPlan(base * factor, factor, known, um_per_plane)
 
 
 def stretch_lines(plan: StretchPlan) -> list[str]:
     """The lines printed in the figure's corner about Z: ``Z stretched ×3`` and ``true: 2.0 µm per plane``; ``Z at true scale``
-    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the scale is not recorded."""
-    if not plan.known:
-        return [f"{SPACING_UNKNOWN}{plan.factor}"]
-    head = f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE
+    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the Z step is not recorded; and
+    ``Pixel size unknown: planes drawn ×3`` followed by the spacing when the step is recorded and the pixel size is not (the strip
+    cannot be drawn at true scale without the pixel size, but the step is still a fact, and the head must not deny it)."""
+    head = (f"{SPACING_UNKNOWN}{plan.factor}" if not plan.known and plan.um_per_plane is None
+            else f"{PIXEL_SIZE_UNKNOWN}{plan.factor}" if not plan.known
+            else f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE)
     return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
 
 
-def flatfielded(stack: np.ndarray, field: np.ndarray | None, per_plane: bool) -> np.ndarray:
-    """*stack* (``ZYX``) with the flat-field divided out of every plane, as the XY image does on the flat-field Stage
-    (``pipeline.flatfield.apply_flatfield``): by *field* when there is one, by each plane's own Gaussian estimate when *per_plane*,
-    and not at all (the stack as given) otherwise. A field of another shape leaves a plane as it was, which ``apply_flatfield`` warns of."""
+def considered_pages(z_block: dict | None, held: tuple[int, ...]) -> tuple[int, ...]:
+    """The pages of a member whose pages hold the acquisition planes *held* that the run averaged into its one Gaussian field:
+    the planes the run's ``ZSpec`` considers (``ZSpec.planes``, read as ``mean`` reads them, so a whole-volume run's
+    ``range_index`` and stride are the run's own), each found among *held*. Every page for a dataset with no Z handling. Raises
+    ``ValueError`` for a range the member does not hold, as the run's own read does."""
+    from pipeline.zstack import ZSpec
+
+    block = dict(z_block or {})
+    if block.get("handling") is None:
+        return tuple(range(len(held)))
+    spec = ZSpec.from_block({**block, "handling": "mean"}).with_kept(held)
+    return tuple(held.index(p) for p in spec.planes(len(held)))
+
+
+def gaussian_field(stack: np.ndarray, pages: tuple[int, ...] | None = None) -> np.ndarray | None:
+    """The one Gaussian flat-field of a channel's stack, as a whole-volume run builds it
+    (``pipeline.zstack_volume._gaussian_fields``): estimated from the ``float32`` mean of the considered *pages* (every page when
+    ``None``), so every plane is divided by the same field (Q209). The mean is summed one plane at a time into one ``float32``
+    plane, the order and the type ``ndarray.mean(axis=0)`` of the run's ``float32`` stack sums in, so the field is the run's to
+    the byte without a ``float32`` copy of the whole stack."""
     import pipeline.flatfield as ffc
 
-    if field is None and not per_plane:
+    pages = tuple(range(stack.shape[0])) if pages is None else tuple(pages)
+    if not pages:
+        return None
+    acc = np.array(stack[pages[0]], dtype=np.float32)
+    for k in pages[1:]:
+        acc += np.asarray(stack[k], dtype=np.float32)
+    np.true_divide(acc, len(pages), out=acc, casting="unsafe")
+    return ffc.estimate_gaussian_flatfield(acc)
+
+
+def stack_gaussian_field(stack: np.ndarray, held: tuple[int, ...], z_block: dict | None) -> np.ndarray | None:
+    """The one Gaussian flat-field a whole-volume run divides every plane of *stack* by (Q209): :func:`gaussian_field` over the
+    :func:`considered_pages` of a member whose pages hold the acquisition planes *held*. The one place a stack's field is made
+    from a member's pages, for the side views (``review_image.collect``) and the Cell Browser's strips
+    (``cell_browser._tiles_load``). Raises ``ValueError`` when the run's range names a plane the member does not hold: no field
+    of the run's can be made from it, and the caller says so and divides nothing."""
+    return gaussian_field(stack, considered_pages(z_block, tuple(held)))
+
+
+def flatfielded(stack: np.ndarray, field: np.ndarray | None, estimate: bool = False,
+                pages: tuple[int, ...] | None = None) -> np.ndarray:
+    """*stack* (``ZYX``) with the flat-field divided out of every plane, as the XY image does on the flat-field Stage
+    (``pipeline.flatfield.apply_flatfield``): by *field* when there is one; when *estimate*, by the one Gaussian field of the
+    stack itself (:func:`gaussian_field` over *pages*, the run's rule for a whole volume, Q209); and not at all (the stack as
+    given) otherwise. A field of another shape leaves a plane as it was, which ``apply_flatfield`` warns of."""
+    import pipeline.flatfield as ffc
+
+    if field is None and estimate:
+        field = gaussian_field(stack, pages)
+    if field is None:
         return stack
     out = np.empty(stack.shape, np.float32)
     for k in range(stack.shape[0]):
-        plane = np.asarray(stack[k], dtype=np.float32)
-        out[k] = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane) if per_plane else field)
+        out[k] = ffc.apply_flatfield(np.asarray(stack[k], dtype=np.float32), field)
     return out
 
 
@@ -248,9 +307,14 @@ def uneven_planes(kept) -> str:
     return f"Side views need evenly spaced planes; this dataset keeps {planes}." if planes else ""
 
 
+def plane_readout(plane_number: int) -> str:
+    """The corner's plane line: ``plane 6``."""
+    return f"plane {plane_number}"
+
+
 def readout(x: int, y: int, plane_number: int | None) -> list[str]:
     """The corner's position lines: ``x 1,204 · y 688`` and ``plane 6`` (none when no plane is shown)."""
     lines = [f"x {x:,} · y {y:,}"]
     if plane_number is not None:
-        lines.append(f"plane {plane_number}")
+        lines.append(plane_readout(plane_number))
     return lines

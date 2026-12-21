@@ -1696,9 +1696,10 @@ def _singles_reads(tree: ast.AST, *, home: bool = False) -> list[tuple[int, str]
 
 #: Sites that fold with ``np.maximum`` but are not a reduction over Z planes. Keyed by file, valued by the statement.
 _NOT_A_Z_REDUCTION = {
-    # Composites the channels' tinted images into one RGB crop: the loop is over channels, each already a normalised
-    # colour layer, so no plane set, page order or mean is involved and reduce_pages cannot express it.
-    "review/features/image_browser/cell_browser/worker.py": "rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))",
+    # Composites the channels' tinted images into one RGB crop (``tiles_compute.paint``, every Cell Browser tile's rule): the
+    # loop is over channels, each already a normalised colour layer, so no plane set, page order or mean is involved and
+    # reduce_pages cannot express it.
+    "review/features/image_browser/cell_browser/tiles_compute.py": "rgb = np.maximum(rgb, normalise(layer.crop, layer.window)[..., None] * np.asarray(layer.tint, dtype=np.float32))",
     # Averages one image shifted by each lattice-neighbour vector (a pitch-based background estimate): the loop is over
     # vectors of a single image, so there is no plane set, and reduce_pages takes a stack's pages.
     "pipeline/nanowell_identity.py": "total += ndimage.shift(image, (float(vy), float(vx)), order=1, mode='nearest')",

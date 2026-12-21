@@ -135,6 +135,11 @@ def test_an_unrecorded_z_step_draws_one_plane_one_pixel_and_says_it_is_unknown()
     assert sv.stretch_lines(plan) == ["Z spacing unknown: planes drawn ×6"]
 
 
+def test_a_recorded_step_with_no_pixel_size_names_the_pixel_size_and_prints_the_step():
+    plan = sv.plan_stretch(11, None, 1.47, 2.0)                 # the aspect is unknown (no pixel size); the step is recorded
+    assert sv.stretch_lines(plan) == ["Pixel size unknown: planes drawn ×6", "true: 2.0 µm per plane"]
+
+
 def test_a_cut_file_s_plane_gap_scales_the_aspect():
     assert sv.plane_aspect(0.5, 2.0, plane_gap=3) == pytest.approx(12.0)
 
@@ -168,3 +173,41 @@ def test_an_unevenly_cut_dataset_is_refused_in_the_apps_plane_list_words_and_an_
 def test_the_missing_states_have_the_approved_words():
     assert (sv.READING, sv.UNREADABLE, sv.MISMATCH) == (
         "Reading the stack…", "This field's stack could not be read.", "The stack does not match the image shown.")
+
+
+# ── the one Gaussian flat-field of a stack (Q209) ─────────────────────────────────────────────────────────────────
+
+def _uneven_stack(seed=3, shape=(11, 96, 120)):
+    """Planes of random uint16 values, each scaled by its own gradient, so no plane's field is another's or the mean's."""
+    rng = np.random.default_rng(seed)
+    ramp = np.linspace(0.6, 1.4, shape[2])
+    planes = [rng.integers(20000, 40000, size=shape[1:]) * ramp ** (k + 1) for k in range(shape[0])]
+    return np.clip(np.stack(planes), 0, 65535).astype(np.uint16)
+
+
+@pytest.mark.parametrize("pages", [None, (2, 3, 4, 5, 6, 7, 8)], ids=["every page", "pages 3 to 9"])
+def test_a_stack_s_gaussian_field_is_the_run_s_to_the_byte(pages):
+    # Oracle: the run's own estimate (``pipeline.zstack_volume._gaussian_fields``) on the run's float32 stack of the considered
+    # planes. Wrong implementations: each plane's own field, the middle plane's, every page under a range. (A float64 mean is not
+    # one: a uint16 stack's sum is a whole number float32 holds exactly below 256 planes, so only the one division rounds.)
+    import pipeline.flatfield as ffc
+    from pipeline.zstack_volume import _gaussian_fields
+
+    stack = _uneven_stack()
+    chosen = list(range(len(stack))) if pages is None else list(pages)
+    run = _gaussian_fields("g", [], stack[chosen].astype(np.float32), [])["g"]
+    got = sv.gaussian_field(stack, pages)
+    assert got.dtype == run.dtype and np.array_equal(got, run)
+    assert not np.allclose(ffc.estimate_gaussian_flatfield(stack[5].astype(np.float32)), run, rtol=1e-3)
+    divided = sv.flatfielded(stack, None, True, pages)
+    assert all(np.array_equal(divided[k], ffc.apply_flatfield(stack[k].astype(np.float32), run)) for k in range(len(stack)))
+
+
+def test_the_pages_a_stack_s_field_is_averaged_over_are_the_run_s_considered_planes():
+    # A whole-volume run of planes 3 to 9 with a stride of 2 on a member holding acquisition planes 0, 2, 4, …, 20.
+    held = tuple(range(0, 22, 2))
+    assert sv.considered_pages({"handling": "volume", "range_index": [4, 16]}, held) == (2, 3, 4, 5, 6, 7, 8)
+    assert sv.considered_pages({"handling": "volume"}, tuple(range(5))) == (0, 1, 2, 3, 4)
+    assert sv.considered_pages(None, tuple(range(3))) == (0, 1, 2)
+    with pytest.raises(ValueError):
+        sv.considered_pages({"handling": "volume", "range_index": [0, 30]}, tuple(range(5)))

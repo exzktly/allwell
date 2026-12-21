@@ -421,7 +421,8 @@ def test_the_gap_note_reaches_the_built_tile_through_the_loader_and_the_controll
         loader.load_page([w.descriptor(1)], 0, ["gfp"], True, 1)
     assert len(payloads) == 1 and payloads[0]["rgb"] is not None
     tiles: list = []
-    grid = SimpleNamespace(addWidget=lambda widget, row, col: tiles.append(widget))
+    grid = SimpleNamespace(count=lambda: len(tiles), insertWidget=lambda at, widget: tiles.insert(at, widget),
+                           itemAt=lambda i: SimpleNamespace(widget=lambda: tiles[i]))
     w.ctx.runtime = SimpleNamespace(cell_browser=SimpleNamespace(gen=1, grid=grid, extent_by_channel={}))
     for payload in payloads:
         controller.on_cell_ready(w.ctx, payload)

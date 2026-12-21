@@ -88,6 +88,11 @@ paths = ["review/features/saved_cells"]
 tests = ["tests/test_saved_cells_page.py"]
 
 [[feature]]
+name = "Cell Inspector"
+paths = ["review/features/cell_inspector"]
+tests = ["tests/test_cell_inspector_*.py"]
+
+[[feature]]
 name = "Saved Plots"
 paths = ["review/features/saved_plots"]
 tests = ["tests/test_saved_plot*.py"]

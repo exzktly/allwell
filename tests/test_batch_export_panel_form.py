@@ -400,6 +400,9 @@ class _RefusalStub(_FormStub):
 
     _axes_block_refuses_the_run = BatchExportPanel._axes_block_refuses_the_run
     _run_is_refused = BatchExportPanel._run_is_refused
+    # No export is running in these tests of the other pre-flight checks; the refusal of a second start has its own
+    # tests (test_batch_export_runs_off_the_gui_thread).
+    _another_run_is_active = lambda self: False  # noqa: E731
 
 
 def test_a_run_asking_for_an_impossible_range_is_refused_before_any_job(

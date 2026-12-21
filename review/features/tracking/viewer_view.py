@@ -55,7 +55,7 @@ from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_ph
 from review.data.cell_crop import normalise, outline
 from review.data.volume_mask import is_volume
 from review.domain.z_view import NO_MEASURED_IMAGE, ZView
-from review.features.tracking import _film_load, _viewer_phone, film_compute, link_state_compute
+from review.features.tracking import _film_load, _film_side_view, _viewer_phone, film_compute, link_state_compute
 from review.features.tracking._film_load import DASHED, FAINT, SOLID, Loaded
 from review.features.tracking._page_reads import chosen
 from review.features.tracking._frame_masks import popup_channels
@@ -260,6 +260,8 @@ class _FrameLabel(QLabel):
         self._bar: tuple[int, float, int] | None = None     # (micrometres, length in window pixels, window side)
         self._dashed = False
         self._message = ""
+        self._figure = False                     # the image is the side-views figure, drawn over the whole label
+        self._xy_box: QRectF | None = None       # where the frame lies in that figure (the caption and scale bar go over it)
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(FRAME_MIN_PX, FRAME_MIN_PX)
@@ -274,20 +276,50 @@ class _FrameLabel(QLabel):
         return True
 
     def heightForWidth(self, w: int) -> int:  # noqa: N802 — Qt naming
+        if self._figure and self._image is not None:
+            ratio = self._image.height() / max(1, self._image.width())
+            return max(FRAME_MIN_PX, int(round(w * ratio)))
         return max(FRAME_MIN_PX, w)
 
     def set_image(self, image: QImage, caption: str, bar, tooltip: str = "") -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
         self._message = ""
+        self._set_figure(False)
         self.setText("")
         self.setToolTip(tooltip)
         self.update()
+
+    def _set_figure(self, on: bool) -> None:
+        if on != self._figure:
+            self._figure = on
+            self.updateGeometry()
+
+    def set_figure(self, image: QImage, caption: str, tooltip: str = "", *, bar=None, xy_box: QRectF | None = None) -> None:
+        """Show the side-views figure (the frame, its XZ strip under it and its YZ strip beside it) over the whole label. *image*
+        carries the pixel ratio it was drawn at, so it is shown one device pixel to one. *xy_box* is where the frame lies in the
+        figure, in label pixels: the caption and the scale bar (*bar*, as :meth:`set_image` takes it) are drawn over it, as they
+        are over the frame alone."""
+        self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
+        self._xy_box = xy_box
+        self._message = ""
+        self.setText("")
+        self.setToolTip(tooltip)
+        self._set_figure(True)
+        self.updateGeometry()
+        self.update()
+
+    def figure_width(self) -> int:
+        """The width, in label pixels, the figure on show was drawn for (0 when the label shows no figure)."""
+        if not self._figure or self._image is None:
+            return 0
+        return int(round(self._image.width() / self._image.devicePixelRatio()))
 
     def set_message(self, text: str, *, dashed: bool = False) -> None:
         """Show *text* in the frame's place. A label breaks its text at spaces only, and a folder's path has none, so the
         shown text may break inside a long word (:func:`_breakable`); :meth:`message` is the text as given, and the
         tooltip carries it whole."""
         self._image, self._caption, self._bar, self._dashed = None, "", None, dashed
+        self._set_figure(False)
         self._message = text
         self.setText(_breakable(text))
         self.setToolTip(text)
@@ -322,10 +354,12 @@ class _FrameLabel(QLabel):
                 p.end()
             return
         p = QPainter(self)
-        box = self.picture_box()
-        side = box.width()
+        box = QRectF(self.rect()) if self._figure else self.picture_box()
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.drawImage(box, self._image)
+        if self._figure and self._xy_box is not None:
+            box = QRectF(self._xy_box)               # the caption and the scale bar go over the frame, not the strips
+        side = box.width()
         font = QFont(self.font())
         p.setFont(font)
         ink = QColor(theme.Colors.text_primary)
@@ -519,6 +553,9 @@ class TrackViewer(QWidget):
         self._position.setProperty("textRole", "help")
         srow.addWidget(self._position)          # beside the slider at a desk, under it on a phone (_arrange)
         self._sections["scrub"] = scrub
+        # Side views (an XZ strip under the frame, a YZ strip beside it, through the tracked cell): a whole-volume run's, off by default.
+        self._sv = _film_side_view.SideViews(self, FRAME_MIN_PX)
+        self._sections["side"] = self._sv.section
         # The Z bar, for a whole-volume run only: the plane or projection the frames are, which the viewer reads with.
         self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
                                       band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY,
@@ -672,12 +709,16 @@ class TrackViewer(QWidget):
     def _on_phone(self, on: bool) -> None:
         if on != self._phone:
             self._arrange(on)
+            self._sv.phone_changed()
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         if obj is self._scroll.viewport() and event.type() == QEvent.Resize:
             self._fit_strip()
         elif obj is self._frame and event.type() == QEvent.Resize and self._frame.has_image():
-            if self._frame._image.width() != self._frame_size():                 # drawn for another size: draw again
+            if self._frame.figure_width():
+                if self._frame.figure_width() != self._frame.width():                  # the figure is laid out for a width: lay it out again
+                    self._show_frame()
+            elif self._frame._image.width() != self._frame_size():                 # drawn for another size: draw again
                 self._show_frame()
         return super().eventFilter(obj, event)
 
@@ -831,6 +872,7 @@ class TrackViewer(QWidget):
     def forget_images(self) -> None:
         """Empty what was read from the images: the cache has no dataset in its key, so a dataset load empties it."""
         self._lru.clear()
+        self._sv.forget()
         self._frame_cache = {}
 
     def set_position(self, index: int) -> None:
@@ -1457,6 +1499,7 @@ class TrackViewer(QWidget):
         self._z_bar.sync(stacks=volume, depth=self._z.depth if volume else 0, numbers=self._z.numbers, total=self._z.total)
         sync_measured_entry(self._z_bar, None, reason=NO_MEASURED_IMAGE if volume else "", hidden=True)
         sync_phone_show(self.ctx.widgets.get_or_none(PHONE_SHOW_KEY), self._z_bar)      # *Show* in the phone's Controls sheet
+        self._sv.sync()
 
     def z_bar(self) -> ZBar:
         """The Z bar (hidden unless the run measured whole volumes)."""
@@ -1527,12 +1570,17 @@ class TrackViewer(QWidget):
             self._frame.set_message(loaded.problem)
             return
         state = self.state_of(loaded.frame)
-        image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
-                         self._frame_size(), loaded.style)
-        bar = film_compute.scale_bar(self._um_per_px, self._side)
         caption = f"{tp} · {self._time_text(self._pos)}"
         if state is not None and state != link_state_compute.NEITHER:
             caption += f" · {link_state_compute.WORDS[state]}"      # the colour is never the only signal
+        if self._sv.active():
+            native = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
+                              self._side, loaded.style)
+            self._sv.show(native, loaded, caption, self.state_text(loaded.frame))
+            return
+        image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
+                         self._frame_size(), loaded.style)
+        bar = film_compute.scale_bar(self._um_per_px, self._side)
         self._frame.set_image(image, caption, None if bar is None else (bar[0], bar[1], self._side),
                               self.state_text(loaded.frame))
 

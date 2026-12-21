@@ -27,6 +27,7 @@ def _ctx(chans, info):
     ("Scatter", "review.features.scatter.cell_viewer_view", "popup_channels"),
     ("Tracking", "review.features.tracking._frame_masks", "popup_channels"),
     ("3-D View", "review.features.view_3d.controller", "channels"),
+    ("Cell Inspector", "review.data.cell_crop", "popup_channels"),
 ])
 def test_each_viewer_offers_the_one_list(feature, module, name):
     """Wrong implementation: a viewer that keeps its own copy and drifts (here, one that forgets the nuclear stain)."""

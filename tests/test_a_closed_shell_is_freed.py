@@ -71,11 +71,14 @@ def _describe(widget) -> str:
             f"flags={int(widget.windowFlags()):#x} visible={widget.isVisible()}")
 
 
-def _leftovers(qapp, mini_dataset, during_build=None):
-    """Build the shell with the Playground, close it, and return ``(what outlived it, a weakref to it)``."""
+def _leftovers(qapp, mini_dataset, during_build=None, builder=None):
+    """Build the shell with the Playground (or *builder*, called with the context and the frame), close it, and return
+    ``(what outlived it, a weakref to it)``."""
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
     from review.features.image_browser.playground.tab_view import build_playground_tab
+
+    builder = builder or build_playground_tab
 
     # Settle what earlier tests in this process left queued before taking the
     # baseline: under xdist a worker runs many files back to back.
@@ -86,7 +89,7 @@ def _leftovers(qapp, mini_dataset, during_build=None):
     frame = QWidget()
     QHBoxLayout(frame)
     window.setCentralWidget(frame)
-    build_playground_tab(ctx, frame)
+    builder(ctx, frame)
     if during_build is not None:
         during_build()
     qapp.processEvents()
@@ -106,6 +109,20 @@ def test_a_closed_shell_with_the_playground_is_collected(qapp, mini_dataset):
     left, ref = _leftovers(qapp, mini_dataset)
     assert left == [], f"top-level widgets outlived the shell: {left}"
     assert ref() is None, "a closed shell with the Playground built is still alive"
+
+
+def test_a_closed_shell_with_the_segmentation_page_and_its_side_views_is_collected(qapp, mini_dataset):
+    """The Segmentation page registers the side views' phone-form callable in ``widgets.form_registry``, keyed weakly on
+    its note; a callable closing over the note or the context keeps the closed shell alive for the process."""
+    from review.features.preview.panel_view import build_review_image_panel
+
+    def build(ctx, frame):
+        build_review_image_panel(ctx, frame)
+        assert ctx.widgets.get("_review_image_side_canvas") is not None      # the side views really were built
+
+    left, ref = _leftovers(qapp, mini_dataset, builder=build)
+    assert ref() is None, "a closed shell with the Segmentation page (side views built) is still alive"
+    assert left == [], f"top-level widgets outlived the shell: {left}"
 
 
 def test_a_popup_an_earlier_widget_creates_meanwhile_is_not_this_shell_s(qapp, mini_dataset):

@@ -93,6 +93,8 @@ def scenarios(qapp, phone_screen):
         yield phone_snapshot.collect(win, qapp, phone_screen)
     finally:
         phone_layout.set_on(False)
+        # ``phone_layout.set_on(False)`` is the flag only; the touch unit the shell turned on stays until told.
+        theme.set_touch_unit(None)
         theme.apply_ui_scale(1.0)
         theme.apply_theme("blue")
         shutil.rmtree(SNAPSHOT_DATASET.parent, ignore_errors=True)

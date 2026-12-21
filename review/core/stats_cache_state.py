@@ -30,18 +30,30 @@ Two stores, invalidated differently:
     plain ``invalidate_stats_cache`` still clears it. The store itself — the
     budget and the eviction — is ``review/data/population_store.py``; this
     module holds the fields and their defaults only.
+
+**A Batch Export run has stores of its own.** The run draws on a worker thread while the window goes on editing, and
+an edit that clears ``cache`` without moving ``rows_version`` (QC, crop, the other verdict layers) would otherwise be
+followed by the worker storing an answer it computed from the rows as they were before it — which every later redraw
+would then read. So both names are thread-scoped (``review.core.thread_scoped``): the run's worker sees an empty
+``cache`` and a ``populations`` that reads what the window has built and keeps what the run builds to itself
+(``population_store.RunPopulationStore``), and the window's stores never receive a value from the run.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.core.thread_scoped import ThreadScoped
 from review.data.population_store import PopulationStore
 
 
 @dataclass
-class StatsCacheState:
+class StatsCacheState(ThreadScoped):
     """The group-statistics result cache and the threshold-free population store."""
+
+    #: A Batch Export worker sees stores of its own (module docstring); ``epoch`` and the versions stay shared, so a
+    #: worker can still tell that the window invalidated.
+    THREAD_SCOPED = frozenset({"cache", "populations"})
 
     cache: dict = field(default_factory=dict)
     populations: PopulationStore = field(default_factory=PopulationStore)

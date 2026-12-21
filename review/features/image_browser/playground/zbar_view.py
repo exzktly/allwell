@@ -35,10 +35,11 @@ from review.domain.z_view import (
 )
 from ui.dash_mask import look_only_dash_mask
 from review.features.image_browser.review_image.worker import request_decode
+from review.features.image_browser.playground import _side_views
 from pipeline.zstack_record import handling_phrase
 from ui import theme
 
-BAR_KEY = "_playground_z_bar"
+BAR_KEY = _side_views.BAR_KEY
 CHIP_KEY = "_playground_z_chip"
 PHONE_SHOW_KEY = "_playground_phone_show"
 
@@ -211,7 +212,8 @@ def z_view_listener(ctx, label: QWidget, redraw):
 
     def _changed(_view) -> None:
         shown = ref()
-        if shown is None or not shiboken6.isValid(shown) or not shown.isVisible():
+        # The image's label is hidden while the side-views canvas stands in its place: the page is on screen all the same.
+        if shown is None or not shiboken6.isValid(shown) or not (shown.isVisible() or _side_views.is_shown(ctx)):
             return
         request = _decode_request(ctx)
         if request is None:

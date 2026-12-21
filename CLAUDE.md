@@ -439,6 +439,12 @@ So a run that failed a few tests, ran out of time near the end, or was killed by
 again only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the pytest configuration,
 `requirements-dev.txt`) — which resume does on its own, since `lane_needed.py` answers ALL for them.
 
+**Never interrupt a lane you started, failures or not.** A full lane goes to its end even when failures appear early,
+so its record holds every failure of that commit at once. An agent that kills its own lane at the first red to start
+fixing leaves the rest of the tests unrun and the run unsettled, and the next run starts from a moving tree. Investigate
+a failure alongside the lane (that file alone, through `scripts/test.sh`), and finish an interrupted lane with
+`ALLWELL_RESUME=1`, never by starting it over. Only a hang (`lane_status.py` says `HUNG`) is stopped, by pid.
+
 **A run that hits its time limit gets a longer limit only once something else
 is ruled out.** A run that stops at the limit having reported nearly every test
 has usually not run slowly: a worker that stopped answering at the end
@@ -868,7 +874,14 @@ what was in flight (rows, agents, branches, the tracker), so a session woken aft
 the tracker rather than from memory. It needs no permission, under the same standing grant as the check-ins
 below. A time the user gives for a particular restart replaces it for that restart.
 
-**Unfinished agent work goes to GitHub every ten minutes.** A worker or reviewer that is stopped by a usage limit, a container reclaim or a restart loses whatever it had not committed and pushed, and its transcript lives only in the container. So whenever subagents are working on a branch of their own, the orchestrating session runs a background loop that, every ten minutes, (1) snapshots each agent worktree's uncommitted changes as a commit on top of the agent's HEAD and force-pushes it to `wip/<agent-dir>` — built from a temporary copy of the index (`GIT_INDEX_FILE`, `git add -A`, `write-tree`, `commit-tree`), so the agent's own index, worktree and branch are never touched, and skipping any tree holding `.env`, credential or secret files — and (2) pushes the agents' gzipped transcripts and the orchestrator's briefs and state notes to a transcripts branch, refusing any file that holds a token or the user's email. Start it in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
+**Unfinished agent work goes to GitHub every ten minutes.** A worker or reviewer that is stopped by a usage limit, a container reclaim or a restart loses whatever it had not committed and pushed, and its transcript lives only in the container. So whenever subagents are working on a branch of their own, the orchestrating session runs a background loop that, every ten minutes, (1) snapshots each agent worktree's uncommitted changes as a commit on top of the agent's HEAD and force-pushes it to `wip/<agent-dir>` — built from a temporary copy of the index (`GIT_INDEX_FILE`, `git add -A`, `write-tree`, `commit-tree`), so the agent's own index, worktree and branch are never touched, and skipping any tree holding `.env`, credential or secret files — and (2) pushes the agents' gzipped transcripts and the orchestrator's briefs and state notes to a transcripts branch, refusing any file that holds a token or the user's email. (3) rebuilds a **hand-off branch for every open tracker row**, `wip/<row>-handoff`: the row's own branch at its current head plus one commit adding `_handoff/<row>/`, which holds a `README.md` saying where the row stands, what comes next and which user rulings bind it; `transcripts/` with the gzipped transcript and `.meta.json` of every agent that worked on the row (builders, reviewers, fixers, the spec writer); `notes/` with its briefs, fix briefs, review reports and rulings; and `logs/` with the small logs, probes and mutation scripts of its rounds. Each tracker row names its hand-off branch, so a new session, or a different assistant, picks the row up from GitHub alone. The folder is deleted before the row's pull request opens. A row the user pauses (moved to a later pull request) keeps its hand-off branch, and its tracker row says so.
+
+Start the loop in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. **Do not maintain the loop's lists by hand.** The worktrees it snapshots are found by globbing `.claude/worktrees/*`, and it saves every agent's transcript whatever its task is named. A hand-edited worktree list was once broken by an append to the wrong line; the loop then died, and for ten hours nothing was saved while it was believed to be running. So check that the loop is alive, and that its newest `wip/` push is minutes old, whenever you report status. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
+
+**When the backup branches are deleted.** Each kind has a condition that can be checked, and nothing is deleted on a belief.
+- `wip/<row>-handoff`: once the row's work is on `main`, meaning its pull request has merged and `git merge-base --is-ancestor <row branch head> origin/main` succeeds. First copy its `_handoff/<row>/transcripts/` to the long-lived `zstack/agent-transcripts` branch, so no transcript is lost. A paused row's hand-off branch (for example `wip/r18-3d-view`) follows the same rule when its own pull request merges.
+- `wip/<agent-dir>` snapshots: once that agent has finished and what the snapshot holds is captured elsewhere. That means every file the snapshot changed against its parent has the same content on a branch that contains that parent (the row's branch or `main`), or the row was abandoned and the tracker says so. A snapshot of a worktree that is still in use is never deleted.
+- Who deletes them: the session that merges the pull request, in the same step that deletes the tracker. A check-in sweeps anything left over, applying the same checks.
 
 **Scheduling your own check-ins is pre-authorized.** `send_later` (and the
 equivalent self-wakeup tools) needs no permission — standing grant, never ask.
@@ -1154,6 +1167,56 @@ time for work that one careful round could have done. Four habits make a row con
 Do not hold rows that depend on an unfinished row when the caps leave workers idle. Base the dependent row on the
 unfinished row's branch head and merge its later changes in; R17b, R30 and R31 sat waiting for R17a's acceptance with
 three worker slots empty before that was corrected.
+
+## 6.3 Running a night of parallel work without hurting the user
+
+One night on the Z-stack tracker went wrong in ways no test could catch, because each mistake was the coordinator's
+and not the code's. The work moved, but the user paid for it in CI money, in time and in having to step in. Each habit
+below answers one of those mistakes.
+
+1. **An open pull request receives one push per verified round, and nothing in between.** PR #1419 was opened as soon
+   as stage 2 had something in it, against §6's "open it last", and then took tracker notes and CLAUDE.md edits one
+   commit at a time: 30 billed CI runs in a day, most of them documentation-only. The session's Stop hook, which asks
+   for unpushed commits to be pushed, was read as a reason to push to the PR. It is not: push interim work to a branch
+   with no PR (`<branch>-wip`), set the local branch's upstream to it (`git branch --set-upstream-to=origin/<branch>-wip`)
+   so the hook is satisfied there, and push to the PR's branch only when a round is done and verified.
+2. **A decision you have announced is made; do not ask it again.** Having told the user interim work would go to a
+   backup branch, the coordinator then asked whether to close the PR instead. Asking again what was already settled
+   reads as not having listened, and spends the user's turn on nothing.
+3. **Before starting parallel workers, list what they share and make each shared thing safe first.** Three agents and
+   a coordinator shared one container: pytest's numbered temp directories, memory, and one another's checkouts. The
+   failures came in that order: a worker cleared temp directories it believed were its own and wrecked a reviewer's run;
+   simultaneous lanes ran the container out of memory and the kernel killed workers of runs that had done nothing
+   wrong; one agent ran tests from the coordinator's checkout instead of its own worktree. Each rule was written after
+   its damage. `scripts/test.sh` now enforces the first two (per-run `--basetemp`, the container-wide gate — §2); the
+   third is a line in every brief: *work, run and read only inside your own worktree.*
+4. **A safeguard enforced in code beats one written in a brief.** The gate first lived in a wrapper script the agents
+   were told to use; an agent whose worktree predated it ran ungated within the hour. Put the safeguard where every
+   path goes through it — the test runner — and merge it to every branch the workers build on.
+5. **Never rewrite a script while processes are running it.** Bash reads a script as it executes, so a process waiting
+   in a loop of the old file resumes at its old byte offset in the new one. The gate script was rewritten in place
+   while runs were waiting in it, and one had to be killed with the user's permission. Write the new version beside the
+   old one and `mv` it over, which replaces the file while running shells keep the old one open.
+6. **A gate must be measured against the work it holds back, not only against the failure it prevents.** The first
+   gate gave every heavy run the whole container, and four runs then queued behind one 25-minute page tour with 14 GB
+   free. Weigh each run by what it uses (§2), and after adding any throttle, look at the queue it creates.
+7. **Every worker runs what CI will run before reporting.** Implementers and reviewers both ran hand-picked sets — one
+   round passed 1,748 chosen tests and failed six whole-tree `_repo_scan` guards that CI runs on every change. Before an
+   implementer reports and before a reviewer accepts, run the branch's own fast-lane selection: `scripts/test.sh` with
+   no file arguments, which includes every whole-tree guard. Rows were bouncing three and four times; this is one of the
+   reasons.
+8. **Estimate from the measured rate, including the failure rate.** ETAs given that night assumed rows would pass their
+   next review, while the record showed nearly every review rejecting. Take round durations and the bounce rate from the
+   agents' recorded run times and the state log, give a range, and say what moved it since the last estimate.
+9. **A status update has one shape.** When the user asks for status, or a scheduled status check-in fires, answer in
+   this form and no other. Give every time in the user's time zone (Pacific for this user). Open with a single line,
+   "Status at <time>:". Then a table with one row per tracker row that is in progress or waiting, plus the finished
+   rows since the last update, with the columns **Row** (its id and a few words naming it), **Where it is** (the step
+   and any commit, measured, never remembered), **Next** (the step after it, with its usual duration) and **Expected**
+   (a time or time range). Paused rows get one line naming their hand-off branch. Under the table, a **Machine
+   state** list: the test-gate slots, the disk free, and the backup loop's last pass. End with one line on what a
+   rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
+   reports and the record at the moment of writing.
 
 ## 7. Diagnosing a wrong number
 

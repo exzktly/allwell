@@ -657,7 +657,9 @@ def test_the_state_round_trips_through_json_and_stores_exactly_the_settings():
     assert sorted(config) == sorted(f for f in TrackingState().__dataclass_fields__
                                     if f not in ("data", "hits", "request", "bridge", "summary", "restored",
                                                  "refocus", "narrow_drawn", "mask_request", "mask_latest",
-                                                 "mask_bridges"))
+                                                 "mask_bridges",
+                                                 # the film's Side views box and mode: the film opens without them
+                                                 "film_side_views", "film_side_mode"))
     assert config["focus"] == ["B01", 9] and config["lineage"] == ["A01", 2]
     back = TrackingState.from_config(config)
     assert back.to_config() == st.to_config() and back.focus == ("B01", 9) and back.lineage == ("A01", 2)

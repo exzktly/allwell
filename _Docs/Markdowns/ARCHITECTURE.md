@@ -19226,7 +19226,7 @@ its input.
   While the canvas is shown `_side_views_page.apply_tool_lock` greys Delete cell, Crop cells and their scope controls
   (`set_cell_editing` calls it, so a refresh does not hand them back). A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
-  XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus.
+  XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus; it is a band control spec (`review/features/preview/controls.py`, `side_follow`, on `ReviewImageState.side_follow`) rendered by `_side_views_page.build` through the page's `_review_image_binder`, offered only while the side views are shown (the binder is refreshed whenever `set_shown` changes that).
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `projection`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines` over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true

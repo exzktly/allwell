@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import shiboken6
-from PySide6.QtWidgets import QCheckBox, QLabel
+from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
 from review.domain import side_views as sv
@@ -46,9 +46,8 @@ def bind(**hooks) -> None:
 
 BUTTON_KEY = "_review_image_side_btn"
 MODE_KEY = "_review_image_side_mode"
-FOLLOW_KEY = "_review_image_side_follow"
 NOTE_KEY = "_review_image_side_note"
-ITEM_KEYS = ("_review_image_side_mode_item", "_review_image_side_follow_item")
+ITEM_KEYS = ("_review_image_side_mode_item",)
 CANVAS_KEY = "_review_image_side_canvas"
 
 #: The page's first status sentence, which side views replace with their own (the rest of the line — an edit notice, a scan
@@ -57,19 +56,20 @@ _DEFAULT_SENTENCE = re.compile(r"^Showing channel .*? with included cell boundar
 
 BUTTON_TIP = ("Show the XZ and YZ views through a crosshair: an XZ strip under the image and a YZ strip beside it. "
               "Click the image to move the crosshair.")
-FOLLOW_TIP = "Put the crosshair on the cell you select (a click in the Cell Browser, a plot or the table)."
 
 
 # ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
+def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, specs) -> None:
     """Build the page's side-views controls and canvas. *image_canvas* is the XY scroll area they replace while on; the side
-    canvas goes in its place in *inner_layout* (just before it, so the Z bar stays directly under whichever is shown)."""
+    canvas goes in its place in *inner_layout* (just before it, so the Z bar stays directly under whichever is shown).
+    *specs* are the page's band control specs (*Follow selected cell*), rendered into *band* and kept by *binder*."""
     from matplotlib.figure import Figure
 
     from review.domain.side_views import MODES
     from widgets import form_registry
     from widgets.canvas import make_canvas
+    from ui.controls.build import render_band
     from widgets.labeled_combo import unlabelled
 
     reg = ctx.widgets
@@ -87,12 +87,7 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
     mode_item.hide()
     reg.register(MODE_KEY, mode)
 
-    follow = QCheckBox("Follow selected cell", parent)
-    follow.setChecked(ri.side_follow)
-    follow.setToolTip(FOLLOW_TIP)
-    follow_item = band.add_scope("", follow)
-    follow_item.hide()
-    reg.register(FOLLOW_KEY, follow)
+    render_band(band, specs, binder, registry=reg)         # Follow selected cell: shown by its spec while side views are on
 
     note = QLabel(sv.PHONE_NOTE, parent)
     note.setProperty("textRole", "help")
@@ -108,7 +103,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
     reg.register(CANVAS_KEY, canvas)
 
     reg.register(ITEM_KEYS[0], mode_item)
-    reg.register(ITEM_KEYS[1], follow_item)
 
     def toggled(on: bool) -> None:
         ri.side_views = bool(on)
@@ -121,12 +115,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
         with swallow("Side views: redrawing after the mode changed failed", level=logging.WARNING):
             redraw(ctx)
 
-    def follow_changed(on: bool) -> None:
-        ri.side_follow = bool(on)
-        ri.side_followed_nid = None            # the next redraw centres on the focused cell
-        with swallow("Side views: redrawing after Follow changed failed", level=logging.WARNING):
-            redraw(ctx)
-
     def phone_form(phone: bool) -> None:
         ri.side_phone = bool(phone)
         note_item.setVisible(bool(phone) and ri.side_views)
@@ -136,7 +124,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
 
     btn.toggled.connect(toggled)
     mode.currentIndexChanged.connect(mode_changed)
-    follow.toggled.connect(follow_changed)
     form_registry.register(note_item, phone_form, adapt_on_register=True)
     canvas.mpl_connect("button_press_event", lambda event: _on_click(ctx, event))
     canvas.mpl_connect("scroll_event", lambda event: _on_scroll(ctx, event))
@@ -195,7 +182,19 @@ def set_shown(ctx, on: bool) -> None:
     note = reg.get_or_none(NOTE_KEY)
     if note is not None and shiboken6.isValid(note):
         note.setVisible(on and ctx.state.review_image.side_phone)
+    binder = reg.get_or_none("_review_image_binder")
+    if binder is not None:
+        binder.refresh()                   # Follow selected cell is offered while the side views are shown
     apply_tool_lock(ctx)
+
+
+def follow_changed(ctx, on: bool) -> None:
+    """*Follow selected cell* was set (:class:`~review.features.preview.controls.ReviewImageStore` writes it)."""
+    ri = ctx.state.review_image
+    ri.side_follow = bool(on)
+    ri.side_followed_nid = None            # the next redraw centres on the focused cell
+    with swallow("Side views: redrawing after Follow changed failed", level=logging.WARNING):
+        redraw(ctx)
 
 
 # ── the controls follow the field ────────────────────────────────────────────────────────────────────────────────

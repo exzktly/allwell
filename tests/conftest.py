@@ -1109,12 +1109,56 @@ def _a_test_leaves_the_layout_as_it_found_it(request):
         pytrace=False)
 
 
+def _visible_window_addresses() -> frozenset:
+    """C++ addresses of the visible top-level windows right now (empty before any ``QApplication`` exists)."""
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:      # pragma: no cover - no Qt in this environment
+        return frozenset()
+    app = QApplication.instance()
+    if app is None:
+        return frozenset()
+    return frozenset(a for a in (_cpp_id(w) for w in app.topLevelWidgets() if w.isVisible()) if a is not None)
+
+
+def _hide_windows_this_file_left_visible(before: frozenset) -> list[str]:
+    """Hide each parentless top-level window that is visible now and was not when the file started; return their class names.
+
+    A module-scoped fixture is out of the per-test reaper's reach (the reaper keeps whatever existed when its test began,
+    which includes a module fixture's window), so a fixture that showed a window and never closed it left that window
+    visible, under the cursor, for every file after it on the worker: a later file's first window then got no Enter event
+    from a pointer move (``test_a_double_click_leaves_no_button_down.py`` failed in whole-lane runs, passing alone, behind
+    ``test_analyze_help_section.py``'s ``AnalyzeTab``). Hidden, not deleted: a window kept by a session fixture or a full-app
+    test's object web is not freed behind its owner (``_reap_widgets_the_test_created``), only taken off the screen.
+    """
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:      # pragma: no cover - no Qt in this environment
+        return []
+    app = QApplication.instance()
+    if app is None:
+        return []
+    hidden = []
+    for widget in list(app.topLevelWidgets()):
+        addr = _cpp_id(widget)
+        if addr is None or addr in before or widget.parentWidget() is not None or not widget.isVisible():
+            continue
+        hidden.append(type(widget).__name__)
+        widget.hide()
+    return hidden
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _a_file_leaves_the_desk_layout(request):
     """At the end of a file, phone layout is off, the touch unit unset and the palette the one the file started with,
     whoever left it otherwise (a module fixture's own ``finally`` included, which the per-test check above cannot see)."""
     tokens = _colour_tokens()
+    windows = _visible_window_addresses()
     yield
+    left = _hide_windows_this_file_left_visible(windows)
+    if left:     # hidden so later files are unaffected, and named so the leak is fixed where it is made
+        import warnings
+        warnings.warn(f"[window-leak] {request.node.nodeid} left visible windows at its end (hidden): {', '.join(left)}", stacklevel=1)
     state = _layout_state()
     palette = _changed_tokens(tokens, state[2])
     if state[:2] == (False, None) and not palette:

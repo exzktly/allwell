@@ -122,10 +122,7 @@ def test_a_closed_shell_with_the_segmentation_page_and_its_side_views_is_collect
 
     left, ref = _leftovers(qapp, mini_dataset, builder=build)
     assert ref() is None, "a closed shell with the Segmentation page (side views built) is still alive"
-    # The window's inspector (``review.core.inspector_service.InspectorHost``, which the page makes through ``ctx.widgets``) is a
-    # parentless top-level widget that outlives the shell by a root of its own, found by this test and not the side views'; it is
-    # the one leftover let through here (a closure cell holds it; not traced further), so that any other widget still fails.
-    assert [d for d in left if "name='Inspector'" not in d] == [], f"top-level widgets outlived the shell: {left}"
+    assert left == [], f"top-level widgets outlived the shell: {left}"
 
 
 def test_a_popup_an_earlier_widget_creates_meanwhile_is_not_this_shell_s(qapp, mini_dataset):

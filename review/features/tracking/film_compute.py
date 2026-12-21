@@ -23,10 +23,8 @@ import numpy as np
 import pandas as pd
 
 from review.data.cell_crop import CELL_PAD_PX
+from review.domain.scale_bar import largest_bar
 from util.timepoint import hours_label
-
-#: The lengths a scale bar is drawn at, in micrometres, from which the largest one that fits is chosen.
-SCALE_BAR_UM = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)
 
 
 @dataclass(frozen=True)
@@ -245,11 +243,8 @@ def scale_bar(um_per_px: float | None, side_px: int) -> tuple[int, float] | None
     window, or ``None`` without a pixel size or when no bar fits."""
     if not um_per_px or um_per_px <= 0 or side_px <= 0:
         return None
-    best = None
-    for um in SCALE_BAR_UM:
-        if um / um_per_px <= side_px / 3.0:
-            best = (um, um / um_per_px)
-    return best
+    um = largest_bar(lambda length: length / um_per_px <= side_px / 3.0)
+    return None if um is None else (um, um / um_per_px)
 
 
 # ── What the viewer says about a track ────────────────────────────────────────────────────────────────────────

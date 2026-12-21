@@ -33,6 +33,9 @@ GESTURES: dict[tuple[str, str], str] = {
         'kept: a shortcut to the Select wells button under the group list (_var_groups_select)',
     ('review/features/image_browser/image_table/controller.py', 'image_table_generate'):
         'kept: a right-click on a cell is a shortcut to the action strip\'s Cell page, on that cell (grid_ops.py)',
+    ('review/features/image_browser/cell_browser/controller.py', '_CellThumb.contextMenuEvent'):
+        'kept: a shortcut to the band\'s Inspect cell button (cell_browser/controls.py inspect_cell), which '
+        'opens the focused cell; a left click on the tile focuses it',
     ('review/features/nanowell/_identity_zoom.py', 'on_press'):
         'kept: a double click on a panel is a shortcut to the band\'s Reset zoom button (identity_view.py)',
     ('review/features/nanowell/controller.py', 'on_click'):

@@ -8432,3 +8432,69 @@ def test_a_cached_parse_of_a_file_under_tests_is_seen_as_resident(monkeypatch):
             del held
             gc.collect()
             assert alive() is None, "this test left its tree resident"
+
+
+# ── no test writes under the repository root ───────────────────────────────
+
+REPO_WRITE_VIOLATIONS = {
+    # The shape that shipped (df11addbd^, tests/test_remote_dialog.py): move the real script aside, write a shim there.
+    "rename_then_write": (
+        "from pathlib import Path\n"
+        "def test_x(tmp_path):\n"
+        "    target = Path(__file__).resolve().parent.parent / 'services' / 'remote_bootstrap.py'\n"
+        "    backup = target.with_suffix('.py.bak')\n"
+        "    target.rename(backup)\n"
+        "    target.write_text('x')\n"
+    ),
+    "repo_root_constant": "from tests._repo_scan import REPO_ROOT\ndef test_x():\n    (REPO_ROOT / 'a.txt').write_text('x')\n",
+    "repo_root_call": "def test_x():\n    repo_root().joinpath('a').unlink()\n",
+    "open_for_writing": "def test_x():\n    with open(Path(__file__).parent / 'a', 'w') as f:\n        f.write('x')\n",
+    "a_variable_of_the_root": "def test_x():\n    here = Path(__file__).parents[1]\n    d = here / 'out'\n    d.mkdir()\n",
+    "shutil_rmtree": "import shutil\ndef test_x():\n    shutil.rmtree(Path(__file__).parent / 'cache')\n",
+    "copy_into_the_repo": "import shutil\ndef test_x(tmp_path):\n    shutil.copy(tmp_path / 'a', REPO_ROOT / 'a')\n",
+    "move_a_scratch_file_in": "def test_x(tmp_path):\n    (tmp_path / 'a').replace(REPO_ROOT / 'a')\n",
+    "os_remove": "import os\ndef test_x():\n    os.remove(os.path.join(str(REPO_ROOT), 'a'))\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(REPO_WRITE_VIOLATIONS))
+def test_repo_write_guard_catches_a_write_under_the_repo(shape):
+    from tests._repo_writes import repo_writes
+    assert repo_writes(ast.parse(REPO_WRITE_VIOLATIONS[shape])), shape
+
+
+def test_repo_write_guard_names_every_step_of_the_shape_that_shipped():
+    from tests._repo_writes import repo_writes
+    found = repo_writes(ast.parse(REPO_WRITE_VIOLATIONS["rename_then_write"]))
+    assert [(what) for _l, _w, what in found] == [".rename", ".write_text"]
+    assert {where for _l, where, _w in found} == {"test_x"}
+
+
+def test_repo_write_guard_catches_the_real_parent_of_the_fix(tmp_path):
+    """The guard run on ``tests/test_remote_dialog.py`` as it was before df11addbd, from git, not from a copy of the shape."""
+    import subprocess
+    from tests._repo_writes import repo_writes
+    old = subprocess.run(["git", "show", "df11addbd^:tests/test_remote_dialog.py"], cwd=_REPO_ROOT,
+                         capture_output=True, text=True)
+    if old.returncode != 0:
+        pytest.skip("df11addbd is not in this clone's history")
+    found = repo_writes(ast.parse(old.stdout))
+    assert {w for _l, _f, w in found} >= {".rename", ".write_text", ".unlink"}, found
+    assert repo_writes(parse_source(_REPO_ROOT / "tests" / "test_remote_dialog.py")) == []
+
+
+@pytest.mark.parametrize("body", [
+    "def test_x(tmp_path):\n    (tmp_path / 'a').write_text('x')\n    (tmp_path / 'a').rename(tmp_path / 'b')\n",
+    # Reading the repository, and copying it into a scratch tree, are not writes.
+    "import shutil\ndef test_x(tmp_path):\n    t = (REPO_ROOT / 'a').read_text()\n    shutil.copytree(REPO_ROOT / 'pkg', tmp_path / 'pkg')\n",
+    "def test_x():\n    with open(REPO_ROOT / 'a') as f:\n        f.read()\n",
+    # A name reassigned from the scratch dir stops being the root.
+    "def test_x(tmp_path):\n    root = REPO_ROOT\n    root = tmp_path / 'r'\n    (root / 'a').write_text('x')\n",
+    # A parameter is whatever the caller passes, even when it is called ``root``.
+    "def _helper(root):\n    (root / 'a').write_text('x')\n",
+    # str.replace on text read from the repository.
+    "def test_x():\n    t = (REPO_ROOT / 'a').read_text().replace('a', 'b')\n",
+])
+def test_repo_write_guard_clears_scratch_and_read_only_use(body):
+    from tests._repo_writes import repo_writes
+    assert repo_writes(ast.parse(body)) == []

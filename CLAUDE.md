@@ -1155,6 +1155,47 @@ Do not hold rows that depend on an unfinished row when the caps leave workers id
 unfinished row's branch head and merge its later changes in; R17b, R30 and R31 sat waiting for R17a's acceptance with
 three worker slots empty before that was corrected.
 
+## 6.3 Running a night of parallel work without hurting the user
+
+One night on the Z-stack tracker went wrong in ways no test could catch, because each mistake was the coordinator's
+and not the code's. The work moved, but the user paid for it in CI money, in time and in having to step in. Each habit
+below answers one of those mistakes.
+
+1. **An open pull request receives one push per verified round, and nothing in between.** PR #1419 was opened as soon
+   as stage 2 had something in it, against §6's "open it last", and then took tracker notes and CLAUDE.md edits one
+   commit at a time: 30 billed CI runs in a day, most of them documentation-only. The session's Stop hook, which asks
+   for unpushed commits to be pushed, was read as a reason to push to the PR. It is not: push interim work to a branch
+   with no PR (`<branch>-wip`), set the local branch's upstream to it (`git branch --set-upstream-to=origin/<branch>-wip`)
+   so the hook is satisfied there, and push to the PR's branch only when a round is done and verified.
+2. **A decision you have announced is made; do not ask it again.** Having told the user interim work would go to a
+   backup branch, the coordinator then asked whether to close the PR instead. Asking again what was already settled
+   reads as not having listened, and spends the user's turn on nothing.
+3. **Before starting parallel workers, list what they share and make each shared thing safe first.** Three agents and
+   a coordinator shared one container: pytest's numbered temp directories, memory, and one another's checkouts. The
+   failures came in that order: a worker cleared temp directories it believed were its own and wrecked a reviewer's run;
+   simultaneous lanes ran the container out of memory and the kernel killed workers of runs that had done nothing
+   wrong; one agent ran tests from the coordinator's checkout instead of its own worktree. Each rule was written after
+   its damage. `scripts/test.sh` now enforces the first two (per-run `--basetemp`, the container-wide gate — §2); the
+   third is a line in every brief: *work, run and read only inside your own worktree.*
+4. **A safeguard enforced in code beats one written in a brief.** The gate first lived in a wrapper script the agents
+   were told to use; an agent whose worktree predated it ran ungated within the hour. Put the safeguard where every
+   path goes through it — the test runner — and merge it to every branch the workers build on.
+5. **Never rewrite a script while processes are running it.** Bash reads a script as it executes, so a process waiting
+   in a loop of the old file resumes at its old byte offset in the new one. The gate script was rewritten in place
+   while runs were waiting in it, and one had to be killed with the user's permission. Write the new version beside the
+   old one and `mv` it over, which replaces the file while running shells keep the old one open.
+6. **A gate must be measured against the work it holds back, not only against the failure it prevents.** The first
+   gate gave every heavy run the whole container, and four runs then queued behind one 25-minute page tour with 14 GB
+   free. Weigh each run by what it uses (§2), and after adding any throttle, look at the queue it creates.
+7. **Every worker runs what CI will run before reporting.** Implementers and reviewers both ran hand-picked sets — one
+   round passed 1,748 chosen tests and failed six whole-tree `_repo_scan` guards that CI runs on every change. Before an
+   implementer reports and before a reviewer accepts, run the branch's own fast-lane selection: `scripts/test.sh` with
+   no file arguments, which includes every whole-tree guard. Rows were bouncing three and four times; this is one of the
+   reasons.
+8. **Estimate from the measured rate, including the failure rate.** ETAs given that night assumed rows would pass their
+   next review, while the record showed nearly every review rejecting. Take round durations and the bounce rate from the
+   agents' recorded run times and the state log, give a range, and say what moved it since the last estimate.
+
 ## 7. Diagnosing a wrong number
 
 A plot that draws the wrong value — or quietly draws nothing — is almost never a

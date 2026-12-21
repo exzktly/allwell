@@ -85,11 +85,16 @@ def channels(ctx) -> list[str]:
 
 def open_view(ctx, channel: str | None = None) -> bool:
     """The ``view_3d.open`` service: open (or re-target) the window on the field the Segmentation page shows, in the page's image
-    channel or in *channel* (the track viewer passes its film's). ``False`` when there is no such field, or in phone layout."""
+    channel or in *channel* (the track viewer passes its film's). A *channel* with no stack in the field opens the page's channel
+    instead and the window says so. ``False`` when there is no such field, or in phone layout."""
     if not can_open(ctx):
         return False
     source = ctx.features.service("image_browser.stack_source")
     src = source(ctx, channel) if source is not None else None
+    note = ""
+    if src is None and channel and source is not None:
+        src = source(ctx, None)
+        note = vc.channel_fallback_line(str(channel), src.channel) if src is not None else ""
     if src is None:
         return False
     st = _state(ctx)
@@ -101,6 +106,7 @@ def open_view(ctx, channel: str | None = None) -> bool:
         win.destroyed.connect(lambda *_a, closed=win: _forget(ctx, closed))
     win.set_channels(channels(ctx), src.channel)
     win.target(src)
+    win.channel_note = note
     win.show()
     win.raise_()
     win.activateWindow()

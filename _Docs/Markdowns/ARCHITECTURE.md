@@ -9170,7 +9170,9 @@ descriptor (or the package, `tests/test_feature_removal.py`) removes the buttons
 tool row (`review_image/_view_3d_entry.py`, offered only for a dataset of stacks at the desk, disabled for a one-plane field), and
 **Open in 3-D view** under the track viewer's frame (`tracking/viewer_view.open_in_3d`, which first switches Segmentation to the
 cell's field through `image_browser.show_cell`, because the window reads Segmentation's field, and then calls `view_3d.open` with
-the film's channel; its tooltip says that Segmentation is switched). The feature is in every build, `thin`
+the film's channel; its tooltip says that Segmentation is switched). A film channel with no stack in the field opens the page's
+channel, and the window's `channel_note` line names both (`volume_compute.channel_fallback_line`), rather than refusing with a status
+line that cannot say why. The feature is in every build, `thin`
 included (the user's ruling): whether a computer can draw it is decided at run time by the graphics check, never by the build.
 
 **It reads nothing new.** The Image Browser exposes R17a's side-views reader as services — `image_browser.stack_source(ctx,

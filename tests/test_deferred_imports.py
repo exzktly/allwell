@@ -142,7 +142,7 @@ FEATURE_PREFIX = "review.features"
 # because that is the app's only vispy importer and must load only once the graphics check has passed (a driver below OpenGL 2.1
 # segfaults on vispy's first draw); ``tests/test_vispy_is_imported_in_one_place.py`` requires the import to be function-local. It
 # is a load deferral, not a cycle, and the count above already includes it. The 3-D view's other imports are at module scope:
-# the window takes the controller's two callbacks instead of importing it back.
+# the window takes the controller's three callbacks (``check``, ``picked``, ``set_channel``) instead of importing it back.
 MAX_DEFERRED_FEATURE_IMPORTS = 65
 
 

@@ -215,6 +215,99 @@ def test_opening_with_a_channel_opens_on_it_as_the_track_viewer_does(volume_worl
     assert _window(w).channel_combo.currentText() == "mcherry"
 
 
+def _choose(w, canvas, name):
+    """Pick *name* in the window's *Channel* combo and wait for it to be drawn."""
+    win = _window(w)
+    canvas.data = None
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText(name))
+    _until(w, lambda: canvas.data is not None, f"{name} was read and drawn")
+    return canvas.data
+
+
+def _planes(data) -> list[int]:
+    return [int(data.image[k, 0, 0]) for k in range(data.image.shape[0])]
+
+
+def test_another_channel_is_drawn_from_the_stage_the_page_shows(volume_world):
+    """The other channel's member follows the page's Stage: its corrected stack on Corrected, its raw stack on Raw. The fixture's
+    two stacks differ in every pixel (raw plane k reads 100 + k, corrected 200 + k). Wrong implementations: always the corrected
+    member (Raw draws 200s), always the raw one (Corrected draws 100s)."""
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    w = volume_world
+    _second_channel(w)
+    tifffile.imwrite(w.raw_path.parent / "A01_mCherry_F001_0_tophat.tif",
+                     np.stack([np.full((H5, W5), 200 + k, np.uint16) for k in range(5)]),
+                     photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    assert w.ctx.state.review_image.image_source == "corrected"
+    canvas = _open_with_canvas(w, _passing())
+    data = _choose(w, canvas, "mcherry")
+    assert _planes(data) == [200, 201, 202, 203, 204]
+    assert vc.RAW_PLANES not in _window(w).lines()
+    _window(w).close()
+    w.ctx.state.review_image.image_source = "raw"
+    w.ctx.state.review_image.clear_caches()
+    w.refresh()
+    canvas = _open_with_canvas(w, _passing())
+    assert _planes(_choose(w, canvas, "mcherry")) == [100, 101, 102, 103, 104]
+
+
+def test_another_channel_is_drawn_in_its_saved_brightness_window_else_its_own_range(volume_world):
+    """The other channel's brightness window is the one saved for it on the page (here 50 to 150, wider than its data's 100 to 104);
+    with none saved, or an empty one, the data's own range. Wrong implementations: always the data's range (the saved window is
+    ignored), or the page channel's window."""
+    w = volume_world
+    _second_channel(w)
+    lut = w.ctx.state.image_view.lut_by_channel
+    lut["mcherry"] = (50.0, 150.0)
+    canvas = _open_with_canvas(w, _passing())
+    assert _choose(w, canvas, "mcherry").clim == (50.0, 150.0)
+    _choose(w, canvas, "gfp")
+    lut.pop("mcherry")
+    assert _choose(w, canvas, "mcherry").clim == (100.0, 104.0)
+    _choose(w, canvas, "gfp")
+    lut["mcherry"] = (80.0, 80.0)                                       # an empty window is no window
+    assert _choose(w, canvas, "mcherry").clim == (100.0, 104.0)
+
+
+def test_the_window_holds_no_bridge_once_its_jobs_have_landed(volume_world):
+    """``View3dState.bridges`` holds only the jobs under way. Wrong implementation: every read and prepare kept for ever."""
+    w = volume_world
+    _second_channel(w)
+    canvas = _open_with_canvas(w, _passing())
+    for name in ("mcherry", "gfp", "mcherry"):
+        _choose(w, canvas, name)
+    _until(w, lambda: not w.ctx.state.view_3d.bridges, "every bridge was let go once it delivered")
+    assert w.ctx.state.view_3d.bridges == []
+
+
+def test_a_film_channel_with_no_stack_opens_the_page_s_channel_and_says_so(volume_world):
+    """The track viewer asks for its film's channel; where that channel has no stack in the field the window still opens, on the
+    page's channel, and says which it drew. Wrong implementations: refusing to open (the status line's bare "could not be
+    opened"), or opening on the page's channel with no word."""
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.view_3d.verdict = _passing()
+    canvas = _Canvas()
+    from review.features.view_3d import window_view
+
+    real = window_view.View3dWindow._ensure_canvas
+    window_view.View3dWindow._ensure_canvas = lambda self: setattr(self, "canvas", self.canvas or canvas)
+    try:
+        assert w.ctx.features.query("view_3d.open", w.ctx, "cy5", default=False) is True
+    finally:
+        window_view.View3dWindow._ensure_canvas = real
+    _until(w, lambda: canvas.data is not None, "the page's channel was read")
+    win = _window(w)
+    assert win.src.channel == "gfp"
+    assert "CY5 has no stack of two or more planes in this field, so GFP is drawn." in win.lines()
+    _choose(w, canvas, "mcherry")                                       # a channel the user picks is drawn as asked: no note
+    assert not any("so GFP is drawn" in line for line in win.lines())
+
+
 def test_a_channel_with_no_stack_in_this_field_says_so_and_draws_nothing(volume_world):
     w = volume_world
     _second_channel(w)

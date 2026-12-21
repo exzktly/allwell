@@ -9974,7 +9974,9 @@ elsewhere paints it yellow here when it is in this field; when it is in another 
 `The selected cell is in another field (B02 · field F003 · t 12).`
 
 **Opening it.** Press **3-D view** on Segmentation's tool row under the image, or **Open in 3-D view** under the track viewer's
-frame (which first switches Segmentation to the cell's field, then opens the window in the track viewer's channel). There is one
+frame (which first switches Segmentation to the cell's field, then opens the window in the track viewer's channel; when that
+channel has no stack in the field the window opens in Segmentation's channel and says so, e.g. `CY5 has no stack of two or more
+planes in this field, so GFP is drawn.`). There is one
 window: pressing either again shows the new field in it. The window does not block the rest of the app. A
 dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
 sheet says `3-D view needs a desk-sized window. Side views show this field in depth on a phone.`, and switching an open window

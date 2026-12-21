@@ -345,6 +345,12 @@ def no_channel_line(channel: str) -> str:
     return f"{channel.upper()} has no stack of two or more planes in this field."
 
 
+def channel_fallback_line(asked: str, shown: str) -> str:
+    """The window was asked to open in *asked* (the track viewer's film channel), which has no stack here, and opened in *shown*
+    (the Segmentation page's) instead."""
+    return f"{asked.upper()} has no stack of two or more planes in this field, so {shown.upper()} is drawn."
+
+
 def unreadable_line(error: str) -> str:
     return f"Could not read this field's stack: {error}"
 

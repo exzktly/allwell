@@ -6,7 +6,15 @@ resolves to ``_side_views_page.read_stack`` by a module name and an attribute na
 selects no lane by the graph alone (measured: removing the two path patterns left a change to ``canvas_view.py``, ``controller.py``,
 ``volume_compute.py`` and ``read_stack`` selecting nothing). The patterns make up for it, and this file holds the two ways they go
 wrong without anything failing: a service the window starts to call that resolves to a module no pattern names, and a pattern that
-stops matching any file (a rename leaves it in the list and the lane quietly runs on less)."""
+stops matching any file (a rename leaves it in the list and the lane quietly runs on less).
+
+Its reach is one hop: the modules the 3-D view's services resolve to, not what those modules call in turn. That is on purpose. A
+change one hop further — inside ``review_image/collect.flatfield_field_async``, which ``image_browser.flat_plan`` builds on — selects no
+GL test (measured with ``scripts/lane_needed.py gl --base``), and needs none: the GL lane checks that the window draws on real OpenGL,
+while what is read (the flat-field, the Stage, the channel) is held by the fast lane's ``tests/test_view_3d_window_reads.py``. The
+Segmentation page's modules reach the lane's child through the import graph as well, because ``tests/_view_3d_gl_child.py`` takes its
+world (``volume_world``) from ``tests/test_side_views_page.py``, which imports the page; that import is the child's real dependency,
+not an accident of it."""
 
 from __future__ import annotations
 

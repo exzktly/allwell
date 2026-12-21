@@ -48,6 +48,7 @@ class View3dWindow(QDialog):
         self._on_pick = on_pick
         self._on_channel = on_channel
         self.flat_failure = ""
+        self.channel_note = ""
         self.src = None
         self.prepared = None
         self.canvas = None
@@ -150,19 +151,16 @@ class View3dWindow(QDialog):
     # ── pages ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     def target(self, src) -> None:
-        """Show *src*'s field (a new open, or a re-target of the open window, or of its channel)."""
+        """Show *src*'s field (a new open, or a re-target of the open window, or of its channel). The *Channel* combo is not
+        touched here: an open sets it (:meth:`set_channels`), and a channel change came from it."""
         self.src = src
         self.prepared = None
         self.flat_failure = ""
         self._message = ""
         if self.canvas is not None:
             self.canvas.clear()
+        self.channel_note = ""
         self.setWindowTitle(vc.title(src.well, src.fov, src.tp, src.channel.upper()))
-        index = self.channel_combo.findText(src.channel, Qt.MatchFixedString)
-        if index >= 0 and index != self.channel_combo.currentIndex():
-            blocked = self.channel_combo.blockSignals(True)
-            self.channel_combo.setCurrentIndex(index)
-            self.channel_combo.blockSignals(blocked)
 
     def drop_target(self) -> None:
         """Nothing is drawn (a channel that has no stack here): the picture and what it was read from are let go."""
@@ -248,6 +246,8 @@ class View3dWindow(QDialog):
             return out
         st = self.ctx.state.view_3d
         out.append(vc.stride_line(p.stride, p.limit))
+        if self.channel_note:
+            out.append(self.channel_note)
         if self.flat_failure:
             out.append(vc.flat_failed_line(self.flat_failure))
         if self.src is not None and getattr(self.src, "raw_note", False):

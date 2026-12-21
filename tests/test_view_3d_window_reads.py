@@ -22,7 +22,7 @@ from tests.test_view_3d_window import (  # noqa: F401  (the autouse fixture clos
     _passing,
     _window,
 )
-from tests.test_zstack_segmentation import DISC5, H5, W5
+from tests.test_zstack_segmentation import H5, W5
 
 
 def _open_without_waiting(w, verdict):

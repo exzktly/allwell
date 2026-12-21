@@ -151,6 +151,7 @@ def test_a_click_on_a_cell_focuses_the_one_nearest_the_eye_and_paints_it_the_acc
     x, y = canvas.project((25.5, 19.5, 2.0))
     assert canvas.pick(x, y) == front
     before = canvas.render()
+    mesh_data = canvas._mesh.mesh_data
     w.qtbot.mouseClick(canvas.native, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)))
     _until(w, lambda: focused_cell(w.ctx) is not None, "the click focused a cell")
     assert focused_cell(w.ctx).nucleus_id == front
@@ -162,6 +163,9 @@ def test_a_click_on_a_cell_focuses_the_one_nearest_the_eye_and_paints_it_the_acc
     np.testing.assert_allclose(colours[faces == other], np.broadcast_to(_rgba("cell_outline"), colours[faces == other].shape),
                                atol=1e-3)
     assert not np.array_equal(before, canvas.render())
+    # A recolour replaces the face colours of the mesh it has; ``Mesh.set_data`` would build a new ``MeshData`` (0.29 s at 250,000
+    # vertices, on every focus change in the app).
+    assert canvas._mesh.mesh_data is mesh_data
 
 
 def test_a_context_limit_below_the_field_shrinks_xy_and_says_so(volume_world):

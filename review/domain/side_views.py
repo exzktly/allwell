@@ -222,12 +222,21 @@ def gaussian_field(stack: np.ndarray, pages: tuple[int, ...] | None = None) -> n
     return ffc.estimate_gaussian_flatfield(acc)
 
 
+def stack_gaussian_field(stack: np.ndarray, held: tuple[int, ...], z_block: dict | None) -> np.ndarray | None:
+    """The one Gaussian flat-field a whole-volume run divides every plane of *stack* by (Q209): :func:`gaussian_field` over the
+    :func:`considered_pages` of a member whose pages hold the acquisition planes *held*. The one place a stack's field is made
+    from a member's pages, for the side views (``review_image.collect``) and the Cell Browser's strips
+    (``cell_browser._tiles_load``). Raises ``ValueError`` when the run's range names a plane the member does not hold: no field
+    of the run's can be made from it, and the caller says so and divides nothing."""
+    return gaussian_field(stack, considered_pages(z_block, tuple(held)))
+
+
 def flatfielded(stack: np.ndarray, field: np.ndarray | None, estimate: bool = False,
                 pages: tuple[int, ...] | None = None) -> np.ndarray:
     """*stack* (``ZYX``) with the flat-field divided out of every plane, as the XY image does on the flat-field Stage
-    (``pipeline.flatfield.apply_flatfield``): by *field* when there is one; when *estimate*, by the one Gaussian field of the stack
-    itself (:func:`gaussian_field` over *pages*, the run's rule, Q209); and not at all (the stack as given) otherwise. A field of
-    another shape leaves a plane as it was, which ``apply_flatfield`` warns of."""
+    (``pipeline.flatfield.apply_flatfield``): by *field* when there is one; when *estimate*, by the one Gaussian field of the
+    stack itself (:func:`gaussian_field` over *pages*, the run's rule for a whole volume, Q209); and not at all (the stack as
+    given) otherwise. A field of another shape leaves a plane as it was, which ``apply_flatfield`` warns of."""
     import pipeline.flatfield as ffc
 
     if field is None and estimate:

@@ -174,14 +174,14 @@ def _flatfield_key(ctx, mode: str, chan: str, tp, well):
     return (chan, mode, tp_key, tuple(blanks), (well or "") if mode == "basic" else ""), blanks
 
 
-def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well, stack_ref=None) -> list:
+def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well, stack_ref=None, measured=None) -> list:
     """What the estimate decodes: ``[(well, {(fov, tp): ImgRef}, blank)]``, gathered on the GUI thread (it reads state the
     estimate, which may run on a worker, must not touch). A stack's Gaussian field (:func:`_stack_gaussian_key`) decodes
-    ``[(stack_ref, z block, the dataset's kept planes)]``."""
+    ``[(stack_ref, z block, the dataset's kept planes, the read the run measured the field by)]``."""
     if mode == "gaussian":
         from review.data.dataset_dims import source_planes
 
-        return [(stack_ref, dict(ctx.state.dataset.pipeline_info.get("z") or {}), source_planes(ctx)[0])]
+        return [(stack_ref, dict(ctx.state.dataset.pipeline_info.get("z") or {}), source_planes(ctx)[0], measured)]
     if mode == "basic":
         return [(well or "", dict(ctx.state.preview.fluor or {}), False)]
     jobs = []
@@ -221,32 +221,50 @@ def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
         return None, f"{type(exc).__name__}: {exc}"
 
 
-def _stack_gaussian_field(ref, z_block: dict, kept) -> tuple:
-    """``(field, reason)``: the one Gaussian flat-field of *ref*'s stack as a whole-volume run builds it (Q209,
-    ``review.domain.side_views.gaussian_field`` over the planes the run considers). Decodes the whole member: a worker's job."""
+def _stack_gaussian_field(ref, z_block: dict, kept, measured=None) -> tuple:
+    """``(field, reason)``: the Gaussian flat-field the run divided *ref*'s field by, for every Z handling.
+
+    A whole-volume run divides every plane by one field estimated from the mean of the planes it considers (Q209,
+    ``review.domain.side_views.stack_gaussian_field``). Any other run measured one 2-D frame of the field (the projection of the
+    considered planes under ``max`` / ``mean``, the recorded plane under ``best_focus``, the named plane under ``plane``, page 0
+    with no handling) and divided it by that frame's own estimate (``process_microscopy``'s ``estimate_gaussian_flatfield(img)``),
+    so the field here is the estimate of the frame *measured* reads (``frame_load.read_for_field``, the read the XY image's
+    measured view decodes). Decodes the member: a worker's job."""
+    import pipeline.flatfield as ffc
     from pipeline.zstack import held_planes
     from review.data.frame_load import field_stack
     from review.data.image_repository import ImageRepository
     from review.domain import side_views as sv
 
+    if (z_block or {}).get("handling") != "volume":
+        if measured is False:               # a best-focus field with no recorded plane: no frame of the run's to estimate from
+            return None, "the run recorded no focus plane for this field"
+        frame = ImageRepository.array(ref, greyscale=True, z=measured)
+        if frame is None:
+            return None, "the frame could not be read"
+        field = ffc.estimate_gaussian_flatfield(np.asarray(frame, dtype=np.float32))
+        return (field, "") if field is not None else (None, "the frame does not give a flat-field")
     stack = field_stack(ref)
     if stack is None:
         return None, "the stack could not be read"
     held = held_planes(ImageRepository.plane_indices(ref), kept, len(stack)) or tuple(range(len(stack)))
-    field = sv.gaussian_field(stack, sv.considered_pages(z_block, held))
+    field = sv.stack_gaussian_field(stack, held, z_block)
     return (field, "") if field is not None else (None, "the frames do not give a flat-field")
 
 
-def _stack_gaussian_key(ctx, chan: str, stack_ref) -> tuple | None:
-    """The cache key of *stack_ref*'s one Gaussian field (:func:`_stack_gaussian_field`), or ``None`` when there is no stack to
-    build it from: no ref, a dataset with no Z handling, or a member of one page (whose field is its frame's own, made at once)."""
+def _stack_gaussian_key(ctx, chan: str, stack_ref, measured=None) -> tuple | None:
+    """The cache key of the Gaussian field the run divided *stack_ref*'s field by (:func:`_stack_gaussian_field`), or ``None`` when
+    there is no stack to build it from: no ref, or a member of one page (whose field is its frame's own, made at once). A whole
+    volume's field is the stack's; any other run's is the frame *measured* reads, which is part of the key."""
     from review.data.image_discovery import source_stamp
     from review.data.image_repository import ImageRepository
 
     z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z") or {}
-    if stack_ref is None or z_block.get("handling") is None or ImageRepository.page_count(stack_ref) <= 1:
+    if stack_ref is None or ImageRepository.page_count(stack_ref) <= 1:
         return None
-    return (chan, "gaussian", getattr(stack_ref, "full_path_str", id(stack_ref)), source_stamp(stack_ref))
+    volume = z_block.get("handling") == "volume"
+    return (chan, "gaussian", getattr(stack_ref, "full_path_str", id(stack_ref)), source_stamp(stack_ref),
+            "volume" if volume else measured)
 
 
 def _flatfield_say(ctx, text: str) -> None:
@@ -272,11 +290,12 @@ def _flatfield_apply(ctx, entry: tuple):
     return field
 
 
-def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None):
+def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None, measured=None):
     """``(immediate, key, mode, chan, blanks)``: *immediate* is ``(field,)`` for the modes needing no cache, else ``None``.
 
-    A ``gaussian`` field is the frame's own, made at once, except with a *stack_ref* of a Z dataset's stack: it is then the one
-    field of that stack (:func:`_stack_gaussian_key`, Q209), built and cached as the reference-frame methods are. With no
+    A ``gaussian`` field is the frame's own, made at once, except with a *stack_ref* of a stack: it is then the field the run
+    divided that field by (:func:`_stack_gaussian_key`: a whole volume's one field, Q209, else the estimate of the frame *measured*
+    reads), built and cached as the reference-frame methods are. With no
     *fluor_arr* and no such stack a ``gaussian`` mode answers ``(None,)`` for *immediate* (the caller makes each frame's own),
     and the rest is as for a frame."""
     import pipeline.flatfield as _ffc
@@ -285,7 +304,7 @@ def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None):
         return (None,), None, mode, "", []
     chan = str(channel or "").lower()
     if mode == "gaussian":
-        key = _stack_gaussian_key(ctx, chan, stack_ref)
+        key = _stack_gaussian_key(ctx, chan, stack_ref, measured)
         if key is not None:
             return None, key, mode, chan, []
         # Self-referential (one image) — cheap, recomputed per frame.
@@ -334,7 +353,7 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     return _flatfield_apply(ctx, cache[key])
 
 
-def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owner=None, stack_ref=None):
+def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owner=None, stack_ref=None, measured=None):
     """``(field, pending)``: the field for the view, built off the GUI thread (CLAUDE.md §5).
 
     A cached field, or one needing no estimate, comes back at once with ``pending`` false. Otherwise the build starts on a
@@ -353,7 +372,7 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
       waiter asks again, which starts the new dataset's own build.
 
     A waiter that raises is logged and stops no other."""
-    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well, stack_ref)
+    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well, stack_ref, measured)
     if immediate is not None:
         return immediate[0], False
     ri = ctx.state.review_image
@@ -362,7 +381,7 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
     if key not in ri.flatfield_building:
         from core.worker_bridge import run_off_thread
 
-        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref)
+        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref, measured)
         # The worker reads the dataset's z block and folder while it runs; it gets the ones of *this* moment, so a build that
         # spans a dataset load decodes old refs against the old block, and then lands on nothing (below).
         dataset = ctx.state.dataset
@@ -398,23 +417,24 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
     return None, True
 
 
-def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, owner=None, stack_ref=None) -> tuple:
+def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, owner=None, stack_ref=None, measured=None) -> tuple:
     """``(token, field, estimate, pending)``: what the side-views strips divide each raw plane by on the flat-field Stage, so a
     strip shows the pixels the XY image shows (``review.domain.side_views.flatfielded`` does the dividing, on a worker).
 
     *token* names the field, for the strips' cache key: it changes when the method, its blank(s) or the built field do. ``none``
-    is no correction. A ``gaussian`` field is the one field of the stack, estimated from the mean of the planes the run considers,
-    as a whole-volume run divides every plane by (Q209): given the stack's *stack_ref* it is built and cached by
-    :func:`flatfield_field_async`, the build the XY image of a whole-volume run shares; without one, *estimate* is true and the
-    caller estimates it from the stack it holds (``side_views.gaussian_field``). The other methods come from
+    is no correction. A ``gaussian`` field is the field the run divided the field by: for a whole volume the one field of the
+    stack, estimated from the mean of the planes the run considers (Q209); for any other run the estimate of the frame it
+    measured, which *measured* reads (``frame_load.read_for_field``). Given the stack's *stack_ref* it is built and cached by :func:`flatfield_field_async`, the build the
+    XY image of a whole-volume run shares; without one, *estimate* is true and the caller estimates the whole volume's field from
+    the stack it holds (``side_views.stack_gaussian_field``). The other methods come from
     :func:`flatfield_field_async` too, so *pending* is true while it is being built (*on_ready* runs when the build ends, kept
     under *owner*)."""
-    _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well, stack_ref)
+    _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well, stack_ref, measured)
     if mode in ("", "none"):
         return ("none",), None, False, False
     if mode == "gaussian" and key is None:
         return ("gaussian",), None, True, False
-    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready, owner, stack_ref)
+    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready, owner, stack_ref, measured)
     return ("field", key, id(field)), field, False, bool(pending)
 
 

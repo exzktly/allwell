@@ -875,7 +875,7 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     field = np.ones((H5, W5), np.float32)
     state = {"ready": False, "on_ready": None, "owners": set()}
 
-    def build(ctx, channel, arr, tp, well, on_ready, owner=None, stack_ref=None):
+    def build(ctx, channel, arr, tp, well, on_ready, owner=None, stack_ref=None, measured=None):
         state["owners"].add(owner)
         if owner == "page.strips":          # the strips' own waiter: the XY image's repaint does not redraw them
             state["on_ready"] = on_ready
@@ -891,3 +891,95 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     state["ready"] = True
     state["on_ready"]()
     _until(w, lambda: getattr(_canvas(w), "_side_drawn", None) is not None and _canvas(w)._side_drawn["xz"] is not None, "the strips were drawn")
+
+
+# ── a run other than a whole volume: the field its measured frame was divided by (Q211) ──────────────────────────────
+
+_PROJECTION_RUNS = [
+    ("plane", PLANE_RUN, 3),
+    ("max", {"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}, None),
+    ("best_focus", {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}, 3),
+]
+
+
+def _gradient_stack(w):
+    """Five planes, each a gradient of its own strength and alternating direction, written as the field's raw member: no plane's
+    Gaussian field is another's, the max projection's (a V, no plane's shape) or the mean's. The base keeps every value in range."""
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+    raw = np.stack([np.tile(3000 + 50 * (k + 1) ** 2 * (-1) ** k * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    return raw
+
+
+def _flat_strips(w):
+    """The side views' flat-fielded stack once the field is built and the strips drawn. A run that reduced its stack has a
+    flat-field image only as measured (``renderer.couple_stage_to_z_view``), so the view is the measured one."""
+    w = _flatfield_world(w, "gaussian")
+    w.ctx.state.image_view.set_z_view(ZView.MEASURED)
+    w.refresh()
+    w.wait_for_frame()
+    assert w.ctx.state.review_image.image_source == "flatfield", "the flat-field Stage is shown"
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_building, "the run's field was built")
+    w.refresh()
+    w.wait_for_frame()
+    _turn_on(w)
+    return w.ctx.state.review_image.side_data[1]
+
+
+@pytest.mark.parametrize("label,block,focus", _PROJECTION_RUNS, ids=[r[0] for r in _PROJECTION_RUNS])
+def test_a_projection_or_plane_runs_strips_are_divided_by_the_field_its_measured_frame_was(qtbot, tmp_path, monkeypatch,
+                                                                                           label, block, focus):
+    """A run other than a whole volume measured one 2-D frame of the field and divided it by that frame's own Gaussian estimate
+    (``process_microscopy``: ``estimate_gaussian_flatfield(img)``), so every plane of the strips is divided by that field. The
+    oracle is the run's own read of the member, ``pipeline.io.load_2d_reduced``. Wrong implementations: the mean of the planes
+    (Q209's whole-volume rule, which refused a ``plane`` block outright), each plane's own field, the shown plane's (plane 3)."""
+    import pipeline.flatfield as ffc
+    from pipeline.io import load_2d_reduced
+    from pipeline.zstack import ZSpec
+    from review.data import frame_load
+
+    w = _World(qtbot, tmp_path, block=dict(block), depth=5)
+    w.ctx.state.dataset.acquisition_record = _record(0.2)
+    if label == "plane":
+        w.ctx.state.dataset.pipeline_info["z"] = {**block, "plane_index": focus, "plane_indices": [focus]}
+    if label == "best_focus":
+        monkeypatch.setattr(frame_load, "field_record", lambda *_a: {"best_focus_plane_index": focus})
+    raw = _gradient_stack(w)
+    stack = _flat_strips(w)
+    spec = ZSpec.from_block(w.ctx.state.dataset.pipeline_info["z"])
+    frame = load_2d_reduced(str(w.raw_path), spec, focus_index=focus if label == "best_focus" else None).image
+    field = ffc.estimate_gaussian_flatfield(frame)
+    mean_field = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    assert not np.allclose(field, mean_field, rtol=1e-6), "the fixture tells the run's field from the mean of the planes'"
+    for k in range(5):
+        plane = raw[k].astype(np.float32)
+        expected = ffc.apply_flatfield(plane, field)
+        if k != (focus if focus is not None else -1):
+            own = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
+            assert not np.allclose(own, expected, rtol=1e-6), f"the fixture tells plane {k}'s own field from the run's"
+        assert np.array_equal(stack[k], expected), f"{label}: plane {k} is divided by the field the run divided its frame by"
+    assert "could not" not in w.status and "no focus plane" not in w.status
+
+
+def test_a_best_focus_field_with_no_recorded_plane_has_no_run_field_to_divide_by(tmp_path):
+    """A best-focus field whose plane the run did not record names no measured frame (``read_for_field`` answers ``False``), so
+    there is no field of the run's: the build fails with the reason rather than estimating another frame's field. In the app the
+    measured view of such a field shows no image, so no strips are drawn to divide; this pins the build's own answer. Wrong
+    implementations: page 0's estimate (``array(z=False)`` read as no z), the mean of the planes."""
+    import tifffile
+
+    from review.data.image_discovery import ImgRef
+    from review.features.image_browser.review_image import collect
+
+    path = tmp_path / "A01_f00_gfp.tif"
+    ramp = np.linspace(-1.0, 1.0, 40, dtype=np.float32)
+    tifffile.imwrite(path, np.stack([np.tile(3000 + 500 * k * ramp, (30, 1)) for k in range(5)]).astype(np.uint16),
+                     photometric="minisblack", metadata={"axes": "ZYX"})
+    block = {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}
+    assert collect._stack_gaussian_field(ImgRef(disk_path=path), block, (0, 1, 2, 3, 4), False) == (
+        None, "the run recorded no focus plane for this field")

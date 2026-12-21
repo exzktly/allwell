@@ -271,7 +271,21 @@ def _flat_plan(ctx, f: _Fields) -> tuple:
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
     channel = str(ctx.state.channel.active_image_channel or "")
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx), "page.strips", stack_ref=f.stack_ref)
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx), "page.strips", stack_ref=f.stack_ref,
+                                measured=_measured_read(ctx, f, channel))
+
+
+def _measured_read(ctx, f: _Fields, channel: str):
+    """The read of the frame the run measured this field on (``frame_load.read_for_field`` under ``ZView.MEASURED``), whose
+    Gaussian estimate is the field a run other than a whole volume divided the field by; ``False`` when a best-focus field has no
+    recorded plane (the measured view then shows no frame, so no strips are drawn to divide). ``None`` for a whole volume, whose field is the stack's own (Q209) and needs no frame named."""
+    from review.data.frame_load import base_channel, read_for_field
+    from review.data.volume_mask import is_volume
+    from review.domain.z_view import ZView
+
+    if is_volume(ctx):
+        return None
+    return read_for_field(ctx, ZView.MEASURED, f.well, base_channel(channel.upper()).strip().lower(), f.tp, f.fov)
 
 
 def _on_flat_ready(ctx) -> None:

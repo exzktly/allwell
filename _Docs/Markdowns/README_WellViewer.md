@@ -9218,9 +9218,10 @@ at true scale; where that would make a strip thinner than 96 pixels it is stretc
 corner says so (`Z stretched ×3`, `true: 2.0 µm per plane`). A dataset that does not record its Z step is stretched the same way from one
 plane per pixel row, and the corner says `Z spacing unknown: planes drawn ×6`. The strips are cut from the Stage the image shows
 (the corrected stack where the run wrote one that holds the planes; on the flat-field Stage the same flat-field the image divides out is
-divided out of every raw plane). With the *gaussian* flat-field method that is one field for the whole stack, estimated from the mean of
-the planes the run measured, which is the field a whole-volume run divides every plane by; on a whole-volume dataset the XY image's
-plane is divided by that same field, so the strips and the image agree. It is built in the background the first time a field is shown
+divided out of every raw plane). With the *gaussian* flat-field method that is the one field the run divided the field by: on a
+whole-volume run one field for the whole stack, estimated from the mean of the planes the run measured (the XY image's plane is divided
+by that same field, so the strips and the image agree); on any other run the field estimated from the frame it measured — the
+projection, the best-focus plane or the chosen plane. It is built in the background the first time a field is shown
 (about a second for 11 planes of 2,048 × 2,048), and the strips say `Reading the stack…` until it is ready. Where the strips cannot be the Stage's — a projection, a run that kept one corrected plane or a strided
 set of planes, any Stage with no corrected stack — they show the raw planes and the corner and the status line say `Strips show the raw
 planes: this run kept no corrected stack.` Every included cell the cut passes through is outlined, on whichever plane it lies. In *Max* mode the status line says which region the brightest value

@@ -605,3 +605,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [21:23] H21 ACCEPT -> stage3 ff f56cc6de2 + tracker bfb1da4d5; H21 done. Open: W1, D3.
 [21:26] USER: 'Continue the deferred 3d viewer work' (answer to the tracker question). Plan: keep the tracker (needed for R18), W1 done, D3 moves to R18's PR; push #1419 now; R18 resumes on its own branch for its own (stacked) PR.
 [21:27] tracker W1 done, D3 deferred (60cd906f7, pr-next-wip). Gated lanes (resume) running bvsxcb107 before the #1419 push. R18 resumed: fresh Opus review a41f1ac0 in r18rev6 merging pr-next-wip; cap = this review + one fix round.
+[22:01] DISK FULL again ~21:56 (nanowell lane results truncated; 2 nanowell preview failures are disk, pass alone 13/13). Freed h21fix/h21rev2 basetemps. Fixed nanowell-features failure: playground side_views/side_mode added to NOT_OFFERED_BY_THE_WALK (1155 passed).
+[22:12] PUSHED 727845db1 to zstack/pr-next (PR #1419) - the one CI run. Body updated. Gated lanes all green.

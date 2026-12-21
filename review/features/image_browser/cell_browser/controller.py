@@ -492,7 +492,7 @@ def flat_plans(ctx, cells, resume) -> dict | None:
     pending = False
     for well, tp in sorted({(c.well, str(c.tp_token)) for c in cells}):
         for channel in st.channels_on:
-            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx))
+            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx), owner="cell_browser")
             pending = pending or wait
             if field is not None or per_plane:
                 plans[(well, tp, channel)] = (field, per_plane)

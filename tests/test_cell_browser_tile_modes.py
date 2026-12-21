@@ -688,7 +688,7 @@ def _xy_builds_first(qtbot, page, monkeypatch, estimate):
     ctx.state.preview = SimpleNamespace(fluor={("F001", "0"): w.raw})
     ctx.state.review_image.image_source = "flatfield"
     painted: list = []
-    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: painted.append("xy")) == (None, True)
+    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: painted.append("xy"), "page.xy") == (None, True)
     st = ctx.runtime.cell_browser.state
     _choose(ctx, "planes")
     ctx.widgets.get("_cell_browser_generate_btn").click()
@@ -740,37 +740,22 @@ def _held_build(page, monkeypatch):
     return ctx, w, release, collect
 
 
-def test_every_caller_of_one_build_is_called_once_when_it_lands(qtbot, page, monkeypatch):
-    # The XY image starts the build and redraws twice while it runs (a fresh lambda each time, one caller); the side views and a
-    # caller that raises ask too. Each is called once, the raising one stopping no other.
+def test_the_cell_browser_waits_as_its_own_owner_beside_the_segmentation_pages(qtbot, page, monkeypatch):
+    # The XY image starts the build; the Cell Browser's page and the page's strips wait on it too, each under its own owner, and
+    # each is called once when it lands (the Cell Browser's page asking for two channels is still one waiter).
     ctx, _w, release, collect = _held_build(page, monkeypatch)
     calls: list = []
-
-    def boom():
-        calls.append("boom")
-        raise RuntimeError("a caller's repaint failed")
-
-    for _redraw in range(3):
-        assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: calls.append("xy")) == (None, True)
-    assert collect.flatfield_for_strips(ctx, "gfp", "0", "A01", boom)[3] is True
-    assert collect.flatfield_for_strips(ctx, "gfp", "0", "A01", lambda: calls.append("side"))[3] is True
+    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: calls.append("xy"), "page.xy") == (None, True)
+    assert collect.flatfield_for_strips(ctx, "gfp", "0", "A01", lambda: calls.append("strips"), "page.strips")[3] is True
+    st = ctx.runtime.cell_browser.state
+    _choose(ctx, "planes")
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    assert st.flat_waiting is not None
+    (owners,) = ctx.state.review_image.flatfield_waiters.values()
+    assert list(owners) == ["page.xy", "page.strips", "cell_browser"]
     release.set()
-    qtbot.waitUntil(lambda: len(calls) == 3, timeout=20000)
-    qtbot.wait(50)
-    assert calls == ["xy", "boom", "side"]
-    assert ctx.state.review_image.flatfield_waiters == {} and ctx.state.review_image.flatfield_field_cache
-
-
-def test_two_callers_over_different_objects_are_two_callers():
-    from review.features.image_browser.review_image.collect import _same_callback
-
-    def maker(sink):
-        return lambda: sink.append(1)
-
-    a, b = [], []
-    assert _same_callback(maker(a), maker(a)) and not _same_callback(maker(a), maker(b))
-    assert not _same_callback(lambda: a.append(1), lambda: a.append(1)), "two lambdas written apart are two callers"
-    assert _same_callback(a.append, a.append) and not _same_callback(a.append, b.append)
+    qtbot.waitUntil(lambda: calls == ["xy", "strips"] and st.loaded == 2 and ctx.runtime.cell_browser.grid.count() == 2,
+                    timeout=20000)
 
 
 def test_a_dataset_load_during_the_build_calls_back_and_drops_the_old_page(qtbot, page, monkeypatch):
@@ -778,7 +763,7 @@ def test_a_dataset_load_during_the_build_calls_back_and_drops_the_old_page(qtbot
     # and the Cell Browser's held page (the old dataset's cells) is not loaded against the new one.
     ctx, _w, release, collect = _held_build(page, monkeypatch)
     painted: list = []
-    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: painted.append("xy")) == (None, True)
+    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: painted.append("xy"), "page.xy") == (None, True)
     st = ctx.runtime.cell_browser.state
     _choose(ctx, "planes")
     ctx.widgets.get("_cell_browser_generate_btn").click()

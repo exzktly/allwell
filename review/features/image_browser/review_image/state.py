@@ -149,8 +149,9 @@ class ReviewImageState:
     #: delivers). The sentence the flat-field preview last put on the status line, so only that sentence is cleared.
     flatfield_building: set = field(default_factory=set)
     flatfield_bridges: list = field(default_factory=list)
-    #: Every caller told a build in ``flatfield_building`` is pending, called when it ends (lands, fails or is dropped by a
-    #: dataset load): cache key -> the build's own list of callbacks (``collect.flatfield_field_async``).
+    #: Who to call when a build ends: ``(generation, key)`` -> ``{owner: on_ready}`` (``collect.flatfield_field_async``). Keyed by
+    #: the generation too, and so *not* cleared by :meth:`clear_caches`: a build a dataset load dropped still calls its waiters
+    #: when it ends, so none is left waiting for a build no one will finish.
     flatfield_waiters: dict = field(default_factory=dict)
     flatfield_status: str = ""
     #: Bumped by :meth:`clear_caches` (a dataset load or rescan): a build that started before it lands on nothing.
@@ -197,7 +198,6 @@ class ReviewImageState:
         self.size_class_cache.clear()
         self.flatfield_field_cache.clear()
         self.flatfield_building.clear()
-        self.flatfield_waiters.clear()
         self.flatfield_generation += 1
         # The Stage the user chose before a plane or projection forced Raw is theirs: a dataset swap resets the Z view to
         # *As measured*, so it comes back with it rather than leaving the new dataset on a Raw nobody chose.

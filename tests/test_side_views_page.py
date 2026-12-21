@@ -851,10 +851,12 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     from review.features.image_browser.review_image import collect, renderer
 
     field = np.ones((H5, W5), np.float32)
-    state = {"ready": False, "on_ready": None}
+    state = {"ready": False, "on_ready": None, "owners": set()}
 
-    def build(ctx, channel, arr, tp, well, on_ready, **_kw):
-        state["on_ready"] = on_ready
+    def build(ctx, channel, arr, tp, well, on_ready, owner=None):
+        state["owners"].add(owner)
+        if owner == "page.strips":          # the strips' own waiter: the XY image's repaint does not redraw them
+            state["on_ready"] = on_ready
         return (field, False) if state["ready"] else (None, True)
 
     monkeypatch.setattr(collect, "flatfield_field_async", build)
@@ -863,6 +865,7 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     _button(w).click()
     _until(w, lambda: getattr(_canvas(w), "_side_drawn", None) is not None, "the figure was drawn")
     assert _drawn(w)["xz"] is None and "Reading the stack…" in _say_in_figure(w)
+    assert state["owners"] == {"page.xy", "page.strips"}
     state["ready"] = True
     state["on_ready"]()
     _until(w, lambda: getattr(_canvas(w), "_side_drawn", None) is not None and _canvas(w)._side_drawn["xz"] is not None, "the strips were drawn")

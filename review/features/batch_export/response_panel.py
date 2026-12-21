@@ -387,8 +387,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
             return
         self._log_sample_definitions_snapshot(groups_with_data)
 
-        # Every control read once, here, before the first job — the runner pumps
-        # ``processEvents()`` between jobs, so anything read inside one is
+        # Every control read once, here, before the first job — the export runs on a
+        # worker thread while the window stays live, so anything read inside one is
         # whatever the user has left the panel on by the time it runs. A run
         # exports one configuration or, if the user moves a control, still one:
         # the one that was on screen when they pressed the button.

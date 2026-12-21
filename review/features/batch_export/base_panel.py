@@ -6,7 +6,6 @@ from review.data.metric_labels import spread_label
 
 import csv
 import re
-import tempfile
 
 from widgets.color_mark import ColorMark
 from review.features.batch_export import _modes
@@ -47,14 +46,11 @@ from review.features.batch_export._common import (
     unique_export_stem,
 )
 # Qt-free export-execution service (A14 / X3) — safe to import at module level.
-from review.features.batch_export.service import (
-    commit_staged_export,
-    discard_staging,
-    new_staging_dir,
-    save_export_figure,
-)
+from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
 from review.features.batch_export._destinations import DestinationSpool
+from review.core import thread_scoped
+from review.features.batch_export._run_mixin import BatchRunMixin, _scroll_into_view, _summarise_notes  # noqa: F401 — re-exported
 from review.features.batch_export.variable_select_panel import VariableSelectMixin
 from review.features.batch_export._panels import (
     AxesSpec, Panel, PanelAxis, figure_height, panel_axes, pin_scales,
@@ -77,8 +73,6 @@ from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
     on_cutoff_for_column as _on_cutoff_for_column,
 )
-from core.process import write_owner
-from util.state_dir import gui_temp_dir
 from util.well_token import canonical_well_label
 from review.core.plot_style import plot_style_of
 
@@ -129,22 +123,6 @@ def _parse_limit(text: str) -> float | None:
         return float(text)
     except ValueError:
         return None
-
-
-def _summarise_notes(notes) -> str:
-    """One clause for a run's own shortfalls, however many there were.
-
-    Counted rather than listed: forty groups that could not write a per-cell
-    file would push everything else off a status line, and each note is already
-    in the log with its group's name. The first is quoted so the sentence says
-    what *kind* of problem it was rather than only how many.
-    """
-    notes = list(notes or [])
-    if not notes:
-        return ""
-    if len(notes) == 1:
-        return notes[0]
-    return f"{notes[0]} (and {len(notes) - 1} more — see the log)"
 
 
 def _rep_sets_loaded(ctx):
@@ -233,18 +211,6 @@ def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
     row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
 
 
-def _scroll_into_view(widget) -> None:
-    """Bring *widget* into view in the scroll area it sits in. Export is in the page title and the progress line at
-    the foot of the Output card, which on a short or stacked page is below the fold when a run starts."""
-    parent_of = getattr(widget, "parentWidget", None)
-    g = parent_of() if callable(parent_of) else None
-    while g is not None and not isinstance(g, QScrollArea):
-        g = g.parentWidget()
-    if g is not None:
-        g.ensureWidgetVisible(widget)
-
-
-
 def _limit_edit_w() -> int:
     """The width of an axis-limit field and its column's caption: ``_LIMIT_EDIT_CHARS`` digits in a line edit's font
     and chrome, measured on a probe because the caption above the fields is built before them. The probe has no
@@ -304,11 +270,13 @@ class SkippedJob(str):
     run and tell the user only "Done with 1 error(s)".
 
     Subclasses ``str`` so it is truthy and logs like the messages beside it,
-    while the runner can tell the two apart by type.
+    while the runner can tell the two apart (``is_skip``).
     """
 
+    is_skip = True
 
-class BatchExportPanel(VariableSelectMixin, QWidget):
+
+class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
     """Batch export panel — defines export groups and runs the export."""
 
     #: Line & bar exports carry the Error-band (SEM/SD) + per-FOV-points spread
@@ -479,6 +447,15 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         #: The destinations this run is writing to, or ``None`` between runs.
         #: See :meth:`_destinations` for why it is a snapshot.
         self._run_dests: frozenset | None = None
+        #: The run in flight (``_run.ExportRun``) and the handle its worker reaches progress, cancel and the GUI thread
+        #: through, or ``None`` between runs. See ``_run_mixin``.
+        self._export_run = None
+        self._run_ctl = None
+        #: The folder this run commits to, the dataset it was started on, and the sentences it reports on success.
+        self._run_out_dir: Path | None = None
+        self._run_dataset = None
+        self._run_staging: Path | None = None
+        self._success_text = self._status_text = ""
 
         self._build_ui()
         if not self._use_sidebar_groups:
@@ -550,14 +527,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """"Batch Export · <mode>", with a quiet Sync from app and the primary Export."""
         from ui.page_chrome import PageHeader
 
-        (sync,) = render_actions([spec for spec in controls.SPECS if spec.id == "sync"], self._cmd_binder)
+        sync, cancel = render_actions([spec for spec in controls.SPECS if spec.id in ("sync", "cancel_export")],
+                                      self._cmd_binder)
+        self._cancel_btn = cancel
         # The page's one primary: a spec (``controls.SPECS``), greyed with its reason for the length of a run. A
         # primary is refused by ``render_actions`` (a foot row owns it), so it is built and attached here.
         export = next(spec for spec in controls.SPECS if spec.id == "export")
         widget, adapter = build_control(export, None, store=self._cmd_binder.store)
         self._cmd_binder.attach(export, widget, adapter, home=export.place.home)
         _AttrRegistry(self).register(export.registry, widget)
-        return PageHeader(f"Batch Export \u00b7 {self._mode_title()}", self, commands=(sync, self._run_btn))
+        return PageHeader(f"Batch Export \u00b7 {self._mode_title()}", self, commands=(sync, cancel, self._run_btn))
 
     def resizeEvent(self, event) -> None:  # Qt override
         super().resizeEvent(event)
@@ -881,20 +860,12 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         keyed by ``_active_val_col`` (``_stats_cache``) include the
         column in their key, so this swap doesn't pollute the cache.
         """
-        chan = self._ctx.state.channel
-        saved = chan.active_val_col
-        try:
-            chan.active_val_col = val_col
+        # For the exporting thread only (``review.core.thread_scoped``): the export runs on a worker while the window
+        # is live, so the window must keep seeing the column the user chose. Nothing is written to the shared state,
+        # so there is nothing to put back — which is also what keeps the batch's own column from staying behind on it
+        # after the export, as a guarded restore once let it.
+        with thread_scoped.scoped(self._ctx.state.channel, active_val_col=val_col):
             yield
-        finally:
-            # Restored unconditionally. Guarding on ``saved is not None`` treated
-            # "the app had no column selected" as "there is nothing to put back",
-            # which is the opposite: it is precisely then that the batch's own
-            # column stays behind on shared app state after the export, so the
-            # next tab plot silently draws whatever the last exported group
-            # happened to pick. ``None`` is the value that was there, so ``None``
-            # is what goes back — the sibling ``_app_group_scope`` already does.
-            chan.active_val_col = saved
 
     @contextmanager
     def _app_group_scope(self, grp: BarGroup):
@@ -942,40 +913,37 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         resolves."""
         from domain.selections_format import make_selection
         sel = self._ctx.state.selection
-        saved = (sel.selections, sel.current_selection_id, sel.selected_wells)
-        try:
-            used_names: set = set()
-            used_ids: set = set()
-            # ``name_is_verbatim`` travels with the member. This scope exists
-            # so a batch group behaves exactly like the tab, and the collectors
-            # it re-runs read the *rebuilt* selections through
-            # ``active_replicate_sets`` — so a flag left behind here made
-            # ``replicate_display_label`` relabel a variable-named group on the
-            # exported figure and not on the tab's. Worse, within one export:
-            # the line and bar panels read ``grp.members`` directly and kept the
-            # name, so a `Dose` group came out ``10`` on one panel and
-            # ``A01,A02`` on the next.
-            selections = [
-                make_selection(name=m.name, wells=list(m.wells), source="rep_set",
-                               name_is_verbatim=getattr(m, "name_is_verbatim", False),
+        # For the exporting thread only (``review.core.thread_scoped``): the window keeps seeing, and an autosave keeps
+        # writing, the user's own selections while a worker draws this group.
+        used_names: set = set()
+        used_ids: set = set()
+        # ``name_is_verbatim`` travels with the member. This scope exists
+        # so a batch group behaves exactly like the tab, and the collectors
+        # it re-runs read the *rebuilt* selections through
+        # ``active_replicate_sets`` — so a flag left behind here made
+        # ``replicate_display_label`` relabel a variable-named group on the
+        # exported figure and not on the tab's. Worse, within one export:
+        # the line and bar panels read ``grp.members`` directly and kept the
+        # name, so a `Dose` group came out ``10`` on one panel and
+        # ``A01,A02`` on the next.
+        selections = [
+            make_selection(name=m.name, wells=list(m.wells), source="rep_set",
+                           name_is_verbatim=getattr(m, "name_is_verbatim", False),
+                           used_names=used_names, used_ids=used_ids,
+                           fallback_color_idx=i)
+            for i, m in enumerate(grp.members)
+        ]
+        for j, w in enumerate(grp.solo_wells):
+            selections.append(
+                make_selection(name=w, wells=[w], source="well",
                                used_names=used_names, used_ids=used_ids,
-                               fallback_color_idx=i)
-                for i, m in enumerate(grp.members)
-            ]
-            for j, w in enumerate(grp.solo_wells):
-                selections.append(
-                    make_selection(name=w, wells=[w], source="well",
-                                   used_names=used_names, used_ids=used_ids,
-                                   fallback_color_idx=len(grp.members) + j)
-                )
-            selections.extend(self._control_selections(
-                saved[0], used_names, used_ids, len(selections)))
-            sel.selections = selections
-            sel.current_selection_id = None
-            sel.selected_wells = set(grp.solo_wells)
+                               fallback_color_idx=len(grp.members) + j)
+            )
+        selections.extend(self._control_selections(
+            sel.selections, used_names, used_ids, len(selections)))
+        with thread_scoped.scoped(sel, selections=selections, current_selection_id=None,
+                                  selected_wells=set(grp.solo_wells)):
             yield
-        finally:
-            (sel.selections, sel.current_selection_id, sel.selected_wells) = saved
 
     def _control_selections(self, live_selections, used_names: set,
                             used_ids: set, color_idx: int) -> list:
@@ -1419,8 +1387,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
     def _snapshot_axes(self) -> AxesSpec:
         """Read the Axes block once, for the whole of one run.
 
-        Once, for the reason :class:`ScatterAxes` is read once: the runner pumps
-        ``processEvents()`` between jobs, so a field edited mid-export would
+        Once, for the reason :class:`ScatterAxes` is read once: the export runs on a
+        worker thread while the window stays live, so a field edited mid-export would
         apply to some of the run's figures and not others — one output
         directory, one manifest, two different sets of axes and nothing in
         either file saying which it got.
@@ -1677,8 +1645,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
         Snapshotted at the top of :meth:`_run_batch_jobs` for the same reason
         the spool and the axes are, and stated here rather than left implicit
-        because getting it wrong destroys files. The runner pumps
-        ``processEvents()`` between jobs, so the Write to: row is live while
+        because getting it wrong destroys files. The export runs on a
+        worker thread while the window stays live, so the Write to: row is live while
         an export is running; read per job, unticking **Image files** halfway
         through gave the first groups their files, the rest none, and then —
         because the commit consults the same live answer — discarded the ones
@@ -1855,8 +1823,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """The extra destinations this run was asked for, read once.
 
         Read here rather than inside the job loop for the same reason every
-        other control on this panel is (:class:`ScatterAxes`): the runner pumps
-        ``processEvents()`` between jobs, so a checkbox the user touches
+        other control on this panel is (:class:`ScatterAxes`): the export runs on a
+        worker thread while the window stays live, so a checkbox the user touches
         mid-export would otherwise apply to some of the figures and not others,
         and the run would produce a deck missing exactly the groups that were
         exported before the click.
@@ -2537,185 +2505,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                              "Load data or choose an output folder.")
         return None
 
-    def _run_batch_jobs(
-        self, *, jobs: list, progress_text_fn, run_job_fn,
-        success_text: str, status_text: str, out_dir: Path,
-    ) -> None:
-        """Run each job into a staging dir, committing atomically on full success.
-
-        ``run_job_fn(job, write_dir)`` must write all of a job's files under
-        ``write_dir`` (never straight into ``out_dir``). Only when every job
-        succeeds are the staged files moved into ``out_dir`` + a manifest
-        written (audit X3); any error discards the staging so a failed re-run
-        leaves the previous complete export intact.
-        """
-        from PySide6.QtWidgets import QApplication
-
-        # Persist the export-group definitions now — the ONLY place they hit
-        # disk, so interactive well clicks never rewrite persistence.json in the
-        # (possibly iCloud-synced) data dir. Never let a persistence hiccup abort
-        # the export the user asked for.
-        try:
-            self._save_export_groups_now()
-        except Exception:
-            _logger.exception("Batch export: persisting export groups failed")
-
-        self._prog_bar.setVisible(True)
-        self._prog_bar.setMaximum(max(len(jobs), 1))
-        self._prog_bar.setValue(0)
-        _scroll_into_view(self._prog_bar)
-        # Fixed before the first job, and before the staging directory is
-        # chosen from it. Everything downstream — ``_out_path``, the spool, the
-        # commit, the headline — reads this one answer. See ``_destinations``.
-        self._run_dests = self._ticked_destinations()
-        self._set_destination_row_enabled(False)
-        errors: list[str] = []
-        skipped: list[str] = []
-        # A gallery-only run stages nowhere near the user's folder: it never
-        # commits, and ``new_staging_dir`` creates ``out_dir`` to hold its
-        # temp directory — so a run that writes nothing to disk was still
-        # leaving an empty folder of the user's making behind it. Every other
-        # run stages inside ``out_dir``, which is what keeps the commit's
-        # ``os.replace`` calls on one filesystem.
-        if self._wants_disk_output():
-            staging = new_staging_dir(out_dir)
-        else:
-            staging = Path(tempfile.mkdtemp(prefix="allwell_batch_nodisk_",
-                                            dir=str(gui_temp_dir())))
-            # Name the owner, so the storage button's cache clear leaves a
-            # running export's staging alone (``core.local_storage``).
-            write_owner(staging)
-        # The extra destinations, read once before the first job (see
-        # ``_new_destination_spool``) and cleared in the ``finally`` — so a
-        # figure written outside a run, or by the next run, cannot reach this
-        # run's spool.
-        spool = self._spool = self._new_destination_spool()
-        # Read here rather than in each mode's ``_run_batch``, so a mode gets
-        # the axes controls by declaring its panels rather than by remembering
-        # to snapshot them — and so the read happens once, before the first job,
-        # for every mode at the same point in the run.
-        self._run_axes = self._snapshot_axes()
-        self._run_notes = []
-        committed = False
-        try:
-            # Staged beside whatever it will be copied into: the output
-            # folder for a run that writes there, and the dataset folder for a
-            # gallery-only run, whose records go to that folder's
-            # ``saved_plots/`` and which must leave ``out_dir`` untouched.
-            spool.begin(out_dir if self._wants_disk_output()
-                        else (self._ctx.state.dataset.data_dir or staging))
-            for step, job in enumerate(jobs, 1):
-                self._prog_lbl.setText(progress_text_fn(job, step, len(jobs)))
-                self._prog_bar.setValue(step - 1)
-                QApplication.processEvents()
-                err = run_job_fn(job, staging)
-                if isinstance(err, SkippedJob):
-                    skipped.append(str(err))
-                elif err:
-                    errors.append(err)
-            self._prog_bar.setValue(len(jobs))
-            if errors or len(skipped) == len(jobs):
-                # Nothing was written when every group was skipped, and
-                # committing then replaces the previous run's manifest with
-                # ``{"files": [], "count": 0}`` while that run's actual files
-                # stay on disk — an audit record contradicting the directory it
-                # describes.
-                discard_staging(staging)
-            else:
-                # The deck is an output file of this run, so it is staged with
-                # the figures and committed under the same manifest: a run that
-                # fails after the deck is built leaves no deck behind either.
-                if spool.to_deck:
-                    self._prog_lbl.setText("Building PowerPoint deck\u2026")
-                    QApplication.processEvents()
-                spool.write_deck(staging)
-                if self._wants_disk_output():
-                    commit_staged_export(staging, out_dir)
-                    spool.note_stale_deck(out_dir)
-                else:
-                    # A gallery-only run: the staging directory is empty by
-                    # design, and committing it would create the output folder
-                    # and leave a manifest in it describing no files — an audit
-                    # record of an export that produced nothing on disk. The
-                    # run still succeeded, which is what ``committed`` gates
-                    # below, so the gallery is still filled.
-                    discard_staging(staging)
-                committed = True
-        except BaseException:
-            # Never leave a half-committed export or a stray temp dir behind.
-            discard_staging(staging)
-            raise
-        finally:
-            try:
-                # The gallery is filled only by a run that committed. Filling it
-                # as each figure is rendered would leave the gallery holding the
-                # first K figures of a run whose output directory was rolled
-                # back — half a run, presented as a run.
-                if committed:
-                    if spool.to_gallery:
-                        self._prog_lbl.setText(
-                            "Filing figures in Saved Plots\u2026")
-                        QApplication.processEvents()
-                    spool.file_in_gallery(self._ctx)
-            finally:
-                spool.discard()
-                self._spool = None
-                self._run_axes = None
-                # Set by the scatter panel for the life of one run; cleared
-                # here with the rest, so a figure written outside a run cannot
-                # read the previous run's columns.
-                self._run_scatter_axes = None
-                run_notes = list(self._run_notes or [])
-                self._run_notes = None
-                self._run_dests = None
-            self._set_destination_row_enabled(True)
-            self._prog_bar.setVisible(False)
-
-        for note in skipped:
-            # Logged before the error branch returns: a run that hit both a
-            # skip and a real failure used to report only the failure, so the
-            # groups that produced nothing went unmentioned in the one place
-            # the user is told to look.
-            _logger.info("Batch export: %s", note)
-        # What the extra destinations produced, and what they could not.
-        # Reported on every path out, including the failure ones: a run that
-        # ended in errors still wrote whatever the destinations managed, and a
-        # deck two slides short of the groups it names is exactly the shortfall
-        # a user cannot see from the deck.
-        dest_note = spool.summary()
-        dest_short = " · ".join(
-            part for part in (spool.shortfall(), _summarise_notes(run_notes))
-            if part)
-        if errors:
-            note = (f" · {len(skipped)} with no data" if skipped else "")
-            self._prog_lbl.setText(
-                f"Done with {len(errors)} error(s){note}. See log.")
-            text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
-            for err in errors:
-                _logger.error("Batch export error: %s", err)
-            if dest_short:
-                self._ctx.notify.set_status(f"Batch export: {dest_short}")
-            return
-        # A skipped group is not a failure, but it is also not a success to be
-        # counted silently: the headline used to report the number of groups
-        # *submitted*, so a run where half of them produced nothing looked
-        # identical to one where they all did.
-        tail = " · ".join(part for part in (dest_note, dest_short) if part)
-        tail = f" · {tail}" if tail else ""
-        where = self._where_it_went(out_dir)
-        if skipped:
-            done = len(jobs) - len(skipped)
-            self._prog_lbl.setText(
-                f"Exported {done} group(s){where.short} · {len(skipped)} with no data")
-            text_roles.set_role(self._prog_lbl, text_roles.BODY)
-            self._ctx.notify.set_status(
-                f"{status_text}{where.long} · {len(skipped)} group(s) had no "
-                f"data{tail}")
-            return
-        self._prog_lbl.setText(f"{success_text}{where.short}")
-        text_roles.set_role(self._prog_lbl, text_roles.BODY)
-        self._ctx.notify.set_status(f"{status_text}{where.long}{tail}")
-
     def _where_it_went(self, out_dir: Path) -> _Destination:
         """The "→ …" clause, naming somewhere this run actually wrote.
 
@@ -2764,7 +2553,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         spool = self._spool
         on_saved = None
         if spool is not None and spool.wanted:
-            params, thresholds = self._capture_group_params(group, val_col)
+            # On the GUI thread, for the worker that is drawing: the capture is a snapshot of the window's view state,
+            # which reads widgets. It runs under this thread's group and column (``thread_scoped.adopted``).
+            params, thresholds = self._on_gui_thread(lambda: self._capture_group_params(group, val_col))
             # A figure whose parameters could not be captured still reaches the
             # gallery — the picture is worth having — but it reaches it with
             # nothing to restore, and in the gallery that is indistinguishable
@@ -2782,6 +2573,13 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
             plot_bg=theme.CPub.bg,
             on_saved=on_saved,
         )
+        if self._run_ctl is not None:
+            self._run_ctl.figure_drawn()
+
+    def _on_gui_thread(self, fn):
+        """Call *fn* on the GUI thread and return its result: for a figure's few widget reads, made by the worker."""
+        ctl = self._run_ctl
+        return ctl.gui(fn) if ctl is not None else fn()
 
     def _capture_group_params(
         self, grp: BarGroup | None, val_col: str | None,
@@ -2870,6 +2668,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         was added at a different time and the modes that forgot to call the
         newest one would have failed silently in the way it exists to prevent.
         """
+        if self._another_run_is_active():
+            return True
         if not self._wants_image_files() and not self._wants_deck() \
                 and not self._wants_gallery():
             QMessageBox.warning(
@@ -2974,8 +2774,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
             return
 
         # The (Channel, Property) selection is read ONCE, here, and every job in
-        # the run uses this one answer. The runner pumps ``processEvents()``
-        # between jobs (``_run_batch_jobs``), so a combo the user touches while
+        # the run uses this one answer. The export runs on a worker thread
+        # while the window stays live (``_run_batch_jobs``), so a combo the user touches while
         # the export is running changes under it — and re-reading only *part* of
         # the pair per job produced the worst possible version of that: the
         # channel stayed on its snapshot while the column and the metric moved,

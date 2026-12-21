@@ -26,6 +26,7 @@ from review.core.ui_helpers import (
     step_progress as _step_progress,
 )
 from core.safe import swallow, swallowed
+from core.worker_bridge import stop_runtime_callable
 from util.csv_gz import GZ_READ_ERRORS, csv_stem, glob_csvs, open_csv_text
 from startup import boot_diag
 from review.data.curation import apply_curation_to_cache
@@ -578,6 +579,9 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         )
         exit_split(ctx)
         sync_split_toggle_button(ctx, False)
+    # An export running on its worker thread stops, and has reported, before any of the outgoing dataset's state is
+    # touched: it must not commit, or file Saved Plots records, for a dataset that is no longer the open one.
+    stop_runtime_callable(ctx.runtime, "batch_export", "stop_run")
     # Save the outgoing dataset's state before swapping data dirs, so reopening
     # it later restores what the user left — and so that no debounced write is
     # still queued when the data directory changes underneath it. A pending

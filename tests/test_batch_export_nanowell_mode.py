@@ -513,3 +513,35 @@ def test_a_voxel_only_run_is_worded_in_voxels_in_the_tick_list_the_cut_rows_and_
     p._threshold_edits["volume"].editingFinished.emit()
     p._run_batch()
     assert shown and word in shown[0]                                   # the "Responding above not set" warning
+
+
+def test_the_mode_runs_on_its_worker_reads_its_tables_there_touches_no_widget_and_writes_what_the_inline_run_writes(
+        panel, tmp_path, monkeypatch, qtbot):
+    """The Nanowells mode reads its tables in its ``prepare`` step and draws in its jobs, both on the worker. The
+    inline run is the reference (``ALLWELL_EXPORT_INLINE``, which the suite sets); the threaded run must write the
+    same files, from a thread that is not the GUI thread, calling no widget there."""
+    import threading
+
+    from review.features.batch_export import nanowell_panel
+    from tests._widgets_off_thread import watching_widgets
+
+    p, _ctx = panel
+    out = tmp_path / "export"
+    p._run_batch()
+    reference = {f.name: f.read_bytes() for f in out.glob("nanowell_*") if f.suffix == ".csv"}
+    assert reference, "the inline run wrote no summary CSV"
+    for f in out.iterdir():
+        f.unlink()
+
+    monkeypatch.setenv("ALLWELL_EXPORT_INLINE", "0")
+    threads = []
+    real_draw = nanowell_panel._draw_view
+    monkeypatch.setattr(nanowell_panel, "_draw_view",
+                        lambda *a, **k: threads.append(threading.current_thread()) or real_draw(*a, **k))
+    with watching_widgets() as off_thread:
+        p._run_batch()
+        qtbot.waitUntil(lambda: p._export_run is None, timeout=60000)
+    assert len(threads) == 2 and all(t is not threading.main_thread() for t in threads), [t.name for t in threads]
+    assert off_thread == [], off_thread[:5]
+    assert {f.name: f.read_bytes() for f in out.glob("nanowell_*") if f.suffix == ".csv"} == reference
+    assert sorted(f.name for f in out.glob("nanowell_*.png")) == ["nanowell_Drug_A_c.png", "nanowell_Drug_A_n.png"]

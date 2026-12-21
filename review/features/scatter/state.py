@@ -17,9 +17,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from review.core.thread_scoped import ThreadScoped
+
 
 @dataclass
-class ScatterState:
+class ScatterState(ThreadScoped):
     """Scatter feature-local display state.
 
     ``mode`` — ``"cells"`` (per-cell points) or ``"aggregate"`` (per-well
@@ -35,6 +37,10 @@ class ScatterState:
     ``layout`` — the per-cell scatter's Layout, as its list names it
     (``controls.LAYOUTS``): every group on one axis, or one axis per group.
     """
+
+    #: Batch Export's scatter figure sets these two for the length of one draw, on its worker thread; there they show
+    #: the figure's, and the Scatter page keeps seeing its own (``review.core.thread_scoped``).
+    THREAD_SCOPED = frozenset({"gates_hidden", "color_by_tp"})
 
     mode: str = "cells"
     # What the axis pickers choose (``controls.py``), as the Channel and Property lists label them; ``""`` is "the page's

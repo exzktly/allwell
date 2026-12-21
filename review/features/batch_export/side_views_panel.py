@@ -48,6 +48,7 @@ from review.features.batch_export import _modes
 from review.features.batch_export._common import BarGroup, unique_export_stem
 from review.features.batch_export._page import form_wide
 from review.features.batch_export._panels import Panel
+from review.features.batch_export._run import ABORT
 from review.features.batch_export.tab_view import has_stacks
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
 from ui import theme
@@ -138,15 +139,19 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
         self._scan = {}
-        if not self._confirm_figure_count(groups, channel):
-            return
-        out_dir = self._resolve_out_dir()
-        if out_dir is None:
-            return
         self._log_sample_definitions_snapshot(groups)
         used_stems: set = set()
         fmt = self._out.fmt
         rows: list[dict] = []
+
+        def _prepare(ctl) -> object:
+            """On the worker: list every well (the count needs each one's fields), ask first when it is a lot, and
+            make the progress bar count figures."""
+            n = self.figure_count(groups, channel, ctl)
+            if n > CONFIRM_ABOVE and not ctl.gui(lambda: self._ask_to_go_on(n)):
+                return ABORT
+            ctl.use_units(n)
+            return None
 
         def _progress(grp: BarGroup, step: int, total: int) -> str:
             return f"Exporting '{grp.name}' ({step}/{total})…"
@@ -161,17 +166,22 @@ class SideViewsBatchExportPanel(BatchExportPanel):
                     return f"{CSV_NAME}: {exc}"
             return outcome
 
+        # ``out_dir=None``: the folder is chosen once the run is confirmed, so declining the large-export question
+        # leaves nothing behind.
         self._run_batch_jobs(jobs=groups, progress_text_fn=_progress, run_job_fn=_run_group,
                              success_text=f"Exported {len(groups)} group(s)",
-                             status_text=f"Side views batch export: {len(groups)} group(s)", out_dir=out_dir)
+                             status_text=f"Side views batch export: {len(groups)} group(s)", out_dir=None,
+                             prepare_fn=_prepare)
 
-    def figure_count(self, groups: list, channel: str) -> int:
+    def figure_count(self, groups: list, channel: str, ctl=None) -> int:
         """How many figures the export would write: one per field of every group's wells (a well in two groups is drawn for each).
         A field of one plane is counted too, so this is the most it can write. Each well's listing is kept for the run (``_scan``),
-        which draws from it rather than listing the well again."""
+        which draws from it rather than listing the well again. Given the run's *ctl*, stops between wells once it is cancelled."""
         total = 0
         for grp in groups:
             for well in grp.wells:
+                if ctl is not None:
+                    ctl.checkpoint()
                 total += len(self._listing(well, channel)[1])
         return total
 
@@ -183,11 +193,8 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             scan[(well, channel)] = (cache, self._fields_of(cache, well, channel))
         return scan[(well, channel)]
 
-    def _confirm_figure_count(self, groups: list, channel: str) -> bool:
-        """Whether to go on: asked only when the export would write more than :data:`CONFIRM_ABOVE` figures."""
-        n = self.figure_count(groups, channel)
-        if n <= CONFIRM_ABOVE:
-            return True
+    def _ask_to_go_on(self, n: int) -> bool:
+        """Ask whether to write *n* figures. On the GUI thread: the run's worker asks through ``ctl.gui``."""
         ret = QMessageBox.question(self, "Large export", CONFIRM_TEXT.format(n=f"{n:,}"), QMessageBox.Yes | QMessageBox.No)
         return ret == QMessageBox.Yes
 
@@ -201,8 +208,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
     def _export_group(self, grp: BarGroup, write_dir: Path, channel: str, fmt: str, used_stems: set, rows: list,
                       step: tuple[int, int] = (1, 1)) -> str | None:
         """Draw every field of *grp*'s wells into *write_dir*, adding a CSV row for each to *rows* (the run's)."""
-        from PySide6.QtWidgets import QApplication
-
+        ctl = self._run_ctl
         stem = unique_export_stem("side_views_" + _safe(grp.name), used_stems)
         first = len(rows)
         drawn = 0
@@ -212,8 +218,8 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         for well, (cache, fields) in listed:
             for fov, tp, ref in fields:
                 done += 1
-                self._prog_lbl.setText(f"Exporting '{grp.name}' ({step[0]}/{step[1]}): field {done} of {total} ({well} {fov} {tp})…")
-                QApplication.processEvents()                     # the window repaints and the line moves after every field
+                if ctl is not None:                              # the bar moves, the sentence names the field, and a cancel lands here
+                    ctl.tick(f"Exporting '{grp.name}' ({step[0]}/{step[1]}): field {done} of {total} ({well} {fov} {tp})…")
                 name = f"{stem}_{_safe(well)}_{_safe(fov)}_{_safe(tp)}.{fmt}"
                 try:
                     made = self._figure_of(cache, well, fov, tp, ref, channel)

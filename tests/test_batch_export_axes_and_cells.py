@@ -596,6 +596,8 @@ class _SaveStub:
     _axes_pairs = BatchExportPanel._axes_pairs
     _axes_spec = BatchExportPanel._axes_spec
     _capture_group_params = BatchExportPanel._capture_group_params
+    _on_gui_thread = BatchExportPanel._on_gui_thread
+    _run_ctl = None          # no run in flight: the capture is read directly
     _batch_style = BatchExportPanel._batch_style
     _PANELS = (Panel("plot", "Plot"),)
     _X_PANELS = None

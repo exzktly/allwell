@@ -1,0 +1,331 @@
+"""The panel's side of a run: starting it, showing its progress, cancelling it, and reporting how it ended.
+
+:class:`BatchRunMixin` is what ``BatchExportPanel`` runs every mode's export through. A mode's ``_run_batch`` builds
+its jobs and its per-job function and calls :meth:`_run_batch_jobs`; the loop itself — the reads, the drawing, the
+staging, the commit — runs on a worker thread (``_run.ExportRun``), and this mixin is the half that has to stay on the
+GUI thread because it touches widgets:
+
+* :meth:`_run_batch_jobs` locks the Write to row, shows the progress bar and the **Cancel export** button, and starts
+  the run — or, if an export is already running anywhere in the window, refuses and says which one;
+* :meth:`_begin_run` (called *by the worker*, on this thread) reads the Axes fields, chooses the staging folder and
+  opens the destination spool, because those read widgets;
+* :meth:`_on_run_progress` moves the bar and the sentence as the worker reports each figure;
+* :meth:`_finish_run` reports how the run ended — exported, skipped, failed or cancelled — files the gallery records
+  (the Saved Plots store is shared state its own page reads, so the thread that owns it fills it), and puts the
+  controls back.
+
+What the worker is allowed to call lives in ``_run.RunControl``; nothing here is reachable from it except through
+``RunControl.gui``.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import tempfile
+from pathlib import Path
+
+from PySide6.QtWidgets import QMessageBox, QScrollArea
+
+from core.process import write_owner
+from review.features.batch_export._destinations import DestinationSpool  # noqa: F401 — the type of ``_spool``
+from review.features.batch_export._run import ExportRun, RunOutcome
+from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
+from ui import text_roles
+from util.state_dir import gui_temp_dir
+
+_logger = logging.getLogger("review")
+
+#: Nothing, after a run: the bar's own setting for "leave the value alone".
+_UNCHANGED = -1
+
+#: Set (to anything but ``0``) to run the same worker body on the calling thread, which is how the suite's tests of a
+#: mode's output drive ``_run_batch()`` and read the files straight after, and a way to take the thread out when
+#: debugging a figure. The tests of the threading itself clear it.
+INLINE_ENV = "ALLWELL_EXPORT_INLINE"
+
+
+def _inline() -> bool:
+    return os.environ.get(INLINE_ENV, "0") not in ("", "0")
+
+
+ALREADY_RUNNING = ("An export is already running ({what}). Wait for it to finish, or cancel it there, before "
+                   "starting another.")
+CANCELLING = "Cancelling — the export stops before its next figure."
+CANCELLED = ("Cancelled after {figures} figure(s) drawn ({step} of {total} export steps finished). Nothing was kept: "
+             "an export is all-or-nothing, so {where} is as it was.")
+PREPARING = "Preparing the export…"
+FAILED = "Export failed: {why}. Nothing was written. See the log."
+
+
+def _summarise_notes(notes) -> str:
+    """One clause for a run's own shortfalls, however many there were.
+
+    Counted rather than listed: forty groups that could not write a per-cell
+    file would push everything else off a status line, and each note is already
+    in the log with its group's name. The first is quoted so the sentence says
+    what *kind* of problem it was rather than only how many.
+    """
+    notes = list(notes or [])
+    if not notes:
+        return ""
+    if len(notes) == 1:
+        return notes[0]
+    return f"{notes[0]} (and {len(notes) - 1} more — see the log)"
+
+
+def _scroll_into_view(widget) -> None:
+    """Bring *widget* into view in the scroll area it sits in. Export is in the page title and the progress line at
+    the foot of the Output card, which on a short or stacked page is below the fold when a run starts."""
+    parent_of = getattr(widget, "parentWidget", None)
+    g = parent_of() if callable(parent_of) else None
+    while g is not None and not isinstance(g, QScrollArea):
+        g = g.parentWidget()
+    if g is not None:
+        g.ensureWidgetVisible(widget)
+
+
+class BatchRunMixin:
+    """Starts, follows, cancels and reports a run. Mixed into ``BatchExportPanel``; reads the panel's state."""
+
+    # ── starting ─────────────────────────────────────────────────────────────────────────────────────────
+    def _active_run(self):
+        """The export running anywhere in the window, or ``None``."""
+        run = self._ctx.runtime.batch_export.active_run
+        return run if run is not None and run.running else None
+
+    def _another_run_is_active(self) -> bool:
+        """Refuse a start while an export is running, and say which one. Called by every mode's pre-flight."""
+        active = self._active_run()
+        if active is None:
+            return False
+        what = active.status or "starting"
+        text = ALREADY_RUNNING.format(what=what)
+        self._prog_lbl.setText(text)
+        text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
+        self._ctx.notify.set_status(f"Batch export: {text}")
+        return True
+
+    def _run_batch_jobs(
+        self, *, jobs: list, progress_text_fn, run_job_fn,
+        success_text: str, status_text: str, out_dir: Path | None, prepare_fn=None,
+    ) -> None:
+        """Run each job into a staging dir off the GUI thread, committing atomically on full success.
+
+        ``run_job_fn(job, write_dir)`` must write all of a job's files under ``write_dir`` (never straight into
+        ``out_dir``) and runs on the worker thread, so it reaches no widget. Only when every job succeeds are the
+        staged files moved into ``out_dir`` + a manifest written (audit X3); any error discards the staging so a
+        failed re-run leaves the previous complete export intact, and so does a cancel.
+
+        ``out_dir=None`` means "the folder is chosen once the run has been prepared" (``prepare_fn`` may refuse the
+        run, and a refused run must not have made the folder). ``prepare_fn(ctl)`` runs on the worker first and
+        returns ``None`` or a ``_run.Refusal``.
+        """
+        if self._another_run_is_active():
+            return
+        self._success_text, self._status_text = success_text, status_text
+        self._run_out_dir = out_dir
+        self._run_dataset = self._ctx.state.dataset.data_dir
+        self._run_staging = None
+        # Locked at once, before any worker exists: the Write to row, Export, and Cancel's own enabling follow it.
+        self._set_destination_row_enabled(False)
+        self._prog_bar.setVisible(True)
+        self._prog_bar.setMaximum(max(len(jobs), 1))
+        self._prog_bar.setValue(0)
+        self._prog_lbl.setText(PREPARING)
+        text_roles.set_role(self._prog_lbl, text_roles.BODY)
+        run = ExportRun(
+            jobs=jobs, progress_text=progress_text_fn, run_job=run_job_fn, prepare=prepare_fn,
+            begin=lambda: self._begin_run(len(jobs)), commit=self._commit_run, discard=self._discard_run,
+            finish=self._finish_run, on_progress=self._on_run_progress, inline=_inline())
+        self._export_run = run
+        self._run_ctl = run.control
+        runtime = self._ctx.runtime.batch_export
+        runtime.active_run = run
+        runtime.stop_run = run.cancel_and_wait
+        run.start()
+
+    def _begin_run(self, n_jobs: int) -> Path | None:
+        """The run's start, on the GUI thread (the worker asks for it): everything that reads a widget.
+
+        Returns the staging folder, or ``None`` when the run cannot start (the output folder could not be made).
+        """
+        out_dir = self._run_out_dir if self._run_out_dir is not None else self._resolve_out_dir()
+        if out_dir is None:
+            return None
+        self._run_out_dir = out_dir
+        # Persist the export-group definitions now — the ONLY place they hit disk, so interactive well clicks never
+        # rewrite persistence.json in the (possibly iCloud-synced) data dir. Never let a persistence hiccup abort
+        # the export the user asked for.
+        try:
+            self._save_export_groups_now()
+        except Exception:
+            _logger.exception("Batch export: persisting export groups failed")
+        _scroll_into_view(self._prog_bar)
+        # Fixed before the first job, and before the staging directory is chosen from it. Everything downstream —
+        # ``_out_path``, the spool, the commit, the headline — reads this one answer. See ``_destinations``.
+        self._run_dests = self._ticked_destinations()
+        # A gallery-only run stages nowhere near the user's folder: it never commits, and ``new_staging_dir``
+        # creates ``out_dir`` to hold its temp directory — so a run that writes nothing to disk was still leaving an
+        # empty folder of the user's making behind it. Every other run stages inside ``out_dir``, which is what
+        # keeps the commit's ``os.replace`` calls on one filesystem.
+        if self._wants_disk_output():
+            staging = new_staging_dir(out_dir)
+        else:
+            staging = Path(tempfile.mkdtemp(prefix="allwell_batch_nodisk_", dir=str(gui_temp_dir())))
+            # Name the owner, so the storage button's cache clear leaves a running export's staging alone
+            # (``core.local_storage``).
+            write_owner(staging)
+        self._run_staging = staging
+        # The extra destinations, read once before the first job (see ``_new_destination_spool``) and cleared when
+        # the run ends — so a figure written outside a run, or by the next run, cannot reach this run's spool.
+        spool = self._spool = self._new_destination_spool()
+        # Read here rather than in each mode's ``_run_batch``, so a mode gets the axes controls by declaring its
+        # panels rather than by remembering to snapshot them — and so the read happens once, before the first job,
+        # for every mode at the same point in the run.
+        self._run_axes = self._snapshot_axes()
+        self._run_notes = []
+        # Staged beside whatever it will be copied into: the output folder for a run that writes there, and the
+        # dataset folder for a gallery-only run, whose records go to that folder's ``saved_plots/`` and which must
+        # leave ``out_dir`` untouched.
+        spool.begin(out_dir if self._wants_disk_output() else (self._ctx.state.dataset.data_dir or staging))
+        return staging
+
+    # ── on the worker ────────────────────────────────────────────────────────────────────────────────────
+    def _commit_run(self, staging: Path) -> None:
+        """After the last job, when nothing failed: the deck, then the atomic commit. Runs on the worker."""
+        spool = self._spool
+        # The deck is an output file of this run, so it is staged with the figures and committed under the same
+        # manifest: a run that fails after the deck is built leaves no deck behind either.
+        if spool.to_deck:
+            self._run_ctl.report("Building PowerPoint deck\u2026")
+        spool.write_deck(staging)
+        if self._wants_disk_output():
+            commit_staged_export(staging, self._run_out_dir)
+            spool.note_stale_deck(self._run_out_dir)
+        else:
+            # A gallery-only run: the staging directory is empty by design, and committing it would create the
+            # output folder and leave a manifest in it describing no files — an audit record of an export that
+            # produced nothing on disk. The run still succeeded, which is what ``committed`` gates, so the gallery
+            # is still filled.
+            discard_staging(staging)
+
+    def _discard_run(self, staging: Path) -> None:
+        """A run that will not commit: remove what it staged, and the captures meant for the gallery. Worker."""
+        discard_staging(staging)
+        spool = self._spool
+        if spool is not None:
+            spool.discard()
+
+    # ── progress and cancel ──────────────────────────────────────────────────────────────────────────────
+    def _on_run_progress(self, value: int, maximum: int, text: str) -> None:
+        if maximum != _UNCHANGED:
+            self._prog_bar.setMaximum(max(maximum, 1))
+        if value != _UNCHANGED:
+            self._prog_bar.setValue(value)
+        if text:
+            self._prog_lbl.setText(text)
+
+    def _cancel_run(self) -> None:
+        """The Cancel export button: stop before the next figure, keep nothing."""
+        run = self.__dict__.get("_export_run")
+        if run is None or not run.running:
+            return
+        run.cancel()
+        self._prog_lbl.setText(CANCELLING)
+        text_roles.set_role(self._prog_lbl, text_roles.BODY)
+
+    # ── how it ended ─────────────────────────────────────────────────────────────────────────────────────
+    def _finish_run(self, outcome: RunOutcome) -> None:
+        """Report the run and put the controls back. On the GUI thread, once, however the run ended."""
+        spool = self._spool
+        out_dir = self._run_out_dir
+        where = self._where_it_went(out_dir) if out_dir is not None and spool is not None else None
+        place = "the output folder" if self._wants_disk_output() else "Saved Plots"
+        try:
+            # The gallery is filled only by a run that committed, and only while the dataset it was run on is still
+            # the open one: the records go to the open dataset's ``saved_plots/``. Filling it as each figure was
+            # rendered would leave the gallery holding the first K figures of a run whose output directory was rolled
+            # back — half a run, presented as a run.
+            if (outcome.committed and spool is not None
+                    and self._ctx.state.dataset.data_dir == self._run_dataset):
+                if spool.to_gallery:
+                    self._prog_lbl.setText("Filing figures in Saved Plots\u2026")
+                spool.file_in_gallery(self._ctx)
+        finally:
+            if spool is not None:
+                spool.discard()
+            self._spool = None
+            self._run_axes = None
+            # Set by the scatter panel for the life of one run; cleared here with the rest, so a figure written
+            # outside a run cannot read the previous run's columns.
+            self._run_scatter_axes = None
+            run_notes = list(self._run_notes or [])
+            self._run_notes = None
+            self._run_dests = None
+            self._run_ctl = None
+            self._export_run = None
+            runtime = self._ctx.runtime.batch_export
+            runtime.active_run = None
+            runtime.stop_run = None
+            self._set_destination_row_enabled(True)
+            self._prog_bar.setVisible(False)
+        if outcome.aborted:
+            self._prog_lbl.setText("")
+            return
+        if outcome.refusal is not None:
+            self._prog_lbl.setText("")
+            QMessageBox.warning(self, outcome.refusal.title, outcome.refusal.text)
+            return
+        if outcome.failure:
+            why = outcome.failure.strip().splitlines()[-1]
+            self._prog_lbl.setText(FAILED.format(why=why))
+            text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
+            self._ctx.notify.set_status(f"Batch export failed: {why}")
+            return
+        if outcome.cancelled:
+            self._prog_lbl.setText(CANCELLED.format(step=outcome.step, total=outcome.total,
+                                                    figures=outcome.figures, where=place))
+            text_roles.set_role(self._prog_lbl, text_roles.BODY)
+            self._ctx.notify.set_status("Batch export cancelled — nothing was written")
+            return
+        self._report_finished(outcome, spool, where, run_notes)
+
+    def _report_finished(self, outcome: RunOutcome, spool, where, run_notes: list) -> None:
+        """The sentence for a run that ran to its end: exported, exported with skips, or errored."""
+
+        errors, skipped, n_jobs = outcome.errors, outcome.skipped, outcome.total
+        for note in skipped:
+            # Logged before the error branch returns: a run that hit both a skip and a real failure used to report
+            # only the failure, so the groups that produced nothing went unmentioned in the one place the user is
+            # told to look.
+            _logger.info("Batch export: %s", note)
+        # What the extra destinations produced, and what they could not. Reported on every path out, including the
+        # failure ones: a run that ended in errors still wrote whatever the destinations managed, and a deck two
+        # slides short of the groups it names is exactly the shortfall a user cannot see from the deck.
+        dest_note = spool.summary()
+        dest_short = " · ".join(part for part in (spool.shortfall(), _summarise_notes(run_notes)) if part)
+        if errors:
+            note = (f" · {len(skipped)} with no data" if skipped else "")
+            self._prog_lbl.setText(f"Done with {len(errors)} error(s){note}. See log.")
+            text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
+            for err in errors:
+                _logger.error("Batch export error: %s", err)
+            if dest_short:
+                self._ctx.notify.set_status(f"Batch export: {dest_short}")
+            return
+        # A skipped group is not a failure, but it is also not a success to be counted silently: the headline used
+        # to report the number of groups *submitted*, so a run where half of them produced nothing looked identical
+        # to one where they all did.
+        tail = " · ".join(part for part in (dest_note, dest_short) if part)
+        tail = f" · {tail}" if tail else ""
+        if skipped:
+            done = n_jobs - len(skipped)
+            self._prog_lbl.setText(f"Exported {done} group(s){where.short} · {len(skipped)} with no data")
+            text_roles.set_role(self._prog_lbl, text_roles.BODY)
+            self._ctx.notify.set_status(
+                f"{self._status_text}{where.long} · {len(skipped)} group(s) had no data{tail}")
+            return
+        self._prog_lbl.setText(f"{self._success_text}{where.short}")
+        text_roles.set_role(self._prog_lbl, text_roles.BODY)
+        self._ctx.notify.set_status(f"{self._status_text}{where.long}{tail}")

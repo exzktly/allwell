@@ -25,6 +25,10 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 # here, the other xdist workers — so a test that counts the wells a cache holds would pass or fail by
 # timing. Off for the suite; ``tests/test_memory_budget.py`` turns it on where it is the subject.
 os.environ.setdefault("ALLWELL_MEMORY_FLOOR_MB", "0")
+# A batch export runs on a worker thread; the suite drives most of them through ``_run_batch()`` and reads the files
+# straight after, so it runs the same body on the calling thread (``review/features/batch_export/_run_mixin.py``). The
+# tests of the threading itself clear this.
+os.environ.setdefault("ALLWELL_EXPORT_INLINE", "1")
 
 # The offscreen container has no Helvetica; matplotlib logs a findfont warning
 # per text draw, drowning the test output. The Agg fallback is harmless.

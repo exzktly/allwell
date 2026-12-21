@@ -10307,7 +10307,7 @@ Response Curves · Scatter Plot (cells) · Scatter Plot (aggregate) · Nanowells
 Each mode is called by the Plotting page it exports, in Plotting's order.
 The page is titled with the mode (*Batch Export · Bar Plots*); **Sync from app** beside
 the title replaces the export groups with the app's replicate sets, and
-**Export** starts the run. Below it, the **Groups** card (with **Clear all**,
+**Export** starts the run (and **Cancel export**, beside it, stops it). Below it, the **Groups** card (with **Clear all**,
 **Quick setup** and **Add group** in its header) sits beside the **Output** card,
 which holds the output and plot settings and, at its foot, what each group will
 produce and the run's progress. The groups you build are
@@ -10316,6 +10316,15 @@ export. They describe your plate's conditions, not the shape of
 the plot. (Datasets analysed before this carried a separate set per mode; those
 are merged on first open, with a group appearing in more than one of them kept
 just once.)
+
+**The window stays usable while an export runs.** Every mode draws its figures in the background: the page, the
+other pages and the plate keep answering, and the line under the Output card names each figure as it is drawn
+(*Exporting 'Drug A' (3/12)…*, and for Segmentation (side views) *field 40 of 200 (A01 001 t3)*), with a bar that
+fills as they finish. **Cancel export** stops the run before its next figure and says
+*Cancelled after N figure(s) drawn … Nothing was kept*: an export is all-or-nothing, so a cancelled one leaves the output folder exactly
+as it was — no half-written file, and the previous export in it untouched. Only one export runs at a time: pressing **Export** on
+another mode while one is running does not start a second, and says *An export is already running (…)*. Opening another dataset, or closing
+the window, cancels the run first, so nothing is written for a dataset that is no longer open.
 
 **Bar Plots** draws each group's [Bar Plots](#bar-plots) figure. Its **Mean panel
 display** chooses how the top panel draws each column — **Bars**, **Beeswarm**,

@@ -247,7 +247,9 @@ def test_an_export_of_more_than_200_figures_asks_first_and_one_of_200_does_not(q
     panel, _ctx, _out = _open(qtbot, tmp_path)                       # one group of two wells: 2 * fields_per_well figures
     monkeypatch.setattr(panel, "_fields_of", lambda cache, well, channel: [(f"{i:03d}", "t0", None) for i in range(fields_per_well)])
     started, asked = [], []
-    monkeypatch.setattr(panel, "_run_batch_jobs", lambda **kw: started.append(kw["jobs"]))
+    # The run itself is stubbed at the per-group function, so what is asked is the real pre-flight and what
+    # "started" means is that the first group's export was reached.
+    monkeypatch.setattr(type(panel), "_export_group", lambda self, *a, **k: started.append(a) or None)
 
     def question(_parent, title, text, *_a, **_k):
         asked.append((title, text))
@@ -345,7 +347,7 @@ def test_each_well_is_listed_once_per_run_by_the_count_and_the_export_together(q
     assert listed == ["A01", "A02"] * 2
 
 
-def test_the_status_line_names_every_field_as_it_is_drawn_and_the_window_repaints_between(qtbot, tmp_path, drawn, monkeypatch):
+def test_the_status_line_names_every_field_as_it_is_drawn_and_the_run_never_pumps_the_event_loop(qtbot, tmp_path, drawn, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     panel, _ctx, _out = _open(qtbot, tmp_path)
@@ -358,4 +360,4 @@ def test_the_status_line_names_every_field_as_it_is_drawn_and_the_window_repaint
     n = 2 * TIMEPOINTS
     assert fields == [f"Exporting 'Drug A' (1/1): field {i} of {n} ({w} 001 {timepoint_token(t)})…"
                       for i, (w, t) in enumerate(((w, t) for w in ("A01", "A02") for t in range(TIMEPOINTS)), 1)]
-    assert set(range(n)) <= set(events), "the window gets a turn before each field is drawn, not only between groups"
+    assert events == [], "the run reports through the worker's queued progress signal; it never pumps the GUI's event loop itself"

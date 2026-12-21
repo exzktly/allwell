@@ -229,8 +229,8 @@ class BarBatchExportPanel(BatchExportPanel):
             return
 
         # Read the (Channel, Property) selection ONCE, here, so every job in the
-        # run shares it. ``_run_batch_jobs`` pumps ``processEvents()`` between
-        # jobs, so these combos can move mid-export; snapshotting the channel but
+        # run shares it. ``_run_batch_jobs`` runs the export on a worker thread while the
+        # window stays live, so these combos can move mid-export; snapshotting the channel but
         # re-reading the column and the metric per job split the pair, and a
         # figure then carried one channel's name over another channel's numbers.
         _ch_selected = self._selected_export_channel() or self._ctx.state.channel.active_channel

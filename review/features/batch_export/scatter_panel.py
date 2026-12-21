@@ -30,6 +30,7 @@ from review.features.batch_export import controls
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
 from review.features.batch_export.state import ChannelPick, ScatterOptions
 from ui.controls.build import render_rows
+from review.core import thread_scoped
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
@@ -65,8 +66,8 @@ _logger = logging.getLogger(__name__)
 class ScatterAxes:
     """What one batch run plots, read once and then fixed for the whole run.
 
-    ``_run_batch_jobs`` pumps ``QApplication.processEvents()`` between jobs so
-    the progress bar can paint, which leaves every combo on the panel live for
+    ``_run_batch_jobs`` runs the export on a worker thread while the window
+    stays live, which leaves every combo on the panel live for
     the duration of the export. Each job used to re-read the axis combos, so
     changing the X channel or its metric after the first group produced one
     output directory, under one manifest, holding figures and CSVs plotted
@@ -620,16 +621,15 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 _draw_gates(self._ctx, ax, data_dict, tps_list, ink, handles=False)
 
         # render_scatter_points reads color_by_tp via the param; draw_gates reads
-        # gates_hidden + axes_cols off ctx. Swap those for the render and restore
-        # so a batch export never disturbs the live Scatter tab's state.
+        # gates_hidden + axes_cols off ctx. Shown to this thread alone for the render
+        # (``review.core.thread_scoped``), so a batch export never disturbs the live
+        # Scatter tab's state — which the window, still running beside the export, is
+        # free to redraw. ``gate_render`` and ``metadata`` are written by the drawers; held
+        # in the scope so what they write is gone with it.
         _rt = self._ctx.runtime.scatter
-        _saved = (_rt.axes_cols, _rt.gate_render, _rt.metadata,
-                  self._ctx.state.scatter.gates_hidden,
-                  self._ctx.state.scatter.color_by_tp)
-        try:
-            self._ctx.state.scatter.gates_hidden = not show_gates
-            self._ctx.state.scatter.color_by_tp = color_by_tp
-            _rt.axes_cols = (col_x, col_y)
+        _st = self._ctx.state.scatter
+        with thread_scoped.scoped(_rt, axes_cols=(col_x, col_y), gate_render=_rt.gate_render, metadata=_rt.metadata), \
+                thread_scoped.scoped(_st, gates_hidden=not show_gates, color_by_tp=color_by_tp):
             if faceted:
                 axes = list(fig.subplots(n_panels, 1, sharex=True, sharey=True))
                 for ax, (label, data) in zip(axes, items):
@@ -643,10 +643,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 ax.set_xlabel(xlabel)
                 ax.set_title(title, color=theme.CPub.text)
             self._save_figure(fig, fig_path, fmt, group=group, title=title)
-        finally:
-            (_rt.axes_cols, _rt.gate_render, _rt.metadata,
-             self._ctx.state.scatter.gates_hidden,
-             self._ctx.state.scatter.color_by_tp) = _saved
 
     def _apply_agg_log_scale(self, ax) -> None:
         """Apply the aggregate panel's X/Y log toggles to *ax* (log10(v+1),

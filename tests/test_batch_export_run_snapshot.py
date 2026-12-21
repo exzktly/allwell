@@ -1,7 +1,7 @@
 """A batch export describes one configuration, and says which one.
 
-``_run_batch_jobs`` pumps ``QApplication.processEvents()`` once per job, before
-running it, so the panel's combos can move while an export is in flight. Three
+An export runs on a worker thread while the window stays live, so the panel's combos can move while an
+export is in flight (they used to move through a ``processEvents`` per job; now the event loop simply runs). Three
 findings here come out of that, plus one about a control the panel inherits and
 then misreports.
 

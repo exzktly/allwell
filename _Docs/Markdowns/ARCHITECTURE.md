@@ -1303,8 +1303,8 @@ the released guard is still the viewport's child, and counted as live it left a
 viewport turned on again in that window grabbed with no guard at all — nothing
 refusing a drag that starts on a plate, and nothing to release the grab with
 (`tests/test_drag_scroll_guard_release.py`). Not
-covered: a slot that pumps `processEvents` itself (a batch export) is not a loop
-Qt counts, so a grab turned off during one can still be released under a
+covered: a slot that pumps `processEvents` itself (a dataset load does) is not a
+loop Qt counts, so a grab turned off during one can still be released under a
 replayed click. `tests/test_phone_form_swipe.py` holds the one grab and the
 wait; `tests/test_phone_windows.py::test_the_sweep_a_focus_change_runs_grabs_no_scroll_area_twice`
 drives the real shell through a dialog's two focus changes.
@@ -2452,6 +2452,7 @@ review/
 ├── viewer_context.py              ← ViewerContext DI bundle
 ├── core/                          ← cross-cutting infrastructure
 │   ├── app_state.py, event_bus.py, app_runtime.py, widget_registry.py
+│   ├── thread_scoped.py              ← per-thread overrides of shared state (a batch export's worker sees a group's selections; the window does not)
 │   ├── channel_state.py, dataset_state.py, plot_state.py, selection_state.py,
 │   │   cell_gating_state.py, export_prefs_state.py, image_view_state.py,
 │   │   qc_state.py, stats_cache_state.py   ← cross-cutting typed state slices
@@ -2761,6 +2762,8 @@ review/
 │   │                 service.py,
 │   │                 _common.py, _line_series_runner.py,
 │   │                 _destinations.py (gallery + PowerPoint),
+│   │                 _run.py (a run on its worker thread: loop, cancel, progress),
+│   │                 _run_mixin.py (the panel's side of a run: start, progress, cancel, report),
 │   │                 _panels.py (which panels, what axes),
 │   │                 _modes.py (each mode's name and order),
 │   │                 _cell_rows.py (the raw rows behind a figure)
@@ -5921,12 +5924,77 @@ are its code:
 Neither replaces the per-group files. A run with both ticked writes its PNGs and
 CSVs exactly as before, *and* the deck, *and* the records.
 
+**A run is a worker thread, and the window stays live beside it.** Every mode's
+loop — the data reads, the drawing, the CSVs, the staging, the deck and the
+atomic commit — runs on a daemon thread (`_run.ExportRun`); the panel's side of
+a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
+
+* **What stays on the GUI thread** is whatever is a widget or shared Qt state,
+  and the worker reaches it only through `RunControl.gui(fn)`: `_begin_run`
+  (persisting the groups, reading the Axes fields, choosing and making the
+  staging folder, opening the spool), the gallery capture's view-state
+  snapshot (`_save_figure` → `_capture_group_params`), a question to the user
+  (Side views' large-export confirmation), and `_finish_run` (the sentence the
+  run reports, filing the gallery records — the Saved Plots store is shared
+  state its own page reads — and putting the controls back). `gui` waits for the
+  window but only until the run is cancelled, so a dataset load that is joining
+  the worker cannot deadlock against it. A mode with reads to make before it
+  can run at all (Nanowells' tables, Side views' field listing) does them in a
+  `prepare_fn` on the worker, which may return a `_run.Refusal` (shown as the
+  dialog the mode always showed) or `ABORT`; passing `out_dir=None` to
+  `_run_batch_jobs` defers choosing the output folder until after it, so a
+  refused or declined run makes no folder.
+* **Progress and the result travel by queued signals** (`_run._Bridge`), never
+  by a callback or `QTimer.singleShot` from the worker, which has no event loop.
+  Each figure is reported — `n of N`, naming its group, or for Side views its
+  well, field and timepoint (`RunControl.use_units` makes that bar count
+  figures rather than jobs).
+* **Cancel is cooperative and lands between figures** (`RunControl.checkpoint`
+  raises `ExportCancelled`, a `BaseException`, so a mode's own `except
+  Exception` cannot turn it into a figure error). The **Cancel export** button
+  (`controls`, the page title) is live exactly while `OutputState.running`. A
+  cancelled run discards its staging folder and its captures — the same
+  all-or-nothing rule an errored run follows, so the output folder is left as
+  it was, with no half-written file — and says `Cancelled after N figure(s)
+  drawn (k of m export steps finished). Nothing was kept…`.
+* **One export runs at a time in the window.** `ctx.runtime.batch_export.active_run`
+  holds it; `_run_is_refused`, which every mode's `_run_batch` opens with,
+  refuses a start while it is set, and the refusal is on the screen: the
+  refused panel's progress line reads `An export is already running (<what it
+  is on>)…` and the status bar says the same. The running panel's own Export
+  button is greyed with the reason (`controls.RUNNING`).
+* **A dataset load and the window closing stop the run and wait for it.**
+  `load_controller._load_directory_held` (before it touches the outgoing
+  dataset's state) and `runtime_app.teardown_review_pane` call
+  `ctx.runtime.batch_export.stop_run` — `ExportRun.cancel_and_wait` — which
+  cancels, joins the worker and delivers the finish on the calling thread. So no
+  figure, commit or gallery record is written for a dataset that is no longer
+  the open one; `_finish_run` also declines to file records if the open dataset
+  is not the one the run started on.
+* **The shared state a figure's draw swaps is the worker's alone.** The plot
+  collectors the export reuses read `selection.selections`,
+  `selection.selected_wells`, `channel.active_val_col` and the Scatter page's
+  `gates_hidden` / `color_by_tp` (and `ctx.runtime.scatter`'s `axes_cols`,
+  `gate_render`, `metadata`) off shared state, so `_app_group_scope`,
+  `_app_val_col_scope` and the scatter figure swap them for the length of a
+  draw. They do it through `review.core.thread_scoped.scoped`, which shows the
+  override to the calling thread only: the window — a redraw, an autosave —
+  keeps seeing the user's own selections while a worker draws a group. The
+  classes opt in (`ThreadScoped`, `THREAD_SCOPED`); an object that has not (a
+  test's stand-in) is swapped and restored in place as before. A call the worker
+  hands to the GUI thread carries the worker's overrides with it
+  (`thread_scoped.snapshot` / `adopted`), so the gallery capture describes the
+  group and column being drawn.
+* `ALLWELL_EXPORT_INLINE=1` runs the same body on the calling thread, which is
+  how most of the suite drives `_run_batch()` and reads the files straight
+  after, and a way to take the thread out when debugging a figure.
+
 **Nothing reaches either destination for a run that did not commit.** The file
 writes are staged and committed atomically (`service.commit_staged_export`), so
 a run that fails at group K leaves the previous complete export untouched; a
 gallery that had filled with K−1 records by then would be the same defect in
 different clothes. So the spool stages its captures in a directory of its own
-and `_run_batch_jobs` files the gallery records only *after* the commit
+and `_finish_run` files the gallery records only *after* the commit
 succeeds, while the deck is staged **inside** the export's staging directory —
 it is an ordinary output file and belongs under the same manifest as the figures
 it is built from. What the destinations produced, and what they could not, are
@@ -6080,10 +6148,11 @@ nothing ticked is refused by `_run_is_refused`, which is also the one pre-flight
 every mode's `_run_batch` opens with.
 
 **The chosen destinations are snapshotted for the life of a run**
-(`_destinations`, filled from `_ticked_destinations` at the top of
-`_run_batch_jobs` and cleared in its `finally`), for the same reason the spool
-and the axes are: the runner pumps `processEvents()` between jobs, so the
-Write to: row is live while an export runs. Read per job, unticking **Image
+(`_destinations`, filled from `_ticked_destinations` in `_begin_run` and
+cleared in `_finish_run`), for the same reason the spool and the axes are: the
+window is live while an export runs, so the Write to: row would be too (it is
+also greyed for the run's length, which makes the snapshot invisible rather than
+unnecessary). Read per job, unticking **Image
 files** halfway gave the first groups their files and the rest none, and then —
 because the commit consults the same answer — discarded the ones already
 written and reported the run a success. Ticking it halfway was worse: staging
@@ -6194,13 +6263,13 @@ the strips are `side_views.MAX` over `whole(width, height)`, the crosshair is th
 (`frame_load.resolve_frame(...).measured_index`; a whole-volume run has none, so it is the maximum over the planes and the corner says so,
 `XY_PROJECTED`), named in the corner through `SideInputs.note`; the stretch is `plan_stretch`'s on a figure laid out at 1000 x 650 pixels
 (`FIGSIZE` at `LAYOUT_DPI`, saved at the Format's resolution), printed on every file and recorded in the CSV. One field's stack is read at a
-time (`frame_load.field_stack`), on the GUI thread as every mode's run is, with `QApplication.processEvents` and the status line
-(`field i of n`) after every field rather than every group; each well's fields are listed once per run (`_listing`, kept in `_scan` by the
+time (`frame_load.field_stack`), on the run's worker thread as every mode's is, with the status line
+(`field i of n`) and a cancel point before every field rather than every group (`RunControl.tick`; the bar counts figures); each well's fields are listed once per run (`_listing`, kept in `_scan` by the
 count and reused by the export) and a field of one plane is a CSV row with `ONE_PLANE_NOTE` and no figure; an unreadable stack fails the run
 (the all-or-nothing of every mode). `_has_saved_plots` is `False`: no deck and no gallery, since a gallery record restores a Plotting page
-and this figure has none. Before anything is written `_confirm_figure_count` counts the figures (`figure_count`: every field of every
+and this figure has none. Before anything is written the run's prepare step counts the figures on the worker (`figure_count`: every field of every
 group's wells, in the image channel) and, above `CONFIRM_ABOVE` (200; exactly 200 does not ask), asks `This writes N figures. Continue?` with
-the app's `QMessageBox.question`; No ends the press before the output folder is touched. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
+the app's `QMessageBox.question` on the GUI thread (`_ask_to_go_on`, through `RunControl.gui`); No ends the press before the output folder is chosen or made. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
 tab (`QTabBar.setTabVisible`, because tabs are addressed by position) unless the dataset has stacks (`has_stacks`, through the cached `dataset_dims.dataset_offers_z_bar`), on every `_show_batch_mode`; a saved view
 naming the mode on a dataset without stacks falls back to Line Graphs, and a run that is started anyway says `NO_STACKS`. The module reaches
 the page's side only through `review.core` and `review.data`.
@@ -8786,7 +8855,7 @@ owning its own invariants (behaviour lives *in* the type, not just data):
 | Object | Owned by | Lives in |
 |--------|----------|----------|
 | `ChannelState` | active channel / metric / ratio catalogue / threshold range — `set_active_channel` keeps `active_val_col` consistent | `core/channel_state.py` |
-| `SelectionState` | plate selection + the saved-selections ("v2") model; composes `domain/selections_format.py`, the shared half | `core/selection_state.py` |
+| `SelectionState` | plate selection + the saved-selections ("v2") model; composes `domain/selections_format.py`, the shared half. Its `selections`, `current_selection_id` and `selected_wells` can be shown differently to one thread (`core/thread_scoped.py`), which is how a batch export on its worker draws a group without the window seeing it | `core/selection_state.py` |
 | `DatasetState` | data dir, well paths, the row cache (a `data/row_cache.RowCache`, bounded by a memory budget, so iterating it yields the wells held rather than the plate), `summaries` (a `data/well_summary.WellSummary` per opened well, which the timepoint / FOV lists are rebuilt from), `rows_version` (a monotonic tick over the row cache's *contents*, bumped through `note_rows_changed` by every path that changes what a cached frame holds — a projected verdict column, a gating rewrite, a curation override, a frame replaced after a write-back, and `begin_load`, because two plates can carry the same well tokens and the memos are keyed on the token; it ticks on change and never on a fresh insert, since bumping per well during a cold load would write each entry under a key the next well's load immediately invalidated), `released_wells` (the wells a failed size-class rewrite dropped from the row cache, left by a worker for the window's thread to report through `notifications.report_released_wells`, and taken — so cleared — by `take_released_wells`), canonical timepoint / FOV lists, `pipeline_info`, `acquisition_record` / `acquisition_record_why` (the folder's `in/acquisition.json`, read once by `begin_load`, so a page that reports it, such as Home's *Measured on* row and the plot note's line, opens no file), and the crop: the rectangle (`crop_region`) plus the frames it filters (`crop_scope_wells` / `_fovs` / `_tps`, where `None` means *every* value of that field and an empty set means none). The scope is persisted with the region and cleared on a dataset swap — it names one plate's wells, and carrying it into the next either quietly filters nothing or filters the wrong thing | `core/dataset_state.py` |
 | `PlotState` | SEM/SD, per-FOV, legend, draw order, fold-change normalization, the bar **significance-bracket** toggle (`show_significance`, N7), the Bar plot's **Bars** geometry (`bar_width`, 0.0 = automatic, and `bar_group_spacing`, read through `barplot.collect.bar_geometry_settings`), the beeswarm **Point spacing** (`swarm_spacing`, 0.0 = Auto, read by `barplot.renderer.swarm_pitch` and `nanowell.controller.swarm_spacing_of`), and the shared **focus timepoint** (`focus_timepoint`, N5 — the one cross-tab timepoint the Heat Map / Distribution combos read/write, synced via `core/timepoint_sync.py`), and the **time-axis label correction** (`time_scale`, 1.0 = off, and `time_offset`, 0.0 = off — see `core/plot_style.py` above, and read together through `time_rescale.rescale_for`), and the three plot **colour modes** (`bar_color_mode` and `line_color_mode`, each `"plate"` or `"grey"`, and `response_color_mode`, `"series"` or `"grey"` — resolved through `domain/bar_colors.py`, `domain/line_colors.py` and `domain/response_colors.py`. Three fields rather than one because grey means something different on each tab, and one shared field would have made picking a mode on any of them change all three; the Response default is not spelled `"plate"` because that figure's coloured mode is not a plate colour), and the **value-label overlay** (`show_value_labels`, off by default, and `value_label_format`, empty = a format chosen per value — see `core/plot_annotations.py` above), and what each significance bracket says (`significance_label_mode`, `"stars"` by default — see `domain/significance.py` above). Beside the dataclass, **`error_bar_settings(ctx)` is the one reading of the Properties → Statistics error controls** — `(err_kind, ci_scale, draw_err)` from `bar_err_kind` and `bar_show_mode` — with `spread_kind_label` for what a `±` drawn under it is called. It lives here rather than beside the bars because the panel is app-wide and offers **four** kinds while `use_sem` records two: a surface reading the boolean alone renders `ci95` as a plain SEM and `none` as a SEM too, so it draws a different interval from the bar beside it and labels it wrongly. `barplot/collect.bar_err_settings` is the Bar tab's name for it and holds no logic; the Heat Map's per-cell `±` asks it directly | `core/plot_state.py` |
 | `StatsState` | Statistics-tab comparison groups + the structured **pairwise** results (`pairwise`, N7 — fed to the Bar plot's significance brackets). **The store is keyed by run context, not a single list.** `runs` maps `(val_col, target_t, stat)` to that configuration's records, so several comparisons coexist and each figure looks up its own; `pairwise` is a derived view of the most recent run, kept for the saved-plot capture and for callers that want exactly one. Those three fields are what decide whether a stored run describes the bars in front of you — the column they are drawn from, the timepoint they are drawn at, and which panel the statistic belongs on — so two runs differing only in statistic are a Mean comparison and a Fraction comparison of the same bars, and both are drawn. A record carrying a `val_col` but no `target_t` keys with `None` in the timepoint slot rather than becoming contextless: that is how older records behaved before the store existed (checked against the channel, not against the time), and treating them as matching anything drew a CY5 comparison over GFP bars. The timepoint half of the lookup goes through `domain.tp_match.tp_close` like every other timepoint comparison in the app, so a fractional timepoint that a combo rounded on its way through the widget still matches the run that was stored for it. `invalidate_stats_run` is now a documented no-op. With one stored run it had to clear — a comparison that no longer matched the tab's selectors was one nobody could account for, an empty results panel beside a plot still carrying its asterisks. Keyed, a run under GFP/t=24/mean stays a true comparison of GFP at t=24 however the tab's selectors move, and clearing would make the feature impossible: running a *second* comparison requires changing a selector, so a handler that emptied the store on every change would delete the first run on the way to the second. The results *text* still clears, which is `stats_on_test_change`'s job — that panel shows one run, and the run it shows is the one the current configuration produced. `stats_update_tp_menu` is the counterpart rule: it repopulates the Timepoint combo through `set_combo_values`, which blocks signals and keeps the user's selection when the new list still holds it, and falls back to the earliest entry only when it does not. An unconditional reset there ran on every channel switch and every arrival at the tab, silently moving the tested timepoint and leaving the next run's brackets gated out. The fallback deliberately does *not* suppress its change signal: when the previous timepoint is genuinely gone the tested timepoint really has moved, so letting `stats_on_test_change` clear the run is the right outcome. The group-statistics result cache lives in core (`AppState.stats_cache`), not here. | `features/stats/state.py` |
@@ -28768,9 +28837,11 @@ after the export, so the next tab plot drew whatever the last exported group
 happened to pick.
 
 **A batch run reads its controls once, before the first job.**
-`_run_batch_jobs` pumps `QApplication.processEvents()` once per job so the
-progress bar can paint, which leaves every combo on the panel live for the whole
-export and lands a mid-run edit exactly between two jobs. Reading half the
+The window is live for the whole export, so every combo on the panel is too, and
+a mid-run edit would land between two jobs (and now, with the loop on a worker,
+a widget read inside a job would be a read from the wrong thread:
+`tests/test_batch_export_run_app.py` watches every widget method for a call off
+the GUI thread across the modes). Reading half the
 request up front and half inside each job is the worst of the two: the line and
 bar panels used to snapshot the channel and re-read the value column and the
 metric, so a user who changed the property mid-run exported channel `gfp` against

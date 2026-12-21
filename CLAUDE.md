@@ -545,10 +545,11 @@ result was worthless and nothing in it said so. Three rules follow:
 **Test runs share a gate, so side-by-side runs cannot run the container out of memory.**
 Agents and a coordinator once ran lanes at the same time and the kernel killed
 workers of runs that had done nothing wrong, more than once in one night.
-`scripts/test.sh` now takes a slot before it starts pytest: two runs at a time
-container-wide, a heavy run (any lane, more than one worker, or `-m ""`) takes
-both, and no run starts while less than 4 GB is free; it says on stderr when it is
-waiting. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+`scripts/test.sh` takes slots before it starts pytest: four container-wide, one per
+xdist worker (the CPU count for `auto`, two for the every-page tour), and a run
+starts only with 4 GB plus 1.5 GB per slot free; it says on stderr when it is
+waiting. Taking both slots for every heavy run serialised the agents behind one
+25-minute page tour while 14 GB sat free, so the weight follows what a run uses. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
 So never start pytest except through `scripts/test.sh`, and never set
 `ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
 mechanism; `tests/test_test_runs_share_a_gate.py` holds it.

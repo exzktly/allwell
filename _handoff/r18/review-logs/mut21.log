@@ -1,0 +1,52 @@
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-533400194-20261221T044737Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /tmp/claude-0/s/965629431244/scratchpad/r18rev3/merged
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [33 items]
+
+.........................F.......                                        [100%]
+=================================== FAILURES ===================================
+_______ test_a_click_on_a_cell_focuses_it_and_a_focus_elsewhere_is_said ________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+volume_world = <tests.test_zstack_segmentation._World object at 0x7fca8c936ad0>
+
+    def test_a_click_on_a_cell_focuses_it_and_a_focus_elsewhere_is_said(volume_world):
+        from review.core.cell_focus import focus_cell, focused_cell
+    
+        w = volume_world
+        canvas = _open_with_canvas(w, _passing())
+        win = _window(w)
+        win._picked(1)                                    # what the canvas calls with the cell a click landed on
+        cell = focused_cell(w.ctx)
+        assert (cell.well, cell.fov, cell.tp, cell.nucleus_id) == ("A01", "F001", "0", 1)
+        assert canvas.recoloured[-1] == 1                 # the bus event came back and the surface was recoloured
+        win._picked(None)                                 # a click on nothing changes nothing
+        assert focused_cell(w.ctx).nucleus_id == 1
+        focus_cell(w.ctx, "B02", "F003", "12", 7)
+        assert canvas.recoloured[-1] is None              # not in this field: nothing highlighted
+>       assert "The selected cell is in another field (B02 · field F003 · t 12)." in win.lines()
+E       AssertionError: assert 'The selected cell is in another field (B02 · field F003 · t 12).' in ['The raw planes are drawn: this run kept no corrected stack.', 'Z at true scale · 0.2 µm per plane', 'A rendering, no...ooks here depends on brightness and on the drawn surface.', 'Click a cell to select it; drag to turn; scroll to zoom.']
+E        +  where ['The raw planes are drawn: this run kept no corrected stack.', 'Z at true scale · 0.2 µm per plane', 'A rendering, no...ooks here depends on brightness and on the drawn surface.', 'Click a cell to select it; drag to turn; scroll to zoom.'] = lines()
+E        +    where lines = <review.features.view_3d.window_view.View3dWindow(0x1dd3fec0) at 0x7fca8c88bb00>.lines
+
+tests/test_view_3d_window.py:199: AssertionError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support raise()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_view_3d_window.py::test_a_click_on_a_cell_focuses_it_and_a_focus_elsewhere_is_said
+========================= 1 failed, 32 passed in 7.75s =========================

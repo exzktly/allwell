@@ -1,0 +1,22 @@
+gate.sh: waiting for 2 slot(s) of 4 (free memory 11125 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 10272 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9746 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 10555 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9206 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9455 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 11571 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 10228 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9599 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9705 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9635 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 8959 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 8658 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 8743 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 8672 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 8613 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 14387 MB)
+gate.sh: 2 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-1c2e9e7cb-20261221T065341Z.results (python scripts/lane_status.py reads them)
+Error while loading plugin "tests._results_log".
+OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r18rev3/wt4/tests/__pycache__'

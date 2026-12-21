@@ -1,0 +1,82 @@
+gate.sh: waiting for a test slot (free memory 12993 MB)
+gate.sh: waiting for a test slot (free memory 12503 MB)
+gate.sh: waiting for a test slot (free memory 12359 MB)
+gate.sh: slot taken (light)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-ac54833e5-20261221T060131Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [1 item]
+
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ test_a_channel_change_reads_the_window_s_own_field_after_the_page_has_moved_on _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+qtbot = <pytestqt.qtbot.QtBot object at 0x7fe259e1b150>
+tmp_path = PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r18rev3/bt-m41/popen-gw0/test_a_channel_change_reads_th0')
+
+    def test_a_channel_change_reads_the_window_s_own_field_after_the_page_has_moved_on(qtbot, tmp_path):
+        """Two fields, each with GFP and mCherry. The window opens on F001, the Segmentation page then moves to F002, and the user
+        picks mCherry: the window reads mCherry of F001, its own field. Wrong implementation: the channel read through the page's
+        shown field, which moved the window to F002 (the reviewer's probe: ``3-D view: A01 · field F002 · t 0 · MCHERRY``)."""
+        import re
+    
+        import tifffile
+    
+        from review.data import image_discovery as D
+        from review.features.image_browser.review_image import _navigate
+        from review.features.image_browser.review_image import _side_views_page as page
+        from tests.test_side_views_page import VOLUME
+        from tests.test_zstack_segmentation import _World, _write_2d, _write_mask, _write_stack
+    
+        w = _World(qtbot, tmp_path, block=VOLUME, depth=5)
+        try:
+            _write_stack(tmp_path / "A01_GFP_F002_0.tif", 5)
+            _write_2d(tmp_path / "A01_GFP_F002_0_tophat.tif", 20)
+            _write_mask(tmp_path / "A01_mask_F002_0.tif")
+            for fov, base in (("F001", 100), ("F002", 300)):           # the two fields' mCherry planes differ in every pixel
+                tifffile.imwrite(tmp_path / f"A01_mCherry_{fov}_0.tif",
+                                 np.stack([np.full((H5, W5), base + k, np.uint16) for k in range(5)]),
+                                 photometric="minisblack", metadata={"axes": "ZYX"})
+            D.invalidate_decode_cache()
+            w.ctx.state.dataset.fov_tp_extractor = lambda stem: re.search(r"_(F\d{3})_(\d+)", stem).groups()
+            w.ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+            canvas = _open_with_canvas(w, _passing())
+            win = _window(w)
+            assert win.src.fov == "F001"
+            assert _navigate.show_cell(w.ctx, "A01", "F002", "0", "1") is True
+            assert page.stack_source(w.ctx).fov == "F002", "the page has moved on"
+            data = _choose(w, canvas, "mcherry")
+>           assert (win.src.fov, win.src.channel) == ("F001", "mcherry")
+E           AssertionError: assert ('F002', 'mcherry') == ('F001', 'mcherry')
+E             
+E             At index 0 diff: 'F002' != 'F001'
+E             Use -v to get more diff
+
+tests/test_view_3d_window_reads.py:525: AssertionError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support raise()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+------------------------------ Captured log call -------------------------------
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+--------------------------- Captured stderr teardown ---------------------------
+This plugin does not support propagateSizeHints()
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_view_3d_window_reads.py::test_a_channel_change_reads_the_window_s_own_field_after_the_page_has_moved_on
+============================== 1 failed in 1.89s ===============================

@@ -1,0 +1,87 @@
+gate.sh: waiting for a test slot (free memory 14324 MB)
+gate.sh: waiting for a test slot (free memory 14195 MB)
+gate.sh: waiting for a test slot (free memory 13531 MB)
+gate.sh: waiting for a test slot (free memory 13184 MB)
+gate.sh: slot taken (light)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-ac54833e5-20261221T060732Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [3 items]
+
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+_ test_the_service_key_guard_catches_a_typo_in_a_service_lookup[def build(ctx):\n    opener = ctx.features.service("view_3d.opne")\n    opener(ctx)\n] _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+tmp_path = PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r18rev3/bt-m49/popen-gw0/test_the_service_key_guard_cat0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5113216d50>
+body = 'def build(ctx):\n    opener = ctx.features.service("view_3d.opne")\n    opener(ctx)\n'
+
+    @pytest.mark.parametrize("body", [
+        'def build(ctx):\n    opener = ctx.features.service("view_3d.opne")\n    opener(ctx)\n',
+        'def build(ctx):\n    if ctx.features.service("view_3d.opne") is not None:\n        pass\n',
+    ])
+    def test_the_service_key_guard_catches_a_typo_in_a_service_lookup(tmp_path, monkeypatch, body):
+        """A key misspelt in ``ctx.features.service(...)`` returns ``None`` and the control is silently never built: the same
+        dead call ``call`` / ``query`` with a typo make."""
+        pytest.importorskip("PySide6")
+        bad = _write(tmp_path, "bad_service.py", body)
+        exc = _run_scan(monkeypatch, "tests.test_feature_services_partition", "test_every_called_service_key_is_declared", [bad])
+>       assert exc is not None and "view_3d.opne" in str(exc)
+E       AssertionError: assert (AssertionError('no feature-service calls found — the scan has stopped working\nassert {}') is not None and 'view_3d.opne' in 'no feature-service calls found — the scan has stopped working\nassert {}')
+E        +  where 'no feature-service calls found — the scan has stopped working\nassert {}' = str(AssertionError('no feature-service calls found — the scan has stopped working\nassert {}'))
+
+tests/test_guards_bite.py:8424: AssertionError
+_ test_the_service_key_guard_catches_a_typo_in_a_service_lookup[def build(ctx):\n    if ctx.features.service("view_3d.opne") is not None:\n        pass\n] _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+tmp_path = PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r18rev3/bt-m49/popen-gw0/test_the_service_key_guard_cat1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5113216d10>
+body = 'def build(ctx):\n    if ctx.features.service("view_3d.opne") is not None:\n        pass\n'
+
+    @pytest.mark.parametrize("body", [
+        'def build(ctx):\n    opener = ctx.features.service("view_3d.opne")\n    opener(ctx)\n',
+        'def build(ctx):\n    if ctx.features.service("view_3d.opne") is not None:\n        pass\n',
+    ])
+    def test_the_service_key_guard_catches_a_typo_in_a_service_lookup(tmp_path, monkeypatch, body):
+        """A key misspelt in ``ctx.features.service(...)`` returns ``None`` and the control is silently never built: the same
+        dead call ``call`` / ``query`` with a typo make."""
+        pytest.importorskip("PySide6")
+        bad = _write(tmp_path, "bad_service.py", body)
+        exc = _run_scan(monkeypatch, "tests.test_feature_services_partition", "test_every_called_service_key_is_declared", [bad])
+>       assert exc is not None and "view_3d.opne" in str(exc)
+E       AssertionError: assert (AssertionError('no feature-service calls found — the scan has stopped working\nassert {}') is not None and 'view_3d.opne' in 'no feature-service calls found — the scan has stopped working\nassert {}')
+E        +  where 'no feature-service calls found — the scan has stopped working\nassert {}' = str(AssertionError('no feature-service calls found — the scan has stopped working\nassert {}'))
+
+tests/test_guards_bite.py:8424: AssertionError
+__________ test_the_service_key_guard_clears_a_declared_key_looked_up __________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+tmp_path = PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r18rev3/bt-m49/popen-gw0/test_the_service_key_guard_cle0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f5113a5bfd0>
+
+    def test_the_service_key_guard_clears_a_declared_key_looked_up(tmp_path, monkeypatch):
+        pytest.importorskip("PySide6")
+        good = _write(tmp_path, "good_service.py", 'def build(ctx):\n    return ctx.features.service("view_3d.open")\n')
+>       assert _run_scan(monkeypatch, "tests.test_feature_services_partition", "test_every_called_service_key_is_declared",
+                         [good]) is None
+E       AssertionError: assert AssertionError('no feature-service calls found — the scan has stopped working\nassert {}') is None
+E        +  where AssertionError('no feature-service calls found — the scan has stopped working\nassert {}') = _run_scan(<_pytest.monkeypatch.MonkeyPatch object at 0x7f5113a5bfd0>, 'tests.test_feature_services_partition', 'test_every_called_service_key_is_declared', [PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r18rev3/bt-m49/popen-gw0/test_the_service_key_guard_cle0/good_service.py')])
+
+tests/test_guards_bite.py:8430: AssertionError
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_guards_bite.py::test_the_service_key_guard_catches_a_typo_in_a_service_lookup[def build(ctx):\n    opener = ctx.features.service("view_3d.opne")\n    opener(ctx)\n]
+FAILED tests/test_guards_bite.py::test_the_service_key_guard_catches_a_typo_in_a_service_lookup[def build(ctx):\n    if ctx.features.service("view_3d.opne") is not None:\n        pass\n]
+FAILED tests/test_guards_bite.py::test_the_service_key_guard_clears_a_declared_key_looked_up
+============================== 3 failed in 1.53s ===============================

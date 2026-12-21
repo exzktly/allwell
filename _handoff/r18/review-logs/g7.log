@@ -1,0 +1,172 @@
+gate.sh: slot taken (light)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-fede7f25d-20261221T052845Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18rev
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [2792 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+..............................ss.................s...................... [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+..................F..................................................... [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+.......................F................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................F............................... [ 97%]
+.......................................................F                 [100%]
+=================================== FAILURES ===================================
+_______ test_no_exporter_formats_a_spread_without_a_blank_for_undefined ________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_no_exporter_formats_a_spread_without_a_blank_for_undefined():
+        """A bare f-string cannot say "not computed", so it is the shape banned.
+    
+        An ``IfExp`` (``f"{v:.6f}" if is_number(v) else ""``) and a call
+        (``spread_cell(v)``, ``_num(v)``, ``blank_if_undefined(v)``) both have a
+        branch for the undefined case; an unconditional ``JoinedStr`` does not, and
+        ``f"{float('nan'):.6f}"`` is the string ``nan``.
+    
+        A cell is caught by its **column name** or by the **expression it
+        formats**, because neither alone sees every site: the Heat Map's column
+        name is a variable, the Line CSV's is an f-string with no fixed text in it,
+        and a batch writer's is a plain literal.
+    
+        What this cannot see, stated rather than left to be discovered: a row built
+        as a **list** and handed to ``csv.writer`` — the Response CSVs
+        (``response/controller.py``, ``batch_export/response_panel.py``) are that
+        shape, and their cells are positional, so nothing in the syntax says which
+        element is a spread. Both go through ``blank_if_undefined``, and
+        ``tests/test_response_collect.py`` pins that; a third list-shaped exporter
+        would need its own test rather than this guard.
+        """
+        offenders: list[str] = []
+        for path in python_sources():
+            tree = parse_source(path)
+            if tree is None:
+                continue
+            for name, value in _row_cells(tree):
+                if not isinstance(value, ast.JoinedStr):
+                    continue
+                if (name and _names_a_spread(name)) or _formats_a_spread(value):
+                    offenders.append(f"{rel(path)}:{value.lineno} {name or '?'!r}")
+>       assert not offenders, (
+            "a spread column is written with an unconditional f-string, so an "
+            "undefined spread reaches the CSV as the literal 'nan':\n  "
+            + "\n  ".join(offenders)
+        )
+E       AssertionError: a spread column is written with an unconditional f-string, so an undefined spread reaches the CSV as the literal 'nan':
+E           review/features/view_3d/_gl_probe.py:96 'max_3d_error'
+E       assert not ["review/features/view_3d/_gl_probe.py:96 'max_3d_error'"]
+
+tests/test_a_spread_reaches_a_csv_as_a_number_or_a_blank.py:157: AssertionError
+____________________ test_every_declared_service_is_called _____________________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_every_declared_service_is_called():
+        declared = _declared_keys()
+        called = set(_called_keys())
+    
+        unused = sorted(declared - called)
+>       assert not unused, (
+            f"these feature services are declared but never called: {unused}. A "
+            f"service nobody addresses is dead wiring that reads as live — delete "
+            f"it, or fix the call site that was meant to use it."
+        )
+E       AssertionError: these feature services are declared but never called: ['image_browser.flat_plan', 'image_browser.included_ids', 'image_browser.read_stack', 'image_browser.stack_source', 'view_3d.phone_note']. A service nobody addresses is dead wiring that reads as live — delete it, or fix the call site that was meant to use it.
+E       assert not ['image_browser.flat_plan', 'image_browser.included_ids', 'image_browser.read_stack', 'image_browser.stack_source', 'view_3d.phone_note']
+
+tests/test_feature_services_partition.py:117: AssertionError
+__________________ test_no_row_of_buttons_is_laid_out_by_hand __________________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_no_row_of_buttons_is_laid_out_by_hand():
+        found = {key: text for key, text in _violations().items() if key not in EXEMPT}
+>       assert not found, (
+            "Rows of buttons laid into a QHBoxLayout by hand — use ui.controls.build.render_action_row for spec "
+            "buttons, widgets.overflow_row.OverflowRow for others, or ui.page_chrome.ActionRow for a foot with a primary "
+            "(or add an exemption with its reason):\n  " + "\n  ".join(sorted(found.values())))
+E       AssertionError: Rows of buttons laid into a QHBoxLayout by hand — use ui.controls.build.render_action_row for spec buttons, widgets.overflow_row.OverflowRow for others, or ui.page_chrome.ActionRow for a foot with a primary (or add an exemption with its reason):
+E           review/features/view_3d/window_view.py:85 __init__: 2 buttons laid into row
+E       assert not {('review/features/view_3d/window_view.py', '__init__'): 'review/features/view_3d/window_view.py:85 __init__: 2 buttons laid into row'}
+
+tests/test_a_row_of_buttons_is_one_shared_row.py:151: AssertionError
+_____________ test_no_captured_subprocess_can_outlive_its_timeout ______________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_no_captured_subprocess_can_outlive_its_timeout():
+        bad = _violations()
+>       assert not bad, (
+            f"{len(bad)} subprocess call(s) can wait past their timeout on Windows — subprocess.run, after killing a "
+            "child that timed out, waits with no timeout for pipes a process the child started may hold open:\n  "
+            + "\n  ".join(bad)
+            + "\n\nUse util.bounded_run.run_bounded (same arguments as subprocess.run)."
+        )
+E       AssertionError: 1 subprocess call(s) can wait past their timeout on Windows — subprocess.run, after killing a child that timed out, waits with no timeout for pipes a process the child started may hold open:
+E           review/features/view_3d/controller.py:48 subprocess.run with a timeout and captured output
+E         
+E         Use util.bounded_run.run_bounded (same arguments as subprocess.run).
+E       assert not ['review/features/view_3d/controller.py:48 subprocess.run with a timeout and captured output']
+
+tests/test_subprocess_timeouts_return_on_windows.py:114: AssertionError
+=============================== warnings summary ===============================
+tests/test_scatter_value_labels.py::test_the_per_cell_redraw_says_the_overlay_draws_nothing_here
+  /home/user/allwell/.claude/worktrees/r18rev/review/features/scatter/controller.py:198: UserWarning: No artists with labels found to put in legend.  Note that artists whose label start with an underscore are ignored when legend() is called with no argument.
+    _leg = ax_scatter.legend(loc='best', fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none")
+
+tests/test_tracking_edit_path.py::test_the_sentence_counts_what_was_removed_and_says_so_when_some_remain_or_have_no_id
+tests/test_zstack_tracking_film.py::test_an_edit_on_plane_5_changes_plane_5_of_the_effective_stack_only
+  /home/user/allwell/.claude/worktrees/r18rev/review/features/tracking/collect.py:249: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+    table["all_included"] = ids.map(all_in).fillna(False).astype(bool)
+
+tests/test_tracking_edit_path.py::test_the_sentence_counts_what_was_removed_and_says_so_when_some_remain_or_have_no_id
+tests/test_zstack_tracking_film.py::test_an_edit_on_plane_5_changes_plane_5_of_the_effective_stack_only
+  /home/user/allwell/.claude/worktrees/r18rev/review/features/tracking/collect.py:250: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+    table["any_included"] = ids.map(any_in).fillna(False).astype(bool)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_a_spread_reaches_a_csv_as_a_number_or_a_blank.py::test_no_exporter_formats_a_spread_without_a_blank_for_undefined
+FAILED tests/test_feature_services_partition.py::test_every_declared_service_is_called
+FAILED tests/test_a_row_of_buttons_is_one_shared_row.py::test_no_row_of_buttons_is_laid_out_by_hand
+FAILED tests/test_subprocess_timeouts_return_on_windows.py::test_no_captured_subprocess_can_outlive_its_timeout
+====== 4 failed, 2785 passed, 3 skipped, 5 warnings in 578.74s (0:09:38) =======

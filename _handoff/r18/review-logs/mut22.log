@@ -1,0 +1,49 @@
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-533400194-20261221T044746Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /tmp/claude-0/s/965629431244/scratchpad/r18rev3/merged
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [3 items]
+
+F..                                                                      [100%]
+=================================== FAILURES ===================================
+________ test_focusing_a_cell_anywhere_rings_its_tile_and_only_its_tile ________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+qtbot = <pytestqt.qtbot.QtBot object at 0x7f3f8f7855d0>
+
+    def test_focusing_a_cell_anywhere_rings_its_tile_and_only_its_tile(qtbot):
+        from review.core.cell_focus import focus_cell, set_focused_cell
+    
+        ctx, _window, _frame, _bands = build_page(qtbot, "Cell Browser")
+        gen = ctx.runtime.cell_browser.gen or 0
+        rgb = np.zeros((8, 8, 3), np.uint8)
+        # Same nucleus id in two fields, and a tile with a caption (nested in a container): a ring by id alone would mark two.
+        for i, d in enumerate([_desc("A01", "1", "0", 3), _desc("A01", "2", "0", 3), _desc("B02", "1", "12", 5, spot=4)]):
+            controller.on_cell_ready(ctx, {"gen": gen, "index": i, "rgb": rgb, "desc": d})
+        thumbs = _thumbs(ctx)
+        assert len(thumbs) == 3 and not any(t.property("focused") for t in thumbs.values())
+    
+        focus_cell(ctx, "A01", "2", "0", 3)               # what the 3-D view's click calls
+>       assert [k for k, t in thumbs.items() if t.property("focused")] == [("A01", "2", "0", "3")]
+E       AssertionError: assert [('A01', '1',...2', '0', '3')] == [('A01', '2', '0', '3')]
+E         
+E         At index 0 diff: ('A01', '1', '0', '3') != ('A01', '2', '0', '3')
+E         Left contains one more item: ('A01', '2', '0', '3')
+E         Use -v to get more diff
+
+tests/test_cell_browser_rings_the_focused_cell.py:38: AssertionError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_cell_browser_rings_the_focused_cell.py::test_focusing_a_cell_anywhere_rings_its_tile_and_only_its_tile
+========================= 1 failed, 2 passed in 1.12s ==========================

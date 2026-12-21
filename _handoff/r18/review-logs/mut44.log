@@ -1,0 +1,56 @@
+gate.sh: waiting for a test slot (free memory 12902 MB)
+gate.sh: waiting for a test slot (free memory 12975 MB)
+gate.sh: slot taken (light)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-ac54833e5-20261221T060341Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [1 item]
+
+F                                                                        [100%]
+=================================== FAILURES ===================================
+___ test_another_channel_is_drawn_in_its_own_colour_never_the_page_channel_s ___
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+volume_world = <tests.test_zstack_segmentation._World object at 0x7fb45fd3b750>
+
+    def test_another_channel_is_drawn_in_its_own_colour_never_the_page_channel_s(volume_world):
+        """The page draws GFP in green; mCherry, picked in the window, is drawn in the colour saved for mCherry, else white. Wrong
+        implementation: every channel in the page channel's tint (mCherry painted green)."""
+        w = volume_world
+        _second_channel(w)
+        w.ctx.state.review_image.tint_color = (0, 255, 0)
+        canvas = _open_with_canvas(w, _passing())
+        assert canvas.kwargs["tint"] == (0, 255, 0)                     # the page's channel: the page's colour
+        w.ctx.state.image_view.set_tint("mcherry", (255, 0, 255))
+        _choose(w, canvas, "mcherry")
+>       assert canvas.kwargs["tint"] == (255, 0, 255)
+E       assert (0, 255, 0) == (255, 0, 255)
+E         
+E         At index 0 diff: 0 != 255
+E         Use -v to get more diff
+
+tests/test_view_3d_window_reads.py:545: AssertionError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support raise()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+------------------------------ Captured log call -------------------------------
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_view_3d_window_reads.py::test_another_channel_is_drawn_in_its_own_colour_never_the_page_channel_s
+============================== 1 failed in 2.04s ===============================

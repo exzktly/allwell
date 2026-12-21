@@ -1,0 +1,67 @@
+gate.sh: slot taken (light)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-ac54833e5-20261221T060557Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [3 items]
+
+..F                                                                      [100%]
+=================================== FAILURES ===================================
+___________ test_the_ring_is_drawn_in_the_accent_on_the_tile_itself ____________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+qtbot = <pytestqt.qtbot.QtBot object at 0x7f3cacfd6f50>
+
+    def test_the_ring_is_drawn_in_the_accent_on_the_tile_itself(qtbot):
+        """Read the tile's own pixels: its edge is the theme's accent while it is the focused cell, and not once another cell is.
+        Wrong implementations: the ``focused`` property set but no rule drawing it, a rule in another colour, or a tile never
+        re-polished so the ring stays after the focus has moved on."""
+        from PySide6.QtGui import QColor
+    
+        from review.core.cell_focus import focus_cell
+        from ui import theme
+    
+        from PySide6.QtWidgets import QApplication
+    
+        app = QApplication.instance()
+        sheet = app.styleSheet()
+        app.setStyleSheet(theme.qss())                     # the app's own sheet, as the running app applies it
+        ctx, _window, _frame, _bands = build_page(qtbot, "Cell Browser")
+        gen = ctx.runtime.cell_browser.gen or 0
+        controller.on_cell_ready(ctx, {"gen": gen, "index": 0, "rgb": np.zeros((24, 24, 3), np.uint8),
+                                       "desc": _desc("A01", "1", "0", 3)})
+        tile = _thumbs(ctx)[("A01", "1", "0", "3")]
+        tile.show()
+    
+        def edge() -> str:
+            image = tile.grab().toImage()
+            return image.pixelColor(0, image.height() // 2).name()
+    
+        accent = QColor(theme.Colors.accent).name()
+        try:
+            assert edge() != accent, "an unfocused tile carries no ring"
+            focus_cell(ctx, "A01", "1", "0", 3)
+>           assert edge() == accent
+E           AssertionError: assert '#f59e0b' == '#6b8afd'
+E             
+E             - #6b8afd
+E             + #f59e0b
+
+tests/test_cell_browser_rings_the_focused_cell.py:84: AssertionError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+--------------------------- Captured stderr teardown ---------------------------
+This plugin does not support propagateSizeHints()
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_cell_browser_rings_the_focused_cell.py::test_the_ring_is_drawn_in_the_accent_on_the_tile_itself
+========================= 1 failed, 2 passed in 1.77s ==========================

@@ -1,0 +1,20 @@
+commit e829e4710270f8e0f236bb87be578d7a184ccc6e
+Merge: ac54833e5 d9e9e4048
+Author: Claude <noreply@anthropic.com>
+Date:   Mon Dec 21 06:36:50 2026 +0000
+
+    Merge remote-tracking branch 'origin/zstack/stage3' into zstack/r18
+    
+    # Conflicts:
+    #       tests/test_guards_bite.py
+
+diff --cc tests/test_track_feature_removable.py
+index cde4ff159,e11b4bf3d..e6df59d55
+--- a/tests/test_track_feature_removable.py
++++ b/tests/test_track_feature_removable.py
+@@@ -392,6 -392,6 +392,9 @@@ def test_the_tests_the_feature_takes_wi
+  #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
+  #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
+  TESTS_THAT_NAME_THE_FEATURE = {
+++    "tests/test_image_channels_are_one_list.py": "imports the track viewer's ``popup_channels`` inside one parametrised case, "
+++                                                 "which skips with \"the Tracking feature is not in this build\" when the "

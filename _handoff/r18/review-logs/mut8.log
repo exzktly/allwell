@@ -1,0 +1,68 @@
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-fede7f25d-20261221T043445Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18rev
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [33 items]
+
+................F.......F........                                        [100%]
+=================================== FAILURES ===================================
+_ test_a_new_z_stretch_refits_the_view_and_keeps_the_angle_the_user_turned_to __
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+volume_world = <tests.test_zstack_segmentation._World object at 0x7efd3120d090>
+
+    def test_a_new_z_stretch_refits_the_view_and_keeps_the_angle_the_user_turned_to(volume_world):
+        """Wrong implementation: ``reset_view`` on a stretch, which puts the camera back to its first angle."""
+        w = volume_world
+        canvas = _open_with_canvas(w, _passing())
+        win = _window(w)
+        before = canvas.resets
+        win.stretch_combo.setCurrentIndex(win.stretch_combo.findData(4))
+>       assert canvas.fits == 1 and canvas.resets == before
+E       assert (0 == 1)
+E        +  where 0 = <tests.test_view_3d_window._Canvas object at 0x7efd311e3750>.fits
+
+tests/test_view_3d_window_reads.py:421: AssertionError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support raise()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+_________________ test_the_z_stretch_rescales_without_a_reread _________________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+volume_world = <tests.test_zstack_segmentation._World object at 0x7efd30388850>
+
+    def test_the_z_stretch_rescales_without_a_reread(volume_world):
+        w = volume_world
+        canvas = _open_with_canvas(w, _passing())
+        win = _window(w)
+        data = canvas.data
+        win.stretch_combo.setCurrentIndex(win.stretch_combo.findData(4))
+>       assert canvas.scales[-1] == pytest.approx((0.65, 0.65, 0.8))
+               ^^^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_view_3d_window.py:179: IndexError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support raise()
+--------------------------- Captured stderr teardown ---------------------------
+This plugin does not support propagateSizeHints()
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_view_3d_window_reads.py::test_a_new_z_stretch_refits_the_view_and_keeps_the_angle_the_user_turned_to
+FAILED tests/test_view_3d_window.py::test_the_z_stretch_rescales_without_a_reread
+========================= 2 failed, 31 passed in 8.26s =========================

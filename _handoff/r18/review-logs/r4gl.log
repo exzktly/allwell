@@ -1,0 +1,31 @@
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6913 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6942 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6911 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6862 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6688 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6582 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6564 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6528 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6638 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6613 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6520 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9306 MB)
+gate.sh: 2 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-c3b20d28a-20261221T075945Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [6 items]
+
+......                                                                   [100%]
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+============================== 6 passed in 24.23s ==============================

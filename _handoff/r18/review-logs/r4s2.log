@@ -1,0 +1,140 @@
+gate.sh: 2 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-ac54833e5-20261221T062942Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r18
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [12 items]
+
+......F....F                                                             [100%]
+=================================== FAILURES ===================================
+_ test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes():
+        named = {name for name, tree in _surviving_test_sources() if _Reaches(name, tree).found}
+>       assert sorted(named - set(TESTS_THAT_NAME_THE_FEATURE)) == [], (
+            "these tests and helpers stay when the feature is deleted and name it; make them cope with its absence "
+            "and add them to TESTS_THAT_NAME_THE_FEATURE with how")
+E       AssertionError: these tests and helpers stay when the feature is deleted and name it; make them cope with its absence and add them to TESTS_THAT_NAME_THE_FEATURE with how
+E       assert ['tests/test_..._one_list.py'] == []
+E         
+E         Left contains one more item: 'tests/test_image_channels_are_one_list.py'
+E         Use -v to get more diff
+
+tests/test_track_feature_removable.py:492: AssertionError
+_ test_a_tree_with_the_feature_deleted_runs_the_app_the_form_the_tools_and_every_surviving_test_that_could_name_it _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+tmp_path = PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r18rev3/bt-r4s2/popen-gw0/test_a_tree_with_the_feature_d0')
+
+    @pytest.mark.slow
+    @pytest.mark.timeout(1800)
+    def test_a_tree_with_the_feature_deleted_runs_the_app_the_form_the_tools_and_every_surviving_test_that_could_name_it(
+            tmp_path):
+        if not (REPO_ROOT / "review" / "features" / "tracking").is_dir():
+            pytest.skip("this build has no Tracking feature to delete")
+        tree = tmp_path / "tree"
+        shutil.copytree(REPO_ROOT, tree, ignore=_COPY_SKIPS)
+        # .claude is skipped for its agent worktrees, but its session hook is part of the repository and a surviving test
+        # (tests/test_zstack_codecs.py) reads it.
+        shutil.copytree(REPO_ROOT / ".claude" / "hooks", tree / ".claude" / "hooks")
+        assert tree != REPO_ROOT and not (tree / ".git").exists()
+    
+        profile = _profile_file(tree / "profiles" / "without-tracking.toml")
+        env = {k: v for k, v in os.environ.items() if k != "ALLWELL_PROFILE"}
+        plan = subprocess.run([sys.executable, str(tree / "scripts" / "derive_profile.py"), "--profile", str(profile), "--apply"],
+                              cwd=tree, env=env, capture_output=True, text=True, timeout=120)
+        assert plan.returncode == 0, plan.stdout + plan.stderr
+        deleted = sorted(ln.split("Deleting: ", 1)[1] for ln in plan.stdout.splitlines() if "Deleting: " in ln)
+        assert [p for p in deleted if not p.startswith("tests/")] == sorted(OWNED_PATHS)
+        assert deleted and all((not (tree / p).exists()) for p in OWNED_PATHS)
+        assert not list((tree / "tests").glob("test_tracking_*.py"))
+        assert (tree / "tests" / "test_track_feature_removable.py").is_file()
+    
+        import pandas as pd
+    
+        from tests._track_removal_scenario import build_dataset
+    
+        reference = build_dataset(tmp_path / "reference")
+        rows = len(pd.read_csv(reference.out_dir / "measurements_A01.csv"))
+    
+        # The profile is the gate, the files are gone.
+        by_profile = _child(tree, tmp_path / "scratch-profile", {"ALLWELL_PROFILE": str(profile)})
+        _assert_a_deleted_build_works(by_profile, rows)
+    
+        # The files are gone, the profile is the full one, and the registry has lost its descriptor: the build a person
+        # makes by deleting the feature by hand. The Analyze hook meets the missing section module itself.
+        _cut_the_descriptor(tree / "review" / "features" / "registry.py")
+        by_hand = _child(tree, tmp_path / "scratch-hand", {})
+        _assert_a_deleted_build_works(by_hand, rows)
+    
+        # Tests that must survive the feature, run in the copy.
+        run = _surviving_tests_in(tree, env)
+>       assert run["failed"] == run["errors"] == 0, run["tail"]
+E       AssertionError:  not found in chunkmap: {b'ImageDataSeq|3!', b'ImageTextInfoLV!', b'ImageMetadataSeqLV|0!', b'ImageDataSeq|0!', b'ImageMetadataSeqLV|1!', b'ImageMetadataSeqLV|3!', b'ImageMetadataLV!', b'ImageAttributesLV!', b'ImageDataSeq|2!', b'ImageDataSeq|1!', b'ImageMetadataSeqLV|2!'}"
+E             frame_time = self._cached_frame_times()[seq_index]
+E         
+E         -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+E         =========================== short test summary info ============================
+E         SKIPPED [1] tests/test_review_image_outlines_a_created_cell.py:19: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_track_end_to_end.py:25: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_tracking_app.py:24: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_tracking_edit.py:20: the Tracking feature is not in this build
+E         SKIPPED [2] tests/test_zstack_tracking_film.py:26: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_tracking_phone.py:14: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_tracking_review.py:26: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_tracking_review_store.py:21: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_volume_review_load.py:30: the Tracking feature is not in this build
+E         SKIPPED [2] tests/test_zstack_shared_helpers.py:2183: the Tracking feature is not in this build
+E         SKIPPED [5] tests/test_zstack_shared_helpers.py:2285: the Tracking feature is not in this build
+E         SKIPPED [4] tests/_skip_or_fail.py:19: torch is not installed here; this test has not been run
+E         SKIPPED [5] tests/test_zstack_tracking_units.py:363: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_volume_card.py:336: the Tracking feature is not in this build
+E         SKIPPED [8] tests/_track_section.py:24: this build has no Tracking section: its file was deleted
+E         SKIPPED [1] tests/test_zstack_tracking_volume.py:523: the Tracking feature is not in this build
+E         SKIPPED [10] tests/test_zstack_mask_planes.py:24: the Tracking feature is not in this build
+E         SKIPPED [4] tests/test_zstack_mask_planes.py:28: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_mask_planes.py:32: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_focus_column.py:113: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_cell_tiles.py:144: the Tracking feature is not in this build: the Cell Browser page fixture is one of its tests
+E         SKIPPED [1] tests/test_zstack_cell_tiles.py:178: the Tracking feature is not in this build: the Cell Browser page fixture is one of its tests
+E         SKIPPED [1] tests/test_zstack_cell_tiles.py:184: the Tracking feature is not in this build: the Cell Browser page fixture is one of its tests
+E         SKIPPED [1] tests/test_zstack_cell_tiles.py:193: the Tracking feature is not in this build: the Cell Browser page fixture is one of its tests
+E         SKIPPED [18] tests/test_every_band_spec_shows_its_state_in_the_phone_sheet.py:74: no band control of this page is a spec the sheet builds again
+E         SKIPPED [1] tests/test_track_export.py:357: could not import 'geff': No module named 'geff'
+E         SKIPPED [1] tests/test_zstack_tracking_export.py:97: could not import 'geff': No module named 'geff'
+E         SKIPPED [1] tests/test_zstack_tracking_export.py:112: could not import 'geff': No module named 'geff'
+E         SKIPPED [1] tests/test_track_resume.py:87: this build has no Tracking section: its file was deleted
+E         SKIPPED [1] tests/test_track_resume.py:101: this build has no Tracking section: its file was deleted
+E         SKIPPED [1] tests/test_track_resume.py:124: this build has no Tracking section: its file was deleted
+E         SKIPPED [1] tests/test_track_resume.py:136: this build has no Tracking section: its file was deleted
+E         SKIPPED [1] tests/test_track_resume.py:148: this build has no Tracking section: its file was deleted
+E         SKIPPED [5] tests/test_zstack_volume_outputs.py:32: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_track_feature_removable.py:341: no Tracking feature, so there is no module it alone imports to strand
+E         SKIPPED [1] tests/test_track_feature_removable.py:556: this build has no Tracking feature, so there is no module an earlier test could have left bound
+E         SKIPPED [1] tests/test_zstack_volume_fits_the_page.py:38: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_volume_fits_the_page.py:82: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_image_channels_are_one_list.py:39: the Tracking feature is not in this build
+E         SKIPPED [1] tests/test_zstack_public_volume.py:195: could not import 'stardist': No module named 'stardist'
+E         SKIPPED [1] tests/test_frame_load_decode_failure.py:36: the Tracking feature is not in this build
+E         SKIPPED [2] tests/_skip_or_fail.py:19: no tracking interpreter: set ALLWELL_TRACK_PYTHON to one with Torch and Trackastra, or run this test under one
+E         ====== 1 failed, 3701 passed, 96 skipped, 6 warnings in 279.86s (0:04:39) ======
+E         SUSPEND requested (signal 2, pid 5905) — finishing the FOV-group(s) already in flight, then writing each well's CSV and out.zip from the work done so far. Re-run with --incremental to continue. Signal again to stop immediately.
+E         
+E       assert 1 == 0
+
+tests/test_track_feature_removable.py:856: AssertionError
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_track_feature_removable.py::test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes
+FAILED tests/test_track_feature_removable.py::test_a_tree_with_the_feature_deleted_runs_the_app_the_form_the_tools_and_every_surviving_test_that_could_name_it
+=================== 2 failed, 10 passed in 395.46s (0:06:35) ===================

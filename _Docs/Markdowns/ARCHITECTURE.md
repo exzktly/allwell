@@ -9194,6 +9194,9 @@ an unevenly cut one is refused before any read with `volume_compute.uneven_refus
 list (`side_views.uneven_plane_list`; the K9 rule: no single spacing exists). The window's **Channel** combo lists the
 quantified channels and the nuclear stain (`controller.channels`); a change calls `controller.set_channel`, which asks
 `stack_source` for that channel and reads again, and a channel with no stack of two or more planes in the field says so.
+The window's three choices (*Channel*, *Show*, *Z stretch*) are control specs (`view_3d/controls.py`, `DIALOG_BODY`), rendered
+into its controls row by `render_rows` and kept by the window's own `Binder` on a small store (`window_view._Store`): `show`
+and `stretch` live on `View3dState`, the chosen channel and the list offered on the window. `tests/_spec_pages.py` walks them.
 
 **The graphics check, and why it is a child process.** vispy below OpenGL 2.1 segfaults, and under the offscreen platform it
 raises at context creation; either inside the app's process would take the app down or leave a half-built canvas. So the first

@@ -15,12 +15,14 @@ import sys
 
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from core.safe import swallow
+from review.features.view_3d import controls
 from review.features.view_3d import volume_compute as vc
 from ui import buttons, theme
+from ui.controls.binding import Binder
+from ui.controls.build import render_rows
 
 _logger = logging.getLogger("review")
 
@@ -33,6 +35,47 @@ def _help(text: str, parent) -> QLabel:
     label.setProperty("textRole", "help")
     label.setTextInteractionFlags(Qt.TextSelectableByMouse)
     return label
+
+
+class _Row:
+    """The window's controls row as a ``render_rows`` host: each control, its caption before it, in one horizontal line."""
+
+    def __init__(self, layout: QHBoxLayout, parent: QWidget) -> None:
+        self._layout, self._parent = layout, parent
+
+    def add_row(self, caption: str, *widgets) -> QWidget:
+        item = QWidget(self._parent)
+        row = QHBoxLayout(item)
+        row.setContentsMargins(0, 0, theme.Spacing.md, 0)
+        if caption:
+            row.addWidget(QLabel(caption, item))
+        for widget in widgets:
+            row.addWidget(widget)
+        self._layout.addWidget(item)
+        return item
+
+
+class _Store:
+    """What the controls read and write: ``view_3d.show`` and ``view_3d.stretch`` on ``View3dState``, and the channel the window
+    was asked to draw (``view_3d.channel``, with ``view_3d.channels`` the list it offers) on the window."""
+
+    def __init__(self, win: "View3dWindow") -> None:
+        self._win = win
+
+    def read(self, path: str):
+        win = self._win
+        st = win.ctx.state.view_3d
+        return {"view_3d.show": st.show, "view_3d.stretch": st.stretch, "view_3d.channel": win._channel,
+                "view_3d.channels": list(win._channel_names)}.get(path)
+
+    def write(self, path: str, value) -> None:
+        win = self._win
+        if path == "view_3d.show":
+            win._show_changed(str(value))
+        elif path == "view_3d.stretch":
+            win._stretch_changed(int(value))
+        elif path == "view_3d.channel":
+            win._channel_changed(str(value or ""))
 
 
 class View3dWindow(QDialog):
@@ -55,6 +98,8 @@ class View3dWindow(QDialog):
         self.verdict = None
         self.frame_ms = None
         self._message = ""
+        self._channel = ""
+        self._channel_names: list[str] = []
         self.setModal(False)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
         if sys.platform == "darwin":
@@ -102,28 +147,19 @@ class View3dWindow(QDialog):
         view = QWidget(self.pages)
         vl = QVBoxLayout(view)
         vl.setContentsMargins(0, 0, 0, 0)
-        controls = QHBoxLayout()
-        controls.addWidget(QLabel("Channel", view))
-        self.channel_combo = QComboBox(view)
-        controls.addWidget(self.channel_combo)
-        controls.addSpacing(theme.Spacing.md)
-        controls.addWidget(QLabel("Show", view))
-        self.show_combo = QComboBox(view)
-        for key, text in vc.SHOW_CHOICES:
-            self.show_combo.addItem(text, key)
-        controls.addWidget(self.show_combo)
-        controls.addSpacing(theme.Spacing.md)
-        controls.addWidget(QLabel("Z stretch", view))
-        self.stretch_combo = QComboBox(view)
-        for k in vc.Z_STRETCHES:
-            self.stretch_combo.addItem("×1 (true scale)" if k == 1 else f"×{k}", k)
-        controls.addWidget(self.stretch_combo)
-        controls.addSpacing(theme.Spacing.md)
+        controls_row = QHBoxLayout()
+        # Channel, Show and Z stretch are specs (``controls.SPECS``), kept on the window's store by its binder.
+        self.binder = Binder(_Store(self))
+        render_rows(_Row(controls_row, view), controls.SPECS, self.binder)
+        self.channel_combo = self.binder.widget(controls.CHANNEL.id)
+        self.show_combo = self.binder.widget(controls.SHOW.id)
+        self.stretch_combo = self.binder.widget(controls.STRETCH.id)
+        self.binder.refresh()
         self.reset_btn = buttons.default("Reset view", view)
         self.reset_btn.clicked.connect(self._reset_view)
-        controls.addWidget(self.reset_btn)
-        controls.addStretch(1)
-        vl.addLayout(controls)
+        controls_row.addWidget(self.reset_btn)
+        controls_row.addStretch(1)
+        vl.addLayout(controls_row)
         self.canvas_host = QWidget(view)
         self.canvas_layout = QVBoxLayout(self.canvas_host)
         self.canvas_layout.setContentsMargins(0, 0, 0, 0)
@@ -132,12 +168,6 @@ class View3dWindow(QDialog):
         vl.addWidget(self.info)
         self.pages.addWidget(view)
 
-        st = ctx.state.view_3d
-        self.show_combo.setCurrentIndex(max(0, self.show_combo.findData(st.show)))
-        self.stretch_combo.setCurrentIndex(max(0, self.stretch_combo.findData(st.stretch)))
-        self.channel_combo.currentIndexChanged.connect(self._channel_changed)
-        self.show_combo.currentIndexChanged.connect(self._show_changed)
-        self.stretch_combo.currentIndexChanged.connect(self._stretch_changed)
 
         from core.weak_slot import connect_for_window_life
         from widgets import form_registry
@@ -171,16 +201,10 @@ class View3dWindow(QDialog):
 
     def set_channels(self, names: list[str], current: str) -> None:
         """Offer *names* in the *Channel* combo with *current* chosen, without re-reading (the controller is opening the field)."""
-        blocked = self.channel_combo.blockSignals(True)
-        try:
-            if [self.channel_combo.itemText(i) for i in range(self.channel_combo.count())] != list(names):
-                self.channel_combo.clear()
-                self.channel_combo.addItems(list(names))
-            index = self.channel_combo.findText(current, Qt.MatchFixedString)
-            if index >= 0:
-                self.channel_combo.setCurrentIndex(index)
-        finally:
-            self.channel_combo.blockSignals(blocked)
+        self._channel_names = list(names)
+        wanted = str(current or "").strip().lower()
+        self._channel = next((name for name in self._channel_names if name.strip().lower() == wanted), str(current or ""))
+        self.binder.refresh()
 
     def show_checking(self) -> None:
         self.pages.setCurrentIndex(CHECKING)
@@ -287,21 +311,21 @@ class View3dWindow(QDialog):
 
     # ── events ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-    def _show_changed(self, _index: int) -> None:
-        self.ctx.state.view_3d.show = str(self.show_combo.currentData())
+    def _show_changed(self, show: str) -> None:
+        self.ctx.state.view_3d.show = show
         if self.canvas is not None:
             self.canvas.set_show(self.ctx.state.view_3d.show)
         self._update_info()
 
-    def _stretch_changed(self, _index: int) -> None:
-        self.ctx.state.view_3d.stretch = int(self.stretch_combo.currentData())
+    def _stretch_changed(self, stretch: int) -> None:
+        self.ctx.state.view_3d.stretch = stretch
         if self.canvas is not None and self.prepared is not None:
             self.canvas.set_scale(self._scale())
             self.canvas.fit_view()                      # refit to the new depth, keeping the angle the user turned to
         self._update_info()
 
-    def _channel_changed(self, _index: int) -> None:
-        name = self.channel_combo.currentText()
+    def _channel_changed(self, name: str) -> None:
+        self._channel = name
         if name:
             self._on_channel(self.ctx, name)
 

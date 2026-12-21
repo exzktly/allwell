@@ -38,3 +38,6 @@ Every test run goes through `/tmp/claude-0/s/965629431244/scratchpad/gate.sh scr
 
 ## Run what CI runs (rule after 2026-12-21, R18 round 3)
 Named guard families miss the whole-tree guards built on tests/_repo_scan; R18 round 3 passed 1,748 chosen tests and failed six of those. Before an ACCEPT, and before an implementer reports, run the fast-lane selection for the branch: `gate.sh --heavy scripts/test.sh` with no file arguments (ALLWELL_TEST_WORKERS=1), which includes every whole-tree guard plus what the change reaches.
+
+## Work only inside your own worktree (rule after 2026-12-21)
+Every command, edit and test run happens inside the worktree your brief names. /home/user/allwell itself is the coordinator's checkout: never run, read for testing, or edit there.

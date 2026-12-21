@@ -12,7 +12,7 @@ n=0
 for m in "$D"/*.meta.json; do
   a=$(basename "$m" .meta.json); j="$D/$a.jsonl"
   desc=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('description',''))" "$m")
-  case "$desc" in Review*|Implement*|Fix*) ;; *) continue;; esac
+  :
   [ -f "$j" ] || continue
   if grep -qE 'gh[pousr]_[A-Za-z0-9]{30,}|sk-ant-[A-Za-z0-9]|@icloud\.com' "$j"; then echo "SKIP (sensitive pattern) $a $desc"; continue; fi
   gzip -n -c "$j" > "reviews/$a.jsonl.gz.new"

@@ -1226,14 +1226,58 @@ def test_a_brightness_change_draws_the_loaded_cell_again_without_reading_it(worl
     real = worker.load
     monkeypatch.setattr(worker, "load", lambda *a, **k: reads.append(1) or real(*a, **k))
     loaded = card._loaded
-    world.ctx.state.image_view.set_lut("gfp", 0, 50)
-    _until(world, lambda: card._loaded is not None and card._loaded.data.window == (0, 50), "the card took the page's new window")
+    # (0, 30): the crop's own automatic window is (0, 50), so a card that drew in its own window would differ
+    world.ctx.state.image_view.set_lut("gfp", 0, 30)
+    _until(world, lambda: card._loaded is not None and card._loaded.data.window == (0, 30), "the card took the page's new window")
     stack = np.stack([np.full((H5, W5), k, np.uint16) for k in range(5)])
     for k in range(5):
         stack[k][DISC5] = 10 * (k + 1)
-    assert np.array_equal(_xz(card), tint_rgb(lut_to_u8(stack[:, 20, 2:50], 0, 50), (255, 255, 255)))
+    assert np.array_equal(_xz(card), tint_rgb(lut_to_u8(stack[:, 20, 2:50], 0, 30), (255, 255, 255)))
     assert reads == [] and card._loaded.data.intensity is loaded.data.intensity
-    assert card.params()["window"] == [0.0, 50.0]
+    assert card.params()["window"] == [0.0, 30.0] and card.params()["window_rule"] == "shared"
+
+
+def test_a_brightness_drag_while_the_cell_is_read_does_not_restart_the_read_and_it_lands_in_the_last_window(world, monkeypatch):
+    """The page's window moving every 120 ms while a read takes 1.5 s: one read, never restarted, and the picture it lands is drawn
+    in the window the page holds when it lands. Wrong implementation: a window change that reads the cell again (a read restarted
+    on every step, landing only once the drag stops), or a read that lands in the window it was asked for."""
+    import time
+
+    from review.core.frame_render import lut_to_u8, tint_rgb
+    from review.features.cell_inspector import worker
+
+    card = _open(world)
+    reads = []
+    real = worker.load
+
+    def slow(*a, **k):
+        reads.append(k.get("lut"))
+        time.sleep(1.5)                     # lands after the poll has seen the last window
+        return real(*a, **k)
+
+    monkeypatch.setattr(worker, "load", slow)
+    card.reload()
+    for hi in (40, 35, 30, 25, 20):
+        world.ctx.state.image_view.set_lut("gfp", 0, hi)
+        world.qtbot.wait(120)
+    _until(world, lambda: card._loaded is not None, "the read landed")
+    assert len(reads) == 1, reads
+    assert card._loaded.data.window == (0, 20) and card._loaded.data.window_rule == "shared"
+    stack = np.stack([np.full((H5, W5), k, np.uint16) for k in range(5)])
+    for k in range(5):
+        stack[k][DISC5] = 10 * (k + 1)
+    assert np.array_equal(_xz(card), tint_rgb(lut_to_u8(stack[:, 20, 2:50], 0, 20), (255, 255, 255)))
+
+
+def test_the_card_stops_comparing_with_the_page_while_it_is_hidden(world):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+
+    card = _open(world)
+    assert card._follow.isActive()
+    svc.show_detail(world.ctx, QLabel("another page's pick", world.window), "Cell")
+    assert not card.isVisible() and not card._follow.isActive()
 
 
 def test_a_channel_added_to_the_dataset_appears_in_the_cards_channel_box(world):

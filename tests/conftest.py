@@ -1151,7 +1151,10 @@ def _a_file_leaves_the_desk_layout(request):
     tokens = _colour_tokens()
     windows = _visible_window_addresses()
     yield
-    _hide_windows_this_file_left_visible(windows)
+    left = _hide_windows_this_file_left_visible(windows)
+    if left:     # hidden so later files are unaffected, and named so the leak is fixed where it is made
+        import warnings
+        warnings.warn(f"[window-leak] {request.node.nodeid} left visible windows at its end (hidden): {', '.join(left)}", stacklevel=1)
     state = _layout_state()
     palette = _changed_tokens(tokens, state[2])
     if state[:2] == (False, None) and not palette:

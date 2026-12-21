@@ -77,6 +77,11 @@ class _Tile(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setObjectName("CellThumb")
 
+    @property
+    def desc(self):
+        """The cell the tile shows (what the controller rings when it is the app's focused cell)."""
+        return self._desc
+
     def set_caption(self, text: str) -> None:
         self._caption.setText(text)
         self._caption.setVisible(bool(text))

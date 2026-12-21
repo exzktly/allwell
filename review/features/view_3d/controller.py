@@ -123,13 +123,15 @@ def set_channel(ctx, channel: str) -> None:
     Segmentation page shows now) in *channel* and read it again."""
     st = _state(ctx)
     win = st.window
-    if win is None or win.src is None:
+    if win is None or win.frame is None:
         return
     source = ctx.features.service("image_browser.stack_source")
-    here = (win.src.well, win.src.fov, win.src.tp)     # the window's own field, wherever the Segmentation page has moved since
+    here = win.frame                                   # the window's own field, wherever the Segmentation page has moved since
     src = source(ctx, channel, here) if source is not None else None
     if src is None:
-        win.drop_target()
+        # No target: whatever is still under way for the old channel (a read, a flat-field build, the graphics check) finds
+        # the window's target gone and draws nothing over this line.
+        win.drop_target(channel)
         win.show_message(vc.no_channel_line(channel))
         return
     win.target(src)

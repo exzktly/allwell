@@ -126,9 +126,11 @@ def test_pressing_it_with_no_opengl_opens_a_window_that_says_why_and_never_impor
     assert win is not None and win.isVisible() and not win.isModal()
     _until(w, lambda: w.ctx.state.view_3d.verdict is not None, "the graphics check answered")
     _until(w, lambda: win.pages.currentIndex() == 1, "the fallback page is shown")
+    # The cell inspector (R30) is in every build that has the Segmentation page, so the sentence names it.
+    assert w.ctx.features.get("Cell Inspector") is not None
     assert win.fallback_label.text() == (
         "3-D view is not available on this computer: no OpenGL context could be created. Side views on the Segmentation page "
-        "show this field in depth without it.")                    # no inspector in this build: not named
+        "show this field in depth without it. So does the cell inspector.")
     assert win.canvas is None
     assert "vispy" not in sys.modules and "review.features.view_3d.canvas_view" not in sys.modules
     win.copy_btn.click()
@@ -259,8 +261,9 @@ def test_phone_layout_offers_no_button_and_says_why_and_closes_an_open_window(vo
         assert note.isVisibleTo(w.window)
         from PySide6.QtWidgets import QLabel
 
+        assert w.ctx.features.get("Cell Inspector") is not None         # in this build, so the note names it
         said = [label for label in w.window.findChildren(QLabel) if label.text() == (
-            "3-D view needs a desk-sized window. Side views show this field in depth on a phone.")]
+            "3-D view needs a desk-sized window. Side views and the cell inspector show this field in depth on a phone.")]
         assert len(said) == 1 and said[0].isVisibleTo(w.window)
         from review.features.view_3d.controller import open_view
 

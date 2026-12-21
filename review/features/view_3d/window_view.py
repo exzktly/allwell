@@ -94,6 +94,9 @@ class View3dWindow(QDialog):
         self.flat_failure = ""
         self.channel_note = ""
         self.src = None
+        #: The field the window shows, ``(well, fov, tp)``: kept while no channel of it is drawn (a channel with no stack here),
+        #: so a later channel change still reads this field; ``None`` once a dataset load lets the field go.
+        self.frame = None
         self.prepared = None
         self.canvas = None
         self.verdict = None
@@ -184,6 +187,7 @@ class View3dWindow(QDialog):
         """Show *src*'s field (a new open, or a re-target of the open window, or of its channel). The *Channel* combo is not
         touched here: an open sets it (:meth:`set_channels`), and a channel change came from it."""
         self.src = src
+        self.frame = (src.well, src.fov, src.tp)
         self.prepared = None
         self.flat_failure = ""
         self._message = ""
@@ -192,17 +196,25 @@ class View3dWindow(QDialog):
         self.channel_note = ""
         self.setWindowTitle(vc.title(src.well, src.fov, src.tp, src.channel.upper()))
 
-    def drop_target(self) -> None:
-        """Nothing is drawn (a channel that has no stack here): the picture and what it was read from are let go."""
+    def drop_target(self, channel: str) -> None:
+        """Nothing is drawn (*channel* has no stack in this field): the picture and the target it was read from are let go, so a
+        read, a flat-field build or a graphics verdict still under way for the old channel finds no target and draws nothing.
+        The window keeps its field (:attr:`frame`) for the next channel change, and its title names *channel*."""
+        self.src = None
         self.prepared = None
+        self.flat_failure = ""
+        self.channel_note = ""
         if self.canvas is not None:
             self.canvas.clear()
+        if self.frame is not None:
+            self.setWindowTitle(vc.title(*self.frame, str(channel).upper()))
         self._update_info()
 
     def drop_dataset(self, names: list[str]) -> None:
         """Let go of the field of a dataset that is no longer open: no target, nothing drawn, and the new dataset's channels
         offered (none chosen until a field is opened)."""
         self.src = None
+        self.frame = None
         self.prepared = None
         self.flat_failure = ""
         self.channel_note = ""

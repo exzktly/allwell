@@ -47,9 +47,12 @@ _WHITE = (255, 255, 255)
 
 
 def rgb_of(image: QImage) -> np.ndarray:
-    """The ``(h, w, 3)`` ``uint8`` array of a tightly packed ``Format_RGB888`` image (what the film's own painter returns)."""
-    w, h = image.width(), image.height()
-    return np.frombuffer(image.constBits(), dtype=np.uint8, count=3 * w * h).reshape(h, w, 3).copy()
+    """The ``(h, w, 3)`` ``uint8`` array of a ``Format_RGB888`` image (what the film's own painter returns). Read row by row through
+    ``bytesPerLine``: a ``QImage`` that owns its buffer pads every row to four bytes, and the film's window is always an odd number of
+    pixels across (``film_compute.window_side``), so ``3 * width`` is never the row's length in memory."""
+    w, h, line = image.width(), image.height(), image.bytesPerLine()
+    rows = np.frombuffer(image.constBits(), dtype=np.uint8, count=line * h).reshape(h, line)
+    return rows[:, :3 * w].reshape(h, w, 3).copy()
 
 
 # ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────

@@ -16,6 +16,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from review.domain import side_views as sv
+
 #: The most mesh faces the window builds. About six frames a second with no graphics card at 500,000 faces; 2.2 million cost
 #: 478 ms a frame and 7.6 million 3.7 GB of memory in the measurement that set it (R18's build measurement, §1.2).
 FACE_BUDGET = 500_000
@@ -91,31 +93,25 @@ def voxel_scale(um_per_px, um_per_plane, stride: int, stretch: int) -> tuple[flo
 
 def scale_line(um_per_px, um_per_plane, stretch: int) -> str:
     """The line saying what Z is drawn at, in the side views' words (``review.domain.side_views``): ``Z at true scale · 2.0 µm
-    per plane``, ``Z stretched ×4 · true: 2.0 µm per plane``, or ``Z spacing unknown: planes drawn ×1`` when either size is not
-    recorded (one plane drawn one pixel deep, times the stretch)."""
-    from review.domain import side_views as sv
-
-    if not (known(um_per_px) and known(um_per_plane)):
-        return f"{sv.SPACING_UNKNOWN}{stretch}"
+    per plane``, ``Z stretched ×4 · true: 2.0 µm per plane``, ``Z spacing unknown: planes drawn ×1`` when the plane spacing is not
+    recorded, or ``Pixel size unknown: planes drawn ×1`` when that is the one that is not (one plane drawn one pixel deep,
+    times the stretch, either way)."""
+    if not known(um_per_plane):
+        return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), False, None)))
+    if not known(um_per_px):
+        return f"{PIXEL_UNKNOWN}{stretch}"
     if stretch <= 1:
         return f"{sv.TRUE_SCALE} · {float(um_per_plane):.1f} µm per plane"
-    plan = sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane))
-    return " · ".join(sv.stretch_lines(plan))
+    return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane))))
 
 
 def uneven_refusal(kept) -> str:
     """S-W10 for a dataset cut to planes *kept* (0-based acquisition indices) that are not evenly spaced, ``""`` when one
-    spacing describes them or nothing was cut. The evenness is ``util.acquisition_record.effective_z_step``'s, the rule the side
-    views and a whole-volume run's Z step use (K9 refuses the same cut for the tracker)."""
-    from util.acquisition_record import effective_z_step
-    from util.z_words import plane_list
-
-    if not kept or len(kept) < 2:
+    spacing describes them or nothing was cut. The rule and the plane list are the side views' (``side_views.uneven_plane_list``);
+    K9 refuses the same cut for the tracker."""
+    planes = sv.uneven_plane_list(kept)
+    if not planes:
         return ""
-    step, _reason = effective_z_step(1.0, kept)
-    if step is not None:
-        return ""
-    planes = plane_list(int(i) + 1 for i in kept)
     return (f"This field cannot be drawn in 3-D: its planes were kept unevenly ({planes}), "
             "so there is no single plane spacing.")
 
@@ -287,8 +283,19 @@ def first_label_along(labels: np.ndarray, start, end, step: float = 0.5) -> int 
 CHECKING = "Checking this computer's graphics…"
 HONEST = ("A rendering, not a measurement: how big a cell looks here depends on brightness and on the drawn surface.")
 HOW_TO = "Click a cell to select it; drag to turn; scroll to zoom."
+#: Why a field has no surfaces (``collect.Prepared.masks``): the run made no whole-volume masks, the label volume could not be read,
+#: or it is not this stack's shape. ``""`` is for a field that has surfaces.
+WHY_NONE, WHY_UNREADABLE, WHY_MISMATCH = "none", "unreadable", "mismatch"
 NO_VOLUME_MASKS = "This run made no whole-volume masks, so only the image is drawn."
+UNREADABLE_MASKS = "This field's cell masks could not be read, so only the image is drawn."
+MISMATCHED_MASKS = "The cell masks do not match this stack's size, so only the image is drawn."
+PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
+RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
 READING = "Reading the stack…"
+FLAT_BUILDING = "Building the flat-field…"
+FLAT_SLOW = "The flat-field is still being built; press 3-D view again once the page has drawn it."
+#: What a read is given when no flat-field is divided out (``image_browser.read_stack``'s own default).
+NO_FLAT = (None, None, False, False)
 
 
 def software_line(renderer: str) -> str:
@@ -300,6 +307,12 @@ def stride_line(stride: int, limit: int) -> str:
     if stride <= 1:
         return ""
     return f"XY shown at 1/{stride}: this computer draws at most {limit:,} pixels a side."
+
+
+def masks_missing_line(why: str) -> str:
+    """Why a field is drawn with no surfaces: the run made no whole-volume masks (``WHY_NONE``), the label volume could
+    not be read, or it is not this stack's shape. Three different facts, three sentences."""
+    return {WHY_UNREADABLE: UNREADABLE_MASKS, WHY_MISMATCH: MISMATCHED_MASKS}.get(why, NO_VOLUME_MASKS)
 
 
 def masks_line(m: Meshes) -> str:
@@ -321,6 +334,15 @@ def small_line(m: Meshes) -> str:
 
 def frame_line(ms: float) -> str:
     return f"Last frame {ms:,.0f} ms"
+
+
+def flat_failed_line(reason: str) -> str:
+    """Said when the flat-field Stage's field could not be built, so the planes drawn are the uncorrected ones."""
+    return f"The flat-field could not be built ({reason}): the planes are drawn uncorrected."
+
+
+def no_channel_line(channel: str) -> str:
+    return f"{channel.upper()} has no stack of two or more planes in this field."
 
 
 def unreadable_line(error: str) -> str:
@@ -345,5 +367,3 @@ def phone_note(inspector: bool = False) -> str:
 
 BUTTON = "3-D view"
 BUTTON_TIP = "Open this field's stack and its cells in a window you can turn"
-TRACK_BUTTON = "Open in 3-D view"
-TRACK_TIP = "Open the frame on show in a window you can turn"

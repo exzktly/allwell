@@ -234,8 +234,9 @@ def sync(ctx, zf) -> None:
 @dataclass(frozen=True)
 class _Fields:
     """What the strips are cut from: the shown frame (``well``, ``fov``, ``tp``), the stack member (``stack_ref``) and the label
-    member (``mask_ref``), whether the stack is the raw member (``raw``), and whether that is a shortfall against the Stage the user
-    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes)."""
+    member (``mask_ref``), whether the stack is the raw member (``raw``), whether that is a shortfall against the Stage the user
+    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes), and the image
+    channel the stack is of (``channel``, the page's, or the 3-D view's own choice)."""
 
     well: str
     fov: str
@@ -244,6 +245,7 @@ class _Fields:
     mask_ref: object
     raw: bool
     raw_note: bool
+    channel: str = ""
 
 
 def _fields(ctx) -> _Fields | None:
@@ -253,8 +255,6 @@ def _fields(ctx) -> _Fields | None:
     same planes as the raw member (a run that wrote a corrected stack), else the raw member. Where that is the raw member while
     the Stage the user chose is the corrected image (a projection, a one-plane or strided run, a run that kept no corrected stack)
     the strips say so (:data:`~review.domain.side_views.RAW_STRIPS`)."""
-    from review.data.image_repository import ImageRepository
-
     ri = ctx.state.review_image
     zf = ri.side_zf
     shown = _HOOKS["shown_field"](ctx)
@@ -262,20 +262,63 @@ def _fields(ctx) -> _Fields | None:
         return None
     well, fov, tp = shown
     fluor_ref, mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)
-    stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == zf.depth
-    stack_ref = fluor_ref if stage else zf.raw_ref
-    raw = getattr(stack_ref, "full_path_str", None) == getattr(zf.raw_ref, "full_path_str", None)
+    return _fields_from(ctx, well, fov, tp, zf.raw_ref, fluor_ref, mask_ref, zf.depth, str(ctx.state.channel.active_image_channel or ""))
+
+
+def _fields_from(ctx, well: str, fov: str, tp: str, raw_ref, fluor_ref, mask_ref, depth: int, channel: str) -> _Fields:
+    """The :class:`_Fields` of a frame whose raw member (*raw_ref*, of *depth* planes), Stage member (*fluor_ref*) and label member
+    are resolved: the strips and the 3-D view read the Stage's own stack where it holds the same planes as the raw member."""
+    from review.data.image_repository import ImageRepository
+
+    ri = ctx.state.review_image
+    stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == depth
+    stack_ref = fluor_ref if stage else raw_ref
+    raw = getattr(stack_ref, "full_path_str", None) == getattr(raw_ref, "full_path_str", None)
     chosen = ri.stage_before_look or ri.image_source        # a projection or plane forces Raw, remembering what was chosen
-    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected")
+    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected", channel)
 
 
-def _flat_plan(ctx, f: _Fields) -> tuple:
+def _fields_for_channel(ctx, well: str, fov: str, tp: str, channel: str) -> _Fields | None:
+    """:func:`_fields` for another image channel of the same frame (the 3-D view's own *Channel* choice): the channel's images are
+    listed as the page lists them (``ImageRepository.images_for_well``), then resolved by the same Stage rule as
+    ``review_resolve_image_refs``. ``None`` when the channel has no member of two or more planes for the frame."""
+    from review.core.ui_helpers import norm_timepoint
+    from review.data.image_repository import ImageRepository
+    from review.data.image_resolver import resolve_ref_by_fov_tp
+
+    state = ctx.state
+    fluor, _overlay, mask, tophat = state.images.images_for_well(well, str(channel).strip().lower())
+
+    def find(refs):
+        return resolve_ref_by_fov_tp(refs, fov_raw=fov, tp_raw=tp, norm_timepoint=lambda t: norm_timepoint(ctx, t))
+
+    raw_ref = find(fluor)
+    depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
+    if raw_ref is None or depth <= 1:
+        return None
+    primary, fallback = (fluor, tophat) if state.review_image.image_source in ("raw", "flatfield") else (tophat, fluor)
+    fluor_ref = find(primary) or find(fallback)
+    return _fields_from(ctx, well, fov, tp, raw_ref, fluor_ref, find(mask), depth, str(channel))
+
+
+def _flat_plan(ctx, f: _Fields, on_ready=None) -> tuple:
     """``(token, field, per_plane, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
-    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``."""
+    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``. *on_ready* runs when a build
+    that was started lands (the page's own redraw by default)."""
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
-    channel = str(ctx.state.channel.active_image_channel or "")
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx))
+    channel = f.channel or str(ctx.state.channel.active_image_channel or "")
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, on_ready or (lambda: _on_flat_ready(ctx)))
+
+
+def _flat_failure(ctx, flat: tuple) -> str:
+    """Why the flat-field of *flat* (a :func:`_flat_plan`) could not be built, ``""`` when it was, or none was asked for. A failed
+    build is cached as ``(None, reason)`` under the token's key, and the planes are then drawn as read."""
+    token, field, per_plane, pending = flat
+    if not token or token[0] != "field" or field is not None or per_plane or pending:
+        return ""
+    entry = ctx.state.review_image.flatfield_field_cache.get(token[1])
+    return str(entry[1] or "") if entry else ""
 
 
 def _on_flat_ready(ctx) -> None:
@@ -374,27 +417,55 @@ class StackSource:
     focused: int | None
     fields: _Fields
 
+    @property
+    def raw_note(self) -> bool:
+        """Whether the stack is the raw member while the Stage the user chose is the corrected image (the strips' RAW_STRIPS note)."""
+        return self.fields.raw_note
 
-def stack_source(ctx) -> StackSource | None:
-    """The field the Segmentation page shows, as a :class:`StackSource`; ``None`` when no stack of two or more planes is shown.
-    Runs on the GUI thread and decodes nothing: the brightness window is the page's own for the channel (the one it drew with)."""
+
+#: What :func:`_assemble` is given when no flat-field is divided out.
+NO_FLAT = (None, None, False, False)
+
+
+def stack_source(ctx, channel: str | None = None) -> StackSource | None:
+    """The field the Segmentation page shows, as a :class:`StackSource`; ``None`` when no stack of two or more planes is shown (or,
+    for another *channel* than the page's, that channel has none for this frame). Runs on the GUI thread and decodes nothing: the
+    brightness window is the page's own for the page's channel (the one it drew with), else the channel's saved range, else
+    ``(0, 0)``, which the 3-D view reads as the data's own."""
     from review.data import volume_mask
 
-    f = _fields(ctx)
+    active = str(ctx.state.channel.active_image_channel or "")
+    other = bool(channel) and str(channel).strip().lower() != active.strip().lower()
+    if other:
+        shown = _HOOKS["shown_field"](ctx)
+        f = _fields_for_channel(ctx, *shown, str(channel)) if shown is not None else None
+    else:
+        f = _fields(ctx)
     if f is None:
         return None
     ri = ctx.state.review_image
-    arr = ri.last_fluor_arr
-    lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
+    if other:
+        saved = ctx.state.image_view.lut_by_channel.get(str(channel).strip().lower())
+        lut = saved if saved is not None and saved[1] > saved[0] else (0.0, 0.0)
+    else:
+        arr = ri.last_fluor_arr
+        lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
     return StackSource(f.well, f.fov, f.tp, f.stack_ref, f.mask_ref, volume_mask.is_volume(ctx) and f.mask_ref is not None,
-                       str(ctx.state.channel.active_image_channel or ""), tuple(lut), tuple(ri.tint_color),
-                       _HOOKS["focused_nucleus"](ctx), f)
+                       str(channel) if other else active, tuple(lut), tuple(ri.tint_color), _HOOKS["focused_nucleus"](ctx), f)
 
 
-def read_stack(ctx, src: StackSource) -> tuple | None:
-    """Worker thread: ``(stack, labels, ids)`` of *src*, read exactly as the strips read theirs (:func:`_assemble`, no
-    flat-field: the 3-D view draws the Stage's stack)."""
-    return _assemble(ctx, src.fields, src.volume, (None, None, False, False))
+def flat_plan(ctx, src: StackSource, on_ready=None) -> tuple:
+    """The ``image_browser.flat_plan`` service, GUI thread: ``(flat, failure)`` for *src* — *flat* is what :func:`read_stack` divides
+    out (``(token, field, per_plane, pending)``, :data:`NO_FLAT` off the flat-field Stage), *failure* the reason a flat-field
+    build failed (``""`` when it did not). While ``flat[3]`` (pending) is true the field is being built and the read waits for it."""
+    flat = _flat_plan(ctx, src.fields, on_ready)
+    return flat, _flat_failure(ctx, flat)
+
+
+def read_stack(ctx, src: StackSource, flat: tuple = NO_FLAT) -> tuple | None:
+    """Worker thread: ``(stack, labels, ids)`` of *src*, read exactly as the strips read theirs (:func:`_assemble`), with *flat*
+    (:func:`flat_plan`'s) divided out on the flat-field Stage so the 3-D view draws the pixels the XY image shows."""
+    return _assemble(ctx, src.fields, src.volume, flat)
 
 
 def included_ids(ctx, src: StackSource, ids) -> frozenset:

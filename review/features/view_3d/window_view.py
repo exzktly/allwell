@@ -39,13 +39,15 @@ class View3dWindow(QDialog):
     """The window. ``src`` is the field it shows (``image_browser.stack_source``'s ``StackSource``), ``prepared`` what the canvas
     holds (``collect.Prepared``), ``canvas`` the vispy canvas (``None`` until a passing verdict)."""
 
-    def __init__(self, parent, ctx, *, on_check, on_pick, passing: bool = False) -> None:
+    def __init__(self, parent, ctx, *, on_check, on_pick, on_channel, passing: bool = False) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        # The controller's ``check`` and ``picked``, handed in rather than imported: the controller builds this window, so an
-        # import back would be a cycle (``tests/test_deferred_imports.py``).
+        # The controller's ``check``, ``picked`` and ``set_channel``, handed in rather than imported: the controller builds this
+        # window, so an import back would be a cycle (``tests/test_deferred_imports.py``).
         self._on_check = on_check
         self._on_pick = on_pick
+        self._on_channel = on_channel
+        self.flat_failure = ""
         self.src = None
         self.prepared = None
         self.canvas = None
@@ -100,6 +102,10 @@ class View3dWindow(QDialog):
         vl = QVBoxLayout(view)
         vl.setContentsMargins(0, 0, 0, 0)
         controls = QHBoxLayout()
+        controls.addWidget(QLabel("Channel", view))
+        self.channel_combo = QComboBox(view)
+        controls.addWidget(self.channel_combo)
+        controls.addSpacing(theme.Spacing.md)
         controls.addWidget(QLabel("Show", view))
         self.show_combo = QComboBox(view)
         for key, text in vc.SHOW_CHOICES:
@@ -128,6 +134,7 @@ class View3dWindow(QDialog):
         st = ctx.state.view_3d
         self.show_combo.setCurrentIndex(max(0, self.show_combo.findData(st.show)))
         self.stretch_combo.setCurrentIndex(max(0, self.stretch_combo.findData(st.stretch)))
+        self.channel_combo.currentIndexChanged.connect(self._channel_changed)
         self.show_combo.currentIndexChanged.connect(self._show_changed)
         self.stretch_combo.currentIndexChanged.connect(self._stretch_changed)
 
@@ -143,12 +150,39 @@ class View3dWindow(QDialog):
     # ── pages ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     def target(self, src) -> None:
-        """Show *src*'s field (a new open, or a re-target of the open window)."""
+        """Show *src*'s field (a new open, or a re-target of the open window, or of its channel)."""
         self.src = src
         self.prepared = None
+        self.flat_failure = ""
+        self._message = ""
         if self.canvas is not None:
             self.canvas.clear()
         self.setWindowTitle(vc.title(src.well, src.fov, src.tp, src.channel.upper()))
+        index = self.channel_combo.findText(src.channel, Qt.MatchFixedString)
+        if index >= 0 and index != self.channel_combo.currentIndex():
+            blocked = self.channel_combo.blockSignals(True)
+            self.channel_combo.setCurrentIndex(index)
+            self.channel_combo.blockSignals(blocked)
+
+    def drop_target(self) -> None:
+        """Nothing is drawn (a channel that has no stack here): the picture and what it was read from are let go."""
+        self.prepared = None
+        if self.canvas is not None:
+            self.canvas.clear()
+        self._update_info()
+
+    def set_channels(self, names: list[str], current: str) -> None:
+        """Offer *names* in the *Channel* combo with *current* chosen, without re-reading (the controller is opening the field)."""
+        blocked = self.channel_combo.blockSignals(True)
+        try:
+            if [self.channel_combo.itemText(i) for i in range(self.channel_combo.count())] != list(names):
+                self.channel_combo.clear()
+                self.channel_combo.addItems(list(names))
+            index = self.channel_combo.findText(current, Qt.MatchFixedString)
+            if index >= 0:
+                self.channel_combo.setCurrentIndex(index)
+        finally:
+            self.channel_combo.blockSignals(blocked)
 
     def show_checking(self) -> None:
         self.pages.setCurrentIndex(CHECKING)
@@ -214,8 +248,12 @@ class View3dWindow(QDialog):
             return out
         st = self.ctx.state.view_3d
         out.append(vc.stride_line(p.stride, p.limit))
+        if self.flat_failure:
+            out.append(vc.flat_failed_line(self.flat_failure))
+        if self.src is not None and getattr(self.src, "raw_note", False):
+            out.append(vc.RAW_PLANES)
         if p.meshes is None:
-            out.append(vc.NO_VOLUME_MASKS)
+            out.append(vc.masks_missing_line(p.masks))
         elif st.show != vc.IMAGE:
             out.append(vc.masks_line(p.meshes))
             out.append(vc.small_line(p.meshes))
@@ -259,8 +297,13 @@ class View3dWindow(QDialog):
         self.ctx.state.view_3d.stretch = int(self.stretch_combo.currentData())
         if self.canvas is not None and self.prepared is not None:
             self.canvas.set_scale(self._scale())
-            self.canvas.reset_view()
+            self.canvas.fit_view()                      # refit to the new depth, keeping the angle the user turned to
         self._update_info()
+
+    def _channel_changed(self, _index: int) -> None:
+        name = self.channel_combo.currentText()
+        if name:
+            self._on_channel(self.ctx, name)
 
     def _reset_view(self) -> None:
         if self.canvas is not None:

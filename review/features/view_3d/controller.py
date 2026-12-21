@@ -22,6 +22,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import shiboken6
+from PySide6.QtCore import QTimer
+
 from core.safe import swallow
 from review.features.view_3d import probe_compute as pc
 from review.features.view_3d import volume_compute as vc
@@ -70,21 +73,33 @@ def can_open(ctx) -> bool:
     return not phone_layout.is_on()
 
 
-def open_view(ctx) -> bool:
-    """The ``view_3d.open`` service: open (or re-target) the window on the field the Segmentation page shows. ``False`` when
-    there is no such field, or in phone layout."""
+def channels(ctx) -> list[str]:
+    """The image channels the *Channel* combo offers: the quantified ones, then the nuclear stain (the list the track viewer and the
+    Scatter cell viewer offer; a feature may not import another, so the short body is repeated)."""
+    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
+    nuclear = str((ctx.state.dataset.pipeline_info or {}).get("nuclear_token") or "").strip()
+    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
+        chans.append(nuclear)
+    return chans
+
+
+def open_view(ctx, channel: str | None = None) -> bool:
+    """The ``view_3d.open`` service: open (or re-target) the window on the field the Segmentation page shows, in the page's image
+    channel or in *channel* (the track viewer passes its film's). ``False`` when there is no such field, or in phone layout."""
     if not can_open(ctx):
         return False
     source = ctx.features.service("image_browser.stack_source")
-    src = source(ctx) if source is not None else None
+    src = source(ctx, channel) if source is not None else None
     if src is None:
         return False
     st = _state(ctx)
     win = st.window
     if win is None:
-        win = View3dWindow(ctx.window, ctx, on_check=check, on_pick=picked, passing=bool(getattr(st.verdict, "ok", False)))
+        win = View3dWindow(ctx.window, ctx, on_check=check, on_pick=picked, on_channel=set_channel,
+                           passing=bool(getattr(st.verdict, "ok", False)))
         st.window = win
         win.destroyed.connect(lambda *_a, closed=win: _forget(ctx, closed))
+    win.set_channels(channels(ctx), src.channel)
     win.target(src)
     win.show()
     win.raise_()
@@ -96,6 +111,23 @@ def open_view(ctx) -> bool:
     return True
 
 
+def set_channel(ctx, channel: str) -> None:
+    """The *Channel* combo changed: re-target the window on the same field in *channel* and read it again."""
+    st = _state(ctx)
+    win = st.window
+    if win is None or win.src is None:
+        return
+    source = ctx.features.service("image_browser.stack_source")
+    src = source(ctx, channel) if source is not None else None
+    if src is None:
+        win.drop_target()
+        win.show_message(vc.no_channel_line(channel))
+        return
+    win.target(src)
+    if st.verdict is not None and st.verdict.ok:
+        load(ctx)
+
+
 def _forget(ctx, closed) -> None:
     """A window was deleted: forget it, unless another window has been opened since (its deletion is deferred, so it can land
     after the next open)."""
@@ -105,10 +137,25 @@ def _forget(ctx, closed) -> None:
             st.window = None
 
 
-def check(ctx) -> None:
-    """Run the graphics check (again): the window shows *Checking* until the verdict lands."""
+def _run(st, fn, done) -> None:
+    """Run *fn* off the GUI thread and call *done* with its outcome there. The bridge is held until it delivers (a bridge nobody
+    holds never does) and forgotten when it has, so ``View3dState.bridges`` holds only the jobs under way."""
     from core.worker_bridge import run_off_thread
 
+    mine: list = []
+
+    def delivered(result=None) -> None:
+        if mine and mine[0] in st.bridges:
+            st.bridges.remove(mine[0])
+        done(result)
+
+    bridge = run_off_thread(fn, on_done=delivered, on_failed=delivered)
+    mine.append(bridge)
+    st.bridges.append(bridge)
+
+
+def check(ctx) -> None:
+    """Run the graphics check (again): the window shows *Checking* until the verdict lands."""
     st = _state(ctx)
     if st.checking:
         return
@@ -124,7 +171,7 @@ def check(ctx) -> None:
         _logger.info("3-D view: graphics check: %s (%s, %s)", verdict.reason, verdict.version, verdict.renderer)
         _apply_verdict(ctx)
 
-    st.bridges.append(run_off_thread(run_probe, on_done=landed, on_failed=landed))
+    _run(st, run_probe, landed)
 
 
 def _apply_verdict(ctx) -> None:
@@ -144,9 +191,14 @@ def max_3d(ctx) -> int:
     return int(st.max_3d_override or st.verdict.max_3d)
 
 
+#: How often, and how many times, a read waits for the flat-field the Stage divides out to be built (it is built once per field by
+#: the page's own preview, so the 3-D view looks at the cache again rather than starting a second build).
+FLAT_POLL_MS = 200
+FLAT_POLLS = 1500
+
+
 def load(ctx) -> None:
     """Read and prepare the window's target field (steps 3 of the module docstring)."""
-    from core.worker_bridge import run_off_thread
     from review.data.dataset_dims import source_planes
 
     st = _state(ctx)
@@ -161,7 +213,32 @@ def load(ctx) -> None:
     read = ctx.features.service("image_browser.read_stack")
     if read is None:
         return
+    win.flat_failure = ""
     win.show_message(vc.READING)
+    _when_flat_is_ready(ctx, win, src, read, 0)
+
+
+def _when_flat_is_ready(ctx, win, src, read, tries: int) -> None:
+    """Start the read once the flat-field the Stage divides out is built (at once off the flat-field Stage), so the 3-D view draws
+    the pixels the XY image shows. A build that fails is said (``win.flat_failure``) and the planes are drawn as read."""
+    if not shiboken6.isValid(win) or win.src is not src:
+        return                                          # another field is the target now
+    plan = ctx.features.service("image_browser.flat_plan")
+    flat, failure = plan(ctx, src) if plan is not None else (vc.NO_FLAT, "")
+    if flat[3]:
+        if tries >= FLAT_POLLS:
+            win.show_message(vc.FLAT_SLOW)
+            return
+        win.show_message(vc.FLAT_BUILDING)
+        QTimer.singleShot(FLAT_POLL_MS, lambda: _when_flat_is_ready(ctx, win, src, read, tries + 1))
+        return
+    win.flat_failure = failure
+    win.show_message(vc.READING)
+    _read(ctx, win, src, read, flat)
+
+
+def _read(ctx, win, src, read, flat) -> None:
+    st = _state(ctx)
 
     def read_landed(result=None) -> None:
         if win.src is not src:
@@ -181,9 +258,9 @@ def load(ctx) -> None:
         limit = max_3d(ctx)
 
         def build():
-            return prepare(stack, labels, included, max_3d=limit, focused=src.focused, lut=src.lut)
+            return prepare(stack, labels, included, max_3d=limit, focused=src.focused, lut=src.lut, volume=src.volume)
 
-        st.bridges.append(run_off_thread(build, on_done=prepared_landed, on_failed=prepared_landed))
+        _run(st, build, prepared_landed)
 
     def prepared_landed(result=None) -> None:
         if win.src is not src:
@@ -193,7 +270,7 @@ def load(ctx) -> None:
             return
         win.show_prepared(result)
 
-    st.bridges.append(run_off_thread(lambda: read(ctx, src), on_done=read_landed, on_failed=read_landed))
+    _run(st, lambda: read(ctx, src, flat), read_landed)
 
 
 def picked(ctx, nid: int | None) -> None:

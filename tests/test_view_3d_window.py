@@ -62,7 +62,10 @@ class _Canvas:
         self.shows.append(show)
 
     def reset_view(self):
-        pass
+        self.resets = getattr(self, "resets", 0) + 1
+
+    def fit_view(self):
+        self.fits = getattr(self, "fits", 0) + 1
 
     def clear(self):
         pass
@@ -325,11 +328,11 @@ def test_a_read_that_lands_after_the_window_moved_to_another_field_is_dropped(vo
     gate, started, finished = threading.Event(), threading.Event(), threading.Event()
     real_read = page.read_stack
 
-    def slow_read(ctx, src):
+    def slow_read(ctx, src, flat=None):
         started.set()
         gate.wait(10)
         try:
-            return real_read(ctx, src)
+            return real_read(ctx, src) if flat is None else real_read(ctx, src, flat)
         finally:
             finished.set()
 

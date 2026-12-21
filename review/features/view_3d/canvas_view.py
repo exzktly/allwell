@@ -126,13 +126,13 @@ class VolumeCanvas:
         self._canvas.update()
 
     def recolour(self, focused: int | None) -> None:
-        """Paint the *focused* cell's faces in the accent colour and every other cell's in the outline colour: one upload of
-        face colours, no rebuild."""
+        """Paint the *focused* cell's faces in the accent colour and every other cell's in the outline colour: the mesh's face-colour
+        array is replaced and flagged changed, so the next draw re-uploads colours only (``MeshData.set_data`` would rebuild the
+        whole mesh, 0.29 s at 250,000 vertices)."""
         if self._mesh is None or self._face_label is None:
             return
-        colours = vc.face_colours(self._face_label, focused, self._cell, self._focus)
-        self._mesh.set_data(vertices=self._mesh.mesh_data.get_vertices(), faces=self._mesh.mesh_data.get_faces(),
-                            face_colors=colours)
+        self._mesh.mesh_data.set_face_colors(vc.face_colours(self._face_label, focused, self._cell, self._focus))
+        self._mesh.mesh_data_changed()
         self._canvas.update()
 
     def face_colours(self) -> np.ndarray | None:
@@ -141,8 +141,13 @@ class VolumeCanvas:
             return None
         return self._mesh.mesh_data.get_face_colors()
 
-    def reset_view(self) -> None:
+    def fit_view(self) -> None:
+        """Fit the camera to what is drawn, keeping the angle the user turned to (a new Z stretch changes the box, not the view)."""
         self._view.camera.set_range()
+        self._canvas.update()
+
+    def reset_view(self) -> None:
+        self.fit_view()
         self._view.camera.azimuth, self._view.camera.elevation = 30.0, 30.0
         self._canvas.update()
 

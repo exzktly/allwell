@@ -93,6 +93,11 @@ BAND_KEY = "_tr_control_band"
 PHONE_SHOW_KEY = "_tr_viewer_phone_show"
 CARD_NAME = "TrackRelativeCard"
 LEGEND_NAME = "TrackLinkLegend"
+#: The 3-D view's entry here: the track viewer may not import the 3-D view (a removable feature, reached only through its
+#: services), so these words are written here and ``tests/test_view_3d_window.py`` holds that they say what the service does.
+OPEN_3D_BUTTON = "Open in 3-D view"
+OPEN_3D_TIP = "Switch Segmentation to this frame's field, then open it in a window you can turn, in this channel"
+
 _PLACE = control.card("Track viewer")
 # The viewer's own inputs are built by the one control builder (``build_control``); it keeps no page state, so they
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
@@ -584,8 +589,8 @@ class TrackViewer(QWidget):
         self._open_3d_btn = None
         self._actions = actions
         if self._open_btn is not None and self.ctx.features.service("view_3d.open") is not None:
-            self._open_3d_btn = buttons.default("Open in 3-D view", actions)
-            self._open_3d_btn.setToolTip("Open the frame on show in a window you can turn")
+            self._open_3d_btn = buttons.default(OPEN_3D_BUTTON, actions)
+            self._open_3d_btn.setToolTip(OPEN_3D_TIP)
             self._open_3d_btn.clicked.connect(self.open_in_3d)
             actions.add(self._open_3d_btn)
         self._pop_btn = buttons.default("Pop out", actions)
@@ -1568,13 +1573,14 @@ class TrackViewer(QWidget):
 
     def open_in_3d(self) -> None:
         """Open the frame on show in the 3-D view: Segmentation is put on the field with the cell focused (the
-        ``image_browser.show_cell`` service), and the 3-D view opens on what Segmentation shows (``view_3d.open``)."""
+        ``image_browser.show_cell`` service), and the 3-D view opens on what Segmentation shows (``view_3d.open``), in the film's
+        channel."""
         cell = self.current_cell()
         if cell is None or self._well is None:
             return
         fov, timepoint, nucleus_id = cell
         shown = self.ctx.features.query("image_browser.show_cell", self.ctx, self._well, fov, timepoint, str(nucleus_id), default=False)
-        opened = shown and self.ctx.features.query("view_3d.open", self.ctx, default=False)
+        opened = shown and self.ctx.features.query("view_3d.open", self.ctx, self._channel_name(), default=False)
         if not opened:
             self.ctx.notify.set_status("The cell could not be opened in the 3-D view.")
 

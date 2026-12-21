@@ -1402,6 +1402,7 @@ def _features() -> list[FeatureDescriptor]:
                       # stack, so the app keeps one stack reader.
                       "image_browser.stack_source": _svc_side_views("stack_source"),
                       "image_browser.read_stack": _svc_side_views("read_stack"),
+                      "image_browser.flat_plan": _svc_side_views("flat_plan"),
                       "image_browser.included_ids": _svc_side_views("included_ids")},
         ),
         FeatureDescriptor(

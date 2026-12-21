@@ -187,11 +187,16 @@ def test_the_scale_is_micrometres_with_the_stride_and_stretch():
     assert vc.scale_line(0.65, 2.0, 4) == "Z stretched ×4 · true: 2.0 µm per plane"
 
 
-@pytest.mark.parametrize("um_px, um_plane", [(None, 2.0), (0.65, None), (None, None), (0.0, 2.0)])
-def test_an_unknown_spacing_is_drawn_one_plane_per_pixel_and_said(um_px, um_plane):
+@pytest.mark.parametrize("um_px, um_plane, said", [
+    (None, 2.0, "Pixel size unknown: planes drawn ×"),      # the plane spacing is recorded; it is the pixel size that is not
+    (0.0, 2.0, "Pixel size unknown: planes drawn ×"),
+    (0.65, None, "Z spacing unknown: planes drawn ×"),
+    (None, None, "Z spacing unknown: planes drawn ×"),
+])
+def test_an_unknown_size_is_drawn_one_plane_per_pixel_and_the_line_names_the_one_that_is_unknown(um_px, um_plane, said):
     assert vc.voxel_scale(um_px, um_plane, 2, 1) == (2.0, 2.0, 1.0)
-    assert vc.scale_line(um_px, um_plane, 1) == "Z spacing unknown: planes drawn ×1"
-    assert vc.scale_line(um_px, um_plane, 8) == "Z spacing unknown: planes drawn ×8"
+    assert vc.scale_line(um_px, um_plane, 1) == f"{said}1"
+    assert vc.scale_line(um_px, um_plane, 8) == f"{said}8"
 
 
 def test_the_scale_line_reuses_the_side_views_words():

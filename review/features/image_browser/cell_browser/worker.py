@@ -18,8 +18,12 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
+from review.features.image_browser.cell_browser._tiles_load import (
+    FLAT, FLAT_DIVIDED, FLAT_REFUSED, GAPS, compose_cell_side, compose_cell_strip, field_order,
+)
+from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, Layer, burn_outline, paint, widen_extents, window_over
 from widgets.lut_cmaps import resolve_channel_tint
-from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, display_window, normalise, outline, volume_site
+from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, normalise, volume_site
 from review.data.frame_load import field_label, load_frame_array, load_mask_array, plane_view
 from review.data.mask_source import edit_frame_mask
 from review.data.volume_mask import is_volume
@@ -36,8 +40,7 @@ def _bbox_for(mask_arr, nucleus_id: int, pad: int) -> tuple | None:
 def _norm01(crop, bounds: tuple | None = None) -> np.ndarray:
     """Scale a 2-D float crop to 0..1 by the shared window, else the crop's 1–99th percentile
     (``review/data/cell_crop.display_window`` — the rule the Scatter cell popup uses too)."""
-    window, _rule = display_window(crop, bounds)
-    return normalise(crop, window)
+    return normalise(crop, window_over(crop, bounds))
 
 
 def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
@@ -113,8 +116,7 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
         shape, mask_crop = mask_full.shape[:2], mask_full[box[0]:box[2], box[1]:box[3]]
     r0, c0, r1, c1 = box
 
-    rgb = np.zeros((r1 - r0, c1 - c0, 3), dtype=np.float32)
-    painted = False
+    layers: list[Layer] = []
     for i, arr in enumerate(chan_arrays):
         if arr is None:
             continue
@@ -122,25 +124,15 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
         if arr.ndim != 2 or arr.shape[:2] != tuple(shape):
             continue
         key = str(channels[i]).strip().lower()
-        bounds = lut_by_channel.get(key)
         crop = arr[r0:r1, c0:c1]
-        if extents is not None:
-            finite = np.asarray(crop, dtype=np.float64)
-            finite = finite[np.isfinite(finite)]
-            if finite.size:
-                old = extents.get(key)
-                lo, hi = float(finite.min()), float(finite.max())
-                extents[key] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
-        norm = _norm01(crop, bounds=bounds)
-        tint = resolve_channel_tint(channels[i], i, tint_by_channel)
-        rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))
-        painted = True
-    if not painted:
+        widen_extents(extents, key, crop)
+        layers.append(Layer(crop, window_over(crop, lut_by_channel.get(key)), resolve_channel_tint(channels[i], i, tint_by_channel)))
+    if not layers:
         return None
 
-    out = (np.clip(rgb, 0.0, 1.0) * 255.0).astype(np.uint8)
+    out = paint((r1 - r0, c1 - c0), layers)
     if show_boundaries:
-        out[outline(mask_crop, nid)] = (255, 255, 0)
+        burn_outline(out, mask_crop, nid)
     return out
 
 
@@ -199,7 +191,7 @@ class CellImageLoader(QObject):
     drop results from a superseded filter run.
     """
 
-    cell_ready = Signal(object)      # {"gen", "index", "rgb", "desc", "extents", "z_token", "z_note"}
+    cell_ready = Signal(object)      # {"gen", "index", "rgb", "desc", "extents", "z_token", "z_note", "tile"}
     page_finished = Signal(object)   # {"gen", "count"}
 
     def __init__(self, ctx) -> None:
@@ -224,8 +216,15 @@ class CellImageLoader(QObject):
 
     def load_page(self, descriptors: list[CellDescriptor], start_index: int,
                   channels: list[str], show_boundaries: bool, gen: int,
-                  use_tophat: bool = False) -> None:
-        """Spawn a daemon thread that composes *descriptors* and emits each."""
+                  use_tophat: bool = False, tile_mode: str = CENTRE, fit_px: int = 110, flat: dict | None = None) -> None:
+        """Spawn a daemon thread that composes *descriptors* and emits each.
+
+        *tile_mode* is what each tile shows (``tiles_compute``'s ``CENTRE`` / ``PLANES`` / ``SIDE``). A strip or a side view is
+        the payload's ``tile`` (``rgb`` is then ``None``); the cells are composed field by field (:func:`field_order`) so a page
+        whose sort interleaves its fields reads each field's channel stacks once, and each is emitted with its own ``index``.
+        *fit_px* is the edge a side view's XY crop is drawn in. *flat* is the flat-field plan of the page (``{(well, timepoint,
+        channel): (field, estimate)}``, ``_tiles_load.FLAT``) when the Stage is flat-field: strips and side views divide it out
+        of each raw plane on this thread."""
         self._latest_gen = gen
         # Snapshot the shared per-channel LUT + tint (S4) on the GUI thread so
         # the daemon thread doesn't read ctx state concurrently; a copy is cheap
@@ -235,7 +234,7 @@ class CellImageLoader(QObject):
         tint_map = dict(_iv.tint_by_channel) if _iv is not None else {}
 
         def _run() -> None:
-            cache: dict[str, Any] = {}
+            cache: dict[str, Any] = {FLAT: dict(flat or {})}
             # Same lifetime as `cache`: one page, one scan per absent
             # well/channel rather than one per cell.
             scan_misses: set = set()
@@ -244,37 +243,51 @@ class CellImageLoader(QObject):
             extents: dict = {}            # each channel's pixel extent over the page, for the Brightness slider
             n = 0
             page_cells = page_cells_of(descriptors)
-            for offset, desc in enumerate(descriptors):
+            order = range(len(descriptors)) if tile_mode == CENTRE else field_order(descriptors)
+            for offset in order:
+                desc = descriptors[offset]
                 # A newer page (or a dataset swap that bumped the gen) has
                 # superseded this run — stop compositing immediately instead
                 # of grinding through the rest of the page against a cache
                 # that may already be invalidated (audit E22).
                 if gen != self._latest_gen:
                     return
+                tile = None
                 try:
-                    rgb = compose_cell_rgb(self._ctx, desc, channels,
-                                           show_boundaries, cache, lut_map,
-                                           tint_map, use_tophat,
-                                           scan_misses=scan_misses, extents=extents,
-                                           frame_notes=frame_notes, page_cells=page_cells)
-                    z_token = "" if rgb is None else centre_plane_token(self._ctx, desc, channels, cache)
-                    z_note = "" if rgb is None else centre_plane_note(self._ctx, desc, cache)
+                    if tile_mode == PLANES:
+                        rgb, tile = None, compose_cell_strip(self._ctx, desc, channels, show_boundaries, cache, lut_map, tint_map,
+                                                             use_tophat, scan_misses, extents, frame_notes)
+                    elif tile_mode == SIDE:
+                        rgb, tile = None, compose_cell_side(self._ctx, desc, channels, show_boundaries, cache, fit_px, lut_map,
+                                                            tint_map, use_tophat, scan_misses, extents, frame_notes)
+                    else:
+                        rgb = compose_cell_rgb(self._ctx, desc, channels,
+                                               show_boundaries, cache, lut_map,
+                                               tint_map, use_tophat,
+                                               scan_misses=scan_misses, extents=extents,
+                                               frame_notes=frame_notes, page_cells=page_cells)
+                    drawn = rgb is not None or tile is not None
+                    z_token = centre_plane_token(self._ctx, desc, channels, cache) if drawn else ""
+                    z_note = centre_plane_note(self._ctx, desc, cache) if drawn else ""
                 except Exception:
                     _logger.debug("cell_browser: compose failed for %r",
                                   desc, exc_info=True)
-                    rgb = None
+                    rgb = tile = None
                     z_token = z_note = ""
-                if rgb is None:
+                if rgb is None and tile is None:
                     sentence = frame_notes.get((desc.well, desc.tp_token, desc.fov))
                     if sentence:
                         unshown[sentence] = unshown.get(sentence, 0) + 1
                 self.cell_ready.emit({
                     "gen": gen, "index": start_index + offset,
                     "rgb": rgb, "desc": desc, "extents": dict(extents),
-                    "z_token": z_token, "z_note": z_note,
+                    "z_token": z_token, "z_note": z_note, "tile": tile,
                 })
                 n += 1
-            self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown)})
+            self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown),
+                                      "gaps": {c: sorted(n) for c, n in (cache.get(GAPS) or {}).items()},
+                                      "flat_divided": bool(cache.get(FLAT_DIVIDED)),
+                                      "flat_refused": bool(cache.get(FLAT_REFUSED))})
 
         t = threading.Thread(target=_run, name="cell-browser-loader", daemon=True)
         t.start()

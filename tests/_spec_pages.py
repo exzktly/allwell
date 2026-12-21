@@ -553,7 +553,13 @@ def _cell_browser_views(ctx):
             st().cells, st().loaded = cells, 0
             ctx.widgets.get("_cell_browser_binder").refresh()
         return show
-    return [("nothing left", put([])), ("cells left", put(list(range(10))))]
+    def whole_volume():
+        # A dataset measured as a whole volume offers Tiles show (the control's visible predicate reads only the z block), so the
+        # walk writes the tile mode and checks every home shows it.
+        ctx.state.dataset.pipeline_info["z"] = {"handling": "volume", "planes_total": 5}
+        put(list(range(10)))()
+
+    return [("nothing left", put([])), ("cells left", put(list(range(10)))), ("a whole volume", whole_volume)]
 
 
 def _image_table_page(qtbot, tmp_path):

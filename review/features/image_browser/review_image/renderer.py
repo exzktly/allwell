@@ -432,9 +432,11 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # no-op when the mode resolves to no field (e.g. flatfield="none").
         if image_source == "flatfield":
             import pipeline.flatfield as _ffc
+            # A whole-volume run divided every plane by one Gaussian field of its stack (Q209): the plane shown is divided by
+            # that field, built from the stack it is a page of, rather than by an estimate from the plane alone.
             field, flatfield_pending = flatfield_field_async(
                 ctx, str(state.channel.active_image_channel or ""), fluor_arr, tp, well,
-                lambda: refresh_review_image_ctx(ctx), "page.xy")
+                lambda: refresh_review_image_ctx(ctx), "page.xy", stack_ref=image_ref if volume else None)
             fluor_arr = _np.asarray(_ffc.apply_flatfield(fluor_arr, field), dtype=_np.float32)
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the

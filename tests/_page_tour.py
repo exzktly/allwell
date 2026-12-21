@@ -48,6 +48,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             yield key
             yield from _controls_sheet(shell, qapp, key, phone, opened)
             yield from _plane_two(win, qapp, kind, key, phone)
+            yield from _planes_strip(win, qapp, key, phone)
             continue
         for i in range(bar.count()):
             bar.setCurrentIndex(i)
@@ -58,6 +59,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             yield from _controls_sheet(shell, qapp, name, phone, opened)
             yield from _plane_two(win, qapp, kind, name, phone)
             yield from _side_views(win, qapp, kind, name, phone)
+            yield from _planes_strip(win, qapp, name, phone)
             # On the nanowell and tracked datasets only: on the others the Nanowells and Tracking pages show their
             # empty states, and the pages opened over them would be measured as pages with nothing to show. Not where
             # the sheet's own walk runs, which opens these pages and every other page's besides.
@@ -270,6 +272,38 @@ def _side_views(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     wait_for_side_views(qapp, lambda: side_inputs(ctx, name), before, name)
     yield name + SIDE_STOP
     box.click()
+#: The suffix of the stop the tour yields on a whole-volume dataset once the Cell Browser's *Tiles show* is *Planes strip* and
+#: Generate has been pressed (a strip tile, and the band with the choice in it, appear only after that press).
+STRIP_STOP = " ▸ Planes strip"
+
+
+def _planes_strip(win, qapp, name: str, phone: bool) -> Iterator[str]:
+    """On a whole-volume dataset, the Cell Browser with *Tiles show* set to *Planes strip* through its own control and the
+    gallery generated, yielded as ``"Image Browser/Cell Browser ▸ Planes strip"``, then with its Controls sheet open on a phone.
+    The tour's datasets that are whole volumes (today ``tracked-volume``) hold images the Image Browser cannot find, so the stop
+    measures the page with the choice made and an empty gallery; a strip tile's own width on a phone is measured by
+    ``tests/test_cell_browser_tile_modes.py``. The choice is put back after, so the pages after it are measured as opened."""
+    if name != "Image Browser/Cell Browser":
+        return
+    from PySide6.QtWidgets import QComboBox
+
+    from review.data.volume_mask import is_volume
+    from review.features.image_browser.cell_browser import controller
+
+    ctx = win._review._ctx
+    if not is_volume(ctx):
+        return
+    widget = ctx.widgets.get_or_none("_cell_browser_tiles_show")
+    combo = widget if isinstance(widget, QComboBox) else None if widget is None else widget.findChild(QComboBox)
+    assert combo is not None, f"{name}: a whole-volume dataset offers no Tiles show choice"
+    assert phone or widget.isVisibleTo(win), f"{name}: the Tiles show choice is not on the desk's band"
+    combo.setCurrentIndex(combo.findData("planes"))
+    controller.apply_filters(ctx, live_sync=True)
+    pump(qapp, 20, 450)
+    stop = name + STRIP_STOP
+    yield stop
+    yield from _controls_sheet(win._phone, qapp, stop, phone, None)
+    combo.setCurrentIndex(combo.findData("centre"))
     pump(qapp, 20, 300)
 
 

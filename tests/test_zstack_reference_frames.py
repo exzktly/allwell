@@ -125,6 +125,45 @@ def test_a_reference_frame_is_the_array_the_run_measures(member, label, block, b
     assert np.array_equal(np.asarray(got, dtype=np.float32), expected), (label, blank, phase)
 
 
+#: Whole-volume z blocks: every plane, and a range (the considered planes are the range's).
+VOLUME_BLOCKS = [
+    ("volume", {"handling": "volume", "planes_total": 5}),
+    ("volume_range", {"handling": "volume", "range_index": [1, 3], "planes_total": 5}),
+]
+
+
+def _volume_oracle(member, block, *, blank: bool, phase: bool):
+    """What a whole-volume run estimates its field from: ``pipeline.empty_well._load_image_source``, which reads a blank or a
+    plate sample as ``mean`` reduces it (``load_2d_reduced`` refuses ``volume``), a phase channel at its own sharpest plane."""
+    from pipeline.empty_well import _load_image_source
+
+    return _load_image_source((member.zip_path, member.zip_member), ZSpec.from_block(block), phase=phase, blank=blank)
+
+
+@pytest.mark.parametrize("phase", [False, True], ids=["fluor", "phase"])
+@pytest.mark.parametrize("blank", [True, False], ids=["blank", "own"])
+@pytest.mark.parametrize("label,block", VOLUME_BLOCKS, ids=[b[0] for b in VOLUME_BLOCKS])
+def test_a_whole_volume_runs_reference_frame_is_the_array_the_run_estimates_from(member, label, block, blank, phase):
+    expected = _volume_oracle(member, block, blank=blank, phase=phase)
+    ctx = _ctx(block, phase=phase)
+    got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=blank)
+    assert got is not None
+    assert np.array_equal(np.asarray(got, dtype=np.float32), expected), (label, blank, phase)
+    # The fixture tells the mean from page 0, the middle plane and the sharpest plane, so a read of any of those fails here.
+    others = [_stack()[k].astype(np.float32) for k in (0, 2, SHARP)]
+    if not phase:
+        assert not any(np.array_equal(expected, other) for other in others)
+    else:
+        assert np.array_equal(expected, _stack()[SHARP].astype(np.float32)), "a phase channel takes its own sharpest plane"
+
+
+def test_the_helper_reads_a_whole_volume_run_as_mean():
+    assert reference_read({"handling": "volume"}, 5, blank=True, phase=False) == ZRead("mean", planes=(0, 1, 2, 3, 4), acquisition=True)
+    assert reference_read({"handling": "volume", "range_index": [1, 3]}, 5, blank=False, phase=False) == \
+        ZRead("mean", planes=(1, 2, 3), acquisition=True)
+    assert reference_read({"handling": "volume"}, 5, blank=True, phase=True) is None      # its own sharpest plane
+
+
 def test_a_frame_without_a_handling_is_page_zero_as_before(member):
     ctx = _ctx({"handling": None}, phase=False)
     got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=True)

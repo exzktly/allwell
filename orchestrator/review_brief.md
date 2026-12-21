@@ -32,3 +32,6 @@ tests/test_deferred_imports.py, tests/test_hardcoded_tokens.py, tests/test_manua
 
 ## Temp directories (rule after 2026-12-21)
 Every scripts/test.sh run passes `--basetemp=<your scratch dir>/bt-<n>` (a fresh n per run). Never delete anything under /tmp/pytest-of-root: those directories belong to other workers' running tests. If the disk fills, delete only directories under your own scratch dir.
+
+## Memory gate (rule after 2026-12-21)
+Every test run goes through `/tmp/claude-0/s/965629431244/scratchpad/gate.sh scripts/test.sh …`, with `--heavy` before scripts/test.sh for the every-page tour, --ui, the GL lane, any `-m ""` full-app file or a whole lane. At most two runs at a time container-wide, heavy takes both, and nothing starts under 4 GB free. Never run tests outside it.

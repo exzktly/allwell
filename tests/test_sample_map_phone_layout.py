@@ -151,8 +151,13 @@ def _settle(ctx, qtbot, *, timeout_ms: int = 3000) -> None:
     root = ctx.widgets.get("_sample_map_layers").parentWidget()
 
     def snapshot():
-        return [(w.geometry().getRect(), w.isVisible())
-                for w in root.findChildren(QWidget)]
+        # The scroll area's bars are part of what has to hold still: it updates their range from the page's size in its
+        # own later turn, so the children's geometry can stand still for two polls while a bar still reads the range of
+        # an earlier layout (a horizontal range of 147 or 21 px was read that way under a loaded run, and 0 a moment on).
+        scroll = _scroll_over(ctx)
+        bars = [] if scroll is None else [(b.minimum(), b.maximum()) for b in
+                                          (scroll.horizontalScrollBar(), scroll.verticalScrollBar())]
+        return [(w.geometry().getRect(), w.isVisible()) for w in root.findChildren(QWidget)] + bars
 
     last = snapshot()
     steady = 0

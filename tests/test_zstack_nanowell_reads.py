@@ -492,8 +492,15 @@ def test_a_new_plane_empties_every_crop_store(montage_page):
     st.window_crops.add({site: {"": Crop(None, "", "cut at the old plane")}}, ["t0"])
     st.popout_crops[(site, "GFP")] = {"": Crop(None, "", "cut at the old plane")}
     st.fetching.add(("crops", site, ("", ZView.MEASURED)))
+    # A montage read is of no plane (``_crop_identity`` is None), so a step keeps waiting on it. The page's own build may
+    # still have one in flight here on a slow runner, which is why this asserts on the crop reads rather than on an
+    # empty set: the montage marker is added on purpose, and must survive.
+    montage = ("montages", ("A01", "t_a"), None)
+    st.fetching.add(montage)
     nwc.set_z_view(ctx, ZView("plane", 1))
-    assert not st.crops and not st.window_crops and not st.popout_crops and not st.fetching
+    assert not st.crops and not st.window_crops and not st.popout_crops
+    assert {key for key in st.fetching if key[0] != "montages"} == set()
+    assert montage in st.fetching
     assert nwc._crop_identity(st, "crops") == ("", ZView("plane", 1))
     assert nwc._crop_identity(st, "popout_crops") == (None, ZView("plane", 1))
     assert nwc._crop_identity(st, "montages") is None

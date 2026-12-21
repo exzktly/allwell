@@ -20,9 +20,12 @@ from core.safe import swallowed
 from review.features.image_browser.cell_browser.collect import (
     Criterion,
     SortKey,
+    absent_criteria,
     collect_cells,
+    gallery_source_wells,
+    no_match_sentence,
 )
-from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
+from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX, CellBrowserState
 from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, TILE_MODES, StripTile, shared_stretch
 from review.features.image_browser.cell_browser._tiles_load import gap_sentences
 from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget, rgb_to_pixmap
@@ -172,13 +175,17 @@ def _num(text: str) -> float | None:
 
 # ── run / page ───────────────────────────────────────────────────────────────
 
-def apply_filters(ctx, *, live_sync: bool = False) -> None:
+def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) -> None:
     """Collect the filtered cell set and load the first page of thumbnails.
 
     ``live_sync`` marks the automatic Split-View / gate re-collect paths (vs the
     explicit Generate button): on those, an empty timepoint/FOV include-list
     relaxes to "all" so a selection change isn't met with a silently-blank
-    gallery (see ``collect_cells``)."""
+    gallery (see ``collect_cells``).
+
+    *removed* is the sentences of the rows ``criteria_view.refresh_rows`` has just removed (``{"criteria_rows": [...],
+    "sort_rows": [...]}``), said with this collect's result (``rows_note``): on an empty gallery in place of the
+    generic hint, else after the count once the page has drawn (``say_note``)."""
     st = ctx.runtime.cell_browser.state
     if not live_sync:
         # Generate and the sidebar's Apply filters are hand-built buttons, not ACTION specs, so the binder does not
@@ -187,6 +194,8 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         binder = getattr(ctx.runtime.cell_browser, "binder", None)
         if binder is not None:
             binder.flush_text()
+    # A note held for a page this collect supersedes belongs to that page: this collect says its own (``say_note``).
+    st.pending_note = ""
     st.criteria = read_criteria(ctx)
     st.timepoints = read_timepoints(ctx)
     st.fovs = read_fovs(ctx)
@@ -218,6 +227,8 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     if len(cells) > MAX_TOTAL:
         cells = cells[:MAX_TOTAL]
     st.cells = cells
+    st.generated = True
+    st.generated_wells = {getattr(c, "well", None) for c in cells} - {None}
     st.loaded = 0
     st.unshown = {}
     st.side_lines = {}
@@ -235,11 +246,51 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         # include-list default), so the commonest reason for an empty gallery is
         # "nothing picked yet". Name the exact next click rather than leaving a
         # blank grid with no explanation.
-        _set_status(ctx, _empty_gallery_hint(st))
+        _set_status(ctx, rows_note(ctx, st, removed) or _empty_gallery_hint(st))
         _set_apply_busy(ctx, False)
         return
     _set_apply_busy(ctx, True)
     load_next_page(ctx)
+    say_note(ctx, rows_note(ctx, st, removed))
+
+
+def reset_for_dataset(ctx) -> None:
+    """A dataset was loaded: the gallery is the previous dataset's, so make the page a fresh one.
+
+    The gallery half; ``criteria_view.reset_for_dataset`` (the registered ``on_dataset_loaded`` hook) runs this and
+    then resets the sidebar's rows.
+
+    ``CellBrowserState`` is built once, with the tab, so without this a load left the old cells, their count, the
+    criteria, pickers, sort and source of the last Generate, and ``generated`` standing, and an edit landing in the new
+    dataset (``redraw_outlines``, which collects again with those stored filters when ``generated`` is set) filled the
+    gallery with cells nobody asked for. After this the gallery is empty, the count and the empty-state hint are those
+    of a page never generated, the buttons are enabled, and nothing collects until Generate. A page in flight is
+    superseded (the loader is cancelled and the generation moves on) so its tiles are dropped, not added to the new
+    gallery. What the user staged on the display controls (``want_*``: boundaries, Raw/Corrected, spot counts, per page)
+    is a preference, not a fact about the dataset, and is kept; the Source goes back to Criteria and the criteria and
+    sort rows are removed without a word (they named the old dataset's properties, and a row re-targeted to the new dataset's first property would
+    keep its bounds on a different measurement); the next Generate applies it as before. A page not built
+    yet has nothing to reset.
+    """
+    cb = ctx.runtime.cell_browser
+    old = cb.state
+    if old is None:
+        return
+    fresh = CellBrowserState()
+    for name in ("want_boundaries", "want_tophat", "want_spot_counts", "want_page_size"):
+        setattr(fresh, name, getattr(old, name))
+    cb.state = fresh
+    loader = getattr(cb, "loader", None)
+    if loader is not None:
+        loader.cancel()
+    cb.gen = (cb.gen or 0) + 1              # a tile still on its way carries the old generation and is dropped
+    cb.extent_by_channel = {}
+    from review.core.cell_sets import set_browsing
+    set_browsing(ctx, None)
+    _clear_grid(ctx)
+    _set_apply_busy(ctx, False)
+    _update_count(ctx)
+    _sync_empty_state(ctx)
 
 
 def load_next_page(ctx) -> None:
@@ -365,7 +416,9 @@ def on_page_finished(ctx, payload: dict) -> None:
     # clobber the empty-gallery hint on the no-cells path, which never gets here.)
     st = ctx.runtime.cell_browser.state
     # The same sentence as the count label, so the two cannot disagree about the total.
-    _set_status(ctx, count_text(st) + ".")
+    # A note that arrived while the page was drawing (a removed row, ``say_note``) is said after the count, once.
+    note, st.pending_note = st.pending_note, ""
+    _set_status(ctx, count_text(st) + "." + (" " + note if note else ""))
     st.loading_page = False
     refresh_controls(ctx)
     _set_apply_busy(ctx, False)
@@ -452,29 +505,44 @@ def _sync_empty_state(ctx) -> None:
 
 
 def redraw_outlines(ctx, well: str) -> None:
-    """A saved or withdrawn mask edit of *well*: compose the thumbnails already loaded again, so their outlines are the
-    edited cells'.
+    """A saved or withdrawn mask edit of *well*: collect the gallery's cells again and compose the loaded thumbnails
+    again, so the cells are the edited well's and their outlines are the edited cells'.
 
-    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, so an edit made
-    afterwards shows only on a new Generate. This asks the worker for the loaded cells again (one batch, in their order,
-    under a new generation so a page still being composed is dropped) and leaves the cells, the count and the sort alone.
-    Nothing is done for a gallery not built, empty, or showing no cell of *well*.
+    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, and lists the cells
+    the well's rows held then, so an edit made afterwards (a cell erased, or its erasure withdrawn) shows only on a new
+    Generate. This collects with the criteria, pickers, sort and source of the last Generate (the cell collection reads
+    the held frame, which the landing has already replaced), keeps as many tiles loaded as the list's change in length
+    allows, and asks the worker for them in one batch under a new generation so a page still being composed is dropped.
+    Nothing is done for a gallery not built, one never generated, or one whose source wells do not include *well*.
+    The gallery may be empty (its last cell was just erased): that is what brings a withdrawn erase back.
     """
     cb = ctx.runtime.cell_browser
     st = cb.state
-    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None or st.loaded <= 0:
+    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None:
         return
-    shown = st.cells[:st.loaded]
-    if well not in {getattr(c, "well", None) for c in shown}:
+    if not (st.generated or st.loaded > 0) or well not in gallery_source_wells(ctx, st):
         return
-    # The flat field is asked for before anything is cleared: while it is being built the tiles on the page stay, with what the
-    # count line says of them, and the line adds that the page is waiting (``_flat_ready`` redraws then).
-    failed_before, st.flat_failed = st.flat_failed, False
-    flat = flat_plans(ctx, shown, lambda: redraw_outlines(ctx, well), REDRAW)
-    if flat is None:
-        st.flat_failed = failed_before
-        _update_count(ctx)
-        return
+    old = st.cells
+    cells = collect_cells(ctx, st.criteria, st.timepoints, st.fovs, st.sort_keys, live_sync=True)
+    kept = cells[:MAX_TOTAL]
+    loaded = _loaded_after_recollect(old, kept, st.loaded, st.page_size)
+    shown = kept[:loaded]
+    flat: dict = {}
+    if shown:
+        # The flat field is asked for before anything is changed or cleared: while it is being built the tiles and cells on
+        # the page stay, with what the count line says of them, and the line adds that the page is waiting (``_flat_ready``
+        # redraws then, collecting again).
+        failed_before, st.flat_failed = st.flat_failed, False
+        held = flat_plans(ctx, shown, lambda: redraw_outlines(ctx, well), REDRAW)
+        if held is None:
+            st.flat_failed = failed_before
+            _update_count(ctx)
+            return
+        flat = held
+    st.n_matched = len(cells)
+    st.generated_wells |= {c.well for c in cells}
+    st.cells = kept
+    st.loaded = loaded
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
@@ -482,6 +550,14 @@ def redraw_outlines(ctx, well: str) -> None:
     st.gaps = {}
     st.flat_applied = False     # the whole gallery is composed again, and says again what it was (flat_plans set flat_failed)
     st.flat_estimating = _estimates_a_field(flat)
+    _update_count(ctx)
+    if not shown:
+        # Nothing to compose, so no page is coming to re-enable the buttons or to say why the grid is empty.
+        st.loading_page = False
+        _set_apply_busy(ctx, False)
+        _set_status(ctx, rows_note(ctx, st, None) or _empty_gallery_hint(st))
+        _sync_empty_state(ctx)
+        return
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat,
                         tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
     st.loading_page = True
@@ -556,6 +632,26 @@ def _flat_ready(ctx) -> None:
             resumes[kind]()
 
 
+def _cell_identity(c) -> tuple:
+    return (c.well, c.fov, c.tp_token, str(c.nucleus_id))
+
+
+def _loaded_after_recollect(old_cells, cells, loaded: int, page_size: int) -> int:
+    """How many of the re-collected *cells* are loaded: the old count, changed only by the cells that left or joined
+    the gallery. A cell on screen that is no longer listed takes a tile away; a cell newly listed at a position inside
+    the old count adds one. A cell that merely moved (a reshape under a measurement sort) changes nothing, so a
+    re-sorted list never composes more tiles than were on screen. A gallery with no tile (emptied by an erase), or one
+    left with none, shows a first page of what is listed."""
+    old_ids = [_cell_identity(c) for c in old_cells]
+    new_ids = [_cell_identity(c) for c in cells]
+    now = set(new_ids)
+    before = set(old_ids)
+    gone = sum(1 for i in old_ids[:loaded] if i not in now)
+    joined = sum(1 for pos, i in enumerate(new_ids) if pos < loaded and i not in before)
+    count = min(len(cells), loaded - gone + joined) if loaded else 0
+    return count if count > 0 else min(len(cells), page_size)
+
+
 def _clear_grid(ctx) -> None:
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
     if grid is None:
@@ -586,6 +682,8 @@ def _edit_notice_suffix(ctx, st) -> str:
     from review.data.mask_source import edit_notice_line
 
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
+    if not wells and st.generated:                  # an emptied gallery still says which edit emptied it
+        wells = set(st.generated_wells)
     notice = edit_notice_line(ctx, sorted(w for w in wells if w))
     return f"  ·  {notice}" if notice else ""
 
@@ -664,6 +762,33 @@ def count_text(st) -> str:
     if matched > kept:
         return f"Showing {st.loaded} / {kept} cells (the first {kept:,} of {matched:,} matching, in sort order)"
     return f"Showing {st.loaded} / {kept} cells"
+
+
+def rows_note(ctx, st, removed: dict | None) -> str:
+    """The one status line about the rows: the criteria removals, then user ruling Q195's sentence per criterion on a
+    column no gallery well has, then the sort removals.
+
+    Q195 explains an empty gallery, so it is judged on what was collected: the criteria the last collect applied
+    (``st.criteria``, empty until a Generate, so a page opened before any Generate says nothing), only while that
+    collect left no cells (a gallery still showing cells is not empty, whatever the selection is now), and only with
+    the Source on Criteria (a gate or a saved set ignores the criteria)."""
+    removed = removed or {}
+    absent: list[str] = []
+    if not st.cells and not st.scatter_gate_mode and not st.saved_cells:
+        absent = [no_match_sentence(label) for label in absent_criteria(ctx, st.criteria)]
+    return " ".join([*removed.get("criteria_rows", ()), *absent, *removed.get("sort_rows", ())])
+
+
+def say_note(ctx, note: str) -> None:
+    """Put *note* on the status line now and, while a page is drawing, again after the count the finished page writes
+    (``on_page_finished``), which would otherwise replace it. Held on the state, so a dataset load (a fresh state)
+    drops it."""
+    if not note:
+        return
+    _set_status(ctx, note)
+    st = getattr(ctx.runtime.cell_browser, "state", None)
+    if st is not None and st.loading_page:
+        st.pending_note = note
 
 
 def _set_status(ctx, msg: str) -> None:

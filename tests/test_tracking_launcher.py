@@ -116,11 +116,29 @@ def test_a_folder_with_no_bundle_returns_2_and_names_the_bundle_stage(launcher, 
 
 
 def test_a_newer_format_returns_2_and_names_the_bundle_stage(launcher, tmp_path):
-    folder = _bundle(tmp_path, format_version=2)
+    folder = _bundle(tmp_path, format_version=3)
     assert launcher.main(["script.py", str(folder)]) == 2
     error = json.loads((folder / "launcher_error.json").read_text(encoding="utf-8"))
     assert error["stage"] == "bundle"
-    assert "format 2" in error["message"]
+    assert "format 3" in error["message"] and "(2)" in error["message"]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_formats_1_and_2_are_read(launcher, tmp_path, version):
+    """Row K9: a 2-D bundle is format 1 and a whole-volume one format 2; rules out a launcher that still stops at 1."""
+    manifest, rows = launcher.load_bundle(_bundle(tmp_path, format_version=version))
+    assert manifest["format_version"] == version and len(rows) == 6
+    assert launcher.SUPPORTED_BUNDLE_FORMAT == {1, 2}
+
+
+def test_a_volume_bundles_scale_is_one_positive_number_per_axis(launcher):
+    assert launcher._scale_of({"format_version": 2, "scale": [1.0, 2.0, 0.65, 0.65]}, 4) == [1.0, 2.0, 0.65, 0.65]
+    assert launcher._scale_of({"format_version": 2, "scale": None}, 4) is None
+    assert launcher._scale_of({"format_version": 1}, 3) is None
+    assert launcher._scale_of({"format_version": 1, "scale": [1.0, 2.0, 3.0]}, 3) is None     # a format 1 manifest has none to read
+    for wrong in ([1.0, 2.0, 0.65], [1.0, 0.0, 0.65, 0.65], [1.0, -2.0, 0.65, 0.65], [1.0, "2", 0.65, 0.65], "2.0"):
+        with pytest.raises(launcher.BundleError, match="scale"):
+            launcher._scale_of({"format_version": 2, "scale": wrong}, 4)
 
 
 @pytest.mark.skipif(LIBRARIES_PRESENT, reason="the libraries are installed here, so main would open a window")

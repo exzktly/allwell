@@ -1,4 +1,4 @@
-"""The harness fixture that fails a test leaving phone layout or the touch unit changed (CLAUDE.md §2, fast-lane rule 12).
+"""The harness fixture that fails a test leaving phone layout, the touch unit or the colour palette changed (CLAUDE.md §2, fast-lane rule 12).
 
 A fixture's own behaviour is only seen by running tests under it, so each case writes a small test file beside a conftest that
 re-exports the real fixtures from ``tests/conftest.py``, runs pytest on it in a subprocess, and reads the outcome. The wrong
@@ -90,3 +90,55 @@ def test_a_module_fixture_that_never_gives_phone_layout_back_fails_the_file(tmp_
             pass
     """)
     assert "test_case ended in phone layout" in out, out
+
+
+def test_a_test_that_leaves_the_grey_palette_on_fails_by_name_and_the_next_test_sees_the_baseline(tmp_path):
+    """The leak that reached ``test_tracking_editor_canvas.py``: ``apply_startup_palette`` / ``apply_theme("grey")`` from a
+    fixture that never applied blue again. The wrong implementations: a guard that checks only the layout switches (the
+    test would pass), and one that does not restore (``test_innocent`` would read grey)."""
+    out = _run(tmp_path, """
+        def test_leaks():
+            from ui import theme
+            theme.apply_theme("grey")
+
+        def test_innocent():
+            from ui import theme
+            assert theme.Colors.canvas == "#0B0F17", theme.Colors.canvas
+    """)
+    assert "ERROR test_case.py::test_leaks" in out and "test_case.py::test_leaks left the layout changed" in out, out
+    assert "Colors.canvas '#0B0F17' -> '#141618'" in out, out
+    assert "PASSED test_case.py::test_innocent" in out, out
+
+
+def test_a_module_fixture_holding_a_palette_is_not_reported_against_each_test_but_must_give_it_back(tmp_path):
+    out = _run(tmp_path, """
+        import pytest
+
+        @pytest.fixture(scope="module", autouse=True)
+        def grey():
+            from ui import theme
+            theme.apply_theme("grey")
+            yield
+            theme.apply_theme("blue")
+
+        def test_a():
+            pass
+
+        def test_b():
+            pass
+    """)
+    assert "PASSED test_case.py::test_a" in out and "PASSED test_case.py::test_b" in out, out
+    assert "left the layout changed" not in out and "ended in phone layout" not in out, out
+    out = _run(tmp_path, """
+        import pytest
+
+        @pytest.fixture(scope="module", autouse=True)
+        def grey():
+            from ui import theme
+            theme.apply_theme("grey")
+            yield
+
+        def test_a():
+            pass
+    """)
+    assert "test_case ended in phone layout" in out and "another palette (Colors.canvas '#0B0F17' -> '#141618'" in out, out

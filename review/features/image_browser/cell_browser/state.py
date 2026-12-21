@@ -60,7 +60,13 @@ class CellBrowserState:
     tile_mode: str = "centre"
     #: A page is being composed by the worker; "Load next" is greyed meanwhile.
     loading_page: bool = False
+    #: A status note (a removed row) to say after the count once the drawing page finishes (``controller.say_note``).
+    pending_note: str = ""
     cells: list[CellDescriptor] = field(default_factory=list)
+    #: Generate has run, so an empty ``cells`` is a result (an edit may bring a cell back), not a gallery never made.
+    generated: bool = False
+    #: The wells the generated cells came from, so a gallery an erase emptied still names the edit that emptied it.
+    generated_wells: set[str] = field(default_factory=set)
     loaded: int = 0
     #: Tiles that could not be drawn for a reason the loader named (``frame_notes``): sentence -> how many.
     unshown: dict[str, int] = field(default_factory=dict)

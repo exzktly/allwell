@@ -3704,6 +3704,8 @@ The image pages that draw the edited outlines say it too, for the wells they sho
 status line, the Image Table at the end of its status line after Generate, and the Cell Browser after the "Showing n / m cells"
 count. A page showing only unedited wells says nothing.
 
+A cell erased in the track editor is not a tile in the Cell Browser: the gallery leaves it out whichever source it lists from (criteria, scatter gates or a saved set), while the count line still says how many cells were removed ("1 removed"). Cells that failed only a quality, crop or gating check are still listed. Saving or withdrawing an erase in the editor updates an open gallery: the cell leaves it or comes back, and the count follows.
+
 To change the budget, set the environment variable `ALLWELL_ROW_CACHE_MB` before
 starting the app, for example `ALLWELL_ROW_CACHE_MB=8192 python allwell.py` for
 8 GB. `python tests/perf/bench_large_plate.py --dir <folder> --wells 24` writes a
@@ -9101,6 +9103,13 @@ is open in Motile Tracker or has a return waiting (this field's included), and f
    drops the return and writes nothing. A return left by an earlier session, or by closing All-Well, is offered again when
    the page is next built or the dataset is loaded.
 
+**A whole-volume run is sent in 3-D.** For a *Whole volume* run the field goes out as a stack of planes per timepoint and Motile Tracker
+shows and edits it in 3-D, with the distances between planes and pixels from the run's acquisition record (when the record states
+them; without them it is sent in voxels and the status line says so: `Sent in voxels: the acquisition record states no pixel size or Z step.`). A cell you redraw on another plane comes back as a correction of that plane, just as in the
+editor. A cell is applied whole or not at all: if any plane of it cannot be (a cell moved up the stack with a plane left empty between its old and new
+planes would be split), the whole cell is left as it was and the notice names it and says why. Motile Tracker needs the planes evenly spaced: a dataset cut to planes with no one spacing between them (for example planes 3, 5, 8)
+is refused with `Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5, 8.`, and the in-app editor still works on it.
+
 **A mask that comes back changed is imported.** A cell you redrew in Motile Tracker, a cell you added there and a cell you erased
 there become outline corrections, exactly as if you had made them in the editor: they are measured again from the raw images and
 count on every page. The return is compared with the outlines that were *sent*, so an outline you erased in All-Well before sending
@@ -9760,6 +9769,9 @@ actually looks like at the single-cell level.
   crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.
+- **Loading another dataset starts the page afresh.** The gallery is emptied (nothing is generated until you press **Generate**), the Source goes back to *Criteria* and the criteria and sort rows are removed, without a message, because they described the previous dataset's properties; the display controls you set (boundaries, Raw/Corrected, spot counts, page size) are kept.
+- **A criterion or sort key whose column is gone is removed.** If a ratio is deleted or renamed in the Ratios editor, or no well of the dataset has a column a criterion or sort key uses, that row is removed the next time you open the page (or, in Split View, the next time you change the well selection), and the status line says "Criterion on *column* removed: that column no longer exists." or "Sort on *field* removed: that column no longer exists.", naming the property the row showed (all of them in one line). Hiding groups or selecting wells that lack the column never removes a row. A row is never switched to another property.
+- **When the selected wells lack a criterion's column.** A criterion is kept while any well of the dataset has its column, so it can match nothing in the wells you selected. Then, when the criterion sets a minimum or maximum and the Source is *Criteria*, the status line says "No cells match: the selected wells have no *column* column." (when **Generate**, a Split View selection change or an edit comes up with no cells, and when you reopen the page while the gallery is empty; never before the first Generate), in the same line as any removal messages. A removal message that arrives while a page of cells is still drawing is shown again after the cell count, as "Showing … cells." followed by the message.
 - **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
   run measured, never a plane or projection chosen elsewhere in Review, and the count
   label says so on a second line, for example "Tiles show the measured image (max of

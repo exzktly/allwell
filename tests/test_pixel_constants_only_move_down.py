@@ -118,6 +118,10 @@ BUDGET: dict[str, int] = {
     "review/core/split_view.py": 1,
     "review/core/status_view.py": 2,
     "review/data/cell_crop.py": 1,
+    # ``MIN_STRIP_PX``: the thinnest a drawn image strip (a Z cut, which holds no text) is allowed to be, in screen pixels,
+    # before Z is stretched. A readability threshold for a picture, the kind the docstring says can stay; the module is
+    # Qt-free (``review/domain``) so it cannot measure a widget, and nothing in it is text.
+    "review/domain/side_views.py": 1,
     "review/features/barplot/_annotations.py": 1,
     "review/features/batch_export/bar_panel.py": 1,
     "review/features/batch_export/base_panel.py": 10,

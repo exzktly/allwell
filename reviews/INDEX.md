@@ -556,6 +556,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae0af9be03c61297a` | Fix slow-lane palette guard failures |
 | `agent-ae1222fed89032c3e` | G2 round 5 Opus review |
 | `agent-ae12469433e4f09dc` | Re-review V11 round 3 (Opus) |
+| `agent-ae17b50f1328b9050` | R18 fresh review (final) |
 | `agent-ae18b6d3cf13d828a` | Opus review order2 harness |
 | `agent-ae1e23b15e9e5fd48` | Implement V7 (Spatial in 3-D) |
 | `agent-ae1fe022d24b2a580` | Fix D1 round 2 (ARCHITECTURE) |

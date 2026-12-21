@@ -18,3 +18,5 @@ None new. Shipped sentences only re-documented (README).
 - ruff check .: clean.
 - Guard family as a set + test_deferred_imports, test_a_closed_shell_is_freed, the 4 ratchets, and the touched files (cell_browser ring, view_3d_window, view_3d_window_reads, view_3d_compute, side_views_page, feature_removal): 208 passed.
 - GL lane (Xvfb, ALLWELL_GL_REQUIRED=1, whole): 6 passed, 2 skipped (same as before the fix).
+- Fast lane (whole selection, ALLWELL_TEST_WORKERS=1, gate.sh --heavy) at e6a76efb9: DONE (passed), 22,227 of 22,227 — 22,182 passed, 45 skipped, 0 failed. Results: /tmp/allwell-test-reports/fast-e6a76efb9-20261221T224130Z.results.
+- Pushed: c3b20d28a..e6a76efb9 to zstack/r18 (the merge 86a2a4775 is included). bt-* scratch folders deleted.

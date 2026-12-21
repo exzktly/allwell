@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import shiboken6
-from PySide6.QtWidgets import QCheckBox, QLabel
+from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
 from review.domain import side_views as sv
@@ -47,9 +47,8 @@ def bind(**hooks) -> None:
 
 BUTTON_KEY = "_review_image_side_btn"
 MODE_KEY = "_review_image_side_mode"
-FOLLOW_KEY = "_review_image_side_follow"
 NOTE_KEY = "_review_image_side_note"
-ITEM_KEYS = ("_review_image_side_mode_item", "_review_image_side_follow_item")
+ITEM_KEYS = ("_review_image_side_mode_item",)
 CANVAS_KEY = "_review_image_side_canvas"
 
 #: The page's first status sentence, which side views replace with their own (the rest of the line — an edit notice, a scan
@@ -58,19 +57,20 @@ _DEFAULT_SENTENCE = re.compile(r"^Showing channel .*? with included cell boundar
 
 BUTTON_TIP = ("Show the XZ and YZ views through a crosshair: an XZ strip under the image and a YZ strip beside it. "
               "Click the image to move the crosshair.")
-FOLLOW_TIP = "Put the crosshair on the cell you select (a click in the Cell Browser, a plot or the table)."
 
 
 # ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
+def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, specs) -> None:
     """Build the page's side-views controls and canvas. *image_canvas* is the XY scroll area they replace while on; the side
-    canvas goes in its place in *inner_layout* (just before it, so the Z bar stays directly under whichever is shown)."""
+    canvas goes in its place in *inner_layout* (just before it, so the Z bar stays directly under whichever is shown).
+    *specs* are the page's band control specs (*Follow selected cell*), rendered into *band* and kept by *binder*."""
     from matplotlib.figure import Figure
 
     from review.domain.side_views import MODES
     from widgets import form_registry
     from widgets.canvas import make_canvas
+    from ui.controls.build import render_band
     from widgets.labeled_combo import unlabelled
 
     reg = ctx.widgets
@@ -88,12 +88,7 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
     mode_item.hide()
     reg.register(MODE_KEY, mode)
 
-    follow = QCheckBox("Follow selected cell", parent)
-    follow.setChecked(ri.side_follow)
-    follow.setToolTip(FOLLOW_TIP)
-    follow_item = band.add_scope("", follow)
-    follow_item.hide()
-    reg.register(FOLLOW_KEY, follow)
+    render_band(band, specs, binder, registry=reg)         # Follow selected cell: shown by its spec while side views are on
 
     note = QLabel(sv.PHONE_NOTE, parent)
     note.setProperty("textRole", "help")
@@ -109,7 +104,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
     reg.register(CANVAS_KEY, canvas)
 
     reg.register(ITEM_KEYS[0], mode_item)
-    reg.register(ITEM_KEYS[1], follow_item)
     # The 3-D view's button sits beside this one (the field in depth, in a window of its own), in a build that has it.
     _view_3d_entry.build(ctx, tools_row=tools_row, band=band, parent=parent)
 
@@ -124,12 +118,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
         with swallow("Side views: redrawing after the mode changed failed", level=logging.WARNING):
             redraw(ctx)
 
-    def follow_changed(on: bool) -> None:
-        ri.side_follow = bool(on)
-        ri.side_followed_nid = None            # the next redraw centres on the focused cell
-        with swallow("Side views: redrawing after Follow changed failed", level=logging.WARNING):
-            redraw(ctx)
-
     def phone_form(phone: bool) -> None:
         ri.side_phone = bool(phone)
         note_item.setVisible(bool(phone) and ri.side_views)
@@ -139,7 +127,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent) -> None:
 
     btn.toggled.connect(toggled)
     mode.currentIndexChanged.connect(mode_changed)
-    follow.toggled.connect(follow_changed)
     form_registry.register(note_item, phone_form, adapt_on_register=True)
     canvas.mpl_connect("button_press_event", lambda event: _on_click(ctx, event))
     canvas.mpl_connect("scroll_event", lambda event: _on_scroll(ctx, event))
@@ -198,7 +185,19 @@ def set_shown(ctx, on: bool) -> None:
     note = reg.get_or_none(NOTE_KEY)
     if note is not None and shiboken6.isValid(note):
         note.setVisible(on and ctx.state.review_image.side_phone)
+    binder = reg.get_or_none("_review_image_binder")
+    if binder is not None:
+        binder.refresh()                   # Follow selected cell is offered while the side views are shown
     apply_tool_lock(ctx)
+
+
+def follow_changed(ctx, on: bool) -> None:
+    """*Follow selected cell* was set (:class:`~review.features.preview.controls.ReviewImageStore` writes it)."""
+    ri = ctx.state.review_image
+    ri.side_follow = bool(on)
+    ri.side_followed_nid = None            # the next redraw centres on the focused cell
+    with swallow("Side views: redrawing after Follow changed failed", level=logging.WARNING):
+        redraw(ctx)
 
 
 # ── the controls follow the field ────────────────────────────────────────────────────────────────────────────────
@@ -301,14 +300,17 @@ def _fields_for_channel(ctx, well: str, fov: str, tp: str, channel: str) -> _Fie
     return _fields_from(ctx, well, fov, tp, raw_ref, fluor_ref, find(mask), depth, str(channel))
 
 
-def _flat_plan(ctx, f: _Fields, on_ready=None) -> tuple:
+def _flat_plan(ctx, f: _Fields, on_ready=None, owner=None) -> tuple:
     """``(token, field, per_plane, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
-    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``. *on_ready* runs when a build
-    that was started lands (the page's own redraw by default)."""
+    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``. While the field is being built,
+    *on_ready* is registered as *owner*'s waiter (``collect.flatfield_field_async``) and runs when the build lands; by default
+    that is the page's own redraw, as ``"page.strips"``."""
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
     channel = f.channel or str(ctx.state.channel.active_image_channel or "")
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, on_ready or (lambda: _on_flat_ready(ctx)))
+    if on_ready is None:
+        on_ready, owner = (lambda: _on_flat_ready(ctx)), "page.strips"
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, on_ready, owner)
 
 
 def _flat_failure(ctx, flat: tuple) -> str:
@@ -454,11 +456,13 @@ def stack_source(ctx, channel: str | None = None) -> StackSource | None:
                        str(channel) if other else active, tuple(lut), tuple(ri.tint_color), _HOOKS["focused_nucleus"](ctx), f)
 
 
-def flat_plan(ctx, src: StackSource, on_ready=None) -> tuple:
+def flat_plan(ctx, src: StackSource, on_ready=None, owner=None) -> tuple:
     """The ``image_browser.flat_plan`` service, GUI thread: ``(flat, failure)`` for *src* — *flat* is what :func:`read_stack` divides
     out (``(token, field, per_plane, pending)``, :data:`NO_FLAT` off the flat-field Stage), *failure* the reason a flat-field
-    build failed (``""`` when it did not). While ``flat[3]`` (pending) is true the field is being built and the read waits for it."""
-    flat = _flat_plan(ctx, src.fields, on_ready)
+    build failed (``""`` when it did not). While ``flat[3]`` (pending) is true the field is being built: *on_ready* is then
+    registered under *owner* and called once when the build lands (``collect.flatfield_field_async``), and the caller asks
+    again."""
+    flat = _flat_plan(ctx, src.fields, on_ready, owner)
     return flat, _flat_failure(ctx, flat)
 
 

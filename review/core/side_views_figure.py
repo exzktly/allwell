@@ -26,14 +26,16 @@ import numpy as np
 from review.domain import side_views as sv
 from ui import theme
 
-#: Pixels of margin around the axes, of the gap between the XY image and a strip, and the width the XZ tick labels take.
+#: Pixels of margin around the axes and of the gap between the XY image and a strip. The width the XZ tick labels take is
+#: measured (:func:`_tick_label_px`), not named.
 _PAD = 6
 _GAP = 8
-_TICK_W = 26
-#: The crosshair's gap at its centre, in screen pixels, and its line width.
-_CROSS_GAP_PX = 6
-_LINE_PX = 1
-_FOCUS_PX = 2
+#: Matplotlib's own default distance of a tick label from its tick (``ytick.major.pad``), in points; ``_style`` sets the tick
+#: length to 2 points.
+_TICK_LENGTH_PT = 2.0
+_TICK_PAD_PT = 3.5
+#: A focused cell's outline is this many times as thick as the others', which are one hairline.
+_FOCUS_WEIGHT = 2
 
 
 @dataclass(frozen=True)
@@ -60,13 +62,29 @@ def _px(points_dpi: float, px: float) -> float:
     return px * 72.0 / points_dpi
 
 
+def _hairline_px() -> float:
+    """One hairline, the thickness of every line the figure draws (``theme.Metrics.hairline``), in screen pixels."""
+    return float(theme.Metrics.hairline)
+
+
+def _tick_label_px(labels: list[str] | tuple[str, ...], dpi: float) -> float:
+    """The width, in pixels at *dpi*, the XZ strip's tick labels take left of the axes: the widest of *labels* set in the
+    figure's tick type size (``theme.PlotType.small``, in points), plus the tick and the gap to it. Measured with
+    matplotlib's own text layout, so it follows the type size rather than a number written beside it."""
+    from matplotlib.textpath import TextPath
+
+    widest_pt = max((TextPath((0, 0), str(t), size=theme.PlotType.small).get_extents().width for t in labels), default=0.0)
+    return (widest_pt + _TICK_LENGTH_PT + _TICK_PAD_PT) * dpi / 72.0
+
+
 def layout(width_px: float, height_px: float, region: sv.Region, depth: int, aspect: float | None,
-           um_per_plane: float | None, phone: bool) -> dict:
+           um_per_plane: float | None, phone: bool, dpi: float, tick_labels: list[str] | tuple[str, ...]) -> dict:
     """Where everything goes, in pixels of a *width_px* x *height_px* figure, and the stretch that fits: ``scale`` (screen
     pixels to an image pixel), ``plan`` (:class:`~review.domain.side_views.StretchPlan`), and the ``xy`` / ``xz`` / ``yz``
-    rectangles ``(left, top, width, height)`` from the figure's top-left. The stretch is chosen with the scale the figure ends
+    rectangles ``(left, top, width, height)`` from the figure's top-left. *dpi* and *tick_labels* size the margin the XZ
+    tick labels take (:func:`_tick_label_px`). The stretch is chosen with the scale the figure ends
     up at, so a strip that the figure shrinks is stretched again until it is at least the minimum thick (three passes)."""
-    left = _PAD + _TICK_W
+    left = _PAD + _tick_label_px(tick_labels, dpi)
     uw = max(1.0, width_px - left - _PAD)
     uh = max(1.0, height_px - 2 * _PAD)
     rw, rh = max(1, region.width), max(1, region.height)
@@ -106,7 +124,7 @@ def _outline(ax, cols, rows, labels: np.ndarray, *, included, focused, dpi: floa
             continue
         is_focus = nid == focused
         ax.contour(cols, rows, mask, levels=[0.5], colors=[focus_colour if is_focus else colour],
-                   linewidths=_px(dpi, _FOCUS_PX if is_focus else _LINE_PX))
+                   linewidths=_px(dpi, _hairline_px() * (_FOCUS_WEIGHT if is_focus else 1)))
 
 
 def _style(ax, *, ticks: bool) -> None:
@@ -151,7 +169,10 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     h, w = inp.rgb.shape[:2]
     cuts = inp.cuts
     region = (cuts.region if cuts is not None else region) or sv.whole(w, h)
-    lay = layout(fw, fh, region, max(1, inp.depth), inp.aspect, inp.um_per_plane, inp.phone)
+    d = max(1, inp.depth)
+    ticks = [0, d // 2, d - 1] if d > 2 else list(range(d))
+    labels = [str(int(inp.plane_numbers[i]) if inp.plane_numbers is not None and i < len(inp.plane_numbers) else i + 1) for i in ticks]
+    lay = layout(fw, fh, region, d, inp.aspect, inp.um_per_plane, inp.phone, dpi, labels)
     plan, scale = lay["plan"], lay["scale"]
     accent, ink = theme.Colors.accent, theme.Colors.cell_outline
 
@@ -162,11 +183,8 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     _style(ax_xy, ticks=False)
     ax_xz = ax_yz = None
     if cuts is not None:
-        d = max(1, inp.depth)
         a = plan.aspect
         zs = (np.arange(d) + 0.5) * a
-        ticks = [0, d // 2, d - 1] if d > 2 else list(range(d))
-        labels = [str(int(inp.plane_numbers[i]) if inp.plane_numbers is not None and i < len(inp.plane_numbers) else i + 1) for i in ticks]
         xs = np.arange(region.x0, region.x1)
         ys = np.arange(region.y0, region.y1)
         ax_xz = fig.add_axes(_rect(fw, fh, lay["xz"]), sharex=ax_xy)
@@ -180,9 +198,9 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
         ax_xz.set_yticklabels(labels)
         if cuts.xz_labels is not None:
             _outline(ax_xz, xs, zs, cuts.xz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
-        ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _LINE_PX))
+        ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _hairline_px()))
         if inp.plane is not None:
-            ax_xz.axhline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _LINE_PX))
+            ax_xz.axhline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _hairline_px()))
         if lay["yz"] is not None:
             ax_yz = fig.add_axes(_rect(fw, fh, lay["yz"]), sharey=ax_xy)
             ax_yz.imshow(_normalised(cuts.yz, inp.lut, inp.tint), extent=(0, d * a, region.y1 - 0.5, region.y0 - 0.5),
@@ -196,10 +214,10 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
             ax_yz.set_xticklabels(labels)
             if cuts.yz_labels is not None:
                 _outline(ax_yz, zs, ys, cuts.yz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
-            ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _LINE_PX))
+            ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _hairline_px()))
             if inp.plane is not None:
-                ax_yz.axvline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _LINE_PX))
-        _cross(ax_xy, cuts.x, cuts.y, region, _CROSS_GAP_PX / scale, accent, _px(dpi, _LINE_PX))
+                ax_yz.axvline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _hairline_px()))
+        _cross(ax_xy, cuts.x, cuts.y, region, theme.Spacing.sm / scale, accent, _px(dpi, _hairline_px()))
     if cuts is None and inp.message:
         left, top, bw, bh = lay["xz"]
         fig.text((left + bw / 2) / fw, 1.0 - (top + max(bh, 24) / 2) / fh, inp.message, ha="center", va="center",

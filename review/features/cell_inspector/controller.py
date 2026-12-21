@@ -89,7 +89,7 @@ def restore_saved(ctx, rec) -> None:
         ctx.notify.set_status(f"Could not restore “{rec.title}”: {collect.NOT_VOLUME_REASON}.")
 
 
-def saved_window(params: dict):
+def saved_window(params: dict) -> tuple[float, float] | object | None:
     """The brightness window a saved inspector was drawn in, as :func:`collect.read_cell`'s *lut*: its ``(lo, hi)`` when it was
     the channel's shared window, ``None`` (the crop's own, worked out again) when it was automatic, and the page's window for
     a record saved before the window was recorded."""

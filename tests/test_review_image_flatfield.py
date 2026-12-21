@@ -100,12 +100,16 @@ def test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pe
     monkeypatch.setattr(renderer, "z_frame", lambda *a, **k: ZFrame(None, 1, None, None, False, False))
     monkeypatch.setattr(renderer, "_decode_frame", lambda *a, **k: (np.full((16, 16), 5.0, np.float32), ""))
     asked = []
-    monkeypatch.setattr(renderer, "flatfield_field_async", lambda *a: asked.append(a[-1]) or (None, True))
+    # The redraw passes (…, on_ready, owner): the page's image waits under its own owner, so a second ask from it while
+    # the build is pending replaces its waiter rather than adding one.
+    monkeypatch.setattr(renderer, "flatfield_field_async", lambda *a: asked.append(a[-2:]) or (None, True))
     app._app_state.review_image.frame_cache = None
     renderer.refresh_review_image_ctx(ctx)
     assert asked, "the redraw never asked for the flat-field"
     assert app._app_state.review_image.frame_cache is None, "the frame drawn without the field was cached as the flat-field's"
     refreshed = []
     monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: refreshed.append(c))
-    asked[-1]()
+    on_ready, owner = asked[-1]
+    assert owner == "page.xy"
+    on_ready()
     assert refreshed == [ctx]

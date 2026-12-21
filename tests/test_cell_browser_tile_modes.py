@@ -904,3 +904,109 @@ def test_finishing_a_page_after_its_buttons_are_gone_raises_nothing(qtbot, page)
     ctx, _w = page
     shiboken6.delete(ctx.runtime.cell_browser.generate_btn)
     C._set_apply_busy(ctx, False)          # a page torn down while its last page composed: nothing to re-enable, and no error
+
+
+# ── what a held or estimating page says, and what a hold keeps ─────────────────────────────────────────────────────────
+
+def test_a_held_page_says_it_is_waiting_for_the_flat_field_until_it_lands(qtbot, page, monkeypatch):
+    # The Segmentation page started the build and the status line has moved on since: the count line is where the wait is said.
+    ctx, _w, release, collect = _held_build(page, monkeypatch)
+    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: None, "page.xy") == (None, True)
+    st = ctx.runtime.cell_browser.state
+    _choose(ctx, "planes")
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    label = ctx.widgets.get("_cell_browser_count_label")
+    assert st.flat_waiting is not None and C.FLAT_WAITING in label.text()
+    release.set()
+    qtbot.waitUntil(lambda: st.loaded == 2 and not st.loading_page and ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+    assert C.FLAT_WAITING not in label.text() and C.FLAT_APPLIED in label.text()
+
+
+def _stub_flat(monkeypatch, state, world):
+    """``flatfield_for_strips`` answering a built field of the frame's shape, or pending while ``state["pending"]``, or a field that
+    could not be built while ``state["fail"]``; ``state["ready"]`` is the callback the Cell Browser gave the build, to call when the
+    test lands it."""
+    field = np.ones(world.labels.shape[1:], np.float32)
+
+    def answer(ctx, channel, tp, well, on_ready, owner=None):
+        state["ready"] = on_ready
+        return (("field", 1, 0), None, False, True) if state["pending"] else (("field", 1, 1), None, False, False) if state.get(
+            "fail") else (("field", 1, 1), field, False, False)
+
+    monkeypatch.setattr(C, "flatfield_for_strips", answer)
+
+
+def test_a_redraw_held_for_the_flat_field_keeps_the_tiles_and_says_so_then_redraws(qtbot, page, monkeypatch):
+    ctx, _w = page
+    st = ctx.runtime.cell_browser.state
+    ctx.state.review_image.image_source = "flatfield"
+    state = {"pending": False, "fail": True}        # a field that cannot be built: the gallery says so, and a held redraw keeps it said
+    _stub_flat(monkeypatch, state, _w)
+    _choose(ctx, "planes")
+    before = _generate(qtbot, ctx)
+    qtbot.waitUntil(lambda: C.FLAT_FAILED in ctx.widgets.get("_cell_browser_count_label").text(), timeout=20000)
+    gen = ctx.runtime.cell_browser.gen
+    state["pending"] = True
+    C.redraw_outlines(ctx, "A01")
+    grid = ctx.runtime.cell_browser.grid
+    assert [grid.itemAt(i).widget() for i in range(grid.count())] == before, "the tiles stay on the page while it waits"
+    assert ctx.runtime.cell_browser.gen == gen, "nothing in flight was dropped for a redraw that has not started"
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert C.FLAT_WAITING in label and C.FLAT_FAILED in label, "the tiles shown are still raw, and the line still says so"
+    state["pending"], state["fail"] = False, False
+    state["ready"]()
+    qtbot.waitUntil(lambda: not st.loading_page and grid.count() == 2 and grid.itemAt(0).widget() not in before, timeout=20000)
+    qtbot.waitUntil(lambda: C.FLAT_APPLIED in ctx.widgets.get("_cell_browser_count_label").text(), timeout=20000)
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert C.FLAT_WAITING not in label and C.FLAT_FAILED not in label
+
+
+def test_a_gaussian_page_says_what_estimating_costs_while_it_loads(qtbot, page, monkeypatch):
+    ctx, _w = page
+    st = ctx.runtime.cell_browser.state
+    ctx.state.review_image.image_source = "flatfield"
+    monkeypatch.setattr(C, "flatfield_for_strips", lambda *a, **k: (("gaussian",), None, True, False))
+    _choose(ctx, "planes")
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    label = ctx.widgets.get("_cell_browser_count_label")
+    # Said the moment the page starts (the loader's results arrive through the event loop, which has not run yet).
+    assert C.FLAT_ESTIMATING in label.text()
+    assert f"about {C.GAUSSIAN_SECONDS_PER_FIELD} s a field and channel" in C.FLAT_ESTIMATING
+    qtbot.waitUntil(lambda: not st.loading_page and ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+    assert C.FLAT_ESTIMATING not in label.text() and C.FLAT_APPLIED in label.text()
+    C.redraw_outlines(ctx, "A01")                        # a mask edit composes the gallery again, estimating again
+    assert C.FLAT_ESTIMATING in label.text()
+    qtbot.waitUntil(lambda: not st.loading_page and ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+    assert C.FLAT_ESTIMATING not in label.text()
+
+
+def test_a_built_field_page_does_not_say_it_estimates(qtbot, page, monkeypatch):
+    ctx, _w = page
+    ctx.state.review_image.image_source = "flatfield"
+    _stub_flat(monkeypatch, {"pending": False}, _w)
+    _choose(ctx, "planes")
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    assert C.FLAT_ESTIMATING not in ctx.widgets.get("_cell_browser_count_label").text()
+    qtbot.waitUntil(lambda: ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+
+
+def test_a_load_next_held_beside_a_redraw_is_not_dropped_and_runs_first(monkeypatch):
+    calls = []
+    monkeypatch.setattr(C, "flatfield_for_strips", lambda ctx, channel, tp, well, on_ready, **_kw: (("field", 1, 0), None, False, True))
+    ctx, st = _cb_ctx("flatfield")
+    assert C.flat_plans(ctx, _cells(), lambda: calls.append("redraw"), C.REDRAW) is None
+    assert C.flat_plans(ctx, _cells(), lambda: calls.append("next 1"), C.LOAD_NEXT) is None
+    assert C.flat_plans(ctx, _cells(), lambda: calls.append("next 2"), C.LOAD_NEXT) is None    # pressed again: the same page
+    C._flat_ready(ctx)
+    assert calls == ["next 2", "redraw"] and st.flat_waiting is None
+
+
+def test_a_hold_from_before_a_dataset_load_is_not_carried_into_the_new_one(monkeypatch):
+    calls = []
+    monkeypatch.setattr(C, "flatfield_for_strips", lambda ctx, channel, tp, well, on_ready, **_kw: (("field", 1, 0), None, False, True))
+    ctx, st = _cb_ctx("flatfield")
+    C.flat_plans(ctx, _cells(), lambda: calls.append("old redraw"), C.REDRAW)
+    ctx.state.review_image.flatfield_generation = 1
+    C.flat_plans(ctx, _cells(), lambda: calls.append("new page"), C.LOAD_NEXT)
+    C._flat_ready(ctx)
+    assert calls == ["new page"]

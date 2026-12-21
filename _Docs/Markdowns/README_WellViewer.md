@@ -9790,8 +9790,11 @@ actually looks like at the single-cell level.
   views divide the flat field out of every plane, as the XY image and the Side views do, and the count says "Each plane is
   divided by the flat field, as on the Segmentation page's Flat-field Stage."; the Stage is the one you generated with until
   you press **Generate** again, so **Load next** never mixes divided and undivided tiles. *Centre plane* tiles are not divided.
-  While that field is still being built the page waits (the status line says so, and **Generate** stays pressable) rather
-  than draw undivided planes, and a field that cannot be built is said after the count. On a dataset measured as a whole
+  While that field is still being built the page waits rather than draw undivided planes: the count says "Waiting for the
+  flat field…", **Generate** stays pressable, and tiles already on the page stay. A field that cannot be built is said after
+  the count. With the *gaussian* method each plane's own field is estimated as the tiles are drawn, which is slow (about 11 s
+  for each channel of a field of 11 planes of 2,048 × 2,048), so while such a page loads the count says "Estimating each
+  plane's own flat field: about 11 s a field and channel." On a dataset measured as a whole
   volume the *basic* and *empty well* fields are built as the run built them, from frames reduced by the mean of their
   planes (a phase channel's at its own sharpest plane). A channel whose image lacks some of the planes a
   tile shows is said there too (`GFP has no image on planes 3, 7.`) and its squares on those planes are black.

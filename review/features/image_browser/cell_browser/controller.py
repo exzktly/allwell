@@ -222,7 +222,7 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.unshown = {}
     st.side_lines = {}
     st.gaps = {}
-    st.flat_failed, st.flat_applied, st.flat_waiting = False, False, None
+    st.flat_failed, st.flat_applied, st.flat_waiting, st.flat_estimating = False, False, None, False
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
     _clear_grid(ctx)
     _sync_empty_state(ctx)
@@ -250,13 +250,15 @@ def load_next_page(ctx) -> None:
     page = st.cells[st.loaded:st.loaded + st.page_size]
     start = st.loaded
     loader = ctx.runtime.cell_browser.loader
-    flat = flat_plans(ctx, page, lambda: load_next_page(ctx))
+    flat = flat_plans(ctx, page, lambda: load_next_page(ctx), LOAD_NEXT)
     if flat is None:
-        # Held until the flat-field has been built (`_flat_ready` loads the page then; the status line says it is building).
+        # Held until the flat-field has been built (`_flat_ready` loads the page then; the count line says it is waiting).
         # Generate is given back meanwhile, so a build that never lands for this page (a dataset load drops it) cannot leave
         # the page with no way to start again.
         _set_apply_busy(ctx, False)
+        _update_count(ctx)
         return
+    st.flat_estimating = _estimates_per_plane(flat)
     loader.load_page(page, start, list(st.channels_on),
                      st.show_boundaries, ctx.runtime.cell_browser.gen,
                      use_tophat=st.use_tophat, tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
@@ -355,6 +357,7 @@ def on_page_finished(ctx, payload: dict) -> None:
         ctx.runtime.cell_browser.state.flat_failed = True
     if payload.get("flat_divided"):
         ctx.runtime.cell_browser.state.flat_applied = True
+    ctx.runtime.cell_browser.state.flat_estimating = False
     _update_count(ctx)
     # Clear the "Loading cells…" status the busy-flag set — a finished page must
     # not leave the status bar stuck mid-load. (``_set_apply_busy(False)`` only
@@ -464,29 +467,40 @@ def redraw_outlines(ctx, well: str) -> None:
     shown = st.cells[:st.loaded]
     if well not in {getattr(c, "well", None) for c in shown}:
         return
+    # The flat field is asked for before anything is cleared: while it is being built the tiles on the page stay, with what the
+    # count line says of them, and the line adds that the page is waiting (``_flat_ready`` redraws then).
+    failed_before, st.flat_failed = st.flat_failed, False
+    flat = flat_plans(ctx, shown, lambda: redraw_outlines(ctx, well), REDRAW)
+    if flat is None:
+        st.flat_failed = failed_before
+        _update_count(ctx)
+        return
     cb.gen = (cb.gen or 0) + 1
     st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
     st.side_lines = {}
     st.gaps = {}
-    st.flat_failed = st.flat_applied = False        # the whole gallery is composed again, and says again what it was
-    flat = flat_plans(ctx, shown, lambda: redraw_outlines(ctx, well))
-    if flat is None:
-        return
+    st.flat_applied = False     # the whole gallery is composed again, and says again what it was (flat_plans set flat_failed)
+    st.flat_estimating = _estimates_per_plane(flat)
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat,
                         tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
     st.loading_page = True
-    refresh_controls(ctx)
+    _update_count(ctx)          # the line says again what the tiles being composed are (a wait it said is over)
 
 
-def flat_plans(ctx, cells, resume) -> dict | None:
+#: What a page held for a flat-field build does when the build ends (``st.flat_waiting``'s keys), in the order they run.
+LOAD_NEXT, REDRAW = "load_next", "redraw"
+
+
+def flat_plans(ctx, cells, resume, kind: str = LOAD_NEXT) -> dict | None:
     """The flat-field a page of strips or side views divides out of each raw plane, ``{(well, timepoint, channel): (field,
     per_plane)}`` (``{}`` when nothing is divided), found on the UI thread because building the field is the XY image's own
     (``review_image.collect.flatfield_for_strips``, which the side views use too). Only the flat-field Stage, only raw planes, only
     the strip and side-view tiles: a Centre plane tile is the image the page asks for as before.
 
-    ``None`` while a field is still being built: the page is held (*resume*, kept as ``st.flat_waiting`` with the dataset generation
-    it was held for) and *resume* runs when the build ends, so no tile is drawn undivided and unsaid. A field that cannot be built sets ``st.flat_failed`` (as does a field the loader
+    ``None`` while a field is still being built: the page is held and *resume* runs when the build ends, so no tile is drawn
+    undivided and unsaid. ``st.flat_waiting`` keeps the dataset generation the page was held for and one *resume* per *kind*
+    (:data:`LOAD_NEXT`, :data:`REDRAW`), so a Load next held while a mask edit asks for a redraw is not dropped (``_flat_ready``). A field that cannot be built sets ``st.flat_failed`` (as does a field the loader
     could not divide out, ``flat_refused``), and a page the loader divided sets ``st.flat_applied`` (``flat_divided``); the count
     line says both, and both stay set for the gallery (only Generate and a redraw of every tile clear them), since the tiles they
     describe stay on the page. The Stage is the one frozen at Generate (``st.divide_flat``)."""
@@ -505,21 +519,40 @@ def flat_plans(ctx, cells, resume) -> dict | None:
                 st.flat_failed = True
     if pending:
         # Kept with the dataset it was held for: a build a dataset load drops still calls back, and this page is the old one's.
-        st.flat_waiting = (ctx.state.review_image.flatfield_generation, resume)
+        generation = ctx.state.review_image.flatfield_generation
+        held = st.flat_waiting
+        resumes = held[1] if held is not None and held[0] == generation else {}
+        st.flat_waiting = (generation, {**resumes, kind: resume})
         return None
     return plans
 
 
+def _estimates_per_plane(plans: dict) -> bool:
+    """Whether a page's flat-field plan estimates each plane's own field on the loader thread (the ``gaussian`` method), which the
+    count line says while the page loads, with what it costs (:data:`FLAT_ESTIMATING`)."""
+    return any(per_plane for _field, per_plane in plans.values())
+
+
 def _flat_ready(ctx) -> None:
-    """A flat-field build a page waited for ended: load the page, unless a dataset load came in between (the build ends then
-    too, ``review_image.collect.flatfield_field_async``), when the held page is the old dataset's and is dropped."""
+    """A flat-field build a page waited for ended: run what was held, unless a dataset load came in between (the build ends then
+    too, ``review_image.collect.flatfield_field_async``), when the held page is the old dataset's and is dropped.
+
+    Each kind runs once, Load next before a redraw: Load next advances the gallery and starts its page, and the redraw then
+    composes every tile shown under a new generation (which drops the page Load next started and composes its cells too, with
+    the mask as it stands then), so both asks are met with one composition of each tile. One resume per kind is all that
+    matters: Load next held twice asks for the same next page (nothing advanced while it was held), and a redraw composes the
+    whole gallery with every edit saved by the time it runs. A resume that finds a field still building holds itself again."""
     st = ctx.runtime.cell_browser.state
     held, st.flat_waiting = st.flat_waiting, None
     if held is None:
         return
-    generation, resume = held
-    if generation == ctx.state.review_image.flatfield_generation:
-        resume()
+    generation, resumes = held
+    if generation != ctx.state.review_image.flatfield_generation:
+        _update_count(ctx)
+        return
+    for kind in (LOAD_NEXT, REDRAW):
+        if kind in resumes:
+            resumes[kind]()
 
 
 def _clear_grid(ctx) -> None:
@@ -577,6 +610,17 @@ def _tiles_note_line(ctx) -> str:
 STRIP_NOTE = "each tile shows the planes the cell occupies, plus one either side."
 
 
+#: Said after the count while a page is held until the flat field it divides out has been built.
+FLAT_WAITING = "Waiting for the flat field…"
+
+#: What estimating each plane's own flat field (the ``gaussian`` method) costs the loader for one channel of one field: measured
+#: at 11 s (11.0 to 11.2 s over two runs) on 11 planes of 2,048 x 2,048 on a four-CPU container, about 10x what one field from
+#: the mean of the planes costs (1.2 s), the run's own rule for a whole-volume run (``pipeline.zstack_volume._gaussian_fields``).
+GAUSSIAN_SECONDS_PER_FIELD = 11
+
+#: Said after the count while a page whose planes each estimate their own flat field loads.
+FLAT_ESTIMATING = f"Estimating each plane's own flat field: about {GAUSSIAN_SECONDS_PER_FIELD} s a field and channel."
+
 #: Said after the count when the flat-field the tiles should divide out could not be built.
 FLAT_FAILED = "The flat-field could not be built: the tiles show the raw planes."
 
@@ -592,6 +636,10 @@ def _tile_mode_suffix(st) -> str:
     if st.tile_mode == CENTRE:
         return ""
     parts = [STRIP_NOTE] if st.tile_mode == PLANES else [" · ".join(shared_stretch(list(st.side_lines.values())))]
+    if st.flat_waiting is not None:
+        parts.append(FLAT_WAITING)
+    if st.flat_estimating:
+        parts.append(FLAT_ESTIMATING)
     if st.flat_applied:
         parts.append(FLAT_APPLIED)
     if st.flat_failed:

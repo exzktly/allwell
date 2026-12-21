@@ -72,7 +72,11 @@ class CellBrowserState:
     flat_applied: bool = False      # some page of strips or side views was divided by the flat field (said after the count)
     #: The Segmentation page's Stage was Flat-field when Generate was pressed: strips and side views divide the flat field out.
     divide_flat: bool = False
-    flat_waiting: Any = None        # what loads the page that is held until the flat-field it divides out has been built
+    #: A page held until the flat-field it divides out has been built: ``(dataset generation, {kind: resume})``
+    #: (``controller.flat_plans``), ``None`` when nothing is held.
+    flat_waiting: Any = None
+    #: The page loading now estimates each plane's own flat field (``gaussian``), which the count line says with its cost.
+    flat_estimating: bool = False
 
     @property
     def remaining(self) -> int:

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from review.domain import side_views as sv
+from review.domain.scale_bar import bar_label
 from review.features.cell_inspector import inspector_compute as ic
 from ui import theme
 
@@ -30,7 +31,7 @@ _NOTE_STEP_IN, _NOTE_FOOT_IN = 0.17, 0.05
 #: The longest line of a sentence in the numbers row, in characters: a longer sentence goes on over the next line, so it stays
 #: inside :data:`FIG_W_IN` at ``PlotType.small``.
 _WRAP_CHARS = 56
-#: A saved picture's resolution (the card's *Save to Saved Plots*, the report's and the deck's repair all draw at it).
+#: A saved picture's resolution (the card's *Save to Saved Plots* and the headless report draw at it).
 SAVED_DPI = 200
 
 
@@ -139,7 +140,7 @@ def _draw_surface(fig, inp: InspectorInputs) -> bool:
     x0, y0, z0 = mid[0] - half, mid[1] - half, mid[2] - half
     ax.plot([x0, x0 + bar], [y0, y0], [z0, z0], color=theme.Colors.text_primary, linewidth=1.5)
     # a flat label in the axes' corner: a 3-D text's extent is not where it is drawn, and it is the bar's length that matters
-    ax.text2D(0.03, 0.97, ic.scale_bar_label(bar), transform=ax.transAxes, va="top", color=theme.Colors.text_secondary,
+    ax.text2D(0.03, 0.97, bar_label(bar), transform=ax.transAxes, va="top", color=theme.Colors.text_secondary,
               fontsize=theme.PlotType.small)
     ax._aw_scale_bar_um = bar
     return True
@@ -169,15 +170,16 @@ def _draw_areas(fig, areas: ic.PlaneAreas, centre_number: int | None) -> None:
 
 
 def _sentences(inp: InspectorInputs) -> list[str]:
-    """The numbers row's sentences under the values: the brightness rule (the Scatter popup's words), the field edge, the
-    track stepper's line and any extra."""
+    """The numbers row's sentences under the values: where the XY cut is (the viewer's choice, so not a run value), the
+    brightness rule (the Scatter popup's words), the field edge, the track stepper's line and any extra."""
     from review.data.cell_crop import window_sentence
 
     import textwrap
 
     data = inp.data
     brightness = [window_sentence(data.window_rule, data.channel)] if data.window_rule else []
-    said = brightness + ([ic.EDGE_NOTE] if data.at_edge else []) + list(inp.track_lines) + list(inp.extra)
+    centre = [n for n in (ic.centre_note(data),) if n]
+    said = centre + brightness + ([ic.EDGE_NOTE] if data.at_edge else []) + list(inp.track_lines) + list(inp.extra)
     return [line for sentence in said for line in textwrap.wrap(sentence, _WRAP_CHARS) or [""]]
 
 
@@ -255,7 +257,8 @@ def draw_inspector(fig, inp: InspectorInputs) -> dict:
 def export(inp: InspectorInputs) -> tuple[bytes, bytes]:
     """``(png, svg)`` of the picture a saved inspector is: drawn offscreen at :data:`FIG_W_IN` by :func:`figure_height_in` and
     :data:`SAVED_DPI`, with no hint and no track stepper's line (a picture has neither control), and both strips. The card's
-    *Save to Saved Plots*, the headless report and the deck's repair all call it, so the three pictures are one drawing."""
+    *Save to Saved Plots* and the headless report both call it, so the two pictures are one drawing; the PowerPoint deck places
+    the saved one as it is and draws nothing."""
     from matplotlib.figure import Figure
 
     still = replace(inp, show_hint=False, buttons_only=True, phone=False, track_lines=())

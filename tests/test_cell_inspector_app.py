@@ -459,22 +459,6 @@ def test_the_headless_report_draws_a_saved_inspector_and_names_a_cell_that_is_go
     assert gone.reason == "cell #1 of A01, field F001, t 0 is no longer in the segmentation"
 
 
-def test_the_decks_repair_draws_the_vector_from_the_data_and_keeps_nothing_for_a_cell_that_is_gone(world, monkeypatch):
-    from review.features.saved_plots import controller
-
-    rec, _filed = _save_through_the_button(world, monkeypatch)
-    kept = []
-    store = type("Store", (), {"attach_vector": lambda self, ctx, r, svg, persist=True: kept.append(svg) or True,
-                               "hold_vector": lambda self, ctx, r, svg: False})()
-    service = controller.render_service_for(world.ctx, rec.tab)
-    assert service is not None
-    assert controller._regenerate_with_service(world.ctx, store, rec, service) is True
-    assert len(kept) == 1 and kept[0].lstrip().startswith((b"<?xml", b"<svg"))
-    _delete_cell_1(world)
-    assert controller._regenerate_with_service(world.ctx, store, rec, service) is False
-    assert len(kept) == 1
-
-
 def test_on_a_phone_the_card_declares_its_form_and_the_sheet_scrolls_it_with_touch_sized_buttons(world, monkeypatch):
     """The phone form (``_card_phone``): buttons-only turning, no scroll inside the card (the sheet's is the one scroll: an
     inner one was a 107 px sliver of the sheet), and the one-glyph buttons at least the touch floor wide. The real shell is
@@ -605,7 +589,8 @@ def _flat_world(world, monkeypatch, pending_first=False, build_fails=False):
     field = np.linspace(0.5, 2.0, H5 * W5, dtype=np.float32).reshape(H5, W5)
     calls = []
 
-    def fake(ctx, channel, tp, well, on_ready):
+    def fake(ctx, channel, tp, well, on_ready, *, wait=False):
+        assert not wait, "the card waited for the field on the GUI thread"
         calls.append(on_ready)
         wait = pending_first and len(calls) == 1
         return ("field", 1, 1), (None if wait or build_fails else field), False, wait
@@ -649,17 +634,26 @@ def test_the_flat_field_stage_waits_for_the_field_and_draws_when_it_lands(world,
 
 
 def test_a_saved_flat_field_figure_is_drawn_with_the_field_by_the_report(world, monkeypatch):
-    from review.features.cell_inspector import controller
+    """The report builds the page's field on its own thread through the real ``flatfield_for_strips`` and starts no worker
+    build beside it (the build the card would wait for): one build, not two."""
+    from review.features.cell_inspector import controller, renderer
     from review.features.image_browser.review_image import collect as ri_collect
     from types import SimpleNamespace
 
-    field, calls = _flat_world(world, monkeypatch, pending_first=True)
-    built = []
+    field = np.linspace(0.5, 2.0, H5 * W5, dtype=np.float32).reshape(H5, W5)
+    built, started = [], []
+    monkeypatch.setattr(ri_collect, "_flatfield_setup", lambda *a, **k: (None, "key", "basic", "gfp", []))
     monkeypatch.setattr(ri_collect, "flatfield_field_for", lambda *a, **k: built.append(a) or field)
+    monkeypatch.setattr(ri_collect, "flatfield_field_async", lambda *a, **k: started.append(a) or (None, True))
+    drawn = []
+    real = renderer.export
+    monkeypatch.setattr(renderer, "export", lambda inp: drawn.append(inp) or real(inp))
     rec = SimpleNamespace(params={"well": CELL.well, "fov": CELL.fov, "tp": CELL.tp, "nucleus_id": CELL.nucleus_id,
                                   "channel": "gfp", "stage": "flatfield"})
     png, svg, reason = controller.render_saved(world.ctx, rec)
-    assert reason == "" and png and built                                   # pending on a worker is not waited for here: built in place
+    assert reason == "" and png and len(built) == 1 and started == []       # built in place, nothing started on a worker
+    # page 0 of the raw crop holds two values (0 outside the disc, 10 in it); divided by a field that varies it holds many
+    assert len(np.unique(drawn[0].data.intensity[0])) > 2
 
 
 def _scatter(world, monkeypatch, cells_drawn):
@@ -939,11 +933,11 @@ def test_the_channel_box_reads_the_cell_again_in_the_channel_chosen(world, monke
 def test_the_saved_parameters_carry_the_view_and_the_report_draws_the_saved_angle(world, monkeypatch):
     from review.features.cell_inspector import controller, renderer
 
+    world.ctx.state.review_image.image_source = "raw"
     card = _open(world)
     card.right_btn.click()
     card.neighbours_box.setChecked(True)
     _until(world, lambda: card._loaded is not None and card._loaded.with_neighbours, "the neighbours were read")
-    world.ctx.state.review_image.image_source = "raw"
     rec, filed = _save_through_the_button(world, monkeypatch)
     p = filed["params"]
     assert (p["azim"], p["elev"], p["show_neighbours"], p["stage"]) == (-15.0, 20.0, True, "raw")
@@ -963,19 +957,27 @@ def test_the_saved_picture_is_the_one_the_report_draws_from_the_same_parameters(
     assert reason == "" and png == filed["png"]                              # one drawing: no hint, no card-only line
 
 
-def test_the_decks_repair_asks_the_inspector_for_a_record_with_no_vector(world, monkeypatch):
+def test_the_deck_places_a_saved_inspector_as_saved_and_never_redraws_it(world, monkeypatch):
+    """Q204: an inspector record with no vector is placed as its picture. The deck's repair phase does not read the cell, does
+    not ask the inspector to draw it and does not snapshot the user's state for it; a tab's record beside it still is
+    repaired (the control: the filter is the inspector's, not every record's)."""
     from types import SimpleNamespace
 
+    from review.features.cell_inspector import controller as insp
     from review.features.saved_plots import controller as sp
 
     rec, _filed = _save_through_the_button(world, monkeypatch)
     rec = SimpleNamespace(**{**vars(rec), "svg_filename": "", "frames_filename": ""})
-    kept = []
-    store = type("Store", (), {"attach_vector": lambda self, ctx, r, svg, persist=True: kept.append((r.id, svg)) or True,
-                               "hold_vector": lambda self, ctx, r, svg: False, "persist": lambda self, ctx: None})()
-    monkeypatch.setattr(sp, "_LiveState", lambda ctx: SimpleNamespace(restore=lambda _ctx: None))
-    done = sp.regenerate_missing_vectors(world.ctx, store, [rec])
-    assert done == {rec.id} and kept and kept[0][1].lstrip().startswith((b"<?xml", b"<svg"))
+    asked, snapshots = [], []
+    monkeypatch.setattr(insp, "render_saved", lambda *a, **k: asked.append(a) or (b"", b"", "asked"))
+    monkeypatch.setattr(sp, "_LiveState", lambda ctx: snapshots.append(1) or SimpleNamespace(restore=lambda _ctx: None))
+    store = type("Store", (), {"persist": lambda self, ctx: None})()
+    assert sp.regenerate_missing_vectors(world.ctx, store, [rec]) == set()
+    assert asked == [] and snapshots == []
+    bars = SimpleNamespace(id="b1", tab="Bar Plots", title="Bars", svg_filename="", frames_filename="", params={})
+    monkeypatch.setattr(sp, "_card_for_tab", lambda *a: None)
+    assert sp.regenerate_missing_vectors(world.ctx, store, [rec, bars]) == set()
+    assert asked == [] and snapshots == [1]                                 # the tab's record entered the repair, the inspector's did not
 
 
 def test_dragging_hides_the_neighbours_wireframes_until_the_drag_ends(world):

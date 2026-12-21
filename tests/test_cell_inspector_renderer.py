@@ -118,3 +118,15 @@ def test_the_xy_plane_is_the_scatter_popups_drawing_of_the_centre_plane():
     want = grey_with_outline(data.intensity[page], data.window, outline(data.mask[page].astype(np.int32), 1),
                              theme.Colors.cell_outline)
     assert np.array_equal(renderer._xy_rgb(data), want)
+
+
+def test_the_runs_centroid_is_a_value_and_the_viewers_cut_is_a_sentence_below_them():
+    """The run's ``centroid_z_index`` (plane 5.6) differs from the plane the XY cut is drawn on (plane 3): the first is listed
+    under "Values from the run", the second is said in a sentence of its own after them, never as a run value."""
+    data = fx.cell(row={"volume_um3": 1234.4, "centroid_z_index": 4.6})
+    out = renderer.draw_inspector(Figure(figsize=(renderer.FIG_W_IN, 9.0)), _inputs(data))
+    assert ("Centroid (Z)", "plane 5.6") in out["rows"]
+    assert not any("plane 3" in value or "Centre" in label for label, value in out["rows"])
+    note = "XY cut on plane 3, the centre of the mask drawn."
+    text = out["text"]
+    assert note in text and text.index(note) > text.index("Centroid (Z)  plane 5.6")

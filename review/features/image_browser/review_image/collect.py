@@ -339,19 +339,24 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
     return None, True
 
 
-def flatfield_for_strips(ctx, channel: str, tp, well, on_ready) -> tuple:
+def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, *, wait: bool = False) -> tuple:
     """``(token, field, per_plane, pending)``: what the side-views strips divide each raw plane by on the flat-field Stage, so a strip
     shows the pixels the XY image shows (``review.domain.side_views.flatfielded`` does the dividing, on a worker).
 
     *token* names the field, for the strips' cache key: it changes when the method, its blank(s) or the built field do. A
     ``gaussian`` field is estimated from each plane itself (*per_plane*, no field here); ``none`` is no correction; the cached
     methods come from :func:`flatfield_field_async`, the one build the XY image shares, so *pending* is true while it is being built
-    (*on_ready* runs when it lands)."""
+    (*on_ready* runs when it lands). With *wait* (a caller with no event loop to land a build on: the headless report) a field
+    not yet cached is built **on the calling thread** by :func:`flatfield_field_for` instead, so nothing is started on a worker
+    and *pending* is false."""
     _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well)
     if mode in ("", "none"):
         return ("none",), None, False, False
     if mode == "gaussian":
         return ("gaussian",), None, True, False
+    if wait:
+        field = flatfield_field_for(ctx, channel, None, tp, well)
+        return ("field", key, id(field)), field, False, False
     field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready)
     return ("field", key, id(field)), field, False, bool(pending)
 

@@ -117,6 +117,12 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
 
     (load_more,) = render_actions([s for s in controls.SPECS if s.id == "load_next"], binder, registry=reg)
     ctrl.add_action(load_more)
+    # Inspect cell: the focused cell in the Cell Inspector, shown only where it can open (whole volume, a cell focused).
+    (inspect,) = render_actions([s for s in controls.SPECS if s.id == "inspect_cell"], binder, registry=reg)
+    ctrl.add_action(inspect)
+    for signal in (ctx.bus.focused_cell_changed, ctx.bus.dataset_loaded):       # what it is shown for
+        signal.connect(weak_ctx_slot(ctx, lambda c, *_a: ctl.refresh_controls(c)))
+    binder.refresh()
 
     # Generate: the display controls (channels / LUT / color / source /
     # boundaries) only *stage* their state; pressing Generate re-composites the

@@ -56,9 +56,13 @@ def open_inspector(ctx, cell: FocusedCell, *, view: dict | None = None) -> bool:
     previous = inspector_service.inspector(ctx).tabWidget("detail") if ctx.widgets.has(inspector_service.KEY) else None
     replaced = previous if previous is not None and previous is not card else None
     card.set_replaced(replaced)
+    asked = card.st.request
     set_focused_cell(ctx, cell)                       # the card follows the focus (Q203): this is what shows the cell
-    if card.cell != cell:
-        card.show_cell(cell)                          # a focus already on *cell* emits nothing: ask for it here
+    if card.st.request == asked and (card.cell != cell or view):
+        # Nothing was read: a focus already on *cell* emits nothing, and a card not yet on the Detail tab does not follow
+        # it. A saved view (Restore) is read even for the cell on show, or the card would keep its old channel and angle
+        # drawn under controls that say the saved ones.
+        card.show_cell(cell)
     return inspector_service.show_detail(ctx, card, ic.title(cell.nucleus_id), fill=True)
 
 
@@ -85,6 +89,24 @@ def restore_saved(ctx, rec) -> None:
         ctx.notify.set_status(f"Could not restore “{rec.title}”: {collect.NOT_VOLUME_REASON}.")
 
 
+def saved_window(params: dict):
+    """The brightness window a saved inspector was drawn in, as :func:`collect.read_cell`'s *lut*: its ``(lo, hi)`` when it was
+    the channel's shared window, ``None`` (the crop's own, worked out again) when it was automatic, and the page's window for
+    a record saved before the window was recorded."""
+    from review.data.cell_crop import AUTO_WINDOW, SHARED_WINDOW
+
+    rule, window = params.get("window_rule"), params.get("window")
+    if rule == AUTO_WINDOW:
+        return None
+    if rule == SHARED_WINDOW:
+        try:
+            lo, hi = (float(v) for v in window)
+        except (TypeError, ValueError):
+            return collect.PAGE_WINDOW
+        return lo, hi
+    return collect.PAGE_WINDOW
+
+
 def render_saved(ctx, rec) -> tuple[bytes, bytes, str]:
     """``(png, svg, reason)`` of saved inspector *rec*, drawn from the open dataset: ``reason`` is non-empty, and the pictures
     empty, when it cannot be."""
@@ -97,7 +119,8 @@ def render_saved(ctx, rec) -> tuple[bytes, bytes, str]:
     stage, channel = str(p.get("stage") or "raw"), str(p.get("channel") or "")
     show_neighbours = bool(p.get("show_neighbours"))
     flat = collect.flat_for(ctx, cell, channel, lambda: None, wait=True)[0] if stage == "flatfield" else None
-    loaded = worker.load(ctx, cell, channel, stage=stage, with_track=False, flat=flat, neighbours=show_neighbours)
+    loaded = worker.load(ctx, cell, channel, stage=stage, with_track=False, flat=flat, neighbours=show_neighbours,
+                         lut=saved_window(p))
     if isinstance(loaded, str):
         return b"", b"", loaded
     png, svg = renderer.export(renderer.InspectorInputs(

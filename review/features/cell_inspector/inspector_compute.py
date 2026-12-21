@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from review.domain.scale_bar import SCALE_BAR_UM, largest_bar
+
 #: A plane's state in the *Area on each plane* chart.
 OCCUPIED = "occupied"
 SKIPPED = "skipped"
@@ -31,8 +33,6 @@ NOT_OCCUPIED = "not occupied"
 MAX_FACES = 3000
 #: The neighbours drawn beside the cell: the ones that touch it most. More are left out, and the card says so.
 MAX_NEIGHBOURS = 6
-#: The longest scale bar the surface offers, in micrometres, tried in this order.
-SCALE_BAR_UM = (1, 2, 5, 10, 20, 50, 100)
 
 SPACING_UNKNOWN_SURFACE = "Scale not recorded: the surface is drawn with one voxel as one unit."
 BACK = "Back"
@@ -172,15 +172,10 @@ def mesh_extent(mesh: Mesh) -> tuple[float, float, float]:
     return float(span[0]), float(span[1]), float(span[2])
 
 
-def scale_bar_label(bar_um: int) -> str:
-    """The surface's scale-bar label, ``Scale bar: 5 µm``."""
-    return f"Scale bar: {int(bar_um)} µm"
-
-
 def scale_bar_um(extent_um: float) -> int:
-    """The longest of :data:`SCALE_BAR_UM` that is at most half of *extent_um* (the smallest when none is)."""
-    fit = [b for b in SCALE_BAR_UM if b <= extent_um / 2.0]
-    return fit[-1] if fit else SCALE_BAR_UM[0]
+    """The surface's bar: the longest round length (``review.domain.scale_bar``, the rule the Tracking film's bar follows) that
+    is at most half of *extent_um*, the shortest when none is."""
+    return largest_bar(lambda um: um <= extent_um / 2.0) or SCALE_BAR_UM[0]
 
 
 def neighbour_ids(mask: np.ndarray, others: np.ndarray, limit: int = MAX_NEIGHBOURS) -> tuple[list[int], int]:
@@ -231,8 +226,10 @@ def _number(value) -> float | None:
 
 def measurement_rows(data: CellData, areas: PlaneAreas) -> list[tuple[str, str]]:
     """``[(label, value)]`` of what the run wrote for the cell, in this order: the volume (µm³, else the voxel count labelled
-    as voxels), the planes it spans, its centre plane and each channel's mean. Rows the run did not write are left out, never
-    shown as zero. Nothing is computed from the mesh (no surface area, no sphericity)."""
+    as voxels), the planes it spans, its Z centroid (:func:`centroid_row`) and each channel's mean. Rows the run did not write
+    are left out, never shown as zero. Nothing is computed here: not from the mesh (no surface area, no sphericity), and not
+    the centre plane the picture is cut at, which the viewer works out from the mask it draws and says apart from these
+    (:func:`centre_note`)."""
     row = data.row
     rows: list[tuple[str, str]] = []
     vol = _number(row.get("volume_um3"))
@@ -249,8 +246,9 @@ def measurement_rows(data: CellData, areas: PlaneAreas) -> list[tuple[str, str]]
             rows.append(("Planes", f"{span[0]}–{span[1]} of {data.depth}"))
         else:
             rows.append(("Planes", f"{int(extent)} of {data.depth}"))
-    if 0 <= data.centre_page < len(data.plane_numbers):
-        rows.append(("Centre plane", str(data.plane_numbers[data.centre_page])))
+    centroid = centroid_row(row)
+    if centroid is not None:
+        rows.append(centroid)
     for channel, column in data.mean_columns:
         mean = _number(row.get(column))
         if mean is not None:
@@ -258,6 +256,29 @@ def measurement_rows(data: CellData, areas: PlaneAreas) -> list[tuple[str, str]]
     return rows
 
 
+def centroid_row(row: dict) -> tuple[str, str] | None:
+    """The run's Z centroid of the cell: ``centroid_z_um`` as ``Centroid (Z)  12.5 µm`` when the run knew the Z step, else
+    ``centroid_z_index`` (0-based on the acquisition axis, so shown as the plane number a person reads, index + 1, to one
+    decimal: ``plane 6.3``); ``None`` when the run wrote neither."""
+    um = _number(row.get("centroid_z_um"))
+    if um is not None:
+        return CENTROID, f"{um:,.1f} µm"
+    index = _number(row.get("centroid_z_index"))
+    if index is not None:
+        return CENTROID, f"plane {index + 1:.1f}"
+    return None
+
+
+def centre_note(data: CellData) -> str:
+    """Where the XY cut is, said apart from the run's values because the viewer chose it: ``XY cut on plane 5, the centre of
+    the mask drawn.``; ``""`` when the page is not one of the stack's."""
+    if 0 <= data.centre_page < len(data.plane_numbers):
+        return CENTRE_NOTE.format(plane=data.plane_numbers[data.centre_page])
+    return ""
+
+
+CENTROID = "Centroid (Z)"
+CENTRE_NOTE = "XY cut on plane {plane}, the centre of the mask drawn."
 RUN_VALUES = "Values from the run"
 EDGE_NOTE = "Cut at the field edge"
 TRACK_NO_CELL = "No cell at t {tp}."

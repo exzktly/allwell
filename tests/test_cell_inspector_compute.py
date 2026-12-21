@@ -6,6 +6,8 @@ and empty, planes 1 and 7 are outside it), and the pixel size is 0.65 (so an are
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -121,14 +123,15 @@ def test_measurements_show_only_what_the_run_wrote_and_never_a_surface_or_spheri
     d = fx.cell()
     areas = ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)
     rows = dict(ic.measurement_rows(d, areas))
-    assert rows["Volume"] == "1,234 µm³" and rows["GFP mean"] == "321.0" and rows["Centre plane"] == "3"
+    assert rows["Volume"] == "1,234 µm³" and rows["GFP mean"] == "321.0"
     assert not any(k.startswith(("Surface", "Sphericity")) for k in rows)       # rules out numbers computed from the mesh
+    assert "Centre plane" not in rows                                          # the viewer's choice of cut is not a run value
 
 
 def test_a_run_with_voxels_and_no_microns_labels_the_volume_in_voxels():
     d = fx.cell(row={"volume_vox": 5400.0})
     rows = dict(ic.measurement_rows(d, ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)))
-    assert rows == {"Volume (voxels)": "5,400", "Centre plane": "3"}            # no Volume (µm³), no mean the run did not write
+    assert rows == {"Volume (voxels)": "5,400"}                                 # no Volume (µm³), no mean the run did not write
 
 
 def test_planes_row_reads_the_span_only_when_the_run_agrees_with_the_mask():
@@ -144,3 +147,25 @@ def test_titles_and_hints():
     assert ic.subtitle("C04", "3", "12") == "C04 · field 3 · t 12"
     assert ic.hint(False).endswith("Drag to turn.") and ic.hint(True).endswith("Turn it with the buttons.")
     assert ic.track_position(11, 48) == "Frame 12 of 48" and ic.track_position(0, 3) == "Frame 1 of 3"
+
+
+def test_the_z_centroid_is_the_runs_column_not_the_plane_the_viewer_cuts_at():
+    """The fixture's mask is centred on page 2 (plane 3); the run's centroid says otherwise (a mask corrected since the run, or
+    a centroid between planes), so a row read from the mask and one read from the run differ."""
+    d = fx.cell(row={"centroid_z_um": 9.25})
+    rows = dict(ic.measurement_rows(d, ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)))
+    assert rows["Centroid (Z)"] == "9.2 µm"                                  # the run's micrometres, as written
+    d = fx.cell(row={"centroid_z_index": 4.6})
+    rows = dict(ic.measurement_rows(d, ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)))
+    assert rows["Centroid (Z)"] == "plane 5.6"                               # 0-based index 4.6 is plane number 5.6
+    d = fx.cell(row={"centroid_z_um": 9.25, "centroid_z_index": 4.6})
+    assert dict(ic.measurement_rows(d, ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)))["Centroid (Z)"] == "9.2 µm"
+    d = fx.cell(row={"volume_um3": 10.0})
+    assert "Centroid (Z)" not in dict(ic.measurement_rows(d, ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)))
+
+
+def test_the_plane_the_xy_cut_is_on_is_said_apart_from_the_runs_values():
+    d = fx.cell()
+    assert d.plane_numbers[d.centre_page] == 3
+    assert ic.centre_note(d) == "XY cut on plane 3, the centre of the mask drawn."
+    assert ic.centre_note(dataclasses.replace(d, centre_page=d.depth)) == ""          # a page off the stack names no plane

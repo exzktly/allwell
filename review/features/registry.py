@@ -1399,9 +1399,7 @@ def _features() -> list[FeatureDescriptor]:
                       "image_browser.show_cell": _svc_image_browser_show_cell,
                       # The flat-field the side views divide each plane by, for the cell inspector's flat-field Stage.
                       "image_browser.flatfield_for_strips": lambda: _import_attr(
-                          "review.features.image_browser.review_image.collect", "flatfield_for_strips"),
-                      "image_browser.flatfield_field_for": lambda: _import_attr(
-                          "review.features.image_browser.review_image.collect", "flatfield_field_for")},
+                          "review.features.image_browser.review_image.collect", "flatfield_for_strips")},
         ),
         FeatureDescriptor(
             name="Review CSV", group="Inspect", on_phone=False, icon="file-spreadsheet",

@@ -41,12 +41,20 @@ def row_of(ctx, cell) -> dict:
     return {} if not len(hit) else {str(k): v for k, v in hit.iloc[0].to_dict().items()}
 
 
-def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None = None) -> CellData | str:
+#: :func:`read_cell`'s *lut* when the caller passes none: the page's shared window for the channel, read there and then.
+PAGE_WINDOW = object()
+
+
+def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None = None, lut=PAGE_WINDOW) -> CellData | str:
     """``CellData`` for *cell* (a ``FocusedCell``) shown in *channel*, or a sentence saying why it cannot be drawn.
 
     *stage* is the page's Stage: ``corrected`` reads the run's corrected stack where it holds these planes (else the raw planes, and
     says so, :data:`~review.domain.side_views.RAW_STRIPS`); ``flatfield`` divides *flat* (``(field, per_plane, failed)`` from :func:`flat_for`)
-    out of every raw plane exactly as the side views do (``side_views.flatfielded``); anything else reads the raw planes."""
+    out of every raw plane exactly as the side views do (``side_views.flatfielded``); anything else reads the raw planes.
+
+    *lut* is the brightness window to draw in: a ``(lo, hi)`` shared window, ``None`` for the crop's own (automatic) one, or
+    :data:`PAGE_WINDOW` (the default) for the channel's shared window as the page holds it now. The card reads the page's
+    window on the GUI thread and passes it, so what it drew with is what it records."""
     from scipy import ndimage as ndi
 
     from pipeline.zstack import plane_number
@@ -99,7 +107,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
         note = FLATFIELD_FAILED if flat[2] else note
     crop = stack[:, r0:r1, c0:c1].astype(np.float32)
     lab = labels[:, r0:r1, c0:c1]
-    window, rule = display_window(crop, ctx.state.image_view.get_lut(channel))
+    window, rule = display_window(crop, ctx.state.image_view.get_lut(channel) if lut is PAGE_WINDOW else lut)
     um_per_px, um_per_plane = dataset_scale(ctx)
     row = row_of(ctx, cell)
     rows_have = set(row)
@@ -114,15 +122,14 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
 def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:
     """``((field, per_plane, failed), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the Segmentation
     page's side views use (the Image Browser's ``image_browser.flatfield_for_strips`` service). *pending* is true while the page's field
-    is being built on a worker (*on_ready* runs when it lands); with *wait* (the report, which has no event loop) the field is built on
-    the calling thread instead, so a caller never draws an uncorrected plane for a corrected one. Call it on the GUI thread unless
-    *wait*. ``(None, False)`` in a build without the Image Browser, which has no flat-field to apply."""
-    got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, default=None)
+    is being built on a worker (*on_ready* runs when it lands); with *wait* (the headless report, which has no event loop) the service
+    builds the field on the calling thread and starts nothing on a worker, so a caller never draws an uncorrected plane for a
+    corrected one. Call it on the GUI thread unless *wait*. ``(None, False)`` in a build without the Image Browser, which has no
+    flat-field to apply."""
+    got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, wait=wait,
+                             default=None)
     if got is None:
         return None, False
     token, field, per_plane, pending = got
-    if pending and wait:
-        field = ctx.features.query("image_browser.flatfield_field_for", ctx, channel, None, cell.tp, cell.well, default=None)
-        pending = False
     failed = not pending and field is None and not per_plane and token[0] == "field"     # a built-field method whose build gave nothing
     return (field, per_plane, failed), bool(pending)

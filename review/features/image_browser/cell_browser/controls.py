@@ -1,5 +1,10 @@
 """The Cell Browser's display controls as specs (``ui.controls``): Image (which stage the crops are cut from) and Per
-page on its band, Boundaries and Spot counts on its Display page, and *Load next* beside Generate.
+page on its band, Boundaries and Spot counts on its Display page, and *Load next* and *Inspect cell* beside Generate.
+
+*Inspect cell* opens the focused cell in the Cell Inspector (service ``cell_inspector.open``). It is shown only on a
+whole-volume dataset with a cell focused, and not at all in a build without the Cell Inspector. It is the gallery's visible
+way in: a tile's right-click menu offers the same, but a phone (a remote-desktop viewer) reaches a right-click only by a
+gesture nothing on screen announces. On a phone the band is the ⚙ Controls sheet, so the command is there.
 
 The display controls are *staged*: they change nothing on screen until Generate re-composites the gallery, so each is
 bound to a ``want_*`` field of ``CellBrowserState`` and :func:`controller.apply_filters` copies them to the settings the
@@ -27,6 +32,8 @@ SOURCE_TIP = ("Image stage cropped for each cell:\n"
 SPOT_TIP = ("Label each cell with the active channel's smFISH spot count "
             "(its <channel>_smfish_count). Sort by that metric to rank cells by count.")
 LOADING = "The next page is loading."
+INSPECT_CELL = "Inspect cell"
+INSPECT_TIP = "Open the focused cell in the 3-D inspector: its cuts, its surface and its area on each plane."
 NOTHING_MORE = "Every cell that matched is already shown."
 
 _FIELDS = {"cell_browser.boundaries": "want_boundaries", "cell_browser.spot_counts": "want_spot_counts",
@@ -107,6 +114,22 @@ class CellBrowserStore:
     def load_next(self) -> None:
         ctl.load_next_page(self.ctx)
 
+    def inspect_cell(self) -> None:
+        """Open the focused cell in the Cell Inspector."""
+        from review.core.cell_focus import focused_cell
+
+        cell = focused_cell(self.ctx)
+        if cell is not None:
+            self.ctx.features.query("cell_inspector.open", self.ctx, cell, default=False)
+
+
+def _can_inspect_focused(s: CellBrowserStore) -> bool:
+    """A cell is focused and the open dataset is one the Cell Inspector draws (a whole volume, in a build that has it)."""
+    from review.core.cell_focus import focused_cell
+
+    return focused_cell(s.ctx) is not None and bool(
+        s.ctx.features.query("cell_inspector.can_inspect", s.ctx, default=False))
+
 
 def _load_next_disabled(s: CellBrowserStore) -> str | None:
     if s.st.loading_page:
@@ -131,6 +154,9 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="load_next", kind=k.ACTION, label="Load next", place=k.band(), button=k.DEFAULT,
                 on_press=lambda s: s.load_next(), disabled=_load_next_disabled,
                 registry="_cell_browser_load_more_btn"),
+    ControlSpec(id="inspect_cell", kind=k.ACTION, label=INSPECT_CELL, place=k.band(), button=k.DEFAULT,
+                on_press=lambda s: s.inspect_cell(), visible=_can_inspect_focused, tooltip=INSPECT_TIP,
+                registry="_cell_browser_inspect_btn"),
 )
 
 

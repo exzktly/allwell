@@ -26,6 +26,9 @@ class Loaded:
     ends_early: bool = False
     #: Whether the neighbours were read (a read without them is redone when *Show neighbours* is turned on).
     with_neighbours: bool = True
+    #: The Stage the cell was read at (the page's when it was asked for): what a saved picture of it records, never the
+    #: page's Stage at the moment of saving.
+    stage: str = "raw"
 
 
 #: A neighbour is drawn as a wireframe, so a coarser mesh than the cell's own is enough.
@@ -54,13 +57,13 @@ def track_of(ctx, cell) -> tuple[tuple | None, bool]:
 
 
 def load(ctx, cell, channel: str, *, stage: str = "raw", with_track: bool = True, flat: tuple | None = None,
-         neighbours: bool = True, track: tuple | None = None) -> Loaded | str:
+         neighbours: bool = True, track: tuple | None = None, lut=collect.PAGE_WINDOW) -> Loaded | str:
     """The cell's data, surface, neighbours and track, or the sentence saying why it cannot be shown.
 
     *neighbours* false skips meshing the touching cells (up to six marching cubes) when *Show neighbours* is off. *track*, a
     ``(frames, ends_early)`` already read for this cell's track (the card's step along it), is used as it is rather than read
-    again from the well's files; the cell's place on it is found afresh."""
-    data = collect.read_cell(ctx, cell, channel, stage=stage, flat=flat)
+    again from the well's files; the cell's place on it is found afresh. *lut* is :func:`collect.read_cell`'s."""
+    data = collect.read_cell(ctx, cell, channel, stage=stage, flat=flat, lut=lut)
     if isinstance(data, str):
         return data
     mesh = ic.mesh_of(data.mask, data.um_per_px, data.um_per_plane)
@@ -71,4 +74,4 @@ def load(ctx, cell, channel: str, *, stage: str = "raw", with_track: bool = True
         track = track_of(ctx, cell)
     frames, ends_early = track if track is not None else (None, False)
     index = _index_in(frames, cell) if frames else None
-    return Loaded(data, mesh, meshes, left_out, frames, index, ends_early, neighbours)
+    return Loaded(data, mesh, meshes, left_out, frames, index, ends_early, neighbours, stage)

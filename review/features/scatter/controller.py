@@ -698,6 +698,8 @@ def update_tp_selection_display(ctx) -> None:
 
 #: The sentence for a cell the Scatter did not draw (``scatter.show_cell``). The cell is still focused.
 NOT_PLOTTED = "This cell is not plotted in Scatter: it is filtered out, or its well is not selected."
+#: The sentence for a cell whose id is not a number (``scatter.show_cell``): nothing is focused and nothing ringed.
+NO_CELL_ID = "This cell's id is not a number, so Scatter cannot find it."
 #: Said when *Show in Scatter* found the plot drawing one point per well and switched it to one per cell.
 SWITCHED_TO_CELLS = "Scatter now draws one point per cell, so the cell can be ringed."
 
@@ -705,7 +707,7 @@ SWITCHED_TO_CELLS = "Scatter now draws one point per cell, so the cell can be ri
 def show_cell(ctx, well: str, fov, tp, nucleus_id) -> str:
     """Service ``scatter.show_cell``, the inspector's *Show in Scatter*: focus the cell, show it on the Scatter and ring it; ``""`` when it is on the plot, else the sentence saying it is not."""
     if focus_cell(ctx, well, fov, tp, nucleus_id) is None:
-        return NOT_PLOTTED
+        return NO_CELL_ID
     outer = getattr(ctx.window, "_notebook", None)
     if outer is not None:
         outer.setCurrentByName("Plotting")

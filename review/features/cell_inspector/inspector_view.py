@@ -5,6 +5,14 @@ what the tab held (the Scatter popup, the track viewer) and *Back* puts that bac
 focused cell (``review.core.focus_state``, Q203): while it is the Detail tab's, focusing another cell anywhere shows that cell,
 read at the page's Stage and brightness as they are then, with the channel list of the open dataset.
 
+**Following the page (Q203).** While the card is the Detail tab's, it also follows the page's Stage, the channel's shared
+brightness window and the dataset's channel list: a change to the Stage or the channel list reads the cell again, and a
+change to the window draws the crop again in it (the crop is the cell's own, so no field is read for that). The window has a
+dozen writers across the Image Browser, the Scatter popup and the Cell Browser and none of them announces it, so the card
+compares what it asked for with the page every :data:`FOLLOW_MS` while it is visible (three small values; no read unless one
+moved) rather than depending on each writer remembering to tell it. A picture records the Stage and window it was *read at*
+(``worker.Loaded.stage``, ``CellData.window``), never the page's at the moment of saving.
+
 **Off the GUI thread.** A cell is read, meshed and its neighbours meshed on a worker (``worker.load``); a result for a cell that
 is no longer the one asked for is dropped (``state.request``). Turning the surface only changes the view angle and draws again;
 while a drag turns it the neighbours' wireframes are hidden, and drawn again when the drag ends. The neighbours are meshed only
@@ -22,7 +30,7 @@ import math
 import weakref
 
 import shiboken6
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from review.core.focus_state import FocusedCell
@@ -51,6 +59,8 @@ RESET_VIEW = "Reset view"
 SHOW_NEIGHBOURS = controls.SHOW_NEIGHBOURS
 SHOW_IN_SCATTER = "Show in Scatter"
 READING = "Reading the cell…"
+#: How often, in milliseconds, a visible card compares the page's Stage, window and channels with what it read at.
+FOLLOW_MS = 400
 PREVIOUS = "Previous timepoint"
 NEXT = "Next timepoint"
 
@@ -74,7 +84,12 @@ class CellInspectorCard(QWidget):
         self._gap: str = ""
         #: ``(frames, ends_early)`` of the track on show (``worker.track_of``), kept across the steps along it.
         self._track: tuple | None = None
+        #: ``(stage, channels, window)`` of the page when the cell on show was last asked for (:meth:`_page_view`).
+        self._asked: tuple | None = None
         self._build_ui()
+        self._follow = QTimer(self)
+        self._follow.setInterval(FOLLOW_MS)
+        self._follow.timeout.connect(self._follow_the_page)
         form_registry.register(self, self._apply_phone, adapt_on_register=True)
         self._follow_the_app()
 
@@ -206,6 +221,52 @@ class CellInspectorCard(QWidget):
         connect_for_window_life(self.ctx, bus.focused_cell_changed, _focus)
         connect_for_window_life(self.ctx, bus.dataset_loaded, _dataset)
 
+    def showEvent(self, event) -> None:  # Qt override
+        super().showEvent(event)
+        self._follow.start()
+        self._follow_the_page()                 # what changed while it was hidden
+
+    def hideEvent(self, event) -> None:  # Qt override
+        self._follow.stop()
+        super().hideEvent(event)
+
+    def _page_view(self) -> tuple:
+        """``(stage, channels, window)``: the page's Stage, the dataset's channels and the chosen channel's shared window now."""
+        from review.data.cell_crop import popup_channels
+
+        ctx = self.ctx
+        stage = str(getattr(ctx.state.review_image, "image_source", "raw") or "raw")
+        return stage, tuple(popup_channels(ctx)), ctx.state.image_view.get_lut(self.st.channel)
+
+    def _follow_the_page(self) -> None:
+        """Read the cell again when the page's Stage or channel list moved since it was asked for, or draw it again when only
+        the channel's shared window did (Q203). Nothing while the card is not the Detail tab's or shows no cell."""
+        if self.cell is None or self._asked is None or not self.on_show():
+            return
+        stage, channels, window = self._page_view()
+        asked_stage, asked_channels, asked_window = self._asked
+        if channels != asked_channels:
+            self._fill_channels()
+        if stage != asked_stage or channels != asked_channels:
+            self.reload()
+        elif window != asked_window:
+            self._rewindow(window)
+
+    def _rewindow(self, window) -> None:
+        """Draw the crop on show in the channel's shared *window* (``None``: its own), without reading the field again."""
+        from dataclasses import replace
+
+        from review.data.cell_crop import display_window
+
+        self._asked = (*self._asked[:2], window)
+        loaded = self._loaded
+        if loaded is None:
+            self.reload()                       # still reading: ask again with the new window
+            return
+        lo_hi, rule = display_window(loaded.data.intensity, window)
+        self._loaded = replace(loaded, data=replace(loaded.data, window=lo_hi, window_rule=rule))
+        self._redraw()
+
     def on_show(self) -> bool:
         """Whether the card is the inspector's Detail tab's widget now."""
         from review.core import inspector_service
@@ -224,7 +285,7 @@ class CellInspectorCard(QWidget):
         from review.data.volume_mask import is_volume
 
         self.st.request += 1                                    # a read still on its way is for the last dataset: dropped
-        self.cell, self._loaded, self._drawn, self._track, self._gap = None, None, None, None, ""
+        self.cell, self._loaded, self._drawn, self._track, self._gap, self._asked = None, None, None, None, "", None
         self.st.track_index = None
         self.figure.clear()
         self.canvas.draw_idle()
@@ -294,7 +355,8 @@ class CellInspectorCard(QWidget):
         self.st.request += 1
         request = self.st.request
         cell, channel, ctx = self.cell, self.st.channel, self.ctx
-        stage = str(getattr(ctx.state.review_image, "image_source", "raw") or "raw")
+        self._asked = self._page_view()
+        stage, _channels, lut = self._asked
         neighbours = bool(self.st.show_neighbours)
         track = self._track_for(cell)
         if track is None:
@@ -320,7 +382,7 @@ class CellInspectorCard(QWidget):
             self._landed(f"The cell could not be read: {text}")
 
         self._bridge = run_off_thread(
-            lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat, neighbours=neighbours, track=track),
+            lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat, neighbours=neighbours, track=track, lut=lut),
             on_done=_done, on_failed=_failed)
 
     def _flat_ready(self, request: int) -> None:
@@ -487,10 +549,15 @@ class CellInspectorCard(QWidget):
         self._top.set_offered(self.back_btn, False)
 
     def params(self) -> dict:
-        c = self.cell
-        return {} if c is None else {
-            "well": c.well, "fov": c.fov, "tp": c.tp, "nucleus_id": c.nucleus_id, "channel": self.st.channel,
-            "stage": str(getattr(self.ctx.state.review_image, "image_source", "raw") or "raw"),
+        """The saved record's parameters: the cell, channel, Stage and brightness window **the picture was read at**
+        (``self._loaded``), never the page's now, which may have moved since; the angle and *Show neighbours* as drawn."""
+        loaded = self._loaded
+        if loaded is None:
+            return {}
+        d = loaded.data
+        return {
+            "well": d.well, "fov": d.fov, "tp": d.tp, "nucleus_id": d.nucleus_id, "channel": d.channel,
+            "stage": loaded.stage, "window": [float(d.window[0]), float(d.window[1])], "window_rule": d.window_rule,
             "azim": self.st.azim, "elev": self.st.elev, "show_neighbours": self.st.show_neighbours}
 
     def show_in_scatter(self) -> None:
@@ -519,7 +586,7 @@ class CellInspectorCard(QWidget):
 
     def save_to_gallery(self) -> None:
         """File the picture in Saved Plots with the parameters that name the cell, so a report can draw it again. The picture
-        is ``renderer.export``'s, the drawing the report and the deck's repair make from the same parameters."""
+        is ``renderer.export``'s, the drawing the headless report makes from the same parameters."""
         inp = self.inputs()
         if inp is None or self.cell is None:
             return

@@ -872,6 +872,11 @@ below. A time the user gives for a particular restart replaces it for that resta
 
 Start the loop in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. **Do not maintain the loop's lists by hand.** The worktrees it snapshots are found by globbing `.claude/worktrees/*`, and it saves every agent's transcript whatever its task is named. A hand-edited worktree list was once broken by an append to the wrong line; the loop then died, and for ten hours nothing was saved while it was believed to be running. So check that the loop is alive, and that its newest `wip/` push is minutes old, whenever you report status. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
 
+**When the backup branches are deleted.** Each kind has a condition that can be checked, and nothing is deleted on a belief.
+- `wip/<row>-handoff`: once the row's work is on `main`, meaning its pull request has merged and `git merge-base --is-ancestor <row branch head> origin/main` succeeds. First copy its `_handoff/<row>/transcripts/` to the long-lived `zstack/agent-transcripts` branch, so no transcript is lost. A paused row's hand-off branch (for example `wip/r18-3d-view`) follows the same rule when its own pull request merges.
+- `wip/<agent-dir>` snapshots: once that agent has finished and what the snapshot holds is captured elsewhere. That means every file the snapshot changed against its parent has the same content on a branch that contains that parent (the row's branch or `main`), or the row was abandoned and the tracker says so. A snapshot of a worktree that is still in use is never deleted.
+- Who deletes them: the session that merges the pull request, in the same step that deletes the tracker. A check-in sweeps anything left over, applying the same checks.
+
 **Scheduling your own check-ins is pre-authorized.** `send_later` (and the
 equivalent self-wakeup tools) needs no permission — standing grant, never ask.
 Cancelling one you no longer need (`delete_trigger`) is part of the same grant.

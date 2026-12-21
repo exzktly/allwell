@@ -397,7 +397,8 @@ def test_closing_in_phone_layout_mid_run_asks_first(qapp, win, monkeypatch):
         win.closeEvent(ev)
         assert asked and not ev.isAccepted()
     finally:
-        win._phone.set_on(False, restyle=False)
+        # Through the shell and with its restyle: ``restyle=False`` turns the touch unit on and, on the way out, leaves it on.
+        win._phone.set_on(False)
 
 
 def test_a_close_question_that_could_not_be_asked_keeps_the_real_window_open(
@@ -419,7 +420,8 @@ def test_a_close_question_that_could_not_be_asked_keeps_the_real_window_open(
         assert not ev.isAccepted() and stopped == []
         assert win.isVisible()
     finally:
-        win._phone.set_on(False, restyle=False)
+        # Through the shell and with its restyle: ``restyle=False`` turns the touch unit on and, on the way out, leaves it on.
+        win._phone.set_on(False)
 
 
 def _image_plate(root):

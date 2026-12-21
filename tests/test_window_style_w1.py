@@ -30,6 +30,11 @@ def window(qapp):
     win.deleteLater()
     for _ in range(5):
         QApplication.processEvents()
+    # ``start_window`` applies the start-up palette (the grey one), as ``allwell.main`` does; put the blue baseline and
+    # its application sheet back, or the layout guard fails this test and every file after it reads grey.
+    from ui import theme
+    theme.apply_theme("blue")
+    qapp.setStyleSheet(theme.qss())
 
 
 def _pixel(widget, x: int, y: int) -> str:

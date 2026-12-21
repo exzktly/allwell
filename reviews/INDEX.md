@@ -234,6 +234,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
 | `agent-a63e7f630ac1ad2ec` | Review H7 (one decode door) |
 | `agent-a63ec4fcf53af92ba` | Implement R12 (Pipeline info Z rows) |
+| `agent-a65a4aef6be928f8f` | Fix slow-lane findings on main |
 | `agent-a65ac9aba6662dec0` | Implement S2 (schema z field) |
 | `agent-a668222691c10a0dd` | Implement I7 (Zip Loose stacks) |
 | `agent-a66e13132893754d9` | Implement P6 (remote Z runs) |

@@ -612,3 +612,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [22:35] R18 review REJECT (B1 channel race, B2 strip/side tiles not ringed, B3 2 tests stale vs R30, B4 closed shell held via _view_3d_entry:59). Final fix round (Q213 cap) by reviewer a41f1ac0; then fresh review. Report scratchpad/r18rev6_report.md.
 [22:42] #1419 GREEN 7/7 at 727845db1 after re-run; mergeable clean. Waiting for user to merge.
 [23:09] #1419 MERGED by user (492e6347f on main). Slow lane dispatched on main: run 50921880537. R18 PR will base on main.
+[23:28] Slow lane run 50921880537 (main 492e6347f): 4 jobs failed so far: (1) R31 planes-strip caption wraps on Duo phones (tracked-volume duo x3), (2) side views too tall/squeezed on phone-sideways (stacks, cho), (3) test_batch_export_page::test_every_mode_is_a_title_two_cards_and_no_band (H21 Cancel export button). Sonnet a65a4aef on claude/slow-lane-fixes (brief slowfix_brief.md). 1 job still running.

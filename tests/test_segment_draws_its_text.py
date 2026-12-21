@@ -31,8 +31,10 @@ def test_a_text_segment_paints_its_text(qtbot):
         host.resize(320, 120)
         host.show()
     qtbot.waitExposed(worded)
+    hosts = (worded, blank)                         # the tab bars are children: the inspectors must outlive the grabs
     worded, blank = worded._tab_bar, blank._tab_bar
     try:
         assert worded.grab().toImage() != blank.grab().toImage(), "the segment's text was not drawn"
+        assert all(h.isVisible() for h in hosts)
     finally:
         app.setStyleSheet(before)                   # app-wide: left applied, it changes later tests' layout

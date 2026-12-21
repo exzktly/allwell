@@ -1,0 +1,363 @@
+"""What the 3-D view reads and says about it, through the real Segmentation builder (CLAUDE.md §7.6, §7.8).
+
+Each test presses the real *3-D view* button on ``tests/test_side_views_page.py``'s worlds and reads what reached the canvas (a
+recording stand-in for vispy's, ``tests/test_view_3d_window.py``'s) and the lines under it: the flat-field Stage's pixels, the
+raw-planes note, the three reasons a field has no surfaces, the *Channel* choice, and the two stale-target drops. The GL lane
+(``tests/test_view_3d_gl.py``) is the real canvas's."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+
+from review.features.view_3d import volume_compute as vc
+from tests.test_side_views_page import _flatfield_world, _until, volume_world, world  # noqa: F401  (the fixtures)
+from tests.test_view_3d_window import (  # noqa: F401  (the autouse fixture closes the windows)
+    _btn,
+    _Canvas,
+    _close_windows,
+    _open_with_canvas,
+    _passing,
+    _window,
+)
+from tests.test_zstack_segmentation import DISC5, H5, W5
+
+
+def _open_without_waiting(w, verdict):
+    """Press the button with *verdict* known and a recording canvas in vispy's place; return the canvas without waiting."""
+    from review.features.view_3d import window_view
+
+    st = w.ctx.state.view_3d
+    st.verdict = verdict
+    canvas = _Canvas()
+    real = window_view.View3dWindow._ensure_canvas
+    window_view.View3dWindow._ensure_canvas = lambda self: setattr(self, "canvas", self.canvas or canvas)
+    try:
+        _btn(w).click()
+    finally:
+        window_view.View3dWindow._ensure_canvas = real
+    return canvas
+
+
+def _raw_planes(w) -> np.ndarray:
+    import tifffile
+
+    return tifffile.imread(w.raw_path)
+
+
+def _ramp():
+    return np.tile(np.linspace(0.5, 1.5, W5, dtype=np.float32), (H5, 1))
+
+
+def _patch_field(monkeypatch, build):
+    from review.features.image_browser.review_image import collect, renderer
+
+    for module in (collect, renderer):
+        monkeypatch.setattr(module, "flatfield_field_async", build)
+
+
+# ── the flat-field Stage ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_on_the_flat_field_stage_the_window_draws_the_planes_the_xy_image_shows(volume_world, monkeypatch):
+    """Wrong implementation: the raw stack drawn with no note, which is what the window did on the flat-field Stage."""
+    import pipeline.flatfield as ffc
+
+    field = _ramp()
+    _patch_field(monkeypatch, lambda *a, **k: (field, False))
+    w = _flatfield_world(volume_world, "basic")
+    raw = _raw_planes(w).astype(np.float32)
+    expected = np.stack([ffc.apply_flatfield(plane, field) for plane in raw])
+    assert not np.allclose(expected, raw), "the fixture's ramp changes the planes"
+    canvas = _open_with_canvas(w, _passing())
+    assert np.allclose(canvas.data.image, expected)
+    assert not any(line.startswith("The flat-field could not") for line in _window(w).lines())
+
+
+def test_while_the_flat_field_is_built_the_window_says_so_and_reads_when_it_lands(volume_world, monkeypatch):
+    field = _ramp()
+    state = {"ready": False}
+    _patch_field(monkeypatch, lambda *a, **k: (field, False) if state["ready"] else (None, True))
+    w = _flatfield_world(volume_world, "basic")
+    canvas = _open_without_waiting(w, _passing())
+    win = _window(w)
+    _until(w, lambda: vc.FLAT_BUILDING in win.lines(), "the window says the flat-field is being built")
+    assert canvas.data is None, "nothing is read, or drawn raw, while the field is not there"
+    state["ready"] = True
+    _until(w, lambda: canvas.data is not None, "the stack was read once the field landed")
+    assert canvas.data.image[0, 0, 0] == pytest.approx(float(_raw_planes(w)[0, 0, 0]) / field[0, 0])
+    assert vc.FLAT_BUILDING not in win.lines()
+
+
+def test_a_flat_field_that_could_not_be_built_is_said_and_the_planes_are_drawn_as_read(volume_world, monkeypatch):
+    from review.features.image_browser.review_image import _side_views_page as page
+    from review.features.image_browser.review_image import collect
+
+    _patch_field(monkeypatch, lambda *a, **k: (None, False))
+    w = _flatfield_world(volume_world, "basic")
+    src = page.stack_source(w.ctx)
+    key = collect._flatfield_setup(w.ctx, src.channel, None, src.tp, src.well)[1]
+    w.ctx.state.review_image.flatfield_field_cache[key] = (None, "no blank well")
+    canvas = _open_with_canvas(w, _passing())
+    assert "The flat-field could not be built (no blank well): the planes are drawn uncorrected." in _window(w).lines()
+    assert np.array_equal(canvas.data.image, _raw_planes(w))
+
+
+def test_off_the_flat_field_stage_there_is_no_flat_field_line(volume_world):
+    canvas = _open_with_canvas(volume_world, _passing())
+    assert canvas.data is not None
+    assert not any("flat-field" in line for line in _window(volume_world).lines())
+
+
+# ── the raw planes ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_run_with_no_corrected_stack_draws_the_raw_planes_and_the_window_says_so(world):
+    """A plane run saves one corrected plane, so the Corrected Stage has no stack: the window draws the raw planes. Wrong
+    implementation: the same picture with no note (or a note that is always there: the Raw Stage below)."""
+    w = world
+    _open_with_canvas(w, _passing())
+    assert vc.RAW_PLANES == "The raw planes are drawn: this run kept no corrected stack."
+    assert vc.RAW_PLANES in _window(w).lines()
+    _window(w).close()
+    w.ctx.state.review_image.image_source = "raw"
+    w.ctx.state.review_image.clear_caches()
+    w.refresh()
+    _open_with_canvas(w, _passing())
+    assert vc.RAW_PLANES not in _window(w).lines()
+
+
+# ── three reasons for no surfaces ────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_run_without_whole_volume_masks_says_so_and_not_one_of_the_other_two(world):
+    _open_with_canvas(world, _passing())
+    lines = _window(world).lines()
+    assert vc.NO_VOLUME_MASKS in lines
+    assert vc.UNREADABLE_MASKS not in lines and vc.MISMATCHED_MASKS not in lines
+
+
+def test_a_label_volume_that_cannot_be_read_is_not_called_a_run_without_masks(volume_world, monkeypatch):
+    from review.data import volume_mask
+
+    monkeypatch.setattr(volume_mask, "label_stack", lambda *a, **k: None)
+    canvas = _open_with_canvas(volume_world, _passing())
+    assert canvas.data.meshes is None
+    lines = _window(volume_world).lines()
+    assert "This field's cell masks could not be read, so only the image is drawn." in lines
+    assert vc.NO_VOLUME_MASKS not in lines
+
+
+def test_a_label_volume_of_another_size_is_not_called_a_run_without_masks(volume_world, monkeypatch):
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    real = page.read_stack
+
+    def narrower(ctx, src, flat=page.NO_FLAT):
+        stack, labels, ids = real(ctx, src, flat)
+        return stack, labels[:, :, :-1], ids
+
+    monkeypatch.setattr(page, "read_stack", narrower)
+    canvas = _open_with_canvas(volume_world, _passing())
+    assert canvas.data.meshes is None and canvas.data.labels is None
+    lines = _window(volume_world).lines()
+    assert "The cell masks do not match this stack's size, so only the image is drawn." in lines
+    assert vc.NO_VOLUME_MASKS not in lines and vc.UNREADABLE_MASKS not in lines
+
+
+# ── the Channel choice ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def _second_channel(w, name="mCherry", fill=100):
+    """A second channel's stack on disk, found by the page's own listing (A01_<name>_F001_0.tif), plane k reading ``fill + k``."""
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    tifffile.imwrite(w.raw_path.parent / f"A01_{name}_F001_0.tif",
+                     np.stack([np.full((H5, W5), fill + k, np.uint16) for k in range(5)]),
+                     photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    w.ctx.state.dataset.fov_tp_extractor = lambda stem: ("F001", "0")
+    w.ctx.state.channel.fluor_channels = ["gfp", name.lower()]
+
+
+def test_the_channel_combo_offers_the_channels_opens_on_the_pages_and_a_change_reads_that_channel(volume_world):
+    w = volume_world
+    _second_channel(w)
+    canvas = _open_with_canvas(w, _passing())
+    win = _window(w)
+    assert [win.channel_combo.itemText(i) for i in range(win.channel_combo.count())] == ["gfp", "mcherry"]
+    assert win.channel_combo.currentText() == "gfp"                 # the page's channel
+    assert canvas.data.image[3, 0, 0] == 3                          # GFP's plane 4 reads 3 outside the disc
+    canvas.data = None
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText("mcherry"))
+    _until(w, lambda: canvas.data is not None, "the other channel was read and drawn")
+    assert [int(canvas.data.image[k, 0, 0]) for k in range(5)] == [100, 101, 102, 103, 104]
+    assert win.windowTitle() == "3-D view: A01 · field F001 · t 0 · MCHERRY"
+    assert win.src.channel == "mcherry"
+    assert w.ctx.state.channel.active_image_channel == "gfp"        # the page's own channel is not touched
+
+
+def test_opening_with_a_channel_opens_on_it_as_the_track_viewer_does(volume_world):
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.view_3d.verdict = _passing()
+    canvas = _Canvas()
+    from review.features.view_3d import window_view
+
+    real = window_view.View3dWindow._ensure_canvas
+    window_view.View3dWindow._ensure_canvas = lambda self: setattr(self, "canvas", self.canvas or canvas)
+    try:
+        assert w.ctx.features.query("view_3d.open", w.ctx, "mCherry", default=False) is True
+    finally:
+        window_view.View3dWindow._ensure_canvas = real
+    _until(w, lambda: canvas.data is not None, "the field was read in the film's channel")
+    assert int(canvas.data.image[2, 0, 0]) == 102
+    assert _window(w).channel_combo.currentText() == "mcherry"
+
+
+def test_a_channel_with_no_stack_in_this_field_says_so_and_draws_nothing(volume_world):
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.channel.fluor_channels = ["gfp", "mcherry", "cy5"]      # cy5 has no file
+    _open_with_canvas(w, _passing())
+    win = _window(w)
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText("cy5"))
+    assert win.prepared is None
+    assert "CY5 has no stack of two or more planes in this field." in win.lines()
+
+
+# ── a result for a target that has moved is dropped ──────────────────────────────────────────────────────────────────
+
+def test_a_field_prepared_after_the_window_moved_on_is_not_drawn_and_a_moved_read_is_not_prepared(volume_world, monkeypatch):
+    import dataclasses
+    import threading
+
+    from review.features.view_3d import controller
+    from review.features.view_3d import collect as view_collect
+
+    w = volume_world
+    gate, started, finished = threading.Event(), threading.Event(), threading.Event()
+    real = view_collect.prepare
+
+    def slow_prepare(*a, **k):
+        started.set()
+        gate.wait(10)
+        try:
+            return real(*a, **k)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(controller, "prepare", slow_prepare)
+    canvas = _open_without_waiting(w, _passing())
+    win = _window(w)
+    _until(w, started.is_set, "the field's preparing started")
+    win.src = dataclasses.replace(win.src, fov="F002")            # a re-target while the surfaces are being built
+    gate.set()
+    _until(w, finished.is_set, "the preparing finished")
+    w.qtbot.wait(300)
+    assert canvas.data is None, "F001's surfaces were not drawn under F002's title"
+
+    # A read that lands for a target that moved never reaches prepare at all.
+    calls = []
+    monkeypatch.setattr(controller, "prepare", lambda *a, **k: calls.append(1))
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    released, read_started, read_done = threading.Event(), threading.Event(), threading.Event()
+    real_read = page.read_stack
+
+    def slow_read(ctx, src, flat=page.NO_FLAT):
+        read_started.set()
+        released.wait(10)
+        try:
+            return real_read(ctx, src, flat)
+        finally:
+            read_done.set()
+
+    monkeypatch.setattr(page, "read_stack", slow_read)
+    win.target(page.stack_source(w.ctx))
+    controller.load(w.ctx)
+    _until(w, read_started.is_set, "the read started")
+    win.src = dataclasses.replace(win.src, fov="F003")
+    released.set()
+    _until(w, read_done.is_set, "the read finished")
+    w.qtbot.wait(300)
+    assert calls == [], "a read for a field that is no longer the target is not prepared"
+
+
+# ── what the window's own controls do ────────────────────────────────────────────────────────────────────────────────
+
+def test_a_new_z_stretch_refits_the_view_and_keeps_the_angle_the_user_turned_to(volume_world):
+    """Wrong implementation: ``reset_view`` on a stretch, which puts the camera back to its first angle."""
+    w = volume_world
+    canvas = _open_with_canvas(w, _passing())
+    win = _window(w)
+    before = canvas.resets
+    win.stretch_combo.setCurrentIndex(win.stretch_combo.findData(4))
+    assert canvas.fits == 1 and canvas.resets == before
+    win.reset_btn.click()
+    assert canvas.resets == before + 1                              # the button still puts the view back
+
+
+def test_the_show_choice_decides_which_of_the_limit_lines_are_said(volume_world):
+    """*Masks* lines (S-W4, S-W5) describe the surfaces, so *Image* alone does not print them. Wrong implementation: printed
+    whatever is shown."""
+    from review.features.view_3d.collect import Prepared
+
+    w = volume_world
+    canvas = _open_with_canvas(w, _passing())
+    win = _window(w)
+    meshes = vc.Meshes(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), np.zeros((0,), np.int32), (1,), (2,), (3, 4), 4, 10)
+    win.prepared = Prepared(canvas.data.image, (0.0, 1.0), meshes, canvas.data.labels, 1, 2048)
+    both = ["Masks: 1 of 4 cells drawn (limit 10 faces).", "2 cells are too small to draw at this size."]
+    for index, text in ((win.show_combo.findData(vc.BOTH), "both"), (win.show_combo.findData(vc.MASKS), "masks")):
+        win.show_combo.setCurrentIndex(index)
+        assert all(line in win.lines() for line in both), text
+    win.show_combo.setCurrentIndex(win.show_combo.findData(vc.IMAGE))
+    assert not any(line in win.lines() for line in both)
+    assert canvas.shows[-1] == vc.IMAGE
+
+
+def test_the_tool_row_button_is_disabled_for_a_field_of_one_plane_and_says_why(volume_world):
+    from types import SimpleNamespace
+
+    from review.core.z_bar_view import ONE_PLANE
+    from review.features.image_browser.review_image import _view_3d_entry as entry
+
+    w = volume_world
+    btn = _btn(w)
+    assert btn.isEnabled() and btn.toolTip() == vc.BUTTON_TIP
+    entry.sync(w.ctx, SimpleNamespace(stacks=True, depth=1))
+    assert not btn.isEnabled() and btn.toolTip() == ONE_PLANE
+    entry.sync(w.ctx, SimpleNamespace(stacks=True, depth=5))
+    assert btn.isEnabled() and btn.toolTip() == vc.BUTTON_TIP
+
+
+def test_the_3d_button_follows_the_page_to_the_field_it_shows_after_a_cell_is_opened(qtbot, tmp_path):
+    """The track viewer's *Open in 3-D view* puts Segmentation on the cell's field (``image_browser.show_cell``) and then opens the
+    window on what the page shows. With two fields, the window must name the second after that call (it reads the page's field,
+    so a page that did not move would put the 3-D view on the wrong one)."""
+    import re
+
+    from review.data import image_discovery as D
+    from review.features.image_browser.review_image import _navigate
+    from review.features.image_browser.review_image import _side_views_page as page
+    from tests.test_side_views_page import VOLUME
+    from tests.test_zstack_segmentation import _World, _write_2d, _write_mask, _write_stack
+
+    w = _World(qtbot, tmp_path, block=VOLUME, depth=5)
+    try:
+        _write_stack(tmp_path / "A01_GFP_F002_0.tif", 5)
+        _write_2d(tmp_path / "A01_GFP_F002_0_tophat.tif", 20)
+        _write_mask(tmp_path / "A01_mask_F002_0.tif")
+        D.invalidate_decode_cache()
+        w.ctx.state.dataset.fov_tp_extractor = lambda stem: re.search(r"_(F\d{3})_(\d+)", stem).groups()
+        assert page.stack_source(w.ctx).fov == "F001"
+        assert _navigate.show_cell(w.ctx, "A01", "F002", "0", "1") is True
+        src = page.stack_source(w.ctx)
+        assert (src.well, src.fov, src.tp) == ("A01", "F002", "0")
+        assert "F002" in src.fields.stack_ref.full_path_str and "F001" not in src.fields.stack_ref.full_path_str
+        assert w.ctx.features.query("view_3d.open", w.ctx, default=False) is True
+        assert _window(w).windowTitle() == "3-D view: A01 · field F002 · t 0 · GFP"
+    finally:
+        page.wait_for_reads(w.ctx)
+        D.invalidate_decode_cache()

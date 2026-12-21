@@ -292,3 +292,35 @@ def test_a_label_volume_that_is_not_the_stack_s_shape_draws_no_surfaces():
     labels[1, 2:6, 2:6] = 1
     p = collect.prepare(stack, labels, {1}, max_3d=2048, focused=None, lut=(0, 1))
     assert p.meshes is None and p.labels is None
+    assert p.masks == vc.WHY_MISMATCH                # not "no masks" and not "unreadable": a label volume that is not this stack's
+
+
+def test_a_field_with_no_surfaces_says_which_of_three_things_happened():
+    stack = np.ones((3, 10, 10), np.uint16)
+    assert collect.prepare(stack, None, (), max_3d=2048, focused=None, lut=(0, 1), volume=False).masks == vc.WHY_NONE
+    assert collect.prepare(stack, None, (), max_3d=2048, focused=None, lut=(0, 1), volume=True).masks == vc.WHY_UNREADABLE
+    labels = np.zeros_like(stack)
+    labels[1, 2:6, 2:6] = 1
+    assert collect.prepare(stack, labels, {1}, max_3d=2048, focused=None, lut=(0, 1)).masks == ""
+    assert vc.masks_missing_line(vc.WHY_NONE) == vc.NO_VOLUME_MASKS
+    assert len({vc.masks_missing_line(w) for w in (vc.WHY_NONE, vc.WHY_UNREADABLE, vc.WHY_MISMATCH)}) == 3
+
+
+def test_the_image_is_kept_in_the_stacks_own_dtype_for_vispy_to_scale():
+    """A second float32 copy of a 2048 x 2048 x 11 stack is 185 MB held beside the 92 MB the read made. Wrong implementation:
+    ``astype(np.float32)`` in ``prepare``."""
+    stack = np.arange(3 * 8 * 8, dtype=np.uint16).reshape(3, 8, 8)
+    p = collect.prepare(stack, None, (), max_3d=2048, focused=None, lut=(0, 100), volume=False)
+    assert p.image.dtype == np.uint16 and np.array_equal(p.image, stack)
+    shrunk = collect.prepare(stack, None, (), max_3d=4, focused=None, lut=(0, 100), volume=False)
+    assert shrunk.image.dtype == np.uint16 and shrunk.image.shape == (3, 4, 4)
+
+
+def test_the_uneven_refusal_and_the_side_views_sentence_name_the_same_planes():
+    from review.domain import side_views as sv
+
+    kept = (2, 4, 7)
+    assert sv.uneven_plane_list(kept) == "planes 3, 5, 8"
+    assert sv.uneven_planes(kept).endswith("keeps planes 3, 5, 8.")
+    assert "(planes 3, 5, 8)" in vc.uneven_refusal(kept)
+    assert sv.uneven_plane_list((1, 3, 5)) == "" and sv.uneven_planes((1, 3, 5)) == ""

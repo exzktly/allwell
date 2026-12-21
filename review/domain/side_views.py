@@ -227,7 +227,7 @@ MISMATCH = "The stack does not match the image shown."
 
 
 def uneven_plane_list(kept) -> str:
-    """The planes a person reads (``3, 5, 8``) of a dataset cut to planes *kept* (0-based acquisition indices) that are not evenly
+    """The planes a person reads (``planes 3, 5, 8``) of a dataset cut to planes *kept* (0-based acquisition indices) that are not evenly
     spaced, ``""`` when one spacing describes them (or none was cut). The evenness is ``util.acquisition_record.effective_z_step``'s,
     the rule a whole-volume run's Z step uses. The one place the rule is applied for every viewer that cuts a stack: the side views'
     sentence below and the 3-D view's refusal both name what this returns."""

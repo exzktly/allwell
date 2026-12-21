@@ -159,7 +159,13 @@ def test_open_in_3d_puts_segmentation_on_the_cell_s_field_then_opens_the_3d_view
     assert btn.text() == "Open in 3-D view" and btn.isEnabled()
     btn.click()
     # The 3-D view opens on what Segmentation shows, so Segmentation is put on the cell first: the order is the feature.
-    assert calls == [("image_browser.show_cell", ("A01", "001", "02h30m", "3")), ("view_3d.open", ())]
+    # ... and the 3-D view is told the film's channel, so it opens on the picture the user was looking at.
+    assert viewer._channel_name() == "gfp"
+    assert calls == [("image_browser.show_cell", ("A01", "001", "02h30m", "3")), ("view_3d.open", ("gfp",))]
+    from review.features.tracking import viewer_view
+
+    assert (btn.text(), btn.toolTip()) == (viewer_view.OPEN_3D_BUTTON, viewer_view.OPEN_3D_TIP)
+    assert "Segmentation" in btn.toolTip(), "the tooltip says the button switches the Segmentation page"
 
 
 def test_open_in_3d_says_when_the_cell_could_not_be_opened(qtbot, tmp_path, monkeypatch):
@@ -216,13 +222,16 @@ def test_the_button_is_disabled_at_a_gap_and_comes_back_on_a_cell(qtbot, tmp_pat
     viewer.set_position(gap)
     assert viewer.current_cell() is None and not viewer._open_btn.isEnabled()
     assert viewer._open_btn.toolTip() == "There is no cell at this frame to open."
+    assert not viewer._open_3d_btn.isEnabled()          # no cell under the scrubber: nothing to open in 3-D either
     viewer._open_btn.click()                           # a disabled button does nothing, and neither does the method
     viewer.open_in_segmentation()
+    viewer._open_3d_btn.click()
+    viewer.open_in_3d()
     assert calls == []
     viewer.set_position(gap - 1)
-    assert viewer._open_btn.isEnabled()
+    assert viewer._open_btn.isEnabled() and viewer._open_3d_btn.isEnabled()
     viewer.set_position(gap + 1)
-    assert viewer._open_btn.isEnabled()
+    assert viewer._open_btn.isEnabled() and viewer._open_3d_btn.isEnabled()
 
 
 def test_the_button_is_disabled_when_the_images_are_missing(qtbot, tmp_path, monkeypatch):
@@ -235,7 +244,9 @@ def test_the_button_is_disabled_when_the_images_are_missing(qtbot, tmp_path, mon
     assert viewer.current_cell() == ("001", "02h00m", 3)
     assert not viewer._open_btn.isEnabled()
     assert viewer._open_btn.toolTip() == "The images are not available, so there is no field to open."
+    assert not viewer._open_3d_btn.isEnabled()
     viewer._open_btn.click()
+    viewer._open_3d_btn.click()
     assert calls == []
 
 

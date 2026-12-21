@@ -47,6 +47,7 @@ class _Canvas:
         self.recoloured = []
         self.scales = []
         self.shows = []
+        self.resets = self.fits = 0
         self.closed = False
 
     def set_data(self, prepared, **kw):
@@ -62,10 +63,10 @@ class _Canvas:
         self.shows.append(show)
 
     def reset_view(self):
-        self.resets = getattr(self, "resets", 0) + 1
+        self.resets += 1
 
     def fit_view(self):
-        self.fits = getattr(self, "fits", 0) + 1
+        self.fits += 1
 
     def clear(self):
         pass

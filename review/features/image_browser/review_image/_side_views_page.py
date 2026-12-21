@@ -275,7 +275,7 @@ def _flat_plan(ctx, f: _Fields) -> tuple:
                                 measured=_measured_read(ctx, f, channel))
 
 
-def _measured_read(ctx, f: _Fields, channel: str):
+def _measured_read(ctx, f: _Fields, channel: str) -> ZRead | None | bool:
     """The read of the frame the run measured this field on (``frame_load.read_for_field`` under ``ZView.MEASURED``), whose
     Gaussian estimate is the field a run other than a whole volume divided the field by; ``False`` when a best-focus field has no
     recorded plane (the measured view then shows no frame, so no strips are drawn to divide). ``None`` for a whole volume, whose field is the stack's own (Q209) and needs no frame named."""

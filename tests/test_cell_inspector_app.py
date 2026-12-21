@@ -1167,7 +1167,7 @@ def test_a_brightness_change_draws_the_loaded_cell_again_without_reading_it(worl
     monkeypatch.setattr(worker, "load", lambda *a, **k: reads.append(1) or real(*a, **k))
     loaded = card._loaded
     world.ctx.state.image_view.set_lut("gfp", 0, 50)
-    _until(world, lambda: card._loaded.data.window == (0, 50), "the card took the page's new window")
+    _until(world, lambda: card._loaded is not None and card._loaded.data.window == (0, 50), "the card took the page's new window")
     stack = np.stack([np.full((H5, W5), k, np.uint16) for k in range(5)])
     for k in range(5):
         stack[k][DISC5] = 10 * (k + 1)

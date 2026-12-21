@@ -767,6 +767,12 @@ def _as_shown(c):
 #: ``module -> {spec id: reason}``: specs of a walked page that no view of the walk can offer, each with the test that
 #: drives it instead. A reason per spec, never a module-wide pass: the rest of the page is still walked.
 NOT_OFFERED_BY_THE_WALK = {
+    # Tiles show is shown only on a whole-volume dataset; the walk's mini dataset is 2-D.
+    "review.features.image_browser.cell_browser.controls": {
+        "tile_mode": "offered only on a whole-volume dataset, which the walk's mini dataset is not; "
+                     "tests/test_cell_browser_tile_modes.py chooses each mode through the real band combo on a whole-volume "
+                     "Cell Browser, generates the gallery and reads the tiles drawn, and checks it is hidden on 2-D images",
+    },
     # The Distances choice is shown only on a whole-volume dataset; the walk's mini dataset is 2-D.
     "review.features.spatial.controls": {
         "distances": "offered only on a whole-volume dataset, which the walk's mini dataset is not; "

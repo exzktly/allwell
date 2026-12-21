@@ -88,7 +88,7 @@ def _ctx(tmp_path: Path, *, groups=(("Mine", ["A01", "A02"]),)):
         coordinator=SimpleNamespace(
             rebuild_all=lambda: calls.append("rebuild_all"),
             refresh_sidebar_map=lambda: calls.append("refresh_sidebar_map")),
-        features=SimpleNamespace(call=lambda *a, **k: None),
+        features=SimpleNamespace(call=lambda *a, **k: None, service=lambda _name: None),
         persistence=SimpleNamespace(
             schedule_save=lambda name: calls.append(f"save:{name}")),
         widgets=SimpleNamespace(get_or_none=lambda _n: None),
@@ -286,7 +286,7 @@ def test_the_restore_button_itself_leaves_the_groups_alone(tmp_path, monkeypatch
                                    absent_solo=set()),
         saved_plots=SimpleNamespace(cards_by_tab={}))
     ctx.features = SimpleNamespace(call=lambda *a, **k: None,
-                                   redraw=lambda *a, **k: None)
+                                   redraw=lambda *a, **k: None, service=lambda _name: None)
 
     record = SimpleNamespace(
         id="p1", title="Fig 1", tab="Bar Plots", thresholds={},
@@ -320,7 +320,7 @@ def test_the_replay_asking_for_them_still_gets_them(tmp_path, monkeypatch):
                                    absent_solo=set()),
         saved_plots=SimpleNamespace(cards_by_tab={}))
     ctx.features = SimpleNamespace(call=lambda *a, **k: None,
-                                   redraw=lambda *a, **k: None)
+                                   redraw=lambda *a, **k: None, service=lambda _name: None)
     ctx.window._invalidate_stats_cache = lambda: None
 
     record = SimpleNamespace(
@@ -359,7 +359,7 @@ def test_the_gating_block_is_still_re_applied(tmp_path, monkeypatch):
                                    absent_solo=set()),
         saved_plots=SimpleNamespace(cards_by_tab={}))
     ctx.features = SimpleNamespace(call=lambda *a, **k: None,
-                                   redraw=lambda *a, **k: None)
+                                   redraw=lambda *a, **k: None, service=lambda _name: None)
     record = SimpleNamespace(
         id="p1", title="Fig 1", tab="Bar Plots",
         thresholds={"fluor_gates": {"gfp": 120.0}},

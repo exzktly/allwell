@@ -62,6 +62,7 @@ from pipeline.io import load_2d_gray, load_2d_reduced
 from pipeline.zstack import ZSpec, plane_number
 from review.domain.z_view import ZRead, is_look_only, ragged_text
 from review.features.image_browser.playground import zbar_view as _zbar
+from review.features.image_browser.playground import _side_views as _side
 
 
 def _st(ctx):
@@ -69,18 +70,15 @@ def _st(ctx):
 
 
 def _dataset_pixel_size_um(ctx) -> float | None:
-    """The open dataset's XY pixel size in micrometres, in the order a run states it (``pipeline.zstack_volume.stated_scale``):
-    the one the run was given (the sidecar's ``z`` block, when a whole-volume run was entered one), else the acquisition
-    record's, else ``None``."""
+    """The open dataset's XY pixel size in micrometres, in the order a run states it (``dataset_dims.stated_pixel_size_um``):
+    the one the run was given, else the acquisition record's, else ``None``."""
+    from review.data.dataset_dims import stated_pixel_size_um
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import recorded_pixel_size_um
 
     dataset = ctx.state.dataset
-    stated = ((getattr(dataset, "pipeline_info", None) or {}).get("z") or {}).get("pixel_size_um")
-    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
-        return float(stated)
     data_dir = getattr(dataset, "data_dir", None)
-    return recorded_pixel_size_um(read_acquisition_record(data_dir)[0] if data_dir is not None else None)
+    return stated_pixel_size_um((getattr(dataset, "pipeline_info", None) or {}).get("z"),
+                                read_acquisition_record(data_dir)[0] if data_dir is not None else None)
 
 
 def settle_default_radius(ctx) -> None:
@@ -473,6 +471,7 @@ def _status_text(ctx, frame_lbl: str, ff_mode: str, bg_method: str,
     correction = ("no correction applied on this stage" if st.source == "raw"
                   else _correction_text(st, ff_mode, bg_method))
     lines = [f"Frame: {frame_lbl}",
+             *([side_line] if (side_line := _side.sentence(ctx)) else []),
              *([tuning] if (tuning := _zbar.tuning_line(ctx)) else []),
              f"Stage: {stage} — {correction}",
              f"Image: {_range_text(st.display_arr)}",
@@ -730,6 +729,22 @@ def _reference_keys(well, chan: str, ff_mode: str, bg_method: str):
     return ff_key, bg_key
 
 
+def reference_token(st, ff_mode: str, bg_method: str) -> tuple:
+    """What identifies the reference fields a correction with these (resolved) modes used: their cache keys and the count of
+    fields filed so far (``PlaygroundState.ref_generation``). A memo keyed on this is invalidated by a field that is rebuilt
+    under the same key, which an ``id()`` of the array is not reliably (the allocator can place the new array where the old
+    one was)."""
+    return (_reference_keys(st.background_well, (st.channel or "").lower(), ff_mode, bg_method), st.ref_generation)
+
+
+def pixel_text(arr, px: int, py: int) -> str | None:
+    """The hover tooltip's text for image pixel (*px*, *py*) of *arr*, or ``None`` when it is off the image."""
+    a = np.asarray(arr)
+    if not (0 <= px < a.shape[1] and 0 <= py < a.shape[0]):
+        return None
+    return f"({px}, {py})  =  {float(a[py, px]):.1f}"
+
+
 def _reference_fields_for(ctx, *, ff_mode: str, bg_method: str, chan: str) -> _RefFields:
     """Resolve the reference fields these modes need, from the cache alone.
 
@@ -779,6 +794,7 @@ def playground_on_change(ctx) -> None:
 
     raw, frame_lbl, frame_key = _resolve_frame(ctx)
     _zbar.sync_z(ctx)               # the bar, the chip and the phone's Show follow the frame (hidden for a 2-D frame)
+    _side.sync(ctx)                 # so do the Side views boxes
     if raw is None:
         st.raw_arr = None
         # Nothing is rendered on this path, so the facts from the previous frame
@@ -858,7 +874,7 @@ def _corrected_frame(ctx, *, ff_mode: str, bg_method: str, ff, bg, store: bool =
     """
     st = _st(ctx)
     key = (getattr(ctx.runtime.playground, "raw_id", None), ff_mode, bg_method,
-           st.radius, st.fft_small, st.mesh_ratio, st.mesh_sigma, id(ff), id(bg))
+           st.radius, st.fft_small, st.mesh_ratio, st.mesh_sigma, reference_token(st, ff_mode, bg_method))
     if key == st.last_correction_key and st.last_corrected_arr is not None:
         return st.last_corrected_arr
     corrected = pm.correct_single_frame(
@@ -1083,18 +1099,18 @@ def _build_reference_then_render(ctx, chan_lower: str, *, ff_mode: str,
             if ff_field is None:
                 st.ref_missing[ff_key] = why
             else:
-                st.ref_fields[ff_key] = ff_field
+                st.store_reference(ff_key, ff_field)
         if bg_key is not None:
             if bg_field is None:
                 st.ref_missing[bg_key] = why
             else:
-                st.ref_fields[bg_key] = bg_field
+                st.store_reference(bg_key, bg_field)
         elif bg_field is not None:
             # The empty_well flat-field estimates B on the way to B/mean(B), so
             # the additive field is already paid for — cache it under its own
             # key rather than re-sampling the well if the background is switched
             # to empty_well next.
-            st.ref_fields[("bg", well, chan)] = bg_field
+            st.store_reference(("bg", well, chan), bg_field)
         playground_on_change(ctx)
 
     def _on_failed(msg):
@@ -1660,11 +1676,12 @@ def playground_hover(ctx, event) -> None:
     off_y = max(0, (label.height() - nh) // 2)
     px = int((mx - off_x) * iw / max(nw, 1))
     py = int((my - off_y) * ih / max(nh, 1))
-    if not (0 <= px < a.shape[1] and 0 <= py < a.shape[0]):
+    text = pixel_text(a, px, py)
+    if text is None:
         return
     from PySide6.QtGui import QCursor
     from PySide6.QtWidgets import QToolTip
-    QToolTip.showText(QCursor.pos(), f"({px}, {py})  =  {float(a[py, px]):.1f}")
+    QToolTip.showText(QCursor.pos(), text)
 
 
 # ── the other threshold this tab helps choose ───────────────────────────────

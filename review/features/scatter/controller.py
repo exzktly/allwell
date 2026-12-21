@@ -23,7 +23,9 @@ from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current, figure_prefs, style_legend
-from review.features.scatter._cell_rings import store_interaction_points
+from review.core.cell_focus import focus_cell
+from review.domain.fold_change_scopes import plots_held
+from review.features.scatter._cell_rings import paint_focus_ring, store_interaction_points
 from review.features.scatter.collect import (  # re-export
     collect_scatter_agg_data,
     collect_scatter_data,
@@ -692,3 +694,38 @@ def update_tp_selection_display(ctx) -> None:
     if tp_button is not None:
         refresh_face(tp_button, multiselect_button_text(
             "Timepoints", ctx.runtime.scatter.agg_tp_selections or {}))
+
+
+#: The sentence for a cell the Scatter did not draw (``scatter.show_cell``). The cell is still focused.
+NOT_PLOTTED = "This cell is not plotted in Scatter: it is filtered out, or its well is not selected."
+#: The sentence for a cell whose id is not a number (``scatter.show_cell``): nothing is focused and nothing ringed.
+NO_CELL_ID = "This cell's id is not a number, so Scatter cannot find it."
+#: Said while every plot is held (a load or a gating pass, ``plot_hold``): the cell is ringed when the plot is drawn.
+PLOT_HELD = "The Scatter Plot is waiting for the data to load; the cell is ringed once it is drawn."
+#: Said when *Show in Scatter Plot* found the plot drawing one point per well and switched it to one per cell.
+SWITCHED_TO_CELLS = "Scatter now draws one point per cell, so the cell can be ringed."
+
+
+def show_cell(ctx, well: str, fov, tp, nucleus_id) -> str:
+    """Service ``scatter.show_cell``, the inspector's *Show in Scatter Plot*: focus the cell, show it on the Scatter and ring it; ``""`` when it is on the plot, else the sentence saying it is not."""
+    if focus_cell(ctx, well, fov, tp, nucleus_id) is None:
+        return NO_CELL_ID
+    outer = getattr(ctx.window, "_notebook", None)
+    if outer is not None:
+        outer.setCurrentByName("Plotting")
+    plotting = getattr(ctx.window, "_plotting_notebook", None)
+    if plotting is not None:
+        plotting.setCurrentByName("Scatter Plot")
+    switched = ctx.state.scatter.mode == "aggregate" and ctx.runtime.scatter.set_mode is not None
+    if switched:
+        ctx.runtime.scatter.set_mode("cells")                   # an aggregate plot has no cells to ring: said, never silent
+    if plots_held(ctx):
+        # Held through a load or a gating pass: nothing is drawn yet, so whether the cell is on the plot is not known. The
+        # hold's own redraw rings it (the focus is set); saying "not plotted" now would be a guess.
+        return f"{SWITCHED_TO_CELLS} {PLOT_HELD}" if switched else PLOT_HELD
+    redraw_scatter_orchestrate(ctx)
+    if paint_focus_ring(ctx):
+        if switched:
+            ctx.notify.set_status(SWITCHED_TO_CELLS)
+        return ""
+    return f"{SWITCHED_TO_CELLS} {NOT_PLOTTED}" if switched else NOT_PLOTTED

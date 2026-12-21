@@ -392,6 +392,8 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_cell_inspector_track.py": "reaches the tracking feature's ``collect`` and ``controller`` only through "
+                                          "module-level ``pytest.importorskip``, which skips the whole file when the feature is absent",
     "tests/test_zstack_volume_review_load.py": "reaches ``review.data.effective_mask`` through a module-level "
                                                "``pytest.importorskip``, which skips the file when the feature is absent",
     "tests/_page_tour.py": "names the Tracking film's Z bar only under ``in_this_build()`` and steps the film only on the "
@@ -406,6 +408,9 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                         "is absent; the loader, signature and page tests do not name it",
     "tests/test_track_end_to_end.py": "reaches the tracking feature's ``collect`` only through a module-level "
                                       "``pytest.importorskip``, which skips the whole file when the feature is absent",
+    "tests/test_zstack_tracking_film_side_views.py": "the film's side views: a module-level ``pytest.importorskip`` of "
+                                                     "``review.features.tracking`` comes before every import that names the "
+                                                     "feature, so the whole file skips when the feature is absent",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",

@@ -19,12 +19,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.core.thread_scoped import ThreadScoped
 from review.domain.sample_variables import VariableSet
 from domain.selections_format import validate_repair
 
 
 @dataclass
-class SelectionState:
+class SelectionState(ThreadScoped):
     """Plate selection + saved-selections model with the drag-coherence
     invariants.
 
@@ -35,6 +36,10 @@ class SelectionState:
     list (schema in ``selections_format``); ``active_solo_wells`` are plotting-tab
     one-off wells drawn alongside the visible groups.
     """
+
+    #: Batch Export reads a figure's group through these three (``review.core.thread_scoped``): on its worker thread they
+    #: show the group being drawn, and the window's thread keeps seeing the user's own.
+    THREAD_SCOPED = frozenset({"selections", "current_selection_id", "selected_wells"})
 
     selected_wells: set[str] = field(default_factory=set)
     last_sel: str | None = None

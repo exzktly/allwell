@@ -20,7 +20,8 @@ def registry():
 
 def test_the_mode_bar_offers_these_names_in_this_order():
     assert [label for label, _key, _feature in tab_view._MODES] == [
-        "Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot (cells)", "Scatter Plot (aggregate)", "Nanowells"]
+        "Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot (cells)", "Scatter Plot (aggregate)", "Nanowells",
+        "Segmentation (side views)"]
 
 
 def test_every_mode_is_named_after_a_page_the_registry_has(registry):
@@ -49,6 +50,7 @@ def test_a_panel_s_title_is_its_mode_s_name():
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
     from review.features.batch_export.response_panel import ResponseBatchExportPanel
     from review.features.batch_export.scatter_panel import ScatterBatchExportPanel
+    from review.features.batch_export.side_views_panel import SideViewsBatchExportPanel
 
     def title(cls, **attrs):
         panel = cls.__new__(cls)           # the title reads no widget, only the class and the scatter mode
@@ -60,5 +62,6 @@ def test_a_panel_s_title_is_its_mode_s_name():
     assert title(BarBatchExportPanel) == "Bar Plots"
     assert title(ResponseBatchExportPanel) == "Response Curves"
     assert title(NanowellBatchExportPanel) == "Nanowells"
+    assert title(SideViewsBatchExportPanel) == "Segmentation (side views)"
     assert title(ScatterBatchExportPanel, _scatter_mode="cells") == "Scatter Plot (cells)"
     assert title(ScatterBatchExportPanel, _scatter_mode="aggregate") == "Scatter Plot (aggregate)"

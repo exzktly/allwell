@@ -456,6 +456,71 @@ def match_image_ref(images: dict, fov: str, tp: str):
     return None, ""
 
 
+def resolve_member_ref(ctx, cache: dict, well: str, chan_lower: str, fov: str, tp: str, *, use_tophat: bool = False,
+                       raw_fallbacks: set | None = None, scan_misses: set | None = None,
+                       partial_scans: set | None = None) -> tuple:
+    """``(ref, kind)``: the image member of one (well, channel, timepoint, fov), or ``(None, kind)``; the one lookup
+    :func:`load_frame_array` and the Cell Browser's whole-stack reads share.
+
+    *chan_lower* is the base channel, lower-cased. With *use_tophat* the corrected member is tried first and a field that has none
+    drops back to the raw member (recorded in *raw_fallbacks*, except for the phase channel, which is never corrected); a refusal to
+    pick among several matching frames (``kind`` starting ``ambiguous``) is logged and stands. ``kind`` is how the match was made
+    (``"exact"`` or a fallback), as :func:`match_image_ref` says."""
+    is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
+    fluor = load_well_channel(ctx, cache, well, chan_lower,
+                              use_tophat=use_tophat, scan_misses=scan_misses,
+                              partial_scans=partial_scans)
+    ref, kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
+    # An unresolved top-hat cell drops back to raw rather than rendering
+    # "(no image)". ``kind == "ambiguous_fov"`` is a deliberate refusal (an empty
+    # FOV spanning several fields), not a gap in the corrected set, so it is left
+    # to stand instead of being retried against a dict with the same ambiguity.
+    if ref is None and not kind.startswith("ambiguous") and use_tophat and not is_overlay:
+        raw = load_well_channel(ctx, cache, well, chan_lower,
+                                use_tophat=False, scan_misses=scan_misses,
+                                partial_scans=partial_scans)
+        if raw:
+            ref, kind = match_image_ref(raw, fov, tp)
+            if ref is not None and chan_lower == phase_channel(
+                    getattr(ctx.state.dataset, "pipeline_info", None)):
+                # The phase channel is never corrected, so its raw frame IS the
+                # corrected one: under --phase_output reference no _tophat is
+                # archived for it at all. Not a fallback, and not badged as one.
+                logger.debug("frame_load: phase channel %r served from its input "
+                             "frame (well=%r tp=%r fov=%r)", chan_lower, well, tp, fov)
+            elif ref is not None:
+                if raw_fallbacks is not None:
+                    raw_fallbacks.add((well, chan_lower, str(tp), str(fov)))
+                logger.info(
+                    "frame_load: no corrected image for well=%r channel=%r "
+                    "tp=%r fov=%r — showing the raw frame",
+                    well, chan_lower, tp, fov,
+                )
+    if ref is None:
+        if kind.startswith("ambiguous"):
+            # A refusal is a decision, and the cell it produces looks exactly
+            # like a frame that was never captured. Say which axis was left
+            # open and how many values it spanned, at a level the log drawer
+            # shows, so "(no image)" is diagnosable rather than mysterious.
+            logger.warning(
+                "frame_load: well=%r channel=%r has several frames matching "
+                "tp=%r fov=%r — refusing to pick one arbitrarily (%s). Choose "
+                "a %s to see it.",
+                well, chan_lower, tp, fov, kind,
+                "field" if kind.endswith("fov") else "timepoint",
+            )
+        return None, kind
+    if kind != "exact":
+        # Annotate any non-exact resolution so a surfaced neighbouring
+        # frame is diagnosable rather than silently misread as QC truth
+        # (audit S5).
+        logger.debug(
+            "frame_load: (%s, tp=%r, fov=%r) resolved via %s fallback",
+            well, tp, fov, kind,
+        )
+    return ref, kind
+
+
 def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
                      fov: str, *, use_tophat: bool = False,
                      raw_fallbacks: set | None = None,
@@ -516,60 +581,12 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
     if _nanowell_images.is_nanowell_frame(chan_upper):
         return _load_nanowell_frame(ctx, cache, well, chan_upper, tp, scan_misses, z_view)
     chan_lower = base_channel(chan_upper).strip().lower()
-    is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
     if z_view.kind != "measured":
         use_tophat = False
-    fluor = load_well_channel(ctx, cache, well, chan_lower,
-                              use_tophat=use_tophat, scan_misses=scan_misses,
-                              partial_scans=partial_scans)
-    ref, kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
-    # An unresolved top-hat cell drops back to raw rather than rendering
-    # "(no image)". ``kind == "ambiguous_fov"`` is a deliberate refusal (an empty
-    # FOV spanning several fields), not a gap in the corrected set, so it is left
-    # to stand instead of being retried against a dict with the same ambiguity.
-    if ref is None and not kind.startswith("ambiguous") and use_tophat and not is_overlay:
-        raw = load_well_channel(ctx, cache, well, chan_lower,
-                                use_tophat=False, scan_misses=scan_misses,
-                                partial_scans=partial_scans)
-        if raw:
-            ref, kind = match_image_ref(raw, fov, tp)
-            if ref is not None and chan_lower == phase_channel(
-                    getattr(ctx.state.dataset, "pipeline_info", None)):
-                # The phase channel is never corrected, so its raw frame IS the
-                # corrected one: under --phase_output reference no _tophat is
-                # archived for it at all. Not a fallback, and not badged as one.
-                logger.debug("frame_load: phase channel %r served from its input "
-                             "frame (well=%r tp=%r fov=%r)", chan_lower, well, tp, fov)
-            elif ref is not None:
-                if raw_fallbacks is not None:
-                    raw_fallbacks.add((well, chan_lower, str(tp), str(fov)))
-                logger.info(
-                    "frame_load: no corrected image for well=%r channel=%r "
-                    "tp=%r fov=%r — showing the raw frame",
-                    well, chan_lower, tp, fov,
-                )
+    ref, _kind = resolve_member_ref(ctx, cache, well, chan_lower, fov, tp, use_tophat=use_tophat,
+                                    raw_fallbacks=raw_fallbacks, scan_misses=scan_misses, partial_scans=partial_scans)
     if ref is None:
-        if kind.startswith("ambiguous"):
-            # A refusal is a decision, and the cell it produces looks exactly
-            # like a frame that was never captured. Say which axis was left
-            # open and how many values it spanned, at a level the log drawer
-            # shows, so "(no image)" is diagnosable rather than mysterious.
-            logger.warning(
-                "frame_load: well=%r channel=%r has several frames matching "
-                "tp=%r fov=%r — refusing to pick one arbitrarily (%s). Choose "
-                "a %s to see it.",
-                well, chan_lower, tp, fov, kind,
-                "field" if kind.endswith("fov") else "timepoint",
-            )
         return None
-    if kind != "exact":
-        # Annotate any non-exact resolution so a surfaced neighbouring
-        # frame is diagnosable rather than silently misread as QC truth
-        # (audit S5).
-        logger.debug(
-            "frame_load: (%s, tp=%r, fov=%r) resolved via %s fallback",
-            well, tp, fov, kind,
-        )
     # Resolved outside the try below: a whole-volume run, a malformed ``z`` block or an unmeetable read must
     # raise, not read as a frame that failed to decode.
     z = None
@@ -659,6 +676,23 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
 
         read = measured_read(read, source_planes(ctx)[0])
     return read
+
+
+def field_stack(ref, *, convert=None) -> np.ndarray | None:
+    """*ref*'s whole stack as ``ZYX``, each page decoded through the decode door (one page at a time, so the decode cache holds
+    the planes the Z bar steps through), each passed through *convert* when given; ``None`` when a page does not decode or the
+    member holds none. The one reader of a member's every plane: the label stack and the side views' intensity stack."""
+    import numpy as np
+
+    from review.data.image_repository import ImageRepository
+
+    pages = []
+    for page in range(ImageRepository.page_count(ref)):
+        arr = ImageRepository.array(ref, greyscale=True, z=ZRead("plane", page))
+        if arr is None:
+            return None
+        pages.append(convert(arr) if convert is not None else np.asarray(arr))
+    return np.stack(pages) if pages else None
 
 
 def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | None:

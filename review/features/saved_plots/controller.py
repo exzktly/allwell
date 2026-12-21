@@ -8,6 +8,7 @@ module-level state. The store lives in the feature runtime namespace
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
 
 from review.core.lazy import lazy, lazy_names
@@ -209,6 +210,13 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     """
     rec = get_store(ctx).get(plot_id)
     if rec is None:
+        return
+    # A plot that is not a tab's card restores through its feature (``restore_service_for``): it carries no gating, no soloed
+    # wells and no view state, so the steps below would only clear the user's own.
+    own = restore_service_for(ctx, rec.tab)
+    if own is not None:
+        with swallow(f"saved_plots: restore {plot_id!r} through its feature"):
+            own(ctx, rec)
         return
     # Re-apply the gating block (fluor gates / ON cutoffs / scatter-gate config)
     # FIRST so the Included population that shapes every downstream plot matches
@@ -850,7 +858,7 @@ def export_deck_pptx(ctx) -> None:
         # The redraw phase is the slow half and the one that visibly moves the
         # app from tab to tab, so it gets its own steps rather than being folded
         # into a single "working…" that sits still for most of the export.
-        redraws = sum(1 for r in records if _wants_redraw(r))
+        redraws = sum(1 for r in records if _wants_redraw(r) and not _draws_its_own(ctx, r))
         total = redraws + len(records) + 1
         _show_progress(ctx, total)
         try:
@@ -994,7 +1002,9 @@ def regenerate_missing_vectors(ctx, store, records, *,
     old code simply skipped the restore in that case, silently. If the snapshot
     raises, this declines the whole repair and says so.
     """
-    missing = [r for r in records if _wants_redraw(r)]
+    # A plot a feature draws itself (the Cell Inspector's) is placed as it was saved: the deck never redraws it (Q204), which
+    # would read a field and mesh a cell on the GUI thread, and could show a mask corrected since the user saved the picture.
+    missing = [r for r in records if _wants_redraw(r) and not _draws_its_own(ctx, r)]
     if not missing:
         return set()
     cards_by_tab = ctx.runtime.saved_plots.cards_by_tab or {}
@@ -1114,6 +1124,34 @@ def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
     except Exception:
         swallowed("saved_plots: could not count the figure's panels")
         return False
+
+
+def _draws_its_own(ctx, rec) -> bool:
+    """Whether *rec* is a plot its feature draws itself (:func:`render_service_for`), which the deck places as saved."""
+    return render_service_for(ctx, getattr(rec, "tab", "")) is not None
+
+
+def render_service_for(ctx, tab: str) -> Callable | None:
+    """The per-feature render service for plots saved from *tab*, ``None`` when no feature in this build offers one.
+
+    A feature whose plots are not a tab's card (the Cell Inspector's is a card on the inspector's Detail tab) offers
+    ``<tab name, lower case, spaces as underscores>.render_saved`` (``cell_inspector.render_saved``): ``fn(ctx, rec) -> (png, svg,
+    reason)``, a drawing made from the record's parameters alone, with no tab, no restore and no widget. The headless report
+    consults it before the card path, so it draws such a plot without a window. The PowerPoint deck does not: it places such a
+    plot as it was saved, its vector or else its picture (:func:`regenerate_missing_vectors` leaves it out)."""
+    if not tab:
+        return None
+    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.render_saved")
+
+
+def restore_service_for(ctx, tab: str) -> Callable | None:
+    """The per-feature restore service for plots saved from *tab* (``<tab name, lower case, spaces as underscores>.restore_saved``,
+    ``fn(ctx, rec)``), ``None`` when no feature in this build offers one. :func:`restore_saved_plot` calls it in place of its own
+    steps, which re-apply a tab's gating, soloed wells and view state: a plot with none of those (a saved inspector) offers
+    one so that *Restore* does not clear the user's gates."""
+    if not tab:
+        return None
+    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.restore_saved")
 
 
 def _regenerate_one(ctx, store, rec, card) -> bool:

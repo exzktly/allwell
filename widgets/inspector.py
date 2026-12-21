@@ -285,7 +285,9 @@ class Inspector(QWidget):
         self.back_button.setToolTip("Back")
         self.back_button.setAccessibleName("Back")
         self.back_button.setAutoRaise(True)
-        self.back_button.clicked.connect(lambda _=False: self.popPage())
+        # Connected to the bound method, not a lambda: a lambda closing over ``self`` is held by Qt on a child's signal, which
+        # gc cannot see through, so a closed window's parentless inspector would outlive it for the process.
+        self.back_button.clicked.connect(self.popPage)
         row.addWidget(self.back_button)
         titles = QVBoxLayout()
         titles.setContentsMargins(0, 0, 0, 0)
@@ -316,7 +318,7 @@ class Inspector(QWidget):
         self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
         self.close_button.setProperty("inspectorClose", True)
         self.close_button.setAccessibleName(CLOSE_NAME)
-        self.close_button.clicked.connect(lambda _=False: self.closeRequested.emit())
+        self.close_button.clicked.connect(self.closeRequested)   # signal to signal: no closure over ``self``
         row.addWidget(self.close_button)
         outer.addWidget(head)
         self._head = head
@@ -409,6 +411,12 @@ class Inspector(QWidget):
 
     def tabWidget(self, key: str) -> QWidget | None:
         return self._tab_widgets.get(key)
+
+    def tabFilled(self, key: str) -> bool:
+        """Whether tab *key*'s widget was lent with ``fill`` (``False`` for a tab with none), so a caller that takes the tab
+        over can give it back the way it came."""
+        widget = self._tab_widgets.get(key)
+        return any(loan.widget is widget and loan.box is not None for loan in self._loans) if widget is not None else False
 
     def setTabEnabled(self, key: str, enabled: bool) -> None:
         if key not in self._tab_enabled:

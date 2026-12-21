@@ -36,6 +36,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 from tests._repo_scan import REPO_ROOT, parse_source, rel  # noqa: E402
+from review.features.batch_export._run_mixin import BatchRunMixin  # noqa: E402
 from review.features.batch_export.base_panel import (  # noqa: E402
     BatchExportPanel,
 )
@@ -540,7 +541,7 @@ def test_each_mode_writes_its_own_deck(tmp_path):
                          mode_key=key).deck_name
         for key in keys
     }
-    assert len(names) == len(keys) == 6, names
+    assert len(names) == len(keys) == 7, names
 
 
 # ── the gallery ─────────────────────────────────────────────────────────────
@@ -761,7 +762,7 @@ def test_the_summary_says_a_record_came_from_batch_export():
 # without being under the manifest that describes it.
 
 
-class _RunStub:
+class _RunStub(BatchRunMixin):
     """The runner and the spool factory, off the real class, with real widgets.
 
     Real Qt widgets rather than stubs because ``_run_batch_jobs`` drives a
@@ -769,7 +770,6 @@ class _RunStub:
     question from the one being asked.
     """
 
-    _run_batch_jobs = BatchExportPanel._run_batch_jobs
     _new_destination_spool = BatchExportPanel._new_destination_spool
     # The runner reads the AXES block once per run, so a stub driving it needs
     # the real reader — borrowed rather than stubbed, so a mode that stopped
@@ -810,7 +810,10 @@ class _RunStub:
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir)),
             notify=SimpleNamespace(set_status=self.statuses.append),
+            runtime=SimpleNamespace(batch_export=SimpleNamespace(
+                active_run=None, stop_run=None)),
         )
+        self._export_run = self._run_ctl = None
 
     def _save_export_groups_now(self):
         pass

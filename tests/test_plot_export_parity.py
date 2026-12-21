@@ -258,12 +258,12 @@ def test_every_no_data_return_in_the_batch_panels_is_a_notice():
 
 def test_the_runner_branches_a_notice_away_from_the_error_path():
     src = (REPO_ROOT / "review" / "features" / "batch_export"
-           / "base_panel.py").read_text()
+           / "_run.py").read_text()
     tree = ast.parse(src)
     fn = next(n for n in ast.walk(tree)
-              if isinstance(n, ast.FunctionDef) and n.name == "_run_batch_jobs")
+              if isinstance(n, ast.FunctionDef) and n.name == "_body")
     body = ast.unparse(fn)
-    assert "isinstance(err, SkippedJob)" in body, (
+    assert "is_skip" in body, (
         "a skipped group still travels down the channel that discards the "
         "whole staged export")
     assert "skipped.append" in body

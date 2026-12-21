@@ -6,14 +6,16 @@ Qt-free and dataclass only. The page's settings are not written to the dataset's
 values it recognises, so a block written by another version, or edited by hand, cannot put the page in a state its
 controls cannot show.
 
-Ten fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
+These fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
 ``hits`` (what the last draw left for picking), ``request`` (the collection counter) and ``bridge`` (the
 ``WorkerBridge`` of the collection in flight, kept here so it is not garbage-collected; ``ctx.runtime`` has a fixed
 set of namespaces and Tracking adds none), ``summary`` (the status line's sentence), ``restored`` (whether the focus came from a Saved Plot and has not been
 checked yet) ``refocus`` (a refresh after an edit waiting for its collection) and ``narrow_drawn`` (whether the figure on show was drawn
 stacked, which ``_narrow_watch`` compares with the page's width and phone state), ``mask_request`` and
 ``mask_latest`` and ``mask_bridges`` (the bookkeeping of the re-measurements that follow a saved mask edit, see
-``controller._reach_every_page``: a counter that only rises, the newest request per well, and the bridges in flight).
+``controller._reach_every_page``: a counter that only rises, the newest request per well, and the bridges in flight), and
+``film_side_views`` / ``film_side_mode`` (the track viewer's *Side views* toggle and *Side views show* choice, which last
+for the session only, as the Segmentation page's and the Playground's do).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "los
 
 #: The fields that are not settings (see the module docstring).
 _NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored", "refocus", "narrow_drawn",
-                         "mask_request", "mask_latest", "mask_bridges"})
+                         "mask_request", "mask_latest", "mask_bridges", "film_side_views", "film_side_mode"})
 
 
 def _one_of(value, allowed, default):
@@ -129,6 +131,10 @@ class TrackingState:
     mask_latest: dict = field(default_factory=dict)
     #: The ``WorkerBridge`` of every re-measurement in flight, kept so none is garbage-collected before it delivers.
     mask_bridges: list = field(default_factory=list)
+    #: The track viewer's side views (a whole-volume run only): whether they are drawn, and what the strips show (one of
+    #: ``review.domain.side_views.MODES``' keys).
+    film_side_views: bool = False
+    film_side_mode: str = "cut"
 
     def to_config(self) -> dict:
         """The settings as JSON types (a pair becomes a two-item list)."""

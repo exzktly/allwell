@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.core.thread_scoped import ThreadScoped
 from review.domain.metric_registry import channel_supports_metric
 from review.domain.ratio_models import (
     RatioMetric,
@@ -24,7 +25,7 @@ from pipeline.shape_features import is_shape_column
 
 
 @dataclass
-class ChannelState:
+class ChannelState(ThreadScoped):
     """Active-channel state with enforced invariants.
 
     ``active_val_col`` is *derived*: ``<channel>_<metric>`` for a real channel,
@@ -32,6 +33,10 @@ class ChannelState:
     are the only place that derivation is performed — call them rather than
     assigning the fields piecemeal.
     """
+
+    #: Batch Export draws a figure of one column on its worker thread; there ``active_val_col`` shows that column and
+    #: the window's thread keeps seeing the one the user chose (``review.core.thread_scoped``).
+    THREAD_SCOPED = frozenset({"active_val_col"})
 
     fluor_channels: list[str] = field(default_factory=list)
     review_image_channels: list[str] = field(default_factory=list)

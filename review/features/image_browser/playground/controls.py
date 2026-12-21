@@ -23,6 +23,8 @@ from typing import Any
 from pipeline.background import BACKGROUND_METHODS
 from pipeline.cli_args import FLATFIELD_MODES
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
+from review.domain import side_views as sv
+from review.features.image_browser.playground import _side_views as side
 from review.features.image_browser.playground import controller as ctl
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
@@ -117,6 +119,12 @@ class PlaygroundStore:
     def enabled(self) -> dict[str, bool]:
         return ctl.correction_controls_enabled(self.st.source)
 
+    def side_offered(self) -> bool:
+        return side.offered(self.ctx)
+
+    def side_on(self) -> bool:
+        return side.offered(self.ctx) and self.st.side_views
+
     def background_takes(self, *methods: str) -> bool:
         return self.st.background_method in methods
 
@@ -129,6 +137,8 @@ class PlaygroundStore:
         if name == "background_well":
             return st.background_well or ""
         if name in ("channel", "timepoint", "fov"):
+            return getattr(st, name)
+        if name in ("side_views", "side_mode"):
             return getattr(st, name)
         if name in ("source", "flatfield_mode", "background_method", "seg_live", "binary_mask",
                     "binary_label_colors", "show_overlay", "lut_min_text", "lut_max_text", "seg_prob_text",
@@ -164,8 +174,10 @@ class PlaygroundStore:
         elif name in ("flatfield_mode", "background_method"):
             setattr(st, name, str(value))
             ctl.settle_default_radius(self.ctx)       # the default radius follows the method (60 µm is Robust local mesh's)
-        elif name in ("seg_live", "binary_mask", "binary_label_colors", "show_overlay"):
+        elif name in ("seg_live", "binary_mask", "binary_label_colors", "show_overlay", "side_views"):
             setattr(st, name, bool(value))
+        elif name == "side_mode":
+            st.side_mode = str(value or sv.CUT)
         else:
             raise KeyError(path)
         ctl.playground_on_change(self.ctx)
@@ -322,4 +334,12 @@ SPECS: tuple[ControlSpec, ...] = (
                 bind="playground.binary_label_colors", tooltip=COLORS_TIP, registry="_playground_binary_colors_cb"),
     ControlSpec(id="overlay", kind=k.CHECKBOX, label="Outlines", place=k.card("Toggles"),
                 bind="playground.show_overlay", tooltip=OUTLINES_TIP, registry="_playground_overlay_cb"),
+    # Side views: an XZ strip under the image and a YZ strip beside it, cut through a crosshair a click places. Offered for a frame
+    # that is a stack; greyed with the Z bar's own sentence for a field of one plane.
+    ControlSpec(id="side_views", kind=k.CHECKBOX, label="Side views", place=k.card("Toggles"),
+                bind="playground.side_views", tooltip=side.TIP, registry="_playground_side_cb",
+                visible=lambda s: s.side_offered(), disabled=lambda s: side.unavailable_reason(s.ctx)),
+    ControlSpec(id="side_mode", kind=k.CHOICE, label="Side views show", place=k.card("Toggles"),
+                bind="playground.side_mode", options=tuple(Option(mode, text) for mode, text in sv.MODES),
+                visible=lambda s: s.side_on(), registry="_playground_side_mode_cb"),
 )

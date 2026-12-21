@@ -111,3 +111,29 @@ def show_field(ctx, well: str, fov: str, timepoint: str) -> None:
         _logger.exception("could not open %s field %s at %s in Segmentation",
                           well, fov, timepoint)
         ctx.notify.set_status(f"Could not open the field in Segmentation: {exc}")
+
+
+def shown_field(ctx) -> tuple[str, str]:
+    """The field and timepoint the page shows, as its FOV and timepoint menus read (``""`` for a menu not built yet)."""
+    fov_menu = ctx.runtime.review_image.fov_menu or ctx.widgets.get_or_none("_preview_fov_cb")
+    tp_cb = ctx.runtime.review_image.tp_cb
+    return (fov_menu.currentText().strip() if fov_menu is not None else "",
+            tp_cb.currentText().strip() if tp_cb is not None else "")
+
+
+def inspect_on_right_click(ctx, event, fov: str, tp: str, nucleus_id: int) -> bool:
+    """A right-click on a nucleus, outside Edit mode, opens the per-cell inspector on it (service ``cell_inspector.open``: nothing
+    in a build without the Cell Inspector, nothing for a dataset that is not a whole volume). The caller asks only once it has
+    handled Edit mode, where any click on a nucleus excludes it, right-click included, on a volume as on any dataset; the
+    inspector is then reached from the Cell Browser's *Inspect cell* button. ``True`` when the inspector opened, so the caller
+    does not also treat the press as a click's focus; ``False`` for any other press, and for a right-click that opened nothing,
+    which then focuses the nucleus as a right-click did before the inspector existed."""
+    from PySide6.QtCore import Qt
+
+    from review.core.focus_state import FocusedCell
+
+    button = getattr(event, "button", None)
+    if not (callable(button) and button() == Qt.RightButton):
+        return False
+    return bool(ctx.features.query("cell_inspector.open", ctx, FocusedCell(
+        well=ctx.state.preview.selected_well, fov=fov, tp=tp, nucleus_id=int(nucleus_id)), default=False))

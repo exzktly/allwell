@@ -49,14 +49,16 @@ _SWATCH_H = 18
 _RESET_C_W = 22
 
 class _RefitTiles(QObject):
-    """Fits the strip tiles to the gallery's width each time it is resized (they wrap their squares to it)."""
+    """Fits the strip tiles to the gallery's width each time that width changes (they wrap their squares to it). Only the width:
+    the gallery grows taller with every row of tiles that lands, and refitting every tile then would cost each new row a walk of
+    the whole gallery (a new tile is fitted where it is placed, ``controller.place_tile``)."""
 
     def __init__(self, host, ctx) -> None:
         super().__init__(host)
         self._ctx = weakref.ref(ctx)
 
     def eventFilter(self, _obj, event) -> bool:  # Qt naming
-        if event.type() == QEvent.Resize:
+        if event.type() == QEvent.Resize and event.size().width() != event.oldSize().width():
             ctx = self._ctx()
             if ctx is not None:
                 ctl.fit_tiles(ctx)

@@ -271,6 +271,30 @@ def test_a_strip_wraps_to_the_phones_width_and_nothing_overflows(qtbot, page):
         assert tile.geometry().right() <= host.width(), "no tile runs past the viewport: the page never scrolls sideways"
 
 
+def test_a_strip_that_lands_in_a_narrow_gallery_is_fitted_where_it_lands(qtbot, page, monkeypatch):
+    # The gallery is already a phone's width when the strips land, and nothing resizes it afterwards: each tile is fitted as it
+    # is placed. The gallery growing taller as rows land is no reason to refit every tile, and does not.
+    ctx, _w = page
+    host = ctx.runtime.cell_browser.grid_host
+    ctx.window.show()
+    shown = host
+    while shown is not None:
+        shown.show()
+        shown = shown.parentWidget()
+    qtbot.waitUntil(host.isVisible, timeout=5000)
+    host.setFixedWidth(300)
+    qtbot.wait(50)
+    refits: list = []
+    real = C.fit_tiles
+    monkeypatch.setattr(C, "fit_tiles", lambda c: refits.append(1) or real(c))
+    _choose(ctx, "planes")
+    first, _second = _generate(qtbot, ctx)
+    qtbot.wait(50)
+    margins = ctx.runtime.cell_browser.grid.contentsMargins()
+    assert first.width() <= 300 - margins.left() - margins.right() < first.natural_width()
+    assert refits == [], "the gallery's width did not change, so no tile was refitted"
+
+
 def test_the_loader_reads_each_fields_channel_stack_once(world, monkeypatch, qtbot):
     fovs = _fields(world, monkeypatch, 3)
     reads: list[str] = []

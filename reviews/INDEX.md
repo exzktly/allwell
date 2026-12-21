@@ -491,6 +491,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac99a070ccc0ebdd7` | Review E6 (tracking scored on CHO) |
 | `agent-acb10bd0b2cd3f47c` | R18 fresh Opus review |
 | `agent-acbdf7f7c05a77dd6` | Spec rows K (tracking) |
+| `agent-acbeaa9c2c986f2e6` | R30 fresh Opus review round 6 |
 | `agent-acd2b1c7f8282b863` | Review S4 (Z step in record) |
 | `agent-acd548694fa5f8b5e` | Measure lattice placement error G5 |
 | `agent-acd6cfee55c50f264` | Implement H1 (decode rule) |

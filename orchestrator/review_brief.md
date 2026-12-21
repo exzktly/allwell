@@ -14,7 +14,7 @@ git worktree of the All-Well repository; do not push, do not edit the tracker, d
    (`git checkout -- .`). For each new test, try to name a wrong implementation that still passes it; if you find
    one, try it as an edit and see.
 5. Final reply: ACCEPT or REJECT on the first line. Then findings (file:line, what is wrong, the input that shows
-   it), then what you checked and found sound, with test counts. Never run a whole lane.
+   it), then what you checked and found sound, with test counts. Run the branch's own lane once (scripts/test.sh, no file arguments) and let it finish.
 
 **Duplication (user rule).** Reject a row that re-implements logic already present elsewhere in the tree (or in a
 sibling row's merged code), or that copies logic between two of its own sites, unless the report gives a written
@@ -41,3 +41,4 @@ Named guard families miss the whole-tree guards built on tests/_repo_scan; R18 r
 
 ## Work only inside your own worktree (rule after 2026-12-21)
 Every command, edit and test run happens inside the worktree your brief names. /home/user/allwell itself is the coordinator's checkout: never run, read for testing, or edit there.
+- Never interrupt your own test lane, even when failures appear: let it finish; investigate failures alongside it; finish an interrupted lane with ALLWELL_RESUME=1. Only a HUNG run is stopped (user ruling 2026-12-21).

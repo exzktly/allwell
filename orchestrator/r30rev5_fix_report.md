@@ -14,3 +14,11 @@ Commit: f047730e2 on zstack/r30 (pushed), on top of merge 96586fcdc (origin/zsta
 10. Stage reload clears the gap line. Mutation G1 killed.
 11. cell_row_mask via normalize_tp; blank lines fixed. Mutation T1 killed.
 Also removed two redundant on_show() checks (a visibility mutation of them survived because a card off the Detail tab is never visible).
+
+## Runs, all at f047730e2
+- Run 1 of the whole fast lane (ALLWELL_TEST_WORKERS=1, through gate.sh --heavy). It stopped at 91%, killed by the disk filling container-wide at about 18:50Z. 19,975 passed, 46 skipped, 0 failed. Its 45 errors were all `OSError: No space left on device`.
+- Run 2 resumes run 1 with ALLWELL_RESUME=1 (623 unsettled files, log at scratchpad/r30rev5/lane5r.log, results at /tmp/allwell-test-reports/fast-f047730e2-20261221T185149Z.results). It was at 25% with 0 failures when this report was written. It is still running and the coordinator should read its result with `python scripts/lane_status.py --lane fast`.
+- tests/test_feature_removal.py and tests/test_cell_inspector_phone.py with -m "": 18 passed.
+- Guard family as a set, plus test_deferred_imports, test_hardcoded_tokens, the move-down ratchets, test_manual_render, the cell_inspector_track, cell_browser_controls, cell_focus and services-partition tests: 108 passed.
+- ruff check .: clean.
+- Touched files: test_cell_inspector_app.py, test_cell_inspector_track.py, test_scatter_show_cell_through_the_real_page.py and test_saved_plots_render_service.py, 92 passed.

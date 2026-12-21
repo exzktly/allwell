@@ -43,6 +43,7 @@ from review.features.batch_export import _modes
 from review.features.batch_export._common import BarGroup, unique_export_stem
 from review.features.batch_export._page import form_wide
 from review.features.batch_export._panels import Panel
+from review.features.batch_export.tab_view import has_stacks
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
 from ui import theme
 from widgets.form_grid import FormGrid
@@ -70,13 +71,6 @@ COLUMNS = ("group", "well", "field", "timepoint", "plane", "mode", "x", "y", "z_
 #: An export that would write more figures than this asks first; one of exactly this many does not.
 CONFIRM_ABOVE = 200
 CONFIRM_TEXT = "This writes {n} figures. Continue?"
-
-
-def has_stacks(ctx) -> bool:
-    """Whether the open dataset's images are stacks (the mode is offered only then)."""
-    from review.data.dataset_dims import dataset_has_stacks
-
-    return bool(ctx.state.dataset.well_paths) and dataset_has_stacks(ctx)
 
 
 def _safe(text: str) -> str:

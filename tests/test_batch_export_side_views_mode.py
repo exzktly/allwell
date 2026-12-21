@@ -171,7 +171,9 @@ def test_a_dataset_with_no_stacks_is_refused_and_the_mode_is_not_offered(qtbot, 
     from review.features.batch_export import side_views_panel, tab_view
 
     panel, ctx, out = _open(qtbot, tmp_path)
-    monkeypatch.setattr(side_views_panel, "has_stacks", lambda _ctx: False)
+    from review.data import dataset_dims
+
+    monkeypatch.setattr(dataset_dims, "dataset_has_stacks", lambda _ctx: False)        # what both the run and the bar ask
     said = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: said.append(a[-1]))
     panel._run_batch()

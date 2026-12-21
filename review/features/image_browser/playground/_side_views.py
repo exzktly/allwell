@@ -36,12 +36,25 @@ import shiboken6
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from review.core.lazy import lazy
 from review.domain import side_views as sv
 
 _logger = logging.getLogger("review")
 
+# The tab's controller imports this module, so the controller's functions are reached through proxies (``review.core.lazy``): a
+# call imports them on first use, and nothing here imports the controller at load time.
+_CONTROLLER = "review.features.image_browser.playground.controller"
+refresh_controls = lazy(_CONTROLLER, "refresh_controls")
+playground_on_change = lazy(_CONTROLLER, "playground_on_change")
+_resolve_lut = lazy(_CONTROLLER, "_resolve_lut")
+_effective_correction_modes = lazy(_CONTROLLER, "_effective_correction_modes")
+_needs_reference = lazy(_CONTROLLER, "_needs_reference")
+_reference_fields_for = lazy(_CONTROLLER, "_reference_fields_for")
+
 CANVAS_KEY = "_playground_side_canvas"
 NOTE_KEY = "_playground_side_note"
+#: The Z bar's registry key: ``zbar_view`` takes it from here (it imports this module, so this module cannot import it back).
+BAR_KEY = "_playground_z_bar"
 
 #: Said in the figure's corner when a correction is on and could not be laid over every plane (its reference field is still being
 #: built, or the corrected stack could not be made): the shared sentence, so the strips never look corrected when they are not.
@@ -99,8 +112,6 @@ def corr_reader(ctx):
 def sync(ctx) -> None:
     """Re-read the dock's controls when what they offer changed (the frame turned into a stack, or out of one, or to one plane):
     the *Side views* boxes' ``visible`` and ``disabled`` are predicates of the shown frame, which is resolved after the dock was drawn."""
-    from review.features.image_browser.playground.controller import refresh_controls
-
     st = ctx.state.playground
     now = (offered(ctx), unavailable_reason(ctx), bool(st.side_views))
     if now != st.side_offer:
@@ -229,8 +240,6 @@ def _data(ctx, f: _Field) -> tuple | str:
 
 def _landed(ctx) -> None:
     """A read ended: draw again through the tab's own redraw (which also says it on the status line)."""
-    from review.features.image_browser.playground.controller import playground_on_change
-
     if active(ctx):
         playground_on_change(ctx)
 
@@ -249,17 +258,15 @@ def _correction(ctx, loose: bool) -> tuple | None:
     """``(ff_mode, bg_method, ff, bg)``: the correction the XY image shows, as the tab's own seams resolve it (the stage, the modes a
     loose file drops, the reference fields downgraded where they could not be built) — ``None`` when it needs a reference field that
     is still being built (the tab builds it and redraws, which asks again)."""
-    from review.features.image_browser.playground import controller as C
-
     st = ctx.state.playground
     if st.source == "raw":
         return "none", "none", None, None
-    ff_mode, bg_method, _refusal = C._effective_correction_modes(ctx, loose=loose)
-    if loose or not C._needs_reference(ff_mode, bg_method):
+    ff_mode, bg_method, _refusal = _effective_correction_modes(ctx, loose=loose)
+    if loose or not _needs_reference(ff_mode, bg_method):
         return ff_mode, bg_method, None, None
     if not st.background_well:
         return "none", "none", None, None
-    ref = C._reference_fields_for(ctx, ff_mode=ff_mode, bg_method=bg_method, chan=(st.channel or "").lower())
+    ref = _reference_fields_for(ctx, ff_mode=ff_mode, bg_method=bg_method, chan=(st.channel or "").lower())
     if ref.pending:
         return None
     return ref.ff_mode, ref.bg_method, ref.ff, ref.bg
@@ -302,8 +309,6 @@ def _inputs(ctx) -> tuple | None:
     """``(SideInputs, Region)`` for the shown frame, or ``None`` when the image is not drawn."""
     from review.core.side_views_figure import SideInputs
     from review.data.dataset_dims import dataset_scale, source_planes
-    from review.features.image_browser.playground.controller import _resolve_lut
-
     st = ctx.state.playground
     rgb = st.base_rgb
     if rgb is None:
@@ -375,8 +380,6 @@ def redraw(ctx) -> dict | None:
 
 def _on_click(ctx, event) -> None:
     """A click on the XY axes moves the crosshair there."""
-    from review.features.image_browser.playground.controller import playground_on_change
-
     canvas = ctx.widgets.get_or_none(CANVAS_KEY)
     drawn = getattr(canvas, "_side_drawn", None)
     st = ctx.state.playground
@@ -390,12 +393,9 @@ def _on_click(ctx, event) -> None:
 def _on_scroll(ctx, event) -> None:
     """Shift + wheel steps the plane (as over the image); the plain wheel zooms."""
     from review.core.z_bar_view import scrub_from_scroll, shift_held
-    from review.features.image_browser.playground import zbar_view
-    from review.features.image_browser.playground.controller import playground_on_change
-
     if event.button not in ("up", "down"):
         return
-    bar = ctx.widgets.get_or_none(zbar_view.BAR_KEY)
+    bar = ctx.widgets.get_or_none(BAR_KEY)
     if shift_held(event):
         if bar is not None:
             scrub_from_scroll(bar, event)

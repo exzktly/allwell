@@ -84,11 +84,16 @@ def _offered_modes(ctx) -> tuple[tuple[str, str], ...]:
     )
 
 
+def has_stacks(ctx) -> bool:
+    """Whether the open dataset's images are stacks (the Side views mode is offered only then)."""
+    from review.data.dataset_dims import dataset_has_stacks
+
+    return bool(ctx.state.dataset.well_paths) and dataset_has_stacks(ctx)
+
+
 def _side_views_offered(ctx) -> bool:
     """Whether the Side views mode is on offer now: the dataset's images are stacks (Q166). Asked each time the page is shown, since a
     dataset is loaded after the bar is built."""
-    from review.features.batch_export.side_views_panel import has_stacks
-
     return has_stacks(ctx)
 
 

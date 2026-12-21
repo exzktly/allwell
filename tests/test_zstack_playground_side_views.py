@@ -258,7 +258,7 @@ def test_on_a_corrected_stage_every_strip_plane_is_corrected_like_the_plane_show
 def test_a_correction_that_cannot_be_laid_over_every_plane_says_the_strips_are_raw(world, monkeypatch):
     w = world
     w.st.source, w.st.flatfield_mode, w.st.background_well = "flatfield", "empty_well", "A01"
-    monkeypatch.setattr(C, "_reference_fields_for", lambda *a, **k: C._RefFields("empty_well", "none", None, None, True, ""))
+    monkeypatch.setattr(side, "_reference_fields_for", lambda *a, **k: C._RefFields("empty_well", "none", None, None, True, ""))
     monkeypatch.setattr(C, "_build_reference_then_render", lambda ctx, *a, **k: C._render(ctx, ctx.state.playground.raw_arr))
     w.tick()
     w.click_image(10, 30)

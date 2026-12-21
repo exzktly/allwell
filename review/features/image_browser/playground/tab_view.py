@@ -39,6 +39,7 @@ from review.features.image_browser.playground.controller import (
     playground_sweep_stop, settle_default_radius,
 )
 from review.features.image_browser.playground import zbar_view
+from review.features.image_browser.playground import _side_views
 from review.features.image_browser.playground.renderer import render_playground_display
 from review.features.image_browser.playground.nanowell_view import build_nanowell_section
 from ui import buttons
@@ -502,7 +503,6 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     canvas.setWidget(label)
     column_layout.addWidget(canvas, 1)
     zbar_view.attach(ctx, z_bar, column_layout, canvas, label)
-    from review.features.image_browser.playground import _side_views
     _side_views.build(ctx, column_layout=column_layout, scroll=canvas, parent=canvas_column, note_parent=side_note_host, note_layout=cl)
     body.layout().addWidget(canvas_column, 1)
     body.layout().addWidget(dock)

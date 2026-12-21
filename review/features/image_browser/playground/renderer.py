@@ -22,6 +22,7 @@ from review.core.frame_render import (  # noqa: F401 — re-exported
     boundary_mask as _boundary_mask,
     build_frame_rgb as build_playground_rgb,
 )
+from review.features.image_browser.playground import _side_views as side
 
 
 def render_playground_display(ctx) -> None:
@@ -43,8 +44,6 @@ def render_playground_display(ctx) -> None:
             label.clear()
         return
     st.canvas_message = ""
-    from review.features.image_browser.playground import _side_views as side
-
     if side.active(ctx):
         # Side views replace the blit: one canvas holding the composed image and its strips. The hover mapping is of the blit, so it is off.
         side.show(ctx, True)

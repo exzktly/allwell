@@ -32,6 +32,11 @@ _LABEL_FILL = 0.9
 
 _PLOT_FONT_REGISTERED = False  # matplotlib font-manager registration runs once
 
+#: Set (to ``True``) on an axes that :func:`apply_export_style_prefs` must leave whole: a figure laid out around its own
+#: measured text and made of images (the side views, ``review.core.side_views_figure``), which the pass's type sizes,
+#: grid, limits and ticks would only break.
+OWN_STYLE_ATTR = "_aw_own_style"
+
 
 def plot_font_family() -> str:
     """Font family for matplotlib text — the **shared** UI font token
@@ -1357,10 +1362,10 @@ def apply_export_style_prefs(fig, prefs: dict) -> None:
     marks = _MarkPrefs(prefs)
 
     for idx, ax in enumerate(fig.axes, start=1):
-        # A figure laid out around its own measured text, and made of images (the side views, ``side_views_figure.OWN_STYLE_ATTR``):
-        # the pass leaves it whole. Its tick labels sized from the Properties type grew past the margin measured for them, and the
-        # grid pass drew dashed lines across every strip of every Batch Export file.
-        if bool(getattr(ax, "_aw_own_style", False)):
+        # A figure laid out around its own measured text, and made of images (the side views, :data:`OWN_STYLE_ATTR`): the pass
+        # leaves it whole. Its tick labels sized from the Properties type grew past the margin measured for them, and the grid
+        # pass drew dashed lines across every strip of every Batch Export file.
+        if bool(getattr(ax, OWN_STYLE_ATTR, False)):
             continue
         title_fg = _style_axis_typography(ax, idx, axis_prefs)
 

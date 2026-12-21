@@ -109,6 +109,32 @@ def test_divider_guard_clears_a_named_frame(tmp_path, monkeypatch):
                      "test_no_unnamed_divider_frames", [good]) is None
 
 
+# ── rcParams ────────────────────────────────────────────────────────────────
+
+RC_VIOLATIONS = {
+    # How Save figure, the batch writer and the clipboard each entered one before the lock.
+    "aliased": "import matplotlib as _mpl\n\ndef save(fig):\n    with _mpl.rc_context({}):\n        fig.savefig('x')\n",
+    "plain": "import matplotlib\n\ndef save(fig):\n    with matplotlib.rc_context({}):\n        fig.savefig('x')\n",
+    "pyplot": "import matplotlib.pyplot as plt\n\ndef save(fig):\n    with plt.rc_context({}):\n        fig.savefig('x')\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(RC_VIOLATIONS))
+def test_rc_context_guard_catches_an_unlocked_context(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_rc.py", RC_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_rc_context_is_locked",
+                    "test_no_save_enters_rc_context_except_through_the_lock", [bad])
+    assert exc is not None and "bad_rc.py" in str(exc), f"the {shape} rc_context went uncaught"
+
+
+def test_rc_context_guard_clears_the_locked_one(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_rc.py",
+                  "from widgets.rc_lock import rc_overrides\n\ndef save(fig):\n"
+                  "    with rc_overrides({}):\n        fig.savefig('x')\n")
+    assert _run_scan(monkeypatch, "tests.test_rc_context_is_locked",
+                     "test_no_save_enters_rc_context_except_through_the_lock", [good]) is None
+
+
 # ── colours and pixel sizes ─────────────────────────────────────────────────
 
 def test_colour_guard_catches_an_inline_hex(tmp_path, monkeypatch):

@@ -24,6 +24,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+# Set on every axes drawn here, so the Properties style pass (``plot_style.apply_export_style_prefs``) leaves the figure whole: it
+# is laid out around its own measured tick labels (:func:`_tick_label_px`) and is images. Defined beside the pass that reads it.
+from review.core.plot_style import OWN_STYLE_ATTR
 from review.domain import side_views as sv
 from ui import theme
 
@@ -59,12 +62,6 @@ class SideInputs:
     message: str = ""                    # drawn in the strips' place while they cannot be (reading, unreadable, mismatch, uneven)
     crosshair: bool = True               # the crosshair and its x / y readout (off for a maximum over a whole field: no cut is drawn)
     publication: bool = False            # drawn for a file (white page, ``theme.CPub`` inks) rather than for the screen
-
-
-#: The attribute that keeps the Properties style pass (``review.core.plot_style.apply_export_style_prefs``) off the figure's axes: the
-#: figure is laid out around its own measured tick labels (:func:`_tick_label_px`) and is images, so the pass's type sizes, grid,
-#: limits and ticks would only break it (grid lines over the strips, tick labels larger than the margin measured for them).
-OWN_STYLE_ATTR = "_aw_own_style"
 
 
 @dataclass(frozen=True)

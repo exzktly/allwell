@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import time
+import weakref
 from collections import OrderedDict
 from collections.abc import Callable
 
@@ -32,6 +33,19 @@ _logger = logging.getLogger("review")
 
 #: What a job returns when it noticed it is no longer wanted and stopped: dropped, and not remembered as a failure.
 SUPERSEDED = object()
+
+
+def weakly(obj):
+    """A callable returning *obj* while it lives: a weak reference, or *obj* itself for an object that cannot be weakly referred to
+    (a test's ``SimpleNamespace`` context; the app's ``ViewerContext`` can).
+
+    What a side-views surface's callbacks hold their context by (the Segmentation page's and the Playground's), so a stack read
+    finishing after its page was closed keeps nothing alive.
+    """
+    try:
+        return weakref.ref(obj)
+    except TypeError:
+        return lambda: obj
 
 
 class StackReader:

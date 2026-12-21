@@ -1788,7 +1788,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                         f"{grp.name}: per-cell CSV not written — this run "
                         f"writes no files")
                     return
-                rows = write_cell_rows(self._ctx, scope, out)
+                ctl = getattr(self, "_run_ctl", None)          # a run's cancel point, between the wells of the file
+                rows = write_cell_rows(self._ctx, scope, out, between=ctl.checkpoint if ctl is not None else None)
         except Exception as exc:
             _logger.exception("Batch export: per-cell CSV for %r", grp.name)
             self._note_shortfall(
@@ -2575,6 +2576,9 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         )
         if self._run_ctl is not None:
             self._run_ctl.figure_drawn()
+            # A cancel lands here, after the figure in hand is written: a mode whose one job draws many figures (a
+            # Nanowells array map, a metric per well) stops after this one rather than at the end of the job.
+            self._run_ctl.checkpoint()
 
     def _on_gui_thread(self, fn):
         """Call *fn* on the GUI thread and return its result: for a figure's few widget reads, made by the worker."""

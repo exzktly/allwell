@@ -24,6 +24,7 @@ import shiboken6
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from review.core.side_views_load import weakly
 from review.domain import side_views as sv
 from review.features.image_browser.review_image.collect import (
     flatfield_for_strips,
@@ -57,15 +58,6 @@ _DEFAULT_SENTENCE = re.compile(r"^Showing channel .*? with included cell boundar
 
 BUTTON_TIP = ("Show the XZ and YZ views through a crosshair: an XZ strip under the image and a YZ strip beside it. "
               "Click the image to move the crosshair.")
-
-
-def _weakly(obj):
-    """A callable returning *obj* while it lives: a weak reference, or *obj* itself for an object that cannot be weakly referred to
-    (a test's ``SimpleNamespace`` context; the app's ``ViewerContext`` can)."""
-    try:
-        return weakref.ref(obj)
-    except TypeError:
-        return lambda: obj
 
 
 # ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -128,7 +120,7 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
     # The form registry keys its callables weakly on ``note_item``, so the callable may hold neither it (its own key: the entry
     # would never be dropped) nor the context, which reaches it through the widget registry; either kept a closed shell alive
     # for the process (tests/test_a_closed_shell_is_freed.py).
-    note_ref, ctx_ref = weakref.ref(note_item), _weakly(ctx)
+    note_ref, ctx_ref = weakref.ref(note_item), weakly(ctx)
 
     def phone_form(phone: bool) -> None:
         held, live = note_ref(), ctx_ref()

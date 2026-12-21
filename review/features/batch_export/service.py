@@ -16,6 +16,7 @@ from pathlib import Path
 # ``apply_export_style_prefs`` lives in the Qt-free core layer; importing it from
 # there keeps this module Qt-free and adds no deferred *feature* import.
 from review.core.plot_style import apply_export_style_prefs
+from widgets.rc_lock import rc_overrides
 
 
 def save_export_figure(fig, fig_path, fmt: str, *, export_prefs: dict, plot_bg,
@@ -45,7 +46,6 @@ def save_export_figure(fig, fig_path, fmt: str, *, export_prefs: dict, plot_bg,
     them contained contains them, and this function is not the place to decide
     that a capture failure does not matter.
     """
-    import matplotlib as _mpl
     import matplotlib.pyplot as _plt
 
     apply_export_style_prefs(fig, export_prefs)
@@ -58,7 +58,7 @@ def save_export_figure(fig, fig_path, fmt: str, *, export_prefs: dict, plot_bg,
         kw = dict(bbox_inches="tight", facecolor=plot_bg, format=fmt)
         if fmt == "png":
             kw["dpi"] = 300
-        with _mpl.rc_context(overrides):
+        with rc_overrides(overrides):
             if fig_path is not None:
                 fig.savefig(str(Path(fig_path)), **kw)
         if on_saved is not None:

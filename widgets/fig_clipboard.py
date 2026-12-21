@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from util.aw_safe import swallow, swallowed
+from widgets.rc_lock import rc_overrides as locked_rc
 
 if TYPE_CHECKING:                                # matplotlib is imported lazily
     from matplotlib.backend_bases import RendererBase
@@ -54,13 +55,11 @@ def _render_figure(fig, fmt, savefig_kwargs, rc_overrides) -> bytes:
     """Render *fig* to *fmt* and return the encoded bytes (``b""`` on error)."""
     import io
 
-    import matplotlib as _mpl
-
     kw = dict(savefig_kwargs)
     kw.pop("format", None)
     try:
         buf = io.BytesIO()
-        with _mpl.rc_context(rc_overrides):
+        with locked_rc(rc_overrides):
             fig.savefig(buf, format=fmt, **kw)
         return buf.getvalue()
     except Exception:

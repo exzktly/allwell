@@ -9,6 +9,7 @@ from review.core.ui_helpers import refresh_plot_empty_states
 from review.core.plot_style import apply_ax_style, apply_export_style_to_current
 from ui import theme
 from core.safe import swallowed
+from widgets.rc_lock import rc_overrides
 
 
 
@@ -160,7 +161,6 @@ def redraw(
 
 def save_matplotlib_fig(ctx, fig, default_name: str, *, plot_bg: str) -> None:
     app = ctx.window  # transitional bridge (A3)
-    import matplotlib as _mpl
 
     initial_dir = str(app._app_state.dataset.data_dir) if app._app_state.dataset.data_dir else ""
     initial_path = str(Path(initial_dir) / default_name) if initial_dir else default_name
@@ -188,7 +188,7 @@ def save_matplotlib_fig(ctx, fig, default_name: str, *, plot_bg: str) -> None:
         kw: dict = dict(bbox_inches="tight", facecolor=plot_bg, format=fmt)
         if fmt == "png":
             kw["dpi"] = 300
-        with _mpl.rc_context(overrides):
+        with rc_overrides(overrides):
             fig.savefig(out, **kw)
         app._set_status(f"Figure saved → {Path(out).name}")
     except Exception as exc:

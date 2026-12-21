@@ -18,7 +18,9 @@ through :meth:`RunControl.gui`:
 the worker, which has no event loop and so drops the call silently (CLAUDE.md §5).
 
 **Cancel is cooperative and lands between figures**: :meth:`RunControl.checkpoint` raises :class:`ExportCancelled`
-(a ``BaseException``, so a job's own ``except Exception`` cannot swallow it) before the next figure is drawn. The run
+(a ``BaseException``, so a job's own ``except Exception`` cannot swallow it) before the next figure is drawn. It is
+asked between jobs, after every figure is written (``BatchExportPanel._save_figure``, so a mode whose one job draws
+a hundred figures stops after the one in hand) and between the wells of a per-cell file. The run
 then discards its staging folder, which is all that a run that is not committed ever wrote, so a cancelled export
 leaves **no file** in the output folder — the same all-or-nothing rule a failed one follows.
 
@@ -27,7 +29,9 @@ leaves **no file** in the output folder — the same all-or-nothing rule a faile
 byte of state, so nothing is written for a dataset that is no longer open.
 
 The shared state a figure's draw swaps (``review.core.thread_scoped``) is visible to the worker alone, so the window
-the user is still using never sees an export's group in place of their own selections.
+the user is still using never sees an export's group in place of their own selections; and the run's ``scope`` (the
+panel gives it the statistics stores of its own, ``review.core.stats_cache_state``) is entered on the worker around the
+whole run, so nothing the worker computes is stored where the window reads.
 """
 
 from __future__ import annotations
@@ -117,9 +121,12 @@ class _Bridge(QObject):
         self.gui_call.connect(self._gui_call, Qt.QueuedConnection)
         self.finished.connect(self._finished, Qt.QueuedConnection)
 
+    # ``_run`` is ``None`` once the run has reported (``ExportRun._deliver``): a signal still queued then is about a run
+    # that is over, and is dropped. A GUI call is still run, so the worker waiting on it is answered.
     @Slot(int, int, str)
     def _progress(self, value: int, maximum: int, text: str) -> None:
-        self._run._on_progress_signal(value, maximum, text)
+        if self._run is not None:
+            self._run._on_progress_signal(value, maximum, text)
 
     @Slot(object)
     def _gui_call(self, call) -> None:
@@ -127,7 +134,8 @@ class _Bridge(QObject):
 
     @Slot(object)
     def _finished(self, outcome) -> None:
-        self._run._deliver(outcome)
+        if self._run is not None:
+            self._run._deliver(outcome)
 
 
 class _GuiCall:
@@ -232,7 +240,9 @@ class ExportRun:
     def __init__(self, *, jobs: list, progress_text: Callable, run_job: Callable, prepare: Callable | None,
                  begin: Callable, commit: Callable, discard: Callable, finish: Callable,
                  on_progress: Callable, inline: bool = False, same_dataset: Callable | None = None,
-                 on_all_skipped: Callable | None = None) -> None:
+                 on_all_skipped: Callable | None = None, scope: Callable | None = None) -> None:
+        #: ``() -> context manager``, entered on the worker around the whole run (``prepare`` to the commit).
+        self._scope = scope
         #: ``() -> str | None``, on the worker, after a run in which every job was skipped (nothing was committed): a
         #: mode's chance to write what is still worth keeping; a returned sentence is reported as an error.
         self._on_all_skipped = on_all_skipped
@@ -301,7 +311,16 @@ class ExportRun:
         if self._delivered:
             return
         self._delivered = True
-        self._finish(outcome)
+        try:
+            self._finish(outcome)
+        finally:
+            # The bridge and this run refer to each other. Left to the garbage collector, the QObject would be freed on
+            # whichever thread happens to collect, perhaps the next run's worker; deleted here it goes on the GUI
+            # thread, from its own event loop, after any signal still queued for it.
+            bridge, self._bridge = self._bridge, None
+            if bridge is not None:
+                bridge._run = None
+                bridge.deleteLater()
 
     # ── the worker ───────────────────────────────────────────────────────────────────────────────────────
     def _emit(self, value: int | None, maximum: int | None, text: str) -> None:
@@ -333,6 +352,17 @@ class ExportRun:
 
     def _body(self) -> RunOutcome:
         """The whole run, on whichever thread called it. Never raises: whatever happens becomes the outcome."""
+        if self._scope is None:
+            return self._steps()
+        try:
+            with self._scope():
+                return self._steps()
+        except BaseException:  # noqa: BLE001 - entering or leaving the scope failed: reported like any other failure
+            failure = traceback.format_exc()
+            _logger.error("Batch export: the run failed:\n%s", failure)
+            return RunOutcome(total=len(self.jobs), failure=failure, figures=self.control.figures)
+
+    def _steps(self) -> RunOutcome:
         out = RunOutcome(total=len(self.jobs))
         ctl = self.control
         staging: Path | None = None

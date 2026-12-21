@@ -719,7 +719,7 @@ def test_a_run_that_asked_for_rows_writes_them_under_the_group_s_stem(
         "review.features.lineplot.cell_scope_compute.cell_scope",
         _fake_scope)
 
-    def _fake_write(ctx, scope, path):
+    def _fake_write(ctx, scope, path, **_kw):
         seen["scope"] = scope
         Path(path).write_text("rows")
         return 7
@@ -758,7 +758,7 @@ def test_a_group_with_no_loaded_wells_is_reported_not_silently_skipped(
     monkeypatch.setattr(
         "review.features.lineplot.cell_scope_compute.cell_scope",
         lambda ctx, **k: "SCOPE")
-    monkeypatch.setattr(bp, "write_cell_rows", lambda ctx, scope, path: -1)
+    monkeypatch.setattr(bp, "write_cell_rows", lambda ctx, scope, path, **_kw: -1)
 
     panel = _RowsStub()
     panel._write_cell_rows_for(_group(), tmp_path, "batch_Drug_A")
@@ -795,7 +795,7 @@ def test_the_three_refusals_are_told_apart(tmp_path, monkeypatch):
                          (-2, "would read"),
                          (-3, "gating is still recomputing")):
         monkeypatch.setattr(bp, "write_cell_rows",
-                            lambda ctx, scope, path, _c=code: _c)
+                            lambda ctx, scope, path, _c=code, **_kw: _c)
         panel = _RowsStub()
         panel._write_cell_rows_for(_group(), tmp_path, "batch_Drug_A")
         assert len(panel._run_notes) == 1
@@ -837,3 +837,41 @@ def test_unreadable_rows_are_not_reported_as_a_missing_selection(monkeypatch,
     monkeypatch.setattr("review.data.data_loading.get_rows", _boom)
     ctx = _cell_ctx({"A01": None})
     assert cr.write_cell_rows(ctx, _scope([("G", "A01")]), tmp_path / "x.csv") == -2
+
+
+def test_a_cancel_between_wells_stops_the_file_after_the_well_in_hand_and_leaves_nothing(tmp_path, monkeypatch):
+    """A per-cell file of many wells is one job; a run's cancel point (``between``) is asked before each well's rows
+    are cut. Cancelled at the second well, the second and third wells are never read for their chunk, the cancel is
+    raised to the run, and no file or temp file is left."""
+    import review.features.batch_export._cell_rows as cr
+
+    frames = {w: _frame(2, w) for w in ("A01", "A02", "A03")}
+    cut: list[str] = []
+
+    class Cancelled(BaseException):
+        pass
+
+    real_rows = frames.__getitem__
+    monkeypatch.setattr("review.data.data_loading.get_rows", lambda ctx, well: real_rows(well))
+    monkeypatch.setattr(cr, "figure_names_map", lambda ctx: {})
+    monkeypatch.setattr(cr, "_scope_block", lambda ctx, scope, **kw: ["# wells (3)"])
+    real_chunk = cr.csc.build_chunk
+
+    def build_chunk(frame, scope, *, group, well_label, well_name):
+        cut.append(well_label)
+        return real_chunk(frame, scope, group=group, well_label=well_label, well_name=well_name)
+
+    monkeypatch.setattr(cr.csc, "build_chunk", build_chunk)
+    calls = []
+
+    def between():
+        calls.append(len(cut))
+        if len(calls) == 2:
+            raise Cancelled
+
+    out = tmp_path / "batch_G_cells.csv"
+    with pytest.raises(Cancelled):
+        cr.write_cell_rows(_cell_ctx(frames), _scope([("G", "A01"), ("G", "A02"), ("G", "A03")]), out,
+                           between=between)
+    assert cut == ["A01"], cut
+    assert list(tmp_path.iterdir()) == [], "a file, or its temp, was left behind"

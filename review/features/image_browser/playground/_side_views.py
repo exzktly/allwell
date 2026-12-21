@@ -47,6 +47,7 @@ from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
 from review.core.lazy import lazy
+from review.core.side_views_load import weakly
 from review.domain import side_views as sv
 
 _logger = logging.getLogger("review")
@@ -168,15 +169,6 @@ def release(ctx) -> None:
 
 # ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _weakly(obj):
-    """A callable returning *obj* while it lives: a weak reference, or *obj* itself for an object that cannot be weakly referred to
-    (a test's ``SimpleNamespace`` context; the app's ``ViewerContext`` can)."""
-    try:
-        return weakref.ref(obj)
-    except TypeError:
-        return lambda: obj
-
-
 def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> None:
     """Build the canvas (in *column_layout* just under *scroll*, the XY scroll area it replaces while on) and the phone's note (in
     *note_layout*, the dock's)."""
@@ -201,7 +193,7 @@ def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> No
     # The form registry keys its callables weakly on the note, so the callable may hold neither the note (its own key: the
     # entry would never be dropped) nor the context, which reaches the note through the widget registry; either kept the
     # closed shell alive for the process (tests/test_a_closed_shell_is_freed.py).
-    note_ref, ctx_ref = weakref.ref(note), _weakly(ctx)
+    note_ref, ctx_ref = weakref.ref(note), weakly(ctx)
 
     def phone_form(phone: bool) -> None:
         held, live = note_ref(), ctx_ref()

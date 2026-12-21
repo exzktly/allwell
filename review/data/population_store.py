@@ -175,3 +175,44 @@ class PopulationStore:
             self.evictions += 1
         if freed:
             note_pressure("population store", freed, wanted)
+
+
+class RunPopulationStore(PopulationStore):
+    """One Batch Export run's population store: reads what the window's store holds, keeps what the run builds to itself.
+
+    The run draws on a worker thread while the window goes on editing (``review.core.stats_cache_state``). A population
+    the worker builds is computed from rows read at some moment of the run, and an edit on the window's thread may
+    have cleared the window's store since; stored there, it would be served to every later redraw as current. So a
+    store lands here, in a store the run alone sees and drops with the run, and a read looks here first and then in
+    the window's store, which holds only what the window built — so a run on a plate the window has already drawn
+    reads nothing from disk twice.
+
+    The budget is the window's: the two together are bounded by twice it for the length of one run, at most.
+    """
+
+    def __init__(self, shared: PopulationStore) -> None:
+        super().__init__(budget_bytes=None)
+        self._shared = shared
+
+    @property
+    def budget_bytes(self) -> int:
+        return self._shared.budget_bytes
+
+    def get(self, key, default=None):
+        own = super().get(key, _ABSENT)
+        if own is not _ABSENT:
+            return own
+        return self._shared.get(key, default)
+
+    def __contains__(self, key) -> bool:
+        return super().__contains__(key) or key in self._shared
+
+    def __getitem__(self, key):
+        try:
+            return super().__getitem__(key)
+        except KeyError:
+            return self._shared[key]
+
+
+#: A key this store does not hold (``get``'s default may be ``None``, which an entry never is, but say so plainly).
+_ABSENT = object()

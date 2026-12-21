@@ -10326,7 +10326,9 @@ fills as they finish. **Cancel export** stops the run before its next figure and
 *Cancelled after N figure(s) drawn … Nothing was kept*: an export is all-or-nothing, so a cancelled one leaves the output folder exactly
 as it was — no half-written file, and the previous export in it untouched. Only one export runs at a time: pressing **Export** on
 another mode while one is running does not start a second, and says *An export is already running (…)*. Opening another dataset, or closing
-the window, cancels the run first, so nothing is written for a dataset that is no longer open.
+the window, cancels the run first — the line says *Cancelling* while the figure in hand finishes — so nothing is written for a dataset that is
+no longer open. A per-cell file of many wells stops after the well in hand, and a mode that draws several figures for one group (Nanowells'
+metrics, its array map's wells) stops after the figure in hand.
 
 **Bar Plots** draws each group's [Bar Plots](#bar-plots) figure. Its **Mean panel
 display** chooses how the top panel draws each column — **Bars**, **Beeswarm**,

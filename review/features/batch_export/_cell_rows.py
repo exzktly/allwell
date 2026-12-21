@@ -68,7 +68,7 @@ class WellReadFailed(RuntimeError):
     """A well that read for the header and then failed for its rows; the file is not written."""
 
 
-def write_cell_rows(ctx, scope, out_path) -> int:
+def write_cell_rows(ctx, scope, out_path, *, between=None) -> int:
     """Write every cell row behind *scope* to *out_path*. Returns the row count.
 
     Two negatives, because they are two different problems with two different
@@ -81,6 +81,10 @@ def write_cell_rows(ctx, scope, out_path) -> int:
     wells are loaded and whose population is empty gets a real file with its
     header, so a reader can see which columns the export would have carried and
     that the count was genuinely none.
+
+    *between*, when given, is called before each well's rows are cut: the run's cancel point
+    (``_run.RunControl.checkpoint``), so a cancel stops a file of a hundred wells after the well in hand. What it raises
+    stops the writer, which discards its temporary file, and is raised here.
     """
     from review.data.data_loading import get_rows
 
@@ -168,6 +172,8 @@ def write_cell_rows(ctx, scope, out_path) -> int:
         for group, well in wells:
             if well not in columns_by_well:
                 continue
+            if between is not None:
+                between()
             try:
                 frame = get_rows(ctx, well)
             except Exception as exc:

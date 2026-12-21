@@ -23,12 +23,15 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox, QScrollArea
 
 from core.process import write_owner
 from review.features.batch_export._destinations import DestinationSpool  # noqa: F401 — the type of ``_spool``
+from review.core import thread_scoped
+from review.data.population_store import RunPopulationStore
 from review.features.batch_export._run import ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
 from ui import text_roles
@@ -140,14 +143,27 @@ class BatchRunMixin:
             jobs=jobs, progress_text=progress_text_fn, run_job=run_job_fn, prepare=prepare_fn,
             begin=lambda: self._begin_run(len(jobs)), commit=self._commit_run, discard=self._discard_run,
             finish=self._finish_run, on_progress=self._on_run_progress, inline=_inline(),
-            on_all_skipped=on_all_skipped,
+            on_all_skipped=on_all_skipped, scope=self._run_stores,
             same_dataset=lambda: self._ctx.state.dataset.data_dir == self._run_dataset)
         self._export_run = run
         self._run_ctl = run.control
         runtime = self._ctx.runtime.batch_export
         runtime.active_run = run
-        runtime.stop_run = run.cancel_and_wait
+        runtime.stop_run = self._stop_run_and_wait
         run.start()
+
+    def _run_stores(self):
+        """Entered on the worker around the whole run: statistics stores the run alone sees.
+
+        Everything the run computes goes into them, and the window's stores receive nothing from it, so an edit made in
+        the window while the run draws (QC, crop, a gate) can never be followed by the store of an answer the worker
+        read before it (``review.core.stats_cache_state``). A context with no such state (a test's stand-in) has
+        nothing to isolate.
+        """
+        store = getattr(self._ctx.state, "stats_cache", None)
+        if store is None or not thread_scoped.supports(store):
+            return nullcontext()
+        return thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))
 
     def _begin_run(self, n_jobs: int) -> Path | None:
         """The run's start, on the GUI thread (the worker asks for it): everything that reads a widget.
@@ -229,6 +245,21 @@ class BatchRunMixin:
             self._prog_bar.setValue(value)
         if text:
             self._prog_lbl.setText(text)
+
+    def _stop_run_and_wait(self) -> None:
+        """A dataset load or the window closing (``ctx.runtime.batch_export.stop_run``): say so, then stop and wait.
+
+        The wait is for the figure in hand (the run stops after every figure), and the label says why the window is
+        waiting before it does: painted now, since the event loop does not run again until the run has stopped.
+        """
+        run = self.__dict__.get("_export_run")
+        if run is None:
+            return
+        if run.running:
+            self._prog_lbl.setText(CANCELLING)
+            text_roles.set_role(self._prog_lbl, text_roles.BODY)
+            self._prog_lbl.repaint()
+        run.cancel_and_wait()
 
     def _cancel_run(self) -> None:
         """The Cancel export button: stop before the next figure, keep nothing."""

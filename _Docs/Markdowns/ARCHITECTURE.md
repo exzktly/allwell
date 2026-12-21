@@ -2324,6 +2324,8 @@ allwell/
 │                                  footer that does not scroll) and value_combo.py
 │                                  (a combo read and written by value, showing labels)
 │                                  and notice_badge.py (the "!" unread pip on the log button)
+│                                  and rc_lock.py (the one lock every save's matplotlib
+│                                  rc_context is entered under: rcParams are process-wide)
 │                                  and spin_box.py (SpinBox / DoubleSpinBox, the only spin
 │                                  boxes the app builds: no layout squeezes their number, and a
 │                                  typed value commits once, on Enter, focus-out or a
@@ -2490,7 +2492,7 @@ review/
 │   ├── lazy.py                       ← call-time proxy so core never imports a feature
 │   ├── frame_render.py               ← build_frame_rgb: one frame + label mask → RGB; tint_rgb (the Tint rule)
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
-│   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered
+│   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered; and `weakly`, how the Segmentation page's and the Playground's side-views callbacks hold their context
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -5951,7 +5953,13 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   figures rather than jobs).
 * **Cancel is cooperative and lands between figures** (`RunControl.checkpoint`
   raises `ExportCancelled`, a `BaseException`, so a mode's own `except
-  Exception` cannot turn it into a figure error). The **Cancel export** button
+  Exception` cannot turn it into a figure error). It is asked between jobs,
+  after every figure is written (`BatchExportPanel._save_figure`, so a job that
+  draws many figures — a Nanowells array map, one figure per metric — stops
+  after the one in hand rather than at the end of the job), at Side views'
+  per-field tick, and between the wells of a per-cell file
+  (`_cell_rows.write_cell_rows(between=…)`, whose writer then discards its
+  temporary file). The **Cancel export** button
   (`controls`, the page title) is live exactly while `OutputState.running`. A
   cancelled run discards its staging folder and its captures — the same
   all-or-nothing rule an errored run follows, so the output folder is left as
@@ -5966,8 +5974,11 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
 * **A dataset load and the window closing stop the run and wait for it.**
   `load_controller._load_directory_held` (before it touches the outgoing
   dataset's state) and `runtime_app.teardown_review_pane` call
-  `ctx.runtime.batch_export.stop_run` — `ExportRun.cancel_and_wait` — which
-  cancels, joins the worker and delivers the finish on the calling thread. So no
+  `ctx.runtime.batch_export.stop_run` — the panel's `_stop_run_and_wait`,
+  which first paints `Cancelling — the export stops before its next figure.`
+  on the progress line (the event loop does not run again until the wait is
+  over), then `ExportRun.cancel_and_wait` — which cancels, joins the worker
+  (for the figure in hand) and delivers the finish on the calling thread. So no
   figure, commit or gallery record is written for a dataset that is no longer
   the open one; `_finish_run` also declines to file records if the open dataset
   is not the one the run started on.
@@ -5978,8 +5989,9 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   (`_run_mixin.CANCELLED_DATASET`), so a figure is never drawn from one dataset
   and filed under the other. A mode that reads the context for its figures takes
   a snapshot on the GUI thread first and draws from it — the Side views panel's
-  `_take_snapshot` holds the channel, the whole-volume flag, the pixel and plane
-  spacing and the plane range.
+  `_take_snapshot` holds the whole-volume flag and the pixel and plane spacing,
+  beside the channel, display range and tint `_run_batch` reads once; each
+  field's own planes are read per field, from the dataset the run started on.
 * **The shared state a figure's draw swaps is the worker's alone.** The plot
   collectors the export reuses read `selection.selections`,
   `selection.selected_wells`, `channel.active_val_col` and the Scatter page's
@@ -5993,10 +6005,42 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   test's stand-in) is swapped and restored in place as before. A call the worker
   hands to the GUI thread carries the worker's overrides with it
   (`thread_scoped.snapshot` / `adopted`), so the gallery capture describes the
-  group and column being drawn.
+  group and column being drawn; so do the threads `stats_compute.prefetch_populations`
+  builds populations on. The Scatter figure scopes `gate_render` and `metadata`
+  to `None`, so what its drawers write (`metadata` is added to in place) is the
+  export's own and never reaches the live tab's hover data.
+* **The run computes into statistics stores of its own.** `ExportRun` enters a
+  `scope` on the worker around the whole run, and the panel's
+  (`_run_mixin._run_stores`) scopes `StatsCacheState.cache` to an empty dict
+  and `populations` to a `data.population_store.RunPopulationStore`, which
+  reads what the window's store holds and keeps what the run builds to itself.
+  So an edit in the window that clears the statistics without moving
+  `rows_version` (QC, crop, a gate) can never be followed by the worker
+  storing, where every later redraw reads, an answer it computed from the rows
+  as they were before it.
+* **Saves share one `rc_context` lock.** `matplotlib.rc_context` copies every
+  rcParam on entry and writes them all back on exit, and rcParams belong to the
+  process: the export's save on its worker and the window's Save figure or copy
+  to the clipboard would otherwise put back one another's format overrides.
+  Every save enters its context through `widgets/rc_lock.rc_overrides`, under
+  one re-entrant lock; `tests/test_rc_context_is_locked.py` holds that no other
+  site enters `rc_context` (with its cases in `test_guards_bite.py`).
+* **The bridge goes with the run.** `ExportRun` and its `_Bridge` refer to each
+  other; once the run has reported, `_deliver` breaks the cycle and
+  `deleteLater`s the bridge, so the QObject is freed on the GUI thread rather
+  than by whichever thread next collects garbage, and a signal still queued
+  for a run that is over is dropped.
 * `ALLWELL_EXPORT_INLINE=1` runs the same body on the calling thread, which is
   how most of the suite drives `_run_batch()` and reads the files straight
-  after, and a way to take the thread out when debugging a figure.
+  after, and a way to take the thread out when debugging a figure. The tests of
+  the threading take it out: `tests/test_batch_export_modes_run_off_the_gui_thread.py`
+  (each figure mode on its worker on a minimal shell, the window's state
+  unchanged while the worker is held inside its group scope, the statistics
+  stores, a dataset load through `load_controller.load_directory`, the bridge),
+  `tests/test_thread_scoped.py` (two threads against one object),
+  `test_batch_export_runs_off_the_gui_thread.py` (Side views) and a Nanowells
+  cancel in `test_batch_export_nanowell_mode.py`; the slow
+  `test_batch_export_run_app.py` drives a real `ReviewApp`.
 
 **Nothing reaches either destination for a run that did not commit.** The file
 writes are staged and committed atomically (`service.commit_staged_export`), so
@@ -6280,7 +6324,7 @@ drawn in one display range and one tint, read once when the run starts: the Segm
 (`ImageViewState.lut_by_channel`, `_page_window`) and its LUT (`ReviewImageState.tint_color`, `_page_tint`, white when unset), or, when the
 page has saved no range for the channel, the first field's measured plane's minimum and maximum, kept for the rest of the run; the range is
 recorded per row as `lut_lo` / `lut_hi`. The figure is drawn for a file (`SideInputs.publication=True`: `theme.CPub`'s white page and
-inks) and its axes carry `side_views_figure.OWN_STYLE_ATTR`, which `plot_style.apply_export_style_prefs` skips: the figure is images laid
+inks) and its axes carry `plot_style.OWN_STYLE_ATTR`, which `plot_style.apply_export_style_prefs` skips: the figure is images laid
 out around its own measured tick labels, so the batch's type sizes, grid and limits would break it. One field's stack is read at a
 time (`frame_load.field_stack`), on the run's worker thread as every mode's is, with the status line
 (`field i of n`) and a cancel point before every field rather than every group (`RunControl.tick`; the bar counts figures); each well's fields are listed once per run (`_listing`, kept in `_scan` by the
@@ -6634,6 +6678,9 @@ from regressing):
   memory, the share `data/memory_budget.SHARES` sets) for the threshold-free inputs those results and views
   are computed from — each well's population, the per-cell arrays behind a
   CDF curve, the Image Table's excluded-cell maps and its per-frame rows.
+  Both stores are thread-scoped (`ThreadScoped`): a Batch Export run sees
+  stores of its own, so nothing its worker computes is stored where the
+  window reads (see *A run is a worker thread* under Batch Export).
   Every invalidation clears both except `invalidate_threshold_results`, which
   keeps the second for the edits that cannot change it (ThreshFracOn,
   ThreshCountOn, SEM, FOV replicates). It keeps those entries reachable too:

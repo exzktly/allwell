@@ -624,11 +624,13 @@ class ScatterBatchExportPanel(BatchExportPanel):
         # gates_hidden + axes_cols off ctx. Shown to this thread alone for the render
         # (``review.core.thread_scoped``), so a batch export never disturbs the live
         # Scatter tab's state — which the window, still running beside the export, is
-        # free to redraw. ``gate_render`` and ``metadata`` are written by the drawers; held
-        # in the scope so what they write is gone with it.
+        # free to redraw. ``gate_render`` and ``metadata`` are written by the drawers, and
+        # ``metadata`` is added to in place (``md[label] = …``): each starts empty in the
+        # scope, so what the drawers write is the export's own and gone with it — handing
+        # them the window's dict would add the export's groups to the live tab's hover data.
         _rt = self._ctx.runtime.scatter
         _st = self._ctx.state.scatter
-        with thread_scoped.scoped(_rt, axes_cols=(col_x, col_y), gate_render=_rt.gate_render, metadata=_rt.metadata), \
+        with thread_scoped.scoped(_rt, axes_cols=(col_x, col_y), gate_render=None, metadata=None), \
                 thread_scoped.scoped(_st, gates_hidden=not show_gates, color_by_tp=color_by_tp):
             if faceted:
                 axes = list(fig.subplots(n_panels, 1, sharex=True, sharey=True))

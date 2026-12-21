@@ -16,7 +16,7 @@ move and no zoom, so the choices the page offers are fixed, and the figure says 
   first drawn field's own range for the whole run (the rule the page applies to a frame it opens). The range is in the CSV.
 
 Each file is drawn for a page (``SideInputs.publication``: white ground, the publication inks) and keeps its own type: the
-Properties style pass leaves its axes alone (``side_views_figure.OWN_STYLE_ATTR``).
+Properties style pass leaves its axes alone (``plot_style.OWN_STYLE_ATTR``).
 
 The mode is offered only on a dataset whose images are stacks (``tab_view._sync_side_views_tab``), and a run on one that is not says so.
 Nothing here reads a screen: the figure is laid out at a fixed 1,000 x 650 pixels (saved at the Format's own resolution), so the
@@ -156,7 +156,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
         self._scan = {}
-        self._snapshot = self._take_snapshot(channel)
+        self._snapshot = self._take_snapshot()
         self._run_window = self._page_window(channel)
         self._run_tint = self._page_tint()
         self._drew_any = False
@@ -219,18 +219,19 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         page = getattr(self._ctx.state, "review_image", None)
         return tuple(int(c) for c in getattr(page, "tint_color", (255, 255, 255)))
 
-    def _take_snapshot(self, channel: str) -> SimpleNamespace:
-        """Everything the run reads from the context, taken once on the GUI thread when the run starts.
+    def _take_snapshot(self) -> SimpleNamespace:
+        """What the run reads of the dataset's description, taken once on the GUI thread when the run starts.
 
-        The worker draws from this and never asks the context again, so a channel or dataset change while it runs
-        cannot reach a figure: the channel, whether the dataset is a whole-volume run, the pixel and plane spacing and
-        the plane range are the start's. (A dataset change is also caught at every checkpoint, and cancels the run.)
+        Whether the dataset is a whole-volume run, and the pixel and plane spacing, are the start's: the worker draws
+        every figure from these and never asks the context for them again. The channel (read once by ``_run_batch``
+        and handed to every job), the display range and the tint (``_run_window``, ``_run_tint``) are the start's too. Each field's own planes and measured plane are read per
+        field (``frame_load``), from the dataset the run started on: a dataset change cancels the run at its next
+        checkpoint, so no field of another dataset is drawn.
         """
-        from review.data.dataset_dims import dataset_is_volume, dataset_scale, source_planes
+        from review.data.dataset_dims import dataset_is_volume, dataset_scale
 
         um_px, um_plane = dataset_scale(self._ctx)
-        return SimpleNamespace(channel=channel, is_volume=dataset_is_volume(self._ctx), um_px=um_px, um_plane=um_plane,
-                               planes=source_planes(self._ctx), data_dir=self._ctx.state.dataset.data_dir)
+        return SimpleNamespace(is_volume=dataset_is_volume(self._ctx), um_px=um_px, um_plane=um_plane)
 
     def figure_count(self, groups: list, channel: str, ctl=None) -> int:
         """How many figures the export would write: one per field of every group's wells (a well in two groups is drawn for each).
@@ -311,7 +312,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         from review.data.image_repository import ImageRepository
 
         ctx = self._ctx
-        snap = self.__dict__.get("_snapshot") or self._take_snapshot(channel)
+        snap = self.__dict__.get("_snapshot") or self._take_snapshot()
         depth = int(ImageRepository.page_count(ref))
         if depth <= 1:
             return {"plane": "", "mode": "", "z_stretch": "", "um_per_plane": "", "lut_lo": "", "lut_hi": "", "note": ONE_PLANE_NOTE,

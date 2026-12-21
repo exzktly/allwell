@@ -600,3 +600,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [19:02] R30 fixer lane complete at f047730e2: 19,975 + 1,955 passed, 0 failed (run 1 killed by full disk, resumed).
 [19:59] R30 ACCEPT -> stage3 ff to 507e0f156 (+tracker), R30 and R17 done. Open: H21, W1, D3.
 [20:00] H21 fresh Opus review started (a796ea51) in h21rev2 at 43b207b96, merging stage3 8b481889b. Last round (Q213). Stage3 whole fast lane started at 8b481889b.
+[20:12] H21 fixer final: lane 43b207b96 21,784 passed / 1 failed (double-click, passes alone; window-leak fix not on h21 base). Its earlier lane was killed by the full disk (OSError 28), NOT self-interrupted. Fresh H21 review a796ea51 running.

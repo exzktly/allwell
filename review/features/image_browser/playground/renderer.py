@@ -45,7 +45,8 @@ def render_playground_display(ctx) -> None:
         return
     st.canvas_message = ""
     if side.active(ctx):
-        # Side views replace the blit: one canvas holding the composed image and its strips. The hover mapping is of the blit, so it is off.
+        # Side views replace the blit: one canvas holding the composed image and its strips, with its own hover and pan
+        # (``_side_views._on_motion``); the blit's hover mapping is cleared.
         side.show(ctx, True)
         win._playground_disp = None
         side.redraw(ctx)

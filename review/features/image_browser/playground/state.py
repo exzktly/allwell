@@ -62,6 +62,10 @@ class PlaygroundState:
     # distinguishable: the first triggers a build, the second must not (it would
     # respawn a worker on every keystroke) and is reported instead of applied.
     ref_missing: dict = field(default_factory=dict)   # key -> why
+    # How many reference fields have been filed: every write to ``ref_fields`` goes through :meth:`store_reference`, which
+    # counts it, so a correction memo keyed on the field's cache key and this number cannot hand back a result made from a
+    # field that has since been replaced (an ``id()`` of the array can be reused by the next array the allocator places there).
+    ref_generation: int = 0
 
     # view
     source: str = "corrected"           # "raw" | "flatfield" | "corrected"
@@ -195,8 +199,14 @@ class PlaygroundState:
     side_phone: bool = False
     side_reader: object = None
     side_corr_reader: object = None       # the same stack with the tab's correction applied to every plane (a StackReader, keyed by the settings)
+    side_centre: tuple | None = None      # where a drag on the image moved the shown region's centre (``None``: the crosshair)
     side_sentence: str = ""
     side_offer: tuple | None = None
+
+    def store_reference(self, key, value) -> None:
+        """File a built reference field under *key*, counting the write (``ref_generation``)."""
+        self.ref_fields[key] = value
+        self.ref_generation += 1
 
     def clear_caches(self) -> None:
         """Drop per-frame caches + reference fields (call on dataset swap)."""
@@ -213,7 +223,11 @@ class PlaygroundState:
         self.z_frame = None
         self.z_warm.clear()
         self.side_x = self.side_y = None
+        self.side_centre = None
+        self.side_views = False
+        self.side_mode = "cut"
         self.side_sentence = ""
+        self.ref_generation += 1
         self.side_offer = None
         if self.side_reader is not None:
             self.side_reader.clear()

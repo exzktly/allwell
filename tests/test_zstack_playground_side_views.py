@@ -308,11 +308,11 @@ def test_a_rebuilt_reference_field_recorrects_the_strips(world):
         return w.expected_strip(planes[:, 30, :])
 
     first, second = field(0.2), field(-0.3)
-    w.st.ref_fields[key] = first
+    w.st.store_reference(key, first)
     w.tick()
     w.click_image(10, 30)
     assert np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect(first))
-    w.st.ref_fields[key] = second
+    w.st.store_reference(key, second)
     C.playground_on_change(w.ctx)
     w.qtbot.waitUntil(lambda: w.drawn["xz"] is not None
                       and np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect(second)), timeout=10000)
@@ -405,3 +405,128 @@ def test_no_outline_is_drawn_in_a_strip_for_the_live_result(world):
     w.st.seg_live = True
     w.tick()
     assert [c for c in w.drawn["xz"].collections] == [] and side.LIVE_NO_VOLUME in w.text()
+
+
+# ── the correction's cost, its supersession and the stacks' lifetime ─────────────────────────────────────────────────
+
+def _worker_gate(monkeypatch, request, hold_radius):
+    """Patch ``correct_single_frame`` so a worker-thread call with *hold_radius* waits on the returned event; every worker-thread
+    call's radius is recorded (the live frame's own correction, on the GUI thread, is neither held nor recorded)."""
+    import threading
+
+    import process_microscopy as pm
+
+    real = pm.correct_single_frame
+    gate, calls = threading.Event(), []
+
+    def gated(plane, **kw):
+        if threading.current_thread() is not threading.main_thread():
+            calls.append(kw.get("radius"))
+            if kw.get("radius") == hold_radius:
+                gate.wait(10)
+        return real(plane, **kw)
+
+    monkeypatch.setattr(pm, "correct_single_frame", gated)
+    request.addfinalizer(gate.set)                                   # a failing test never leaves a worker held past its teardown
+    return gate, calls, real
+
+
+def test_only_the_newest_correction_runs_and_a_superseded_one_stops_between_planes(world, monkeypatch, request):
+    w = world
+    gate, calls, real = _worker_gate(monkeypatch, request, hold_radius=5)
+    w.st.source, w.st.flatfield_mode, w.st.background_method, w.st.radius = "corrected", "none", "top_hat", 5
+    C.playground_on_change(w.ctx)
+    w.ctx.widgets.get("_playground_side_cb").click()
+    corr = side.corr_reader(w.ctx)
+    w.qtbot.waitUntil(lambda: corr.started == 1 and calls == [5], timeout=10000)
+    assert "\nCorrecting every plane of the stack for the side views…\n" in w.status(), "the strips' wait is said on the status line"
+    for radius in (6, 7, 8):                                         # a slider dragged through three values while the first runs
+        w.st.radius = radius
+        C.playground_on_change(w.ctx)
+    assert corr.started == 1, "nothing else starts while one correction runs: the newest waits behind it"
+    gate.set()
+    planes = np.stack([real(p, background_method="top_hat", radius=8) for p in w.stack])
+    expect = w.expected_strip(planes[:, w.st.side_y if w.st.side_y is not None else H // 2, :])
+    w.qtbot.waitUntil(lambda: w.drawn is not None and w.drawn["xz"] is not None
+                      and np.array_equal(np.asarray(w.drawn["xz"].images[0].get_array()), expect), timeout=10000)
+    assert corr.started == 2, "the first and the newest; the two in between never started"
+    assert calls.count(5) == 1, "the superseded correction gave up after the plane it was on"
+    assert 6 not in calls and 7 not in calls and calls.count(8) == DEPTH
+
+
+def test_the_correcting_sentence_names_the_measured_cost_of_a_slow_mode_on_a_large_stack():
+    voxels = 11 * 2048 * 2048
+    assert side.correcting_sentence("none", "sliding_disk", voxels) == \
+        "Correcting every plane of the stack for the side views (about 35 s)…"   # 0.81 s/Mvoxel x 46.1 Mvoxels = 37 s, to 5 s
+    assert side.correcting_sentence("gaussian", "top_hat", voxels) == \
+        "Correcting every plane of the stack for the side views (about 15 s)…"   # (0.22 + 0.072) x 46.1 = 13.5 s
+    assert side.correcting_sentence("empty_well", "none", voxels) == "Correcting every plane of the stack for the side views…"
+    assert side.correcting_sentence("gaussian", "none", DEPTH * H * W) == "Correcting every plane of the stack for the side views…"
+
+
+def test_unticking_frees_the_raw_and_the_corrected_stacks(world):
+    w = world
+    w.st.source, w.st.flatfield_mode = "flatfield", "gaussian"
+    w.tick()
+    assert w.st.side_reader.held and w.st.side_corr_reader.held
+    w.ctx.widgets.get("_playground_side_cb").click()
+    w.qtbot.waitUntil(lambda: not w.st.side_views, timeout=5000)
+    C.playground_on_change(w.ctx)
+    assert not w.st.side_reader.held and not w.st.side_corr_reader.held, "neither stack is kept while the strips are not drawn"
+
+
+def test_a_new_dataset_resets_the_side_views_box_and_mode():
+    st = PlaygroundState()
+    st.side_views, st.side_mode, st.side_centre = True, sv.MAX, (3.0, 4.0)
+    generation = st.ref_generation
+    st.clear_caches()
+    assert (st.side_views, st.side_mode, st.side_centre) == (False, "cut", None)
+    assert st.ref_generation == generation + 1, "a reference field filed later under the same key is a new one"
+
+
+# ── the pointer: hover, click and drag ───────────────────────────────────────────────────────────────────────────────
+
+def _screen(w, x, y):
+    px, py = w.canvas._side_drawn["xy"].transData.transform((x, y))
+    return QPoint(int(round(px)), int(round(w.canvas.height() - py)))
+
+
+def test_hovering_the_image_with_side_views_on_shows_the_pixel_s_value(world):
+    w = world
+    w.tick()
+    w.canvas._side_hover = None
+    QTest.mouseMove(w.canvas, _screen(w, 2, 2))                      # the bright voxel: 1000 on every plane
+    w.qtbot.waitUntil(lambda: w.canvas._side_hover is not None, timeout=5000)
+    assert w.canvas._side_hover == C.pixel_text(w.st.display_arr, 2, 2)
+    assert "1000" in w.canvas._side_hover.replace(",", "")
+
+
+def test_a_drag_pans_the_region_and_a_click_still_moves_the_crosshair(world):
+    w = world
+    w.st.zoom = 4.0
+    C.playground_on_change(w.ctx)
+    w.tick()
+    before = w.drawn["xy"].get_xlim()
+    crosshair = (w.st.side_x, w.st.side_y)
+    start, end = _screen(w, 32, 32), _screen(w, 28, 32)
+    QTest.mousePress(w.canvas, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(w.canvas, end)
+    QTest.mouseRelease(w.canvas, Qt.LeftButton, Qt.NoModifier, end)
+    w.qtbot.wait(30)
+    after = w.drawn["xy"].get_xlim()
+    assert after[0] > before[0] and after[1] > before[1], "dragging left shows what lies to the right"
+    assert (w.st.side_x, w.st.side_y) == crosshair, "a drag does not move the crosshair"
+    w.click_image(30, 30)
+    assert (w.st.side_x, w.st.side_y) == (30, 30) and w.st.side_centre is None, "a click moves it, and the region follows it again"
+
+
+def test_a_loose_stack_with_a_recorded_z_step_prints_the_step_when_the_pixel_size_is_not(world, tmp_path):
+    w = world
+    path = tmp_path / "loose_step.tif"
+    from pipeline.zstack import write_stack
+
+    write_stack(str(path), w.stack, z_step_um=0.5)                  # the step a stack written by All-Well records
+    C.playground_open_loose_image(w.ctx, str(path))
+    w.tick()
+    assert "Z spacing unknown: planes drawn ×" in w.text()
+    assert "true: 0.5 µm per plane" in w.text()

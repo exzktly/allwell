@@ -15,12 +15,13 @@ A click anywhere on either tile focuses the cell (``controller.on_cell_clicked``
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QLabel, QToolTip, QWidget
 
 from review.features.image_browser.cell_browser.tiles_compute import FLANK, OCCUPIED, SKIPPED, SideTile, StripTile
 from ui import theme
+from widgets.flow_layout import FlowLayout, sync_flow_height
 
 #: The words printed on a plane the cell skips, and in its tooltip.
 NO_MASK = "no mask"
@@ -141,9 +142,10 @@ class StripTileWidget(_Tile):
         return f"{self.identity}\n{plane}" if self.identity else plane
 
     def label_font(self) -> QFont:
-        """The font a square's words are drawn in: one point under the tile's."""
+        """The font a square's words (its plane number, ``no mask``) are painted in by :meth:`paintEvent`: the type scale's caption
+        size. No label is built for them, so the text roles cannot reach them."""
         small = QFont(self.font())
-        small.setPointSizeF(max(6.0, small.pointSizeF() - 1.0))
+        small.setPixelSize(theme.Typography.caption_size)
         return small
 
     # -- painting --------------------------------------------------------------------------------------------------
@@ -247,3 +249,35 @@ class SideTileWidget(_Tile):
         painter.setPen(QColor(theme.Colors.text_primary))
         painter.drawText(chip, Qt.AlignCenter, text)
         painter.end()
+
+
+# ── the gallery the tiles flow in ───────────────────────────────────────────────────────────────────────────────────
+
+class _WidthWatcher(QObject):
+    """Calls *on_width* each time its host's width changes. Only the width: the gallery grows taller with every row of tiles
+    that lands, and refitting every tile then would cost each new row a walk of the whole gallery (a new tile is fitted where it
+    is placed, ``controller.place_tile``)."""
+
+    def __init__(self, host: QWidget, on_width) -> None:
+        super().__init__(host)
+        self._on_width = on_width
+
+    def eventFilter(self, _obj, event) -> bool:  # Qt naming
+        if event.type() == QEvent.Resize and event.size().width() != event.oldSize().width():
+            self._on_width()
+        return False
+
+
+def build_gallery(on_width) -> tuple[QWidget, FlowLayout]:
+    """The widget the Cell Browser's tiles are placed in and its flow: a flow, not a fixed number of columns, because a strip tile
+    is as wide as its squares, so how many fit in a row follows the viewport and the tiles (a phone gets one strip per row, its
+    squares wrapped onto a second line). The host reserves the height its rows need (``sync_flow_height``) and calls *on_width*
+    each time its width changes, which refits the strips to it. The tiles are a gallery, not a row of controls, which is why the
+    flow is built here and not through the page's control band."""
+    host = QWidget()
+    flow = FlowLayout(host, margin=theme.Spacing.sm, h_spacing=theme.Spacing.xs, v_spacing=theme.Spacing.xs)
+    sync_flow_height(host)
+    watcher = _WidthWatcher(host, on_width)
+    host.installEventFilter(watcher)
+    host._width_watcher = watcher          # the filter's Python half must outlive this function
+    return host, flow

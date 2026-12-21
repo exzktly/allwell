@@ -17,13 +17,12 @@ from widgets.color_mark import ColorButton
 from ui import theme
 import weakref
 
-from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import (
     QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from widgets.control_band import ControlBand
-from widgets.flow_layout import FlowLayout, sync_flow_height
+from review.features.image_browser.cell_browser.tiles_view import build_gallery
 
 from review.features.image_browser.cell_browser import controller as ctl
 from review.features.image_browser.cell_browser.criteria_view import (  # re-export
@@ -47,23 +46,6 @@ from review.features.image_browser.cell_browser.controls import (  # noqa: F401 
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _SWATCH_H = 18
 _RESET_C_W = 22
-
-class _RefitTiles(QObject):
-    """Fits the strip tiles to the gallery's width each time that width changes (they wrap their squares to it). Only the width:
-    the gallery grows taller with every row of tiles that lands, and refitting every tile then would cost each new row a walk of
-    the whole gallery (a new tile is fitted where it is placed, ``controller.place_tile``)."""
-
-    def __init__(self, host, ctx) -> None:
-        super().__init__(host)
-        self._ctx = weakref.ref(ctx)
-
-    def eventFilter(self, _obj, event) -> bool:  # Qt naming
-        if event.type() == QEvent.Resize and event.size().width() != event.oldSize().width():
-            ctx = self._ctx()
-            if ctx is not None:
-                ctl.fit_tiles(ctx)
-        return False
-
 
 __all__ = [
     "build_cell_browser_tab",
@@ -155,14 +137,16 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     scroll = QScrollArea(parent)
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)
-    grid_host = QWidget()
-    # The tiles are a flow, not a fixed number of columns: a strip tile is as wide as its squares, so how many fit in a row follows
-    # the viewport and the tiles (a phone gets one strip per row, its squares wrapped onto a second line).
-    grid = FlowLayout(grid_host, margin=theme.Spacing.sm, h_spacing=theme.Spacing.xs, v_spacing=theme.Spacing.xs)
-    sync_flow_height(grid_host)
-    refit = _RefitTiles(grid_host, ctx)
-    grid_host.installEventFilter(refit)
-    grid_host._refit_tiles = refit          # the filter's Python half must outlive this function
+    # The tiles are a flow, not a fixed number of columns (``tiles_view.build_gallery``); the strips are refitted to the gallery
+    # each time its width changes. The callback holds the ctx weakly, as every slot of this page does.
+    ctx_ref = weakref.ref(ctx)
+
+    def _refit() -> None:
+        live = ctx_ref()
+        if live is not None:
+            ctl.fit_tiles(live)
+
+    grid_host, grid = build_gallery(_refit)
     scroll.setWidget(grid_host)
     from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 

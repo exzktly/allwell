@@ -47,6 +47,8 @@ EXEMPT: dict[tuple[str, str], str] = {
         "track ids) for text it paints itself in paintEvent, in the type scale's sizes: no label is built",
     ("review/features/tracking/editor_toolbar_view.py", "_painter_fonts"): "a tool segment's name and key letter, text "
         "the segment paints itself in paintEvent, in the type scale's sizes: no label is built",
+    ("review/features/image_browser/cell_browser/tiles_view.py", "label_font"): "a strip square's plane number and its "
+        "'no mask', text the tile paints itself on each square in paintEvent, in the type scale's caption size: no label is built",
     ("widgets/menu_marks.py", "mark_current"): "a menu entry's own font, the current one bold: a QAction, which the "
                                                 "textRole rules do not reach",
 }

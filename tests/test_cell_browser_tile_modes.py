@@ -816,11 +816,13 @@ def test_a_skipped_square_is_drawn_with_a_dashed_frame_and_its_words(qtbot, tmp_
         return {shot.pixelColor(x, rect.top()).name() for x in range(rect.left(), rect.right())}
 
     def chip_ground(k):
-        """The painted pixel just inside the left of where the ``no mask`` chip goes, and the square's own picture there."""
+        """The painted pixel on the top row of where the ``no mask`` chip goes, and the square's own picture there."""
         rect = widget.square_rects()[k]
         chip = StripTileWidget.chip_rect(widget.label_font(), rect, "no mask", True)
-        x, y = chip.left() + 1, chip.center().y()
         pix = widget._pixmaps[k].toImage()
+        # The chip's top row (its ground, clear of every glyph's anti-aliasing), at its left end but over the square's picture: a
+        # crop narrower than the square leaves a canvas margin either side, where a chip and no chip look alike.
+        x, y = max(chip.left() + 1, rect.x() + (rect.width() - pix.width()) // 2 + 1), chip.top()
         picture = pix.pixelColor(x - rect.x() - (rect.width() - pix.width()) // 2, y - rect.y() - (rect.height() - pix.height()) // 2)
         return shot.pixelColor(x, y), picture
 

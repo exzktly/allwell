@@ -23,12 +23,14 @@ import weakref
 
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from review.core.focus_state import FocusedCell
-from review.features.cell_inspector import _card_phone, collect, renderer, worker
+from review.features.cell_inspector import _card_phone, collect, controls, renderer, worker
 from review.features.cell_inspector import inspector_compute as ic
 from ui import buttons, theme
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_rows
 from widgets import form_registry
 from widgets.canvas import make_canvas, pin_min_height
 from widgets.overflow_row import OverflowRow
@@ -39,8 +41,6 @@ _logger = logging.getLogger(__name__)
 TAB = "Cell Inspector"
 #: The figure's first height in inches, before a cell is drawn (each drawing sets its own, ``renderer.figure_height_in``).
 FIG_H_IN = 9.0
-#: The canvas's height in pixels before a cell is drawn.
-CANVAS_MIN_H = 820
 #: Degrees a rotate button turns the surface, and degrees of turn per pixel dragged.
 STEP_DEG = 45.0
 DRAG_DEG_PER_PX = 0.8
@@ -48,7 +48,7 @@ DRAG_DEG_PER_PX = 0.8
 ROTATE_LEFT = "Rotate left 45°"
 ROTATE_RIGHT = "Rotate right 45°"
 RESET_VIEW = "Reset view"
-SHOW_NEIGHBOURS = "Show neighbours"
+SHOW_NEIGHBOURS = controls.SHOW_NEIGHBOURS
 SHOW_IN_SCATTER = "Show in Scatter"
 READING = "Reading the cell…"
 PREVIOUS = "Previous timepoint"
@@ -95,12 +95,12 @@ class CellInspectorCard(QWidget):
         self._top = top
         root.addWidget(top)
 
-        chan = QHBoxLayout()
-        chan.addWidget(QLabel("Channel"))
-        self.channel_box = QComboBox()
-        self.channel_box.currentIndexChanged.connect(self._on_channel)
-        chan.addWidget(self.channel_box, 1)
-        root.addLayout(chan)
+        # Channel and Show neighbours are specs (``controls.SPECS``) kept by one binder over the card's own store.
+        self.store = controls.InspectorStore(self)
+        self.binder = Binder(self.store)
+        rows = ColumnRows(self, root)
+        bound = render_rows(rows, [s for s in controls.SPECS if s.id == "channel"], self.binder)
+        self.channel_box = bound["channel"].widget
 
         turn = OverflowRow(self)
         self.left_btn = buttons.default("⟲")
@@ -117,13 +117,14 @@ class CellInspectorCard(QWidget):
             turn.add(w, keep=True)
         root.addWidget(turn)
         # a row of its own: in the turn row it was the first thing a narrow card folded into "⋯"
-        self.neighbours_box = QCheckBox(SHOW_NEIGHBOURS)
-        self.neighbours_box.toggled.connect(self._on_neighbours)
-        root.addWidget(self.neighbours_box)
+        bound = render_rows(rows, [s for s in controls.SPECS if s.id == "show_neighbours"], self.binder)
+        self.neighbours_box = bound["show_neighbours"].widget
+        self.binder.refresh()
 
         self.figure = _figure()
         self.canvas = make_canvas(self.figure)
-        pin_min_height(self.canvas, CANVAS_MIN_H)
+        ratio = float(getattr(self.canvas, "device_pixel_ratio", 1.0) or 1.0)
+        pin_min_height(self.canvas, math.ceil(FIG_H_IN * float(self.figure.dpi) / ratio))   # until a cell sets its own
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_release_event", self._on_release)
@@ -243,11 +244,7 @@ class CellInspectorCard(QWidget):
             except (KeyError, TypeError, ValueError):
                 continue
         self.st.show_neighbours = bool(view.get("show_neighbours", self.st.show_neighbours))
-        blocked = self.neighbours_box.blockSignals(True)
-        try:
-            self.neighbours_box.setChecked(self.st.show_neighbours)
-        finally:
-            self.neighbours_box.blockSignals(blocked)
+        self.binder.refresh()
 
     def set_replaced(self, replaced: QWidget | None) -> None:
         """What *Back* returns to (``None``: no *Back*), with the way the Detail tab held it."""
@@ -271,15 +268,9 @@ class CellInspectorCard(QWidget):
         want = next((w for w in (self.st.channel, str(self.ctx.state.channel.active_image_channel or ""))
                      if w and w.lower() in offered), "")
         pick = offered[want.lower()] if want else (chans[0] if chans else "")
-        blocked = self.channel_box.blockSignals(True)
-        try:
-            self.channel_box.clear()
-            self.channel_box.addItems(chans)
-            if pick:
-                self.channel_box.setCurrentText(pick)
-            self.st.channel = pick
-        finally:
-            self.channel_box.blockSignals(blocked)
+        self.store.channels = list(chans)
+        self.st.channel = pick
+        self.binder.refresh()
 
     def show_cell(self, cell: FocusedCell) -> None:
         """Show *cell* (the focused one): read it on a worker at the page's Stage and brightness as they are now, then draw."""
@@ -406,15 +397,17 @@ class CellInspectorCard(QWidget):
         ax.view_init(elev=self.st.elev, azim=self.st.azim)
         self.canvas.draw_idle()
 
-    def _on_neighbours(self, on: bool) -> None:
+    def neighbours_chosen(self, on: bool) -> None:
+        """*Show neighbours* turned on or off (the store's write)."""
         self.st.show_neighbours = bool(on)
         if on and self._loaded is not None and not self._loaded.with_neighbours:
             self.reload()                   # read without them: mesh them now
         else:
             self._redraw()
 
-    def _on_channel(self, *_args) -> None:
-        self.st.channel = self.channel_box.currentText()
+    def channel_chosen(self, channel: str) -> None:
+        """A channel chosen in the pop-up (the store's write): read the cell again in it."""
+        self.st.channel = channel
         self.reload()
 
     # ── dragging (desk only) ────────────────────────────────────────────────

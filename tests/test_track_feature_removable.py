@@ -392,6 +392,8 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_cell_inspector_track.py": "reaches the tracking feature's ``collect`` and ``controller`` only through "
+                                          "module-level ``pytest.importorskip``, which skips the whole file when the feature is absent",
     "tests/test_zstack_volume_review_load.py": "reaches ``review.data.effective_mask`` through a module-level "
                                                "``pytest.importorskip``, which skips the file when the feature is absent",
     "tests/_page_tour.py": "names the Tracking film's Z bar only under ``in_this_build()`` and steps the film only on the "

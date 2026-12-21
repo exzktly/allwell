@@ -2764,7 +2764,7 @@ review/
 │   │                 variable_select_panel.py + _variable_groups.py
 │   │                   (group members chosen by sample variable)
 │   ├── cell_inspector/ controller.py, collect.py, worker.py, inspector_compute.py, renderer.py,
-│   │                 inspector_view.py, _card_phone.py, state.py   ← the per-cell 3-D inspector (no rail
+│   │                 inspector_view.py, controls.py, _card_phone.py, state.py   ← the per-cell 3-D inspector (no rail
 │   │                 entry: reached through its services from Segmentation, the Cell Browser and Scatter)
 │   └── registry.py   ← the FEATURES list: the sole importer of features/* (§5.3)
 └── persistence/                   ← JSON read/write, debounced save registry; track_edits.py and
@@ -19271,6 +19271,9 @@ its input.
   scroll inside the card (the Controls sheet's is the one scroll; the card's scroll area is as tall as its figure), and the glyph
   buttons (⟲ ⟳ ‹ ›) at least `phone_layout.TOUCH_MIN_PT` wide at the shell's unit. The track stepper reads `Frame n of m`, and says
   `Track ends at t …` only when `tracking.track_frames` reports the track ending before the movie's last timepoint.
+  The card's two settings, *Channel* and *Show neighbours*, are specs (`controls.SPECS`, rows of the Detail page) kept by a
+  binder over `controls.InspectorStore`, whose write hands each to the card: a new channel reads the cell again, the switch redraws
+  (or reads, when the neighbours were never meshed). The channel's entries are the dataset's channels as the card last listed them.
 - **Saved Plots render and restore services.** `saved_plots.controller.render_service_for(ctx, tab)` looks up the service
   `<tab, lower-cased, spaces as underscores>.render_saved`; `_render.render_saved_plot` and the deck's
   `regenerate_missing_vectors` call it before the card path, so a figure with no card on screen (the inspector's) is redrawn

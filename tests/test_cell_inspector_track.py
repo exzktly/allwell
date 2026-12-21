@@ -5,8 +5,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
-from review.features.tracking import collect, controller
+# The tracking feature is removable (``tests/test_track_feature_removable.py``): without it this file has nothing to test.
+collect = pytest.importorskip("review.features.tracking.collect")
+controller = pytest.importorskip("review.features.tracking.controller")
 
 
 def _cells(rows):

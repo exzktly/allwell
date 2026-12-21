@@ -285,7 +285,9 @@ class Inspector(QWidget):
         self.back_button.setToolTip("Back")
         self.back_button.setAccessibleName("Back")
         self.back_button.setAutoRaise(True)
-        self.back_button.clicked.connect(lambda _=False: self.popPage())
+        # Connected to the bound method, not a lambda: a lambda closing over ``self`` is held by Qt on a child's signal, which
+        # gc cannot see through, so a closed window's parentless inspector would outlive it for the process.
+        self.back_button.clicked.connect(self.popPage)
         row.addWidget(self.back_button)
         titles = QVBoxLayout()
         titles.setContentsMargins(0, 0, 0, 0)
@@ -316,7 +318,7 @@ class Inspector(QWidget):
         self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
         self.close_button.setProperty("inspectorClose", True)
         self.close_button.setAccessibleName(CLOSE_NAME)
-        self.close_button.clicked.connect(lambda _=False: self.closeRequested.emit())
+        self.close_button.clicked.connect(self.closeRequested)   # signal to signal: no closure over ``self``
         row.addWidget(self.close_button)
         outer.addWidget(head)
         self._head = head

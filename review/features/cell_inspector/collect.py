@@ -105,8 +105,9 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     if stack.shape != labels.shape:
         return sv.MISMATCH
     if stage == "flatfield" and flat is not None:
-        stack = sv.flatfielded(stack, flat[0], estimate=flat[1])
-        note = FLATFIELD_FAILED if flat[2] else note
+        field, failed = _flat_field(ctx, stack, planes, flat)
+        stack = sv.flatfielded(stack, field)
+        note = FLATFIELD_FAILED if failed else note
     crop = stack[:, r0:r1, c0:c1].astype(np.float32)
     lab = labels[:, r0:r1, c0:c1]
     window, rule = display_window(crop, ctx.state.image_view.get_lut(channel) if lut is PAGE_WINDOW else lut)
@@ -119,6 +120,24 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
         others=np.where(lab == nid, 0, lab).astype(np.int32), plane_numbers=tuple(plane_number(i) for i in planes),
         centre_page=planes.index(site.plane), depth=depth, um_per_px=um_per_px, um_per_plane=um_per_plane, row=row,
         mean_columns=means, at_edge=at_edge, note=note, window=window, window_rule=rule)
+
+
+def _flat_field(ctx, stack: np.ndarray, planes, flat: tuple) -> tuple[np.ndarray | None, bool]:
+    """``(field, failed)``: what *stack*'s planes are divided by, from :func:`flat_for`'s *flat* ``(field, estimate, failed)``.
+    A built field as it came; when *estimate* (the service had no stack of its own to build from), the one Gaussian field of
+    *stack* by the run's rule, from the mean of the planes the run considers (``side_views.stack_gaussian_field``, the helper the
+    side views and the Cell Browser share, Q209; *planes* are the acquisition planes of its pages). A run whose range names a
+    plane the member does not hold has no field of its own here: the planes stay undivided and *failed* says so."""
+    from review.domain import side_views as sv
+
+    field, estimate, failed = flat
+    if field is None and estimate:
+        z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
+        try:
+            field = sv.stack_gaussian_field(stack, tuple(planes), z_block)
+        except ValueError:
+            return None, True
+    return field, bool(failed)
 
 
 #: The card's name among a flat-field build's waiters (``review_image.collect.flatfield_field_async``): however often the card asks

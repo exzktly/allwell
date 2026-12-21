@@ -775,6 +775,47 @@ def test_a_flat_field_that_was_built_says_nothing_of_the_kind(world, monkeypatch
     assert not any("could not be built" in t for t in _texts(card))
 
 
+@pytest.mark.parametrize(("range_index", "refused"), [(None, False), ([1, 3], False), ([3, 9], True)],
+                         ids=["every plane", "planes 2 to 4", "a range the member does not hold"])
+def test_a_field_the_service_leaves_to_the_card_is_the_stack_s_one_field_by_the_run_s_rule(world, range_index, refused):
+    """When the page's service has no stack of its own to build from it answers *estimate*, and the card makes the field from the
+    stack it read with the shared helper (``side_views.stack_gaussian_field``, Q209): from the mean of the planes the run
+    considered, never every page's mean or each plane's own. A range naming a plane the member does not hold has no field of
+    the run's: the planes are drawn undivided and the card says the field could not be built."""
+    import tifffile
+
+    import pipeline.flatfield as ffc
+    from review.data import image_discovery as D
+    from review.data.cell_crop import padded_box
+    from review.features.cell_inspector import collect
+    from scipy import ndimage as ndi
+    from tests.test_side_views_page import _run_gaussian_field
+
+    w = world
+    ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+    raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    block = w.ctx.state.dataset.pipeline_info["z"]
+    if range_index is not None:
+        block["range_index"] = range_index
+    D.invalidate_decode_cache()
+    _sz, sy, sx = ndi.find_objects((_labels() == 1).astype(np.uint8))[0]
+    r0, c0, r1, c1 = padded_box(sy, sx, (H5, W5))
+    got = collect.read_cell(w.ctx, CELL, "gfp", stage="flatfield", flat=(None, True, False))
+    assert not isinstance(got, str), got
+    if refused:
+        assert got.note == collect.FLATFIELD_FAILED
+        assert np.array_equal(got.intensity, raw[:, r0:r1, c0:c1].astype(np.float32))
+        return
+    field = _run_gaussian_field(w.raw_path, block)
+    every_page = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    if range_index is not None:
+        assert not np.allclose(field, every_page, rtol=1e-4), "the fixture tells the range's mean from every page's"
+    want = np.stack([ffc.apply_flatfield(raw[k].astype(np.float32), field) for k in range(5)])[:, r0:r1, c0:c1]
+    assert np.array_equal(got.intensity, want), "every plane is divided by the run's one field, to the byte"
+    assert got.note != collect.FLATFIELD_FAILED
+
+
 @pytest.mark.parametrize("range_index", [None, [1, 3]], ids=["every plane", "planes 2 to 4"])
 def test_the_flat_field_stage_divides_by_the_runs_one_gaussian_field_of_the_stack_shared_with_the_page(world, range_index, monkeypatch):
     """Q209 through the real ``flatfield_for_strips``: every plane is divided by the one Gaussian field the run built from the mean

@@ -19297,7 +19297,10 @@ its input.
   the card waits while the page builds it off the GUI thread, and the report passes `wait=True`, which builds it once on the calling
   thread and starts no worker build) and the worker applies
   `side_views.flatfielded` to the raw stack (a built-field method whose build gave nothing is `failed`: the planes stay raw and
-  `collect.FLATFIELD_FAILED` is the strips' note, the card's message and the status line). The mesh is
+  `collect.FLATFIELD_FAILED` is the strips' note, the card's message and the status line). When the service answers *estimate*
+  (it had no stack of its own to build from), `collect._flat_field` makes the field from the stack the worker read with
+  `side_views.stack_gaussian_field`, the helper the side views and the Cell Browser share; a run's range naming a plane the
+  member does not hold has no field there, and is `failed` the same way. The mesh is
   `skimage.measure.marching_cubes` with `step_size` raised until it has at most `inspector_compute.MAX_FACES` faces. Drag-to-rotate
   is desk only (the phone turns by buttons); while a drag turns the surface the neighbours' wireframes are hidden and drawn again on
   release, because they are about half of a redraw's cost: measured on the whole card figure at 318 x 879 px (matplotlib 3.9,

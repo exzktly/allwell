@@ -309,13 +309,19 @@ def test_inspect_cell_replaces_the_scatter_popup_and_back_puts_it_back(world):
     from review.core import inspector_service as svc
 
     popup = QLabel("scatter popup", world.window)
-    svc.show_detail(world.ctx, popup, "Cell")
+    svc.show_detail(world.ctx, popup, "Cell", fill=True)                    # a pick that fills its tab (the nanowell detail does)
     card = _open(world)
     insp = svc.inspector(world.ctx)
     assert insp.tabWidget("detail") is card
     assert card.replaced is popup
     card.back_btn.click()
     assert insp.tabWidget("detail") is popup                                # rules out stacking under it or losing it
+    assert insp.tabFilled("detail")                                         # and it is lent back the way it was lent
+    other = QLabel("the track viewer", world.window)
+    svc.show_detail(world.ctx, other, "Track")                              # one that does not fill
+    card = _open(world)
+    card.back_btn.click()
+    assert insp.tabWidget("detail") is other and not insp.tabFilled("detail")
 
 
 FRAMES = (("F001", "0", 1), ("F001", "1", None), ("F001", "0", 2))      # cell 1, a timepoint with no cell, cell 2
@@ -1065,3 +1071,18 @@ def test_show_in_scatter_says_when_it_switched_the_plot_to_one_point_per_cell(wo
     monkeypatch.setattr(world.ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
     assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", 1, default=None) == ""
     assert modes == ["cells"] and said == [SWITCHED_TO_CELLS]
+
+
+def test_the_canvas_is_pinned_to_the_drawings_height_and_grows_with_a_line(world, monkeypatch):
+    import math
+
+    card, _reads = _tracked(world, monkeypatch)
+    ratio = float(getattr(card.canvas, "device_pixel_ratio", 1.0) or 1.0)
+
+    def pinned(height_in):
+        return math.ceil(height_in * float(card.figure.dpi) / ratio)
+
+    first = card._drawn["height_in"]
+    assert card.canvas.minimumHeight() == pinned(first)
+    card.next_btn.click()                                                   # the gap's sentence is one more line
+    assert card._drawn["height_in"] > first and card.canvas.minimumHeight() == pinned(card._drawn["height_in"])

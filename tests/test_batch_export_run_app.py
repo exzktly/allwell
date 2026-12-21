@@ -106,9 +106,7 @@ def _folder(out_dir):
     return {p.name: p.read_bytes() for p in sorted(out_dir.iterdir()) if p.suffix == ".csv"}
 
 
-@pytest.mark.parametrize("mode", list(MODES))
-def test_each_mode_draws_off_the_gui_thread_touches_no_widget_there_and_writes_what_the_inline_run_writes(
-        ctx, tmp_path, monkeypatch, mode):
+def _compare_with_inline(ctx, tmp_path, monkeypatch, mode):
     inline_dir, threaded_dir = tmp_path / "inline", tmp_path / "threaded"
     monkeypatch.setenv("ALLWELL_EXPORT_INLINE", "1")
     _panel(ctx, mode, inline_dir)._run_batch()
@@ -126,6 +124,12 @@ def test_each_mode_draws_off_the_gui_thread_touches_no_widget_there_and_writes_w
     assert off_thread == [], f"{mode}: a Qt widget was called off the GUI thread: {off_thread[:5]}"
     assert _folder(threaded_dir) == expected, f"{mode}: the threaded run wrote different CSV bytes"
     assert (threaded_dir / "batch_export_manifest.json").exists()
+
+
+@pytest.mark.parametrize("mode", ["line", "bar", "scatter cells", "scatter aggregate"])
+def test_each_mode_draws_off_the_gui_thread_touches_no_widget_there_and_writes_what_the_inline_run_writes(
+        ctx, tmp_path, monkeypatch, mode):
+    _compare_with_inline(ctx, tmp_path, monkeypatch, mode)
 
 
 @pytest.mark.parametrize("mode", ["line", "scatter cells"])
@@ -241,3 +245,28 @@ def test_cancelling_a_line_export_between_groups_stops_before_the_next_group_and
     assert panel._prog_lbl.text().startswith("Cancelled after 1 figure(s) drawn (1 of 2 export steps finished)"), (
         panel._prog_lbl.text())
     assert not out.exists() or not any(out.iterdir()), list(out.iterdir())
+
+
+def _response(ctx, out_dir):
+    """The Response Curves panel on the mini dataset: a Number variable (Dose) on A01, A02 and B01, on the x axis."""
+    from review.domain import sample_variables as sv
+    from review.features.batch_export.response_panel import ResponseBatchExportPanel
+
+    dose = sv.Variable(id="dose", name="Dose", kind=sv.NUMBER, unit="µM",
+                       values=(sv.VariableValue("d0", "1", 1.0), sv.VariableValue("d1", "10", 10.0),
+                               sv.VariableValue("d2", "100", 100.0)))
+    ctx.state.selection.variables = sv.VariableSet(
+        variables=(dose,), assignments={"dose": {"A01": "d0", "A02": "d1", "B01": "d2"}})
+    panel = ResponseBatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel._reconcile_variables()
+    assert panel._resp.x_var == "dose"
+    _tick_timepoints(panel, tuple(panel._tp_lb.keys())[:1])
+    return panel
+
+
+MODES["response"] = _response
+
+
+def test_response_curves_draw_off_the_gui_thread_touch_no_widget_there_and_write_what_the_inline_run_writes(
+        ctx, tmp_path, monkeypatch):
+    _compare_with_inline(ctx, tmp_path, monkeypatch, "response")

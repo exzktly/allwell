@@ -174,9 +174,14 @@ def _flatfield_key(ctx, mode: str, chan: str, tp, well):
     return (chan, mode, tp_key, tuple(blanks), (well or "") if mode == "basic" else ""), blanks
 
 
-def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well) -> list:
+def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well, stack_ref=None) -> list:
     """What the estimate decodes: ``[(well, {(fov, tp): ImgRef}, blank)]``, gathered on the GUI thread (it reads state the
-    estimate, which may run on a worker, must not touch)."""
+    estimate, which may run on a worker, must not touch). A stack's Gaussian field (:func:`_stack_gaussian_key`) decodes
+    ``[(stack_ref, z block, the dataset's kept planes)]``."""
+    if mode == "gaussian":
+        from review.data.dataset_dims import source_planes
+
+        return [(stack_ref, dict(ctx.state.dataset.pipeline_info.get("z") or {}), source_planes(ctx)[0])]
     if mode == "basic":
         return [(well or "", dict(ctx.state.preview.fluor or {}), False)]
     jobs = []
@@ -191,6 +196,8 @@ def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
     """``(field, reason)``: the mean-1 field built from *jobs*, or ``None`` and why it could not be. Safe off the GUI thread."""
     import pipeline.flatfield as _ffc
     try:
+        if mode == "gaussian":
+            return _stack_gaussian_field(*jobs[0])
         if mode == "empty_well" and not blanks:
             return None, "no blank well applies to this well"
         if not jobs:
@@ -212,6 +219,34 @@ def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
     except Exception as exc:  # a failed preview field falls back to raw, and says so
         _logger.exception("flat-field preview recompute failed (mode=%s)", mode)
         return None, f"{type(exc).__name__}: {exc}"
+
+
+def _stack_gaussian_field(ref, z_block: dict, kept) -> tuple:
+    """``(field, reason)``: the one Gaussian flat-field of *ref*'s stack as a whole-volume run builds it (Q209,
+    ``review.domain.side_views.gaussian_field`` over the planes the run considers). Decodes the whole member: a worker's job."""
+    from pipeline.zstack import held_planes
+    from review.data.frame_load import field_stack
+    from review.data.image_repository import ImageRepository
+    from review.domain import side_views as sv
+
+    stack = field_stack(ref)
+    if stack is None:
+        return None, "the stack could not be read"
+    held = held_planes(ImageRepository.plane_indices(ref), kept, len(stack)) or tuple(range(len(stack)))
+    field = sv.gaussian_field(stack, sv.considered_pages(z_block, held))
+    return (field, "") if field is not None else (None, "the frames do not give a flat-field")
+
+
+def _stack_gaussian_key(ctx, chan: str, stack_ref) -> tuple | None:
+    """The cache key of *stack_ref*'s one Gaussian field (:func:`_stack_gaussian_field`), or ``None`` when there is no stack to
+    build it from: no ref, a dataset with no Z handling, or a member of one page (whose field is its frame's own, made at once)."""
+    from review.data.image_discovery import source_stamp
+    from review.data.image_repository import ImageRepository
+
+    z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z") or {}
+    if stack_ref is None or z_block.get("handling") is None or ImageRepository.page_count(stack_ref) <= 1:
+        return None
+    return (chan, "gaussian", getattr(stack_ref, "full_path_str", id(stack_ref)), source_stamp(stack_ref))
 
 
 def _flatfield_say(ctx, text: str) -> None:
@@ -237,25 +272,30 @@ def _flatfield_apply(ctx, entry: tuple):
     return field
 
 
-def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well):
+def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None):
     """``(immediate, key, mode, chan, blanks)``: *immediate* is ``(field,)`` for the modes needing no cache, else ``None``.
 
-    With no *fluor_arr* nothing is estimated: a ``gaussian`` mode answers ``(None,)`` for *immediate* (its field is each frame's
-    own, which the caller makes), and the rest is as for a frame."""
+    A ``gaussian`` field is the frame's own, made at once, except with a *stack_ref* of a Z dataset's stack: it is then the one
+    field of that stack (:func:`_stack_gaussian_key`, Q209), built and cached as the reference-frame methods are. With no
+    *fluor_arr* and no such stack a ``gaussian`` mode answers ``(None,)`` for *immediate* (the caller makes each frame's own),
+    and the rest is as for a frame."""
     import pipeline.flatfield as _ffc
     mode = _flatfield_qc(ctx, "flatfield", "none").lower()
     if mode in ("", "none"):
         return (None,), None, mode, "", []
+    chan = str(channel or "").lower()
     if mode == "gaussian":
+        key = _stack_gaussian_key(ctx, chan, stack_ref)
+        if key is not None:
+            return None, key, mode, chan, []
         # Self-referential (one image) — cheap, recomputed per frame.
         return ((_ffc.estimate_gaussian_flatfield(fluor_arr) if fluor_arr is not None else None),), None, mode, "", []
-    chan = str(channel or "").lower()
     key, blanks = _flatfield_key(ctx, mode, chan, tp, well)
     return None, key, mode, chan, blanks
 
 
 def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
-                        well: str | None = None) -> np.ndarray | None:
+                        well: str | None = None, stack_ref=None) -> np.ndarray | None:
     """Return the mean-1 flat-field field for the current view, or None (identity), building it **on the calling thread**.
 
     Recomputes the flat-field METHOD the pipeline used (read from
@@ -272,6 +312,8 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     frames at the *displayed* timepoint (background drifts over time) and
     falling back to the all-timepoint estimate when that timepoint is absent. The estimate is capped at a few frames and cached.
     Every frame is read as the run reads it (``frame_load.reference_array``).
+    With *stack_ref* (:func:`flatfield_for_strips`'s), a ``gaussian`` field of a Z dataset's stack is that stack's one field
+    (Q209), built under the key the worker build caches it by, so the two never build it twice.
 
     *well* is the well on screen, and it matters when the run paired its blanks
     (``background_well_map``): the preview must then build the field from that
@@ -282,19 +324,19 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     A field that cannot be built is cached with its reason and is not rebuilt until the key changes; the status line says why
     each time the entry is used, and is cleared the first time a good entry is.
     """
-    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well)
+    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well, stack_ref)
     if immediate is not None:
         return immediate[0]
     cache = ctx.state.review_image.flatfield_field_cache
     if key not in cache:
-        label = "basic" if mode == "basic" else "empty well"
+        label = {"basic": "basic", "gaussian": "gaussian"}.get(mode, "empty well")
         _flatfield_say(ctx, f"Computing flat-field ({label}) for preview…")
-        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well)
+        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref)
         cache[key] = _estimate_flatfield(ctx, mode, chan, tp, jobs, blanks)
     return _flatfield_apply(ctx, cache[key])
 
 
-def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owner=None):
+def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owner=None, stack_ref=None):
     """``(field, pending)``: the field for the view, built off the GUI thread (CLAUDE.md §5).
 
     A cached field, or one needing no estimate, comes back at once with ``pending`` false. Otherwise the build starts on a
@@ -313,7 +355,7 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
       waiter asks again, which starts the new dataset's own build.
 
     A waiter that raises is logged and stops no other."""
-    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well)
+    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well, stack_ref)
     if immediate is not None:
         return immediate[0], False
     ri = ctx.state.review_image
@@ -322,7 +364,7 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
     if key not in ri.flatfield_building:
         from core.worker_bridge import run_off_thread
 
-        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well)
+        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref)
         # The worker reads the dataset's z block and folder while it runs; it gets the ones of *this* moment, so a build that
         # spans a dataset load decodes old refs against the old block, and then lands on nothing (below).
         dataset = ctx.state.dataset
@@ -358,25 +400,29 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
     return None, True
 
 
-def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, owner=None, *, wait: bool = False) -> tuple:
-    """``(token, field, per_plane, pending)``: what the side-views strips divide each raw plane by on the flat-field Stage, so a strip
-    shows the pixels the XY image shows (``review.domain.side_views.flatfielded`` does the dividing, on a worker).
+def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, owner=None, stack_ref=None, *,
+                         wait: bool = False) -> tuple:
+    """``(token, field, estimate, pending)``: what the side-views strips divide each raw plane by on the flat-field Stage, so a
+    strip shows the pixels the XY image shows (``review.domain.side_views.flatfielded`` does the dividing, on a worker).
 
-    *token* names the field, for the strips' cache key: it changes when the method, its blank(s) or the built field do. A
-    ``gaussian`` field is estimated from each plane itself (*per_plane*, no field here); ``none`` is no correction; the cached
-    methods come from :func:`flatfield_field_async`, the one build the XY image shares, so *pending* is true while it is being built
-    (*on_ready* runs when the build ends, kept under *owner*, :func:`flatfield_field_async`). With *wait* (a caller with no
-    event loop to land a build on: the headless report) a field not yet cached is built **on the calling thread** by
-    :func:`flatfield_field_for` instead, so nothing is started on a worker and *pending* is false."""
-    _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well)
+    *token* names the field, for the strips' cache key: it changes when the method, its blank(s) or the built field do. ``none``
+    is no correction. A ``gaussian`` field is the one field of the stack, estimated from the mean of the planes the run considers,
+    as a whole-volume run divides every plane by (Q209): given the stack's *stack_ref* it is built and cached by
+    :func:`flatfield_field_async`, the build the XY image of a whole-volume run shares; without one, *estimate* is true and the
+    caller estimates it from the stack it holds (``side_views.gaussian_field``). The other methods come from
+    :func:`flatfield_field_async` too, so *pending* is true while it is being built (*on_ready* runs when the build ends, kept
+    under *owner*). With *wait* (a caller with no event loop to land a build on: the headless report) a field not yet cached is
+    built **on the calling thread** by :func:`flatfield_field_for`, the same estimate under the same cache key, so nothing is
+    started on a worker and *pending* is false."""
+    _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well, stack_ref)
     if mode in ("", "none"):
         return ("none",), None, False, False
-    if mode == "gaussian":
+    if mode == "gaussian" and key is None:
         return ("gaussian",), None, True, False
     if wait:
-        field = flatfield_field_for(ctx, channel, None, tp, well)
+        field = flatfield_field_for(ctx, channel, None, tp, well, stack_ref=stack_ref)
         return ("field", key, id(field)), field, False, False
-    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready, owner)
+    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready, owner, stack_ref)
     return ("field", key, id(field)), field, False, bool(pending)
 
 

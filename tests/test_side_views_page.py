@@ -785,9 +785,21 @@ def _flat_row_matches_the_image(w, y=20, turn_on=True):
     return strip_row
 
 
-def test_on_the_flat_field_stage_every_plane_has_its_own_gaussian_field(volume_world):
-    """Each plane's background is a gradient of its own strength, so one plane's estimate is not another's. Wrong implementation: the
-    field estimated once (from the first plane, or the shown one) and divided out of every plane."""
+def _run_gaussian_field(path, block):
+    """The run's own Gaussian field of the stack at *path* under the z *block*: ``load_volume``'s considered planes, reduced and
+    estimated by ``pipeline.zstack_volume._gaussian_fields`` (the oracle, Q209)."""
+    from pipeline.zstack import ZSpec
+    from pipeline.zstack_volume import _gaussian_fields, load_volume
+
+    nir, _stacks, _acq, _ceilings = load_volume(path, [], [], None, ZSpec.from_block(block))
+    return _gaussian_fields("n", [], nir, [])["n"]
+
+
+@pytest.mark.parametrize("range_index", [None, [1, 3]], ids=["every plane", "planes 2 to 4"])
+def test_on_the_flat_field_stage_every_plane_is_divided_by_the_run_s_one_gaussian_field(volume_world, range_index):
+    """Each plane's background is a gradient of its own strength, so a field from one plane, or each plane's own, is not the
+    field from the mean of the considered planes, which is what the run divides every plane by (Q209). Wrong implementations: each
+    plane's own estimate (the rule this replaced), the shown plane's, the mean of every page when the run considered a range."""
     import tifffile
 
     import pipeline.flatfield as ffc
@@ -795,20 +807,28 @@ def test_on_the_flat_field_stage_every_plane_has_its_own_gaussian_field(volume_w
 
     w = volume_world
     ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
-    raw = np.stack([np.tile(300 + 50 * (k + 1) * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
     tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    block = w.ctx.state.dataset.pipeline_info["z"]
+    if range_index is not None:
+        block["range_index"] = range_index
     D.invalidate_decode_cache()
     w = _flatfield_world(w, "gaussian")
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_building, "the stack's field was built")
+    w.refresh()
+    w.wait_for_frame()
     _flat_row_matches_the_image(w, y=5)                       # a row off the cell: the whole row, no column skipped
     stack = w.ctx.state.review_image.side_data[1]
-    for k in (0, 4):                                          # neither is the shown plane (2)
+    field = _run_gaussian_field(w.raw_path, block)
+    every_page = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    if range_index is not None:
+        assert not np.allclose(field, every_page, rtol=1e-4), "the fixture tells the range's mean from every page's"
+    for k in range(5):
         plane = raw[k].astype(np.float32)
-        expected = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
-        assert not np.allclose(expected, plane, rtol=1e-6, atol=1e-3), f"the fixture's gradient is divided out of plane {k}"
-        borrowed = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(raw[0].astype(np.float32)))
-        if k:
-            assert not np.allclose(borrowed, expected, rtol=1e-5, atol=1e-4), "the fixture tells one plane's field from another's"
-        assert np.allclose(stack[k], expected, rtol=1e-5), f"plane {k} is divided by its own Gaussian field"
+        expected = ffc.apply_flatfield(plane, field)
+        own = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
+        assert not np.allclose(own, expected, rtol=1e-4), f"the fixture tells plane {k}'s own field from the run's"
+        assert np.array_equal(stack[k], expected), f"plane {k} is divided by the run's one field, to the byte"
     assert RAW not in _drawn(w)["text"]
 
 
@@ -855,7 +875,7 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     field = np.ones((H5, W5), np.float32)
     state = {"ready": False, "on_ready": None, "owners": set()}
 
-    def build(ctx, channel, arr, tp, well, on_ready, owner=None):
+    def build(ctx, channel, arr, tp, well, on_ready, owner=None, stack_ref=None):
         state["owners"].add(owner)
         if owner == "page.strips":          # the strips' own waiter: the XY image's repaint does not redraw them
             state["on_ready"] = on_ready

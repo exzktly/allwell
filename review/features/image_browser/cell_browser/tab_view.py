@@ -15,12 +15,14 @@ from core.weak_slot import weak_ctx_slot
 from PySide6.QtGui import QColor
 from widgets.color_mark import ColorButton
 from ui import theme
-from PySide6.QtCore import Qt
+import weakref
+
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from widgets.control_band import ControlBand
+from review.features.image_browser.cell_browser.tiles_view import build_gallery
 
 from review.features.image_browser.cell_browser import controller as ctl
 from review.features.image_browser.cell_browser.criteria_view import (  # re-export
@@ -107,7 +109,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # Image: which stage of the fluorescence image to crop from. Raw (default) or Corrected (top-hat). It chooses
     # which image is shown, not how it is drawn, so it is a band control beside Channels — the Data side of the
     # inspector's split. Per page sits beside it.
-    render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "page_size")], binder, registry=reg)
+    render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "tile_mode", "page_size")], binder, registry=reg)
 
     count_lbl = QLabel("Showing 0 / 0 cells")
     count_lbl.setWordWrap(True)         # the edited-cells sentence follows the count
@@ -141,11 +143,16 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     scroll = QScrollArea(parent)
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)
-    grid_host = QWidget()
-    grid = QGridLayout(grid_host)
-    grid.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
-    grid.setSpacing(theme.Spacing.xs)
-    grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+    # The tiles are a flow, not a fixed number of columns (``tiles_view.build_gallery``); the strips are refitted to the gallery
+    # each time its width changes. The callback holds the ctx weakly, as every slot of this page does.
+    ctx_ref = weakref.ref(ctx)
+
+    def _refit() -> None:
+        live = ctx_ref()
+        if live is not None:
+            ctl.fit_tiles(live)
+
+    grid_host, grid = build_gallery(_refit)
     scroll.setWidget(grid_host)
     from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 

@@ -30,7 +30,7 @@ def _ctx():
     runtime.cell_browser.count_label = _Label()
     statuses: list[str] = []
     runtime.cell_browser.statuses = statuses
-    return SimpleNamespace(runtime=runtime, notify=SimpleNamespace(set_status=statuses.append), state=SimpleNamespace(dataset=SimpleNamespace(data_dir=None, pipeline_info={})))
+    return SimpleNamespace(runtime=runtime, notify=SimpleNamespace(set_status=statuses.append), state=SimpleNamespace(dataset=SimpleNamespace(data_dir=None, pipeline_info={}), review_image=SimpleNamespace(image_source="raw")))
 
 
 def _run(monkeypatch, n):
@@ -61,7 +61,7 @@ def test_the_status_line_names_the_same_total_as_the_label(monkeypatch):
     through ``on_page_finished``, the handler that writes it."""
     cb = _run(monkeypatch, MAX_TOTAL + 1234)
     cb.state.loaded = 50
-    ctx = SimpleNamespace(runtime=_owner(cb), notify=SimpleNamespace(set_status=cb.statuses.append), state=SimpleNamespace(dataset=SimpleNamespace(data_dir=None, pipeline_info={})))
+    ctx = SimpleNamespace(runtime=_owner(cb), notify=SimpleNamespace(set_status=cb.statuses.append), state=SimpleNamespace(dataset=SimpleNamespace(data_dir=None, pipeline_info={}), review_image=SimpleNamespace(image_source="raw")))
     controller.on_page_finished(ctx, {"gen": cb.gen or 0})
     assert cb.statuses[-1] == (f"Showing 50 / {MAX_TOTAL} cells (the first {MAX_TOTAL:,} of "
                                f"{MAX_TOTAL + 1234:,} matching, in sort order).")

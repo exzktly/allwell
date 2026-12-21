@@ -701,6 +701,7 @@ class Metrics:
     # measured five heights, 25 to 34 px, in that window).
     control_h      = 26
     swatch_w       = 28   # a colour swatch chip (its height varies by host)
+    cell_square    = 56   # one plane of a Cell Browser *Planes strip* tile: the square a cell's crop is fitted in
     scroll_max_h   = 200  # a scroll area capped so it cannot eat its page
     # Everything a QCheckBox occupies beside its label text: the indicator, the
     # QSS ``spacing`` between it and the label, and Qt's own focus/frame margin.

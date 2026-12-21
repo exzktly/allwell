@@ -168,14 +168,17 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     * no handling, or a member of one page: page 0;
     * ``plane``: the named plane, for every channel;
     * ``max`` / ``mean`` on a non-phase channel: that reduction over the considered planes;
+    * ``volume`` (a whole-volume run) as ``mean``: the run divides every plane by one 2-D field per channel and timepoint, and
+      reduces the frames it estimates that field from by the mean of the considered planes, a phase channel by its own sharpest
+      plane (``pipeline.empty_well._load_image_source``);
     * ``best_focus`` on a non-phase blank: the middle considered plane (the upper middle when their number is even);
     * everything else is the member's **own sharpest plane**, which no read can name without pixels, so ``None``: a phase
       channel under ``max`` / ``mean`` / ``best_focus``, and a non-blank frame under ``best_focus``. The run chooses
       that plane on the frame's own stack, not the plane it recorded for the field (that was chosen on the segmentation
       channel): ``frame_load.reference_array`` chooses it the same way.
 
-    Raises ``NotImplementedError`` for a whole-volume run and ``ValueError`` for a request the member cannot meet (a plane
-    or a range past its depth), as the run's own reduction does.
+    Raises ``ValueError`` for a request the member cannot meet (a plane or a range past its depth), as the run's own reduction
+    does.
     """
     from pipeline.zstack import ZSpec
 
@@ -186,7 +189,9 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     if depth <= 1:  # one page: there is nothing to choose between, as the run's own read of the member finds
         return ZRead("plane", 0)
     if handling == "volume":
-        raise NotImplementedError("Review does not yet show a whole-volume run's frame (whole-volume Review is not built yet).")
+        # A whole-volume run divides every plane by one 2-D field per channel and timepoint, so its reference frames are
+        # reduced as ``mean`` reduces them (a phase channel taking its own sharpest plane): pipeline.empty_well._load_image_source.
+        block, handling = {**block, "handling": "mean"}, "mean"
     if handling == "plane":
         if block.get("plane_index") is None:
             raise ValueError("The dataset's z block says plane but records no plane_index.")

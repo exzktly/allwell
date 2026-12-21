@@ -3704,6 +3704,8 @@ The image pages that draw the edited outlines say it too, for the wells they sho
 status line, the Image Table at the end of its status line after Generate, and the Cell Browser after the "Showing n / m cells"
 count. A page showing only unedited wells says nothing.
 
+A cell erased in the track editor is not a tile in the Cell Browser: the gallery leaves it out whichever source it lists from (criteria, scatter gates or a saved set), while the count line still says how many cells were removed ("1 removed"). Cells that failed only a quality, crop or gating check are still listed. Saving or withdrawing an erase in the editor updates an open gallery: the cell leaves it or comes back, and the count follows.
+
 To change the budget, set the environment variable `ALLWELL_ROW_CACHE_MB` before
 starting the app, for example `ALLWELL_ROW_CACHE_MB=8192 python allwell.py` for
 8 GB. `python tests/perf/bench_large_plate.py --dir <folder> --wells 24` writes a
@@ -9101,6 +9103,13 @@ is open in Motile Tracker or has a return waiting (this field's included), and f
    drops the return and writes nothing. A return left by an earlier session, or by closing All-Well, is offered again when
    the page is next built or the dataset is loaded.
 
+**A whole-volume run is sent in 3-D.** For a *Whole volume* run the field goes out as a stack of planes per timepoint and Motile Tracker
+shows and edits it in 3-D, with the distances between planes and pixels from the run's acquisition record (when the record states
+them; without them it is sent in voxels and the status line says so: `Sent in voxels: the acquisition record states no pixel size or Z step.`). A cell you redraw on another plane comes back as a correction of that plane, just as in the
+editor. A cell is applied whole or not at all: if any plane of it cannot be (a cell moved up the stack with a plane left empty between its old and new
+planes would be split), the whole cell is left as it was and the notice names it and says why. Motile Tracker needs the planes evenly spaced: a dataset cut to planes with no one spacing between them (for example planes 3, 5, 8)
+is refused with `Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5, 8.`, and the in-app editor still works on it.
+
 **A mask that comes back changed is imported.** A cell you redrew in Motile Tracker, a cell you added there and a cell you erased
 there become outline corrections, exactly as if you had made them in the editor: they are measured again from the raw images and
 count on every page. The return is compared with the outlines that were *sent*, so an outline you erased in All-Well before sending
@@ -9209,7 +9218,10 @@ at true scale; where that would make a strip thinner than 96 pixels it is stretc
 corner says so (`Z stretched ×3`, `true: 2.0 µm per plane`). A dataset that does not record its Z step is stretched the same way from one
 plane per pixel row, and the corner says `Z spacing unknown: planes drawn ×6`. The strips are cut from the Stage the image shows
 (the corrected stack where the run wrote one that holds the planes; on the flat-field Stage the same flat-field the image divides out is
-divided out of every raw plane). Where the strips cannot be the Stage's — a projection, a run that kept one corrected plane or a strided
+divided out of every raw plane). With the *gaussian* flat-field method that is one field for the whole stack, estimated from the mean of
+the planes the run measured, which is the field a whole-volume run divides every plane by; on a whole-volume dataset the XY image's
+plane is divided by that same field, so the strips and the image agree. It is built in the background the first time a field is shown
+(about a second for 11 planes of 2,048 × 2,048), and the strips say `Reading the stack…` until it is ready. Where the strips cannot be the Stage's — a projection, a run that kept one corrected plane or a strided
 set of planes, any Stage with no corrected stack — they show the raw planes and the corner and the status line say `Strips show the raw
 planes: this run kept no corrected stack.` Every included cell the cut passes through is outlined, on whichever plane it lies. In *Max* mode the status line says which region the brightest value
 is over, counting pixels from 1 (`x 1–48`). While the stack is read the figure and the status line say `Reading the stack…`; a stack
@@ -9807,6 +9819,9 @@ actually looks like at the single-cell level.
   crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.
+- **Loading another dataset starts the page afresh.** The gallery is emptied (nothing is generated until you press **Generate**), the Source goes back to *Criteria* and the criteria and sort rows are removed, without a message, because they described the previous dataset's properties; the display controls you set (boundaries, Raw/Corrected, spot counts, page size) are kept.
+- **A criterion or sort key whose column is gone is removed.** If a ratio is deleted or renamed in the Ratios editor, or no well of the dataset has a column a criterion or sort key uses, that row is removed the next time you open the page (or, in Split View, the next time you change the well selection), and the status line says "Criterion on *column* removed: that column no longer exists." or "Sort on *field* removed: that column no longer exists.", naming the property the row showed (all of them in one line). Hiding groups or selecting wells that lack the column never removes a row. A row is never switched to another property.
+- **When the selected wells lack a criterion's column.** A criterion is kept while any well of the dataset has its column, so it can match nothing in the wells you selected. Then, when the criterion sets a minimum or maximum and the Source is *Criteria*, the status line says "No cells match: the selected wells have no *column* column." (when **Generate**, a Split View selection change or an edit comes up with no cells, and when you reopen the page while the gallery is empty; never before the first Generate), in the same line as any removal messages. A removal message that arrives while a page of cells is still drawing is shown again after the cell count, as "Showing … cells." followed by the message.
 - **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
   run measured, never a plane or projection chosen elsewhere in Review, and the count
   label says so on a second line, for example "Tiles show the measured image (max of
@@ -9822,6 +9837,38 @@ actually looks like at the single-cell level.
   with a gap in Z can be centred on a plane it has no pixels on (it occupies planes 3 and 7, so its middle is plane 5). Its tile
   is still cut where the cell is, from its footprint over all planes, but there is no slice to outline, so no outline is drawn,
   and the tile's tooltip and the Scatter cell popup both say "This cell has no pixels on its centre plane; outline not drawn."
+- **Tiles show** (a dataset measured as a whole volume only; a dataset of 2-D images has one picture of a cell, so the choice is
+  not offered). *Centre plane* (the default) is the tile above. *Planes strip* draws a row of squares for each cell: one for every plane the
+  cell is on, plus one either side, in the order the planes were acquired, under a header such as `C04 · f3 · cell 1,482 ·
+  planes 3–9`. Each square carries its plane number (the acquisition's number, from 1, even when a converter cut or strided
+  the file) bottom-left. The cell's outline is drawn on the planes it occupies; the one either side of them have none and
+  their number is dimmed; the plane the Centre plane tile shows is framed in the accent colour. A plane that lies between two the cell is
+  on but where the mask has no pixel of it is drawn with its picture, a dashed frame and the words `no mask`, so a cell
+  whose mask skips a plane (a stitching error) is visible at a glance. Hover any tile for which cell it is (well, field,
+  timepoint, nucleus); hover a square for that and `Plane 5 of 11`, and for such a plane `Plane 5 of 11 · this cell has no mask
+  here`. *Side view* draws the cell's crop over the XZ cut through its centre, Z at true
+  micrometre scale (stretched by a whole number when that would be thin, `×N` in the cut's corner; the count line prints the
+  stretch when every tile of the page shares one). Like the other display controls the choice is applied when you press
+  **Generate**; **Load next** keeps drawing the gallery as it was generated. **Image**, **Brightness** (one window per channel across a strip's
+  squares, so a dim plane stays dim), colours, **Boundaries** and **Spot counts** (one caption under the tile) apply to every square.
+  When the Segmentation page's **Stage** is *Flat-field* as you press **Generate** (and **Image** is *Raw*), the strips and side
+  views divide the flat field out of every plane, as the XY image and the Side views do, and the count says "Each plane is
+  divided by the flat field, as on the Segmentation page's Flat-field Stage."; the Stage is the one you generated with until
+  you press **Generate** again, so **Load next** never mixes divided and undivided tiles. *Centre plane* tiles are not divided.
+  While that field is still being built the page waits rather than draw undivided planes: the count says "Waiting for the
+  flat field…", **Generate** stays pressable, and tiles already on the page stay. A field that cannot be built is said after
+  the count. With the *gaussian* method each field's one flat field is estimated from the mean of its planes, as the run
+  divides every plane of a whole-volume field by one such field, while the tiles are drawn (about 1 s for each channel of a
+  field of 11 planes of 2,048 × 2,048), so while such a page loads the count says "Estimating each field's flat field from the
+  mean of its planes: about 1 s a field and channel." On a dataset measured as a whole
+  volume the *basic* and *empty well* fields are built as the run built them, from frames reduced by the mean of their
+  planes (a phase channel's at its own sharpest plane). A channel whose image lacks some of the planes a
+  tile shows is said there too (`GFP has no image on planes 3, 7.`) and its squares on those planes are black.
+  Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." on the count's line,
+  after a `·`, in place of the line that says the tiles show each cell's centre plane. Clicking a tile, a
+  square included, selects the cell in Segmentation and leaves the Z bar alone. The tiles flow to the window's width, so a strip
+  is as wide as its squares and wraps onto a second row when the window is narrower. The Scatter cell popup and the Saved Cells
+  list are unchanged.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a
@@ -13091,6 +13138,10 @@ top and scrolls everything under it, one column at the phone's width:
   by side under it, then the 8 × 12 grid of label cells across the screen's
   width. Held upright the cells are narrow, so a long label shows only its start
   while you type into it; turn the phone sideways for cells several times wider.
+
+**The Cell Browser** flows its tiles to the phone's width: a *Centre plane* tile is a small square, so several sit in a row, and
+a *Planes strip* tile (a whole-volume dataset's **Tiles show** choice) is as wide as its planes need and no wider than the
+screen, so its squares wrap onto a second row rather than the page scrolling sideways.
 
 **The Image Table** opens on its images in phone layout, sized so the columns
 fill the screen; **−** and **+** zoom from there, and past 100 % the table

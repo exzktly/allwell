@@ -187,3 +187,194 @@ def test_without_the_feature_registered_no_page_says_anything(qtbot, world):
     _edit(world, ctx, world.op("delete", label=1))
     mask_source.clear_mask_source()
     assert _count_label(ctx) == "Showing 1 / 1 cells"
+
+
+# -- an erased cell is not a tile (question Q156, row R29) -----------------------------------------------------------
+
+
+def _first_timepoint_ids(ctx) -> list[str]:
+    return sorted(c.nucleus_id for c in ctx.runtime.cell_browser.state.cells if c.tp_token == "00h00m")
+
+
+def test_a_cell_erased_in_the_track_editor_is_not_a_tile_but_a_cell_that_failed_another_verdict_is(qtbot, world,
+                                                                                                    monkeypatch):
+    """The Cell Browser lists cells by criteria and ignores the QC / crop / gating verdicts on purpose, so a cell that
+    failed QC is still a tile. A cell the editor erased has no mask left, and is not. A fixture where nucleus 2 fails
+    ``QC_Pass`` (kept) and nucleus 1 is erased (dropped) separates the two wrong answers: listing both leaves 1 in,
+    and dropping every failed verdict takes 2 out."""
+    from review.features.image_browser.cell_browser import controller as C
+
+    def _every_tile_shown(ctx) -> None:
+        # which cells are listed is decided by ``apply_filters``; cutting their pictures (a worker thread) is not under
+        # test, so the page counts every listed cell as shown, which is what makes the count line name their wells
+        ctx.runtime.cell_browser.state.loaded = len(ctx.runtime.cell_browser.state.cells)
+        C._update_count(ctx)
+
+    monkeypatch.setattr(C, "load_next_page", _every_tile_shown)
+    ctx = _page(qtbot, world, "Cell Browser")
+    frame = dl.get_rows(ctx, WELL)
+    frame["QC_Pass"] = 1
+    frame.loc[frame["nucleus_id"].astype(str) == "2", "QC_Pass"] = 0
+    C.apply_filters(ctx, live_sync=True)
+    before = _first_timepoint_ids(ctx)
+    assert "1" in before and "2" in before, before
+
+    _edit(world, ctx, world.op("delete", label=1))
+    frame = dl.get_rows(ctx, WELL)
+    frame["QC_Pass"] = 1
+    frame.loc[frame["nucleus_id"].astype(str) == "2", "QC_Pass"] = 0
+    C.apply_filters(ctx, live_sync=True)
+    after = _first_timepoint_ids(ctx)
+    assert "1" not in after, f"nucleus 1 was erased in the track editor and is still a tile: {after}"
+    assert after == [i for i in before if i != "1"], after
+    assert "(1 removed; well A01)" in ctx.widgets.get("_cell_browser_count_label").text()
+
+
+class _RecordingLoader:
+    """Stands in for the thumbnail worker: which cells the gallery asked to have composed, and nothing is cut."""
+
+    def __init__(self):
+        self.asked: list[list[str]] = []
+
+    def load_page(self, cells, *_args, **_kw) -> None:
+        self.asked.append([str(c.nucleus_id) for c in cells if c.tp_token == "00h00m"])
+
+
+def _open_gallery(qtbot, world, monkeypatch):
+    from review.features.image_browser.cell_browser import controller as C
+
+    def _every_tile_shown(ctx) -> None:
+        ctx.runtime.cell_browser.state.loaded = len(ctx.runtime.cell_browser.state.cells)
+        C._update_count(ctx)
+
+    monkeypatch.setattr(C, "load_next_page", _every_tile_shown)
+    ctx = _page(qtbot, world, "Cell Browser")
+    loader = _RecordingLoader()
+    ctx.runtime.cell_browser.loader = loader
+    C.apply_filters(ctx, live_sync=True)
+    return ctx, loader
+
+
+def test_an_erase_saved_in_the_editor_takes_the_cell_out_of_the_open_gallery_and_withdrawing_it_brings_it_back(
+        qtbot, world, monkeypatch):
+    """The editor's own landing (``apply_mask_ops`` then ``withdraw_mask_ops``) reaches an already generated gallery:
+    its tiles and its count follow, with no new Generate. Leaving the cells alone, as the landing did when it only
+    recomposed the loaded tiles, keeps nucleus 1 on screen under a line that says it was removed."""
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    st = ctx.runtime.cell_browser.state
+    n = len(st.cells)
+    assert _first_timepoint_ids(ctx) == ["1", "2", "7", "8"]
+
+    erase = _op(world, "delete", label=1)
+    trc.apply_mask_ops(ctx, WELL, [erase])
+    qtbot.waitUntil(lambda: bool(loader.asked), timeout=20000)
+    assert _first_timepoint_ids(ctx) == ["2", "7", "8"]
+    assert loader.asked[-1] == ["2", "7", "8"]
+    assert (st.n_matched, st.loaded) == (n - 1, n - 1)
+    assert ctx.widgets.get("_cell_browser_count_label").text() == (
+        f"Showing {n - 1} / {n - 1} cells  ·  " + NOTICE_REMOVED)
+
+    assert trc.withdraw_mask_ops(ctx, WELL, [erase["id"]]) == 1
+    qtbot.waitUntil(lambda: len(loader.asked) == 2, timeout=20000)
+    assert _first_timepoint_ids(ctx) == ["1", "2", "7", "8"] and loader.asked[-1] == ["1", "2", "7", "8"]
+    assert ctx.widgets.get("_cell_browser_count_label").text() == f"Showing {n} / {n} cells"
+
+
+def test_a_saved_set_lists_a_member_that_failed_qc_but_not_one_the_editor_erased(qtbot, world, monkeypatch):
+    """The saved-set source applies no verdict of its own (the set is the user's list), except that an erased cell has
+    no mask left. Nucleus 2 fails QC and stays; nucleus 1 is erased and goes. Putting the exclusion only in the
+    criteria branch of ``_source_mask`` leaves 1 listed."""
+    from review.core.cell_sets import add_set
+    from review.features.image_browser.cell_browser import controller as C
+
+    monkeypatch.setattr(C, "load_next_page", lambda ctx: None)
+    ctx = _page(qtbot, world, "Cell Browser")
+    add_set(ctx, [(WELL, "001", "00h00m", 1), (WELL, "001", "00h00m", 2)], source="test", name="Pair")
+    _edit(world, ctx, world.op("delete", label=1))
+    frame = dl.get_rows(ctx, WELL)
+    frame["QC_Pass"] = 1
+    frame.loc[frame["nucleus_id"].astype(str) == "2", "QC_Pass"] = 0
+    ctx.runtime.cell_browser.state.saved_cells = "Pair"
+    listed = C.collect_cells(ctx, [], None, None, None, live_sync=True)
+    assert sorted(str(c.nucleus_id) for c in listed) == ["2"], [str(c.nucleus_id) for c in listed]
+
+
+def _only_nucleus_1_at_the_first_timepoint(monkeypatch):
+    from review.features.image_browser.cell_browser import collect as K
+    from review.features.image_browser.cell_browser import controller as C
+
+    monkeypatch.setattr(C, "read_criteria", lambda ctx: [K.Criterion("nucleus_id", 1, 1)])
+    monkeypatch.setattr(C, "read_timepoints", lambda ctx: [0.0])
+
+
+def test_an_erase_that_empties_the_gallery_is_undone_by_its_withdrawal_and_the_buttons_come_back(
+        qtbot, world, monkeypatch):
+    """The gallery lists one cell. Erasing it leaves the gallery empty (with the removal named and Generate usable, not
+    stuck on "Loading…"); withdrawing the erase brings it back. Judging the early returns on the list before the
+    re-collect, as the first version did, never brought it back and dropped the notice from the count line."""
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    _only_nucleus_1_at_the_first_timepoint(monkeypatch)
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    assert _first_timepoint_ids(ctx) == ["1"]
+    cb = ctx.runtime.cell_browser
+    erase = _op(world, "delete", label=1)
+    cb.generate_btn.setEnabled(False)                 # a page was being composed when the landing arrived
+    cb.generate_btn.setText("Loading…")
+    trc.apply_mask_ops(ctx, WELL, [erase])
+    qtbot.waitUntil(lambda: cb.state.cells == [], timeout=20000)
+    assert cb.generate_btn.isEnabled() and cb.generate_btn.text() == "Generate"
+    assert cb.state.loading_page is False
+    assert ctx.widgets.get("_cell_browser_count_label").text().endswith("  ·  " + NOTICE_REMOVED)
+
+    assert trc.withdraw_mask_ops(ctx, WELL, [erase["id"]]) == 1
+    qtbot.waitUntil(lambda: bool(loader.asked) and loader.asked[-1] == ["1"], timeout=20000)
+    assert _first_timepoint_ids(ctx) == ["1"]
+    assert ctx.widgets.get("_cell_browser_count_label").text() == "Showing 1 / 1 cells"
+
+
+def test_erasing_a_cell_listed_past_the_loaded_tiles_leaves_the_loaded_count_alone(qtbot, world, monkeypatch):
+    """Two of the first timepoint's four cells are loaded (1 and 2). Erasing nucleus 8, which is listed after them,
+    leaves two tiles; erasing nucleus 1, which is one of them, leaves one. Crediting the shorter list to the loaded
+    tiles takes a tile away in both."""
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    st = ctx.runtime.cell_browser.state
+    ids = [str(c.nucleus_id) for c in st.cells]
+    assert ids[:4] == ["1", "2", "7", "8"], ids
+    st.loaded = 2
+    trc.apply_mask_ops(ctx, WELL, [_op(world, "delete", label=8)])
+    qtbot.waitUntil(lambda: len(st.cells) == len(ids) - 1, timeout=20000)
+    assert st.loaded == 2 and loader.asked[-1] == ["1", "2"]
+    trc.apply_mask_ops(ctx, WELL, [_op(world, "delete", label=1)])
+    qtbot.waitUntil(lambda: len(st.cells) == len(ids) - 2, timeout=20000)
+    assert st.loaded == 1 and loader.asked[-1] == ["2"]
+
+
+def test_a_reshape_that_moves_a_cell_in_a_measurement_sort_leaves_the_loaded_count_alone(qtbot, world, monkeypatch):
+    """Sorted by area, largest first, with two tiles loaded: redrawing nucleus 2 to a 3 x 3 polygon moves it from the
+    top of the list towards its end. No cell left or joined, so two tiles stay loaded; placing the loaded count by the
+    last on-screen cell's new position composes every cell up to it (17 here, up to the cap on a real gallery)."""
+    from review.features.image_browser.cell_browser import collect as K
+    from review.features.image_browser.cell_browser import controller as C
+    from review.features.tracking import controller as trc
+    from tests.test_tracking_mask_edit_reaches_every_page import _op
+
+    monkeypatch.setattr(C, "read_sort_keys", lambda ctx: [K.SortKey("area_px", ascending=False)])
+    ctx, loader = _open_gallery(qtbot, world, monkeypatch)
+    st = ctx.runtime.cell_browser.state
+    n = len(st.cells)
+    st.loaded = 2
+    shown_before = [(str(c.nucleus_id), c.tp_token) for c in st.cells[:2]]
+    trc.apply_mask_ops(ctx, WELL, [_op(world, "redraw", label=2, polygon=INSIDE_NUCLEUS_2)])
+    qtbot.waitUntil(lambda: bool(loader.asked), timeout=20000)
+    assert len(st.cells) == n
+    assert st.loaded == 2, f"{st.loaded} tiles loaded after a reshape that added and removed no cell (was {shown_before})"
+    assert ("2", "00h00m") not in [(str(c.nucleus_id), c.tp_token) for c in st.cells[:2]], (
+        "the reshaped cell did not move out of the top of the list: the fixture proves nothing")

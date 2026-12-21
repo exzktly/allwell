@@ -149,12 +149,13 @@ def _refers_to_module(node: ast.AST, aliases: set[str], dotted: bool,
 
 def consumers_of(module: str, sources: Iterable[Path] | None = None,
                  *, exclude: Iterable[Path] = (),
-                 root: Path = REPO_ROOT) -> dict[str, set[tuple[str, str]]]:
+                 root: Path = REPO_ROOT, parse=parse_source) -> dict[str, set[tuple[str, str]]]:
     """Map each attribute name reached on *module* to ``{(file, form)}``.
 
     *exclude* removes files from the scan (normally the module itself). *root*
     is what a consumer's own module name is read against, to resolve its
-    relative imports.
+    relative imports. *parse* turns a path into its tree; a caller that reads the trees
+    again afterwards passes one that keeps them for its own duration.
     """
     skip = {Path(p).resolve() for p in exclude}
     # A deeper target (``"m.subprocess.run"``) reaches ``subprocess`` through
@@ -174,7 +175,7 @@ def consumers_of(module: str, sources: Iterable[Path] | None = None,
     for path in (consumer_sources() if sources is None else sources):
         if Path(path).resolve() in skip:
             continue
-        tree = parse_source(path)
+        tree = parse(path)
         consumer = _module_name(path, root)
         aliases, dotted = _module_aliases(tree, module, consumer)
         for node in ast.walk(tree):

@@ -14,6 +14,7 @@ import shiboken6
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from core.weak_slot import weak_ctx_slot
 from ui import buttons
 
 BUTTON_KEY = "_review_image_3d_btn"
@@ -46,17 +47,22 @@ def build(ctx, *, tools_row, band, parent) -> None:
     note_item.hide()
     reg.register(NOTE_KEY, note_item)
 
-    def pressed() -> None:
-        opener = ctx.features.service("view_3d.open")
-        if opener is not None:
-            with swallow("3-D view: opening the window failed", level=logging.WARNING):
-                opener(ctx)
+    # Both handlers name the context weakly: the phone-form callback is kept by ``form_registry`` and the click by Qt on the
+    # button's signal, and a closure over ``ctx`` there kept a closed window's whole context alive
+    # (``tests/test_a_closed_shell_is_freed.py``).
+    btn.clicked.connect(weak_ctx_slot(ctx, _pressed))
+    form_registry.register(note_item, weak_ctx_slot(ctx, _phone_form), adapt_on_register=True)
 
-    def phone_form(_phone: bool) -> None:
-        sync(ctx, ctx.state.review_image.side_zf)
 
-    btn.clicked.connect(pressed)
-    form_registry.register(note_item, phone_form, adapt_on_register=True)
+def _pressed(ctx, *_args) -> None:
+    opener = ctx.features.service("view_3d.open")
+    if opener is not None:
+        with swallow("3-D view: opening the window failed", level=logging.WARNING):
+            opener(ctx)
+
+
+def _phone_form(ctx, _phone: bool) -> None:
+    sync(ctx, ctx.state.review_image.side_zf)
 
 
 def sync(ctx, zf) -> None:

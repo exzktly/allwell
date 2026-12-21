@@ -89,6 +89,7 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
         thumb = (StripTileWidget(ctx, desc, tile, identity) if isinstance(tile, StripTile)
                  else SideTileWidget(ctx, desc, tile, THUMB_PX, identity))
         thumb.on_click = lambda: on_cell_clicked(ctx, desc)
+        thumb.setProperty("focused", is_focused(ctx, desc))     # ringed as it lands, as a Centre plane tile is
         spot = getattr(desc, "spot_count", None)
         if spot is not None:
             thumb.set_caption(spot_caption(spot))
@@ -517,7 +518,10 @@ def ring_focused(ctx) -> int:
         return 0
     host = grid.parentWidget()
     ringed = 0
-    for thumb in (host.findChildren(_CellThumb) if host is not None else []):
+    # Every kind of tile *Tiles show* can draw: the Centre plane thumbnail and the Planes strip / Side view tiles.
+    kinds = (_CellThumb, StripTileWidget, SideTileWidget)
+    thumbs = [thumb for kind in kinds for thumb in host.findChildren(kind)] if host is not None else []
+    for thumb in thumbs:
         on = is_focused(ctx, thumb.desc)
         ringed += int(on)
         if bool(thumb.property("focused")) != on:

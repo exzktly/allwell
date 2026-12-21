@@ -75,6 +75,36 @@ def test_on_the_flat_field_stage_the_window_draws_the_planes_the_xy_image_shows(
     assert not any(line.startswith("The flat-field could not") for line in _window(w).lines())
 
 
+def test_on_the_gaussian_flat_field_stage_every_plane_is_divided_by_the_run_s_one_field(volume_world):
+    """A whole-volume run with the Gaussian flat-field divides every plane by one field estimated from the mean of its considered
+    planes (Q209); the window draws what that run measured. Each plane's background is a gradient of its own strength, so the
+    run's field, each plane's own field and no field all give different planes. Wrong implementations: each plane divided by its
+    own estimate (the rule Q209 replaced), or the raw planes drawn."""
+    import tifffile
+
+    import pipeline.flatfield as ffc
+    from review.data import image_discovery as D
+    from tests.test_side_views_page import _run_gaussian_field
+
+    w = volume_world
+    ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+    raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+    tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    w = _flatfield_world(w, "gaussian")
+    field = _run_gaussian_field(w.raw_path, w.ctx.state.dataset.pipeline_info["z"])
+    canvas = _open_without_waiting(w, _passing())
+    _until(w, lambda: canvas.data is not None, "the field was built and the planes drawn")
+    page_wait(w)
+    for k in range(5):
+        plane = raw[k].astype(np.float32)
+        expected = ffc.apply_flatfield(plane, field)
+        own = ffc.apply_flatfield(plane, ffc.estimate_gaussian_flatfield(plane))
+        assert not np.allclose(own, expected, rtol=1e-4), f"the fixture tells plane {k}'s own field from the run's"
+        assert not np.allclose(plane, expected, rtol=1e-4), f"the fixture's field changes plane {k}"
+        assert np.allclose(canvas.data.image[k], expected, rtol=1e-4), f"plane {k} is divided by the run's one field"
+
+
 def test_while_the_flat_field_is_built_the_window_waits_on_the_build_s_callback_and_reads_when_it_lands(volume_world, monkeypatch):
     """The real build (``collect.flatfield_field_async``), held until released: the window says it is waiting, registers as the
     build's waiter ``("view_3d", id(win))``, and reads when the build calls it back. ``QTimer.singleShot`` raises for any callable
@@ -351,6 +381,85 @@ def test_a_channel_with_no_stack_in_this_field_says_so_and_draws_nothing(volume_
     assert "CY5 has no stack of two or more planes in this field." in win.lines()
 
 
+def _no_stack_lines_hold(w, win, canvas):
+    """After CY5 (no stack here) was picked: nothing drawn, the CY5 line still said, and the title naming CY5."""
+    page_wait(w)
+    w.qtbot.wait(300)
+    assert canvas.data is None, "the old channel's picture was drawn while CY5 is chosen"
+    assert "CY5 has no stack of two or more planes in this field." in win.lines()
+    assert win.windowTitle() == "3-D view: A01 · field F001 · t 0 · CY5"
+
+
+def test_a_channel_with_no_stack_picked_while_the_old_channel_is_read_draws_nothing_when_the_read_lands(volume_world, monkeypatch):
+    """GFP is being read when CY5 (no stack in this field) is picked. Wrong implementation: the target kept, so GFP's read lands,
+    is drawn under the CY5 choice and wipes the CY5 line (the window then contradicts itself)."""
+    import threading
+
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.channel.fluor_channels = ["gfp", "mcherry", "cy5"]
+    released, started = threading.Event(), threading.Event()
+    real_read = page.read_stack
+
+    def held_read(ctx, src, flat=page.NO_FLAT):
+        started.set()
+        released.wait(10)
+        return real_read(ctx, src, flat)
+
+    monkeypatch.setattr(page, "read_stack", held_read)
+    try:
+        canvas = _open_without_waiting(w, _passing())
+        win = _window(w)
+        _until(w, started.is_set, "GFP's read started")
+        win.channel_combo.setCurrentIndex(win.channel_combo.findText("cy5"))
+    finally:
+        released.set()
+    _no_stack_lines_hold(w, win, canvas)
+    data = _choose(w, canvas, "mcherry")                             # the window's field is kept for the next channel
+    assert _planes(data) == [100, 101, 102, 103, 104]
+
+
+def test_a_channel_with_no_stack_picked_while_the_old_flat_field_is_built_draws_nothing_when_it_lands(volume_world, monkeypatch):
+    """GFP's flat-field is being built when CY5 is picked. Wrong implementation: the waiter finds its target unchanged and reads and
+    draws GFP when the build lands."""
+    _field, gate = _held_flat_build(monkeypatch)
+    w = _flatfield_world(volume_world, "basic")
+    _second_channel(w)
+    w.ctx.state.channel.fluor_channels = ["gfp", "mcherry", "cy5"]
+    try:
+        canvas = _open_without_waiting(w, _passing())
+        win = _window(w)
+        _until(w, lambda: vc.FLAT_BUILDING in win.lines(), "the window waits for GFP's flat-field")
+        win.channel_combo.setCurrentIndex(win.channel_combo.findText("cy5"))
+    finally:
+        gate.set()
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_waiters, "every waiter was called")
+    _no_stack_lines_hold(w, win, canvas)
+
+
+def test_a_channel_with_no_stack_picked_during_the_graphics_check_draws_nothing_when_the_verdict_lands(volume_world, monkeypatch):
+    """The graphics check is still running when CY5 is picked. Wrong implementation: the passing verdict loads the old GFP target."""
+    import threading
+
+    from review.features.view_3d import controller, window_view
+
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.channel.fluor_channels = ["gfp", "mcherry", "cy5"]
+    gate = threading.Event()
+    monkeypatch.setattr(controller, "run_probe", lambda *a, **k: (gate.wait(10), _passing())[1])
+    canvas = _Canvas()
+    monkeypatch.setattr(window_view.View3dWindow, "_ensure_canvas", lambda self: setattr(self, "canvas", self.canvas or canvas))
+    _btn(w).click()
+    win = _window(w)
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText("cy5"))
+    gate.set()
+    _until(w, lambda: w.ctx.state.view_3d.verdict is not None, "the verdict landed")
+    _no_stack_lines_hold(w, win, canvas)
+
+
 # ── a result for a target that has moved is dropped ──────────────────────────────────────────────────────────────────
 
 def test_a_field_prepared_after_the_window_moved_on_is_not_drawn_and_a_moved_read_is_not_prepared(volume_world, monkeypatch):
@@ -605,6 +714,33 @@ def test_a_window_re_targeted_while_the_flat_field_is_built_reads_only_its_new_t
     page_wait(w)
     assert reads == [("F001", "mcherry")]
     assert int(canvas.data.image[0, 0, 0]) == pytest.approx(100 / field[0, 0])
+
+
+def test_on_the_flat_field_stage_another_channel_is_divided_by_its_own_field(volume_world, monkeypatch):
+    """On the flat-field Stage each channel has its own field. The window opens on GFP (the page's channel) and the user picks
+    mCherry: mCherry's planes are divided by mCherry's field. Wrong implementation: the field of the page's channel (GFP's),
+    which an estimate returning one field for every channel cannot tell apart (review r18rev6, mutation M4)."""
+    from review.features.image_browser.review_image import collect
+
+    fields = {"gfp": _ramp(), "mcherry": _ramp()[:, ::-1].copy()}
+    asked = []
+
+    def per_channel(_ctx, _mode, chan, *_a, **_k):
+        asked.append(str(chan).lower())
+        return fields[str(chan).lower()], ""
+
+    monkeypatch.setattr(collect, "_estimate_flatfield", per_channel)
+    w = _flatfield_world(volume_world, "basic")
+    _second_channel(w)
+    canvas = _open_without_waiting(w, _passing())
+    _until(w, lambda: canvas.data is not None, "GFP was drawn")
+    page_wait(w)
+    data = _choose(w, canvas, "mcherry")
+    page_wait(w)
+    assert "mcherry" in asked
+    expected = np.float32(100) / fields["mcherry"]
+    assert np.allclose(data.image[0], expected, rtol=1e-3), "mCherry is divided by mCherry's own field"
+    assert not np.allclose(data.image[0], np.float32(100) / fields["gfp"], rtol=1e-3)
 
 
 def page_wait(w):

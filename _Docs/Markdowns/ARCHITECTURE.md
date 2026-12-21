@@ -9358,7 +9358,7 @@ channel, its LUT and tint, the focused cell). The page's channel on the field th
 bar's frame, LUT and tint). Any other channel, or any other *frame* `(well, fov, tp)`, takes its refs from
 `ImageRepository.images_for_well` resolved by the same Stage rule as the page (`_fields_for_channel`), its LUT from that channel's
 saved range or `(0, 0)`, which `collect.prepare` reads as the data's own, and its tint from that channel's saved colour
-(`ImageViewState.get_tint`) or white, never the page channel's, `image_browser.flat_plan` (the flat-field the Stage divides out, `(token, field, per_plane, pending)`,
+(`ImageViewState.get_tint`) or white, never the page channel's, `image_browser.flat_plan` (the flat-field the Stage divides out for the source's own channel, `(token, field, estimate, pending)`,
 and the reason a build failed, both from the strips' own `flatfield_for_strips`), `image_browser.read_stack(ctx, src, flat)`
 (`_side_views_page._assemble`: `frame_load.field_stack`, divided by the flat-field on the flat-field Stage, and
 `volume_mask.label_stack`) and `image_browser.included_ids` (the side views' included-cell rule). So on the flat-field Stage the
@@ -9373,8 +9373,11 @@ an unevenly cut one is refused before any read with `volume_compute.uneven_refus
 list (`side_views.uneven_plane_list`; the K9 rule: no single spacing exists). The window's **Channel** combo lists the
 quantified channels and the nuclear stain (`controller.channels`, which is `review.domain.channel_roles.image_channels`, the one
 list Scatter's cell viewer and the track viewer's film offer too); a change calls `controller.set_channel`, which asks
-`stack_source` for that channel **at the window's own frame** (`win.src`'s well, field and timepoint, which stays put while the page
-moves on) and reads again, and a channel with no stack of two or more planes in the field says so. A dataset load reaches the
+`stack_source` for that channel **at the window's own frame** (`win.frame`, the well, field and timepoint of the field the window
+shows, which stays put while the page moves on) and reads again. A channel with no stack of two or more planes in the field says so,
+and `View3dWindow.drop_target` lets the target go (`win.src = None`, the title naming the new channel) while keeping `win.frame`:
+a read, a flat-field waiter or a graphics verdict still under way for the old channel then finds no target and draws nothing over
+that line, and the next channel change still reads the window's field. A dataset load reaches the
 window through the descriptor's `on_dataset_loaded` hook (`registry._loaded_view_3d`, which imports the controller only while a
 window is open): `controller.on_dataset_loaded` drops the target (`View3dWindow.drop_dataset`) and says
 `The dataset changed: pick a cell to show it here.`, so a read, a prepare or a flat-field waiter still under way for the old field
@@ -9428,7 +9431,10 @@ colour upload with no mesh rebuild, `theme.Colors.accent` for the
 focused cell and `theme.Colors.cell_outline` for the rest — `theme.get_color` has no legacy entry for either and answers black).
 A cell focused in another field leaves the window on its field and adds a line naming where the cell is. The Cell Browser rings
 the focused cell's tile through the same event (`image_browser/cell_browser/controller.ring_focused`, a `focused` property styled in
-`ui/component_qss.py`), so selection runs both ways.
+`ui/component_qss.py`), so selection runs both ways. It rings every kind of tile *Tiles show* draws (the Centre plane thumbnail
+`_CellThumb`, and the Planes strip and Side view tiles `StripTileWidget` / `SideTileWidget`), and each is ringed as it lands as well
+as on a focus change. The Segmentation page's button and phone-form callback name the context weakly (`core.weak_slot.weak_ctx_slot`),
+so a closed window's context is freed (`tests/test_a_closed_shell_is_freed.py`).
 
 **Phone layout.** None: `view_3d.can_open` is false in phone layout, the tool-row button is hidden and the Controls sheet carries
 the phone note in its place; a switch to phone layout closes an open window (`form_registry`). On macOS the window's full-screen

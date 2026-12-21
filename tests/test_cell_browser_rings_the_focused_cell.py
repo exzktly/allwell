@@ -86,3 +86,42 @@ def test_the_ring_is_drawn_in_the_accent_on_the_tile_itself(qtbot):
         assert edge() != accent, "the ring goes when the focus moves to another cell"
     finally:
         app.setStyleSheet(sheet)
+
+
+def _composed_tile(kind: str):
+    """A *Planes strip* or *Side view* tile's content (``tiles_compute``), the tiles drawn in place of the Centre plane thumbnail."""
+    from review.domain import side_views as sv
+    from review.features.image_browser.cell_browser.tiles_compute import SideTile, StripTile
+
+    if kind == "strip":
+        return StripTile("A01 · f1 · cell 3 · planes 1–3", ())
+    rgb = np.zeros((8, 8, 3), np.uint8)
+    return SideTile(rgb, np.zeros((4, 8, 3), np.uint8), sv.StretchPlan(1.0, 1, False, None), ())
+
+
+@pytest.mark.parametrize("kind", ["strip", "side"])
+def test_a_planes_strip_or_side_view_tile_is_ringed_when_its_cell_is_focused_and_when_it_lands(qtbot, kind):
+    """Q172 holds in every *Tiles show* mode. Wrong implementations: a ring that looks only for the Centre plane thumbnail (the
+    Planes strip and Side view tiles are other widgets), or a composed tile that is not ringed when it lands on a focused cell."""
+    from review.core.cell_focus import focus_cell, set_focused_cell
+    from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget
+
+    widget = StripTileWidget if kind == "strip" else SideTileWidget
+    ctx, _window, _frame, _bands = build_page(qtbot, "Cell Browser")
+    gen = ctx.runtime.cell_browser.gen or 0
+    for i, d in enumerate([_desc("A01", "1", "0", 3), _desc("A01", "2", "0", 3)]):
+        controller.on_cell_ready(ctx, {"gen": gen, "index": i, "rgb": None, "desc": d, "tile": _composed_tile(kind)})
+    host = ctx.runtime.cell_browser.grid.parentWidget()
+    tiles = {(t.desc.well, t.desc.fov): t for t in host.findChildren(widget)}
+    assert len(tiles) == 2 and not any(t.property("focused") for t in tiles.values())
+
+    focus_cell(ctx, "A01", "2", "0", 3)                 # what the 3-D view's click calls
+    assert [k for k, t in tiles.items() if t.property("focused")] == [("A01", "2")]
+    set_focused_cell(ctx, None)
+    assert not any(t.property("focused") for t in tiles.values())
+
+    focus_cell(ctx, "B02", "1", "12", 5)
+    controller.on_cell_ready(ctx, {"gen": gen, "index": 2, "rgb": None, "desc": _desc("B02", "1", "12", 5),
+                                   "tile": _composed_tile(kind)})
+    landed = [t for t in host.findChildren(widget) if t.desc.well == "B02"]
+    assert len(landed) == 1 and landed[0].property("focused") is True

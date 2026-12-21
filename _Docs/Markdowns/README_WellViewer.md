@@ -10105,7 +10105,7 @@ exact correction and segmentation code).
 
 **What it shows.** One field of a dataset of stacks, in a window you can turn with the mouse: the stack of the channel the
 Segmentation page shows, drawn as a brightest-value projection in the channel's colour, and each included cell as a shaded surface
-in the red the outlines use. The selected cell's surface is yellow. Drag to turn, scroll to zoom, and click a cell to select it:
+in the red the outlines use. The selected cell's surface is drawn in the theme's accent colour (blue in the default theme). Drag to turn, scroll to zoom, and click a cell to select it:
 the click selects the cell nearest you along the line under the pointer, and the selection is the same one every page follows
 (the status bar's chip, Segmentation's outline, the Scatter plot's ring, the Cell Browser's ringed tile). Selecting a cell
 elsewhere paints it yellow here when it is in this field; when it is in another field the window stays on its own field and says
@@ -10117,7 +10117,7 @@ channel has no stack in the field the window opens in Segmentation's channel and
 planes in this field, so GFP is drawn.`). There is one
 window: pressing either again shows the new field in it. The window does not block the rest of the app. A
 dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
-sheet says `3-D view needs a desk-sized window. Side views show this field in depth on a phone.`, and switching an open window
+sheet says `3-D view needs a desk-sized window. Side views and the cell inspector show this field in depth on a phone.` (a build without the cell inspector names only Side views), and switching an open window
 to phone layout closes it. Loading another dataset while it is open lets its field go and says
 `The dataset changed: pick a cell to show it here.`; press **3-D view** again to open a field of the new dataset.
 
@@ -10162,7 +10162,7 @@ built first); one that cannot be read says
 **When this computer cannot draw it.** The first time the window opens in a session, All-Well checks the computer's graphics
 in a separate process (`Checking this computer's graphics…`), so a graphics driver that crashes cannot take the app with it.
 Where the check fails, the window says why and points at what shows the field in depth without it:
-`3-D view is not available on this computer: <reason>. Side views on the Segmentation page show this field in depth without it.`
+`3-D view is not available on this computer: <reason>. Side views on the Segmentation page show this field in depth without it. So does the cell inspector.` (the last sentence only in a build that has the cell inspector)
 The reason is one of: no OpenGL context could be created (a remote desktop or a virtual machine with no graphics, often); the
 computer provides an OpenGL older than 2.1; it provides only OpenGL ES; it did not report its 3-D texture limit; the test
 drawing failed (with the error); this build does not include the 3-D drawing packages; the check stopped (with its exit code or

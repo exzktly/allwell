@@ -69,6 +69,9 @@ class CellBrowserState:
     side_lines: dict[int, tuple[str, ...]] = field(default_factory=dict)
     gaps: dict[str, set] = field(default_factory=dict)   # channel -> plane numbers its member does not hold, over the tiles drawn
     flat_failed: bool = False       # the flat-field the tiles should divide out could not be built: they show the raw planes
+    flat_applied: bool = False      # some page of strips or side views was divided by the flat field (said after the count)
+    #: The Segmentation page's Stage was Flat-field when Generate was pressed: strips and side views divide the flat field out.
+    divide_flat: bool = False
     flat_waiting: Any = None        # what loads the page that is held until the flat-field it divides out has been built
 
     @property

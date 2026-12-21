@@ -135,6 +135,20 @@ def test_side_view_cuts_through_the_cells_centroid_not_the_boxs_middle():
     assert int(tile.xz[..., 1].max()) == 255
 
 
+def test_side_view_cuts_along_the_row_through_the_centroid_not_the_column():
+    # A cell tall in Y at the left (rows 2..17, columns 1..3: centroid x 2, y 9) with a bright mark on row 9 at columns 12..15,
+    # outside the cell. The XZ cut is the row y = 9, so it holds the mark; a cut taken at row x = 2 (the centroid's coordinates
+    # swapped) sees only the cell, and no column-for-row mix-up can give the mark's columns.
+    volume = np.zeros((3, 20, 20), np.float32)
+    labels = np.zeros((3, 20, 20), np.int32)
+    labels[:, 2:17, 1:4] = 1
+    volume[labels == 1] = 50
+    volume[:, 9, 12:16] = 100
+    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 1, 1.0, 1.0, 100.0, False)
+    row = tile.xz[0, :, 1]
+    assert [int(v) for v in row[12:16]] == [255] * 4 and int(row[2]) == 127
+
+
 def test_the_shared_stretch_is_none_when_tiles_disagree():
     assert tc.shared_stretch([("a",), ("a",)]) == ("a",)
     assert tc.shared_stretch([("a",), ("b",)]) == ()

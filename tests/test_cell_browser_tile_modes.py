@@ -78,7 +78,9 @@ def test_a_cut_volume_numbers_its_squares_by_the_acquisition(tmp_path, monkeypat
     tile = _strip(w, SHAPED)
     assert [sq.number for sq in tile.squares] == [3, 5, 7, 9, 11]
     assert [_green(sq) for sq in tile.squares] == [20, 40, 60, 80, 100]
-    assert [sq.total for sq in tile.squares] == [None] * 5 or all(isinstance(sq.total, (int, type(None))) for sq in tile.squares)
+    from review.data.dataset_dims import source_planes
+
+    assert [sq.total for sq in tile.squares] == [source_planes(w.ctx)[1]] * 5
 
 
 def test_the_corrected_image_is_read_per_square(world):
@@ -164,6 +166,15 @@ def test_the_default_is_the_centre_plane_tile_unchanged(qtbot, page):
     assert all(type(t).__name__ == "_CellThumb" for t in tiles)
     reference = worker_rgb(w, SHAPED)
     assert reference is not None and int(reference[..., 1].max()) == 255 and int(reference[reference[..., 0] != 255][..., 1].max()) == 60
+    # The tile the page drew is that picture, pixel for pixel (the base's compose, scaled as the base scaled it).
+    from PySide6.QtCore import Qt
+
+    from review.features.image_browser.cell_browser.state import THUMB_PX
+    from review.features.image_browser.cell_browser.tiles_view import rgb_to_pixmap
+
+    want = rgb_to_pixmap(reference).scaled(THUMB_PX - 2, THUMB_PX - 2, Qt.KeepAspectRatio, Qt.SmoothTransformation).toImage()
+    assert tiles[0].pixmap().toImage() == want
+    assert "Tiles show each cell's centre plane." in ctx.widgets.get("_cell_browser_count_label").text(), "true of these tiles"
 
 
 def worker_rgb(w, nid):
@@ -190,7 +201,7 @@ def test_the_strip_the_page_draws_holds_the_fixtures_planes_and_names_them(qtbot
     first, second = _generate(qtbot, ctx)
     assert [_green(sq) for sq in first.tile.squares] == [30, 40, 50, 60, 70, 80, 90]
     assert [_green(sq) for sq in second.tile.squares] == [30, 40, 50, 60, 70]
-    assert [first.square_text(i) for i in range(2)] == ["4", "5"]
+    assert [first.square_labels(i) for i in range(2)] == [[("4", False)], [("5", False)]]
     first.show()
     qtbot.wait(50)
     shot = first.grab().toImage()
@@ -198,8 +209,9 @@ def test_the_strip_the_page_draws_holds_the_fixtures_planes_and_names_them(qtbot
         centre = shot.pixelColor(rect.center())
         assert centre.green() == _green(first.tile.squares[k]) or abs(centre.green() - _green(first.tile.squares[k])) <= 6
     label = ctx.widgets.get("_cell_browser_count_label").text()
-    assert label.splitlines()[0] == "Showing 2 / 2 cells  ·  each tile shows the planes the cell occupies, plus one either side."
-    assert len(label.splitlines()) == 2, "the note rides the count's line: the label in the band grows no line for it"
+    # The note rides the count's line, and the Centre plane note ("Tiles show each cell's centre plane.") is not said under a
+    # gallery of strips, which it would contradict.
+    assert label == "Showing 2 / 2 cells  ·  each tile shows the planes the cell occupies, plus one either side."
 
 
 def test_a_skipped_square_says_no_mask_and_its_tooltip_says_why(qtbot, tmp_path, monkeypatch, page):
@@ -212,9 +224,11 @@ def test_a_skipped_square_says_no_mask_and_its_tooltip_says_why(qtbot, tmp_path,
     (tile,) = _generate(qtbot, ctx)
     kinds = [sq.kind for sq in tile.tile.squares]
     skipped = kinds.index(tc.SKIPPED)
-    assert tile.square_text(skipped) == "5 no mask"
-    assert tile.square_tip(skipped) == "Plane 5 · this cell has no mask here"
-    assert tile.square_tip(kinds.index(tc.OCCUPIED)) == "Plane 4"
+    assert tile.square_labels(skipped) == [("no mask", True), ("5", False)]
+    identity = tile.toolTip()          # which cell: a strip's header names no timepoint, so the tooltip does (§ the Centre tile's)
+    assert identity.startswith(C.cell_tooltip(gap.descriptor(1))) and "\nZ:center " in identity
+    assert tile.square_tip(skipped) == identity + "\nPlane 5 · this cell has no mask here"
+    assert tile.square_tip(kinds.index(tc.OCCUPIED)) == identity + "\nPlane 4"
 
 
 def test_a_two_dimensional_dataset_does_not_offer_the_choice(qtbot, page):
@@ -227,6 +241,8 @@ def test_a_two_dimensional_dataset_does_not_offer_the_choice(qtbot, page):
     assert not ctx.widgets.get("_cell_browser_tiles_show").isVisibleTo(ctx.window), "a dataset of 2-D images has one meaning for a tile: no choice"
     ctx.widgets.get("_cell_browser_generate_btn").click()
     assert st.tile_mode == "centre", "a staged strip does not apply to a dataset with no planes"
+    # The page this Generate started is let finish, so its loader does not land on the next test's torn-down page.
+    qtbot.waitUntil(lambda: not st.loading_page, timeout=20000)
 
 
 def test_a_strip_wraps_to_the_phones_width_and_nothing_overflows(qtbot, page):
@@ -365,9 +381,27 @@ def test_tiles_land_in_gallery_order_whatever_order_they_were_composed_in(qtbot,
 
     ctx, _w = page
     grid = ctx.runtime.cell_browser.grid
-    for index in (2, 0, 1):
+    for index in (2, 0, 1, 3, 4, 7, 5, 6):
         C.place_tile(ctx, grid, QWidget(), index)
-    assert [grid.itemAt(i).widget().property(C.INDEX_PROP) for i in range(3)] == [0, 1, 2]
+    assert [grid.itemAt(i).widget().property(C.INDEX_PROP) for i in range(8)] == list(range(8))
+
+
+def test_placing_a_tile_does_not_walk_the_gallery(qtbot, page, monkeypatch):
+    # A gallery of a few thousand tiles: a tile that comes last (every Centre plane tile) reads one index, any other a bisection's
+    # worth; a walk of the gallery per tile was 81 s of the UI thread over 5,000 tiles.
+    from PySide6.QtWidgets import QWidget
+
+    ctx, _w = page
+    grid = ctx.runtime.cell_browser.grid
+    reads: list = []
+    real = C._tile_index
+    monkeypatch.setattr(C, "_tile_index", lambda g, position: reads.append(position) or real(g, position))
+    for index in range(0, 512, 2):
+        C.place_tile(ctx, grid, QWidget(), index)
+    assert len(reads) == 255, "an appended tile reads the last tile's index and nothing else"
+    reads.clear()
+    C.place_tile(ctx, grid, QWidget(), 255)
+    assert len(reads) <= 1 + 9 and grid.itemAt(128).widget().property(C.INDEX_PROP) == 255
 
 
 def _side_page(qtbot, page):
@@ -386,7 +420,16 @@ def test_a_side_view_gallery_prints_the_shared_stretch_under_the_count_and_each_
     text = ctx.widgets.get("_cell_browser_count_label").text()
     assert text.splitlines()[0] == "Showing 2 / 2 cells  ·  " + " · ".join(lines[0]) and "Z stretched ×" in text.splitlines()[0]
     assert [t.corner_text() for t in tiles] == [f"×{t.tile.plan.factor}" for t in tiles]
-    assert tiles[0].toolTip() == "\n".join(lines[0])
+    assert tiles[0].toolTip() == C.cell_tooltip(tiles[0]._desc, "Z:center 7/11") + "\n" + "\n".join(lines[0])
+    # Z is stretched for the screen scale the tile's crop is drawn at (110 px over the crop's longer edge), not for the image's
+    # own pixels: the fixture is one where the two answers differ.
+    from review.domain import side_views as sv
+    from review.features.image_browser.cell_browser.state import THUMB_PX
+
+    edge = max(tiles[0].tile.xy.shape[:2])
+    aspect = sv.plane_aspect(1.0, 3.0)
+    drawn = sv.plan_stretch(11, aspect, THUMB_PX / edge, 3.0).factor
+    assert tiles[0].tile.plan.factor == drawn != sv.plan_stretch(11, aspect, 1.0, 3.0).factor
 
 
 def test_side_views_of_different_stretch_print_no_shared_line(qtbot, page):
@@ -458,7 +501,7 @@ def test_a_channel_missing_planes_is_said_with_the_planes(tmp_path, monkeypatch)
     tile = tl.compose_cell_strip(w.ctx, w.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel=LUT)
     assert tile is not None
     assert cache[tl.GAPS] == {"gfp": {5, 6, 8}}
-    assert tl.gap_sentences(cache[tl.GAPS]) == ["gfp has no image on planes 5 to 6, 8."]
+    assert tl.gap_sentences(cache[tl.GAPS]) == ["GFP has no image on planes 5 to 6, 8."], "named as the channel chips name it"
 
 
 def test_a_channel_with_every_plane_says_nothing(world):
@@ -475,6 +518,7 @@ def _cb_ctx(source, tile_mode=tc.PLANES, use_tophat=False):
 
     st = CellBrowserState()
     st.tile_mode, st.use_tophat, st.channels_on = tile_mode, use_tophat, ["gfp"]
+    st.divide_flat = source == "flatfield"           # the Stage as Generate froze it
     ctx = SimpleNamespace(runtime=SimpleNamespace(cell_browser=SimpleNamespace(state=st)),
                           state=SimpleNamespace(review_image=SimpleNamespace(image_source=source)))
     return ctx, st
@@ -488,7 +532,7 @@ def _cells():
 def test_flat_plans_are_made_only_for_strips_and_side_views_on_the_flat_field_stage(monkeypatch):
     field = np.ones((4, 4), np.float32)
     monkeypatch.setattr(C, "flatfield_for_strips",
-                        lambda ctx, channel, tp, well, on_ready: (("field", 1, 1), field, False, False))
+                        lambda ctx, channel, tp, well, on_ready, **_kw: (("field", 1, 1), field, False, False))
     ctx, _ = _cb_ctx("flatfield")
     assert C.flat_plans(ctx, _cells(), lambda: None) == {("A01", "0", "gfp"): (field, False)}
     assert C.flat_plans(_cb_ctx("raw")[0], _cells(), lambda: None) == {}
@@ -499,7 +543,7 @@ def test_flat_plans_are_made_only_for_strips_and_side_views_on_the_flat_field_st
 def test_a_page_waits_for_the_flat_field_it_divides_out_and_loads_when_it_lands(monkeypatch):
     landed = []
     monkeypatch.setattr(C, "flatfield_for_strips",
-                        lambda ctx, channel, tp, well, on_ready: (landed.append(on_ready) or ("field", 1, 0), None, False, True))
+                        lambda ctx, channel, tp, well, on_ready, **_kw: (landed.append(on_ready) or ("field", 1, 0), None, False, True))
     ctx, st = _cb_ctx("flatfield")
     loads = []
     assert C.flat_plans(ctx, _cells(), lambda: loads.append(1)) is None
@@ -510,7 +554,7 @@ def test_a_page_waits_for_the_flat_field_it_divides_out_and_loads_when_it_lands(
 
 def test_a_flat_field_that_cannot_be_built_is_said_after_the_count(monkeypatch):
     monkeypatch.setattr(C, "flatfield_for_strips",
-                        lambda ctx, channel, tp, well, on_ready: (("field", 1, 0), None, False, False))
+                        lambda ctx, channel, tp, well, on_ready, **_kw: (("field", 1, 0), None, False, False))
     ctx, st = _cb_ctx("flatfield")
     assert C.flat_plans(ctx, _cells(), lambda: None) == {} and st.flat_failed
     assert C.FLAT_FAILED in C._tile_mode_suffix(st)
@@ -518,10 +562,40 @@ def test_a_flat_field_that_cannot_be_built_is_said_after_the_count(monkeypatch):
     assert C.FLAT_FAILED not in C._tile_mode_suffix(st)
 
 
+def test_a_failure_stays_said_when_a_later_page_divides(monkeypatch):
+    # Page 1's field could not be built, page 2's was: page 1's tiles are still raw on the page, so the sentence stays.
+    answers = iter([(("field", 1, 0), None, False, False), (("field", 2, 0), np.ones((4, 4), np.float32), False, False)])
+    monkeypatch.setattr(C, "flatfield_for_strips", lambda *a, **k: next(answers))
+    ctx, st = _cb_ctx("flatfield")
+    C.flat_plans(ctx, _cells(), lambda: None)
+    assert C.flat_plans(ctx, _cells(), lambda: None) != {}
+    assert st.flat_failed and C.FLAT_FAILED in C._tile_mode_suffix(st)
+
+
+def test_the_stage_is_the_one_generate_froze(monkeypatch):
+    # The Segmentation page's Stage moves to Raw after Generate: Load next still divides, so a gallery never mixes the two.
+    monkeypatch.setattr(C, "flatfield_for_strips", lambda *a, **k: (("field", 1, 1), np.ones((4, 4), np.float32), False, False))
+    ctx, st = _cb_ctx("raw")
+    st.divide_flat = True
+    assert C.flat_plans(ctx, _cells(), lambda: None) != {}
+    ctx.state.review_image.image_source = "flatfield"
+    st.divide_flat = False
+    assert C.flat_plans(ctx, _cells(), lambda: None) == {}
+
+
+def test_a_divided_page_says_so_and_a_centre_gallery_does_not(monkeypatch):
+    _ctx, st = _cb_ctx("flatfield")
+    assert C.FLAT_APPLIED not in C._tile_mode_suffix(st)
+    st.flat_applied = True
+    assert C._tile_mode_suffix(st) == f"  ·  {C.STRIP_NOTE}  ·  {C.FLAT_APPLIED}"
+    st.tile_mode = tc.CENTRE
+    assert C._tile_mode_suffix(st) == ""
+
+
 def test_the_count_line_names_each_channel_with_missing_planes():
     _ctx, st = _cb_ctx("raw")
     st.gaps = {"gfp": {3, 7}, "dapi": {5}}
-    assert C._tile_mode_suffix(st).endswith("  ·  dapi has no image on plane 5.  ·  gfp has no image on planes 3, 7.")
+    assert C._tile_mode_suffix(st).endswith("  ·  DAPI has no image on plane 5.  ·  GFP has no image on planes 3, 7.")
 
 
 def test_a_side_view_of_a_channel_missing_planes_is_said_too(tmp_path, monkeypatch):
@@ -538,7 +612,7 @@ def test_the_pages_gaps_reach_the_count_line_when_the_page_finishes(qtbot, page)
     _choose(ctx, "planes")
     _generate(qtbot, ctx)
     C.on_page_finished(ctx, {"gen": ctx.runtime.cell_browser.gen, "count": 2, "unshown": {}, "gaps": {"gfp": [3, 7]}})
-    assert "gfp has no image on planes 3, 7." in ctx.widgets.get("_cell_browser_count_label").text()
+    assert "GFP has no image on planes 3, 7." in ctx.widgets.get("_cell_browser_count_label").text()
 
 
 def test_the_loader_reports_the_gaps_of_the_page(tmp_path, monkeypatch, qtbot):
@@ -570,3 +644,143 @@ def test_a_strip_header_is_never_clipped_in_whatever_font_the_run_has(qtbot, wor
         needed = fm.boundingRect(QRect(0, 0, room, 10000), int(Qt.TextWordWrap), tile.header).height()
         assert widget._header.height() >= needed, f"the header is clipped at {available} px wide: {needed} px of text in {widget._header.height()}"
         assert widget.square_rects()[0].top() >= widget._header.geometry().bottom()
+
+
+# ── the flat-field a page waits for, built by the Segmentation page first ────────────────────────────────────────────
+
+def _xy_builds_first(qtbot, page, monkeypatch, estimate):
+    """The Segmentation page's XY image starts the flat-field build through the real asynchronous builder (a worker thread, the
+    cache, the landing), held until the test releases it; the Cell Browser's strips then ask for the same field while it is in
+    flight, and the Stage moves to Raw before it lands. *estimate* is what the worker computes once released."""
+    import threading
+    from types import SimpleNamespace
+
+    from review.features.image_browser.review_image import collect
+
+    ctx, w = page
+    release = threading.Event()
+    monkeypatch.setattr(collect, "_estimate_flatfield", lambda *a, **k: (release.wait(10), estimate(*a, **k))[1])
+    ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "basic"}
+    ctx.state.preview = SimpleNamespace(fluor={("F001", "0"): w.raw})
+    ctx.state.review_image.image_source = "flatfield"
+    painted: list = []
+    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: painted.append("xy")) == (None, True)
+    st = ctx.runtime.cell_browser.state
+    _choose(ctx, "planes")
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    assert st.flat_waiting is not None and ctx.runtime.cell_browser.grid.count() == 0
+    assert ctx.widgets.get("_cell_browser_generate_btn").isEnabled(), "a held page leaves Generate pressable"
+    ctx.state.review_image.image_source = "raw"         # the Stage moves on: the gallery keeps the one Generate froze
+    release.set()
+    qtbot.waitUntil(lambda: painted == ["xy"] and st.loaded == 2 and not st.loading_page
+                    and ctx.runtime.cell_browser.grid.count() == 2, timeout=20000)
+    return ctx, w
+
+
+def test_a_page_held_for_the_segmentation_pages_build_is_divided_when_it_lands(qtbot, page, monkeypatch):
+    w = page[1]
+    field = _stepped_field(w)
+    ctx, w = _xy_builds_first(qtbot, page, monkeypatch, lambda *a, **k: (field, ""))
+    tile = ctx.runtime.cell_browser.grid.itemAt(0).widget().tile
+    assert [_green(sq) for sq in tile.squares] == [15, 20, 25, 30, 35, 40, 45], "the raw planes 30..90 over the right-hand /2 field"
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert C.FLAT_APPLIED in label and C.FLAT_FAILED not in label
+
+
+def test_a_page_held_for_a_build_that_fails_loads_raw_and_says_so(qtbot, page, monkeypatch):
+    # The real estimate: on a whole-volume run the Segmentation page cannot read a frame to build a ``basic`` field from, so the
+    # build fails, and the page still loads, raw, saying why.
+    from review.features.image_browser.review_image import collect
+
+    ctx, _w = _xy_builds_first(qtbot, page, monkeypatch, collect._estimate_flatfield)
+    tile = ctx.runtime.cell_browser.grid.itemAt(0).widget().tile
+    assert [_green(sq) for sq in tile.squares] == [30, 40, 50, 60, 70, 80, 90]
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert C.FLAT_FAILED in label and C.FLAT_APPLIED not in label
+
+
+# ── what the squares are drawn with ────────────────────────────────────────────────────────────────────────────────
+
+def test_a_skipped_square_is_drawn_with_a_dashed_frame_and_its_words(qtbot, tmp_path, monkeypatch):
+    """Measured on the pixels the tile paints, not on a list of what it means to: a skipped square carries the hairline frame and
+    the ``no mask`` chip across its middle, a flanking square neither."""
+    from PySide6.QtGui import QColor
+
+    from review.features.image_browser.cell_browser.tiles_view import StripTileWidget
+    from ui import theme
+
+    w = _gap_world(tmp_path, monkeypatch)
+    tile = _strip(w, 1)
+    widget = StripTileWidget(w.ctx, w.descriptor(1), tile)
+    qtbot.addWidget(widget)
+    shot = widget.grab().toImage()
+    kinds = [sq.kind for sq in tile.squares]
+    hairline, canvas = QColor(theme.Colors.hairline), QColor(theme.Colors.canvas)
+
+    def top_edge(k):
+        rect = widget.square_rects()[k]
+        return {shot.pixelColor(x, rect.top()).name() for x in range(rect.left(), rect.right())}
+
+    def chip_ground(k):
+        """The painted pixel just inside the left of where the ``no mask`` chip goes, and the square's own picture there."""
+        rect = widget.square_rects()[k]
+        chip = StripTileWidget.chip_rect(widget.label_font(), rect, "no mask", True)
+        x, y = chip.left() + 1, chip.center().y()
+        pix = widget._pixmaps[k].toImage()
+        picture = pix.pixelColor(x - rect.x() - (rect.width() - pix.width()) // 2, y - rect.y() - (rect.height() - pix.height()) // 2)
+        return shot.pixelColor(x, y), picture
+
+    def blended(picture):          # the chip's ground: the canvas at alpha 210 over the picture
+        return [round((210 * c + (255 - 210) * p) / 255) for c, p in zip(canvas.getRgb()[:3], picture.getRgb()[:3])]
+
+    skipped, flank = kinds.index(tc.SKIPPED), kinds.index(tc.FLANK)
+    assert hairline.name() in top_edge(skipped) and hairline.name() not in top_edge(flank)
+    drawn, picture = chip_ground(skipped)
+    assert all(abs(a - b) <= 3 for a, b in zip(drawn.getRgb()[:3], blended(picture))), "the no-mask chip is across the skipped square"
+    drawn, picture = chip_ground(flank)
+    assert all(abs(a - b) <= 3 for a, b in zip(drawn.getRgb()[:3], picture.getRgb()[:3])), "and not across a flanking one"
+    assert blended(picture) != list(picture.getRgb()[:3]), "the fixture is one where a chip and no chip differ"
+
+
+def test_a_plane_a_member_lacks_is_not_a_measured_zero(tmp_path, monkeypatch):
+    # The cropped volume holds NaN, not 0, on the planes the member lacks: with no shared window (the auto 1st to 99th percentile),
+    # a zero would pull the window's floor down and every square would be drawn brighter than its own pixels make it.
+    w = _gappy_world(tmp_path, monkeypatch)
+    cache: dict = {}
+    stacks = tl._channel_stacks(w.ctx, cache, w.descriptor(SHAPED), ["gfp"], False, None)
+    planes = tuple(range(11))
+    volume = tl._crop_volume(stacks[0], planes, [3, 4, 5, 6, 7], (0, 0, 8, 8), w.labels.shape[1:])
+    assert np.isnan(volume[[1, 2, 4]]).all() and not np.isnan(volume[[0, 3]]).any()
+    tile = tl.compose_cell_strip(w.ctx, w.descriptor(SHAPED), ["gfp"], False, {})          # no LUT: the auto window
+    assert all(int(sq.rgb.max()) == 0 for sq in tile.squares if sq.number in (5, 6, 8)), "a plane with no image is black"
+
+
+def test_dividing_crop_by_crop_is_dividing_the_stack(world):
+    # The field is divided out of each crop, not out of a whole-stack copy: the pixels are the same, byte for byte.
+    from review.domain.side_views import flatfielded
+
+    field = _stepped_field(world)
+    cache = _flat_cache(world, field)
+    stacks = tl._channel_stacks(world.ctx, cache, world.descriptor(SHAPED), ["gfp"], False, None)
+    stack, held, kept = stacks[0]
+    assert kept is field, "the field is kept beside the stack and divided per crop"
+    assert np.array_equal(stack, tl.channel_stack(world.ctx, {}, "A01", "gfp", "F001", "0", False, None)[0]), "the stack is as read"
+    box = (10, 140, 50, 190)
+    got = tl._crop_volume(stacks[0], tuple(range(11)), list(range(11)), box, field.shape)
+    whole = flatfielded(stack, field, False)[:, box[0]:box[2], box[1]:box[3]]
+    assert np.array_equal(got, whole)
+    assert cache.get(tl.FLAT_DIVIDED) and not cache.get(tl.FLAT_REFUSED)
+
+
+def test_a_field_of_another_shape_is_not_divided_and_is_said(world, qtbot):
+    cache = _flat_cache(world, np.ones((4, 4), np.float32))
+    tile = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel=LUT)
+    assert [_green(sq) for sq in tile.squares] == [30, 40, 50, 60, 70, 80, 90]
+    assert cache.get(tl.FLAT_REFUSED) and not cache.get(tl.FLAT_DIVIDED)
+    loader = worker.CellImageLoader(world.ctx)
+    done: list = []
+    loader.page_finished.connect(done.append)
+    loader.load_page([world.descriptor(SHAPED)], 0, ["gfp"], False, 1, tile_mode=tc.PLANES,
+                     flat={("A01", "0", "gfp"): (np.ones((4, 4), np.float32), False)})
+    qtbot.waitUntil(lambda: bool(done), timeout=20000)
+    assert done[0]["flat_refused"] and not done[0]["flat_divided"]

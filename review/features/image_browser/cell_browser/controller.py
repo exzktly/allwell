@@ -59,18 +59,17 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
     pixels on its centre plane (``cell_crop.NO_CENTRE_PIXELS_NOTE``), added under it. *tile* is the composed strip
     (``tiles_compute.StripTile``) or side view (``SideTile``) of the *Planes strip* and *Side view* choices, drawn in place of the
     Centre plane thumbnail (*rgb* is then ``None``)."""
+    identity = cell_tooltip(desc, z_token, z_note)
     if tile is not None:
-        thumb = (StripTileWidget(ctx, desc, tile) if isinstance(tile, StripTile) else SideTileWidget(ctx, desc, tile, THUMB_PX))
+        thumb = (StripTileWidget(ctx, desc, tile, identity) if isinstance(tile, StripTile)
+                 else SideTileWidget(ctx, desc, tile, THUMB_PX, identity))
         thumb.on_click = lambda: on_cell_clicked(ctx, desc)
         spot = getattr(desc, "spot_count", None)
         if spot is not None:
             thumb.set_caption(f"{spot} spot" + ("" if spot == 1 else "s"))
         return thumb
     thumb = _CellThumb(ctx, desc)
-    tp = hours_label(desc.timepoint_h) if desc.timepoint_h == desc.timepoint_h else "time unknown"
-    thumb.setToolTip(
-        f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}" + (f"\n{z_token}" if z_token else "")
-        + (f"\n{z_note}" if z_note else ""))
+    thumb.setToolTip(identity)
     if rgb is None:
         thumb.setText("No image")
     else:
@@ -91,6 +90,15 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
         col.addWidget(cap, 0, Qt.AlignHCenter)
         return container
     return thumb
+
+
+def cell_tooltip(desc, z_token: str = "", z_note: str = "") -> str:
+    """Which cell a tile is: well, field, timepoint and nucleus, then its Z token and note on a whole-volume dataset. Every tile
+    carries it, whatever *Tiles show* draws (a strip's header names no timepoint, so two timepoints of one cell are told apart
+    here)."""
+    tp = hours_label(desc.timepoint_h) if desc.timepoint_h == desc.timepoint_h else "time unknown"
+    return (f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}" + (f"\n{z_token}" if z_token else "")
+            + (f"\n{z_note}" if z_note else ""))
 
 
 # ── reading the filter/display widgets ───────────────────────────────────────
@@ -186,6 +194,9 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.page_size = max(1, int(st.want_page_size))
     from review.data.volume_mask import is_volume
     st.tile_mode = st.want_tile_mode if st.want_tile_mode in TILE_MODES and is_volume(ctx) else CENTRE
+    # Strips and side views follow the Segmentation page's Stage, as its side views do; frozen here so a page loaded later (Load
+    # next, a redraw) is divided as the gallery's first page was, whatever the Stage is by then.
+    st.divide_flat = ctx.state.review_image.image_source == "flatfield"
     source = getattr(ctx.runtime.cell_browser, "source_cb", None)
     data = str(source.currentData() or "criteria") if source is not None else "criteria"
     st.scatter_gate_mode = data == "gates"
@@ -206,7 +217,7 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.unshown = {}
     st.side_lines = {}
     st.gaps = {}
-    st.flat_failed, st.flat_waiting = False, None
+    st.flat_failed, st.flat_applied, st.flat_waiting = False, False, None
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
     _clear_grid(ctx)
     _sync_empty_state(ctx)
@@ -236,7 +247,11 @@ def load_next_page(ctx) -> None:
     loader = ctx.runtime.cell_browser.loader
     flat = flat_plans(ctx, page, lambda: load_next_page(ctx))
     if flat is None:
-        return          # held until the flat-field has been built (`_flat_ready` loads the page then)
+        # Held until the flat-field has been built (`_flat_ready` loads the page then; the status line says it is building).
+        # Generate is given back meanwhile, so a build that never lands for this page (a dataset load drops it) cannot leave
+        # the page with no way to start again.
+        _set_apply_busy(ctx, False)
+        return
     loader.load_page(page, start, list(st.channels_on),
                      st.show_boundaries, ctx.runtime.cell_browser.gen,
                      use_tophat=st.use_tophat, tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
@@ -256,8 +271,7 @@ def on_cell_ready(ctx, payload: dict) -> None:
     rgb = payload.get("rgb")
     desc = payload["desc"]
     composed = payload.get("tile")
-    tile = (make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""))
-            if composed is None else make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""), composed))
+    tile = make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""), composed)
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
     if grid is None or not shiboken6.isValid(grid):
         # The page that asked for this tile was torn down while the worker composed it (a rebuild, or the window
@@ -273,30 +287,53 @@ def on_cell_ready(ctx, payload: dict) -> None:
 
 def place_tile(ctx, grid, tile: QWidget, index: int) -> None:
     """Put *tile* in the flow at its gallery *index* (tiles land in field order in the strip and side-view modes, not index
-    order) and fit it to the room the page has."""
+    order) and fit it to the room the page has.
+
+    The flow is kept in index order, so the place is found by bisection, and a tile that comes after every tile already shown
+    (every Centre plane tile, and most others) is appended at once: a gallery of a few thousand tiles must not cost each new
+    tile a walk of all of them. Only the new tile is fitted; the rest were fitted when they landed and are refitted on a
+    resize (:func:`fit_tiles`)."""
     tile.setProperty(INDEX_PROP, int(index))
-    position = grid.count()
-    for i in range(grid.count()):
-        if (grid.itemAt(i).widget().property(INDEX_PROP) or 0) > index:
-            position = i
-            break
-    grid.insertWidget(position, tile)
-    fit_tiles(ctx)
+    lo = hi = grid.count()
+    if hi and _tile_index(grid, hi - 1) > index:
+        lo = 0
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if _tile_index(grid, mid) > index:
+                hi = mid
+            else:
+                lo = mid + 1
+    grid.insertWidget(lo, tile)
+    room = _gallery_room(ctx)
+    fit = getattr(tile, "fit_width", None)
+    if fit is not None and room > 0:
+        fit(room)
+
+
+def _tile_index(grid, position: int) -> int:
+    return int(grid.itemAt(position).widget().property(INDEX_PROP) or 0)
+
+
+def _gallery_room(ctx) -> int:
+    """The width a tile may take in the gallery now (``0`` before the gallery has been laid out)."""
+    host = getattr(ctx.runtime.cell_browser, "grid_host", None)
+    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    if host is None or grid is None or not shiboken6.isValid(host) or not shiboken6.isValid(grid):
+        return 0
+    margins = grid.contentsMargins()
+    return host.width() - margins.left() - margins.right()
 
 
 def fit_tiles(ctx) -> None:
     """Fit every strip tile to the width the gallery has now: as wide as its squares, no wider than the viewport, so a phone
-    wraps a strip onto a second row (§7.10 #4: never a sideways scroll)."""
-    host = getattr(ctx.runtime.cell_browser, "grid_host", None)
-    grid = getattr(ctx.runtime.cell_browser, "grid", None)
-    if host is None or grid is None or not shiboken6.isValid(host) or not shiboken6.isValid(grid):
+    wraps a strip onto a second row (§7.10 #4: never a sideways scroll). Run on a resize of the gallery."""
+    room = _gallery_room(ctx)
+    if room <= 0:
         return
-    margins = grid.contentsMargins()
-    room = host.width() - margins.left() - margins.right()
+    grid = ctx.runtime.cell_browser.grid
     for i in range(grid.count()):
-        widget = grid.itemAt(i).widget()
-        fit = getattr(widget, "fit_width", None)
-        if fit is not None and room > 0:
+        fit = getattr(grid.itemAt(i).widget(), "fit_width", None)
+        if fit is not None:
             fit(room)
     grid.invalidate()
 
@@ -309,6 +346,10 @@ def on_page_finished(ctx, payload: dict) -> None:
         unshown[sentence] = unshown.get(sentence, 0) + int(n)
     for channel, numbers in (payload.get("gaps") or {}).items():
         ctx.runtime.cell_browser.state.gaps.setdefault(channel, set()).update(numbers)
+    if payload.get("flat_refused"):
+        ctx.runtime.cell_browser.state.flat_failed = True
+    if payload.get("flat_divided"):
+        ctx.runtime.cell_browser.state.flat_applied = True
     _update_count(ctx)
     # Clear the "Loading cells…" status the busy-flag set — a finished page must
     # not leave the status bar stuck mid-load. (``_set_apply_busy(False)`` only
@@ -358,11 +399,11 @@ def _set_apply_busy(ctx, busy: bool) -> None:
     """Disable the Apply button + signal progress while the worker composes a
     page, so a click gives immediate feedback instead of a frozen-looking grid."""
     btn = getattr(ctx.runtime.cell_browser, "apply_btn", None)
-    if btn is not None:
+    if btn is not None and shiboken6.isValid(btn):          # a page torn down while its last page composed has no buttons
         btn.setEnabled(not busy)
         btn.setText("Loading…" if busy else "Apply filters")
     gen_btn = getattr(ctx.runtime.cell_browser, "generate_btn", None)
-    if gen_btn is not None:
+    if gen_btn is not None and shiboken6.isValid(gen_btn):
         gen_btn.setEnabled(not busy)
         gen_btn.setText("Loading…" if busy else "Generate")
     if busy:
@@ -423,6 +464,7 @@ def redraw_outlines(ctx, well: str) -> None:
     _clear_grid(ctx)
     st.side_lines = {}
     st.gaps = {}
+    st.flat_failed = st.flat_applied = False        # the whole gallery is composed again, and says again what it was
     flat = flat_plans(ctx, shown, lambda: redraw_outlines(ctx, well))
     if flat is None:
         return
@@ -439,16 +481,18 @@ def flat_plans(ctx, cells, resume) -> dict | None:
     the strip and side-view tiles: a Centre plane tile is the image the page asks for as before.
 
     ``None`` while a field is still being built: the page is held (*resume*, kept as ``st.flat_waiting``) and *resume* runs when it
-    lands, so no tile is drawn undivided and unsaid. A field that cannot be built sets ``st.flat_failed``, which the count line says."""
+    lands, so no tile is drawn undivided and unsaid. A field that cannot be built sets ``st.flat_failed`` (as does a field the loader
+    could not divide out, ``flat_refused``), and a page the loader divided sets ``st.flat_applied`` (``flat_divided``); the count
+    line says both, and both stay set for the gallery (only Generate and a redraw of every tile clear them), since the tiles they
+    describe stay on the page. The Stage is the one frozen at Generate (``st.divide_flat``)."""
     st = ctx.runtime.cell_browser.state
-    st.flat_failed = False
-    if st.tile_mode == CENTRE or st.use_tophat or ctx.state.review_image.image_source != "flatfield":
+    if st.tile_mode == CENTRE or st.use_tophat or not st.divide_flat:
         return {}
     plans: dict = {}
     pending = False
     for well, tp in sorted({(c.well, str(c.tp_token)) for c in cells}):
         for channel in st.channels_on:
-            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx))
+            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx), wait=True)
             pending = pending or wait
             if field is not None or per_plane:
                 plans[(well, tp, channel)] = (field, per_plane)
@@ -485,8 +529,10 @@ def _update_count(ctx) -> None:
     if lbl is None or not shiboken6.isValid(lbl):      # the page was torn down while its last tiles were composed
         return
     st = ctx.runtime.cell_browser.state
-    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tile_mode_suffix(st) + _tiles_note_line(ctx)
-                + _unshown_lines(st))
+    # The tiles note says the tiles are each cell's centre plane (or the measured image): true of a Centre plane tile only, so a
+    # strip or side-view gallery says what its tiles are instead (``_tile_mode_suffix``) and not that.
+    note = _tiles_note_line(ctx) if st.tile_mode == CENTRE else ""
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tile_mode_suffix(st) + note + _unshown_lines(st))
 
 
 def _edit_notice_suffix(ctx, st) -> str:
@@ -524,6 +570,10 @@ STRIP_NOTE = "each tile shows the planes the cell occupies, plus one either side
 #: Said after the count when the flat-field the tiles should divide out could not be built.
 FLAT_FAILED = "The flat-field could not be built: the tiles show the raw planes."
 
+#: Said after the count when the strips or side views are divided by the flat field (the Segmentation page's Stage, frozen at
+#: Generate): a Centre plane tile is not, so the reader must be told the two pictures differ.
+FLAT_APPLIED = "Each plane is divided by the flat field, as on the Segmentation page's Flat-field Stage."
+
 
 def _tile_mode_suffix(st) -> str:
     """What a Planes strip or Side view tile is, after the count on its line (as the edit notice is, so the count label does not
@@ -532,6 +582,8 @@ def _tile_mode_suffix(st) -> str:
     if st.tile_mode == CENTRE:
         return ""
     parts = [STRIP_NOTE] if st.tile_mode == PLANES else [" · ".join(shared_stretch(list(st.side_lines.values())))]
+    if st.flat_applied:
+        parts.append(FLAT_APPLIED)
     if st.flat_failed:
         parts.append(FLAT_FAILED)
     parts = [part for part in parts if part]

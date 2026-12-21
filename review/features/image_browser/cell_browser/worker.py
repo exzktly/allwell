@@ -18,7 +18,9 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
-from review.features.image_browser.cell_browser._tiles_load import FLAT, GAPS, compose_cell_side, compose_cell_strip, field_order
+from review.features.image_browser.cell_browser._tiles_load import (
+    FLAT, FLAT_DIVIDED, FLAT_REFUSED, GAPS, compose_cell_side, compose_cell_strip, field_order,
+)
 from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, Layer, burn_outline, paint, widen_extents, window_over
 from widgets.lut_cmaps import resolve_channel_tint
 from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, normalise, volume_site
@@ -283,7 +285,9 @@ class CellImageLoader(QObject):
                 })
                 n += 1
             self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown),
-                                      "gaps": {c: sorted(n) for c, n in (cache.get(GAPS) or {}).items()}})
+                                      "gaps": {c: sorted(n) for c, n in (cache.get(GAPS) or {}).items()},
+                                      "flat_divided": bool(cache.get(FLAT_DIVIDED)),
+                                      "flat_refused": bool(cache.get(FLAT_REFUSED))})
 
         t = threading.Thread(target=_run, name="cell-browser-loader", daemon=True)
         t.start()

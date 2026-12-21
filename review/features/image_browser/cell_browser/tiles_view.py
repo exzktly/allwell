@@ -47,10 +47,12 @@ class _Tile(QWidget):
     #: What a press does (the controller sets it to focus the cell: this module imports no controller).
     on_click = None
 
-    def __init__(self, ctx, desc, parent=None) -> None:
+    def __init__(self, ctx, desc, identity: str = "", parent=None) -> None:
         super().__init__(parent)
         self._ctx = ctx
         self._desc = desc
+        #: Which cell the tile is (``controller.cell_tooltip``): the tile's tooltip, and the first lines of a square's.
+        self.identity = identity
         self._caption = QLabel("", self)
         self._caption.setProperty("textRole", "help")
         self._caption.setAlignment(Qt.AlignCenter)
@@ -82,9 +84,10 @@ class _Tile(QWidget):
 class StripTileWidget(_Tile):
     """The *Planes strip* tile of one cell (this module's docstring)."""
 
-    def __init__(self, ctx, desc, tile: StripTile, parent=None) -> None:
-        super().__init__(ctx, desc, parent)
+    def __init__(self, ctx, desc, tile: StripTile, identity: str = "", parent=None) -> None:
+        super().__init__(ctx, desc, identity, parent)
         self.tile = tile
+        self.setToolTip(identity)
         self._square = theme.Metrics.cell_square
         self._pad = theme.Spacing.xs
         self._gap = theme.Spacing.xs
@@ -125,23 +128,30 @@ class StripTileWidget(_Tile):
     def square_rects(self) -> list[QRect]:
         return list(self._rects)
 
-    def square_text(self, index: int) -> str:
-        """The words drawn on square *index*: its plane number, and ``no mask`` on a skipped plane."""
+    def square_labels(self, index: int) -> list[tuple[str, bool]]:
+        """The words :meth:`paintEvent` draws on square *index*, each with whether it is centred: ``no mask`` across the middle of
+        a skipped plane, then the plane number bottom-left."""
         sq = self.tile.squares[index]
-        return f"{sq.number} {NO_MASK}" if sq.kind == SKIPPED else str(sq.number)
+        return ([(NO_MASK, True)] if sq.kind == SKIPPED else []) + [(str(sq.number), False)]
 
     def square_tip(self, index: int) -> str:
+        """The tooltip of square *index*: which cell (the tile's identity), then which plane."""
         sq = self.tile.squares[index]
-        return square_tip(sq.number, sq.total, sq.kind)
+        plane = square_tip(sq.number, sq.total, sq.kind)
+        return f"{self.identity}\n{plane}" if self.identity else plane
+
+    def label_font(self) -> QFont:
+        """The font a square's words are drawn in: one point under the tile's."""
+        small = QFont(self.font())
+        small.setPointSizeF(max(6.0, small.pointSizeF() - 1.0))
+        return small
 
     # -- painting --------------------------------------------------------------------------------------------------
     def paintEvent(self, ev) -> None:  # Qt override
         super().paintEvent(ev)
         painter = QPainter(self)
-        small = QFont(self.font())
-        small.setPointSizeF(max(6.0, small.pointSizeF() - 1.0))
-        painter.setFont(small)
-        for sq, pix, rect in zip(self.tile.squares, self._pixmaps, self._rects):
+        painter.setFont(self.label_font())
+        for k, (sq, pix, rect) in enumerate(zip(self.tile.squares, self._pixmaps, self._rects)):
             painter.fillRect(rect, QColor(theme.Colors.canvas))
             painter.drawPixmap(rect.x() + (rect.width() - pix.width()) // 2, rect.y() + (rect.height() - pix.height()) // 2, pix)
             ink = {OCCUPIED: theme.Colors.text_primary, FLANK: theme.Colors.text_disabled, SKIPPED: theme.Colors.plot_undefined_ink}[sq.kind]
@@ -149,22 +159,28 @@ class StripTileWidget(_Tile):
                 pen = QPen(QColor(theme.Colors.hairline), 1, Qt.DashLine)
                 painter.setPen(pen)
                 painter.drawRect(rect.adjusted(0, 0, -1, -1))
-                self._label(painter, rect, NO_MASK, ink, True)
             if sq.centre:
                 painter.setPen(QPen(QColor(theme.Colors.accent), 2))
                 painter.drawRect(rect.adjusted(1, 1, -1, -1))
-            self._label(painter, rect, str(sq.number), ink, False)
+            for text, centred in self.square_labels(k):
+                self._label(painter, rect, text, ink, centred)
         painter.end()
 
     @staticmethod
-    def _label(painter: QPainter, rect: QRect, text: str, ink: str, centred: bool) -> None:
-        """*text* in *ink* on a dark chip inside *rect* (so a number reads over any picture)."""
-        fm = QFontMetrics(painter.font())
+    def chip_rect(font: QFont, rect: QRect, text: str, centred: bool) -> QRect:
+        """Where *text*'s chip sits in square *rect*: centred, or 2 px in from the bottom-left corner."""
+        fm = QFontMetrics(font)
         chip = QRect(0, 0, fm.horizontalAdvance(text) + 4, fm.height())
         if centred:
             chip.moveCenter(rect.center())
         else:
             chip.moveBottomLeft(QPoint(rect.left() + 2, rect.bottom() - 2))
+        return chip
+
+    @classmethod
+    def _label(cls, painter: QPainter, rect: QRect, text: str, ink: str, centred: bool) -> None:
+        """*text* in *ink* on a dark chip inside *rect* (so a number reads over any picture)."""
+        chip = cls.chip_rect(painter.font(), rect, text, centred)
         bg = QColor(theme.Colors.canvas)
         bg.setAlpha(210)
         painter.fillRect(chip, bg)
@@ -186,8 +202,8 @@ class StripTileWidget(_Tile):
 class SideTileWidget(_Tile):
     """The *Side view* tile of one cell: its XY crop over the XZ cut, one scale for both, ``×N`` in the cut's corner."""
 
-    def __init__(self, ctx, desc, tile: SideTile, fit_px: int, parent=None) -> None:
-        super().__init__(ctx, desc, parent)
+    def __init__(self, ctx, desc, tile: SideTile, fit_px: int, identity: str = "", parent=None) -> None:
+        super().__init__(ctx, desc, identity, parent)
         self.tile = tile
         self._fit = fit_px
         h, w = tile.xy.shape[:2]
@@ -196,7 +212,7 @@ class SideTileWidget(_Tile):
         self._xy = rgb_to_pixmap(tile.xy).scaled(*size(tile.xy), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self._xz = rgb_to_pixmap(tile.xz).scaled(*size(tile.xz), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self._gap = theme.Spacing.xs
-        self.setToolTip("\n".join(tile.lines))
+        self.setToolTip("\n".join(([identity] if identity else []) + list(tile.lines)))
         self.fit_width(self.natural_width())
 
     def corner_text(self) -> str:

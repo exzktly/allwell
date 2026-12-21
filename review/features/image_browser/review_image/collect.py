@@ -294,13 +294,18 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     return _flatfield_apply(ctx, cache[key])
 
 
-def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
+def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, *, wait: bool = False):
     """``(field, pending)``: the field for the view, built off the GUI thread (CLAUDE.md §5).
 
     A cached field, or one needing no estimate, comes back at once with ``pending`` false. Otherwise the build starts on a
     worker (``core.worker_bridge.run_off_thread``, once per key however often the page redraws meanwhile), the status line says
     ``Building flat-field preview…``, ``(None, True)`` is returned and the caller draws the frame without a field; when the
-    build lands the entry is cached, the status line is set from it and ``on_ready()`` repaints."""
+    build lands the entry is cached, the status line is set from it and ``on_ready()`` repaints.
+
+    Only the caller that started a build is called back: a redraw that asks again while it builds is drawn by the first
+    caller's repaint. A caller that draws nothing until the field lands (the Cell Browser holds its page) passes *wait*, and its
+    *on_ready* is kept and called when the build lands, whoever started it. A build that lands after a dataset load calls no one
+    (``clear_caches`` drops the waiters with the build)."""
     immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well)
     if immediate is not None:
         return immediate[0], False
@@ -328,6 +333,8 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
             ri.flatfield_field_cache[key] = entry
             _flatfield_apply(ctx, entry)
             on_ready()
+            for waiter in ri.flatfield_waiters.pop(key, ()):
+                waiter()
 
         def _failed(message):
             _landed((None, str(message)))
@@ -335,24 +342,26 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
         bridge = run_off_thread(lambda: _estimate_flatfield(snapshot, mode, chan, tp, jobs, blanks),
                                 on_done=_landed, on_failed=_failed)
         ri.flatfield_bridges.append(bridge)
+    elif wait:
+        ri.flatfield_waiters.setdefault(key, []).append(on_ready)
     _flatfield_say(ctx, "Building flat-field preview…")
     return None, True
 
 
-def flatfield_for_strips(ctx, channel: str, tp, well, on_ready) -> tuple:
+def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, *, wait: bool = False) -> tuple:
     """``(token, field, per_plane, pending)``: what the side-views strips divide each raw plane by on the flat-field Stage, so a strip
     shows the pixels the XY image shows (``review.domain.side_views.flatfielded`` does the dividing, on a worker).
 
     *token* names the field, for the strips' cache key: it changes when the method, its blank(s) or the built field do. A
     ``gaussian`` field is estimated from each plane itself (*per_plane*, no field here); ``none`` is no correction; the cached
     methods come from :func:`flatfield_field_async`, the one build the XY image shares, so *pending* is true while it is being built
-    (*on_ready* runs when it lands)."""
+    (*on_ready* runs when it lands; with *wait* also when another caller started the build, :func:`flatfield_field_async`)."""
     _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well)
     if mode in ("", "none"):
         return ("none",), None, False, False
     if mode == "gaussian":
         return ("gaussian",), None, True, False
-    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready)
+    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready, wait=wait)
     return ("field", key, id(field)), field, False, bool(pending)
 
 

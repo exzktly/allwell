@@ -9779,17 +9779,23 @@ actually looks like at the single-cell level.
   the file) bottom-left. The cell's outline is drawn on the planes it occupies; the one either side of them have none and
   their number is dimmed; the plane the Centre plane tile shows is framed in the accent colour. A plane that lies between two the cell is
   on but where the mask has no pixel of it is drawn with its picture, a dashed frame and the words `no mask`, so a cell
-  whose mask skips a plane (a stitching error) is visible at a glance; hover a square for `Plane 5 of 11`, and for such a plane
-  `Plane 5 of 11 · this cell has no mask here`. *Side view* draws the cell's crop over the XZ cut through its centre, Z at true
+  whose mask skips a plane (a stitching error) is visible at a glance. Hover any tile for which cell it is (well, field,
+  timepoint, nucleus); hover a square for that and `Plane 5 of 11`, and for such a plane `Plane 5 of 11 · this cell has no mask
+  here`. *Side view* draws the cell's crop over the XZ cut through its centre, Z at true
   micrometre scale (stretched by a whole number when that would be thin, `×N` in the cut's corner; the count line prints the
   stretch when every tile of the page shares one). Like the other display controls the choice is applied when you press
   **Generate**; **Load next** keeps drawing the gallery as it was generated. **Image**, **Brightness** (one window per channel across a strip's
   squares, so a dim plane stays dim), colours, **Boundaries** and **Spot counts** (one caption under the tile) apply to every square.
-  On the flat-field Stage (raw planes, not the corrected image) the strips and side views divide the flat field out of every plane, as the XY image
-  and the Side views do; while that field is still being built the page waits (the status line says so) rather than draw
-  undivided planes, and a field that cannot be built is said after the count. A channel whose image lacks some of the planes a
+  When the Segmentation page's **Stage** is *Flat-field* as you press **Generate** (and **Image** is *Raw*), the strips and side
+  views divide the flat field out of every plane, as the XY image and the Side views do, and the count says "Each plane is
+  divided by the flat field, as on the Segmentation page's Flat-field Stage."; the Stage is the one you generated with until
+  you press **Generate** again, so **Load next** never mixes divided and undivided tiles. *Centre plane* tiles are not divided.
+  While that field is still being built the page waits (the status line says so, and **Generate** stays pressable) rather
+  than draw undivided planes, and a field that cannot be built is said after the count. On a dataset measured as a whole
+  volume the *basic* and *empty well* flat fields cannot be built yet, so there only the *gaussian* one divides. A channel whose image lacks some of the planes a
   tile shows is said there too (`GFP has no image on planes 3, 7.`) and its squares on those planes are black.
-  Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." on the count's line, after a `·`. Clicking a tile, a
+  Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." on the count's line,
+  after a `·`, in place of the line that says the tiles show each cell's centre plane. Clicking a tile, a
   square included, selects the cell in Segmentation and leaves the Z bar alone. The tiles flow to the window's width, so a strip
   is as wide as its squares and wraps onto a second row when the window is narrower. The Scatter cell popup and the Saved Cells
   list are unchanged.

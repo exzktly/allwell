@@ -853,7 +853,7 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
     field = np.ones((H5, W5), np.float32)
     state = {"ready": False, "on_ready": None}
 
-    def build(ctx, channel, arr, tp, well, on_ready):
+    def build(ctx, channel, arr, tp, well, on_ready, **_kw):
         state["on_ready"] = on_ready
         return (field, False) if state["ready"] else (None, True)
 

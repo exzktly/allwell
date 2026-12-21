@@ -447,6 +447,10 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
                                            "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
                                            "``review.features.tracking`` is absent",
+    "tests/test_zstack_tracking_motile.py": "``pytest.importorskip(\"review.features.tracking.roundtrip_compute\")`` at the top skips the "
+                                            "whole file when ``review.features.tracking`` is absent; the round trip it drives is the feature's",
+    "tests/test_zstack_tracking_motile_apply.py": "``pytest.importorskip(\"review.features.tracking.roundtrip_compute\")`` at the top skips the "
+                                                  "whole file when ``review.features.tracking`` is absent; the page it drives is the feature's",
     "tests/test_zstack_tracking_review.py": "``pytest.importorskip(\"review.features.tracking._remeasure_reads\")`` at the top skips the "
                                             "whole file when ``review.features.tracking`` is absent; the reader it drives is the feature's",
     "tests/test_zstack_tracking_units.py": "the one test that compares the Tracking page's pixel size with the step's reaches "
@@ -478,13 +482,15 @@ TESTS_THAT_NAME_THE_FEATURE = {
 def _surviving_test_sources():
     """``(path, tree)`` for every Python file under ``tests/`` that stays in a build without the feature, this file and
     the removal helpers that only name modules through the profile excluded."""
-    from tests._repo_scan import parse_source
+    from tests._repo_scan import parse_source_transient
 
     for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
         name = path.relative_to(REPO_ROOT).as_posix()
         if path.name.startswith("test_tracking_") or name == "tests/test_track_feature_removable.py":
             continue
-        yield name, parse_source(path)
+        # One tree at a time, none kept: every file under tests/ is 22 MB of text, and the shared cache would hold
+        # ~860 MB of syntax trees in this worker for every file that runs after this one.
+        yield name, parse_source_transient(path)
 
 
 def test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes():

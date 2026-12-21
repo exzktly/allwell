@@ -31,7 +31,7 @@ from functools import cache
 from pathlib import Path
 
 from tests._facade_scan import reexports
-from tests._repo_scan import REPO_ROOT, parse_source, python_sources
+from tests._repo_scan import REPO_ROOT, parse_source, parse_source_transient, python_sources
 
 _SETTERS = {"setattr", "delattr", "object"}
 
@@ -152,7 +152,7 @@ def _test_files() -> list[Path]:
 def _offenders(files) -> list[str]:
     out = []
     for path in files:
-        for module, name, line in _patches(parse_source(path)):
+        for module, name, line in _patches(parse_source_transient(path)):
             if (name in _reexports_of(module)
                     and (module, name) not in _read_at_call_time()):
                 try:

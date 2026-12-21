@@ -38,7 +38,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
+from tests._repo_scan import REPO_ROOT, parse_source, parse_source_transient, python_sources, rel
 
 pytest.importorskip("PySide6")
 
@@ -199,6 +199,47 @@ def test_a_file_read_as_text_gets_the_tree_parse_source_holds():
     assert parse_text(text, "another_name.py") is parse_source(path)
 
 
+def test_no_tree_of_a_file_under_tests_stays_resident_however_it_is_parsed(tmp_path):
+    """The suite's own 2,100 files are ~860 MB of syntax trees; none may be kept in a worker.
+
+    Measured: ``test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes`` +786 MB, each of the
+    three facade files +850 MB over the application tree, and eight guards walk the whole directory. So ``parse_source``
+    does not cache a file under ``tests/``, and ``parse_source_transient`` caches nothing it parses. The claim is that
+    the tree is *freed*, so it is held by a weak reference: the test drops its own reference, collects, and the
+    reference must be dead. A ``functools.cache`` on either function, or an entry in ``_TREES``, keeps it alive.
+    """
+    import gc
+    import weakref
+
+    from tests import _repo_scan
+    from tests._repo_scan import parse_source_transient
+
+    held = python_sources()[0]
+    cached = parse_source(held)
+    assert parse_source_transient(held) is cached          # a tree the cache holds is the tree handed back
+
+    # A real file under tests/ (this one, which no other guard parses by path) through both entry points.
+    for parse in (parse_source, parse_source_transient):
+        tree = parse(Path(__file__))
+        assert any(isinstance(n, ast.FunctionDef) and n.name.startswith("test_no_tree_of_a_file_under_tests")
+                   for n in tree.body)
+        alive = weakref.ref(tree)
+        del tree
+        gc.collect()
+        assert alive() is None, f"{parse.__name__} kept the tree of a file under tests/"
+
+    # And a file outside tests/ through the transient one: not added to the cache either.
+    fresh = tmp_path / "fresh_unique_module.py"
+    fresh.write_text("VALUE_OF_A_FILE_NO_ONE_ELSE_PARSES = 1\n", encoding="utf-8")
+    tree = parse_source_transient(fresh)
+    assert [type(n).__name__ for n in tree.body] == ["Assign"]
+    alive = weakref.ref(tree)
+    del tree
+    gc.collect()
+    assert alive() is None
+    assert fresh.read_text(encoding="utf-8") not in _repo_scan._TREES
+
+
 def test_rewriting_a_file_is_not_answered_from_the_cache(tmp_path):
     """The cache key is the source text, so a file rewritten in place — which
     is what ``test_guards_bite.py`` does between cases — is re-parsed.
@@ -275,7 +316,7 @@ def test_no_guard_parses_a_source_file_for_itself():
     """
     offenders = []
     for path in sorted((REPO_ROOT / "tests").glob("test_*.py")):
-        for lineno in _parses_a_file_directly(parse_source(path)):
+        for lineno in _parses_a_file_directly(parse_source_transient(path)):
             offenders.append(f"{rel(path)}:{lineno}")
     assert not offenders, (
         "these parse a file they read themselves, instead of going through "

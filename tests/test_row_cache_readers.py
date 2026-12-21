@@ -37,6 +37,8 @@ _HELD_ONLY_READERS: dict[str, str] = {
         "A row count per well: the summary's, else a held frame's length, else the well is read."),
     "review/data/narrow_rows.py::narrow_rows": (
         "One well: a held frame is returned as held, and a missing one read narrowly from disk."),
+    "review/data/narrow_rows.py::well_column_names": (
+        "One well's column names: a held frame's columns, and a missing well's from its Parquet schema (else read)."),
     "review/data/data_loading.py::held_wells_note": "Counts the held wells, to say when a readout covers only them.",
     "review/core/background_read.py::wells_not_held": (
         "Asks which wells are not held, to decide whether a view's draw would read from disk and so go to a worker."),

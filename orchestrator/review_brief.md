@@ -35,3 +35,6 @@ Every scripts/test.sh run passes `--basetemp=<your scratch dir>/bt-<n>` (a fresh
 
 ## Memory gate (rule after 2026-12-21)
 Every test run goes through `/tmp/claude-0/s/965629431244/scratchpad/gate.sh scripts/test.sh …`, with `--heavy` before scripts/test.sh for the every-page tour, --ui, the GL lane, any `-m ""` full-app file or a whole lane. At most two runs at a time container-wide, heavy takes both, and nothing starts under 4 GB free. Never run tests outside it.
+
+## Run what CI runs (rule after 2026-12-21, R18 round 3)
+Named guard families miss the whole-tree guards built on tests/_repo_scan; R18 round 3 passed 1,748 chosen tests and failed six of those. Before an ACCEPT, and before an implementer reports, run the fast-lane selection for the branch: `gate.sh --heavy scripts/test.sh` with no file arguments (ALLWELL_TEST_WORKERS=1), which includes every whole-tree guard plus what the change reaches.

@@ -30,7 +30,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from tests._repo_scan import REPO_ROOT, parse_source, python_sources
+from tests._repo_scan import REPO_ROOT, parse_source, parse_source_transient, python_sources
 
 #: The four access forms, as recorded against each consumer. ``ATTRIBUTE`` is
 #: a read (``m.X``, ``getattr(m, "X")``); the other three *write* the module's
@@ -56,6 +56,21 @@ def consumer_sources() -> list[Path]:
     tests = sorted(p for p in (REPO_ROOT / "tests").rglob("*.py")
                    if "__pycache__" not in p.parts)
     return python_sources() + tests
+
+
+_TESTS_DIR = (REPO_ROOT / "tests").resolve()
+
+
+def _consumer_tree(path: Path) -> ast.Module:
+    """The tree of one consumer, kept only when it is application code.
+
+    A scan reads each consumer once and walks it. Application files are parsed by sixty other guards, so their trees
+    stay in the shared cache; the 2,100 files under ``tests/`` are read by this scan and a few others and by nothing
+    else, and caching them left ~860 MB of syntax trees resident in the worker for every file that ran after
+    (measured: +1,500 MB over the first scan, 650 of it the application and the rest these)."""
+    if _TESTS_DIR in Path(path).resolve().parents:
+        return parse_source_transient(path)
+    return parse_source(path)
 
 
 def _module_name(path: Path, root: Path) -> str | None:
@@ -174,7 +189,7 @@ def consumers_of(module: str, sources: Iterable[Path] | None = None,
     for path in (consumer_sources() if sources is None else sources):
         if Path(path).resolve() in skip:
             continue
-        tree = parse_source(path)
+        tree = _consumer_tree(path)
         consumer = _module_name(path, root)
         aliases, dotted = _module_aliases(tree, module, consumer)
         for node in ast.walk(tree):

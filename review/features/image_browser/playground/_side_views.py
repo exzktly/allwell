@@ -438,9 +438,12 @@ def redraw(ctx) -> dict | None:
 
 # ── the pointer ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-#: How far, in screen pixels, the pointer may move between press and release for the press to be a click (which moves the crosshair)
-#: rather than a drag (which moves the shown region).
-_CLICK_SLOP_PX = 3
+def _drag_distance() -> int:
+    """How far the pointer may move between press and release for the press to be a click (which moves the crosshair) rather than a
+    drag (which moves the shown region): the platform's own drag threshold, ``QApplication.startDragDistance``."""
+    from PySide6.QtWidgets import QApplication
+
+    return int(QApplication.startDragDistance())
 
 
 def _drag(ctx):
@@ -470,7 +473,8 @@ def _on_motion(ctx, event) -> None:
     st = ctx.state.playground
     if drag is not None and event.x is not None:
         dx, dy = event.x - drag["x"], event.y - drag["y"]
-        if drag["moved"] or abs(dx) > _CLICK_SLOP_PX or abs(dy) > _CLICK_SLOP_PX:
+        slop = _drag_distance()
+        if drag["moved"] or abs(dx) > slop or abs(dy) > slop:
             drag["moved"] = True
             scale = max(drag["scale"], 1e-6)
             cx, cy = drag["centre"]

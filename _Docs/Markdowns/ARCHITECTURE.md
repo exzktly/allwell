@@ -19271,7 +19271,7 @@ its input.
   strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
   label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
   `pipeline.zstack.read_stack` and states no pixel size, so its strips print `Z spacing unknown`, followed by `true: X µm per plane` when the
-  file records its Z step (`StackSource.z_step_um`). A click on the XY axes (a press and release within `_CLICK_SLOP_PX`) sets the crosshair
+  file records its Z step (`StackSource.z_step_um`). A click on the XY axes (a press and release within the platform's drag distance, `QApplication.startDragDistance`) sets the crosshair
   (`side_x` / `side_y`) and lets the region follow it again; a drag pans the region (`PlaygroundState.side_centre`, the drag's start held in
   `ctx.runtime.playground.side_drag`); a hover shows the pixel's value as a tooltip (`controller.pixel_text`, the image label's own text);
   the wheel zooms the region, Shift + wheel steps the Z bar (`z_bar_view.scrub_from_scroll`); the Z-bar listener treats the page

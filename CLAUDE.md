@@ -439,6 +439,12 @@ So a run that failed a few tests, ran out of time near the end, or was killed by
 again only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the pytest configuration,
 `requirements-dev.txt`) — which resume does on its own, since `lane_needed.py` answers ALL for them.
 
+**Never interrupt a lane you started, failures or not.** A full lane goes to its end even when failures appear early,
+so its record holds every failure of that commit at once. An agent that kills its own lane at the first red to start
+fixing leaves the rest of the tests unrun and the run unsettled, and the next run starts from a moving tree. Investigate
+a failure alongside the lane (that file alone, through `scripts/test.sh`), and finish an interrupted lane with
+`ALLWELL_RESUME=1`, never by starting it over. Only a hang (`lane_status.py` says `HUNG`) is stopped, by pid.
+
 **A run that hits its time limit gets a longer limit only once something else
 is ruled out.** A run that stops at the limit having reported nearly every test
 has usually not run slowly: a worker that stopped answering at the end

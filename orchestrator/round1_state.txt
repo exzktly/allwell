@@ -598,3 +598,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [18:54] R30 fix round 5 done f047730e2 (11/11, mutations fail); its resume lane pid 32178 running 32%. Fresh R30 Opus review started (acbeaa9c) in r30rev6, merging stage3 bd81900cc. Last round per Q213.
 [18:54] stage3 bd81900cc check (side_views_page, tile_modes, slow-lane split, 3 guards): 128 passed.
 [19:02] R30 fixer lane complete at f047730e2: 19,975 + 1,955 passed, 0 failed (run 1 killed by full disk, resumed).
+[19:59] R30 ACCEPT -> stage3 ff to 507e0f156 (+tracker), R30 and R17 done. Open: H21, W1, D3.
+[20:00] H21 fresh Opus review started (a796ea51) in h21rev2 at 43b207b96, merging stage3 8b481889b. Last round (Q213). Stage3 whole fast lane started at 8b481889b.

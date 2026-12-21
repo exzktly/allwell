@@ -276,6 +276,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a770c03a76d74976a` | Default background robust_mesh (Sonnet) |
 | `agent-a78264fff87936a14` | Review V6 cell crops (Opus) |
 | `agent-a796b6d0e47eee986` | Review V12b (remote volume runs) |
+| `agent-a796ea5121013e043` | H21 fresh Opus review (last round) |
 | `agent-a7a1f6fd39f33fcaf` | K7 r2 Opus review |
 | `agent-a7a8c12d21e28376f` | R32 round 3 fixes |
 | `agent-a7bb207f101d26e25` | K8 round 2 fixes |

@@ -223,7 +223,7 @@ class CellImageLoader(QObject):
         the payload's ``tile`` (``rgb`` is then ``None``); the cells are composed field by field (:func:`field_order`) so a page
         whose sort interleaves its fields reads each field's channel stacks once, and each is emitted with its own ``index``.
         *fit_px* is the edge a side view's XY crop is drawn in. *flat* is the flat-field plan of the page (``{(well, timepoint,
-        channel): (field, per_plane)}``, ``_tiles_load.FLAT``) when the Stage is flat-field: strips and side views divide it out
+        channel): (field, estimate)}``, ``_tiles_load.FLAT``) when the Stage is flat-field: strips and side views divide it out
         of each raw plane on this thread."""
         self._latest_gen = gen
         # Snapshot the shared per-channel LUT + tint (S4) on the GUI thread so

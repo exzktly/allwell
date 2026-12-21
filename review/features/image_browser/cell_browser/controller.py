@@ -258,7 +258,7 @@ def load_next_page(ctx) -> None:
         _set_apply_busy(ctx, False)
         _update_count(ctx)
         return
-    st.flat_estimating = _estimates_per_plane(flat)
+    st.flat_estimating = _estimates_a_field(flat)
     loader.load_page(page, start, list(st.channels_on),
                      st.show_boundaries, ctx.runtime.cell_browser.gen,
                      use_tophat=st.use_tophat, tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
@@ -481,7 +481,7 @@ def redraw_outlines(ctx, well: str) -> None:
     st.side_lines = {}
     st.gaps = {}
     st.flat_applied = False     # the whole gallery is composed again, and says again what it was (flat_plans set flat_failed)
-    st.flat_estimating = _estimates_per_plane(flat)
+    st.flat_estimating = _estimates_a_field(flat)
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat,
                         tile_mode=st.tile_mode, fit_px=THUMB_PX, flat=flat)
     st.loading_page = True
@@ -494,7 +494,7 @@ LOAD_NEXT, REDRAW = "load_next", "redraw"
 
 def flat_plans(ctx, cells, resume, kind: str = LOAD_NEXT) -> dict | None:
     """The flat-field a page of strips or side views divides out of each raw plane, ``{(well, timepoint, channel): (field,
-    per_plane)}`` (``{}`` when nothing is divided), found on the UI thread because building the field is the XY image's own
+    estimate)}`` (``{}`` when nothing is divided), found on the UI thread because building the field is the XY image's own
     (``review_image.collect.flatfield_for_strips``, which the side views use too). Only the flat-field Stage, only raw planes, only
     the strip and side-view tiles: a Centre plane tile is the image the page asks for as before.
 
@@ -511,10 +511,10 @@ def flat_plans(ctx, cells, resume, kind: str = LOAD_NEXT) -> dict | None:
     pending = False
     for well, tp in sorted({(c.well, str(c.tp_token)) for c in cells}):
         for channel in st.channels_on:
-            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx), owner="cell_browser")
+            token, field, estimate, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx), owner="cell_browser")
             pending = pending or wait
-            if field is not None or per_plane:
-                plans[(well, tp, channel)] = (field, per_plane)
+            if field is not None or estimate:
+                plans[(well, tp, channel)] = (field, estimate)
             elif token and token[0] == "field" and not wait:
                 st.flat_failed = True
     if pending:
@@ -527,10 +527,11 @@ def flat_plans(ctx, cells, resume, kind: str = LOAD_NEXT) -> dict | None:
     return plans
 
 
-def _estimates_per_plane(plans: dict) -> bool:
-    """Whether a page's flat-field plan estimates each plane's own field on the loader thread (the ``gaussian`` method), which the
-    count line says while the page loads, with what it costs (:data:`FLAT_ESTIMATING`)."""
-    return any(per_plane for _field, per_plane in plans.values())
+def _estimates_a_field(plans: dict) -> bool:
+    """Whether a page's flat-field plan estimates a field on the loader thread (the ``gaussian`` method: each field's one field
+    from the mean of its planes, Q209), which the count line says while the page loads, with what it costs
+    (:data:`FLAT_ESTIMATING`)."""
+    return any(estimate for _field, estimate in plans.values())
 
 
 def _flat_ready(ctx) -> None:
@@ -613,13 +614,15 @@ STRIP_NOTE = "each tile shows the planes the cell occupies, plus one either side
 #: Said after the count while a page is held until the flat field it divides out has been built.
 FLAT_WAITING = "Waiting for the flat field…"
 
-#: What estimating each plane's own flat field (the ``gaussian`` method) costs the loader for one channel of one field: measured
-#: at 11 s (11.0 to 11.2 s over two runs) on 11 planes of 2,048 x 2,048 on a four-CPU container, about 10x what one field from
-#: the mean of the planes costs (1.2 s), the run's own rule for a whole-volume run (``pipeline.zstack_volume._gaussian_fields``).
-GAUSSIAN_SECONDS_PER_FIELD = 11
+#: What estimating a field's one flat field from the mean of its planes (the ``gaussian`` method, the run's own rule for a
+#: whole-volume run: ``pipeline.zstack_volume._gaussian_fields``, Q209) costs the loader for one channel of one field: measured at
+#: 1.0 s (0.97 to 1.00 s over two runs, 64 MiB above the decoded stack at peak) on 11 planes of 2,048 x 2,048 uint16 on a
+#: four-CPU container (``review.domain.side_views.gaussian_field``).
+GAUSSIAN_SECONDS_PER_FIELD = 1
 
-#: Said after the count while a page whose planes each estimate their own flat field loads.
-FLAT_ESTIMATING = f"Estimating each plane's own flat field: about {GAUSSIAN_SECONDS_PER_FIELD} s a field and channel."
+#: Said after the count while a page whose fields each estimate their flat field loads.
+FLAT_ESTIMATING = (f"Estimating each field's flat field from the mean of its planes: about {GAUSSIAN_SECONDS_PER_FIELD} s "
+                   "a field and channel.")
 
 #: Said after the count when the flat-field the tiles should divide out could not be built.
 FLAT_FAILED = "The flat-field could not be built: the tiles show the raw planes."

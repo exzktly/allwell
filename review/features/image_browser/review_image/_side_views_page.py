@@ -265,13 +265,13 @@ def _fields(ctx) -> _Fields | None:
 
 
 def _flat_plan(ctx, f: _Fields) -> tuple:
-    """``(token, field, per_plane, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
+    """``(token, field, estimate, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
     the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``."""
 
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
     channel = str(ctx.state.channel.active_image_channel or "")
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx), "page.strips")
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx), "page.strips", stack_ref=f.stack_ref)
 
 
 def _on_flat_ready(ctx) -> None:

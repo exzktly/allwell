@@ -882,22 +882,49 @@ def test_a_field_of_another_shape_is_not_divided_and_is_said(world, qtbot):
     assert done[0]["flat_refused"] and not done[0]["flat_divided"]
 
 
-def test_a_gaussian_field_divides_each_whole_plane(world):
-    # ``gaussian`` estimates each plane's field from the whole plane, so the field's stack is divided once and then cropped.
-    from review.domain.side_views import flatfielded
+@pytest.mark.parametrize("range_index", [None, [2, 8]], ids=["every plane", "planes 3 to 9"])
+def test_a_gaussian_field_is_the_run_s_one_field_of_the_stack_divided_crop_by_crop(world, range_index):
+    # ``gaussian`` is one field per field and channel from the mean of the planes the run considers (Q209), estimated on the
+    # loader and divided out crop by crop like a built field. The oracle is the run's own estimate on its own read of the member.
+    # Wrong implementations: each plane's own field (the planes differ, 30 to 90), the mean of every page under a range.
+    import pipeline.flatfield as ffc
+    from pipeline.zstack import ZSpec
+    from pipeline.zstack_volume import _gaussian_fields, load_volume
 
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    block = world.ctx.state.dataset.pipeline_info["z"]
+    if range_index is not None:
+        block["range_index"] = range_index
+    # Each plane a left-to-right gradient of its own strength, so no plane's field is another's or the mean's, and the mean of
+    # planes 3 to 9 is not the mean of all eleven.
+    depth, height, width = tl.channel_stack(world.ctx, {}, "A01", "gfp", "F001", "0", False, None)[0].shape
+    ramp = np.linspace(-1.0, 1.0, width, dtype=np.float32)
+    stack_in = np.stack([np.tile(400 + 30 * (k + 1) ** 2 * ramp, (height, 1)) for k in range(depth)]).astype(np.uint16)
+    tifffile.imwrite(world.raw.disk_path, stack_in, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
     cache = {tl.FLAT: {("A01", "0", "gfp"): (None, True)}}
     tile = tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel={"gfp": (0.0, 2.0)})
     raw = tl.channel_stack(world.ctx, {}, "A01", "gfp", "F001", "0", False, None)[0]
-    divided = flatfielded(raw, None, True)
-    _, _, kept = tl._channel_stacks(world.ctx, cache, world.descriptor(SHAPED), ["gfp"], False, None)[0]
-    assert kept is None and cache.get(tl.FLAT_DIVIDED)
-    undivided = _strip(world, SHAPED)
-    assert [_green(sq) for sq in tile.squares] != [_green(sq) for sq in undivided.squares]
-    held = cache[tl._HELD][1]["gfp"][0]
-    assert np.array_equal(held, divided)
-
-
+    nir, _s, _a, _c = load_volume(world.raw.disk_path, [], [], None, ZSpec.from_block(block))
+    run = _gaussian_fields("g", [], nir, [])["g"]
+    stack, _, kept = tl._channel_stacks(world.ctx, cache, world.descriptor(SHAPED), ["gfp"], False, None)[0]
+    assert np.array_equal(kept, run), "the field is the run's, to the byte"
+    every_page = ffc.estimate_gaussian_flatfield(raw.astype(np.float32).mean(axis=0))
+    if range_index is not None:
+        assert not np.array_equal(run, every_page), "the fixture tells the range's mean from every page's"
+    per_plane = [ffc.apply_flatfield(raw[k].astype(np.float32), ffc.estimate_gaussian_flatfield(raw[k].astype(np.float32)))
+                 for k in range(len(raw))]
+    assert np.array_equal(stack, raw), "the stack is kept as read: the field is divided per crop"
+    assert cache.get(tl.FLAT_DIVIDED) and not cache.get(tl.FLAT_REFUSED)
+    assert len(tile.squares) == 7
+    box = (10, 140, 50, 190)
+    got = tl._crop_volume((stack, _, kept), tuple(range(11)), list(range(11)), box, run.shape)
+    planes = np.stack([ffc.apply_flatfield(raw[k].astype(np.float32), run) for k in range(len(raw))])
+    assert np.array_equal(got, planes[:, box[0]:box[2], box[1]:box[3]])
+    assert not np.allclose(got, np.stack(per_plane)[:, box[0]:box[2], box[1]:box[3]], rtol=1e-4), "the fixture tells each plane's own field from the run's"
 def test_finishing_a_page_after_its_buttons_are_gone_raises_nothing(qtbot, page):
     import shiboken6
 

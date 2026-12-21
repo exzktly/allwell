@@ -27,7 +27,7 @@ from review.features.image_browser.cell_browser.collect import CellDescriptor
 _HELD = ("", "__strip_stacks__")
 
 #: The page cache's key for the flat-field the page divides out of each raw channel stack: ``{(well, timepoint, channel):
-#: (field, per_plane)}``, planned on the UI thread (:func:`flat_plans` in the controller) because the build is the XY image's and
+#: (field, estimate)}``, planned on the UI thread (:func:`flat_plans` in the controller) because the build is the XY image's and
 #: touches the shared flat-field state; the loader thread only divides.
 FLAT = ("", "__strip_flat__")
 
@@ -85,8 +85,9 @@ def _channel_stacks(ctx, cache: dict, desc: CellDescriptor, channels: list[str],
 
     On the flat-field Stage a built field is divided out **crop by crop** (:func:`_crop_volume`): the division is per pixel
     (``pipeline.flatfield.apply_flatfield``), so a crop of the divided plane is the crop divided by the field's crop, and the page
-    never holds a ``float32`` copy of a whole stack. A field estimated from each plane itself (``gaussian``) needs the whole plane,
-    so that stack is divided once for the field (``side_views.flatfielded``)."""
+    never holds a ``float32`` copy of a whole stack. A ``gaussian`` field is the stack's own, the one a whole-volume run divides
+    every plane by (Q209): it is estimated here, on the worker, from the mean of the planes the run considers
+    (``side_views.gaussian_field`` over ``side_views.considered_pages``), and then divided out crop by crop like a built one."""
     field = (*field_key(desc), bool(use_tophat))
     held = cache.get(_HELD)
     if held is None or held[0] != field:
@@ -99,16 +100,16 @@ def _channel_stacks(ctx, cache: dict, desc: CellDescriptor, channels: list[str],
             plan = flat.get((desc.well, str(desc.tp_token), channel))
             field = None
             if entry is not None and plan is not None and not use_tophat:
-                field, per_plane = plan
+                field, estimate = plan
+                if field is None and estimate:
+                    from review.domain import side_views as sv
+
+                    z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
+                    field = sv.gaussian_field(entry[0], sv.considered_pages(z_block, tuple(entry[1])))
                 if field is not None and tuple(np.shape(field)) != tuple(entry[0].shape[1:]):
                     # As ``apply_flatfield`` does with a field of another shape: the planes stay as they were, and it is said.
                     cache[FLAT_REFUSED] = True
                     field = None
-                elif field is None and per_plane:
-                    from review.domain.side_views import flatfielded
-
-                    entry = (flatfielded(entry[0], None, True), entry[1])
-                    cache[FLAT_DIVIDED] = True
                 if field is not None:
                     cache[FLAT_DIVIDED] = True
             by_channel[channel] = None if entry is None else (*entry, field)

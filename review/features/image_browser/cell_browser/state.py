@@ -75,7 +75,7 @@ class CellBrowserState:
     #: A page held until the flat-field it divides out has been built: ``(dataset generation, {kind: resume})``
     #: (``controller.flat_plans``), ``None`` when nothing is held.
     flat_waiting: Any = None
-    #: The page loading now estimates each plane's own flat field (``gaussian``), which the count line says with its cost.
+    #: The page loading now estimates each field's flat field from the mean of its planes (``gaussian``, Q209), which the count line says with its cost.
     flat_estimating: bool = False
 
     @property

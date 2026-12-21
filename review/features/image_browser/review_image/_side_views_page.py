@@ -310,59 +310,41 @@ def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
     return stack, labels, (np.unique(labels) if labels is not None else None)
 
 
-def _data(ctx, f: _Fields) -> tuple | str | None:
-    """``(stack, labels, ids)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
-    saying why not while they are being read or cannot be. A read is started once per key: the redraw it ends with finds the
-    result (or the failure, remembered in ``side_failed``) and starts nothing."""
-    from core.worker_bridge import run_off_thread
-    from review.data import volume_mask
+def reader(ctx):
+    """The page's one stack reader (``review.core.side_views_load.StackReader``, made on first use: the state module holds it as an
+    object and imports nothing)."""
+    from review.core.side_views_load import StackReader
 
     ri = ctx.state.review_image
+    if ri.side_reader is None:
+        ri.side_reader = StackReader()
+    return ri.side_reader
+
+
+def _data(ctx, f: _Fields) -> tuple | str | None:
+    """``(stack, labels, ids)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
+    saying why not while they are being read or cannot be. The shared reader starts a read once per key, at most one at a time, and
+    remembers a failure, so the redraw a read ends with finds the result and starts nothing."""
+    from review.data import volume_mask
+
     flat = _flat_plan(ctx, f)
     if flat[3]:
         return sv.READING                               # the flat-field is being built (it redraws when it lands)
     key = _key(ctx, f, flat[0])
-    if ri.side_data is not None and ri.side_data[0] == key:
-        return ri.side_data[1], ri.side_data[2], ri.side_data[3]
-    if ri.side_failed == key:
-        return sv.UNREADABLE
-    if ri.side_loading == key:
-        return sv.READING
     volume = volume_mask.is_volume(ctx) and f.mask_ref is not None
-    ri.side_loading = key
-    bridge = None
 
-    def landed(result=None) -> None:
-        if bridge in ri.side_bridges:
-            ri.side_bridges.remove(bridge)
-        if ri.side_loading != key:
-            return                                      # another field is shown now: this one is not drawn
-        ri.side_loading = None
-        if isinstance(result, tuple):
-            ri.side_data = (key, result[0], result[1], result[2])
-        else:
-            if isinstance(result, str):
-                _logger.warning("Side views: reading the stack failed: %s", result)
-            ri.side_failed = key                        # not read again until the field (the key) changes
-        if ri.side_views:
+    def landed() -> None:
+        if ctx.state.review_image.side_views:
             _redraw_page(ctx)
 
-    bridge = run_off_thread(lambda: _assemble(ctx, f, volume, flat), on_done=landed, on_failed=landed)
-    ri.side_bridges.append(bridge)
-    return sv.READING
+    return reader(ctx).get(key, lambda: _assemble(ctx, f, volume, flat), landed)
 
 
 def wait_for_reads(ctx, timeout_s: float = 10.0) -> None:
     """Let the reads under way land (a read that outlives its page reads files that are gone). For a page's teardown."""
-    import time
-
-    from PySide6.QtWidgets import QApplication
-
     ri = ctx.state.review_image
-    end = time.monotonic() + timeout_s
-    while ri.side_bridges and time.monotonic() < end:
-        QApplication.processEvents()
-        time.sleep(0.01)
+    if ri.side_reader is not None:
+        ri.side_reader.wait(timeout_s)
 
 
 # ── drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -427,7 +409,8 @@ def _volume_included(ctx, f: _Fields, ids) -> frozenset:
     field and edit."""
 
     ri = ctx.state.review_image
-    key = (ri.side_data[0] if ri.side_data is not None else None, ri.override_version)
+    held = ri.side_reader.data if ri.side_reader is not None else None
+    key = (held[0] if held is not None else None, ri.override_version)
     if ri.side_volume_included is not None and ri.side_volume_included[0] == key:
         return ri.side_volume_included[1]
     found = review_build_include_map(ctx, ids, f.well, f.fov, f.tp)

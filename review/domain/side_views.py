@@ -162,8 +162,9 @@ def plane_aspect(um_per_px: float | None, um_per_plane: float | None, plane_gap:
 @dataclass(frozen=True)
 class StretchPlan:
     """How a strip's planes are drawn. ``aspect`` is the drawn height of one plane in image pixels (stretch included),
-    ``factor`` the whole-number stretch (1: none) and ``known`` whether the micrometre scale is recorded. ``um_per_plane`` is
-    the spacing between two stored planes in micrometres, ``None`` when unknown."""
+    ``factor`` the whole-number stretch (1: none) and ``known`` whether the micrometre scale is recorded (the pixel size and the
+    plane spacing both). ``um_per_plane`` is the spacing between two stored planes in micrometres, ``None`` when unknown; it can be
+    known while the scale is not (a loose file that records its Z step and no pixel size), and is printed all the same."""
 
     aspect: float
     factor: int
@@ -178,15 +179,15 @@ def plan_stretch(depth: int, aspect: float | None, scale: float, um_per_plane: f
     known = aspect is not None
     base = aspect if known else 1.0
     factor = z_stretch(depth * base * scale)
-    return StretchPlan(base * factor, factor, known, um_per_plane if known else None)
+    return StretchPlan(base * factor, factor, known, um_per_plane)
 
 
 def stretch_lines(plan: StretchPlan) -> list[str]:
     """The lines printed in the figure's corner about Z: ``Z stretched ×3`` and ``true: 2.0 µm per plane``; ``Z at true scale``
-    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the scale is not recorded."""
-    if not plan.known:
-        return [f"{SPACING_UNKNOWN}{plan.factor}"]
-    head = f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE
+    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the scale is not recorded, followed by
+    the spacing when that alone is (the strip cannot be drawn at true scale without the pixel size, but the step is still a fact)."""
+    head = (f"{SPACING_UNKNOWN}{plan.factor}" if not plan.known
+            else f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE)
     return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
 
 

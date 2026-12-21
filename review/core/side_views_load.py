@@ -1,21 +1,28 @@
-"""One reader of a field's stack for a side-views surface: off the GUI thread, once per key, with its failures remembered.
+"""The one reader of a field's planes for a side-views surface: off the GUI thread, newest request first, with its failures remembered.
 
-A stack is 90 MB a channel, so the surfaces that draw side views (the Playground; the Segmentation page has the same logic in its
-own module) read it on a worker and keep the result for as long as the field is shown. :class:`StackReader` is that, and nothing
-else: it holds **one** result, **one** read under way and **one** failure, each under a *key*, and a read is started only for a
-key that is none of the three, so a redraw (which asks again, many times a second while the pointer moves) starts nothing.
+A field's stack is 90 MB a channel and the Playground's corrected stack takes seconds to make (3 s to 40 s on an 11 x 2048² stack,
+by the correction), so every surface that draws side views (the Segmentation page, the Playground, the Tracking film) reads through
+:class:`StackReader`, and nothing else starts a read of its own. It holds, each under a *key*:
 
-**The key is every input that makes the stack different** (CLAUDE.md §7.7 #3): the member (path and stamp), the label member and
-the corrections laid over it, the well, field and timepoint, the flat-field. A key that left one out would answer a question about
-another picture with the last one read. The caller builds it; this class only compares it.
+* the results read, up to ``keep`` of them (one for a page that shows one field; the film keeps the windows of the frames either side
+  of the one on show), the least recently used dropped first;
+* **at most one read under way, and at most one waiting behind it.** A request for a key that is neither held nor under way, while
+  another read runs, *replaces* the waiting one rather than starting a thread: a user stepping a scrubber across twenty frames, or a
+  radius box through ten values, starts two reads, not twenty, and the last one asked for is the one that is read next;
+* the keys whose read failed (not read again until :meth:`clear`).
 
-A read that lands for a key that is no longer wanted (the field changed while it ran) is dropped: it is neither shown nor kept.
+**Only the newest request may land.** ``wanted`` is the key most recently asked for. A read that ends for any other key is dropped,
+neither shown nor kept, and the waiting request (if any) starts. A job that loops (the Playground's per-plane correction) can ask
+:meth:`superseded` between its steps and give up early by returning :data:`SUPERSEDED`; that is not a failure.
+
+**The key is every input that makes the result different** (CLAUDE.md §7.7 #3). The caller builds it; this class only compares it.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 
 from core.worker_bridge import run_off_thread
@@ -23,54 +30,109 @@ from review.domain import side_views as sv
 
 _logger = logging.getLogger("review")
 
+#: What a job returns when it noticed it is no longer wanted and stopped: dropped, and not remembered as a failure.
+SUPERSEDED = object()
+
 
 class StackReader:
-    """The stack of the one field a surface shows, read off the GUI thread.
+    """The planes of the field (or fields) a surface shows, read off the GUI thread.
 
-    ``get(key, job, on_landed)`` returns ``(stack, labels, ids)`` when the key's result is held, else the sentence that says why not
-    (:data:`~review.domain.side_views.READING` while a read is under way or has just been started,
+    ``get(key, job, on_landed)`` returns the result tuple when the key's result is held, else the sentence that says why not
+    (:data:`~review.domain.side_views.READING` while a read is under way, waiting, or has just been started;
     :data:`~review.domain.side_views.UNREADABLE` when the last read of that key failed). *job* runs on the worker and returns the
-    result tuple, or ``None`` when the stack does not decode; *on_landed* runs on the GUI thread once a read has ended (to redraw)."""
+    result tuple, ``None`` when the planes do not decode, or :data:`SUPERSEDED`; *on_landed* runs on the GUI thread once a read
+    that was wanted has ended (to redraw)."""
 
-    def __init__(self) -> None:
-        self.data: tuple | None = None          # (key, stack, labels, ids)
-        self.loading: object = None
-        self.failed: object = None
+    def __init__(self, keep: int = 1) -> None:
+        self.keep = max(1, int(keep))
+        self.held: OrderedDict = OrderedDict()   # key -> result tuple, least recently used first
+        self.running: object = None              # the key of the read under way
+        self.queued: tuple | None = None         # (key, job, on_landed): the one request waiting behind it
+        self.wanted: object = None               # the key most recently asked for
+        self.failed: set = set()
+        self.generation = 0
+        self.started = 0                         # how many reads were ever started (what a test counts)
         self.bridges: list = []
 
-    def clear(self) -> None:
-        """Forget what is held (the dataset changed). A read under way for the old key lands, finds it is not wanted, and is dropped."""
-        self.data = None
-        self.loading = None
-        self.failed = None
+    # ── what the surfaces and tests read ────────────────────────────────────────────────────────────────────────────
 
-    def get(self, key, job: Callable[[], tuple | None], on_landed: Callable[[], None]) -> tuple | str:
-        if self.data is not None and self.data[0] == key:
-            return self.data[1], self.data[2], self.data[3]
-        if self.failed == key:
+    @property
+    def data(self) -> tuple | None:
+        """``(key, *result)`` of the result used most recently, or ``None`` when nothing is held."""
+        if not self.held:
+            return None
+        key = next(reversed(self.held))
+        return (key, *self.held[key])
+
+    @property
+    def loading(self) -> object:
+        """The key of the read under way (``None`` when none is)."""
+        return self.running
+
+    def superseded(self, key) -> bool:
+        """Whether a read of *key* is no longer the one wanted (safe to ask from the worker: one attribute read)."""
+        return self.wanted != key
+
+    # ── the reader ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    def clear(self) -> None:
+        """Forget everything (the dataset changed, or the surface's side views were switched off). A read under way lands, finds
+        that its generation is gone, and is dropped; the waiting request is dropped with it."""
+        self.generation += 1
+        self.held.clear()
+        self.failed.clear()
+        self.running = None
+        self.queued = None
+        self.wanted = None
+
+    def get(self, key, job: Callable[[], object], on_landed: Callable[[], None]) -> tuple | str:
+        self.wanted = key
+        if key in self.held:
+            self.held.move_to_end(key)
+            return self.held[key]
+        if key in self.failed:
             return sv.UNREADABLE
-        if self.loading == key:
+        if self.running == key:
+            self.queued = None                        # the newest request is the one under way: nothing waits behind it
             return sv.READING
-        self.loading = key
+        if self.running is not None:
+            self.queued = (key, job, on_landed)       # replaces any earlier waiting request
+            return sv.READING
+        self._start(key, job, on_landed)
+        return sv.READING
+
+    def _start(self, key, job, on_landed) -> None:
+        self.running = key
+        self.started += 1
+        generation = self.generation
         bridge = None
 
         def landed(result=None) -> None:
             if bridge in self.bridges:
                 self.bridges.remove(bridge)
-            if self.loading != key:
-                return                                      # another field is shown now: this one is not drawn
-            self.loading = None
-            if isinstance(result, tuple):
-                self.data = (key, result[0], result[1], result[2])
+            if generation != self.generation:
+                return                                 # cleared while it ran: nothing of it is kept, nothing waits behind it
+            self.running = None
+            wanted = key == self.wanted
+            if result is SUPERSEDED or not wanted:
+                pass                                   # another key is wanted now: this one is neither shown nor kept
+            elif isinstance(result, tuple):
+                self.held[key] = result
+                self.held.move_to_end(key)
+                while len(self.held) > self.keep:
+                    self.held.popitem(last=False)
             else:
                 if isinstance(result, str):
-                    _logger.warning("Side views: reading the stack failed: %s", result)
-                self.failed = key                           # not read again until the field (the key) changes
-            on_landed()
+                    _logger.warning("Side views: reading the planes failed: %s", result)
+                self.failed.add(key)                   # not read again until the reader is cleared
+            waiting, self.queued = self.queued, None
+            if waiting is not None and waiting[0] not in self.held:
+                self._start(*waiting)
+            if wanted:
+                on_landed()
 
         bridge = run_off_thread(job, on_done=landed, on_failed=landed)
         self.bridges.append(bridge)
-        return sv.READING
 
     def wait(self, timeout_s: float = 10.0) -> None:
         """Let the reads under way land (a read that outlives its surface reads files that are gone). For a teardown."""

@@ -102,20 +102,36 @@ def layout(width_px: float, height_px: float, region: sv.Region, depth: int, asp
     return {"scale": scale, "plan": plan, "xy": xy, "xz": xz, "yz": yz}
 
 
+def plane_ticks(depth: int, plane_numbers) -> tuple[list[int], list[str]]:
+    """``(pages, labels)``: the pages of a *depth*-page stack the strips mark with a tick (first, middle, last) and the plane
+    number each is labelled with (the acquisition's own, else counted from 1). The one rule :func:`draw_side_views` draws with
+    and :func:`layout`'s margin is measured from, so a surface that lays the figure out before drawing it reserves the same room."""
+    d = max(1, int(depth))
+    pages = [0, d // 2, d - 1] if d > 2 else list(range(d))
+    labels = [str(int(plane_numbers[i]) if plane_numbers is not None and i < len(plane_numbers) else i + 1) for i in pages]
+    return pages, labels
+
+
+def _width_layout(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+                  phone: bool, dpi: float, plane_numbers) -> dict:
+    """The layout of a figure *width_px* wide and far taller than it needs, so the width alone decides the scale."""
+    _pages, labels = plane_ticks(depth, plane_numbers)
+    return layout(width_px, 8.0 * max(width_px, 1.0), region, max(1, depth), aspect, um_per_plane, phone, dpi, labels)
+
+
 def fitted_height(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
-                  phone: bool) -> int:
-    """How tall a figure *width_px* wide must be to hold *region*'s image and its strips with nothing left over: what a surface
-    that is sized by its width (the Tracking film's frame) asks for before it draws. The width alone decides the scale, so the
-    height is that of the layout drawn into a figure far taller than it needs."""
-    lay = layout(width_px, 8.0 * max(width_px, 1.0), region, max(1, depth), aspect, um_per_plane, phone)
-    _left, top, _w, height = lay["xz"]
+                  phone: bool, dpi: float, plane_numbers=None) -> int:
+    """How tall a figure *width_px* wide (at *dpi*) must be to hold *region*'s image and its strips with nothing left over: what a
+    surface that is sized by its width (the Tracking film's frame) asks for before it draws. *plane_numbers* label the ticks, whose
+    width is part of the margin (:func:`plane_ticks`)."""
+    _left, top, _w, height = _width_layout(width_px, region, depth, aspect, um_per_plane, phone, dpi, plane_numbers)["xz"]
     return int(math.ceil(top + height + _PAD))
 
 
 def xy_width(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
-             phone: bool) -> float:
+             phone: bool, dpi: float, plane_numbers=None) -> float:
     """The width, in pixels, the XY image is drawn at in a figure *width_px* wide (at the height :func:`fitted_height` gives)."""
-    return layout(width_px, 8.0 * max(width_px, 1.0), region, max(1, depth), aspect, um_per_plane, phone)["xy"][2]
+    return _width_layout(width_px, region, depth, aspect, um_per_plane, phone, dpi, plane_numbers)["xy"][2]
 
 
 def render_rgba(inp: SideInputs, width_px: int, height_px: int, region: sv.Region | None = None, dpi: float = 100.0) -> tuple:
@@ -201,8 +217,7 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     cuts = inp.cuts
     region = (cuts.region if cuts is not None else region) or sv.whole(w, h)
     d = max(1, inp.depth)
-    ticks = [0, d // 2, d - 1] if d > 2 else list(range(d))
-    labels = [str(int(inp.plane_numbers[i]) if inp.plane_numbers is not None and i < len(inp.plane_numbers) else i + 1) for i in ticks]
+    ticks, labels = plane_ticks(d, inp.plane_numbers)
     lay = layout(fw, fh, region, d, inp.aspect, inp.um_per_plane, inp.phone, dpi, labels)
     plan, scale = lay["plan"], lay["scale"]
     accent, ink = theme.Colors.accent, theme.Colors.cell_outline

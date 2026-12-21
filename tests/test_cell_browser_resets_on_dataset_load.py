@@ -19,8 +19,15 @@ pytest.importorskip("tifffile")
 from review.features.image_browser.cell_browser import controller as C  # noqa: E402
 from review.features.image_browser.cell_browser.collect import CellDescriptor, Criterion  # noqa: E402
 from tests._minimal_shell import build_page, load_dataset  # noqa: E402
-from tests.test_tracking_edited_cells_are_stated_on_image_pages import _page, world  # noqa: E402,F401
-from tests.test_tracking_mask_projector import WELL  # noqa: E402
+try:
+    from tests.test_tracking_edited_cells_are_stated_on_image_pages import _page, world  # noqa: E402,F401
+    from tests.test_tracking_mask_projector import WELL  # noqa: E402
+except ImportError:
+    # The Cell Browser page fixture and the well id live with the Tracking feature's tests, which a build without that
+    # feature deletes (tests/test_track_feature_removable.py runs this file in such a build): the whole file then skips,
+    # as tests/test_zstack_cell_tiles.py's page tests do.
+    pytest.skip("the Tracking feature is not in this build: the Cell Browser page fixture is one of its tests",
+                allow_module_level=True)
 
 
 def _fire_dataset_loaded(ctx) -> None:

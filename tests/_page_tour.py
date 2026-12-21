@@ -217,7 +217,10 @@ def _side_views(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
             tracking.set_focus(ctx, "A01", 6)
             pump(qapp, 20, 450)
     box = _side_toggle(ctx, name)
-    assert box is not None and box.isVisible() and box.isEnabled(), f"{name}: the side-views toggle is not on the page, so there is nothing to tick"
+    # On a phone the toggle lives in the ⚙ Controls sheet, not on the page: it is pressed there by the program (``click`` works on a
+    # control that is built and enabled), and the figure that replaces the image is what the stop measures.
+    assert box is not None and box.isEnabled() and (phone or box.isVisible()), (
+        f"{name}: the side-views toggle is not on the page, so there is nothing to tick")
     box.click()
     pump(qapp, 20, 600)
     yield name + SIDE_STOP

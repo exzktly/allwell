@@ -241,6 +241,29 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     return {"xy": ax_xy, "xz": ax_xz, "yz": ax_yz, "layout": lay, "text": text}
 
 
+def _wrap_into(fig, ax, label, lines: list[str]) -> None:
+    """Break *label*'s lines so none is wider than *ax* (a phone's strip is as wide as its image, which can be narrower than a
+    sentence): measured with the figure's own renderer, wrapping each line at the character count that fits, never by a guess in pixels."""
+    import textwrap
+
+    try:
+        renderer = fig.canvas.get_renderer()
+        room = ax.get_window_extent(renderer).width * 0.98
+        wide = label.get_window_extent(renderer).width
+    except (AttributeError, RuntimeError):
+        return                                                 # a figure with no renderer cannot be measured, and is left as drawn
+    if wide <= room or wide <= 0:
+        return
+    longest = max(len(line) for line in lines)
+    width = max(8, int(longest * room / wide))
+    while True:
+        wrapped = [piece for line in lines for piece in textwrap.wrap(line, width) or [""]]
+        label.set_text("\n".join(wrapped))
+        if label.get_window_extent(renderer).width <= room or width <= 8:
+            return
+        width -= 2
+
+
 def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "") -> None:
     """The corner block: in the empty cell right of the XZ strip on a desk, inside the XZ strip's top-right corner on a phone
     (which has no YZ strip, so no empty cell)."""
@@ -250,5 +273,7 @@ def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, not
         y = 1.0 - (top + 4) / fh
         fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=theme.PlotType.small, linespacing=1.4)
     else:
-        ax_xz.text(0.99, 0.95, "\n".join(sv.stretch_lines(lay["plan"]) + ([note] if note else [])), transform=ax_xz.transAxes, ha="right", va="top",
-                   color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)
+        lines = sv.stretch_lines(lay["plan"]) + ([note] if note else [])
+        label = ax_xz.text(0.99, 0.95, "\n".join(lines), transform=ax_xz.transAxes, ha="right", va="top",
+                           color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)
+        _wrap_into(fig, ax_xz, label, lines)

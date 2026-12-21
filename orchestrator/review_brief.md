@@ -25,3 +25,7 @@ numbering/kept-plane rules, sentences), not only its function names. List any du
 List EVERY finding you can, not only blocking ones: the inputs you did not try, behaviours with no test that would fail
 if broken, second-order effects of the round's new code. One complete list per review, so the next round can close the row.
 - Also run tests/test_deferred_imports.py and tests/test_monolith_budgets.py with the guard family (a function-local 'from review.features' import counts against a budget).
+
+## Ratchets reviewers keep missing (add to every run set)
+tests/test_hand_built_inputs_only_move_down.py, tests/test_pixel_constants_only_move_down.py, tests/test_optional_returns_declared.py,
+tests/test_deferred_imports.py, tests/test_hardcoded_tokens.py, tests/test_manual_render.py. Run them on every review, every time.

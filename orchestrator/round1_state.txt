@@ -586,3 +586,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [16:27] CLAUDE.md backup-deletion rule 5703b3ccc. Could not delete (push --delete disconnects; API refuses branch deletion through the proxy) 24 wip/ snapshots whose changes are identical on a branch holding their parent; kept 67 uncaptured, 91 whose worktree still exists, 5 hand-off branches. List: /tmp/claude-0/s/965629431244/scratchpad/wip_classify.txt
 [16:31] USER: give estimates in Pacific time. Slow lane runs AFTER PR #1419 merges, as its own follow-up (not before). (No ruling on fix-round cap or Opus count.)
 [16:56] USER confirmed Q210 keep excluding, Q211 run's field, Q212 page range, 'Show in Scatter Plot'. Tracker on stage3.
+[17:21] R17b ACCEPT -> merged into stage3 c971bccba, row done. H21 REJECT (7 findings) -> reviewer aa2d8b0c resumed as fixer in worktree h21fix; then fresh Opus review. R30, R31 reviews still running.
+[17:25] R30 REJECT (2 blocking: no-row cell silent; scatter pick doc vs behaviour; +9). My ruling on #2 per Q203/Q208: popup keeps Detail tab, docs corrected, card reads only while shown. Reviewer ae7efa6d resumed as fixer.

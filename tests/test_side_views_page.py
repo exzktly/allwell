@@ -983,3 +983,29 @@ def test_a_best_focus_field_with_no_recorded_plane_has_no_run_field_to_divide_by
     block = {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}
     assert collect._stack_gaussian_field(ImgRef(disk_path=path), block, (0, 1, 2, 3, 4), False) == (
         None, "the run recorded no focus plane for this field")
+
+
+def test_the_field_a_reduced_run_divided_by_is_cached_per_measured_read(tmp_path):
+    """Two reads of one member (plane 1, plane 3) are two fields, so each has its own cache key: a key of the member alone would
+    hand the second read the first one's field. A whole volume's key names the volume, whatever read is passed."""
+    import types
+
+    import tifffile
+
+    from review.data.image_discovery import ImgRef
+    from review.domain.z_view import ZRead
+    from review.features.image_browser.review_image import collect
+
+    path = tmp_path / "A01_f00_gfp.tif"
+    tifffile.imwrite(path, np.zeros((5, 8, 8), np.uint16), photometric="minisblack", metadata={"axes": "ZYX"})
+    ref = ImgRef(disk_path=path)
+
+    def key(handling, read):
+        ctx = types.SimpleNamespace(state=types.SimpleNamespace(dataset=types.SimpleNamespace(
+            pipeline_info={"z": {"handling": handling, "planes_total": 5}})))
+        return collect._stack_gaussian_key(ctx, "gfp", ref, read)
+
+    one, three = ZRead("plane", 1), ZRead("plane", 3)
+    assert key("plane", one) != key("plane", three)
+    assert key("plane", one) == key("plane", ZRead("plane", 1))
+    assert key("volume", one) == key("volume", three) and key("volume", one)[-1] == "volume"

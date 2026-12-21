@@ -89,7 +89,8 @@ def _channel_stacks(ctx, cache: dict, desc: CellDescriptor, channels: list[str],
     (``pipeline.flatfield.apply_flatfield``), so a crop of the divided plane is the crop divided by the field's crop, and the page
     never holds a ``float32`` copy of a whole stack. A ``gaussian`` field is the stack's own, the one a whole-volume run divides
     every plane by (Q209): it is estimated here, on the worker, from the mean of the planes the run considers
-    (``side_views.gaussian_field`` over ``side_views.considered_pages``), and then divided out crop by crop like a built one."""
+    (``side_views.stack_gaussian_field``, the helper the side views' build uses), and then divided out crop by crop like a built
+    one."""
     which = (*field_key(desc), bool(use_tophat))
     held = cache.get(_HELD)
     if held is None or held[0] != which:

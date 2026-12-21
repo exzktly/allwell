@@ -2559,6 +2559,8 @@ review/
 │   │                                    Segmentation, counted per nanowell, §6.2j)
 │   ├── channel_roles.py              ← which channel is phase: listed last, never the default plot channel
 │   ├── side_views.py                 ← side views' pure half: XZ / YZ cuts of a stack, the Z stretch rule, the status words
+│   ├── scale_bar.py                  ← the one scale-bar rule: the largest round length that fits (the Cell Inspector's
+│   │                                    surface and the Tracking film each pass their own fit)
 │   ├── z_view.py                     ← ZView (what the user chose along Z), ZRead (the concrete, hashable read the decode
 │   │                                    door performs, and its cache key), resolve (the one place a z block + field record
 │   │                                    + phase flag become a plane), tiles_note (the sentence under a
@@ -7016,8 +7018,8 @@ than on a plane (measured: in-focus cells read about 0.5 to 0.8 of their plane v
 `review/data/focus_gate.py::focus_measured_on` reads the dataset's own `pipeline_info["z"]` record (never Analyze's
 form) and names every stack handling through `pipeline.zstack_record.setting_words` (`on the max projection`, `on plane
 3`, `on the best-focus plane`; nothing for page 0, no stacks or `planes_total` of 1). `focus_label(ctx, name)` is what
-`focus_status`, `focus_effect_text`, `recorded_cut_note`, `well_focus_distribution`, the Track inspector's
-`Edge focus` line (`inspector_compute.measures_of`'s `focus_label`) and the Playground's focus caveats use. A cut is
+`focus_status`, `focus_effect_text`, `recorded_cut_note`, `well_focus_distribution`, the tracking editor's Cell details
+panel's `Edge focus` line (`inspector_compute.measures_of`'s `focus_label`) and the Playground's focus caveats use. A cut is
 tied to the Z setting it was set on at three places: Review's `persistence.json` stamp (`FOCUS_CUT_STAMP_KEY`, written
 and reset by `review/persistence/qc_params.py`); the run's record, `qc_options.focus_min_z_setting` (a `z_setting`, from
 the CLI's recorded-only `--focus_min_z_setting`, in `NOT_KEYED_ON`), which `QCParams.from_pipeline_info` compares with
@@ -19232,24 +19234,34 @@ its input.
   services `cell_inspector.open`, `.can_inspect`, `.render_saved` and `.restore_saved`; Segmentation (right-click,
   `_navigate.inspect_on_right_click`, which answers whether the inspector opened, so a right-click that opened nothing goes on to
   the click's focus or exclusion), the Cell Browser tile menu (`_CellThumb.contextMenuEvent`; the tile's press visits the cell on
-  the left button only) and the Scatter popup's *Inspect cell* reach it only through `ctx.features.query`, so a build without it
-  offers no action. It acts only where `volume_mask.is_volume(ctx)`. `controller.open_inspector` lends
+  the left button only), the Cell Browser band's *Inspect cell* (the `inspect_cell` spec in `cell_browser/controls.py`, visible only
+  while a cell is focused and `cell_inspector.can_inspect` answers true; on a phone it is in the page's Controls sheet, the
+  visible way in where a right-click is only the remote-desktop viewer's undiscoverable gesture) and the Scatter popup's *Inspect
+  cell* reach it only through `ctx.features.query`, so a build without it offers no action. It acts only where `volume_mask.is_volume(ctx)`. `controller.open_inspector` lends
   `inspector_view.CellInspectorCard` to the inspector's Detail tab through `inspector_service.show_detail` (with `fill`) and focuses
-  the cell (`cell_focus.set_focused_cell`). The card follows the focus: it listens for `focused_cell_changed` and, while it is the
-  Detail tab's widget, shows the focused cell, reading the page's Stage and brightness and refilling its channel list
-  (`cell_crop.popup_channels`, the list the Scatter popup and the Tracking film offer) at that moment; on `dataset_loaded` it drops
-  what it held. **Back** gives the tab back what it held, lent the way it was (`Inspector.tabFilled`). **Show in Scatter** calls
+  the cell (`cell_focus.set_focused_cell`); a call with a saved view (Restore) shows the cell again even when it is the one on show,
+  so the saved channel and angle reach the picture and not only the controls. The card follows the focus: it listens for
+  `focused_cell_changed` and, while it is the Detail tab's widget, shows the focused cell; on `dataset_loaded` it drops what it held.
+  It follows the page too (Q203), by polling, because nothing announces a Stage or LUT change (`review_image.image_source` and
+  `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `inspector_view.FOLLOW_MS`
+  compares `_page_view()` (the Stage, the channel list from `cell_crop.popup_channels`, the chosen channel's shared window) with
+  what the last read asked for (`_asked`). A Stage or channel-list change reads the cell again (refilling the Channel list first);
+  a window change alone re-windows the loaded crop on the GUI thread (`_rewindow`, `cell_crop.display_window` over a crop of a few
+  thousand voxels) with no read. A hidden card stops its timer and catches up on `showEvent`. `worker.Loaded` records the Stage the
+  picture was read at, and `params()` files that Stage and the window the crop was drawn in (`window`, `window_rule`), never the
+  page's value at save time, so a record always describes the picture saved. **Back** gives the tab back what it held, lent the way it was (`Inspector.tabFilled`). **Show in Scatter** calls
   `scatter.show_cell` (`features/scatter/controller.py`: focus the cell, bring up the Scatter Plot, switch a per-well plot to one
   point per cell and say so with `SWITCHED_TO_CELLS`, redraw, paint the focus ring, and answer `NOT_PLOTTED` when no ring was
   drawn); the page change gives the Detail tab to the Scatter's page, so the card lends itself again with no Back.
   `collect.read_cell` reads through the shared readers (`cell_crop.volume_site`, `cell_crop.padded_box`,
   `volume_mask.label_stack`, `frame_load.field_stack`, `dataset_dims.dataset_scale`, and the run's row by
-  `image_identity.cell_row_mask`, the lookup Tracking's `track_of` uses too) and `worker.load` runs on
+  `image_identity.cell_row_mask`; its *lut* is the page's shared window by default, `controller.saved_window` for a saved record, the lookup Tracking's `track_of` uses too) and `worker.load` runs on
   `core.worker_bridge.run_off_thread` (a request counter drops a stale result). The worker meshes the touching cells only while
   *Show neighbours* is on (turning it on reads again), and a track read once (`tracking.track_frames`) is passed back in for every
   step along it. On the flat-field Stage the card asks `collect.flat_for` on the GUI thread, which asks the Image Browser's
   `image_browser.flatfield_for_strips` service (`review_image.collect.flatfield_for_strips`: the field the side views divide by;
-  the card waits while the page builds it and the report builds it on the calling thread) and the worker applies
+  the card waits while the page builds it off the GUI thread, and the report passes `wait=True`, which builds it once on the calling
+  thread and starts no worker build) and the worker applies
   `side_views.flatfielded` to the raw stack (a built-field method whose build gave nothing is `failed`: the planes stay raw and
   `collect.FLATFIELD_FAILED` is the strips' note, the card's message and the status line). The mesh is
   `skimage.measure.marching_cubes` with `step_size` raised until it has at most `inspector_compute.MAX_FACES` faces. Drag-to-rotate
@@ -19263,10 +19275,14 @@ its input.
   bar's label is a flat label in the surface axes' corner (a 3-D text reports an extent that is not where it is drawn). It draws
   R17a's `draw_side_views` into a sub-figure, and the XY plane with `cell_crop.grey_with_outline`, the Scatter popup's drawing; the
   brightness sentence is `cell_crop.window_sentence`, the popup's words. A plane the cell has no voxel on is *not occupied* or
-  *skipped* and has no bar. Measurements are the run's own columns only. `renderer.export` is the saved picture: drawn offscreen at
-  `FIG_W_IN` by `figure_height_in` at `SAVED_DPI`, with no interaction hint and no stepper line, by the card's *Save to Saved
-  Plots*, `controller.render_saved` (the headless report and the deck's repair of a record with no vector) alike, so the three are
-  one drawing. `controller.restore_saved` is Saved Plots' *Restore* for such a record: it opens the card on the record's cell at its
+  *skipped* and has no bar. *Values from the run* lists the run's own columns only, the Z centroid among them
+  (`inspector_compute.centroid_row`: `centroid_z_um`, else `centroid_z_index` shown as a 1-based plane number); the plane the XY
+  cut is drawn on is the viewer's choice and is said in a sentence after the values (`inspector_compute.centre_note`), never as a
+  run value. The surface's scale bar and the Tracking film's share one rule, `review/domain/scale_bar.py` (`SCALE_BAR_UM`,
+  `largest_bar`, `bar_label`); each passes its own fit (half the surface's extent, a third of the film's window).
+  `renderer.export` is the saved picture: drawn offscreen at `FIG_W_IN` by `figure_height_in` at `SAVED_DPI`, with no interaction
+  hint and no stepper line, by the card's *Save to Saved Plots* and by `controller.render_saved` (the headless report) alike, so
+  the two are one drawing. `controller.restore_saved` is Saved Plots' *Restore* for such a record: it opens the card on the record's cell at its
   channel, angle and *Show neighbours* and touches no gating, soloed wells or view state. The phone form is `_card_phone`: no
   scroll inside the card (the Controls sheet's is the one scroll; the card's scroll area is as tall as its figure), and the glyph
   buttons (⟲ ⟳ ‹ ›) at least `phone_layout.TOUCH_MIN_PT` wide at the shell's unit. The track stepper reads `Frame n of m`, and says
@@ -19275,10 +19291,11 @@ its input.
   binder over `controls.InspectorStore`, whose write hands each to the card: a new channel reads the cell again, the switch redraws
   (or reads, when the neighbours were never meshed). The channel's entries are the dataset's channels as the card last listed them.
 - **Saved Plots render and restore services.** `saved_plots.controller.render_service_for(ctx, tab)` looks up the service
-  `<tab, lower-cased, spaces as underscores>.render_saved`; `_render.render_saved_plot` and the deck's
-  `regenerate_missing_vectors` call it before the card path, so a figure with no card on screen (the inspector's) is redrawn
-  from its record: `(png, svg, reason)`, the reason naming a cell no longer in the segmentation. The deck otherwise places a saved
-  plot's own vector or picture as it was saved; only a record with no vector is redrawn. `restore_service_for(ctx, tab)` looks up
+  `<tab, lower-cased, spaces as underscores>.render_saved`; the headless report's `_render.render_saved_plot` calls it before the
+  card path, so a figure with no card on screen (the inspector's) is redrawn from its record: `(png, svg, reason)`, the reason
+  naming a cell no longer in the segmentation. The PowerPoint deck never calls it (Q204): `regenerate_missing_vectors` leaves out
+  every record whose tab has a render service (`_draws_its_own`), so such a record is placed as saved, as its PNG when it has no
+  vector, and the deck's repair phase redraws only tabs' card-drawn plots with no vector. `restore_service_for(ctx, tab)` looks up
   `<tab>.restore_saved`, and `restore_saved_plot` calls it in place of its own steps (gating block, soloed wells, stats, view
   state), which a plot with none of those would only clear.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
@@ -19899,7 +19916,9 @@ buttons and keys (digits 1 to 3), the *focus* cell a jump sets (read by `selecte
 or auto-advanced frame lands, the one-frame-forward lost-cells sentence, and the auto-advance switch in the frame bar (per window, not persisted) that `EditorTools._advance` reads. The searches are
 the Qt-free `problem_search_compute.py` over the effective links and the field bounds (created cells already have a link row from `track_store`); a search never wraps.
 
-The **cell inspector** is a 280 px column (`ui.theme.Metrics.cell_inspector_w`) that reads the editor and never writes to it except through
+The **cell inspector** (titled **Cell details** wherever the user sees it, so it is not confused with Review's per-cell 3-D
+**Cell Inspector**; its code, its theme metric and its QSettings key `tracking/editor_inspector_open` keep the old name, so a
+saved folded-or-open state survives) is a 280 px column (`ui.theme.Metrics.cell_inspector_w`) that reads the editor and never writes to it except through
 the editor's own navigator and history. `inspector_compute.py` (Qt-free) assembles three states from hand-passable inputs: `SummaryState` (nothing
 picked: the frame's cell counts per link state, the problems from here to the end of the field, lost cells, the edits made in this window and
 whether they are saved), `CellState` (identity, lineage as `Chip`s, the measurements as `Measure` lines, the status words, the edits to the

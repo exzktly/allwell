@@ -97,3 +97,75 @@ def test_load_next_is_greyed_with_its_reason_and_loads_the_next_page(tab):
     assert [load["n"] for load in loads] == [50, 50, 20]
     ctl.on_page_finished(ctx, {"gen": ctx.runtime.cell_browser.gen})
     assert not btn.isEnabled() and btn.toolTip().endswith(NOTHING_MORE)
+
+
+def _inspect_world(tab, monkeypatch, volume: bool):
+    """The tab with the open dataset made a whole volume (or not), and the Cell Inspector's *open* service recorded."""
+    from review.data import volume_mask
+
+    ctx, *_ = tab
+    monkeypatch.setattr(volume_mask, "is_volume", lambda _ctx: volume)
+    opened = []
+    real = ctx.features.query
+
+    def query(key, *a, **k):
+        if key == "cell_inspector.open":
+            opened.append(a[1])
+            return True
+        return real(key, *a, **k)
+
+    monkeypatch.setattr(ctx.features, "query", query)
+    return ctx, ctx.widgets.get("_cell_browser_inspect_btn"), opened
+
+
+def test_inspect_cell_is_offered_for_the_focused_cell_of_a_whole_volume_and_opens_the_inspector_on_it(tab, monkeypatch):
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+    from review.features.image_browser.cell_browser import controls
+
+    ctx, btn, opened = _inspect_world(tab, monkeypatch, volume=True)
+    window = tab[3]
+    window.show()
+    assert btn.text() == controls.INSPECT_CELL and btn.isHidden()           # no cell focused: nothing to inspect
+    cell = FocusedCell(well="A01", fov="1", tp="0", nucleus_id=4)
+    set_focused_cell(ctx, cell)
+    assert not btn.isHidden()
+    btn.click()
+    assert opened == [cell]                                                 # the focused cell, through the service
+    set_focused_cell(ctx, None)
+    assert btn.isHidden()
+
+
+def test_inspect_cell_is_not_offered_on_a_dataset_the_inspector_does_not_draw(tab, monkeypatch):
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+
+    ctx, btn, _opened = _inspect_world(tab, monkeypatch, volume=False)
+    set_focused_cell(ctx, FocusedCell(well="A01", fov="1", tp="0", nucleus_id=4))
+    assert btn.isHidden()
+
+
+def test_inspect_cell_is_not_offered_in_a_build_without_the_cell_inspector(tab, monkeypatch):
+    """Removability: with the feature gone its services answer their default, so the command is never shown."""
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+
+    ctx, btn, _opened = _inspect_world(tab, monkeypatch, volume=True)
+    real = ctx.features.query
+    monkeypatch.setattr(ctx.features, "query",
+                        lambda key, *a, default=None, **k: default if key.startswith("cell_inspector.") else real(key, *a, default=default, **k))
+    set_focused_cell(ctx, FocusedCell(well="A01", fov="1", tp="0", nucleus_id=4))
+    assert btn.isHidden()
+
+
+def test_a_new_dataset_hides_inspect_cell_when_it_is_not_a_volume(tab, monkeypatch):
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+    from review.data import volume_mask
+
+    ctx, btn, _opened = _inspect_world(tab, monkeypatch, volume=True)
+    set_focused_cell(ctx, FocusedCell(well="A01", fov="1", tp="0", nucleus_id=4))
+    assert not btn.isHidden()
+    monkeypatch.setattr(volume_mask, "is_volume", lambda _ctx: False)
+    ctx.bus.dataset_loaded.emit(ctx.state.dataset)
+    assert btn.isHidden()

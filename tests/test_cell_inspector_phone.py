@@ -35,6 +35,8 @@ def _case(screen: str, tmp_path: Path) -> dict:
 def test_the_inspector_fits_the_window_with_nothing_off_its_figure(screen, tmp_path):
     seen = _case(screen, tmp_path)
     assert seen["opened"] and seen["drawn"] and seen["on_detail"], seen
+    # the Cell Browser's Inspect cell: in the band at the desk, in the Controls sheet on a phone; only with a cell focused
+    assert (seen["browser_btn_unfocused"], seen["browser_btn_focused"], seen["browser_opened"]) == (False, True, True), seen
     assert seen["findings"] == []
     assert seen["off_figure"] == []
     if screen == "phone-upright":

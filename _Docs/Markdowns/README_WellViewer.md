@@ -1962,7 +1962,7 @@ than a re-run. Leave the box blank unless you have measured a value; see
 [Cell Gating](#cell-gating) for where that number comes from.
 
 The column is written under every **Measure on** setting, and it is measured on the frame the run segmented. When
-the dataset has Z stacks, Review's Cell Gating sentence, the Track inspector's **Edge focus** line and the focus
+the dataset has Z stacks, Review's Cell Gating sentence, the tracking editor's **Cell details** panel's **Edge focus** line and the focus
 distribution say what that frame was: `Focus (on the max projection)`, `(on the mean projection)`, `(on plane 3)`,
 `(on the best-focus plane)`. **Do not compare the column between a projection run and a plane run, because they are not
 on one scale**: a projection still orders cells from sharp to soft, but on another scale (an in-focus nucleus reads
@@ -8863,7 +8863,7 @@ page says that instead of drawing.
   says whether positions are drift-corrected.
 
   On a whole-volume run the Tracking page measures in three dimensions where the run recorded the Z step and the pixel size:
-  Path, Net, Speed and the displacement curve include the Z travel in µm, the cell inspector gains a **Z position** row
+  Path, Net, Speed and the displacement curve include the Z travel in µm, the **Cell details** panel gains a **Z position** row
   (`12.5 µm (plane 6 of 11)`, or `plane 6 of 11 · Z step not recorded`; on a dataset cut to fewer planes, `of 11` counts the planes acquired, and it is left out when that count is not known), and the status line says when 3-D distances could not
   be computed (the run's own reason) and, when drift was corrected, that `Drift is corrected in X and Y only.` These distances use the pixel size and Z step the run recorded, so a pixel size corrected in the dataset afterwards reaches a whole-volume run's page when the tracking step runs again. A pixel size typed in Analyze scales the page's micrometre lengths too, in 2-D and whole-volume runs alike, because the page uses the pixel size the tracking step recorded.
 - **Table** — one row per track: well, field, track, parent, lineage, generation, first and last time, frames, start, fate,
@@ -8916,11 +8916,11 @@ window of its own, one at a time. Which editor the **Correct tracks** button lea
 **Display** page, section **Corrections**: *All-Well* (the default, which needs nothing installed) or *Motile Tracker*. The other
 is always in the menu.
 
-**What you see.** The whole field, one frame at a time. The window takes about 95% of the screen. One toolbar row runs along the top. From the left it names the field and the frame on show (*02h00m · 5 / 12*: the frame's time, then which frame of how many), says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*; the dot beside it is green just after a save and turns grey a moment later), and then holds the tools in two joined groups, **Mask** (Draw, Redraw, Erase cell, Merge) and **Links** (Link, Cut, Remove from tracks, Swap parents), each tool with its key letter inside its button and the armed one highlighted; then **Undo** and **Redo**; and at the right end a **View ▾** menu, which chooses the layout of the three frames and how the outlines are colored. On a window too narrow for the whole row, the group titles *MASK* and *LINKS* are left out first, and on a narrower one the key letters too; each tool's tooltip still names its key. Under the toolbar are the three frames, then the lineages, then a bar with the step buttons, *02h00m · 5 / 12* again and a slider. The cell inspector runs the window's whole height on the right, like the Properties sidebar, and ends with the auto-advance switch and the jump buttons on one line. The cell inspector and the lineages along the bottom each fold from a thin handle on their own edge: the inspector's on its left edge, the lineages' on their top edge; the handle stays when the panel is folded, and a click on it brings the panel back. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
+**What you see.** The whole field, one frame at a time. The window takes about 95% of the screen. One toolbar row runs along the top. From the left it names the field and the frame on show (*02h00m · 5 / 12*: the frame's time, then which frame of how many), says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*; the dot beside it is green just after a save and turns grey a moment later), and then holds the tools in two joined groups, **Mask** (Draw, Redraw, Erase cell, Merge) and **Links** (Link, Cut, Remove from tracks, Swap parents), each tool with its key letter inside its button and the armed one highlighted; then **Undo** and **Redo**; and at the right end a **View ▾** menu, which chooses the layout of the three frames and how the outlines are colored. On a window too narrow for the whole row, the group titles *MASK* and *LINKS* are left out first, and on a narrower one the key letters too; each tool's tooltip still names its key. Under the toolbar are the three frames, then the lineages, then a bar with the step buttons, *02h00m · 5 / 12* again and a slider. The **Cell details** panel runs the window's whole height on the right, like the Properties sidebar, and ends with the auto-advance switch and the jump buttons on one line. The Cell details panel and the lineages along the bottom each fold from a thin handle on their own edge: the Cell details panel's on its left edge, the lineages' on their top edge; the handle stays when the panel is folded, and a click on it brings the panel back. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
 
-**Keys work wherever you clicked last.** After pressing a jump button, *Copy values* or the auto-advance switch, the Left and Right keys still step the frame, and the tools' letters, **T**, **V**, **P** and the jump digits still work; only a box you type into keeps its keys. **Esc never closes the editor**: it cancels what is waiting or half drawn, then disarms the armed tool, then lets a pinned cell go, then does nothing. Close the window with its title bar. The middle frame has the keyboard when the window opens. Tab moves through the window: the tools, the middle frame, the inspector and its jumps, then the band and the frame bar.
+**Keys work wherever you clicked last.** After pressing a jump button, *Copy values* or the auto-advance switch, the Left and Right keys still step the frame, and the tools' letters, **T**, **V**, **P** and the jump digits still work; only a box you type into keeps its keys. **Esc never closes the editor**: it cancels what is waiting or half drawn, then disarms the armed tool, then lets a pinned cell go, then does nothing. Close the window with its title bar. The middle frame has the keyboard when the window opens. Tab moves through the window: the tools, the middle frame, the Cell details panel and its jumps, then the band and the frame bar.
 
-**The notice and the messages.** A notice over the middle frame (under it when **All equal** puts the frames in two rows) says what is waiting on you: what the armed tool wants next, or a question to confirm. With no tool armed it says what to do next: *Hover a cell to read it, click it to pin it, or pick a tool to edit.* Clicking a cell with no tool armed pins it: the inspector and the side frames keep reading it (its parent and daughters outlined) wherever the pointer goes, and the notice says *Cell 3 is pinned. Esc or a click on empty space lets it go.* Stepping to another frame lets it go too. It is always there and always two lines high, so the pictures do not move when you arm a tool or its sentence changes; a longer sentence ends in … and its tooltip holds all of it. When something waits for you to confirm it (a Merge, a Swap, or a Link that would cut a link), the notice turns amber, says what will happen, and shows one **Confirm** button; Enter confirms too, and the notice ends with *Esc cancels*. What has already happened is a short message at the window's lower right that goes by itself a few seconds later, the newest replacing the one before: green for a saved edit, an undo or a redo (*Merged cells 3, 4 into 3. Cell 4 was removed.*), amber for something refused (*There is no cell there.*), red for a save that failed, and grey for the rest, such as what a jump found.
+**The notice and the messages.** A notice over the middle frame (under it when **All equal** puts the frames in two rows) says what is waiting on you: what the armed tool wants next, or a question to confirm. With no tool armed it says what to do next: *Hover a cell to read it, click it to pin it, or pick a tool to edit.* Clicking a cell with no tool armed pins it: the Cell details panel and the side frames keep reading it (its parent and daughters outlined) wherever the pointer goes, and the notice says *Cell 3 is pinned. Esc or a click on empty space lets it go.* Stepping to another frame lets it go too. It is always there and always two lines high, so the pictures do not move when you arm a tool or its sentence changes; a longer sentence ends in … and its tooltip holds all of it. When something waits for you to confirm it (a Merge, a Swap, or a Link that would cut a link), the notice turns amber, says what will happen, and shows one **Confirm** button; Enter confirms too, and the notice ends with *Esc cancels*. What has already happened is a short message at the window's lower right that goes by itself a few seconds later, the newest replacing the one before: green for a saved edit, an undo or a redo (*Merged cells 3, 4 into 3. Cell 4 was removed.*), amber for something refused (*There is no cell there.*), red for a save that failed, and grey for the rest, such as what a jump found.
 
 **The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
 edit, larger, in the middle (every picture has the image's own shape, so nothing is padded with empty bars, and the side frames take the room the middle one leaves). Zoom (the wheel, over any of the three), scrolling and **dragging the middle frame with the mouse** move all three together, and stepping moves the whole strip. The side frames draw cells at the same size as the middle frame, so beside a large middle frame they show the part of the field around the cell you have picked or are hovering, with its relatives (or around the middle of what the middle frame shows, when you are reading no cell), and their title ends with what they are centred on, for example *around cell 3*. A title too long for its frame drops whole words (the side's name first) rather than being cut in the middle of one; hover it to read all of it. A press that moves less than the system's drag distance (about 10 pixels) is still a click, so a tool's click lands where the button went down; a longer one pans. Hover a cell, or
@@ -8948,17 +8948,17 @@ right over the slider, label both. Its top line is the key: the number of lineag
 editing, and two small triangles under the axis mark the frames before and after it. Each row's track number stands at its left. A branch is drawn in the colors
 the pictures outline its cells in, so a track that starts with no parent or ends with no daughter shows a cyan or red end, and in **Track** color mode each
 branch takes its track's color. A branch that does not divide ends in a mark in its own color that says why: ▶ present at the end, □ left the field, × lost,
-| before a gap (the Lineage view's marks). A small ring on a branch marks a cell you edited in this window, at that cell's own frame (the edits the inspector lists
+| before a gap (the Lineage view's marks). A small ring on a branch marks a cell you edited in this window, at that cell's own frame (the edits the Cell details panel lists
 under *Edits to this cell*); hovering it says *edited here*. The cell you have picked (or jumped to) has its branch drawn thicker in blue and its track number
 highlighted, and its lineage is scrolled into view. **Click a branch** to go to that frame with that cell picked, as a jump does; this
 only navigates, even with Link armed. Hover a branch to read the cell, track and time. Scroll the wheel over the band to see more lineages. Every correction you
 save redraws it at once. The handle on its top edge folds it and gives its height back to the pictures; the editor opens with it the way you
 left it.
-Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the cell
-inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line on the lineage
+Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the Cell
+details panel's **Cells by link state** rows, each with a small square in its state's color; with the Cell details panel folded it is one line on the lineage
 band's top line, after the band's own key (beside the slider while the band is folded), which also names the ghosts of lost cells while the frame shows one and the previous frame's
-outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the
-inspector. A linked cell, the usual case, is outlined in a quiet light grey, so the three problem colors and divisions stand out. Every outline reads at 3:1 or more on the dark frame, and the division's magenta at 4.5:1:
+outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the Cell
+details panel. A linked cell, the usual case, is outlined in a quiet light grey, so the three problem colors and divisions stand out. Every outline reads at 3:1 or more on the dark frame, and the division's magenta at 4.5:1:
 
 | Outline | Meaning |
 |---|---|
@@ -8987,12 +8987,12 @@ so the colour is never the only signal.
 | Swap parents | S | Click two cells of this frame that have different parents, then press **Confirm** in the notice or Enter: each takes the other's parent. It saves what cutting both cells and linking each to the other's parent by hand saves, as one edit. A cell with no parent, or two cells with the same parent, is refused with the reason. The side frames outline the parents and daughters of **both** picked cells, each marked with the cell it belongs to ("3 (of 5)"), and once two are picked each parent says which cell it would take ("3 (of 5) → 4") |
 
 The bar under the frames holds the step arrows, the frame's time and number (*02h00m · 5 / 12*) and the slider, as wide as the pictures' column (so the lineages above have the same time
-axis). At the foot of the inspector, on one line, are the **Auto-advance after link** switch and the jumps **Orphans · 1** (cells with no parent), **Ends · 3** (cells with no daughter) and **Splits · 2** (divisions): each names how
-many of its kind the whole field holds, whatever frame is on show, and its tooltip says where it goes, what the count counts (*The count is of the whole field: 2 divisions.*) and names its key (**1**, **2**, **3**). The inspector's frame summary counts divisions two other ways, and says which: **In a division** under *Cells by link state* counts the cells on this frame in a division (a mother where she divides, each daughter where she appears), and **Divisions ahead** under *Problems ahead* counts the divisions from this frame to the end of the field. When the line is too narrow for all of them the switch is the first to move under the line's **⋯** button (a ticked entry there while it is on; choosing it turns the switch on or off), then the last jump; at the inspector's usual width all three jumps stay on the line and only the switch is under the **⋯**. With the inspector folded the line moves to the right end of the slider's row, and back when the inspector opens. Each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in a message how many and which. The step buttons' tooltips name their keys, ← and →.
+axis). At the foot of the Cell details panel, on one line, are the **Auto-advance after link** switch and the jumps **Orphans · 1** (cells with no parent), **Ends · 3** (cells with no daughter) and **Splits · 2** (divisions): each names how
+many of its kind the whole field holds, whatever frame is on show, and its tooltip says where it goes, what the count counts (*The count is of the whole field: 2 divisions.*) and names its key (**1**, **2**, **3**). The Cell details panel's frame summary counts divisions two other ways, and says which: **In a division** under *Cells by link state* counts the cells on this frame in a division (a mother where she divides, each daughter where she appears), and **Divisions ahead** under *Problems ahead* counts the divisions from this frame to the end of the field. When the line is too narrow for all of them the switch is the first to move under the line's **⋯** button (a ticked entry there while it is on; choosing it turns the switch on or off), then the last jump; at the panel's usual width all three jumps stay on the line and only the switch is under the **⋯**. With the panel folded the line moves to the right end of the slider's row, and back when the panel opens. Each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in a message how many and which. The step buttons' tooltips name their keys, ← and →.
 
 The window can be made smaller, but not so small that the frame being edited drops below about 300 pixels; with room to spare across, the three frames sit in the middle of their space rather than at its left.
 
-The **cell inspector** is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked or pinned, or
+The **Cell details** panel is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked or pinned, or
 the pointer resting on one while none is pinned (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
 its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
 analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
@@ -9002,7 +9002,7 @@ alone. **Copy values**, at the foot of the column, puts them on the clipboard. V
 fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame, headed *This frame*: how many cells are in each link state, each
 row with its color's square (press the state's name to go to the first of them, **Next** for the others, **Frame summary** to come back); the cells
 lost since the previous frame, under *Lost after 01h30m* (the previous frame's time), each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
-cells with no daughter and divisions lie from here to the end of the field (the jumps at the foot of the inspector go to them); and how many edits you have
+cells with no daughter and divisions lie from here to the end of the field (the jumps at the foot of the Cell details panel go to them); and how many edits you have
 made and that they are saved. Every count stands at the right edge of the column. With two cells
 picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell. Each picked cell has its own block of rows under its name (*Cell 32*: state, track, area, parent), so the view fits the column whole however many cells a merge takes.
 
@@ -9220,15 +9220,24 @@ their scope controls are greyed (`Not available while side views are shown.`); t
 one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
 
 **Inspect cell (a dataset measured as a whole volume).** Right-click a nucleus on Segmentation, right-click a tile in the Cell
-Browser and choose **Inspect cell**, or press **Inspect cell** in the Scatter cell popup, and the inspector's Detail tab shows that
-cell in three dimensions. A phone has no right-click, so there the Scatter cell popup's button is the way in. A right-click on a
-dataset of 2-D images does what it always did (it picks the nucleus), and such a dataset offers no Inspect cell.
+Browser and choose **Inspect cell**, press **Inspect cell** in the Scatter cell popup, or focus a cell and press **Inspect cell**
+on the Cell Browser's band (beside **Generate**; it is shown only while a cell is focused), and the inspector's Detail tab shows
+that cell in three dimensions. On a phone a right-click exists only as the remote-desktop viewer's own gesture (a press and hold,
+or a two-finger tap), which nothing on the screen tells you about, so the visible ways in there are the Scatter cell popup's
+button and the Cell Browser's **Inspect cell**, which is in the page's ⚙ Controls sheet. A right-click on a dataset of 2-D images
+does what it always did (it picks the nucleus), and such a dataset offers no Inspect cell.
+
+On a whole-volume dataset, a right-click on a nucleus in Segmentation's **Edit** mode (the include / exclude editing) opens the
+inspector on it too, rather than excluding it; a left-click still excludes or includes the nucleus as before.
 
 The card shows, top to bottom: the cell's crop cut through its centre (XY, XZ and YZ, the Z stretched to true scale where the run
 recorded the plane spacing); a surface drawn from its measured mask, labelled with its scale bar (*Scale bar: 5 µm*), that you turn
 by dragging it (or with **⟲** / **⟳**, 45° a press; **Reset view** returns it); the area of the cell on each plane it occupies (a
-plane it skips is named, never drawn as zero); and the values the run wrote for it: its volume, the planes it spans, its centre
-plane and each channel's mean, then the brightness the picture is drawn in, in the Scatter popup's words (*Brightness: the shared
+plane it skips is named, never drawn as zero); and, under *Values from the run*, the values the run wrote for it: its volume, the planes it spans, its
+centroid in Z (*Centroid (Z)*: in µm where the run knew the plane spacing, otherwise as a plane number such as *plane 5.6*) and
+each channel's mean. Below them the card says which plane the XY cut is on (*XY cut on plane 3, the centre of the mask drawn.*):
+that plane is the viewer's choice, worked out from the mask on show, so after a correction it can differ from the run's centroid.
+Then comes the brightness the picture is drawn in, in the Scatter popup's words (*Brightness: the shared
 GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell*). **Show neighbours** draws the cells that touch
 it as a faint wireframe (they are hidden while you drag, so the cell turns smoothly, and drawn again when you let go).
 **Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
@@ -9236,21 +9245,28 @@ Stage divides the same field out of every plane as the side views do; if the fie
 it and the card, the status line and the strips say *Shown without the flat field: it could not be built.*).
 
 The card follows the cell you focus anywhere in the app: while it is on the Detail tab, picking another cell on Segmentation, in the
-Cell Browser, on the Scatter Plot or on the track shows that cell, read at the Stage and brightness the page has then, with the
-channels of the dataset that is open. Opening another dataset empties the card.
+Cell Browser, on the Scatter Plot or on the track shows that cell. It follows the page as well while it is shown: changing the
+**Stage** reads the cell again at the new Stage, changing the channel's brightness (its LUT) draws the cell again in the new window
+at once, and a channel added to or removed from the dataset appears in or leaves the **Channel** list. While another pick holds the
+Detail tab the card reads nothing; it catches up when it is shown again. Opening another dataset empties the card.
 
 On a tracked dataset **‹** and **›** step the card along the cell's track (*Frame 3 of 12*); a timepoint where the track has no cell
 says so, and the card says *Track ends at t …* on a track's last frame only when that is before the movie's last timepoint. A step
 onto a cell no longer in the segmentation says so and keeps the buttons, so you can step back. **Back** returns the tab to what it
 held. **Show in Scatter** takes you to the Scatter Plot with the cell ringed, and the card stays on the Detail tab there (with no
 Back: what it replaced belonged to the page you left). If the Scatter was drawing one point per well it is switched to one point per
-cell and the status line says so; a cell the plot does not draw is named (filtered out, or its well is not selected).
+cell and the status line says so; a cell the plot does not draw is named (filtered out, or its well is not selected), as is a cell whose id is not a number
+(*This cell's id is not a number, so Scatter cannot find it.*).
 
 **Save to Saved Plots** files the picture, drawn without the *Drag to turn* hint and without the track's line, at the angle you
-turned it to. **Restore** in Saved Plots opens the card on that cell at that angle, channel and *Show neighbours*, and changes
-nothing else: your gates and selections stay as they are. The PowerPoint export places the saved picture as it was saved (a mask
-corrected since then shows on the slide only once you save the cell again); the headless report redraws it from the cell's current
-mask, and a cell that is no longer in the segmentation is reported, not drawn. On a phone the surface is turned by the buttons
+turned it to, together with the channel, the Stage and the brightness window the picture was actually read and drawn at (if you
+change the Stage and save before the card has read the cell again, the record names the Stage of the picture you saved, not the
+page's new one). **Restore** in Saved Plots opens the card on that cell at that angle, channel and *Show neighbours*, even when that
+cell is already on show, and changes nothing else: your gates and selections stay as they are. The PowerPoint export always places
+the saved picture as it was saved and never redraws it, so export stays fast (a mask corrected since then shows on the slide only
+once you save the cell again; a saved picture that somehow has no vector copy is placed as its PNG). The headless report redraws
+it from the cell's current mask at the saved angle, channel, Stage and brightness window, and a cell that is no longer in the
+segmentation is reported, not drawn. On a phone the surface is turned by the buttons
 only, so a swipe still scrolls the sheet, and the whole card scrolls with the sheet.
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
@@ -10247,7 +10263,7 @@ python allwell_report.py --dataset /data/plate-01 --output /reports/plate-01
 
 draws every saved plot of a dataset from its **current** data — the same as
 pressing Restore on each — without opening a window (a saved Cell Inspector figure is redrawn from the cell's current mask at the
-saved angle, channel and Stage; a cell no longer in the segmentation is listed in the manifest with the reason and not drawn), and
+saved angle, channel, Stage and brightness window; a cell no longer in the segmentation is listed in the manifest with the reason and not drawn), and
 writes:
 
 ```

@@ -1088,3 +1088,145 @@ def test_the_canvas_is_pinned_to_the_drawings_height_and_grows_with_a_line(world
     assert card.canvas.minimumHeight() == pinned(first)
     card.next_btn.click()                                                   # the gap's sentence is one more line
     assert card._drawn["height_in"] > first and card.canvas.minimumHeight() == pinned(card._drawn["height_in"])
+
+
+# ── round 3: the card follows the page; what is filed is what was read ──────────────────────────────────────────
+
+def _dapi(world, monkeypatch):
+    """A DAPI stack unlike the GFP one (the corrected-stack numbers), served for ``dapi``; returns it."""
+    import tifffile
+
+    from review.data import frame_load
+    from review.data import image_discovery as D
+
+    dapi = world.mask_path.parent / "A01_DAPI_F001_0.tif"
+    stack = _corrected_stack()
+    tifffile.imwrite(dapi, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    real = frame_load.load_well_channel
+
+    def scan(ctx, cache, well, chan_lower, **kw):
+        got = real(ctx, cache, well, chan_lower, **kw)
+        return {("F001", "0"): D.ImgRef(disk_path=dapi)} if chan_lower == "dapi" else got
+
+    monkeypatch.setattr(frame_load, "load_well_channel", scan)
+    world.ctx.state.image_view.set_lut("dapi", *LUT_0_100)
+    return stack
+
+
+def _xz(card):
+    return np.asarray(card._drawn["triplet"]["xz"].images[0].get_array())
+
+
+def test_restoring_the_cell_already_on_show_draws_it_in_the_saved_channel_and_angle(world, monkeypatch):
+    """The record names the cell on show, with DAPI (not the default GFP) and a turned angle: the picture must follow, not
+    only the controls (the focus moves nowhere, so nothing else would read it again)."""
+    from types import SimpleNamespace
+
+    from review.core.frame_render import lut_to_u8, tint_rgb
+    from review.features.saved_plots.controller import restore_saved_plot
+
+    stack = _dapi(world, monkeypatch)
+    card = _open(world)
+    assert card._loaded.data.channel == "gfp" and (card.st.azim, card.st.elev) != (30.0, 55.0)
+    params = {**_PARAMS_OF_CELL_1, "channel": "dapi", "azim": 30.0, "elev": 55.0}
+    rec = SimpleNamespace(id="i3", title="Cell 1", tab="Cell Inspector", params=params, thresholds={}, summary="", copied_from="")
+    _stored(world, monkeypatch, rec)
+    restore_saved_plot(world.ctx, "i3")
+    _until(world, lambda: card._loaded is not None and card._loaded.data.channel == "dapi", "the cell was read in DAPI")
+    assert card.channel_box.currentText() == "dapi"
+    assert np.array_equal(_xz(card), tint_rgb(lut_to_u8(stack[:, 20, 2:50], *LUT_0_100), (255, 255, 255)))
+    ax = card._drawn["surface"]
+    assert (ax.azim, ax.elev) == (30.0, 55.0)
+
+
+def test_a_stage_change_while_the_card_is_shown_reads_the_cell_again_and_the_saved_stage_is_the_one_read(world):
+    import tifffile
+
+    from review.core.frame_render import lut_to_u8, tint_rgb
+    from review.data import image_discovery as D
+
+    stack = _corrected_stack()
+    tifffile.imwrite(world.tophat_path, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    world.ctx.state.review_image.image_source = "raw"
+    card = _open(world)
+    world.ctx.state.review_image.image_source = "corrected"                 # the page's Stage moves; nothing announces it
+    assert card.params()["stage"] == "raw"                                  # a Save now files the Stage the picture was read at
+    _until(world, lambda: card._loaded is not None and card._loaded.stage == "corrected", "the cell was read at the new Stage")
+    assert np.array_equal(_xz(card), tint_rgb(lut_to_u8(stack[:, 20, 2:50], *LUT_0_100), (255, 255, 255)))
+    assert card.params()["stage"] == "corrected"
+
+
+def test_a_brightness_change_draws_the_loaded_cell_again_without_reading_it(world, monkeypatch):
+    from review.core.frame_render import lut_to_u8, tint_rgb
+    from review.features.cell_inspector import worker
+
+    card = _open(world)
+    reads = []
+    real = worker.load
+    monkeypatch.setattr(worker, "load", lambda *a, **k: reads.append(1) or real(*a, **k))
+    loaded = card._loaded
+    world.ctx.state.image_view.set_lut("gfp", 0, 50)
+    _until(world, lambda: card._loaded.data.window == (0, 50), "the card took the page's new window")
+    stack = np.stack([np.full((H5, W5), k, np.uint16) for k in range(5)])
+    for k in range(5):
+        stack[k][DISC5] = 10 * (k + 1)
+    assert np.array_equal(_xz(card), tint_rgb(lut_to_u8(stack[:, 20, 2:50], 0, 50), (255, 255, 255)))
+    assert reads == [] and card._loaded.data.intensity is loaded.data.intensity
+    assert card.params()["window"] == [0.0, 50.0]
+
+
+def test_a_channel_added_to_the_dataset_appears_in_the_cards_channel_box(world):
+    card = _open(world)
+    world.ctx.state.channel.fluor_channels = ["gfp", "rfp"]
+    _until(world, lambda: "rfp" in [card.channel_box.itemText(i) for i in range(card.channel_box.count())], "rfp was offered")
+    assert card.channel_box.currentText() == "gfp"
+
+
+def test_the_card_does_not_follow_the_page_while_another_pick_holds_the_detail_tab(world):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+
+    world.ctx.state.review_image.image_source = "raw"
+    card = _open(world)
+    svc.show_detail(world.ctx, QLabel("another page's pick", world.window), "Cell")
+    request = card.st.request
+    world.ctx.state.review_image.image_source = "corrected"
+    world.ctx.state.image_view.set_lut("gfp", 0, 50)
+    world.qtbot.wait(3 * 400)
+    assert card.st.request == request and card._loaded.stage == "raw" and card._loaded.data.window != (0, 50)
+
+
+@pytest.mark.parametrize(("params", "want"), [
+    ({"window_rule": "auto", "window": [3.0, 9.0]}, None),                  # automatic: worked out again from the crop
+    ({"window_rule": "shared", "window": [3.0, 9.0]}, (3.0, 9.0)),          # the window the picture was drawn in
+    ({"window_rule": "shared", "window": "junk"}, "page"),
+    ({}, "page"),                                                           # saved before the window was recorded
+])
+def test_a_saved_inspector_is_drawn_again_in_the_window_it_was_saved_in(params, want):
+    from review.features.cell_inspector import collect, controller
+
+    got = controller.saved_window(params)
+    assert got is collect.PAGE_WINDOW if want == "page" else got == want
+
+
+def test_the_report_draws_a_saved_inspector_in_its_saved_window_not_the_pages(world, monkeypatch):
+    from review.features.cell_inspector import controller, renderer
+
+    world.ctx.state.image_view.set_lut("gfp", 0, 50)
+    rec, filed = _save_through_the_button(world, monkeypatch)
+    assert filed["params"]["window"] == [0.0, 50.0]
+    world.ctx.state.image_view.set_lut("gfp", 0, 100)                       # the page moved on since
+    drawn = []
+    real = renderer.export
+    monkeypatch.setattr(renderer, "export", lambda inp: drawn.append(inp) or real(inp))
+    _png, _svg, reason = controller.render_saved(world.ctx, rec)
+    assert reason == "" and drawn[0].data.window == (0, 50)
+
+
+def test_show_in_scatter_says_when_a_cells_id_is_not_a_number(world, monkeypatch):
+    from review.features.scatter import controller as sc
+
+    _scatter(world, monkeypatch, [("A01", "F001", "0", 1)])
+    assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", "x7", default=None) == sc.NO_CELL_ID

@@ -169,7 +169,7 @@ def _draw_areas(fig, areas: ic.PlaneAreas, centre_number: int | None) -> None:
 
 
 def _sentences(inp: InspectorInputs) -> list[str]:
-    """The numbers row's sentences under the values: where the XY cut is (the viewer's choice, so not a run value), the
+    """The numbers row's sentences under the values: that the run has no row for the cell (when it has none), where the XY cut is (the viewer's choice, so not a run value), the
     brightness rule (the Scatter popup's words), the field edge, the track stepper's line and any extra."""
     from review.data.cell_crop import window_sentence
 
@@ -178,7 +178,8 @@ def _sentences(inp: InspectorInputs) -> list[str]:
     data = inp.data
     brightness = [window_sentence(data.window_rule, data.channel)] if data.window_rule else []
     centre = [n for n in (ic.centre_note(data),) if n]
-    said = centre + brightness + ([ic.EDGE_NOTE] if data.at_edge else []) + list(inp.track_lines) + list(inp.extra)
+    missing = [] if data.row else [ic.NO_RUN_ROW]          # first, so it sits under the heading it explains
+    said = missing + centre + brightness + ([ic.EDGE_NOTE] if data.at_edge else []) + list(inp.track_lines) + list(inp.extra)
     return [line for sentence in said for line in textwrap.wrap(sentence, _WRAP_CHARS) or [""]]
 
 

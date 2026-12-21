@@ -9259,12 +9259,17 @@ Stage divides every plane by the one field the side views use for that stack, bu
 considered, so a run limited to a range of planes gets the field of that range; if the field could not be built, the planes are drawn without
 it and the card, the status line and the strips say *Shown without the flat field: it could not be built.*).
 
-The card follows the cell you focus anywhere in the app: while it is on the Detail tab, picking another cell on Segmentation, in the
-Cell Browser, on the Scatter Plot or on the track shows that cell. It follows the page as well while it is shown: changing the
+The card follows the cell you focus: while it is on the Detail tab, picking another cell on Segmentation, in the Cell Browser or
+along its track shows that cell. A pick on the Scatter Plot is the exception: it shows the Scatter popup on the Detail tab in the
+card's place, as it always has, and the popup's **Inspect cell** brings the card back with that cell. A cell you focus while the card
+is not shown is read when the card is shown again, not before. It follows the page as well while it is shown: changing the
 **Stage** reads the cell again at the new Stage, changing the channel's brightness (its LUT) draws the cell again in the new window
 at once (a change made while the cell is still being read waits for that read and is drawn in the last window you set, without
 reading the cell again), and a channel added to or removed from the dataset appears in or leaves the **Channel** list. While another pick holds the
-Detail tab the card reads nothing; it catches up when it is shown again. Opening another dataset empties the card.
+Detail tab the card reads nothing; it catches up when it is shown again. **Save view** and **Show in Scatter Plot** are greyed out
+while there is nothing to save or no cell to show, and their tooltips say why. A cell the run's table has no row for (one added by a
+correction since the run) is still drawn, and the figure and the card both say *The run's table has no row for this cell …, so no
+values are shown.* Opening another dataset empties the card.
 
 On a tracked dataset **‹** and **›** step the card along the cell's track (*Frame 3 of 12*); a timepoint where the track has no cell
 says so, and the card says *Track ends at t …* on a track's last frame only when that is before the movie's last timepoint. A step

@@ -280,6 +280,9 @@ def centre_note(data: CellData) -> str:
 CENTROID = "Centroid (Z)"
 CENTRE_NOTE = "XY cut on plane {plane}, the centre of the mask drawn."
 RUN_VALUES = "Values from the run"
+#: Said under *Values from the run* (and on the card's line) when the run's table has no row for the cell: a cell a correction
+#: made since the run, or one the table does not list. Without it the empty heading would read as a cell measured with nothing.
+NO_RUN_ROW = "The run's table has no row for this cell (added by a correction since the run, or not in the table), so no values are shown."
 EDGE_NOTE = "Cut at the field edge"
 TRACK_NO_CELL = "No cell at t {tp}."
 TRACK_ENDS = "Track ends at t {tp}."

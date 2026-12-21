@@ -19269,7 +19269,13 @@ its input.
   `inspector_view.CellInspectorCard` to the inspector's Detail tab through `inspector_service.show_detail` (with `fill`) and focuses
   the cell (`cell_focus.set_focused_cell`); a call with a saved view (Restore) shows the cell again even when it is the one on show,
   so the saved channel and angle reach the picture and not only the controls. The card follows the focus: it listens for
-  `focused_cell_changed` and, while it is the Detail tab's widget, shows the focused cell; on `dataset_loaded` it drops what it held.
+  `focused_cell_changed`, remembers the cell as pending and reads it one event-loop turn later only if the card is then shown, so
+  a Scatter pick, whose popup takes the Detail tab in the same turn (`scatter/cell_viewer_view.open_scatter_cell_viewer`), costs
+  the card no read; a pending cell is read on `showEvent`. On `dataset_loaded` it drops what it held and what was pending. **Save
+  view** and **Show in Scatter Plot** are disabled, with `NOTHING_TO_SAVE` / `NO_CELL_SHOWN` as tooltips, until there is a drawn
+  cell / a cell (`_refresh_commands`). A cell with no row in the run's table says `inspector_compute.NO_RUN_ROW` on the figure
+  (`renderer._sentences`) and on the card (`_standing`, which also keeps the flat-field shortfall through a later Show in Scatter
+  Plot); the row is found by `domain.image_identity.cell_row_mask`, which compares field and timepoint normalised.
   It follows the page too (Q203), by polling, because nothing announces a Stage or LUT change (`review_image.image_source` and
   `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `inspector_view.FOLLOW_MS`
   compares `_page_view()` (the Stage, the channel list from `cell_crop.popup_channels`, the chosen channel's shared window) with
@@ -19282,7 +19288,8 @@ its input.
   page's value at save time, so a record always describes the picture saved. **Back** gives the tab back what it held, lent the way it was (`Inspector.tabFilled`). **Show in Scatter Plot** calls
   `scatter.show_cell` (`features/scatter/controller.py`: focus the cell, bring up the Scatter Plot, switch a per-well plot to one
   point per cell and say so with `SWITCHED_TO_CELLS`, redraw, paint the focus ring, and answer `NOT_PLOTTED` when no ring was
-  drawn); the page change gives the Detail tab to the Scatter's page, so the card lends itself again with no Back.
+  drawn, or `PLOT_HELD`, without redrawing, while `plots_held` holds every plot through a load or gating pass, whose own redraw
+  rings the focused cell); the page change gives the Detail tab to the Scatter's page, so the card lends itself again with no Back.
   `collect.read_cell` reads through the shared readers (`cell_crop.volume_site`, `cell_crop.padded_box`,
   `volume_mask.label_stack`, `frame_load.field_stack`, `dataset_dims.dataset_scale`, and the run's row by
   `image_identity.cell_row_mask`, the lookup Tracking's `track_of` uses too; its *lut* is the page's shared window by default,

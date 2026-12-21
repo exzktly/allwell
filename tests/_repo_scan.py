@@ -154,7 +154,12 @@ def parse_text(source: str, filename: str = "<unknown>") -> ast.Module:
     """The parsed module for repository *source* text, from the same per-process cache as :func:`parse_source`.
 
     For a guard that is handed a file's text rather than its path — usually because its own bite test hands it
-    synthetic text too. The tree is shared: read it, never mutate it."""
+    synthetic text too. The tree is shared: read it, never mutate it.
+
+    Known gap: this knows only the text, not where it came from, so ``parse_text(path.read_text())`` on a file under
+    ``tests/`` is cached, which ``parse_source`` and ``parse_source_transient`` deliberately do not do (2,100 such files
+    are ~860 MB). No caller does it today; a guard that reads ``tests/`` files must go through ``parse_source`` or
+    ``parse_source_transient`` with the path."""
     return _parse_text(source, filename)
 
 
@@ -179,7 +184,7 @@ def parse_source(path: Path | str) -> ast.Module:
     """
     path = Path(path)
     if _is_a_test_file(path):
-        # A file under tests/ is never kept: 2,100 of them are ~860 MB of trees, and eight guards walk them all.
+        # A file under tests/ is never kept: 2,100 of them are ~860 MB of trees, and eleven tests in ten files each walk them all.
         return parse_source_transient(path)
     return _parse_text(path.read_text(encoding="utf-8"), str(path))
 

@@ -29798,13 +29798,25 @@ help while `qtbot` still holds the app).
    a second tree of the whole application, about 650 MB held by the worker for
    the life of the process (`tests/test_the_fast_lane_stays_fast.py::test_a_file_read_as_text_gets_the_tree_parse_source_holds`).
    **A file under `tests/` is the exception: it is never kept.** The suite's own
-   2,100 files are about 860 MB of syntax trees, and eight guards walk all of
+   2,100 files are about 860 MB of syntax trees, and eleven tests in ten files
+   (`test_track_feature_removable`, `test_zstack_public_fetch`,
+   `test_no_invented_app_attributes`, `test_the_fast_lane_stays_fast`,
+   `test_a_double_click_leaves_no_button_down` twice,
+   `test_no_test_clears_the_application_sheet`, `test_frozen_ctx_guardrail`,
+   `test_process_microscopy_facade`, `test_no_patch_misses_its_target`,
+   `test_remote_runner_facade`, `test_stale_app_attrs`) each walk all of
    them, so a cached copy stayed resident in a worker for every file that ran
    after it. `parse_source` therefore parses a path under `tests/` on every call
    and holds nothing, and `parse_source_transient(path)` is the explicit form
    for a guard that reads a `tests/` file once in one pass: it returns the
    cached tree when one is held (the application tree) and otherwise parses
-   without caching. A guard that reads the same trees twice keeps them in a
+   without caching. That costs about 70 s of parsing across the lane against
+   about 8 s when the trees were shared once per worker, roughly 40 to 60 s of
+   extra worker time spread over the shards, and buys about 800 MB less peak
+   memory per worker; memory was chosen over time because the failure seen was a
+   worker killed by the OOM killer at 8.1 GB. `parse_text` knows only text, so
+   `parse_text(path.read_text())` on a `tests/` file is still cached; a guard
+   that reads `tests/` files goes through a path. A guard that reads the same trees twice keeps them in a
    local dict for the length of the call rather than in the process
    (`tests/test_plotting_facades_are_frozen.py::_reaches`). The application
    tree stays cached. `tests/test_the_fast_lane_stays_fast.py::test_no_tree_of_a_file_under_tests_stays_resident_however_it_is_parsed`

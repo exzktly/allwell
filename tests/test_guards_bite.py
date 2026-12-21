@@ -8398,4 +8398,11 @@ def test_a_cached_parse_of_a_file_under_tests_is_seen_as_resident(monkeypatch):
     try:
         assert survives() is True
     finally:
-        _repo_scan._TREES.pop(target.read_text(encoding="utf-8"), None)
+        # Both maps hold the tree strongly: _TREES by its text, _SHARED (the walk replay) by its id.
+        held = _repo_scan._TREES.pop(target.read_text(encoding="utf-8"), None)
+        if held is not None:
+            _repo_scan._SHARED.pop(id(held), None)
+            alive = weakref.ref(held)
+            del held
+            gc.collect()
+            assert alive() is None, "this test left its tree resident"

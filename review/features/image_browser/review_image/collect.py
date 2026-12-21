@@ -294,18 +294,24 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     return _flatfield_apply(ctx, cache[key])
 
 
-def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, *, wait: bool = False):
+def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
     """``(field, pending)``: the field for the view, built off the GUI thread (CLAUDE.md §5).
 
     A cached field, or one needing no estimate, comes back at once with ``pending`` false. Otherwise the build starts on a
     worker (``core.worker_bridge.run_off_thread``, once per key however often the page redraws meanwhile), the status line says
-    ``Building flat-field preview…``, ``(None, True)`` is returned and the caller draws the frame without a field; when the
-    build lands the entry is cached, the status line is set from it and ``on_ready()`` repaints.
+    ``Building flat-field preview…``, ``(None, True)`` is returned and the caller draws the frame without a field.
 
-    Only the caller that started a build is called back: a redraw that asks again while it builds is drawn by the first
-    caller's repaint. A caller that draws nothing until the field lands (the Cell Browser holds its page) passes *wait*, and its
-    *on_ready* is kept and called when the build lands, whoever started it. A build that lands after a dataset load calls no one
-    (``clear_caches`` drops the waiters with the build)."""
+    Every caller that is told ``pending`` has its *on_ready* kept, whoever started the build: the XY image, the side views' strips
+    and the Cell Browser's held page may all be waiting on one build, and each must hear when it ends. A caller that asks again
+    while the build runs is kept once (:func:`_same_callback`: the same function over the same captured objects), so a page
+    that redraws ten times during a build repaints once when it lands. Each kept *on_ready* is called once the build ends:
+
+    * when it lands, after the entry is cached and the status line is set from it;
+    * when it fails, after the failure is cached and said (the field is ``None``, so asking again draws the raw frame);
+    * when it lands after a dataset load or rescan (``clear_caches``) dropped it: nothing is cached or said for the old
+      dataset, and the caller asks again against the new one (its next ask starts that dataset's own build).
+
+    A callback that raises is logged and does not stop the others."""
     immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well)
     if immediate is not None:
         return immediate[0], False
@@ -323,18 +329,26 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, *, w
             pipeline_info=dataset.pipeline_info, data_dir=getattr(dataset, "data_dir", None))))
         generation = ri.flatfield_generation
         ri.flatfield_building.add(key)
+        # This build's own list: ``clear_caches`` drops the state's reference with the build, and the callers in it are still
+        # called when the dropped build ends, so none is left waiting for a build no one will finish.
+        waiters: list = []
+        ri.flatfield_waiters[key] = waiters
 
         def _landed(entry):
             if bridge in ri.flatfield_bridges:
                 ri.flatfield_bridges.remove(bridge)
-            if generation != ri.flatfield_generation:
-                return        # another dataset's: its field is neither cached under this key nor drawn nor said
-            ri.flatfield_building.discard(key)
-            ri.flatfield_field_cache[key] = entry
-            _flatfield_apply(ctx, entry)
-            on_ready()
-            for waiter in ri.flatfield_waiters.pop(key, ()):
-                waiter()
+            if generation == ri.flatfield_generation:
+                ri.flatfield_building.discard(key)
+                ri.flatfield_field_cache[key] = entry
+                if ri.flatfield_waiters.get(key) is waiters:
+                    del ri.flatfield_waiters[key]
+                _flatfield_apply(ctx, entry)
+            # else: another dataset's build; its field is neither cached under this key nor drawn nor said
+            for waiter in list(waiters):
+                try:
+                    waiter()
+                except Exception:
+                    swallowed("a flat-field caller's on_ready")
 
         def _failed(message):
             _landed((None, str(message)))
@@ -342,26 +356,49 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, *, w
         bridge = run_off_thread(lambda: _estimate_flatfield(snapshot, mode, chan, tp, jobs, blanks),
                                 on_done=_landed, on_failed=_failed)
         ri.flatfield_bridges.append(bridge)
-    elif wait:
-        ri.flatfield_waiters.setdefault(key, []).append(on_ready)
+    waiters = ri.flatfield_waiters.setdefault(key, [])
+    if not any(_same_callback(on_ready, kept) for kept in waiters):
+        waiters.append(on_ready)
     _flatfield_say(ctx, "Building flat-field preview…")
     return None, True
 
 
-def flatfield_for_strips(ctx, channel: str, tp, well, on_ready, *, wait: bool = False) -> tuple:
+def _same_callback(a, b) -> bool:
+    """Whether two *on_ready* callbacks are one caller asking twice: the same object, or the same function (one ``lambda``
+    written once in the source) over the same captured objects. A page's redraw makes a fresh ``lambda: repaint(ctx)`` each
+    time, and those are one caller; two pages' lambdas, or one page's over two different contexts, are two. A bound method is
+    one caller with the same method of the same object (a fresh bound-method object each time it is read, equal to the last)."""
+    if a is b or a == b:
+        return True
+    fa, fb = getattr(a, "__func__", a), getattr(b, "__func__", b)
+    if getattr(a, "__self__", None) is not getattr(b, "__self__", None):
+        return False
+    ca, cb = getattr(fa, "__code__", None), getattr(fb, "__code__", None)
+    if ca is None or ca is not cb:
+        return False
+    cells_a, cells_b = fa.__closure__ or (), fb.__closure__ or ()
+    if len(cells_a) != len(cells_b):
+        return False
+    try:
+        return all(x.cell_contents is y.cell_contents for x, y in zip(cells_a, cells_b))
+    except ValueError:          # an empty cell: a closure over a name not yet bound
+        return False
+
+
+def flatfield_for_strips(ctx, channel: str, tp, well, on_ready) -> tuple:
     """``(token, field, per_plane, pending)``: what the side-views strips divide each raw plane by on the flat-field Stage, so a strip
     shows the pixels the XY image shows (``review.domain.side_views.flatfielded`` does the dividing, on a worker).
 
     *token* names the field, for the strips' cache key: it changes when the method, its blank(s) or the built field do. A
     ``gaussian`` field is estimated from each plane itself (*per_plane*, no field here); ``none`` is no correction; the cached
     methods come from :func:`flatfield_field_async`, the one build the XY image shares, so *pending* is true while it is being built
-    (*on_ready* runs when it lands; with *wait* also when another caller started the build, :func:`flatfield_field_async`)."""
+    (*on_ready* runs when the build ends, whoever started it, :func:`flatfield_field_async`)."""
     _immediate, key, mode, _chan, _blanks = _flatfield_setup(ctx, channel, None, tp, well)
     if mode in ("", "none"):
         return ("none",), None, False, False
     if mode == "gaussian":
         return ("gaussian",), None, True, False
-    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready, wait=wait)
+    field, pending = flatfield_field_async(ctx, channel, None, tp, well, on_ready)
     return ("field", key, id(field)), field, False, bool(pending)
 
 

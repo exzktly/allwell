@@ -544,7 +544,7 @@ def _cb_ctx(source, tile_mode=tc.PLANES, use_tophat=False):
     st.tile_mode, st.use_tophat, st.channels_on = tile_mode, use_tophat, ["gfp"]
     st.divide_flat = source == "flatfield"           # the Stage as Generate froze it
     ctx = SimpleNamespace(runtime=SimpleNamespace(cell_browser=SimpleNamespace(state=st)),
-                          state=SimpleNamespace(review_image=SimpleNamespace(image_source=source)))
+                          state=SimpleNamespace(review_image=SimpleNamespace(image_source=source, flatfield_generation=0)))
     return ctx, st
 
 
@@ -721,6 +721,74 @@ def test_a_page_held_for_a_build_that_fails_loads_raw_and_says_so(qtbot, page, m
     assert [_green(sq) for sq in tile.squares] == [30, 40, 50, 60, 70, 80, 90]
     label = ctx.widgets.get("_cell_browser_count_label").text()
     assert C.FLAT_FAILED in label and C.FLAT_APPLIED not in label
+
+
+def _held_build(page, monkeypatch):
+    """A real flat-field build of the Segmentation page's, held on its worker until the returned event is set."""
+    import threading
+    from types import SimpleNamespace
+
+    from review.features.image_browser.review_image import collect
+
+    ctx, w = page
+    release = threading.Event()
+    field = _stepped_field(w)
+    monkeypatch.setattr(collect, "_estimate_flatfield", lambda *a, **k: (release.wait(10), (field, ""))[1])
+    ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "basic"}
+    ctx.state.preview = SimpleNamespace(fluor={("F001", "0"): w.raw})
+    ctx.state.review_image.image_source = "flatfield"
+    return ctx, w, release, collect
+
+
+def test_every_caller_of_one_build_is_called_once_when_it_lands(qtbot, page, monkeypatch):
+    # The XY image starts the build and redraws twice while it runs (a fresh lambda each time, one caller); the side views and a
+    # caller that raises ask too. Each is called once, the raising one stopping no other.
+    ctx, _w, release, collect = _held_build(page, monkeypatch)
+    calls: list = []
+
+    def boom():
+        calls.append("boom")
+        raise RuntimeError("a caller's repaint failed")
+
+    for _redraw in range(3):
+        assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: calls.append("xy")) == (None, True)
+    assert collect.flatfield_for_strips(ctx, "gfp", "0", "A01", boom)[3] is True
+    assert collect.flatfield_for_strips(ctx, "gfp", "0", "A01", lambda: calls.append("side"))[3] is True
+    release.set()
+    qtbot.waitUntil(lambda: len(calls) == 3, timeout=20000)
+    qtbot.wait(50)
+    assert calls == ["xy", "boom", "side"]
+    assert ctx.state.review_image.flatfield_waiters == {} and ctx.state.review_image.flatfield_field_cache
+
+
+def test_two_callers_over_different_objects_are_two_callers():
+    from review.features.image_browser.review_image.collect import _same_callback
+
+    def maker(sink):
+        return lambda: sink.append(1)
+
+    a, b = [], []
+    assert _same_callback(maker(a), maker(a)) and not _same_callback(maker(a), maker(b))
+    assert not _same_callback(lambda: a.append(1), lambda: a.append(1)), "two lambdas written apart are two callers"
+    assert _same_callback(a.append, a.append) and not _same_callback(a.append, b.append)
+
+
+def test_a_dataset_load_during_the_build_calls_back_and_drops_the_old_page(qtbot, page, monkeypatch):
+    # The build a dataset load drops still ends for its callers, so no one waits for ever; nothing of the old dataset is cached,
+    # and the Cell Browser's held page (the old dataset's cells) is not loaded against the new one.
+    ctx, _w, release, collect = _held_build(page, monkeypatch)
+    painted: list = []
+    assert collect.flatfield_field_async(ctx, "gfp", None, "0", "A01", lambda: painted.append("xy")) == (None, True)
+    st = ctx.runtime.cell_browser.state
+    _choose(ctx, "planes")
+    ctx.widgets.get("_cell_browser_generate_btn").click()
+    assert st.flat_waiting is not None
+    ctx.state.review_image.clear_caches()
+    release.set()
+    qtbot.waitUntil(lambda: painted == ["xy"], timeout=20000)
+    qtbot.wait(100)
+    assert st.flat_waiting is None and st.loaded == 0 and ctx.runtime.cell_browser.grid.count() == 0
+    assert ctx.state.review_image.flatfield_field_cache == {}
 
 
 # ── what the squares are drawn with ────────────────────────────────────────────────────────────────────────────────

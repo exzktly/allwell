@@ -149,8 +149,8 @@ class ReviewImageState:
     #: delivers). The sentence the flat-field preview last put on the status line, so only that sentence is cleared.
     flatfield_building: set = field(default_factory=set)
     flatfield_bridges: list = field(default_factory=list)
-    #: What to call when a build in ``flatfield_building`` lands, for callers that asked while another caller's build was in
-    #: flight and draw nothing until it lands (``flatfield_field_async(..., wait=True)``): cache key -> callbacks.
+    #: Every caller told a build in ``flatfield_building`` is pending, called when it ends (lands, fails or is dropped by a
+    #: dataset load): cache key -> the build's own list of callbacks (``collect.flatfield_field_async``).
     flatfield_waiters: dict = field(default_factory=dict)
     flatfield_status: str = ""
     #: Bumped by :meth:`clear_caches` (a dataset load or rescan): a build that started before it lands on nothing.

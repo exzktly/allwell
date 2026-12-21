@@ -480,8 +480,8 @@ def flat_plans(ctx, cells, resume) -> dict | None:
     (``review_image.collect.flatfield_for_strips``, which the side views use too). Only the flat-field Stage, only raw planes, only
     the strip and side-view tiles: a Centre plane tile is the image the page asks for as before.
 
-    ``None`` while a field is still being built: the page is held (*resume*, kept as ``st.flat_waiting``) and *resume* runs when it
-    lands, so no tile is drawn undivided and unsaid. A field that cannot be built sets ``st.flat_failed`` (as does a field the loader
+    ``None`` while a field is still being built: the page is held (*resume*, kept as ``st.flat_waiting`` with the dataset generation
+    it was held for) and *resume* runs when the build ends, so no tile is drawn undivided and unsaid. A field that cannot be built sets ``st.flat_failed`` (as does a field the loader
     could not divide out, ``flat_refused``), and a page the loader divided sets ``st.flat_applied`` (``flat_divided``); the count
     line says both, and both stay set for the gallery (only Generate and a redraw of every tile clear them), since the tiles they
     describe stay on the page. The Stage is the one frozen at Generate (``st.divide_flat``)."""
@@ -492,23 +492,28 @@ def flat_plans(ctx, cells, resume) -> dict | None:
     pending = False
     for well, tp in sorted({(c.well, str(c.tp_token)) for c in cells}):
         for channel in st.channels_on:
-            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx), wait=True)
+            token, field, per_plane, wait = flatfield_for_strips(ctx, channel, tp, well, lambda: _flat_ready(ctx))
             pending = pending or wait
             if field is not None or per_plane:
                 plans[(well, tp, channel)] = (field, per_plane)
             elif token and token[0] == "field" and not wait:
                 st.flat_failed = True
     if pending:
-        st.flat_waiting = resume
+        # Kept with the dataset it was held for: a build a dataset load drops still calls back, and this page is the old one's.
+        st.flat_waiting = (ctx.state.review_image.flatfield_generation, resume)
         return None
     return plans
 
 
 def _flat_ready(ctx) -> None:
-    """A flat-field a page waited for was built: load the page."""
+    """A flat-field build a page waited for ended: load the page, unless a dataset load came in between (the build ends then
+    too, ``review_image.collect.flatfield_field_async``), when the held page is the old dataset's and is dropped."""
     st = ctx.runtime.cell_browser.state
-    resume, st.flat_waiting = st.flat_waiting, None
-    if resume is not None:
+    held, st.flat_waiting = st.flat_waiting, None
+    if held is None:
+        return
+    generation, resume = held
+    if generation == ctx.state.review_image.flatfield_generation:
         resume()
 
 

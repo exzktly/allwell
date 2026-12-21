@@ -19223,7 +19223,7 @@ its input.
 - **Side views on the Segmentation page.** A checkable *Side views* button on the tool row (none for a dataset of 2-D images; disabled with
   the Z bar's `ONE_PLANE` sentence for a field of one plane) swaps the image's scroll area for one matplotlib canvas
   (`review/core/side_views_figure.py`, Qt-free, in `core` so the Tracking film and Batch Export can draw it too) holding the page's own
-  composed image (`base_rgb`), an XZ strip under it and a YZ strip beside it, sharing its scales. `review/domain/side_views.py` makes
+  composed image (`base_rgb`), an XZ strip under it and a YZ strip beside it, sharing its scales. On a phone the corner text sits inside the XZ strip, and `_wrap_into` breaks its lines (measured with the figure's own renderer) when the strip, as wide as a narrow image, is narrower than a sentence. `review/domain/side_views.py` makes
   the cuts (`side_cuts`: *Cut through the crosshair*, or *Max over the shown region*) from the field's whole raw stack
   (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; the Stage's own stack where it holds the raw member's
   planes, else the raw one, so the strips show what the XY image shows; read and assembled, with the label stack, off the UI thread by

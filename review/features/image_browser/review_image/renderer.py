@@ -434,7 +434,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
             import pipeline.flatfield as _ffc
             field, flatfield_pending = flatfield_field_async(
                 ctx, str(state.channel.active_image_channel or ""), fluor_arr, tp, well,
-                lambda: refresh_review_image_ctx(ctx))
+                lambda: refresh_review_image_ctx(ctx), "page.xy")
             fluor_arr = _np.asarray(_ffc.apply_flatfield(fluor_arr, field), dtype=_np.float32)
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the

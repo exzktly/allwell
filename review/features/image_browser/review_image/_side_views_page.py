@@ -271,7 +271,7 @@ def _flat_plan(ctx, f: _Fields) -> tuple:
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
     channel = str(ctx.state.channel.active_image_channel or "")
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx))
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx), "page.strips")
 
 
 def _on_flat_ready(ctx) -> None:

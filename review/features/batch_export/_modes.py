@@ -21,6 +21,7 @@ MODES: tuple[tuple[str, str, str, str | None], ...] = (
     ("scatter_cells", "Scatter Plot", "cells", None),
     ("scatter_agg", "Scatter Plot", "aggregate", None),
     ("nanowell", "Nanowells", "", "Nanowells"),
+    ("side_views", "Segmentation", "side views", "Segmentation"),
 )
 
 

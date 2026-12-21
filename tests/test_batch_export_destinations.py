@@ -540,7 +540,7 @@ def test_each_mode_writes_its_own_deck(tmp_path):
                          mode_key=key).deck_name
         for key in keys
     }
-    assert len(names) == len(keys) == 6, names
+    assert len(names) == len(keys) == 7, names
 
 
 # ── the gallery ─────────────────────────────────────────────────────────────

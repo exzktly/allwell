@@ -344,6 +344,15 @@ def open_nanowell_batch_export_shim(ctx) -> None:
     _switch_to_batch_export_tab(ctx, "nanowell")
 
 
+def open_side_views_batch_export_shim(ctx) -> None:
+    """Switch Batch Export tab to the inline Side views export builder."""
+    if not ctx.state.dataset.well_paths:
+        QMessageBox.warning(ctx.window, "No data",
+                            "Load data before opening Side views Batch Export.")
+        return
+    _switch_to_batch_export_tab(ctx, "side_views")
+
+
 def open_batch_export_shim(ctx) -> None:
     if not ctx.state.dataset.well_paths:
         QMessageBox.warning(ctx.window, "No data", "Load data before opening Batch Export.")

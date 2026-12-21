@@ -525,6 +525,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_remote_dialog_defects.py": "Audit U4, U5, U9, U10, U11, U14, U15, U16 — the Manage Remotes dialogs",
     "test_remote_dialogs_follow_the_design_language.py": "The Manage Remote Servers dialogs and the windows under them: title, cards, one primary, the foot (#1375)",
     "test_remote_env_readiness.py": "A remote env is ready when the bootstrap's install did not fail and the pipeline's modules import",
+    "test_a_stop_does_not_strand_a_fetched_wells_marker.py": "A Stop between a well's output and its settings marker must not leave it marked unknown (tracker H20)",
     "test_remote_fetch_freshness.py": "A remote run has to prove it replaced the output it was told to replace",
     "test_remote_fetch_verification.py": "What a remote run's fetched output must prove before the remote copy goes",
     "test_remote_incremental.py": "Client-side incremental split for remote runs",

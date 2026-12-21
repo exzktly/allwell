@@ -812,6 +812,12 @@ WALK_EXEMPT = {
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
                                             "set_focus and the real viewer (choices, typed range, bad text)",
+    "review.features.cell_inspector.controls": "the inspector card's Channel and Show neighbours, built with the card, "
+                                               "which appears on the Detail tab only once a cell is inspected; "
+                                               "tests/test_cell_inspector_app.py chooses a channel through the real "
+                                               "combo (the cell is read again in it) and turns the switch on and off "
+                                               "(the neighbours are meshed, drawn and hidden), and a restore checks "
+                                               "the switch shows the saved value",
     "review.features.tracking.editor_frame_bar_view": "one switch spec (Auto-advance after link) in the track "
                                                       "editor's own window, not a Review page, so no page walk "
                                                       "reaches it; tests/test_tracking_editor_header.py presses it "
@@ -1022,3 +1028,4 @@ def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables
 
 
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.cell_inspector.", SPEC_PAGES, WALK_EXEMPT)

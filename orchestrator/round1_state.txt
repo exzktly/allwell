@@ -588,3 +588,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [16:56] USER confirmed Q210 keep excluding, Q211 run's field, Q212 page range, 'Show in Scatter Plot'. Tracker on stage3.
 [17:21] R17b ACCEPT -> merged into stage3 c971bccba, row done. H21 REJECT (7 findings) -> reviewer aa2d8b0c resumed as fixer in worktree h21fix; then fresh Opus review. R30, R31 reviews still running.
 [17:25] R30 REJECT (2 blocking: no-row cell silent; scatter pick doc vs behaviour; +9). My ruling on #2 per Q203/Q208: popup keeps Detail tab, docs corrected, card reads only while shown. Reviewer ae7efa6d resumed as fixer.
+[17:40] USER: send a push notification (PushNotification) for every update on the table's work: R31 verdict, H21/R30 fix done, their review verdicts, stage3 lane, merge to pr-next, PR #1419 push and CI result.

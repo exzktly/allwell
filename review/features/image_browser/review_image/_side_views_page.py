@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+import weakref
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,6 +57,15 @@ _DEFAULT_SENTENCE = re.compile(r"^Showing channel .*? with included cell boundar
 
 BUTTON_TIP = ("Show the XZ and YZ views through a crosshair: an XZ strip under the image and a YZ strip beside it. "
               "Click the image to move the crosshair.")
+
+
+def _weakly(obj):
+    """A callable returning *obj* while it lives: a weak reference, or *obj* itself for an object that cannot be weakly referred to
+    (a test's ``SimpleNamespace`` context; the app's ``ViewerContext`` can)."""
+    try:
+        return weakref.ref(obj)
+    except TypeError:
+        return lambda: obj
 
 
 # ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -115,12 +125,21 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
         with swallow("Side views: redrawing after the mode changed failed", level=logging.WARNING):
             redraw(ctx)
 
+    # The form registry keys its callables weakly on ``note_item``, so the callable may hold neither it (its own key: the entry
+    # would never be dropped) nor the context, which reaches it through the widget registry; either kept a closed shell alive
+    # for the process (tests/test_a_closed_shell_is_freed.py).
+    note_ref, ctx_ref = weakref.ref(note_item), _weakly(ctx)
+
     def phone_form(phone: bool) -> None:
-        ri.side_phone = bool(phone)
-        note_item.setVisible(bool(phone) and ri.side_views)
-        if ri.side_views:
+        held, live = note_ref(), ctx_ref()
+        if held is None or live is None or not shiboken6.isValid(held):
+            return
+        state = live.state.review_image
+        state.side_phone = bool(phone)
+        held.setVisible(bool(phone) and state.side_views)
+        if state.side_views:
             with swallow("Side views: redrawing for the phone form failed", level=logging.WARNING):
-                redraw(ctx)
+                redraw(live)
 
     btn.toggled.connect(toggled)
     mode.currentIndexChanged.connect(mode_changed)

@@ -711,12 +711,29 @@ def test_a_page_held_for_the_segmentation_pages_build_is_divided_when_it_lands(q
     assert C.FLAT_APPLIED in label and C.FLAT_FAILED not in label
 
 
-def test_a_page_held_for_a_build_that_fails_loads_raw_and_says_so(qtbot, page, monkeypatch):
-    # The real estimate: on a whole-volume run the Segmentation page cannot read a frame to build a ``basic`` field from, so the
-    # build fails, and the page still loads, raw, saying why.
+def test_a_page_held_for_the_real_basic_build_of_a_whole_volume_run_is_divided_by_it(qtbot, page, monkeypatch):
+    # The real estimate on a whole-volume run: the Segmentation page reads the plate's frame as the run does (the mean of the
+    # considered planes, ``pipeline.empty_well._load_image_source``) and builds the ``basic`` field from it; the held page is then
+    # divided by that field, square for square, and says so.
+    from pipeline.empty_well import _load_image_source
+    from pipeline.flatfield import estimate_basic_flatfield
+    from pipeline.zstack import ZSpec
     from review.features.image_browser.review_image import collect
 
-    ctx, _w = _xy_builds_first(qtbot, page, monkeypatch, collect._estimate_flatfield)
+    ctx, w = _xy_builds_first(qtbot, page, monkeypatch, collect._estimate_flatfield)
+    frame = _load_image_source(w.raw.disk_path, ZSpec.from_block(ctx.state.dataset.pipeline_info["z"]), blank=False)
+    field = estimate_basic_flatfield([frame])
+    wanted = [_green(sq) for sq in tl.compose_cell_strip(w.ctx, w.descriptor(SHAPED), ["gfp"], False, _flat_cache(w, field),
+                                                         lut_by_channel=LUT).squares]
+    assert wanted != [30, 40, 50, 60, 70, 80, 90], "the fixture's field must change the picture, or the test measures nothing"
+    tile = ctx.runtime.cell_browser.grid.itemAt(0).widget().tile
+    assert [_green(sq) for sq in tile.squares] == wanted
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert C.FLAT_APPLIED in label and C.FLAT_FAILED not in label
+
+
+def test_a_page_held_for_a_build_that_fails_loads_raw_and_says_so(qtbot, page, monkeypatch):
+    ctx, _w = _xy_builds_first(qtbot, page, monkeypatch, lambda *a, **k: (None, "the frames do not give a flat-field"))
     tile = ctx.runtime.cell_browser.grid.itemAt(0).widget().tile
     assert [_green(sq) for sq in tile.squares] == [30, 40, 50, 60, 70, 80, 90]
     label = ctx.widgets.get("_cell_browser_count_label").text()

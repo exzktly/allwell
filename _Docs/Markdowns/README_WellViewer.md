@@ -9792,7 +9792,8 @@ actually looks like at the single-cell level.
   you press **Generate** again, so **Load next** never mixes divided and undivided tiles. *Centre plane* tiles are not divided.
   While that field is still being built the page waits (the status line says so, and **Generate** stays pressable) rather
   than draw undivided planes, and a field that cannot be built is said after the count. On a dataset measured as a whole
-  volume the *basic* and *empty well* flat fields cannot be built yet, so there only the *gaussian* one divides. A channel whose image lacks some of the planes a
+  volume the *basic* and *empty well* fields are built as the run built them, from frames reduced by the mean of their
+  planes (a phase channel's at its own sharpest plane). A channel whose image lacks some of the planes a
   tile shows is said there too (`GFP has no image on planes 3, 7.`) and its squares on those planes are black.
   Under *Planes strip* the count adds "each tile shows the planes the cell occupies, plus one either side." on the count's line,
   after a `·`, in place of the line that says the tiles show each cell's centre plane. Clicking a tile, a

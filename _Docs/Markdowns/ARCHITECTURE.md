@@ -29797,6 +29797,20 @@ help while `qtbot` still holds the app).
    that read a repository file and parsed it under the default name once made
    a second tree of the whole application, about 650 MB held by the worker for
    the life of the process (`tests/test_the_fast_lane_stays_fast.py::test_a_file_read_as_text_gets_the_tree_parse_source_holds`).
+   **A file under `tests/` is the exception: it is never kept.** The suite's own
+   2,100 files are about 860 MB of syntax trees, and eight guards walk all of
+   them, so a cached copy stayed resident in a worker for every file that ran
+   after it. `parse_source` therefore parses a path under `tests/` on every call
+   and holds nothing, and `parse_source_transient(path)` is the explicit form
+   for a guard that reads a `tests/` file once in one pass: it returns the
+   cached tree when one is held (the application tree) and otherwise parses
+   without caching. A guard that reads the same trees twice keeps them in a
+   local dict for the length of the call rather than in the process
+   (`tests/test_plotting_facades_are_frozen.py::_reaches`). The application
+   tree stays cached. `tests/test_the_fast_lane_stays_fast.py::test_no_tree_of_a_file_under_tests_stays_resident_however_it_is_parsed`
+   holds it with a weak reference, and
+   `tests/test_guards_bite.py::test_a_cached_parse_of_a_file_under_tests_is_seen_as_resident`
+   shows that check fails for an implementation that caches.
    **The trees are shared: read them, never mutate one.** Because they
    never change, `tests/_repo_scan` also records the first `ast.walk` of each
    shared tree and replays it for later walks of that tree, in the same order —

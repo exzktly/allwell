@@ -158,6 +158,13 @@ def parse_text(source: str, filename: str = "<unknown>") -> ast.Module:
     return _parse_text(source, filename)
 
 
+_TESTS_DIR = (REPO_ROOT / "tests").resolve()
+
+
+def _is_a_test_file(path: Path) -> bool:
+    return _TESTS_DIR in path.resolve().parents
+
+
 def parse_source(path: Path | str) -> ast.Module:
     """The parsed module at ``path``, from a per-process cache.
 
@@ -166,8 +173,14 @@ def parse_source(path: Path | str) -> ast.Module:
     synthetic violations in ``test_guards_bite.py``, a snippet in a docstring —
     are one-offs with nothing to share, and go on calling ``ast.parse``
     directly.
+
+    A file under ``tests/`` is the exception to "cached": it is parsed on every call and not kept (see
+    :func:`parse_source_transient`), so no guard can leave the suite's own 860 MB of trees resident in a worker.
     """
     path = Path(path)
+    if _is_a_test_file(path):
+        # A file under tests/ is never kept: 2,100 of them are ~860 MB of trees, and eight guards walk them all.
+        return parse_source_transient(path)
     return _parse_text(path.read_text(encoding="utf-8"), str(path))
 
 

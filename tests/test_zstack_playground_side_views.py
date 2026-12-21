@@ -547,6 +547,27 @@ def test_a_drag_past_the_edge_stops_there_so_dragging_back_moves_the_region_at_o
     assert after[0] < at_edge[0] - 2, f"dragging back moved the region at once: {at_edge} -> {after}"
 
 
+def test_a_centre_kept_from_a_closer_zoom_moves_at_once_after_zooming_out(world):
+    """A centre at the edge at zoom 2 lies beyond the edge at zoom 1.5; a drag after zooming out moves the region by the
+    whole distance dragged, not by what is left after paying back the difference."""
+    w = world
+    h, wd = w.st.base_rgb.shape[:2]
+    w.st.zoom, w.st.side_centre = 2.0, (wd - 16.0, 32.0)             # the right edge at zoom 2
+    C.playground_on_change(w.ctx)
+    w.st.zoom = 1.5
+    C.playground_on_change(w.ctx)
+    w.tick()
+    at_edge = w.drawn["xy"].get_xlim()
+    assert at_edge[1] >= wd - 0.5 - 1e-6
+    begin, back = _screen(w, wd - 10, 32), _screen(w, wd - 6, 32)   # four pixels back towards the left
+    QTest.mousePress(w.canvas, Qt.LeftButton, Qt.NoModifier, begin)
+    QTest.mouseMove(w.canvas, back)
+    QTest.mouseRelease(w.canvas, Qt.LeftButton, Qt.NoModifier, back)
+    w.qtbot.wait(30)
+    moved = at_edge[0] - w.drawn["xy"].get_xlim()[0]
+    assert abs(moved - 4) <= 1, f"the region moved by the whole drag of 4 pixels, not {moved}"
+
+
 def test_a_centre_is_held_where_the_region_can_centre_on_it():
     assert sv.clamp_centre(64, 64, 2.0, (-500.0, 900.0)) == (16.0, 48.0)
     assert sv.clamp_centre(64, 64, 2.0, (20.0, 30.0)) == (20.0, 30.0)

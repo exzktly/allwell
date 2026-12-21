@@ -153,6 +153,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a417baa2890ae6420` | Re-review V5 fix round (Opus) |
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41baf963846e388f` | Phase focus metric research |
+| `agent-a41f1ac02b791509a` | R18 fresh Opus review (resumed) |
 | `agent-a41f63ee78e5ead46` | Fix R12 after review |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
 | `agent-a426e039190315062` | UX/UI design review of Z plan |

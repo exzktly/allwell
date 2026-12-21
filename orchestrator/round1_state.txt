@@ -602,3 +602,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [20:00] H21 fresh Opus review started (a796ea51) in h21rev2 at 43b207b96, merging stage3 8b481889b. Last round (Q213). Stage3 whole fast lane started at 8b481889b.
 [20:12] H21 fixer final: lane 43b207b96 21,784 passed / 1 failed (double-click, passes alone; window-leak fix not on h21 base). Its earlier lane was killed by the full disk (OSError 28), NOT self-interrupted. Fresh H21 review a796ea51 running.
 [21:07] stage3 whole fast lane at 8b481889b: 22,008 passed, 46 skipped, 0 failed (1:07:22). Double-click test passed.
+[21:23] H21 ACCEPT -> stage3 ff f56cc6de2 + tracker bfb1da4d5; H21 done. Open: W1, D3.
+[21:26] USER: 'Continue the deferred 3d viewer work' (answer to the tracker question). Plan: keep the tracker (needed for R18), W1 done, D3 moves to R18's PR; push #1419 now; R18 resumes on its own branch for its own (stacked) PR.
+[21:27] tracker W1 done, D3 deferred (60cd906f7, pr-next-wip). Gated lanes (resume) running bvsxcb107 before the #1419 push. R18 resumed: fresh Opus review a41f1ac0 in r18rev6 merging pr-next-wip; cap = this review + one fix round.

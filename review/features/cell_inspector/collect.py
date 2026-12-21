@@ -119,6 +119,11 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
         mean_columns=means, at_edge=at_edge, note=note, window=window, window_rule=rule)
 
 
+#: The card's name among a flat-field build's waiters (``review_image.collect.flatfield_field_async``): however often the card asks
+#: while the build runs, it is called back once, with the *on_ready* it gave last.
+FLAT_OWNER = "cell_inspector"
+
+
 def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:
     """``((field, per_plane, failed), pending)`` for the flat-field Stage: what each raw plane is divided by, from the one source the Segmentation
     page's side views use (the Image Browser's ``image_browser.flatfield_for_strips`` service). *pending* is true while the page's field
@@ -126,8 +131,8 @@ def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[
     builds the field on the calling thread and starts nothing on a worker, so a caller never draws an uncorrected plane for a
     corrected one. Call it on the GUI thread unless *wait*. ``(None, False)`` in a build without the Image Browser, which has no
     flat-field to apply."""
-    got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, wait=wait,
-                             default=None)
+    got = ctx.features.query("image_browser.flatfield_for_strips", ctx, channel, cell.tp, cell.well, on_ready, FLAT_OWNER,
+                             wait=wait, default=None)
     if got is None:
         return None, False
     token, field, per_plane, pending = got

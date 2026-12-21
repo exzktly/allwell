@@ -416,7 +416,8 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     canvas.setWidget(label)
     il.addWidget(canvas, 1)
     # Side views: a button on the tool row, two controls in the band, and a canvas that stands in for the image's while on.
-    build_side_views(ctx, inner_layout=il, image_canvas=canvas, tools_row=tools_row, band=ctrl, parent=inner)
+    build_side_views(ctx, inner_layout=il, image_canvas=canvas, tools_row=tools_row, band=ctrl, parent=inner,
+                     binder=binder, specs=placed("band"))
 
     # The Z bar: its own row directly under the image, above the tool row (the tool row is an OverflowRow, which would move a
     # stretching slider into its ⋯ menu). Hidden until a refresh finds the dataset holds stacks, so a dataset of 2-D images

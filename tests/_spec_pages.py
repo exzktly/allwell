@@ -530,8 +530,15 @@ def _with_stage_open(ctx):
             inspector_service.pop(ctx)
             assert inspector_panels.press(ctx.widgets.get(row)), f"the {name} page did not open"
         return open_it
+    def side_views():
+        # Follow selected cell is on the band and offered only while the side views are shown (the state the Side views
+        # button sets; the walk puts it there and refreshes, with no stack to cut).
+        ctx.state.review_image.side_views = True
+        ctx.widgets.get("_review_image_binder").refresh()
+
     return [(f"{name} open", show(row, name)) for row, name in (
-        ("_review_image_stage_btn", "Stage"), ("_review_lut_btn", "Brightness"), ("_review_colors_btn", "Colors"))]
+        ("_review_image_stage_btn", "Stage"), ("_review_lut_btn", "Brightness"), ("_review_colors_btn", "Colors"))
+            ] + [("side views shown", side_views)]
 
 
 def _as_built(name):

@@ -589,8 +589,9 @@ def _flat_world(world, monkeypatch, pending_first=False, build_fails=False):
     field = np.linspace(0.5, 2.0, H5 * W5, dtype=np.float32).reshape(H5, W5)
     calls = []
 
-    def fake(ctx, channel, tp, well, on_ready, *, wait=False):
+    def fake(ctx, channel, tp, well, on_ready, owner=None, *, wait=False):
         assert not wait, "the card waited for the field on the GUI thread"
+        assert owner == "cell_inspector", owner                              # one waiter for the card, however often it asks
         calls.append(on_ready)
         wait = pending_first and len(calls) == 1
         return ("field", 1, 1), (None if wait or build_fails else field), False, wait

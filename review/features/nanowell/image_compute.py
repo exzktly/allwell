@@ -35,6 +35,7 @@ import numpy as np
 from pipeline.nanowell_tiles import GEOMETRY_PLANE_KEY
 from review.data.frame_load import measured_read
 from review.domain.z_view import FOCUS_PLANE_KEY, ZRead, ZView, resolve
+from review.features.nanowell.cell_outline_compute import crop_outlines, well_outlines
 from review.features.nanowell.collect import cell_positions, is_volume
 
 log = logging.getLogger("review")
@@ -240,7 +241,6 @@ def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, add
     the crop's ``outlines``)."""
     if cells is None:
         return {"cells": None, "cell_rows": None}
-    from review.features.nanowell.cell_outline_compute import crop_outlines
 
     h, w = shape[:2]
     x = (cells["well_x_um"].to_numpy(dtype=float) - left_um) / um_per_px - 0.5
@@ -309,7 +309,6 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
             log.warning("Nanowells: %s could not be opened for crops: %s", archive, exc)
             why_not = f"{archive.name} could not be read ({exc})"
     held_cells: dict = {}
-    from review.features.nanowell.cell_outline_compute import well_outlines
 
     outlines = well_outlines(data, well) if hasattr(data, "cell_tables") else None
 

@@ -293,7 +293,6 @@ PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
 RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
 READING = "Reading the stack…"
 FLAT_BUILDING = "Building the flat-field…"
-FLAT_SLOW = "The flat-field is still being built; press 3-D view again once the page has drawn it."
 #: What a read is given when no flat-field is divided out (``image_browser.read_stack``'s own default).
 NO_FLAT = (None, None, False, False)
 

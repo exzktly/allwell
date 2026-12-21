@@ -23,7 +23,6 @@ import sys
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QTimer
 
 from core.safe import swallow
 from review.features.view_3d import probe_compute as pc
@@ -197,12 +196,6 @@ def max_3d(ctx) -> int:
     return int(st.max_3d_override or st.verdict.max_3d)
 
 
-#: How often, and how many times, a read waits for the flat-field the Stage divides out to be built (it is built once per field by
-#: the page's own preview, so the 3-D view looks at the cache again rather than starting a second build).
-FLAT_POLL_MS = 200
-FLAT_POLLS = 1500
-
-
 def load(ctx) -> None:
     """Read and prepare the window's target field (steps 3 of the module docstring)."""
     from review.data.dataset_dims import source_planes
@@ -221,22 +214,21 @@ def load(ctx) -> None:
         return
     win.flat_failure = ""
     win.show_message(vc.READING)
-    _when_flat_is_ready(ctx, win, src, read, 0)
+    _when_flat_is_ready(ctx, win, src, read)
 
 
-def _when_flat_is_ready(ctx, win, src, read, tries: int) -> None:
+def _when_flat_is_ready(ctx, win, src, read) -> None:
     """Start the read once the flat-field the Stage divides out is built (at once off the flat-field Stage), so the 3-D view draws
-    the pixels the XY image shows. A build that fails is said (``win.flat_failure``) and the planes are drawn as read."""
+    the pixels the XY image shows. While it is being built (once per field, shared with the page's own preview) the window waits
+    as the waiter ``("view_3d", id(win))``: the build calls it back when it lands, including after a dataset swap, and it asks
+    again (``collect.flatfield_field_async``). A build that fails is said (``win.flat_failure``) and the planes are drawn as read."""
     if not shiboken6.isValid(win) or win.src is not src:
         return                                          # another field is the target now
     plan = ctx.features.service("image_browser.flat_plan")
-    flat, failure = plan(ctx, src) if plan is not None else (vc.NO_FLAT, "")
+    flat, failure = (plan(ctx, src, lambda: _when_flat_is_ready(ctx, win, src, read), ("view_3d", id(win)))
+                     if plan is not None else (vc.NO_FLAT, ""))
     if flat[3]:
-        if tries >= FLAT_POLLS:
-            win.show_message(vc.FLAT_SLOW)
-            return
         win.show_message(vc.FLAT_BUILDING)
-        QTimer.singleShot(FLAT_POLL_MS, lambda: _when_flat_is_ready(ctx, win, src, read, tries + 1))
         return
     win.flat_failure = failure
     win.show_message(vc.READING)

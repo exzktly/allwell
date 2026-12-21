@@ -9184,8 +9184,9 @@ and the reason a build failed, both from the strips' own `flatfield_for_strips`)
 (`_side_views_page._assemble`: `frame_load.field_stack`, divided by the flat-field on the flat-field Stage, and
 `volume_mask.label_stack`) and `image_browser.included_ids` (the side views' included-cell rule). So on the flat-field Stage the
 window draws the pixels the XY image shows. The controller asks for the plan on the GUI thread before it starts the read and, while
-the field is still being built (the page's own preview builds it once per field and the window starts no second build), looks at
-the cache again every 200 ms (`controller.FLAT_POLL_MS`) up to `FLAT_POLLS` times, saying `Building the flat-field…`; a build that
+the field is still being built (once per field, shared with the page's own preview; the window starts no second build), waits as
+the build's waiter `("view_3d", id(win))` — `collect.flatfield_field_async` calls every waiter once when the build lands, after a
+dataset swap too, and the window then asks again — saying `Building the flat-field…` meanwhile; nothing polls. A build that
 failed is said under the picture and the planes are drawn as read. The raw-planes note (the Stage asks for the corrected image and the
 run kept no stack holding these planes) is `StackSource.raw_note`, the strips' own rule. µm per pixel and per plane come
 from `dataset_dims.dataset_scale`, which already gives µm between *stored* planes, so an evenly cut stack needs no correction;

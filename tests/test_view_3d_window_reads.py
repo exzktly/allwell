@@ -75,19 +75,51 @@ def test_on_the_flat_field_stage_the_window_draws_the_planes_the_xy_image_shows(
     assert not any(line.startswith("The flat-field could not") for line in _window(w).lines())
 
 
-def test_while_the_flat_field_is_built_the_window_says_so_and_reads_when_it_lands(volume_world, monkeypatch):
+def test_while_the_flat_field_is_built_the_window_waits_on_the_build_s_callback_and_reads_when_it_lands(volume_world, monkeypatch):
+    """The real build (``collect.flatfield_field_async``), held until released: the window says it is waiting, registers as the
+    build's waiter ``("view_3d", id(win))``, and reads when the build calls it back. ``QTimer.singleShot`` raises for any callable
+    of the 3-D view's (and every such call is recorded, since a raise inside a Qt slot need not reach the test), so a window that
+    polls fails here even when it also waits. Wrong implementations: a timer loop beside or instead of the waiter, a read started
+    before the field lands (draws the raw planes), or no waiter at all (nothing is ever drawn)."""
+    import threading
+
+    from PySide6.QtCore import QTimer
+
+    from review.features.image_browser.review_image import collect
+
     field = _ramp()
-    state = {"ready": False}
-    _patch_field(monkeypatch, lambda *a, **k: (field, False) if state["ready"] else (None, True))
+    gate = threading.Event()
+
+    def held(*_a, **_k):
+        gate.wait(20)
+        return field, ""
+
+    monkeypatch.setattr(collect, "_estimate_flatfield", held)
     w = _flatfield_world(volume_world, "basic")
-    canvas = _open_without_waiting(w, _passing())
-    win = _window(w)
-    _until(w, lambda: vc.FLAT_BUILDING in win.lines(), "the window says the flat-field is being built")
-    assert canvas.data is None, "nothing is read, or drawn raw, while the field is not there"
-    state["ready"] = True
+    polled = []
+    real_single_shot = QTimer.singleShot
+
+    def no_timer_for_the_3d_view(*args, **kwargs):
+        fn = args[-1] if args else None
+        if "view_3d" in str(getattr(fn, "__module__", "")):
+            polled.append(fn)
+            raise AssertionError("the 3-D view polled with a timer instead of waiting on the build")
+        return real_single_shot(*args, **kwargs)
+
+    monkeypatch.setattr(QTimer, "singleShot", no_timer_for_the_3d_view)
+    try:
+        canvas = _open_without_waiting(w, _passing())
+        win = _window(w)
+        _until(w, lambda: vc.FLAT_BUILDING in win.lines(), "the window says the flat-field is being built")
+        owners = {owner for waiters in w.ctx.state.review_image.flatfield_waiters.values() for owner in waiters}
+        assert ("view_3d", id(win)) in owners
+        assert canvas.data is None, "nothing is read, or drawn raw, while the field is not there"
+    finally:
+        gate.set()
     _until(w, lambda: canvas.data is not None, "the stack was read once the field landed")
     assert canvas.data.image[0, 0, 0] == pytest.approx(float(_raw_planes(w)[0, 0, 0]) / field[0, 0])
     assert vc.FLAT_BUILDING not in win.lines()
+    assert polled == [], "the 3-D view set a timer while it waited"
 
 
 def test_a_flat_field_that_could_not_be_built_is_said_and_the_planes_are_drawn_as_read(volume_world, monkeypatch):

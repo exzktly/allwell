@@ -134,6 +134,9 @@ def page(qtbot, world, monkeypatch):
     ctx.runtime.cell_browser.channel_chips = {"gfp": chip}
     cells = [world.descriptor(SHAPED), world.descriptor(LOW)]
     monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))
+    # The gallery's source wells are the plate selection's, which this fixture does not set: a mask edit's redraw asks them
+    # whether the edited well is one the gallery draws from.
+    monkeypatch.setattr(C, "gallery_source_wells", lambda *_a, **_k: sorted({c.well for c in cells}))
     ctx.widgets.get("_cell_browser_binder").refresh()
     return ctx, world
 

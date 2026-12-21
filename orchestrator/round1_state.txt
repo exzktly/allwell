@@ -590,3 +590,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [17:25] R30 REJECT (2 blocking: no-row cell silent; scatter pick doc vs behaviour; +9). My ruling on #2 per Q203/Q208: popup keeps Detail tab, docs corrected, card reads only while shown. Reviewer ae7efa6d resumed as fixer.
 [17:40] USER: send a push notification (PushNotification) for every update on the table's work: R31 verdict, H21/R30 fix done, their review verdicts, stage3 lane, merge to pr-next, PR #1419 push and CI result.
 [18:11] USER RULING: cap = one more fix round per row (H21, R30, R31). A row rejected again is deferred to its own later PR like R18: hand-off branch with transcripts, tracker row deferred; the rest merges.
+[18:13] USER CORRECTION to Q213: each row may take one more fix+review round AFTER its pending review. If the pending review rejects: one fix round + one review. If that rejects too: defer.
+[18:16] R31 ACCEPT -> merged into stage3 bd81900cc (conflicts with R17b resolved by keeping both); check run bogax5q4e (side_views_page, tile_modes, tour, guards).
+[18:17] R31 reviewer final report received (already merged). Note: it truncated scratchpad/lane.log during pid 30487's run (record intact).

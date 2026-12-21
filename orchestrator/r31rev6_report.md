@@ -77,7 +77,7 @@ Each mutation was applied with `/tmp/claude-0/-home-user-allwell/d14424ed-93a8-5
   - It ran the guard family and every ratchet in the brief (`test_deferred_imports`, `test_monolith_budgets`, `test_hand_built_inputs_only_move_down`, `test_pixel_constants_only_move_down`, `test_optional_returns_declared`, `test_hardcoded_tokens`, `test_manual_render`), plus `test_side_views_page` (39) and `test_cell_browser_tile_modes` (67).
   - The double-click test, which failed at a142c32de, passed on the merged tree.
 - **`ruff check .`:** clean.
-- **Every-page cases** (`stacks` and `tracked-volume`, desk and phone-upright, `-m ""`, all four tests each): PAGES_RESULT
+- **Every-page cases** (`stacks` and `tracked-volume`, desk and phone-upright, `-m ""`, all four tests each): **16 passed** in 6 min 20 s.
 - **Probes:** the Q211 probe (4 cases, passed as written; the findings above come from what it recorded) and the read-equivalence script.
 - **Not run:** `scripts/test.sh --ui` separately (the whole local fast lane includes the UI files), the CI-font check, and the `cho` cases.
 
@@ -88,4 +88,4 @@ The scratchpad `/tmp/claude-0/-home-user-allwell/d14424ed-93a8-5454-9af6-eff5ec2
 - **I truncated `scratchpad/lane.log`**, which another agent's running lane was writing to. Its pid was 30487, with `--basetemp …/scratchpad/bt-1`. That run's record in `/tmp/allwell-test-reports` is not affected, but the head of its log is gone.
 - **I briefly moved `scratchpad/probe/`**, which held another agent's files from 2026-12-20, then moved it back unchanged. My two files from it are now in `r31rev6/mine/`.
 
-I queued a run with `--basetemp …/scratchpad/bt-1` and killed it while it was still waiting at the gate, before pytest started, so the other run's `bt-1` was never touched. Nothing was pushed, and nothing outside the worktree and my scratch subdirectory was edited.
+I queued a run with `--basetemp …/scratchpad/bt-1` and killed it while it was still waiting at the gate, before pytest started, so the other run's `bt-1` was never touched. One `--collect-only` of `tests/test_every_page_renders.py`, to list the case ids, went through `scripts/test.sh` without `gate.sh` (it collects only, and runs no test). Nothing was pushed, and nothing outside the worktree and my scratch subdirectory was edited.

@@ -610,3 +610,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [22:23] #1419 CI: fast lane part 2 FAILED 1 test: test_czi_scan_leaves_the_window_alive::test_a_peek_over_a_slow_share_still_gains_from_the_pool (serial 147 ms vs pooled 77 ms, ratio 1.9 < 2). Branch's only czi changes are comments; passes 3/3 locally. Plan: re-run failed jobs once after the run finishes, and comment on the PR.
 [22:33] #1419 CI: 6/7 green; re-ran failed job (czi timing ratio), commented on PR.
 [22:35] R18 review REJECT (B1 channel race, B2 strip/side tiles not ringed, B3 2 tests stale vs R30, B4 closed shell held via _view_3d_entry:59). Final fix round (Q213 cap) by reviewer a41f1ac0; then fresh review. Report scratchpad/r18rev6_report.md.
+[22:42] #1419 GREEN 7/7 at 727845db1 after re-run; mergeable clean. Waiting for user to merge.

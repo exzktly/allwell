@@ -478,10 +478,11 @@ def _on_press(ctx, event) -> None:
         ctx.runtime.playground.side_drag = None
         return
     region = drawn["layout"]
+    h, w = st.base_rgb.shape[:2]
     centre = st.side_centre
     if centre is None:
-        h, w = st.base_rgb.shape[:2]
         centre = (st.side_x if st.side_x is not None else w // 2, st.side_y if st.side_y is not None else h // 2)
+    centre = sv.clamp_centre(w, h, st.zoom, centre)                 # a centre kept from another zoom, held where it shows
     ctx.runtime.playground.side_drag = {"x": event.x, "y": event.y, "centre": tuple(centre), "scale": region["scale"], "moved": False,
                                         "data": (event.xdata, event.ydata)}
 
@@ -497,7 +498,9 @@ def _on_motion(ctx, event) -> None:
             drag["moved"] = True
             scale = max(drag["scale"], 1e-6)
             cx, cy = drag["centre"]
-            st.side_centre = (cx - dx / scale, cy + dy / scale)      # matplotlib's y grows upwards, the image's downwards
+            h, w = st.base_rgb.shape[:2] if st.base_rgb is not None else (0, 0)
+            centre = (cx - dx / scale, cy + dy / scale)              # matplotlib's y grows upwards, the image's downwards
+            st.side_centre = sv.clamp_centre(w, h, st.zoom, centre) if w and h else centre
             redraw(ctx)
         return
     canvas = ctx.widgets.get_or_none(CANVAS_KEY)

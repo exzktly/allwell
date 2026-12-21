@@ -80,6 +80,15 @@ def visible_region(width: int, height: int, zoom: float, centre: tuple[float, fl
     return Region(x0, x0 + w, y0, y0 + h)
 
 
+def clamp_centre(width: int, height: int, zoom: float, centre: tuple[float, float]) -> tuple[float, float]:
+    """*centre* held where ``visible_region`` can still centre on it at zoom *zoom*: no further than half the shown region from
+    either edge. A drag that pans past the image's edge stops there, so dragging back moves the region at once rather than
+    first paying back the distance dragged beyond the edge."""
+    region = visible_region(width, height, zoom, (width / 2, height / 2))
+    half_w, half_h = (region.x1 - region.x0) / 2, (region.y1 - region.y0) / 2
+    return (max(half_w, min(width - half_w, float(centre[0]))), max(half_h, min(height - half_h, float(centre[1]))))
+
+
 def clamp_point(x: float, y: float, width: int, height: int) -> tuple[int, int]:
     """The pixel ``(x, y)`` names, held inside a *width* x *height* image."""
     return max(0, min(width - 1, int(math.floor(x)))), max(0, min(height - 1, int(math.floor(y))))

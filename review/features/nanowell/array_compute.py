@@ -179,7 +179,7 @@ def no_value_reasons(metrics, data, well: str, timepoint: str, column: str) -> d
     cells are plainly in the image: a fold change is undefined there because its *baseline* had no cells or was not
     measurable, not because this timepoint was not counted. Empty for a column the reasons do not cover."""
     channels = list(getattr(data, "channels", ()) or ())
-    if column not in metric_kinds(channels) or column not in metrics.columns:
+    if column not in metric_kinds(channels, True) or column not in metrics.columns:
         return {}
     frame = metrics[metrics["well"] == well]
     at = frame[(frame["timepoint"] == timepoint) & frame["state"].isin(MEASURABLE)

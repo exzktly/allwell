@@ -750,7 +750,7 @@ def _render_cell(ctx, cache, cell, r, crop_tool, sz, overlay_chans, make_overlay
         # been drawn and a placeholder naming the wrong missing thing. The mask
         # doubles as the cell's representative array: it has the source shape, so
         # the crop-drag conversion and the pixel readout stay honest.
-        arr = _load_mask_array(ctx, cache, well, tp, fov)
+        arr = _load_mask_array(ctx, cache, well, tp, fov, chan)
     if arr is None:
         return None, None, False, "(no mask)" if binary_mode else missing_frame_note(ctx, chan)
     # A mask / threshold cell that can't resolve its mask is reported as such

@@ -1,4 +1,4 @@
-"""R14: a vertical drag on the image of a Z-bar page is a scroll of the page, never a step of the plane.
+"""A vertical drag on the image of a Z-bar page is a scroll of the page, never a step of the plane.
 
 Behaviour, so it is outside the UI roster (``tests/_lanes.py::UI_LANE_FILES``, which CI never runs): the pages are built by
 their real builders and held at the phone's size by ``tests/_zstack_phone_pages.py``, shared with ``test_zstack_bar_phone.py``.

@@ -52,6 +52,14 @@ if write != "none":
         cells, table = tracked(_FILE_CELLS, _FILE_FIELDS)
         record = make_record(_FILE_FIELDS, well=well)
         tt_exchange = lambda path: path.write_bytes(b"PK")
+    elif write == "mixed":      # field 001 tracked, 002 skipped, 003 failed with a traceback in its reason
+        from pipeline import track_tables as tt
+        fields = {"001": _FILE_FIELDS["001"],
+                  "002": tt.untracked_field("skipped", "too large to track: the field needs 9 MB"),
+                  "003": tt.untracked_field("failed", "RuntimeError: linker blew up\\nTraceback (most recent call last):\\n  boom")}
+        cells, table = tracked([c for c in _FILE_CELLS if c[0] == "001"], fields)
+        record = make_record(fields, well=well)
+        tt_exchange = None
     else:
         from pipeline import track_tables as tt
         fields = {"001": tt.untracked_field("skipped", "Trackastra is not installed here")}
@@ -301,11 +309,11 @@ def test_the_options_are_the_documented_dict():
                     "--track_interval_min", "30", "--track_python", "/h/python") == {
         "mode": "greedy_nodiv", "model": "ctc", "drift": False, "interval_min": 30.0, "python": "/h/python",
         "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
-        "z": _NO_Z, "phase_token": ""}
+        "z": _NO_Z, "phase_token": "", "z_step_um": None, "pixel_size_um": None}
     assert _options("--track", "ilp") == {
         "mode": "ilp", "model": "general_2d", "drift": True, "interval_min": None, "python": "",
         "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
-        "z": _NO_Z, "phase_token": ""}
+        "z": _NO_Z, "phase_token": "", "z_step_um": None, "pixel_size_um": None}
 
 
 _NO_Z = {"handling": None, "plane_index": None, "range_index": None, "step_every": None}
@@ -647,3 +655,22 @@ def test_the_shared_harness_reports_a_well_that_raised_instead_of_returning_no_f
 
     monkeypatch.setattr(pm, "process_well_zip_task", boom)
     assert run_main(monkeypatch, plate) != 0
+
+
+@pytest.mark.parametrize("z_flags", [(), ("--z_handling", "volume")], ids=["2d", "volume"])
+def test_the_script_refuses_track_with_a_nanowell_run_before_it_writes_anything(tmp_path, z_flags):
+    """``python process_microscopy.py`` with ``--nanowell_format 100um --phase_token BF --track greedy``, on a plate that is there,
+    exits 2 with that one sentence on stderr and leaves the output folder with no file in it, in a 2-D run and under
+    ``--z_handling volume`` alike: the refusal is made before the first well is touched, so no results file, record or
+    error file holds a run that was never meant to start (a refusal made after the run would leave its CSVs behind)."""
+    plate = _plate(tmp_path)
+    out = plate / "out"
+    done = subprocess.run(
+        [sys.executable, str(REPO / "process_microscopy.py"), "--input_dir", str(plate / "in"), "--output_dir", str(out),
+         "--scratch_dir", str(plate / "scratch"), "--phase_token", "BF", "--fluor_tokens", "GFP",
+         "--filename_schema", ":".join(SCHEMA), "--workers", "1", "--nanowell_format", "100um", "--track", "greedy", *z_flags],
+        capture_output=True, text=True, timeout=120, cwd=tmp_path)
+    assert done.returncode == 2, done.stderr
+    assert done.stderr.strip().splitlines()[-1] == (
+        "process_microscopy.py: error: --track cannot be combined with --nanowell_format: nanowell runs are not tracked."), done.stderr
+    assert not out.exists() or [p for p in out.rglob("*") if p.is_file()] == []

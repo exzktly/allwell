@@ -1,4 +1,4 @@
-"""A remote run keeps the user's ``cell_gating`` and the earlier Z setting, as a run on this computer does (row P14).
+"""A remote run keeps the user's ``cell_gating`` and the earlier Z setting, as a run on this computer does.
 
 Reported (P9 review): the host's auto-threshold pass wrote a fresh ``cell_gating`` into the sidecar the fetch brings
 home, and ``restore_user_blocks`` restored only blocks the fetched sidecar *lacked*, so a whole-plate remote run

@@ -1,11 +1,11 @@
-"""V9: the 3-D spot count on every surface that lists, plots or cuts it (review findings 3, 4, 7 and the 2-D hiding).
+"""The 3-D spot count on every surface that lists, plots or cuts it (review findings 3, 4, 7 and the 2-D hiding).
 
-* **Property lists** (rulings Q104 and Q105): in a dataset that is not a whole-volume run the metric ``smFISH Spots (3-D)`` is
+* **Property lists**: in a dataset that is not a whole-volume run the metric ``smFISH Spots (3-D)`` is
   *not listed* by any list; in a volume dataset the voxel count reads ``smFISH Count (voxels)`` in the band's list and in the
   Line / Bar plots' own combos too, and the 3-D spot count is greyed, with its reason, for a channel without its column.
 * **The aggregate scatter** reads the metric's own column (the stat string it is composed to must parse back to it) and cuts it
   with its own cutoff.
-* **The cutoff** (ruling Q103): ``ThreshSpots3DOn`` is a row of its own. A cell's voxels and the spots they form are tallies of
+* **The cutoff**: ``ThreshSpots3DOn`` is a row of its own. A cell's voxels and the spots they form are tallies of
   different things, so each count is judged against its own number whichever the other is set to: through the resolver every
   plot reads, through the quick-edit on the Plotting band, through the sidecar, and through the Cell Gating table's box.
 """

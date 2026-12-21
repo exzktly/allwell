@@ -18,7 +18,6 @@ that is not a script, a test, or a build artifact.
 from __future__ import annotations
 
 import ast
-from functools import lru_cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -89,7 +88,7 @@ def rel(path: Path) -> str:
 # clock — it was the second-largest cost in it, behind the widgets every test
 # used to leave behind.
 #
-# The cache is keyed on the source *text*, not on the path or its stat.
+# The cache is keyed on the source *text*, not on the path, the name it is asked for under, or its stat.
 # Reading the whole tree costs 0.026 s against 2.8 s to parse it, so re-reading
 # every time is close to free — and it is the only key that cannot go stale.
 # `tests/test_guards_bite.py` rewrites a synthetic file in place between cases;
@@ -105,10 +104,22 @@ def rel(path: Path) -> str:
 # about handing back the same object.
 
 
-@lru_cache(maxsize=None)
+_TREES: dict[str, ast.Module] = {}
+
+
 def _parse_text(source: str, filename: str) -> ast.Module:
-    tree = ast.parse(source, filename=filename)
-    _SHARED[id(tree)] = [tree, None]
+    """The one tree for this *source text*, whatever name it is asked for under.
+
+    The cache is keyed on the text alone. A name is only a label on a syntax error — no node records it — and when it
+    was part of the key, a guard that read a repository file's text and parsed it under the default name ("<unknown>") got a second, separate tree of the
+    whole application: 650 MB for the life of the worker, because ``test_figure_pref_keys`` did exactly that beside the
+    other guards' ``parse_source``. Keyed on the text, the two calls are one tree.
+    """
+    tree = _TREES.get(source)
+    if tree is None:
+        tree = ast.parse(source, filename=filename)
+        _TREES[source] = tree
+        _SHARED[id(tree)] = [tree, None]
     return tree
 
 
@@ -143,8 +154,20 @@ def parse_text(source: str, filename: str = "<unknown>") -> ast.Module:
     """The parsed module for repository *source* text, from the same per-process cache as :func:`parse_source`.
 
     For a guard that is handed a file's text rather than its path — usually because its own bite test hands it
-    synthetic text too. The tree is shared: read it, never mutate it."""
+    synthetic text too. The tree is shared: read it, never mutate it.
+
+    Known gap: this knows only the text, not where it came from, so ``parse_text(path.read_text())`` on a file under
+    ``tests/`` is cached, which ``parse_source`` and ``parse_source_transient`` deliberately do not do (2,100 such files
+    are ~860 MB). No caller does it today; a guard that reads ``tests/`` files must go through ``parse_source`` or
+    ``parse_source_transient`` with the path."""
     return _parse_text(source, filename)
+
+
+_TESTS_DIR = (REPO_ROOT / "tests").resolve()
+
+
+def _is_a_test_file(path: Path) -> bool:
+    return _TESTS_DIR in path.resolve().parents
 
 
 def parse_source(path: Path | str) -> ast.Module:
@@ -155,9 +178,29 @@ def parse_source(path: Path | str) -> ast.Module:
     synthetic violations in ``test_guards_bite.py``, a snippet in a docstring —
     are one-offs with nothing to share, and go on calling ``ast.parse``
     directly.
+
+    A file under ``tests/`` is the exception to "cached": it is parsed on every call and not kept (see
+    :func:`parse_source_transient`), so no guard can leave the suite's own 860 MB of trees resident in a worker.
     """
     path = Path(path)
+    if _is_a_test_file(path):
+        # A file under tests/ is never kept: 2,100 of them are ~860 MB of trees, and eleven tests in ten files each walk them all.
+        return parse_source_transient(path)
     return _parse_text(path.read_text(encoding="utf-8"), str(path))
+
+
+def parse_source_transient(path: Path | str) -> ast.Module:
+    """The parsed module at ``path`` for a guard that reads each file once and keeps none of them.
+
+    A tree already in the shared cache is returned as it is; any other is parsed and **not** cached, so a guard that
+    walks every file under ``tests/`` (2,100 files, 22 MB of text) holds one tree at a time and frees it, instead of
+    leaving ~860 MB of syntax trees resident in the worker for every file that runs after it. Use it only where the
+    caller looks at a tree once, in a loop, and drops it; a tree that is kept or read twice belongs in
+    :func:`parse_source`. The result is not a shared tree: it may be walked, and nothing here replays its walk."""
+    path = Path(path)
+    source = path.read_text(encoding="utf-8")
+    tree = _TREES.get(source)
+    return tree if tree is not None else ast.parse(source, filename=str(path))
 
 
 def parsed_sources(*, roots: tuple[str, ...] = PACKAGE_ROOTS,

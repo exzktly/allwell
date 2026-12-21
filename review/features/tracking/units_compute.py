@@ -6,25 +6,40 @@ and a figure name a quantity the same way. A pixel size is used only when the ac
 every timepoint and the numbers agree; a frame interval comes from :mod:`review.domain.track_time`. The two are
 independent, so micrometres with frames and pixels with hours both occur.
 
+**A whole-volume run** (``make_units(volume=True)``) adds the Z side: the micrometres between two original plane indices
+(``um_per_plane_index``, the record's own: the run derived it through ``util.acquisition_record.um_per_plane_index`` and this
+module never recomputes it), the sentence that says why distances are in X and Y only when it or the pixel size is missing,
+and the sentence that drift is not corrected in Z. They are :attr:`Units.z_notes`, which the page's status line shows, and are
+part of :attr:`Units.notes`; a 2-D run has none. When the run recorded both scales the per-track micrometre columns
+(``path_um``, ``net_um``, ``mean_step_um``, which ``review.data.track_store`` derives in three dimensions) are what
+:func:`to_display` shows, and the pixel columns otherwise. :func:`planes_text` and :func:`z_position_text` are the words of the
+table's *Planes* column and the inspector's *Z position* row.
+
 Qt-free.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
+from pipeline.zstack import plane_number
+from pipeline.zstack_cells import measured_centre_plane
 from review.domain.track_time import Interval
+from util.acquisition_record import PIXEL_SIZE_TOLERANCE, square_pixel_size_um
 
-PIXEL_TOLERANCE = 0.001           # relative: every timepoint's size, and x against y, must agree this closely
+PIXEL_TOLERANCE = PIXEL_SIZE_TOLERANCE   # relative: every timepoint's size, and x against y, must agree this closely
 
 NO_RECORD = "there is no acquisition record"
 CHANGES = "the pixel size changes between timepoints"
 NOT_SQUARE = "the pixels are not square"
 NO_TIMEPOINTS = "there are no timepoints"
+#: What the page says of a whole-volume run whose drift was corrected: Z is never registered.
+DRIFT_XY_ONLY = "Drift is corrected in X and Y only."
 
 
 @dataclass(frozen=True)
@@ -36,6 +51,13 @@ class Units:
     length: str                      # "µm" or "px"
     time: str                        # "h" or "frame"
     notes: tuple[str, ...]
+    um_per_plane_index: float | None = None   # a volume run's micrometres between two original plane indices, when stated
+    z_notes: tuple[str, ...] = ()             # the part of ``notes`` about a volume run, which the page's status line shows
+
+    @property
+    def distances_3d(self) -> bool:
+        """Whether the page's lengths are three-dimensional: the run stated both scales and the page is in micrometres."""
+        return self.um_per_plane_index is not None and self.um_per_px is not None
 
 
 def _positive(value) -> float | None:
@@ -52,7 +74,11 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
     """``(micrometres per pixel, "")`` when the record gives one size for the whole movie, else ``(None, why)``.
 
     Every timepoint must state a finite ``x`` and ``y`` above zero, all timepoints must agree within a relative
-    0.1%, and ``x`` and ``y`` must agree within 0.1%; the size is then the first timepoint's ``x``.
+    0.1%, and ``x`` and ``y`` must agree within 0.1%; the size is then the first timepoint's ``x``. The number is
+    :func:`util.acquisition_record.square_pixel_size_um`'s, the reader the tracking step records ``um_per_px`` with when no
+    size was typed; the words below only say which of the conditions failed. This is the **acquisition record's** size: the page
+    prefers the one the tracking record states (``collect._well_data``, ``track_store.record_pixel_size``), a typed one included,
+    and falls back to this only when the tracking record states none.
 
     *record_why* is the reason ``review.domain.acquisition_time.read_acquisition_record`` gave for returning no
     record; a record that exists but could not be read is thereby told apart from one that is absent, and the
@@ -60,6 +86,11 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
     """
     if record is None:
         return None, record_why or NO_RECORD
+    if not timepoints:
+        return None, NO_TIMEPOINTS
+    size = square_pixel_size_um(record, timepoints, tolerance=PIXEL_TOLERANCE)
+    if size is not None:
+        return size, ""
     entries = record.get("timepoints") or {}
     sizes: list[tuple[float, float]] = []
     for token in timepoints:
@@ -69,29 +100,43 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
         if x is None or y is None:
             return None, f"the acquisition record has no pixel size for timepoint {token}"
         sizes.append((x, y))
-    if not sizes:
-        return None, NO_TIMEPOINTS
     first_x, first_y = sizes[0]
     if any(not _agree(x, first_x) or not _agree(y, first_y) for x, y in sizes):
         return None, CHANGES
-    if any(not _agree(x, y) for x, y in sizes):
-        return None, NOT_SQUARE
-    return first_x, ""
+    return None, NOT_SQUARE
 
 
-def make_units(pixel: float | None, pixel_why: str, interval: Interval | None) -> Units:
-    """The units from a pixel size (``pixel_size_um``'s answer) and a frame interval (``frame_interval``'s)."""
+def make_units(
+    pixel: float | None, pixel_why: str, interval: Interval | None, *, volume: bool = False,
+    um_per_plane_index: float | None = None, distances_3d_reason: str | None = None,
+    drift_axes: Sequence[str] | None = None,
+) -> Units:
+    """The units from a pixel size (``pixel_size_um``'s answer) and a frame interval (``frame_interval``'s).
+
+    For a whole-volume run (*volume*), *um_per_plane_index* and *distances_3d_reason* are the tracking record's own (``None``
+    each when it states none) and *drift_axes* the axes the run corrected drift in (``None``: it corrected none). The reason is
+    said as the record wrote it; the drift sentence is said when Z is not among the axes. A 2-D run says neither, whatever it is
+    given."""
     notes: list[str] = []
     if pixel is None and pixel_why and pixel_why != NO_RECORD:
         notes.append(f"Lengths are in pixels: {pixel_why}.")
     if interval is not None and interval.uneven:
         notes.append(f"Frames are unevenly spaced; times use the median interval of {interval.hours * 60:g} min.")
+    z_notes: list[str] = []
+    if volume:
+        if distances_3d_reason:
+            z_notes.append(distances_3d_reason)
+        if drift_axes is not None and "z" not in drift_axes:
+            z_notes.append(DRIFT_XY_ONLY)
+    notes.extend(z_notes)
     return Units(
         um_per_px=pixel,
         hours_per_frame=None if interval is None else interval.hours,
         length="µm" if pixel is not None else "px",
         time="h" if interval is not None else "frame",
         notes=tuple(notes),
+        um_per_plane_index=um_per_plane_index if volume else None,
+        z_notes=tuple(z_notes),
     )
 
 
@@ -131,12 +176,21 @@ def to_display(table: pd.DataFrame, units: Units) -> tuple[pd.DataFrame, dict[st
     out = table.copy()
     length, time = header_unit(units, "length"), _duration_word(units)
     labels: dict[str, str] = {}
-    length_columns = (("path", "path_px", "Path"), ("net", "net_px", "Net displacement"))
-    for name, source, title in length_columns:
-        if source in out.columns:
+    use_3d = units.distances_3d
+    length_columns = (("path", "path_px", "path_um", "Path"), ("net", "net_px", "net_um", "Net displacement"))
+    for name, source, source_um, title in length_columns:
+        if use_3d and source_um in out.columns:
+            out[name] = out[source_um].astype("float64")          # already micrometres, in three dimensions
+            labels[name] = f"{title} ({length})"
+        elif source in out.columns:
             out[name] = out[source].astype("float64") * _factor(units, length=True, time=False)
             labels[name] = f"{title} ({length})"
-    if "mean_step_px" in out.columns:
+    if use_3d and "mean_step_um" in out.columns:
+        out["speed"] = out["mean_step_um"].astype("float64")
+        labels["speed"] = f"Speed ({header_unit(units, 'speed')})"
+        if units.hours_per_frame is not None:
+            out["speed"] = out["speed"] / units.hours_per_frame
+    elif "mean_step_px" in out.columns:
         scale = units.um_per_px if units.um_per_px is not None else 1.0
         out["speed"] = out["mean_step_px"].astype("float64") * scale
         if units.hours_per_frame is not None:
@@ -166,3 +220,29 @@ def scale_msd(values, units: Units) -> np.ndarray:
 def scale_lag(lags, units: Units) -> np.ndarray:
     """Lags in frames, in the page's time unit."""
     return np.asarray(lags, dtype="float64") * _factor(units, length=False, time=True)
+
+
+# --- the words of a volume run's Z position ------------------------------------------------------------------------
+
+
+def plane_number_of(z_index: float) -> int:
+    """The plane number (one-based, ``pipeline.zstack.plane_number``) a Z position in original plane indices lies on: a voxel
+    mean is fractional on an uneven cut, and it is rounded half up to the plane it is nearest."""
+    return plane_number(measured_centre_plane(float(z_index)))
+
+
+def planes_text(z_first: float, z_last: float) -> str:
+    """The table's *Planes* words for a track whose Z positions run from *z_first* to *z_last* (original plane indices):
+    ``6`` for one plane, ``4 to 8`` for a range, in plane numbers."""
+    first, last = plane_number_of(z_first), plane_number_of(z_last)
+    return f"{first}" if first == last else f"{first} to {last}"
+
+
+def z_position_text(z_index: float, um_per_plane_index: float | None, depth: int | None) -> str:
+    """The inspector's *Z position*: ``12.5 µm (plane 6 of 11)`` when the run stated the Z scale, ``plane 6 of 11 · Z step not
+    recorded`` when not. *depth* is the planes the dataset was acquired with (the Z bar's ``of 11``); with none known the
+    ``of 11`` is left out rather than guessed."""
+    where = f"plane {plane_number_of(z_index)}" + (f" of {depth}" if depth else "")
+    if um_per_plane_index is None:
+        return f"{where} · Z step not recorded"
+    return f"{float(z_index) * um_per_plane_index:.1f} µm ({where})"

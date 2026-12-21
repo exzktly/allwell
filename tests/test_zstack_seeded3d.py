@@ -1,4 +1,4 @@
-"""The seeded watershed of a volume (tracker row V1d): linked 3-D nuclei seed one 3-D watershed of the cytoplasm.
+"""The seeded watershed of a volume: linked 3-D nuclei seed one 3-D watershed of the cytoplasm.
 
 StarDist is not installed in the test stack, so the nuclei of each plane come through the seam the other seeded-watershed
 tests use: ``pipeline.stardist._segment_stardist_nuclei`` is replaced with the canned label image of the plane being

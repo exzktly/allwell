@@ -734,7 +734,7 @@ def full_field(timepoints, **kwargs) -> dict:
     entry.update(
         status="tracked", reason=None, drift_not_estimated=[], tiling=None, n_cells=0, n_unlinked=0,
         n_two_parent_conflicts=0, n_cells_shifted_out=0, labels_digest="0123456789abcdef0123",
-        z_planes=1, plane_index_by_timepoint=None,
+        z_planes=1, plane_index_by_timepoint=None, shape_vox=None,
     )
     return entry
 
@@ -757,6 +757,7 @@ def make_parameters() -> dict:
         "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"],
         "filename_schema": "well:fov:channel:timepoint",
         "filename_sep": "_",
+        "um_per_px": None, "um_per_plane_index": None, "distances_3d_reason": None,
     }
 
 
@@ -1015,11 +1016,12 @@ def test_the_record_has_exactly_the_documented_keys():
     }
     assert set(record["parameters"]) == {
         "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "drift_axes", "filename_schema", "filename_sep",
+        "um_per_px", "um_per_plane_index", "distances_3d_reason",
     }
     assert set(record["fields"]["001"]) == {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling",
         "n_cells", "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
-        "plane_index_by_timepoint",
+        "plane_index_by_timepoint", "shape_vox",
     }
     assert record["columns"] == tt.describe_columns()
     assert (tt.RECORD_FORMAT_VERSION, tt.TILE_MAX_CELLS, tt.TRACKS_DIR) == (2, 400, "tracks")
@@ -1030,7 +1032,7 @@ def test_an_untracked_field_has_every_key_and_the_stated_values():
     keys = {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
         "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
-        "plane_index_by_timepoint",
+        "plane_index_by_timepoint", "shape_vox",
     }
     for status in ("skipped", "failed"):
         entry = tt.untracked_field(status, "the weights are not on this host")
@@ -1038,7 +1040,7 @@ def test_an_untracked_field_has_every_key_and_the_stated_values():
             "status": status, "reason": "the weights are not on this host", "timepoints": [], "gaps": [],
             "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0,
             "n_unlinked": 0, "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": None,
-            "z_planes": None, "plane_index_by_timepoint": None,
+            "z_planes": None, "plane_index_by_timepoint": None, "shape_vox": None,
         }
         assert set(entry) == keys
         assert make_record({"001": entry})["fields"]["001"] == entry
@@ -1311,7 +1313,7 @@ def test_a_format_1_record_still_reads_and_has_no_z(tmp_path):
     record["format_version"] = 1
     del record["provenance"]["z"]
     for entry in record["fields"].values():
-        del entry["z_planes"], entry["plane_index_by_timepoint"]
+        del entry["z_planes"], entry["plane_index_by_timepoint"], entry["shape_vox"]
     path.write_text(json.dumps(record))
     read = tt.read_record(path)
     assert read["format_version"] == 1

@@ -720,7 +720,7 @@ POPOUT_WINDOW_SPECS: tuple[ControlSpec, ...] = (
                 options=lambda s: [Option(key, label) for label, key in wnc.composite_colour_choices(s.ctx)],
                 visible=_pop_hex, tooltip=COLOUR_TIP, registry="_nw_popout_colour_cb"),
     ControlSpec(id="popout_sort", kind=k.CHOICE, label="Sort", place=_popout_place(), bind="nanowell.composite_sort",
-                options=tuple(Option(key, label) for label, key in wnc.composite_sort_choices()),
+                options=lambda s: [Option(key, label) for label, key in wnc.composite_sort_choices(getattr(s.st, "data", None))],
                 visible=_pop_hex, tooltip=SORT_TIP, registry="_nw_popout_sort_cb"),
     ControlSpec(id="popout_order", kind=k.CHOICE, label="Order", place=_popout_place(),
                 bind="nanowell.composite_desc", options=(Option(True, "Descending"), Option(False, "Ascending")),
@@ -728,7 +728,7 @@ POPOUT_WINDOW_SPECS: tuple[ControlSpec, ...] = (
                 label_hidden="its entries name it: Descending or Ascending, beside Sort"),
     ControlSpec(id="popout_corner", kind=k.CHOICE, label="Corner", place=_popout_place(),
                 bind="nanowell.composite_label",
-                options=tuple(Option(key, label) for label, key in wnc.composite_label_choices()),
+                options=lambda s: [Option(key, label) for label, key in wnc.composite_label_choices(getattr(s.st, "data", None))],
                 visible=_pop_hex, tooltip=CORNER_TIP, registry="_nw_popout_label_cb"),
     # Go to nanowell is one nanowell's button, in two homes: the crops strip and the pop-out (hidden there over many).
     ControlSpec(id="go_to_strip", kind=k.ACTION, label="Go to nanowell", place=k.appearance("Crops"),

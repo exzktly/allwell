@@ -105,3 +105,13 @@ def test_the_body_runs_the_inspector_full_height_and_puts_the_band_and_bar_in_th
     shut = lv.body_rects(1000, 600, column_w=288, band_h=0, **common)
     assert shut == lv.BodyRects(strip=(0, 0, 712, 561), column=(712, 0, 288, 600), band=None, bar=(0, 577, 712, 23),
                                 handle=(0, 565, 712, 8))
+
+
+def test_the_columns_fold_handle_names_the_panel_cell_details(page):
+    """The panel is titled *Cell details* to the user (Q206): Review's per-cell 3-D view is the *Cell Inspector*."""
+    column = page.editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME)
+    handle = column.handle
+    handle.set_open(True)
+    assert handle.toolTip() == "Fold the Cell details panel to the right."
+    handle.set_open(False)
+    assert handle.toolTip() == "Open the Cell details panel."

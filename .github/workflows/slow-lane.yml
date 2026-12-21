@@ -53,19 +53,59 @@ concurrency:
 
 jobs:
   slow:
-    name: pytest (slow lane) ${{ matrix.shard }}/6
+    name: pytest (slow lane) ${{ matrix.name }}
     runs-on: ubuntu-latest
-    # A shard runs ~14 of the 82 files, and app construction dominates: the
-    # heaviest single batch measured ~12 minutes on its own. 75 leaves a shard
-    # that draws two expensive batches room to finish rather than being cut off
-    # mid-run, which would report as a failure.
-    timeout-minutes: 75
+    # Two kinds of entry share this job (the matrix below). A round-robin shard runs ~31 of the
+    # 185 files left once the every-page file is taken out (measured: `scripts/test_slow.sh --shard N/6`
+    # prints its count), and app construction dominates: the heaviest single batch measured ~12 minutes
+    # on its own, so 75 leaves a shard that draws two expensive batches room to finish rather
+    # than being cut off mid-run, which would report as a failure.
+    #
+    # An every-page entry runs one slice of tests/test_every_page_renders.py (the `-k`), with a
+    # cap sized from that slice's cases (the matrix comment says how).
+    timeout-minutes: ${{ matrix.job_minutes }}
     strategy:
-      # One shard's failure should not cancel the others — we want the full
+      # One entry's failure should not cancel the others — we want the full
       # picture from a dispatched run, not the first casualty.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        include:
+          - { name: "1/6", shard: 1, artifact: "shard-1", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "2/6", shard: 2, artifact: "shard-2", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "3/6", shard: 3, artifact: "shard-3", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "4/6", shard: 4, artifact: "shard-4", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "5/6", shard: 5, artifact: "shard-5", job_minutes: 75, batch_seconds: 1800 }
+          - { name: "6/6", shard: 6, artifact: "shard-6", job_minutes: 75, batch_seconds: 1800 }
+          # tests/test_every_page_renders.py is not dealt to a shard (scripts/test_slow.sh leaves it
+          # out): 7 datasets x 7 screens is 49 app constructions, each in a process of its own, about
+          # 78 minutes on four CPUs three at a time, and a shard's batch cap is 30 minutes — it
+          # ended `no report written (exit 124)` there twice. So each dataset is a runner of its
+          # own, selected by `-k` on the case ids (`<dataset>-<screen>`), and each runs its cases
+          # three at a time (PARALLEL_CASES), which on a two-CPU runner is crowded.
+          #
+          # The sizing rests on a measurement. Runs 47494156249 and 47477362440 ran the every-page
+          # batch (18 cases, three at a time) on GitHub's two-vCPU runner in 986 s and 993 s, against
+          # ~1,140 s locally on four CPUs: the runner took about 0.87x the local time, not twice it.
+          # From CLAUDE.md §2 the first five datasets are ~7,500 s of work for 35 cases, so a dataset's
+          # seven cases are three waves of ~210 s: ~11 minutes, with ~5 of setup. `cho` was measured at
+          # 2,142 s for its seven cases on four CPUs (three waves of ~714 s), so its slices are dealt
+          # three, two and two: one wave of ~12 minutes each. The caps are deliberately generous, about
+          # three times those figures (2,400 s batch / 50 min job for a dataset, 3,000 s / 60 min for a
+          # `cho` slice), because a case is a subprocess whose cost varies with the runner it lands on;
+          # tighten them only with a stated margin. `tracked-volume` (the tracked dataset as a whole-volume run) was measured
+          # at 558 s for its seven cases on four CPUs, three at a time, so its cap is about three times that (1,800 s batch,
+          # 40 min job). The `tracked` runner's `-k` leaves `tracked-volume-` out, because `tracked-` is a substring of those
+          # case ids.
+          # Each `every_page_k` is the whole `-k` expression the run step passes unchanged.
+          - { name: "every page: mini", artifact: "mini", every_page_k: "(mini-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: nanowell", artifact: "nanowell", every_page_k: "(nanowell-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: images", artifact: "images", every_page_k: "(images-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: stacks", artifact: "stacks", every_page_k: "(stacks-) and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: tracked", artifact: "tracked", every_page_k: "(tracked-) and not tracked-volume- and not design_pending", job_minutes: 50, batch_seconds: 2400 }
+          - { name: "every page: tracked-volume", artifact: "tracked-volume", every_page_k: "(tracked-volume-) and not design_pending", job_minutes: 40, batch_seconds: 1800 }
+          - { name: "every page: cho 1/3", artifact: "cho-1-3", every_page_k: "(cho-desk or cho-phone-upright or cho-phone-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
+          - { name: "every page: cho 2/3", artifact: "cho-2-3", every_page_k: "(cho-phone-duo-upright or cho-phone-duo-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
+          - { name: "every page: cho 3/3", artifact: "cho-3-3", every_page_k: "(cho-phone-duo-folded or cho-phone-tablet-sideways) and not design_pending", job_minutes: 60, batch_seconds: 3000 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -110,16 +150,32 @@ jobs:
           # alone reports every full-app-only module as unreached, and acting on
           # that list would delete live code.
           ALLWELL_COVERAGE: ${{ inputs.coverage && '1' || '' }}
+          SLOW_BATCH_TIMEOUT: ${{ matrix.batch_seconds }}
+          # A page tour whose public archive could not be fetched must fail, not skip, or the
+          # cho runners would be green having rendered nothing.
+          ALLWELL_PUBLIC_DATA_REQUIRED: ${{ matrix.every_page_k && '1' || '' }}
+          EVERY_PAGE_K: ${{ matrix.every_page_k }}
+          SHARD: ${{ matrix.shard }}
+          BATCH: ${{ github.event.inputs.batch || '2' }}
         run: |
-          scripts/test_slow.sh \
-            --shard ${{ matrix.shard }}/6 \
-            --batch ${{ github.event.inputs.batch || '2' }}
+          if [[ -n "$EVERY_PAGE_K" ]]; then
+            # The matrix value is the whole `-k` expression, passed as it is: it is what
+            # tests/test_the_slow_lane_splits_the_page_tour.py evaluates. It deselects
+            # `design_pending`, the one test that reads every case at once (its entries may
+            # fire on any dataset), so a slice cannot judge it; the whole file run locally does.
+            scripts/test_slow.sh \
+              --only tests/test_every_page_renders.py --batch 1 \
+              -k "$EVERY_PAGE_K"
+          else
+            scripts/test_slow.sh --shard "$SHARD/6" --batch "$BATCH"
+          fi
       - name: Upload coverage data
-        if: always() && inputs.coverage
+        if: always() && inputs.coverage && matrix.shard
         uses: actions/upload-artifact@v4
         with:
-          name: slow-lane-coverage-shard-${{ matrix.shard }}
-          # One file per shard, combined against the fast lane's locally.
+          name: slow-lane-coverage-${{ matrix.artifact }}
+          # Only the round-robin shards: the every-page cases run in subprocesses of their own,
+          # so a runner of those has no coverage data to send. One file per shard, combined against the fast lane's locally.
           # ``relative_files`` is on in pyproject, so a runner's checkout path
           # does not make these a different set of files from anyone else's.
           path: .coverage*
@@ -129,7 +185,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: slow-lane-reports-shard-${{ matrix.shard }}
+          name: slow-lane-reports-${{ matrix.artifact }}
           path: .pytest-slow-reports/
           # The report directory is dot-prefixed, so every path under it counts
           # as hidden and upload-artifact@v4 skips it by default — the run then
@@ -139,4 +195,93 @@ jobs:
           # A shard that produced no report at all is a real signal (the batch
           # crashed before writing one), so warn rather than fail the step —
           # scripts/test_slow.sh has already failed the run for that.
+          if-no-files-found: warn
+
+  real-linker:
+    # The tests that link with the real thing: Trackastra, Torch and Motile, and the model weights. None of
+    # them is in tests/requirements-dev.txt, so in every other job (ci.yml's and the shards above) these tests
+    # skip, and a regression in the real linker, or in how the app drives it, reached no automated check.
+    # This job exists to run them, and it is in this workflow, not ci.yml, because it installs about 1 GB and
+    # takes 3-5 minutes more than the lane it would sit in: it runs only when the slow lane does (a dispatch or
+    # a `slow-lane/*` push), never on a pull request push.
+    #
+    # One virtualenv, `~/.allwell-track-venv`, holds the test stack and the tracking stack together, because
+    # three of the four files import Torch inside pytest's own process. The tracking stack is installed the way
+    # a remote host's is (requirements-remote-tracking.txt: `trackastra[ilp]==0.5.3` and `motile==0.4.0`, held to
+    # the Cellpose file's pins by `-c`), on Torch 2.4.1 from PyTorch's CPU wheel index, as this repository's
+    # development container built its own `~/.allwell-track-venv`. tests/test_zstack_public_tracking.py also
+    # starts the tracking step as a subprocess, which reads ALLWELL_TRACK_PYTHON: the same interpreter.
+    #
+    # ALLWELL_TRACK_REQUIRED=1 turns a skip into a failure (tests/_track_real.py), and the gate's --fail-on-skip fails
+    # the job on any skip in the report all the same, so a job that ran nothing real cannot read as green.
+    name: pytest (real tracking linker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ALLWELL_TRACK_PYTHON: /home/runner/.allwell-track-venv/bin/python
+      # Where the app reads the weights (pipeline.tracking.WEIGHTS_DIR) and the cache restores them to.
+      ALLWELL_TRACK_WEIGHTS: /home/runner/.allwell-models/trackastra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Qt system libraries
+        run: |
+          scripts/install_qt_system_libs.sh
+      # Wheels are cached by pip's own cache, keyed on every file that names a version.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: real-linker-pip-${{ hashFiles('requirements-remote-tracking.txt', 'requirements-remote-cellpose.txt', 'tests/requirements-dev.txt', '.github/requirements-real-linker-torch.txt') }}
+      - name: Install the tracking virtualenv
+        run: |
+          python -m venv ~/.allwell-track-venv
+          ~/.allwell-track-venv/bin/python -m pip install --upgrade pip
+          ~/.allwell-track-venv/bin/pip install -r tests/requirements-dev.txt
+          ~/.allwell-track-venv/bin/pip install -r .github/requirements-real-linker-torch.txt
+          ~/.allwell-track-venv/bin/pip install -r requirements-remote-tracking.txt
+          ~/.allwell-track-venv/bin/pip freeze | grep -i -E '^(torch|torchvision|trackastra|motile|ilpy|numpy)=='
+      # The weights are fetched once per set of versions (the fetch is the one function that downloads, and the
+      # tracking step never does); a cache hit restores them and the fetch step below finds them and moves on.
+      - name: Restore the Trackastra weights
+        id: weights
+        uses: actions/cache@v4
+        with:
+          path: ~/.allwell-models/trackastra
+          key: trackastra-weights-${{ hashFiles('requirements-remote-tracking.txt') }}-general_2d-ctc
+      - name: Fetch the Trackastra weights (general_2d and ctc)
+        if: steps.weights.outputs.cache-hit != 'true'
+        run: |
+          ~/.allwell-track-venv/bin/python -m pipeline.tracking --fetch_weights
+          ls -l ~/.allwell-models/trackastra/general_2d ~/.allwell-models/trackastra/ctc
+      # tests/test_zstack_public_tracking.py scores a run on the public CHO sequence.
+      - name: Restore the public datasets
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/allwell-zstack-data
+          key: allwell-zstack-data-${{ hashFiles('scripts/fetch_public_data.py') }}
+      - name: Run the real-linker tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ALLWELL_TRACK_REQUIRED: "1"
+          ALLWELL_PUBLIC_DATA_REQUIRED: "1"
+          ALLWELL_TEST_WORKERS: "1"
+        # Gated on the JUnit report, not the exit code, as ci.yml's jobs are (scripts/junit_gate.py).
+        run: |
+          source ~/.allwell-track-venv/bin/activate
+          # The tests are the ones marked `real_linker` (tests/_track_real.py); the files are named so that
+          # collection reads three files, not the tree. A skip fails the job (--fail-on-skip), and so does a
+          # selection smaller than the marked tests (--min-tests, which the guard holds equal to their count).
+          scripts/test.sh \
+            tests/test_track_step.py tests/test_zstack_tracking_link.py tests/test_zstack_public_tracking.py \
+            -m real_linker --junitxml=.pytest-real-linker.xml || true
+          python scripts/junit_gate.py .pytest-real-linker.xml --fail-on-skip --min-tests 7
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slow-lane-reports-real-linker
+          path: .pytest-real-linker.xml
+          include-hidden-files: true
           if-no-files-found: warn

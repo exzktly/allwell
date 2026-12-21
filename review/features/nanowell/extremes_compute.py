@@ -34,7 +34,9 @@ from review.features.nanowell.state import EXTREMES_DEFAULT_N, EXTREMES_MAX_N
 #: The fold change each page metric is ranked by. A fold-change metric is its own.
 FOLD_CHANGE_OF = {"n": "count_fc", "c": "confluence_fc", "brightness": "brightness_fc", "signal": "signal_fc",
                   "count_fc": "count_fc", "log2_count_fc": "log2_count_fc", "confluence_fc": "confluence_fc",
-                  "brightness_fc": "brightness_fc", "signal_fc": "signal_fc"}
+                  "brightness_fc": "brightness_fc", "signal_fc": "signal_fc",
+                  # a whole-volume run's mean cell volume, ranked by its fold change over the Baseline
+                  "volume": "volume_fc", "volume_fc": "volume_fc"}
 #: What a metric without a fold change over time (one value per nanowell) is ranked by.
 FALLBACK = "count_fc"
 #: How many nanowells each block shows by default, and the most it can be set to (the state holds both, since it

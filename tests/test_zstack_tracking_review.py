@@ -1,4 +1,4 @@
-"""K10: re-measuring on a whole-volume run is the run's own 3-D measurement, or is refused with the reason.
+"""Re-measuring on a whole-volume run is the run's own 3-D measurement, or is refused with the reason.
 
 The fixture is a real archive of ``(Z, Y, X)`` members, a run of the real ``process_image_group`` with the volume
 handling (the arguments ``process_microscopy.main`` would give it, the plan resolved by ``resolve_volume_plan``), and the
@@ -23,7 +23,7 @@ pytest.importorskip("scipy")
 pytest.importorskip("skimage")
 tifffile = pytest.importorskip("tifffile")
 # The re-measure reader belongs to the tracking feature: without its package this whole file skips itself.
-reads = pytest.importorskip("review.features.tracking._remeasure_reads")
+reads = pytest.importorskip("review.features.tracking._remeasure_reads", reason="the Tracking feature is not in this build")
 
 import process_microscopy as pm  # noqa: E402
 from pipeline.cli_args import build_parser  # noqa: E402
@@ -202,8 +202,8 @@ def test_remeasure_under_max_reads_the_projection(tmp_path):
     assert result.rows[0]["gfp_total_intensity"] == pytest.approx(float(want_fluor[1][labels == 1].sum()))
 
 
-@pytest.mark.parametrize("entered_step, acquisition_step", [(0.8, 0.8), (None, CUT_STEP)],
-                         ids=["step entered, unlike the record's", "step from the record"])
+@pytest.mark.parametrize("entered_step, acquisition_step", [(0.8, CUT_STEP), (None, CUT_STEP)],
+                         ids=["step entered, unlike the record's: the record's is used", "step from the record"])
 def test_a_cut_volume_with_a_background_re_measures_to_the_row_the_pipeline_wrote(tmp_path, entered_step, acquisition_step):
     """A Subset-cut dataset (the record keeps pages 0, 3, ..., 18), a stride of two, a ramp under the cells and the sliding-disk
     background: the correction, the acquisition record and the kept planes all have to be the run's for every column to match,
@@ -216,8 +216,8 @@ def test_a_cut_volume_with_a_background_re_measures_to_the_row_the_pipeline_wrot
     result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, wanted)
     assert not result.refused, result.refusal
     assert [r["nucleus_id"] for r in result.rows] == wanted
-    # The measured pages 0, 2, 4, 6 are two pages apart: the Z spacing is twice whichever stored step the run used (the one
-    # entered, else the record's), so the volume follows from that step and from nothing else.
+    # The measured pages 0, 2, 4, 6 are two pages apart: the Z spacing is twice the record's stored step, whatever
+    # was entered (the record always wins), so the volume follows from that step and from nothing else.
     for got in result.rows:
         if got["nucleus_id"] in BOXES:
             assert got["volume_um3"] == pytest.approx(int((labels == got["nucleus_id"]).sum()) * PIXEL * PIXEL * 2 * acquisition_step)

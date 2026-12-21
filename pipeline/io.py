@@ -267,6 +267,15 @@ def considered_pages(st, z_spec, label) -> tuple:
     return spec, held, depth, planes, pages
 
 
+def considered_stack(st, z_spec, label) -> tuple:
+    """``(stack, depth, planes, pages)`` of an opened stack *st* under *z_spec*: the considered planes
+    (:func:`considered_pages`) as one ``ZYX`` float32 array, with the member's depth, the acquisition index of each plane and
+    the stored page of each. The one place a whole-volume read turns a ``ZSpec`` into pixels, shared by
+    ``pipeline.zstack_volume.load_volume`` (a field group) and ``pipeline.nanowell_tiles.TileReads.volume_stack`` (a tile)."""
+    _, _, depth, planes, pages = considered_pages(st, z_spec, label)
+    return np.stack([st.plane(i) for i in pages]).astype(np.float32), depth, planes, pages
+
+
 def largest_saturation(st, pages) -> tuple[float | None, float | None]:
     """``(ceiling, sat)``: the integer ceiling of the stack's type (``None`` for a float) and the largest fraction of any one
     of *pages* at that ceiling, read plane by plane (the mean of a clipped and an unclipped plane is not at the ceiling, so

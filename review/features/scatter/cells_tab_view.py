@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from review.core.multi_pickers import plain_picker
+from core.weak_slot import weak_ctx_slot
 from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
@@ -190,7 +191,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     binder.refresh()
     canvas.mpl_connect("button_press_event", partial(on_scatter_click, ctx))
     # The focused cell's ring follows the focus without a redraw of the cloud.
-    ctx.bus.focused_cell_changed.connect(lambda *_a: paint_focus_ring(ctx))
+    ctx.bus.focused_cell_changed.connect(weak_ctx_slot(ctx, lambda c, *_a: paint_focus_ring(c)))
     canvas.mpl_connect("motion_notify_event", partial(on_scatter_motion, ctx))
     # Gate edge/corner editing: drag handles of existing gates to resize them.
     canvas.mpl_connect("button_press_event", partial(on_gate_edit_press, ctx))

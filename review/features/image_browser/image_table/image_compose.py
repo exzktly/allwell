@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from typing import Any
     from pathlib import Path
     from review.domain.ratio_models import RatioMetric
+    from review.domain.z_view import ZView
     import numpy as np
 
 from review.core.ui_helpers import norm_timepoint
@@ -35,6 +36,7 @@ from review.data.frame_load import (  # noqa: F401
     BINARY_SUFFIX as _BINARY_SUFFIX,
     MASK_SUFFIX as _MASK_SUFFIX,
     NUC_SEG_TOKEN,
+    acquisition_plane,
     base_channel as _base_channel,
     binary_variant as _binary_variant,
     has_suffix as _has_suffix,
@@ -54,7 +56,7 @@ from review.features.image_browser.review_image.controller import (
     review_build_threshold_map,
     review_norm_fov,
 )
-from review.features.image_browser.review_image.renderer import look_only_dash_mask
+from ui.dash_mask import look_only_dash_mask
 
 logger = logging.getLogger(__name__)
 
@@ -102,8 +104,12 @@ def plane_clamp_clause(ctx) -> str:
 
 def measured_mfi_suffix(ctx, suffix: str) -> str:
     """The hover readout's MFI suffix, led with ``measured:`` while the table is pinned to a plane or projection: the cell's
-    value belongs to the image the run measured, not to the plane the pixel beside it was read from."""
-    if not suffix or pinned_z_view(ctx).kind == "measured":
+    value belongs to the image the run measured, not to the plane the pixel beside it was read from. On a whole volume a plane
+    **is** the measured data (``is_look_only(view, volume=)``, the rule the dashed outline follows), so only a projection is led."""
+    from review.data.volume_mask import is_volume
+    from review.domain.z_view import is_look_only
+
+    if not suffix or not is_look_only(pinned_z_view(ctx), volume=is_volume(ctx)):
         return suffix
     return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
 
@@ -151,7 +157,74 @@ def _load_well_channel(ctx, cache, well, chan_lower, *, use_tophat: bool = False
                              partial_scans=_partial_scans(ctx))
 
 
-def _load_mask_array(ctx, cache, well, tp, fov):
+def _volume_pinned_view(ctx) -> ZView | None:
+    """The :class:`~review.domain.z_view.ZView` a whole-volume dataset's grid is pinned to (a plane or a projection), ``None``
+    for every other grid: a dataset of 2-D images, a table on ``As measured``, and no ``ctx``."""
+    from review.data.volume_mask import is_volume
+
+    if ctx is None or not is_volume(ctx):
+        return None
+    view = pinned_z_view(ctx)
+    return None if view.kind == "measured" else view
+
+
+def _volume_labels(ctx, cache, well, tp, fov, view, drop=frozenset(), chan=None):
+    """``(labels, outline)`` of one field of a whole-volume dataset at the plane or projection *view* pins the grid to, read as
+    Segmentation reads it, with the saved mask corrections applied to the whole stack and *drop* (the cells the inclusion rules
+    leave out) removed. A plane is the page of the edited stack at the acquisition plane the chip names
+    (:func:`~review.data.volume_mask.edit_mask`, one reader with Segmentation's; ``outline`` is ``None``: the label image's own
+    boundaries are the cell's slice), and ``labels`` is ``None`` for a plane the run did not measure. A projection is the maximum of
+    the planes' labels with each cell's own footprint as the outline (:func:`~review.data.volume_mask.projection`).
+    ``(None, None)`` for a field with no label image. The projection is kept for the one field last asked, so the label image and
+    its outline, asked one after the other, decode the stack once. *chan* is the row's channel, whose member numbers the pages
+    (:func:`_page_numbers`)."""
+    import numpy as np
+
+    from review.data import volume_mask
+    from review.data.frame_load import mask_ref
+    from review.data.inclusion import drop_excluded_labels
+    from review.data.mask_source import mask_signature
+
+    ref = mask_ref(cache, well, tp, fov)
+    if ref is None:
+        return None, None
+    if view.kind == "plane":
+        plane = acquisition_plane(view.plane_index, _page_numbers(ctx, cache, well, tp, fov, chan))
+        arr = load_mask_array(ctx, cache, well, tp, fov, plane=plane)
+        if arr is None:
+            return None, None
+        # A copy: the edited stack's page is the one kept for the field, and the inclusion filter writes into what it is given.
+        return drop_excluded_labels(np.array(volume_mask.edit_mask(ctx, ref, well, fov, tp, arr, plane)), drop), None
+    key = (well, str(tp), str(fov), getattr(ref, "full_path_str", id(ref)), mask_signature(ctx, well), tuple(sorted(drop)))
+    held = cache.get(volume_mask.PROJECTION_CACHE_KEY)
+    if held is None or held[0] != key:
+        found = volume_mask.projection(ctx, ref, well, fov, tp, drop)
+        held = cache[volume_mask.PROJECTION_CACHE_KEY] = (key, found)
+    return held[1] if held[1] is not None else (None, None)
+
+
+def _page_numbers(ctx, cache, well, tp, fov, chan=None) -> tuple[int, ...] | None:
+    """The acquisition's number of each page of the field's raw member, which the chip's plane is a page of: the shared numbering
+    step (:func:`~review.data.dataset_dims.source_numbering`) asked with the member's own page count, as Segmentation's chip and
+    the tile's label ask it. The member is the row's own channel's (*chan*, its base channel: channels of different depths each
+    number by their own cut, :func:`~review.data.frame_load.member_depth`), so the mask is read at the plane the pixels shown are
+    a page of; the first fluorescence channel's when no channel is given or the field has no member of it. ``None`` (the file's
+    own order is the acquisition's) when the field has no such member."""
+    from review.data.dataset_dims import source_numbering
+    from review.data.frame_load import member_depth
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    tokens = [str(t).strip().lower() for t in info.get("fluor_tokens") or ()]
+    if chan:
+        tokens.insert(0, str(_base_channel(chan)).strip().lower())
+    for token in tokens:
+        depth = member_depth(ctx, cache, well, token, fov, tp)
+        if depth:
+            return source_numbering(ctx, depth)[0]
+    return None
+
+
+def _load_mask_array(ctx, cache, well, tp, fov, chan=None):
     """:func:`data.frame_load.load_mask_array` with the saved mask corrections applied, minus the cells that don't
     count.
 
@@ -167,10 +240,17 @@ def _load_mask_array(ctx, cache, well, tp, fov):
     the whole tab follows. The one thing this cannot reach is the pipeline's
     pre-rendered **NUC+SEG overlay** channel: those boundaries are baked into a
     saved image, so that channel still shows every segmented cell.
+
+    On a whole-volume dataset with the grid pinned to a plane or a projection the label image is that plane's, or the
+    projection's, not page 0 (:func:`_volume_labels`), so the outlines belong to the pixels the cell shows; *chan*, the row's
+    channel, is the member whose page numbers a plane is read by (:func:`_page_numbers`).
     """
     from review.data.inclusion import (
         drop_excluded_labels, excluded_nids_for_frame,
     )
+    view = _volume_pinned_view(ctx)
+    if view is not None:
+        return _volume_labels(ctx, cache, well, tp, fov, view, excluded_nids_for_frame(ctx, well, fov, tp), chan)[0]
     arr = load_mask_array(ctx, cache, well, tp, fov)
     # The saved mask corrections, while the Tracking feature is in the build (``review.data.mask_source``): the
     # outline and the Binary views draw the cells as they stand now. ``ctx=None`` and no feature leave ``arr`` alone.
@@ -182,6 +262,18 @@ def _load_mask_array(ctx, cache, well, tp, fov):
         # no ctx there is nothing to ask and the labels stand as loaded.
         return arr
     return drop_excluded_labels(arr, excluded_nids_for_frame(ctx, well, fov, tp))
+
+
+def _load_mask_outline(ctx, cache, well, tp, fov, chan=None) -> np.ndarray | None:
+    """The boolean ``YX`` outline a **projection** of a whole-volume dataset draws (each cell's own footprint, as Segmentation
+    draws it), or ``None`` where the outline is the label image's own boundaries: a plane, a table on ``As measured``, and a
+    dataset of 2-D images."""
+    from review.data.inclusion import excluded_nids_for_frame
+
+    view = _volume_pinned_view(ctx)
+    if view is None or view.kind == "plane":
+        return None
+    return _volume_labels(ctx, cache, well, tp, fov, view, excluded_nids_for_frame(ctx, well, fov, tp), chan)[1]
 
 
 LUT_COLORS: dict[str, tuple[float, float, float] | None] = {
@@ -314,7 +406,7 @@ def _export_binary_mask(ctx, cache, well, chan, tp, fov, binary_mode, crop_tool)
     """
     import numpy as _np
 
-    mask_arr = _load_mask_array(ctx, cache, well, tp, fov)
+    mask_arr = _load_mask_array(ctx, cache, well, tp, fov, chan)
     if mask_arr is None:
         return None
     if binary_mode == "threshold":
@@ -386,11 +478,14 @@ def _compose_image_table_rgb(
     undefined_mask=None,
     blank_rgb=None,
     look_only: bool = False,
+    outline=None,
 ) -> np.ndarray | None:
     """Render the cell's display state to a uint8 RGB array.
 
     ``look_only`` is set when the cell is drawn on a plane or a projection the run did not measure: the outlines belong
-    to the measured image, so they are dashed (the Segmentation page's own mask, ``look_only_dash_mask``).
+    to the measured image, so they are dashed (the Segmentation page's own mask, ``look_only_dash_mask``). ``outline`` is a
+    boolean image of the pixels to outline in place of the label image's own boundaries (a projection's per-cell footprints,
+    :func:`_load_mask_outline`).
 
     Single source of truth for the image-table cell pixel content,
     consumed by both the live thumbnail path (which wraps the RGB
@@ -470,6 +565,10 @@ def _compose_image_table_rgb(
                 (center != padded[1:-1, :-2]) |
                 (center != padded[1:-1, 2:])
             )
+            if outline is not None:
+                # A projection's per-cell footprints, read from the stack the label image came from and cropped as it was, so
+                # the two have one shape; a mismatch raises (boolean index) rather than drawing something else.
+                boundary = _np.asarray(outline, dtype=bool)
             if look_only:
                 boundary = boundary & look_only_dash_mask(*boundary.shape)
             rgb[boundary] = [255, 255, 255]
@@ -1002,10 +1101,13 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
     lo, hi = _parse_lut(ctx, r, chan_token)
 
     mask_arr = None
+    outline = None
     if show_boundaries and not _is_nuc_seg(chan):
-        mask_arr = _load_mask_array(ctx, cache, well, tp, fov)
+        mask_arr = _load_mask_array(ctx, cache, well, tp, fov, chan)
+        outline = _load_mask_outline(ctx, cache, well, tp, fov, chan) if mask_arr is not None else None
         if mask_arr is not None and crop_tool is not None:
             mask_arr = crop_tool.apply_to_array(mask_arr)
+            outline = crop_tool.apply_to_array(outline) if outline is not None else None
     binary_mask = None
     if binary_mode in ("mask", "threshold") and not _is_nuc_seg(chan):
         binary_mask = _export_binary_mask(
@@ -1023,6 +1125,9 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
                 well, chan, tp, fov, binary_mode,
             )
             return None
+    from review.data.volume_mask import is_volume
+    from review.domain.z_view import is_look_only
+
     return _compose_image_table_rgb(
         cropped, mask_arr,
         lo=lo, hi=hi,
@@ -1032,7 +1137,8 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
         show_boundaries=show_boundaries,
         log_scale=_row_log_scale(ctx, r, chan_token),
         label_colors=_row_label_colors(ctx, r, chan_token),
-        look_only=pinned_z_view(ctx).kind != "measured",
+        look_only=is_look_only(pinned_z_view(ctx), volume=is_volume(ctx)),
+        outline=outline,
     )
 
 

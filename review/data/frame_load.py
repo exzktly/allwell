@@ -456,6 +456,71 @@ def match_image_ref(images: dict, fov: str, tp: str):
     return None, ""
 
 
+def resolve_member_ref(ctx, cache: dict, well: str, chan_lower: str, fov: str, tp: str, *, use_tophat: bool = False,
+                       raw_fallbacks: set | None = None, scan_misses: set | None = None,
+                       partial_scans: set | None = None) -> tuple:
+    """``(ref, kind)``: the image member of one (well, channel, timepoint, fov), or ``(None, kind)``; the one lookup
+    :func:`load_frame_array` and the Cell Browser's whole-stack reads share.
+
+    *chan_lower* is the base channel, lower-cased. With *use_tophat* the corrected member is tried first and a field that has none
+    drops back to the raw member (recorded in *raw_fallbacks*, except for the phase channel, which is never corrected); a refusal to
+    pick among several matching frames (``kind`` starting ``ambiguous``) is logged and stands. ``kind`` is how the match was made
+    (``"exact"`` or a fallback), as :func:`match_image_ref` says."""
+    is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
+    fluor = load_well_channel(ctx, cache, well, chan_lower,
+                              use_tophat=use_tophat, scan_misses=scan_misses,
+                              partial_scans=partial_scans)
+    ref, kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
+    # An unresolved top-hat cell drops back to raw rather than rendering
+    # "(no image)". ``kind == "ambiguous_fov"`` is a deliberate refusal (an empty
+    # FOV spanning several fields), not a gap in the corrected set, so it is left
+    # to stand instead of being retried against a dict with the same ambiguity.
+    if ref is None and not kind.startswith("ambiguous") and use_tophat and not is_overlay:
+        raw = load_well_channel(ctx, cache, well, chan_lower,
+                                use_tophat=False, scan_misses=scan_misses,
+                                partial_scans=partial_scans)
+        if raw:
+            ref, kind = match_image_ref(raw, fov, tp)
+            if ref is not None and chan_lower == phase_channel(
+                    getattr(ctx.state.dataset, "pipeline_info", None)):
+                # The phase channel is never corrected, so its raw frame IS the
+                # corrected one: under --phase_output reference no _tophat is
+                # archived for it at all. Not a fallback, and not badged as one.
+                logger.debug("frame_load: phase channel %r served from its input "
+                             "frame (well=%r tp=%r fov=%r)", chan_lower, well, tp, fov)
+            elif ref is not None:
+                if raw_fallbacks is not None:
+                    raw_fallbacks.add((well, chan_lower, str(tp), str(fov)))
+                logger.info(
+                    "frame_load: no corrected image for well=%r channel=%r "
+                    "tp=%r fov=%r — showing the raw frame",
+                    well, chan_lower, tp, fov,
+                )
+    if ref is None:
+        if kind.startswith("ambiguous"):
+            # A refusal is a decision, and the cell it produces looks exactly
+            # like a frame that was never captured. Say which axis was left
+            # open and how many values it spanned, at a level the log drawer
+            # shows, so "(no image)" is diagnosable rather than mysterious.
+            logger.warning(
+                "frame_load: well=%r channel=%r has several frames matching "
+                "tp=%r fov=%r — refusing to pick one arbitrarily (%s). Choose "
+                "a %s to see it.",
+                well, chan_lower, tp, fov, kind,
+                "field" if kind.endswith("fov") else "timepoint",
+            )
+        return None, kind
+    if kind != "exact":
+        # Annotate any non-exact resolution so a surfaced neighbouring
+        # frame is diagnosable rather than silently misread as QC truth
+        # (audit S5).
+        logger.debug(
+            "frame_load: (%s, tp=%r, fov=%r) resolved via %s fallback",
+            well, tp, fov, kind,
+        )
+    return ref, kind
+
+
 def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
                      fov: str, *, use_tophat: bool = False,
                      raw_fallbacks: set | None = None,
@@ -516,60 +581,12 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
     if _nanowell_images.is_nanowell_frame(chan_upper):
         return _load_nanowell_frame(ctx, cache, well, chan_upper, tp, scan_misses, z_view)
     chan_lower = base_channel(chan_upper).strip().lower()
-    is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
     if z_view.kind != "measured":
         use_tophat = False
-    fluor = load_well_channel(ctx, cache, well, chan_lower,
-                              use_tophat=use_tophat, scan_misses=scan_misses,
-                              partial_scans=partial_scans)
-    ref, kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
-    # An unresolved top-hat cell drops back to raw rather than rendering
-    # "(no image)". ``kind == "ambiguous_fov"`` is a deliberate refusal (an empty
-    # FOV spanning several fields), not a gap in the corrected set, so it is left
-    # to stand instead of being retried against a dict with the same ambiguity.
-    if ref is None and not kind.startswith("ambiguous") and use_tophat and not is_overlay:
-        raw = load_well_channel(ctx, cache, well, chan_lower,
-                                use_tophat=False, scan_misses=scan_misses,
-                                partial_scans=partial_scans)
-        if raw:
-            ref, kind = match_image_ref(raw, fov, tp)
-            if ref is not None and chan_lower == phase_channel(
-                    getattr(ctx.state.dataset, "pipeline_info", None)):
-                # The phase channel is never corrected, so its raw frame IS the
-                # corrected one: under --phase_output reference no _tophat is
-                # archived for it at all. Not a fallback, and not badged as one.
-                logger.debug("frame_load: phase channel %r served from its input "
-                             "frame (well=%r tp=%r fov=%r)", chan_lower, well, tp, fov)
-            elif ref is not None:
-                if raw_fallbacks is not None:
-                    raw_fallbacks.add((well, chan_lower, str(tp), str(fov)))
-                logger.info(
-                    "frame_load: no corrected image for well=%r channel=%r "
-                    "tp=%r fov=%r — showing the raw frame",
-                    well, chan_lower, tp, fov,
-                )
+    ref, _kind = resolve_member_ref(ctx, cache, well, chan_lower, fov, tp, use_tophat=use_tophat,
+                                    raw_fallbacks=raw_fallbacks, scan_misses=scan_misses, partial_scans=partial_scans)
     if ref is None:
-        if kind.startswith("ambiguous"):
-            # A refusal is a decision, and the cell it produces looks exactly
-            # like a frame that was never captured. Say which axis was left
-            # open and how many values it spanned, at a level the log drawer
-            # shows, so "(no image)" is diagnosable rather than mysterious.
-            logger.warning(
-                "frame_load: well=%r channel=%r has several frames matching "
-                "tp=%r fov=%r — refusing to pick one arbitrarily (%s). Choose "
-                "a %s to see it.",
-                well, chan_lower, tp, fov, kind,
-                "field" if kind.endswith("fov") else "timepoint",
-            )
         return None
-    if kind != "exact":
-        # Annotate any non-exact resolution so a surfaced neighbouring
-        # frame is diagnosable rather than silently misread as QC truth
-        # (audit S5).
-        logger.debug(
-            "frame_load: (%s, tp=%r, fov=%r) resolved via %s fallback",
-            well, tp, fov, kind,
-        )
     # Resolved outside the try below: a whole-volume run, a malformed ``z`` block or an unmeetable read must
     # raise, not read as a frame that failed to decode.
     z = None
@@ -616,7 +633,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
 def find_field_record(block: dict | None, well: str, fov, tp) -> dict | None:
     """The field-quality record of one ``(well, fov, timepoint)`` in a collected ``field_quality`` *block*, or ``None``.
 
-    The one lookup of a field's record (§10.18 A23): the well is matched exactly, then by its canonical label (a run that
+    The one lookup of a field's record: the well is matched exactly, then by its canonical label (a run that
     keyed ``A01`` is found by ``A1``), and the field and timepoint tokens as the rest of Review matches them (``1`` /
     ``001``)."""
     from util.well_token import canonical_well_label
@@ -659,6 +676,23 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
 
         read = measured_read(read, source_planes(ctx)[0])
     return read
+
+
+def field_stack(ref, *, convert=None) -> np.ndarray | None:
+    """*ref*'s whole stack as ``ZYX``, each page decoded through the decode door (one page at a time, so the decode cache holds
+    the planes the Z bar steps through), each passed through *convert* when given; ``None`` when a page does not decode or the
+    member holds none. The one reader of a member's every plane: the label stack and the side views' intensity stack."""
+    import numpy as np
+
+    from review.data.image_repository import ImageRepository
+
+    pages = []
+    for page in range(ImageRepository.page_count(ref)):
+        arr = ImageRepository.array(ref, greyscale=True, z=ZRead("plane", page))
+        if arr is None:
+            return None
+        pages.append(convert(arr) if convert is not None else np.asarray(arr))
+    return np.stack(pages) if pages else None
 
 
 def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | None:
@@ -714,7 +748,7 @@ def _sharpest_read(ref, z_block: dict, depth: int, kept) -> ZRead:
 
 @dataclass(frozen=True)
 class FrameZ:
-    """What one field's frame rests on along Z, resolved once for a viewer (§10.18 A19)."""
+    """What one field's frame rests on along Z, resolved once for a viewer."""
 
     #: The planes of the field's raw member (``0``: the dataset's ``in/`` holds none).
     depth: int
@@ -768,6 +802,15 @@ def numbered_page(ctx, depth: int, index: int | None) -> tuple[int | None, tuple
     return measured_page(index, depth, numbers), numbers, total
 
 
+def acquisition_plane(page: int, numbers: tuple[int, ...] | None) -> int | None:
+    """The acquisition plane index of page *page* of a member whose pages are numbered *numbers* (:func:`numbered_page`'s, ``None``
+    when the member's own order is the acquisition's): what a chip's plane names, as a label stack is read by it. The one
+    page-to-plane step of the Image Table's mask, Tracking's frames and Segmentation's raw read."""
+    from review.data.volume_mask import shown_plane
+
+    return shown_plane(ZRead("plane", page), numbers)
+
+
 def plane_view(ctx, cache: dict, well: str, chan_lower: str, fov, tp, plane: int) -> tuple[ZView | None, int]:
     """``(view, depth)`` naming acquisition plane *plane* of *chan_lower*'s member the way the shared chip and label read it: a
     plane view on the member's page of it (:func:`numbered_page`) and the member's page count. ``view`` is ``None`` when the
@@ -808,7 +851,7 @@ def dataset_has_z(ctx) -> bool:
 def member_depth(ctx, cache: dict, well: str, chan_lower: str, fov, tp) -> int | None:
     """The page count of the member holding one field of *chan_lower* (no pixels decoded), or ``None`` when the dataset holds
     no such member. What a viewer passes :func:`field_chip` / :func:`field_label` as *depth*, so channels of different depths
-    (A3) each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
+    each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
     :func:`load_well_channel` cache. ``None`` without a page count for a dataset of 2-D images (:func:`dataset_has_z`)."""
     from review.data.image_repository import ImageRepository
 
@@ -879,10 +922,10 @@ def _field_words(ctx, view: ZView, make, *, well: str, fov, tp, channel: str, de
 
 def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
                stage: str | None = None, frame=None, centre: bool = False) -> str:
-    """The words of the chip (or note) on one field's image, from everything that decides them (§10.18 A18): the dataset's ``z``
+    """The words of the chip (or note) on one field's image, from everything that decides them: the dataset's ``z``
     block, the field's quality record, whether *channel* is the phase channel, the member's *depth*, and the numbering of a
     member a converter cut (``dataset_dims.source_numbering``: the acquisition's plane numbers and, only when the record states
-    it, the true total; a cut file of unknown acquired depth prints no total, §8a Q88).
+    it, the true total; a cut file of unknown acquired depth prints no total).
 
     *depth* is the member's page count, which a caller holding the file passes; without it the dataset's own
     (:func:`dataset_depth`). *frame* is a frame the viewer resolved already (:func:`resolve_frame`, or the viewer's own record of
@@ -902,7 +945,7 @@ def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str =
 def field_label(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
                 frame=None, centre: bool = False) -> str:
     """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), resolved as :func:`field_chip` resolves the chip,
-    so the label, the chip and the bar's readout name the same plane of the same acquisition (A18). A stack from before the
+    so the label, the chip and the bar's readout name the same plane of the same acquisition. A stack from before the
     ``z`` block was measured on its first plane and is labelled so (``Z:1/11``), where the chip reads ``As measured · plane 1 of
     11``. *centre* labels a plane view as the plane a whole-volume cell tile is centred on (``Z:center 6/11``)."""
     from review.domain.z_view import label_token

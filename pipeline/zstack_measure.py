@@ -1,6 +1,6 @@
 """The Z-stack measurements that need a GPU: run on a remote host, from Manage remote servers.
 
-The Z-stack plan (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4) rests on four questions that only a host with a GPU
+The Z-stack work rests on four questions that only a host with a GPU
 and the Cellpose environment can answer. This file asks them and prints what it found; it decides nothing.
 
 ``m2``   Does the installed Cellpose segment a ``(Z, Y, X)`` stack in 3-D, how long does it take, and how much GPU
@@ -301,9 +301,19 @@ def run_m2(args) -> None:
         stack_cases("m2", big[0], truth[0], 3.0, data="rendered, plate-sized")
 
 
+#: The order m8 measures its plane counts in. The first 5 is measured again after the 11 so a start-up cost that only
+#: the first volume case pays (cuDNN's workspaces, the first allocations of the caching allocator) shows as the
+#: difference between the two 5-plane rows rather than being read as what 5 planes cost.
+M8_ORDER = (5, 11, 5)
+
+
 def run_m8(args) -> None:
     crops = 4 if args.quick else args.crops
-    for planes in (5, 11):
+    measured("m8", "load the model", lambda: {"model": type(cellpose_model()).__name__})
+    seen: set[int] = set()
+    for planes in M8_ORDER:
+        again = planes in seen
+        seen.add(planes)
         images, labels = render_cells(crops, planes, args.crop_px, 6, seed=planes)
 
         def volumes(images=images, labels=labels):
@@ -311,10 +321,12 @@ def run_m8(args) -> None:
                       for crop, truth in zip(images, labels)]
             return {"f1_mean": _mean([s.get("f1") for s in scores])}
 
-        record = measured("m8", f"{planes} planes, each crop a volume (do_3D)", volumes, data="rendered",
-                          crops=crops, crop_px=args.crop_px, planes=planes)
+        record = measured("m8", f"{planes} planes, each crop a volume (do_3D)" + (", again" if again else ""), volumes,
+                          data="rendered", crops=crops, crop_px=args.crop_px, planes=planes)
         record["seconds_per_crop"] = round(record["seconds"] / crops, 3)
         emit("derived", measurement="m8", case=record["case"], seconds_per_crop=record["seconds_per_crop"])
+        if again:
+            continue
 
         def one_plane(images=images):
             middle = [crop[crop.shape[0] // 2] for crop in images]
@@ -388,6 +400,40 @@ def _link(model_name: str, images: np.ndarray, labels: np.ndarray, weights: str)
             "input_shape": list(images.shape)}
 
 
+def z_separation_case() -> tuple[np.ndarray, np.ndarray, list]:
+    """Two discs with one XY footprint, one on planes 1-4 and one on planes 8-11 of twelve, whose labels swap at every
+    frame. A model that reads Z pairs each disc with itself, so its links run across the labels; a model that ignores
+    Z cannot tell them apart. Returns ``(images, labels, expected)``, *expected* the ``(t, label, t + 1, label)`` links a
+    model that reads Z returns."""
+    rows, cols = np.mgrid[0:64, 0:64]
+    disc = (rows - 32) ** 2 + (cols - 32) ** 2 <= 8 ** 2
+    labels = np.zeros((3, 12, 64, 64), np.int32)
+    for t in range(3):
+        low, high = (1, 2) if t % 2 == 0 else (2, 1)
+        labels[t, 1:5][:, disc] = low
+        labels[t, 8:12][:, disc] = high
+    images = np.where(labels > 0, 1000.0, 100.0).astype(np.float32)
+    return images, labels, [(0, 1, 1, 2), (0, 2, 1, 1), (1, 1, 2, 2), (1, 2, 2, 1)]
+
+
+def _z_separation(model_name: str, weights: str) -> dict:
+    """Link :func:`z_separation_case` with *model_name* and say whether the links follow Z."""
+    from trackastra.model import Trackastra
+    torch = _torch()
+    device = "cuda" if torch is not None and torch.cuda.is_available() else "cpu"
+    images, labels, expected = z_separation_case()
+    model = Trackastra.from_pretrained(model_name, device=device, download_dir=weights)
+    result = model.track(images, labels, mode="greedy")
+    graph = result[0] if isinstance(result, (tuple, list)) else result
+    nodes = graph.nodes
+    def key(n):
+        attrs = nodes[n]
+        return int(attrs.get("time", attrs.get("t", -1))), int(attrs.get("label", -1))
+    found = sorted((*key(a), *key(b)) for a, b in graph.edges)
+    return {"device": device, "links": [list(edge) for edge in found], "expected": [list(edge) for edge in expected],
+            "z_used": found == expected, "node_attributes": sorted(nodes[next(iter(nodes))].keys()) if len(nodes) else []}
+
+
 def run_m6(args) -> None:
     timepoints = 4 if args.quick else 12
     images, labels, data, _anisotropy = stack_data(args.data, timepoints, synthetic=args.synthetic)
@@ -404,6 +450,9 @@ def run_m6(args) -> None:
                  lambda name=name: _link(name, flat_images, flat_labels, weights), data=data, model=name)
         measured("m6", f"{name} on the volumes (T, Z, Y, X)",
                  lambda name=name: _link(name, images, labels, weights), data=data, model=name)
+    # Equal counts on a projection and a volume do not show a model reads Z: two cells apart only in Z settle it.
+    measured("m6", "ctc keeps two cells apart in Z (same XY, labels swapped each frame)",
+             lambda: _z_separation("ctc", weights), data="rendered", model="ctc")
 
 
 # ── entry ────────────────────────────────────────────────────────────────────────────────────────────────────────

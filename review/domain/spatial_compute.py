@@ -12,7 +12,7 @@ cells have (``shape_centroid_col`` / ``shape_centroid_row`` scaled by the pixel
 size and ``centroid_z_um``). Everything here consumes such an array of centroids
 and returns plain numpy arrays or the small dataclasses declared below.
 
-The dimension rule (tracker V7): the neighbour metrics (:func:`nearest_neighbour_distance`,
+The dimension rule: the neighbour metrics (:func:`nearest_neighbour_distance`,
 :func:`knn_mean_distance`), :func:`local_density` and colony detection are
 defined in any dimension and use every column they are given; local density
 changes its formula and its unit with the dimension. What is planar in its

@@ -37,6 +37,7 @@ from review.core.plot_style import (
 # apply_export_style_to_current) is unchanged — only the layout was re-skinned.
 from ui import theme
 from widgets.collapsible_section import GROUP, CollapsibleSection, dock_grid
+from widgets.rc_lock import rc_overrides as locked_rc
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
@@ -1362,8 +1363,7 @@ class ExportStyleSidebar(QWidget):
         else:  # pdf / eps
             rc_overrides["pdf.fonttype"] = 42
             rc_overrides["ps.fonttype"] = 42
-        import matplotlib as _mpl
-        with _mpl.rc_context(rc_overrides):
+        with locked_rc(rc_overrides):
             self._fig.savefig(str(out_path), **kw)
 
     def _export(self) -> None:

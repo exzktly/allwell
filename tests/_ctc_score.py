@@ -1,10 +1,9 @@
-"""Score a run's detections and links against the Cell Tracking Challenge's truth (tracker rows E6 and E7).
+"""Score a run's detections and links against the Cell Tracking Challenge's truth.
 
 Written from the challenge's published definitions (the ``man_track###.tif`` marker stacks, the
 ``man_track.txt`` table of ``label begin end parent`` rows, and the SEG measure), and **not** from the app's track
 tables: this module imports numpy and nothing else, in particular nothing from ``pipeline`` or ``review``. A scorer
-that read the run's tracks through the app's own reader would agree with the app by construction (tracker row K11's
-warning). The run's links are handed in as plain tuples, which the caller reads from the run's CSV with pandas.
+that read the run's tracks through the app's own reader would agree with the app by construction. The run's links are handed in as plain tuples, which the caller reads from the run's CSV with pandas.
 
 Vocabulary used by the three functions:
 
@@ -22,7 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["centroid_matches", "clip_tracks", "detection_matches", "marker_pixels", "merged_objects", "link_scores", "marker_centroids", "parse_man_track", "seg_score", "truth_links"]
+__all__ = ["centroid_matches", "clip_tracks", "detection_matches", "marker_pixels", "merged_objects", "link_scores", "marker_centroids", "parse_man_track", "seg_score", "truth_links", "volume_detection_matches"]
 
 Cell = tuple[int, int]
 Link = tuple[Cell, Cell]
@@ -104,6 +103,25 @@ def detection_matches(markers_2d, labels_2d) -> dict[int, int]:
         owner = _majority_owner([run[r, c] for r, c in inside], len(pixels))
         if owner is not None:
             matches[label] = owner[0]
+    return matches
+
+
+def volume_detection_matches(markers_3d, labels_3d) -> dict[int, int]:
+    """``{truth label: run label}`` by the TRA rule on **voxels**: a truth marker belongs to the run object covering more than
+    half of the marker's voxels, the marker and the run both a whole ``(Z, Y, X)`` stack of one shape (a run of whole volumes;
+    :func:`detection_matches` is the 2-D image's). A run object that splits a marker into one piece per plane covers at most
+    half of it plane by plane and is missed here, as the challenge's 3-D rule has it. Several markers matched to one run object
+    are a merge, as in :func:`detection_matches`. The centroid rule has no volume form: it is reported for 2-D runs only."""
+    markers = np.asarray(markers_3d)
+    run = np.asarray(labels_3d)
+    if markers.ndim != 3 or run.shape != markers.shape:
+        raise ValueError(f"a volume run's labels must be a stack of the markers' shape {markers.shape}, got {run.shape}")
+    matches: dict[int, int] = {}
+    for label in np.unique(markers[markers > 0]).tolist():
+        covered = markers == label
+        owner = _majority_owner(run[covered], int(covered.sum()))
+        if owner is not None:
+            matches[int(label)] = owner[0]
     return matches
 
 

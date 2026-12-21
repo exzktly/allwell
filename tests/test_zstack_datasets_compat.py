@@ -29,7 +29,7 @@ from util.acquisition_record import write_record
 
 
 def _z(handling="max", *, plane_index=None, indices=None, volume_method=None, page0=(), total=11, step=0.5):
-    """A ``z`` block as P3 writes it (every key of §10.1's block)."""
+    """A ``z`` block as a run writes it (every key of the block)."""
     if indices is None:
         indices = list(range(total)) if handling in ("max", "mean", "best_focus", "volume") else []
     return {

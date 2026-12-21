@@ -35,7 +35,7 @@ import numpy as np
 from pipeline.nanowell_tiles import GEOMETRY_PLANE_KEY
 from review.data.frame_load import measured_read
 from review.domain.z_view import FOCUS_PLANE_KEY, ZRead, ZView, resolve
-from review.features.nanowell.collect import cell_positions
+from review.features.nanowell.collect import cell_positions, is_volume
 
 log = logging.getLogger("review")
 
@@ -132,6 +132,10 @@ class Crop:
     #: ``None`` for a cell the run kept no outline of. ``None`` as a whole when the well has no outlines file
     #: (``cell_outline_compute``), so the page draws dots and says why.
     outlines: list | None = None
+    #: Whether :attr:`outlines` are each cell's **footprint** (a whole-volume run stores the pixels any plane of the cell
+    #: covers, not each plane's slice), which the page draws dashed on whatever plane is shown
+    #: (``collect.is_volume``).
+    footprint: bool = False
     #: Each of :attr:`cells`' size class under Cell Gating's rule (``review.domain.size_classes.classify``: 0, 1, …,
     #: ``UNCLASSIFIED``), in the same order, with the rule's labels in :attr:`size_labels`; ``None`` when no
     #: complete rule is set or the cell table has no area column, so the cells are drawn as they always were
@@ -216,7 +220,8 @@ def _cut_at(image: np.ndarray, cx: float, cy: float, half: float) -> tuple[np.nd
     return np.array(image[top:min(y1, h), left:min(x1, w)], copy=True), left, top
 
 
-def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, address, outlines=None) -> dict:
+def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, address, outlines=None,
+              footprint: bool = False) -> dict:
     """The counted cells of the nanowell at *address* ``(q, r)`` (*cells*, a frame of ``nw_q`` / ``nw_r`` /
     ``well_x_um`` / ``well_y_um``) that fall inside a crop whose top-left pixel is at ``(left_um, top_um)`` in the
     well frame, as :class:`Crop`'s ``cells`` (pixel positions in the crop) and ``cell_rows`` (their rows); both
@@ -245,7 +250,7 @@ def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, add
     inside = own & (x >= -0.5) & (x <= w - 0.5) & (y >= -0.5) & (y <= h - 0.5)
     rows = cells[inside].reset_index(drop=True)
     return {"cells": np.column_stack([x[inside], y[inside]]), "cell_rows": rows,
-            "outlines": crop_outlines(outlines, rows, left_um, top_um, um_per_px)}
+            "outlines": crop_outlines(outlines, rows, left_um, top_um, um_per_px), "footprint": footprint}
 
 
 def site_crops(data, metrics, site, *, pad: float = 1.4, channel: str = "", view: ZView = ZView.MEASURED) -> dict:
@@ -358,7 +363,7 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
                 crop = (Crop(image, "montage", note,
                              **_cells_in(cells_at(tp), montage.origin_um[0] + cut[1] * montage.um_per_px,
                                          montage.origin_um[1] + cut[2] * montage.um_per_px, montage.um_per_px,
-                                         image.shape, site[1:], outlines))
+                                         image.shape, site[1:], outlines, is_volume(data)))
                         if image is not None else Crop(None, "", "Off the montage."))
             crops[tp] = crop
     finally:
@@ -483,4 +488,4 @@ def _tile_crop(image, data, row, owner, half_um, cells=None, channel: str = "", 
     pixels, left, top = cut
     return Crop(pixels, "tile", f"{owner}, full resolution", channel=channel,
                 **_cells_in(cells, float(tile["left_um"]) + left * scale, float(tile["top_um"]) + top * scale, scale,
-                            pixels.shape, (int(row["nw_q"]), int(row["nw_r"])), outlines))
+                            pixels.shape, (int(row["nw_q"]), int(row["nw_r"])), outlines, is_volume(data)))

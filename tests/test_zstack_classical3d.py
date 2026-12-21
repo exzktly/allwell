@@ -1,4 +1,4 @@
-"""The classical segmenter as one 3-D watershed (tracker row V1c).
+"""The classical segmenter as one 3-D watershed.
 
 The fixtures are balls drawn in physical units, so a test can say what the scale should do: the right answer and the
 isotropic wrong one differ in ``test_anisotropy_changes_the_split``.
@@ -243,7 +243,7 @@ def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
 
 def _the_base_segment_classical(image):
     """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle; its threshold is
-    Li's, which the segmenter moved to from Otsu (tracker row P22), so that what it pins is still the extraction and nothing else."""
+    Li's, which the segmenter moved to from Otsu, so that what it pins is still the extraction and nothing else."""
     from scipy import ndimage as ndi
     from skimage.feature import peak_local_max
     from skimage.filters import threshold_li
@@ -321,3 +321,37 @@ def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um, rule):
     assert _ids(labels) == {1, 2}
     for sl in ((slice(None), slice(10, 16), slice(0, 6)), (slice(None), slice(24, 30), slice(20, 26))):
         assert len(set(np.unique(labels[sl]).tolist()) - {0}) == 1, "one column, one id, through every plane"
+
+
+def _per_plane(labels, label_id):
+    return [int((labels[k] == label_id).sum()) for k in range(labels.shape[0])]
+
+
+def _two_cylinders(dim=None):
+    """Two cylinders (radius 5 px) with one footprint, on planes 0-1 and 3-4 of five, 1000 on a background of 100. With *dim*, a second
+    footprint 25 px away carries a cylinder of that brightness on plane 2 only."""
+    yy, xx = np.indices((64, 64))
+    disc = (yy - 32) ** 2 + (xx - 32) ** 2 <= 25
+    volume = np.full((5, 64, 64), 100, np.uint16)
+    for k in (0, 1, 3, 4):
+        volume[k][disc] = 1000
+    if dim is not None:
+        volume[2][(yy - 32) ** 2 + (xx - 57) ** 2 <= 25] = dim
+    return volume
+
+
+def test_a_plane_with_no_signal_between_two_cylinders_is_not_labelled():
+    # The Z smoothing (0.6 um at 1 um planes) lifts the empty plane 2 to 402, above Li's 160, so without the gate the lower cylinder owned
+    # 109 voxels of it (the lower one wins the watershed tie). The unsmoothed truth is 81 voxels a plane; XY blur makes 137 and 145.
+    labels = segment_classical_3d(_two_cylinders(), VolumeScale(1.0, 0.5, 0.5))
+    assert _ids(labels) == {1, 2}
+    assert _per_plane(labels, 1) == [145, 137, 0, 0, 0]
+    assert _per_plane(labels, 2) == [0, 0, 0, 137, 145]
+
+
+def test_a_dim_objects_halo_on_a_plane_another_object_occupies_is_kept():
+    # The limit of the plane gate: it judges a whole plane. A dim object (300) on plane 2 only makes the plane pass the raw threshold,
+    # and the bright cylinders' blur on that plane is labelled as before. Measured today; a rule per object and plane would zero these.
+    labels = segment_classical_3d(_two_cylinders(dim=300), VolumeScale(1.0, 0.5, 0.5))
+    counts = {i: _per_plane(labels, i) for i in sorted(_ids(labels))}
+    assert counts == {1: [145, 137, 109, 0, 0], 2: [0, 0, 77, 0, 0], 3: [0, 0, 0, 137, 145]}

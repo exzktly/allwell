@@ -25,6 +25,7 @@ from types import MappingProxyType
 import numpy as np
 
 from pipeline import nanowell_measure as nm
+from pipeline import shape_features as sfc
 from pipeline import nanowell_reference as nref
 from pipeline.nanowell_located import (NotKept, encode_located, given_located, located_path,
                                        refuse_unfitting_folder, write_located)
@@ -34,6 +35,7 @@ from pipeline import nanowell_run as nr
 from pipeline.nanowell_parallel import release_cellpose_gpu_cache
 from pipeline.run_report import withdraw_seal
 from pipeline.zstack import ZSpec
+from pipeline.zstack_volume import VolumePlan
 from pipeline.nanowell_tiles import TileReads, WellTiles, geometry_rule
 from util.csv_gz import existing_csv
 from util.timepoint import parse_hours
@@ -87,8 +89,8 @@ def reference_well_first(shared_kwargs_template: dict, items, output_dir=None) -
 
 def settings_from_kwargs(kwargs: dict) -> nr.NanowellSettings:
     spec = kwargs["_nanowell"]
-    custom = (float(spec["pitch_um"]), float(spec["diameter_um"])) if spec["plate_format"] == nr.CUSTOM_FORMAT \
-        else None
+    custom = nr.plate_pitch_diameter(spec["plate_format"], spec.get("pitch_um"), spec.get("diameter_um")) \
+        if spec["plate_format"] == nr.CUSTOM_FORMAT else None
     return nr.NanowellSettings(spec["plate_format"], spec.get("margin_um"), spec.get("cell_diameter_um", 15.0),
                                spec.get("square_edge_deg", 0.0), spec.get("occluded_below", 0.5),
                                spec.get("clipped_below", 0.5), custom,
@@ -100,7 +102,28 @@ def settings_from_kwargs(kwargs: dict) -> nr.NanowellSettings:
                                spec.get("resize") or nr.LEGACY_RESIZE, spec.get("empty_well") or None,
                                fluor_background=spec.get("fluor_background") or nr.FLUOR_BACKGROUND_FLOOR,
                                flow_threshold=float(spec.get("flow_threshold", nr.COUNT_FLOW_THRESHOLD)),
-                               cellprob_threshold=float(spec.get("cellprob_threshold", nr.COUNT_CELLPROB_THRESHOLD)))
+                               cellprob_threshold=float(spec.get("cellprob_threshold", nr.COUNT_CELLPROB_THRESHOLD)),
+                               volume_plan=_volume_plan(kwargs))
+
+
+def _volume_plan(kwargs: dict) -> VolumePlan | None:
+    """The run's ``VolumePlan`` (``pipeline.zstack_volume.resolve_volume_plan``, which ``process_microscopy.main`` hands the
+    workers as ``volume_plan``) when it measures a Whole volume, else ``None``. A volume run with no plan is refused: the
+    scale every 3-D measure is read against is the plan's."""
+    if getattr(kwargs.get("z_spec"), "handling", None) != "volume":
+        return None
+    plan = kwargs.get("volume_plan")
+    if plan is None:
+        raise NanowellInputError("A Whole volume nanowell run needs its volume plan (the Z step and pixel size it measures "
+                                 "at), and this run carries none.")
+    return plan
+
+
+def _volume_measure(settings: nr.NanowellSettings):
+    """The :class:`pipeline.nanowell_measure.VolumeMeasure` that names a Whole volume run's cell columns (no planes yet:
+    only the names are asked of it), ``None`` for any other run."""
+    plan = settings.volume_plan
+    return None if plan is None else nm.VolumeMeasure(plan.scale, (), plan.z_index_um, 0)
 
 
 def _prior_array(prior: dict | None) -> tuple[float | None, list | None]:
@@ -115,7 +138,7 @@ def _prior_array(prior: dict | None) -> tuple[float | None, list | None]:
 def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segmenter, channels, plate_rigid,
                     template_path, staging_dir, settings_key, scratch_dir, expected_shape, stored_placements=None,
                     manual_anchors=MappingProxyType({}), release=None, confluence_reference=None, mask_store=None,
-                    given_located=None, keep_located=nr._keep_nothing, geometry=None, stack_itemsize=2):
+                    given_located=None, keep_located=nr._keep_nothing, geometry=None, stack_itemsize=2, volume=None):
     """``run_well`` over *todo* on what an earlier run kept (*prior*, or ``None``): ``(outcome, fixed radius,
     fixed roster, kept template)``. *expected_shape* is a described grid's shape: a well short of a whole row or
     column is incomplete, which a record's positions alone could not show. *confluence_reference* is what the well's
@@ -124,7 +147,8 @@ def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segme
     masks (``pipeline.nanowell_masks``); *given_located* and *keep_located* are ``run_well``'s (the located results a
     named folder gives, and where this run's go: ``pipeline.nanowell_located``); *geometry* is
     ``run_well``'s (the image each tile is located on, ``pipeline.nanowell_tiles.TileReads.geometry_source``); *stack_itemsize* is
-    ``run_well``'s (the bytes a pixel of the tiles' files hold)."""
+    ``run_well``'s (the bytes a pixel of the tiles' files hold); *volume* is ``run_well``'s (a Whole volume run's tile stacks,
+    ``pipeline.nanowell_tiles.TileReads.volume_source``)."""
     if confluence_reference is None:
         confluence_reference = _confluence_reference_for(well_label, settings, template_path)
     fixed, fixed_roster = _prior_array(prior)
@@ -142,7 +166,7 @@ def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segme
                           note=lambda text: log.info("Well %s — %s", well_label, text), release=release,
                           confluence_reference=confluence_reference, mask_store=mask_store,
                           given_located=given_located, keep_located=keep_located, geometry=geometry,
-                          stack_itemsize=stack_itemsize)
+                          stack_itemsize=stack_itemsize, volume=volume)
     return outcome, fixed, fixed_roster, saved
 
 
@@ -435,6 +459,7 @@ def cell_records(outcome: nr.WellOutcome, well: str, fluor_tokens, px_by_tp: dic
     # default, which Python builds on every call whether or not the column exists, so a well of a million cells
     # built a million-long list for every cell and channel — hours after "step N/N", before the CSV was opened.
     means = [(f"{token}_mean_intensity", cells.get(f"mean_{token}")) for token in fluor_tokens]
+    volume = [name for name in VOLUME_CELL_COLUMNS if name in cells]       # only a Whole volume run's cells carry them
     hours = {tp: timepoint_hours(tp) for tp in set(cells.get("timepoint", ()))}
     rows = []
     for k in range(n):
@@ -444,19 +469,27 @@ def cell_records(outcome: nr.WellOutcome, well: str, fluor_tokens, px_by_tp: dic
                "area_px": cells["area_um2"][k] / px_by_tp[tp] ** 2}
         for column, values in means:
             row[column] = None if values is None else values[k]
-        for name in ("nw_q", "nw_r", "nw_ring", "nw_label", "well_x_um", "well_y_um"):
+        for name in ("nw_q", "nw_r", "nw_ring", "nw_label", "well_x_um", "well_y_um", *volume):
             row[name] = cells[name][k]
         rows.append(row)
     return rows
 
 
-def cell_columns(fluor_tokens) -> list[str]:
-    """The per-cell CSV's columns, in the order :func:`cell_records` writes them."""
+#: Every column only a Whole volume run's cells carry (``nanowell_measure.cell_table``), in the order they are written: the
+#: volume (µm³, or voxels without a scale), the Z position (µm, or the acquisition plane index), the planes spanned, and
+#: the flag for a cell cut by the first or last plane. One name of each pair is written, by what the run's scale states.
+VOLUME_CELL_COLUMNS = (*(sfc.BY_KEY[key].column for key in ("volume", "volume_vox", "centroid_z", "centroid_z_index",
+                                                           "z_extent")), sfc.Z_END_COLUMN)
+
+
+def cell_columns(fluor_tokens, volume: list[str] = ()) -> list[str]:
+    """The per-cell CSV's columns, in the order :func:`cell_records` writes them; *volume* is the volume columns a Whole
+    volume run's cells carry (``nanowell_measure.volume_cell_columns``), which follow the position columns."""
     return (["well", "fov", "timepoint", "timepoint_hours", "nucleus_id", "area_px"] + [f"{t}_mean_intensity" for t in fluor_tokens]
-            + ["nw_q", "nw_r", "nw_ring", "nw_label", "well_x_um", "well_y_um"])
+            + ["nw_q", "nw_r", "nw_ring", "nw_label", "well_x_um", "well_y_um", *volume])
 
 
-def write_empty_cells_csv(path: Path, fluor_tokens) -> None:
+def write_empty_cells_csv(path: Path, fluor_tokens, volume: list[str] = ()) -> None:
     """A per-cell CSV with its header and no rows, for a well none of whose nanowells holds a cell.
 
     The well is whole, and the rest of the app (the remote fetch's check that a finished well has its CSV,
@@ -466,7 +499,7 @@ def write_empty_cells_csv(path: Path, fluor_tokens) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".csv.part")
     with tmp.open("w", newline="", encoding="utf-8") as fh:
-        csv.writer(fh).writerow(cell_columns(fluor_tokens))
+        csv.writer(fh).writerow(cell_columns(fluor_tokens, volume))
     tmp.replace(path)
 
 
@@ -619,6 +652,7 @@ class TimepointCheckpoints:
         from pipeline.fov_checkpoint import _save_fov_checkpoint
 
         payload = {"sites": measured.sites, "cells": measured.cells, "notes": measured.notes,
+                   "z_drift": measured.z_drift,
                    "template": {k: v for k, v in measured.template.items() if k != "_object"}}
         self.staging.mkdir(parents=True, exist_ok=True)
         template = measured.template.get("_object")
@@ -638,7 +672,8 @@ class TimepointCheckpoints:
         kept = nm.load_template(self._template_path(timepoint))
         if kept is not None:
             template["_object"] = kept[0]
-        return nr.Measured(timepoint, payload["sites"], payload["cells"], template, payload["notes"])
+        return nr.Measured(timepoint, payload["sites"], payload["cells"], template, payload["notes"],
+                           z_drift=payload.get("z_drift"))
 
     def _template_path(self, timepoint: str) -> Path:
         return self.staging / f"nw_{timepoint}.template.npz"
@@ -887,7 +922,7 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
                                Path(prior_dir or output_dir) / NANOWELL_DIR / template_path.name, staging_dir,
                                settings_key, scratch_dir, tuple(pattern["grid"]) if described else None, placements,
                                manual, tiles.release, reference, masks, given, kept_located.__setitem__,
-                               reads.geometry_source(), tiles.itemsize)
+                               reads.geometry_source(), tiles.itemsize, reads.volume_source())
 
     template_path = output_dir / NANOWELL_DIR / f"{well_label}{TEMPLATE_SUFFIX}"
     # Every tile is read once and kept until its timepoint is measured, as far as memory allows: a phase tile is read
@@ -1023,7 +1058,8 @@ def _finish_well(well_label, output_dir, fluor_tokens, csv_prefix, settings, rec
 
         # Gzipped like any finished well's CSV (``write_well_csv``), so a well with no cells is not the one plain
         # file in a folder of ``.csv.gz``.
-        write_empty_cells_csv(output_dir / f"{csv_prefix}_{well_label}.csv", fluor_tokens)
+        write_empty_cells_csv(output_dir / f"{csv_prefix}_{well_label}.csv", fluor_tokens,
+                              nm.volume_cell_columns(_volume_measure(settings)))
         compress_well_csv(output_dir / f"{csv_prefix}_{well_label}.csv")
     write_sites_csv(output_dir / NANOWELL_DIR / f"{well_label}.csv", all_sites, fluor_tokens)
     _write_outlines(output_dir, well_label, outcome, prior)

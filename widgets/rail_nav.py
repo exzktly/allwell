@@ -47,7 +47,7 @@ from ui import theme
 from widgets import icons
 
 
-#: The active row's accent strip is never thinner than this, whatever the font.
+#: The width of the strip left of a row's body; ``qss`` takes it off the body's left margin.
 _STRIP_MIN_PX = 2
 
 
@@ -78,15 +78,14 @@ class _RailNavRow(QFrame):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # 2-px accent strip on the left edge — hidden by default; shown via
-        # property selector ``[active="true"]``.
+        # A transparent spacer on the left edge (no accent bar is drawn). Its width is fixed, not scaled with the
+        # font, because the body's left margin in ``qss`` is the rail inset less this width: a strip that grew
+        # with the type would push the selected fill off the dataset button's left edge.
         self._strip = QFrame(self)
         self._strip.setObjectName("RailNavRowStrip")
         self._strip.setAttribute(Qt.WA_StyledBackground, True)
         self._strip.setProperty("active", False)
-        # ~13% of body height (2px at 1×, scales on hi-dpi); architecture §7
-        # mandates fontMetrics-derived sizes.
-        self._strip.setFixedWidth(max(_STRIP_MIN_PX, round(self.fontMetrics().height() * 0.13)))
+        self._strip.setFixedWidth(_STRIP_MIN_PX)
         outer.addWidget(self._strip, 0)
 
         body = QFrame(self)
@@ -501,7 +500,10 @@ def qss() -> str:
     QFrame#RailNavRowBody {{
         background-color: transparent;
         border-radius: {_ROW_RADIUS}px;
-        margin: 0 4px 0 6px;
+        /* The body's edges sit ``Metrics.rail_inset`` in from the rail's, as the rail head's do (``DatasetButton``),
+           so the selected fill and the dataset button above it are one width. The strip beside the body is a fixed
+           spacer, so the left margin is the inset less its width. */
+        margin: 0 {theme.Metrics.rail_inset}px 0 {theme.Metrics.rail_inset - _STRIP_MIN_PX}px;
     }}
     QFrame#RailNavRowBody:hover {{
         background-color: {c.control};

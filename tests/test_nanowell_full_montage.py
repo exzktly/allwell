@@ -208,9 +208,11 @@ def test_the_view_maps_a_pixel_to_the_well_and_back():
 pytest.importorskip("PySide6")
 
 
-@pytest.fixture
-def montage_page(qtbot, tmp_path):
-    from tests.test_nanowell_page import _page, _write_nanowell_dataset
+def write_montage_dataset(tmp_path):
+    """The montage page's dataset on disk (one well, two timepoints, its four raw tiles in ``in/A01.zip`` beside it, a grid
+    block per timepoint and the acquisition record): ``(output folder, in folder)``. Shared with the Z-stack work's
+    full-app tests, which load it into a real ``ReviewApp``."""
+    from tests.test_nanowell_page import _write_nanowell_dataset
 
     out = _write_nanowell_dataset(tmp_path, counts={"A01": {"t_c": [1, 2, 0, 1], "t_a": [2, 4, 3, 1]}})
     _tiles_zip(out.parent / "in" / "A01.zip")
@@ -222,6 +224,14 @@ def montage_page(qtbot, tmp_path):
     acq = {"pixel_size_um": {"x": PX, "y": PX}, "tile_size_px": {"x": SIDE, "y": SIDE}}
     info.update(acquisition={"t_c": acq, "t_a": acq}, schema=SCHEMA, separator=SEP, phase_token=PHASE)
     (out / "pipeline_info.json").write_text(json.dumps(info))
+    return out, out.parent / "in"
+
+
+@pytest.fixture
+def montage_page(qtbot, tmp_path):
+    from tests.test_nanowell_page import _page
+
+    out, in_dir = write_montage_dataset(tmp_path)
     ctx = _page(qtbot, out)
     ctx.state.selection.selected_wells = {"A01"}
     from tests.test_nanowell_page import _loaded
@@ -231,7 +241,7 @@ def montage_page(qtbot, tmp_path):
 
     nwc.set_view(ctx, "array")
     nwc.set_timepoint(ctx, "t_a")
-    return ctx, out.parent / "in"
+    return ctx, in_dir
 
 
 def _full(qtbot, ctx):

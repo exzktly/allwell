@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication
 from analyze.phone_view import PROGRESS, SETTINGS
 from core import phone_layout
 from core.panes import PANEL_IS_PAGE
+from ui import theme
 
 
 @pytest.fixture
@@ -165,7 +166,28 @@ def test_progress_on_a_short_screen_fits_the_page_without_scrolling(tab, hosted)
     is shown. (The column sits in a scroll area that scrolls only when even the
     plate's floor does not fit — ``test_progress_shorter_than_its_floor_scrolls``.
     This test used to require no scroll area at all, which was stricter than the
-    report and forbade that fallback.)"""
+    report and forbade that fallback.)
+
+    Run under the bare style sheet, where the page's floor is 520 px; the application's own sheet raises that floor
+    to 541 px (``test_progress_fits_under_the_application_style_sheet``)."""
+    _assert_progress_fits(tab, hosted, 520)
+
+
+def test_progress_fits_under_the_application_style_sheet(tab, hosted, qapp):
+    """The window the user sees always carries ``theme.qss()``, which pads the Card header (+5 px), the Card border
+    (+2) and the Card body (+12) and so raises the Progress column's floor from 497 to 516 px, and the run bar from
+    23 to 25: the page needs 541 px under the sheet, where the bare-sheet test above passes at 520. Below 541 the
+    page scrolls, which is the floor's designed fallback, not a defect; at 560 px it must still fit by shrinking the
+    plate, so the sheet's padding cannot have eaten the fit unnoticed."""
+    sheet_before = qapp.styleSheet()
+    qapp.setStyleSheet(theme.qss())
+    try:
+        _assert_progress_fits(tab, hosted, 560)
+    finally:
+        qapp.setStyleSheet(sheet_before)
+
+
+def _assert_progress_fits(tab, hosted, height: int) -> None:
     # The log waits behind "Show log" until a run starts (the Run card); open it, as a user would, so the
     # layout below is measured with it on screen.
     tab._raw_log_cb.click()
@@ -174,10 +196,8 @@ def test_progress_on_a_short_screen_fits_the_page_without_scrolling(tab, hosted)
     view = tab._phone_view
     dash, log, plate = tab._dashboard, tab._log, tab._dashboard._plate
     run_bar = tab._run_btn.parentWidget()
-    # Short enough that the full-width plate (258 px here, ~540 in the real
-    # window) does not fit, tall enough that the plate's floor does: the column
-    # needs 485 px with the plate at its floor (its own least width, 178 px).
-    hosted(390, 520)
+    # Short enough that the full-width plate does not fit, tall enough that the plate's floor does.
+    hosted(390, height)
     view.show_view(PROGRESS)
     _pump()
 

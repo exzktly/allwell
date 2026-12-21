@@ -19,8 +19,10 @@ import numpy as np
 from matplotlib.patches import Rectangle, RegularPolygon
 
 from review.core.figure_fit import mark_cell_value
+from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION
 from review.features.nanowell.renderer import CELL_DOT_PT2, _ink, _inks, crop_scale
 from ui import theme
+from ui.dash_mask import LOOK_ONLY_LINESTYLE
 
 #: Half of a tile's side, in pitch units: tiles are 0.92 across, so a gap shows between neighbours.
 TILE = 0.46
@@ -134,6 +136,8 @@ def _draw_panel(ax, comp, crops: dict, timepoint: str, scale, missing: Counter, 
                 elif len(crop.cells):
                     lines, dotted = _tile_outlines(tile, crop)
                     outlines.extend(lines)
+                    if lines and getattr(crop, "footprint", False):
+                        cells["footprint"] += 1          # a whole-volume run's outline: dashed, and the caption says why
                     if dotted.any():
                         dots.append(_tile_cells(tile, crop)[dotted])
                     cells["drawn"] += len(crop.cells)
@@ -150,10 +154,11 @@ def _draw_panel(ax, comp, crops: dict, timepoint: str, scale, missing: Counter, 
                                    facecolor=colour, gid="nw-composite-well"))
     if outlines:
         # The rim colour under the fill colour, so an outline reads on a bright cell and a dark floor alike.
+        dashes = {"linestyles": LOOK_ONLY_LINESTYLE} if cells is not None and cells["footprint"] else {}
         ax.add_collection(LineCollection(outlines, colors=CELL_EDGE_COLOUR, linewidths=1.2, zorder=5,
-                                         gid="nw-composite-outlines-rim"))
+                                         gid="nw-composite-outlines-rim", **dashes))
         ax.add_collection(LineCollection(outlines, colors=CELL_COLOUR, linewidths=0.6, zorder=5,
-                                         gid="nw-composite-outlines"))
+                                         gid="nw-composite-outlines", **dashes))
     if dots:
         xy = np.vstack(dots)
         ax.scatter(xy[:, 0], xy[:, 1], s=CELL_DOT_PT2 / 3, c=CELL_COLOUR, edgecolors=CELL_EDGE_COLOUR, linewidths=0.3,
@@ -238,6 +243,8 @@ def render_composite(fig, comp, crops: dict, timepoints, *, n_total: int, displa
         said += f" {what}: the {drawn:,} cells the run counted in these nanowells"
         if drawn and outlined < drawn:
             said += f" ({drawn - outlined:,} a dot: the run kept no outline of it)"
+        if tally["footprint"]:
+            said += "; " + FOOTPRINT_CAPTION
         said += "."
         if tally["no_table"]:
             said += f" {tally['no_table']} tile(s) of a well with no cell table, so no dots there."

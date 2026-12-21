@@ -62,7 +62,7 @@ CHIP_CASES = [
     ("no z block at all", ZView.MEASURED, None, None, None, ""),
 ]
 
-# A stacked dataset from before the Z handling was recorded (§8a Q76): measured on its first plane, and the chip is always
+# A stacked dataset from before the Z handling was recorded: measured on its first plane, and the chip is always
 # shown, the bar's depth being the total. Each case has the depth the bar read.
 LEGACY_STACK_CASES = [
     ("measured", ZView.MEASURED, LEGACY, 11, None, "As measured · plane 1 of 11"),
@@ -226,7 +226,8 @@ def _render_ctx(*, binary=False, widgets=None):
             binary_mask=binary, tint_color=(255, 255, 255), show_outline=True, boundary_color=(250, 10, 10),
             selected_color=(255, 230, 64), zoom=1.0, pan_x=0.0, pan_y=0.0, base_pil=None, last_fluor_arr=None,
             include_edit_mode=False, crop_edit_mode=False, preserve_view_on_refresh=False,
-            image_source="corrected", stage_before_look=None, mfi_by_nid={}),
+            image_source="corrected", stage_before_look=None, mfi_by_nid={}, side_views=False, side_included=None,
+            side_base_text=""),
         image_view=ImageViewState(),
         channel=SimpleNamespace(active_image_channel="gfp", active_val_col="gfp_mean_intensity", active_channel="gfp",
                                 fluor_channels=["gfp"], active_metric="mean_intensity", ratio_index={}, threshold=-1.0),
@@ -670,7 +671,7 @@ def test_the_identity_label_of_a_phase_cell_names_the_plane_drawn(monkeypatch):
     assert _identity(ctx, {"well": "A01", "chan": "phase", "tp": "0", "fov": "1"}).endswith("FOV:1  Z:focus")
 
 
-# ── R5: the Z bar under the image, through the real panel builder ───────────────────────────────────────────────────
+# ── the Z bar under the image, through the real panel builder ───────────────────────────────────────────────────
 
 H5, W5 = 40, 50
 DISC5 = (slice(15, 25), slice(20, 32))             # the centre pixel (20, 25) is inside it

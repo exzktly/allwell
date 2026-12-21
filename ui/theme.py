@@ -283,6 +283,14 @@ class Colors:
     # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and on the cell's card carry
     # the state as well, so colour is never the only signal.
     track_linked       = "#AAAAAA"
+    # Where a tracked cell is on a plane its object does not occupy (the film of a whole-volume run draws its footprint there,
+    # one thin dotted line on the same dark halo as every link ink): a warm sand, chosen by measurement rather than for being quiet.
+    # The blue-grey #6F86A0 it replaced was CIEDE2000 4.7 from track_division under deuteranopia (12.4 from
+    # no_parent_no_daughter, 16.3 from linked). This one is >= 22.6 from every link ink above under normal vision, the four
+    # red/green simulations and tritanopia, and 12.4:1 against black; it is a colour no link state uses, and the line sits on the
+    # halo so it reads over a mid-grey cell as the link inks do. The solid outline of the planes the cell does occupy is told
+    # from it by colour and by its dots (``viewer_view.faint_dot_mask``) (``tests/test_tracking_link_inks_are_colour_blind_safe.py`` holds it apart).
+    track_off_plane    = "#F0C060"
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#C40014"
     track_no_parent_no_daughter = "#BA66FC"
@@ -579,6 +587,11 @@ class Metrics:
     shared default for both bundled themes (``blue`` and ``grey``).
     """
 
+    #: How far in from the rail's edge every full-width row on it starts and stops: the rail head
+    #: (``QToolButton#DatasetButton``'s side margins) and each page row (``RailNavRowBody``'s), so the grey head and
+    #: the blue selected row are one width. Both rules read this; a rule that writes its own number lets them drift.
+    rail_inset   = Spacing.sm
+
     btn_pad_v    = 4   # QPushButton / QToolButton vertical padding
     btn_pad_h    = 9   # QPushButton horizontal padding
     toolbtn_pad_h = 4  # QToolButton horizontal padding (kept compact)
@@ -688,6 +701,7 @@ class Metrics:
     # measured five heights, 25 to 34 px, in that window).
     control_h      = 26
     swatch_w       = 28   # a colour swatch chip (its height varies by host)
+    cell_square    = 56   # one plane of a Cell Browser *Planes strip* tile: the square a cell's crop is fitted in
     scroll_max_h   = 200  # a scroll area capped so it cannot eat its page
     # Everything a QCheckBox occupies beside its label text: the indicator, the
     # QSS ``spacing`` between it and the label, and Qt's own focus/frame margin.
@@ -1095,7 +1109,7 @@ QToolButton#DatasetButton {{
     color: {c.text_primary};
     border: 1px solid transparent;
     border-radius: {r.md}px;
-    margin: {s.xs}px {s.sm}px {s.sm}px {s.sm}px;
+    margin: {s.xs}px {m.rail_inset}px {s.sm}px {m.rail_inset}px;
     /* Extra room on the right: the rail's collapse toggle floats over this
        row's outer corner, and without the inset it sat on top of the caret. */
     padding: {s.sm}px {s.xl}px {s.sm}px {s.md}px;

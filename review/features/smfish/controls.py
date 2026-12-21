@@ -72,7 +72,7 @@ def _off(s: SmfishStore) -> str | None:
     return s.st.controls_off or None
 
 
-#: Why the spot tools are off while the page shows the input image rather than the measured one (§6.4 rule 3).
+#: Why the spot tools are off while the page shows the input image rather than the measured one.
 SPOTS_OFF = "Switch Show to As measured to count spots."
 
 

@@ -1,6 +1,6 @@
-"""R8: the Playground's Z bar under its canvas, and what the tab does with a plane or projection the run did not measure.
+"""The Playground's Z bar under its canvas, and what the tab does with a plane or projection the run did not measure.
 
-The user's ruling (the tracker's Q52): the live correction and the live segmentation run on the shown frame, and the status
+The user's ruling: the live correction and the live segmentation run on the shown frame, and the status
 says so. The controller functions are driven through a light ``ctx`` (playground state, dataset state, the shared image-view
 state and a widget registry) with the frame read through the real decode door from a real zip member; the bar's own tests
 build the real tab through ``build_playground_tab``.
@@ -128,7 +128,8 @@ def test_the_bar_sits_under_the_canvas(qapp, monkeypatch):
     bar = ctx.widgets.get(zbar_view.BAR_KEY)
     column = bar.parentWidget().layout()
     assert column.indexOf(win._playground_image_canvas) == 0
-    assert column.indexOf(bar) == 1
+    assert column.indexOf(ctx.widgets.get('_playground_side_canvas')) == 1      # the side views' canvas takes the image's place, hidden
+    assert column.indexOf(bar) == 2
     assert bar.isHidden()                                   # no frame: nothing to step
     assert ctx.widgets.get_or_none(zbar_view.PHONE_SHOW_KEY) is not None
 
@@ -226,7 +227,7 @@ def _key(ctx):
 
 def test_the_pipeline_mask_is_dashed_off_measured(ctx, tmp_path, monkeypatch):
     from review.core.frame_render import boundary_mask
-    from review.features.image_browser.review_image.renderer import look_only_dash_mask
+    from ui.dash_mask import look_only_dash_mask
 
     _dataset(ctx, tmp_path, monkeypatch)
     mask = np.zeros((H, W), np.int32)
@@ -255,7 +256,7 @@ def test_the_pipeline_mask_is_dashed_off_measured(ctx, tmp_path, monkeypatch):
     assert (dashed == (boundary & dash)).all()
 
 
-# ── the correction runs on the shown frame (Q52) ─────────────────────────────
+# ── the correction runs on the shown frame ─────────────────────────────
 
 def test_correction_applies_to_a_plane(ctx, tmp_path, monkeypatch):
     _dataset(ctx, tmp_path, monkeypatch, z={"handling": "plane", "plane_index": 1, "planes_total": 5})

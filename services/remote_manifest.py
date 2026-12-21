@@ -13,7 +13,7 @@ importer — ``services/remote_bootstrap``, the PyInstaller spec, the manifest t
 and the several ``util/`` and ``pipeline/`` docstrings that cite it by that
 path — keeps working unchanged. A re-export is a binding, though: a test that
 patches the name on ``remote_runner`` will not be seen by a reader that
-imports it from here (§6.4).
+imports it from here.
 
 :func:`repo_root` is the directory those paths are relative to. It lives beside
 the list because it is that list's other half, and because more than one stage
@@ -59,6 +59,11 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "util/acquisition_record.py",
     # The words of a plane count, a plane list and a stride, which the converters' run logs and the record's sentences share.
     "util/z_words.py",
+    # The tracking models' names and which of them link a whole volume, read by the step and by the run's own info block.
+    "util/track_models.py",
+    # The sentences that say why a volume's distances cannot be in 3-D, written into a well's tracking record by the step
+    # and shown by the Spatial page: one module, so the two cannot word it differently.
+    "util/distances_3d_reason.py",
     # Nanowell addressing and geometry are Qt-free; the manifest mirrors
     # these packages even while their only callers are synthetic tests.
     "util/nanowell_address.py",

@@ -1,6 +1,6 @@
-"""A re-run on another Z handling says which saved settings were set on another intensity scale (row P9).
+"""A re-run on another Z handling says which saved settings were set on another intensity scale.
 
-The rules, from the user's rulings (Z_STACK_TRACKER §8a Q40 to Q45): an automatic threshold the run wrote itself is
+The rules, : an automatic threshold the run wrote itself is
 estimated again after a change of handling and records which handling it was estimated on; one the user typed or edited
 is never touched; the focus cut the user set is dropped, with a note; colour ranges get nothing; the pre-flight says it
 before Run, in the approved sentence; Home says it after, from the stamp saved beside the user's gates.

@@ -1,4 +1,4 @@
-"""Every plot says what the Z-stack data it draws was measured on, off the canvas (row R13, §6.4 rule 7).
+"""Every plot says what the Z-stack data it draws was measured on, off the canvas.
 
 The line is one sentence built in one function (``review.domain.z_view.measured_on_sentence``, read off ctx by
 ``review.core.z_note.measured_on_line``), shown by the Plotting band's help row for every leaf and written into the note

@@ -14,6 +14,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTabBar, QVBoxLayout, QWidget
 
+from core.weak_slot import weak_ctx_slot
 from review.core.band_fixed_actions import finish_band
 from review.core.cell_lasso_view import make_lasso_button
 from review.core.cell_picking import wire_cell_picking
@@ -190,8 +191,9 @@ def _build_mode_tabs(ctx, mode: str):
         bar.addTab(label)
         bar.setTabData(i, key)
     bar.setCurrentIndex(next((i for i, (key, _l) in enumerate(_MODE_ORDER) if key == mode), 0))
-    bar.currentChanged.connect(
-        lambda idx: mv_ctrl.mv_set_mode(ctx, _MODE_ORDER[idx][0]) if 0 <= idx < len(_MODE_ORDER) else None)
+    # The bar has no parent until the shell mounts it, so its connection names the context weakly (``core.weak_slot``).
+    bar.currentChanged.connect(weak_ctx_slot(
+        ctx, lambda live, idx: mv_ctrl.mv_set_mode(live, _MODE_ORDER[idx][0]) if 0 <= idx < len(_MODE_ORDER) else None))
     ctx.widgets.register("_mv_mode_bar", bar)
     register_page_tabs(ctx.window, "Multivariate", bar)
     return bar

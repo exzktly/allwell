@@ -1,4 +1,4 @@
-"""The Nanowells page reads its raw tiles through Review's decode door, at the plane each image is of (tracker R11).
+"""The Nanowells page reads its raw tiles through Review's decode door, at the plane each image is of.
 
 Phase crops and the phase montage show the plane each tile's wells were **located** on (the grid block's per-tile
 ``geometry_plane_index``); a fluorescence crop shows the channel **as measured** (the run's handling). The fixtures are
@@ -216,6 +216,23 @@ def test_a_located_plane_zero_of_a_cut_dataset_is_not_page_zero(tmp_path):
     assert crops[("A01", 1, 0)]["t0"].image is None          # plane 0 is not held by a file of planes 3-9: said, not page 0
 
 
+def test_a_whole_volume_run_reads_the_plane_chosen_and_needs_no_located_plane(tmp_path):
+    """A whole-volume run is only ever shown a plane or a projection (the bar has no *As measured* there), which
+    ``z_view.resolve`` reads without the tile's ``geometry_plane_index``: a tile with no record is drawn at the plane
+    chosen, phase and GFP alike, where the same tile at *As measured* of another handling is refused (``no_plane_sentence``)."""
+    data = _data(tmp_path, z_block={"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]},
+                 located={"F0": 1})                                  # F1 has no geometry_plane_index
+    for channel, planes in (("", PHASE_PLANES), ("GFP", GFP_PLANES)):
+        crops = ic.crops_for_sites(data, _metrics(), [("A01", 0, 0), ("A01", 1, 0)], channel=channel, view=ZView("plane", 2))
+        assert _crop_values(crops, ("A01", 0, 0)) == [planes["F0"][2]], channel
+        assert _crop_values(crops, ("A01", 1, 0)) == [planes["F1"][2]], channel
+    assert ic.tile_read(data, "A01", "t0", "F1", "GFP", ZView("max")).kind == "max"
+    source, _why = fmc.montage_source(data, "A01", "t0", "GFP")
+    store = fmc.TileStore(source, ZView("plane", 3), data=data)
+    store.load(["F0", "F1"])
+    assert not store.failed and np.unique(store._coarse["F1"][max(store._coarse["F1"])]).tolist() == [91.0]
+
+
 def test_a_whole_volume_run_and_a_malformed_block_are_refused_in_words_not_raised(tmp_path):
     refusals = {"volume": "Review does not yet show a whole-volume run's frame",
                 "max": "The dataset's z block says max but records no plane_indices."}
@@ -248,7 +265,7 @@ def test_the_image_table_montage_frame_reads_the_chosen_plane(tmp_path):
 
 @pytest.mark.parametrize("planes", [(1, 3), (0, 4)])
 def test_a_chosen_plane_keeps_the_registered_positions(tmp_path, planes):
-    """G3: the full-resolution montage region at two planes. The tiles sit where the grid block put them (F0 at 0 um, F1 at
+    """The full-resolution montage region at two planes. The tiles sit where the grid block put them (F0 at 0 um, F1 at
     40 um, 32 um wide, so a gap between them), whatever plane is read: the covered mask is identical, and each tile's value
     is that plane's. (1, 3) are the planes the two tiles were located on; (0, 4) are neither, so a reader that kept the
     located plane, or moved a tile with the plane, differs from both."""
@@ -448,7 +465,7 @@ def test_the_full_resolution_layer_reads_each_tiles_located_plane(montage_page, 
 
 
 def test_the_controllers_sentence_counts_every_well_of_the_plate_not_the_selection():
-    """Q96: the number matches the plate. The page may be reading one well (``data.wells``), and the sentence still counts the
+    """The number matches the plate. The page may be reading one well (``data.wells``), and the sentence still counts the
     wells of the plate that have a table (``data.available``) and are listed on page 0."""
     import pandas as pd
 
@@ -475,8 +492,15 @@ def test_a_new_plane_empties_every_crop_store(montage_page):
     st.window_crops.add({site: {"": Crop(None, "", "cut at the old plane")}}, ["t0"])
     st.popout_crops[(site, "GFP")] = {"": Crop(None, "", "cut at the old plane")}
     st.fetching.add(("crops", site, ("", ZView.MEASURED)))
+    # A montage read is of no plane (``_crop_identity`` is None), so a step keeps waiting on it. The page's own build may
+    # still have one in flight here on a slow runner, which is why this asserts on the crop reads rather than on an
+    # empty set: the montage marker is added on purpose, and must survive.
+    montage = ("montages", ("A01", "t_a"), None)
+    st.fetching.add(montage)
     nwc.set_z_view(ctx, ZView("plane", 1))
-    assert not st.crops and not st.window_crops and not st.popout_crops and not st.fetching
+    assert not st.crops and not st.window_crops and not st.popout_crops
+    assert {key for key in st.fetching if key[0] != "montages"} == set()
+    assert montage in st.fetching
     assert nwc._crop_identity(st, "crops") == ("", ZView("plane", 1))
     assert nwc._crop_identity(st, "popout_crops") == (None, ZView("plane", 1))
     assert nwc._crop_identity(st, "montages") is None

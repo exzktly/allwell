@@ -12,6 +12,7 @@ import logging
 from dataclasses import dataclass
 
 from ui import theme
+from ui.dash_mask import look_only_dash_mask
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
@@ -19,9 +20,10 @@ from PySide6.QtGui import QImage, QPixmap
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import mask_signature
-from review.data.volume_mask import is_volume, look_only, shown_plane
+from review.data import volume_mask
+from review.data.volume_mask import clear_edited, is_volume, look_only, open_on_plane, shown_plane
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, NO_MEASURED_IMAGE, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
     look_only_reason, measured_read, ragged_text,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
@@ -37,7 +39,10 @@ from review.features.image_browser.review_image.collect import (
     review_collect_timepoints,
     review_norm_fov,
     review_resolve_image_refs,
+    tint_rgb,
 )
+from review.core.frame_render import lut_to_u8
+from review.features.image_browser.review_image import _side_views_page as side_views_page
 from review.features.image_browser.review_image import volume_view
 from review.features.image_browser.review_image.worker import request_decode
 
@@ -383,12 +388,13 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         return
     # A whole-volume dataset's label image is the stack of the measured planes: its plane view reads the page of the shown
     # plane (by its acquisition index, so a strided run's page is found through the stack's own plane list), a projection draws
-    # the union of the cells' footprints, and the corrections made on this plane are the ones applied (§6.14).
+    # the union of the cells' footprints, and the corrections made on this plane are the ones applied.
     volume = is_volume(ctx)
     volume_plane = shown_plane(zf.read) if volume else None
     # The "flatfield" stage and "raw" stage resolve the SAME raw file ref, so
     # the source mode must be part of the cache key or they would collide.
     image_source = state.review_image.image_source
+    mask_sig = mask_signature(ctx, well, plane=volume_plane)
     cache_key = (
         getattr(fluor_ref, "full_path_str", id(fluor_ref)),
         getattr(mask_ref, "full_path_str", id(mask_ref)),
@@ -397,7 +403,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         zf.read,
         # The saved mask corrections (``review.data.mask_source``): saving one changes the file, so the decoded
         # outline below is read again.
-        mask_signature(ctx, well, plane=volume_plane),
+        mask_sig,
     )
     cached = state.review_image.frame_cache
     if cached is not None and cached.get("key") == cache_key:
@@ -414,7 +420,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         footprint_outline = None
         if fluor_raw is not None:
             mask_raw, footprint_outline, why = volume_view.decode_mask(
-                ctx, mask_ref, zf, fluor_raw, no_mask=no_mask, decode=_decode_frame, why_undecodable=_why_undecodable)
+                ctx, mask_ref, zf, fluor_raw, no_mask=no_mask, decode=_decode_frame, why_undecodable=_why_undecodable,
+                field=(well, fov_raw, tp_raw))
         if fluor_raw is None or mask_raw is None:
             if status is not None:
                 status.setText(f"Could not render review image ({why}).")
@@ -425,14 +432,17 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # no-op when the mode resolves to no field (e.g. flatfield="none").
         if image_source == "flatfield":
             import pipeline.flatfield as _ffc
+            # A whole-volume run divided every plane by one Gaussian field of its stack (Q209): the plane shown is divided by
+            # that field, built from the stack it is a page of, rather than by an estimate from the plane alone.
             field, flatfield_pending = flatfield_field_async(
                 ctx, str(state.channel.active_image_channel or ""), fluor_arr, tp, well,
-                lambda: refresh_review_image_ctx(ctx))
+                lambda: refresh_review_image_ctx(ctx), "page.xy", stack_ref=image_ref if volume else None)
             fluor_arr = _np.asarray(_ffc.apply_flatfield(fluor_arr, field), dtype=_np.float32)
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
         # Tracking feature is in the build; the original image otherwise.
-        center_int = volume_view.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
+        if footprint_outline is None:             # a projection came corrected, whole stack first (``volume_mask.projection``)
+            center_int = volume_mask.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
         padded = _np.pad(center_int, 1, mode="constant", constant_values=0)
         center = padded[1:-1, 1:-1]
         boundary = (center > 0) & (
@@ -451,7 +461,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
                 "boundary": boundary,
             }
 
-    ic_key = (well, fov, tp, state.review_image.override_version)
+    # The label image the map is built from changes when a mask correction is saved, which moves neither the field nor the counter.
+    ic_key = (well, fov, tp, state.review_image.override_version, mask_sig)
     include_by_nid = state.review_image.include_cache.get(ic_key)
     if include_by_nid is None:
         include_by_nid = review_build_include_map(ctx, center, well, fov, tp)
@@ -489,7 +500,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # cached map computed under a different cutoff is served back.
         threshold = on_cutoff_for_column(ctx, state.channel.active_val_col)
         tm_key = (
-            well, fov, tp, state.review_image.override_version,
+            well, fov, tp, state.review_image.override_version, mask_sig,
             state.channel.active_val_col, threshold,
             tuple(sorted(fluor_gates.items())),
         )
@@ -500,7 +511,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
                 state.review_image.threshold_map_cache.clear()
             state.review_image.threshold_map_cache[tm_key] = above_by_nid
 
-    size_classes = _size_classes_here(ctx, center, well, fov, tp)
+    size_classes = _size_classes_here(ctx, center, well, fov, tp, mask_sig)
 
     preserve_view = bool(state.review_image.preserve_view_on_refresh)
     state.review_image.preserve_view_on_refresh = False
@@ -554,6 +565,8 @@ def set_cell_editing(ctx, enabled: bool, why: str | None = None) -> None:
             btn.setProperty("enabledToolTip", btn.toolTip())
             base = btn.toolTip()
         btn.setToolTip(base if enabled else why)
+    if ctx.state.review_image.side_views:
+        side_views_page.apply_tool_lock(ctx)
 
 
 def apply_threshold_look_only(ctx) -> None:
@@ -594,7 +607,7 @@ def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
 
 
 def couple_stage_to_z_view(ctx, view) -> None:
-    """Stage and Z are one decision (§6.4 rule 4): Corrected and Flat-field images exist only as measured, so a plane or a
+    """Stage and Z are one decision: Corrected and Flat-field images exist only as measured, so a plane or a
     projection reads the raw image. Leaving *As measured* forces the stage to ``raw`` and keeps the user's stage in
     ``stage_before_look``; returning to it puts that stage back. The caller redraws; this changes the state only, and
     drops the channel's brightness range as a change of stage does (the ranges differ between stages)."""
@@ -704,14 +717,14 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
     phase = frame.phase
     if volume and view.kind == "measured":
-        view = volume_view.open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
+        view = open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     if volume and view.kind == "plane" and read is not False:
         # A plane of a volume is read by its acquisition index, so the raw member, the corrected stack and the label stack, which
         # hold different pages of the same planes, each find it through their own plane list.
         from review.data.dataset_dims import source_planes
 
-        read = measured_read(ZRead("plane", shown_plane(ZRead("plane", view.plane_index), numbers)), source_planes(ctx)[0])
+        read = measured_read(ZRead("plane", frame_load.acquisition_plane(view.plane_index, numbers)), source_planes(ctx)[0])
     placeholder = ""
     if read is False:
         # A best-focus field with no recorded plane: page 0 would be a plane the run did not measure. Only the raw member
@@ -741,8 +754,9 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
     bar.sync(stacks=zf.stacks, depth=zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total,
              no_input_reason=NEEDS_IN_FOLDER)
     sync_measured_entry(bar, ctx.widgets.get_or_none("_review_image_phone_show"),
-                        reason=volume_view.NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
+                        reason=NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
     sync_phone_show(ctx)
+    side_views_page.sync(ctx, zf)
 
 
 def sync_phone_show(ctx) -> None:
@@ -859,7 +873,7 @@ def on_z_view_changed(ctx, view) -> None:
     if binder is not None:
         binder.refresh()
     label = ctx.runtime.review_image.label
-    if label is None or not label.isVisible():
+    if label is None or not (label.isVisible() or side_views_page.is_shown(ctx)):      # the side views stand in for the image
         return
     shown = _shown_field(ctx)
     if shown is None:
@@ -984,19 +998,9 @@ def _scan_shortfall_suffix(ctx) -> str:
     )
 
 
-def look_only_dash_mask(h: int, w: int):
-    """Where a look-only view's outlines are painted: the pixels on every other diagonal band, so an outline of any
-    direction is broken into dashes. The dash length is derived from the image size as the crop rectangle's is
-    (``_draw_crop_outline``), long enough never to subsample into a solid line at low zoom."""
-    t = max(2, int(round(min(h, w) / 200)))
-    dash = max(2 * t, int(round(min(h, w) / 25)))
-    yy, xx = _np.indices((h, w))
-    return ((yy + xx) // dash) % 2 == 0
-
-
 def binary_wanted(ctx) -> bool:
     """Whether the binary threshold render is asked for *and* allowed: the switch is on and the view is the measured one.
-    The threshold is a gate set on the measured pixels (§6.4 rule 3)."""
+    The threshold is a gate set on the measured pixels."""
     return bool(ctx.state.review_image.binary_mask) and not look_only(ctx)
 
 
@@ -1047,7 +1051,7 @@ def draw_review_image(
     # both from the state (``controls.LUT``), so the user always sees the real numbers (not a stale "auto") and edits
     # start from the current range.
     _refresh_image_page(ctx)
-    base = ((_np.clip(arr, lo, hi) - lo) / (hi - lo) * 255).astype(_np.uint8)
+    base = lut_to_u8(arr, lo, hi)
     h, w = base.shape
 
     if m.dtype != _np.int32 or m.ndim != 2:
@@ -1097,18 +1101,7 @@ def draw_review_image(
             above_mask = _np.isin(center, above_arr)
             rgb[above_mask] = _np.array([255, 255, 255], dtype=_np.uint8)
     else:
-        tint = state.review_image.tint_color
-        tr, tg, tb = (max(0, min(255, int(c))) for c in tint)
-        rgb = _np.empty((h, w, 3), dtype=_np.uint8)
-        if (tr, tg, tb) == (255, 255, 255):
-            rgb[..., 0] = base
-            rgb[..., 1] = base
-            rgb[..., 2] = base
-        else:
-            base_f = base.astype(_np.float32)
-            rgb[..., 0] = _np.clip(base_f * (tr / 255.0), 0, 255).astype(_np.uint8)
-            rgb[..., 1] = _np.clip(base_f * (tg / 255.0), 0, 255).astype(_np.uint8)
-            rgb[..., 2] = _np.clip(base_f * (tb / 255.0), 0, 255).astype(_np.uint8)
+        rgb = tint_rgb(base, state.review_image.tint_color)
 
         included_ids = [int(nid) for nid, inc in include_by_nid.items() if inc]
         if included_ids:
@@ -1149,6 +1142,7 @@ def draw_review_image(
         rgb[focus if dash is None else focus & dash] = sel_color
 
     _draw_crop_outline(ctx, rgb)
+    state.review_image.side_included = frozenset(int(nid) for nid, inc in include_by_nid.items() if inc)
     ctx.runtime.review_image.base_rgb = _np.ascontiguousarray(rgb)
     state.review_image.base_pil = (
         _PILImage.fromarray(rgb, mode="RGB") if _PIL_AVAILABLE else None
@@ -1157,11 +1151,11 @@ def draw_review_image(
         state.review_image.zoom = 1.0
         state.review_image.pan_x = 0.0
         state.review_image.pan_y = 0.0
-    render_review_image_display(ctx)
     label = ctx.runtime.review_image.label
     if label is not None:
         label._mask_arr = None if unmeasured else center      # no mask: the hover and a click find no cell
         label._raw_arr = arr
+    render_review_image_display(ctx)
     apply_review_image_cursor(ctx)
     suffix = f"  ·  highlighted nucleus {sel_nid}" if sel_nid is not None else ""
     status = ctx.widgets.get_or_none("_review_image_status")
@@ -1184,7 +1178,7 @@ def draw_review_image(
             text = (
                 f"Showing channel {state.channel.active_image_channel.upper()} with included cell boundaries.{suffix}"
             )
-        text = f"{text}{_scan_shortfall_suffix(ctx)}{_edit_notice_suffix(ctx)}"
+        text = side_views_page.say(ctx, f"{text}{_scan_shortfall_suffix(ctx)}{_edit_notice_suffix(ctx)}")
         legend = _exclusion_legend_html(
             ctx, exclusion_reasons,
             on=bool(getattr(state.review_image, "show_exclusion_layers", False)))
@@ -1371,6 +1365,7 @@ def render_review_image_display(ctx, *, pan_only: bool = False) -> None:
         if vp is not None:
             vp.repaint()
     refresh_review_image_zoom_label(ctx)
+    side_views_page.redraw(ctx)               # the side views' region follows the zoom
     if _debug_flags.review_image_channel_switch_debug_enabled():
         _logger.debug(
             "[RI-CHSW step 7] render_review_image_display done img=%sx%s shown=%sx%s scale=%.4f rebuild=%s",
@@ -1581,7 +1576,7 @@ def invalidate_review_image_frame_cache(ctx) -> None:
     ctx.state.review_image.frame_cache = None
     ctx.state.review_image.include_cache.clear()
     ctx.state.review_image.override_version += 1
-    volume_view.clear_edited()
+    clear_edited()
     # The dataset-wide answers kept beside the frame cache (does it hold stacks, which planes do its files hold) are the
     # previous dataset's once the data is swapped. This runs before the on_dataset_loaded hooks, and smFISH's hook reads them
     # before Image Browser's own ``clear_caches`` runs, so they are dropped here, not only there.
@@ -1678,7 +1673,7 @@ def _size_rule(ctx):
     return rule if isinstance(rule, SizeClassRule) else None
 
 
-def _size_classes_here(ctx, center, well: str, fov: str, tp: str) -> tuple | None:
+def _size_classes_here(ctx, center, well: str, fov: str, tp: str, mask_sig=None) -> tuple | None:
     """``(rule, {nid: class})`` for the displayed field, the map ``None`` when the cells could not be classified
     (no area column, no rows); ``None`` as a whole when no complete size-class rule is set, so the outlines are
     drawn as they always were. Cached per field, override version and rule."""
@@ -1686,7 +1681,7 @@ def _size_classes_here(ctx, center, well: str, fov: str, tp: str) -> tuple | Non
     if rule is None or not rule.active():
         return None
     cache = ctx.state.review_image.size_class_cache
-    key = (well, fov, tp, ctx.state.review_image.override_version, rule.key())
+    key = (well, fov, tp, ctx.state.review_image.override_version, mask_sig, rule.key())
     if key not in cache:
         if len(cache) > 32:
             cache.clear()
@@ -2016,3 +2011,6 @@ def next_zoom_step(cur: float, direction: int) -> float:
         return below[-1] if below else _ZOOM_STEPS[0]
     return cur
 
+
+side_views_page.bind(shown_field=_shown_field, focused_nucleus=_focused_nucleus_here, resolve_lut=review_image_resolve_lut,
+                     refresh=refresh_review_image_ctx, zoom_step=review_image_zoom_step)

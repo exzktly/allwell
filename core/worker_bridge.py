@@ -111,26 +111,42 @@ def run_off_thread(fn, *, on_done, on_failed=None, on_progress=None,
             except (TypeError, RuntimeError):
                 pass
 
+    #: The callers' callbacks, held here so they can be let go of once the job has ended. ``_handle_done`` and ``_handle_failed``
+    #: stay referenced by Qt after the connections are dropped (measured: a bridge and these two functions are still alive
+    #: after the result was delivered and ``_disconnect`` ran), and a callback typically names the window's context, so naming
+    #: the callbacks in the closures themselves kept every window that ever ran a job alive for the life of the process.
+    callbacks = {"done": on_done, "failed": on_failed}
+
+    def _forward(name: str, *args) -> None:
+        callback = callbacks.get(name)
+        if callback is not None:
+            callback(*args)
+
     def _handle_done(result) -> None:
         try:
-            on_done(result)
+            _forward("done", result)
         finally:
             _disconnect()
+            callbacks.clear()
 
     def _handle_failed(message: str) -> None:
         try:
-            if on_failed is not None:
-                on_failed(message)
+            failed = callbacks.get("failed")
+            if failed is not None:
+                failed(message)
         finally:
             _disconnect()
+            callbacks.clear()
 
     bridge.done.connect(_handle_done)
     bridge.failed.connect(_handle_failed)
     if on_progress is not None:
-        bridge.progress.connect(on_progress)
+        callbacks["progress"] = on_progress
+        bridge.progress.connect(lambda done, total: _forward("progress", done, total))
         connected.append("progress")
     if on_stage is not None:
-        bridge.stage.connect(on_stage)
+        callbacks["stage"] = on_stage
+        bridge.stage.connect(lambda name: _forward("stage", name))
         connected.append("stage")
 
     reporter = (None if (on_progress is None and on_stage is None)

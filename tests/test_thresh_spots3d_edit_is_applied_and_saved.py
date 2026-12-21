@@ -1,6 +1,6 @@
 """A typed ThreshSpots3DOn is applied, saved, restored and reloaded — driven through the box a user types into.
 
-The 3-D spot count's cutoff is a bank of its own beside the voxel count's ThreshCountOn (ruling Q103). Every test that
+The 3-D spot count's cutoff is a bank of its own beside the voxel count's ThreshCountOn. Every test that
 touched it before this file asserted the *derivation* (the resolver, the sidecar block, the table's cells) and none of them
 pressed the box, so the edit could be wired to nothing — or to the voxel box's handler — and 69 tests stayed green.
 

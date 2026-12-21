@@ -13,6 +13,16 @@ nucleus ids are raised by ``10 * c``. Each nucleus is a 5 x 5 square of its id, 
 field's **corrected** position. Every field after the first has the cumulative drift ``[0, -i]`` at timepoint index
 ``i``, so its images and ``shape_centroid_*`` hold the nucleus at ``(row, col + i)``.
 
+**The volume variant.** ``depth=D`` (at least 5) makes the dataset a whole-volume run's: every label and raw member is a
+``(D, 64, 64 * k)`` stack written by ``pipeline.zstack.write_stack``, each nucleus is a 5 x 5 x 3 box (its square, three
+stack positions deep) whose centre sits at the stack position ``_zpos(n, i)`` below, so nuclei move in X, Y **and** Z.
+``plane_indices`` names the acquisition (original) index of each stack position (default ``0..D-1``), so ``z_index`` --
+the Z position the tracked outputs and ``expected`` speak in -- is ``plane_indices[position]``, which differs from the
+position whenever planes were cut; ``z_step_um`` is the source's spacing between adjacent **acquired** planes, written to
+the acquisition record the way the importers write it. ``pipeline_info.json`` gains the run's ``z`` block (``handling`` ``volume``, ``planes_total`` the stack positions the files hold,
+``plane_indices``, ``z_step_um``), as a whole-volume run writes it. Without ``depth`` (the default) nothing below changes: the
+output is byte-identical to what this module wrote before the variant existed.
+
 The numbers in ``expected`` are derived here from the script alone (segments, parents, a numbering by the rule of
 decision 5, and the start and fate rules), never by calling ``pipeline.track_tables``: a test that compares the
 tables the module wrote with ``expected`` is therefore a comparison of two implementations.
@@ -79,6 +89,27 @@ def _centre(n: int, i: int) -> tuple[float, float]:
     }[n]
 
 
+#: The stack positions a nucleus's box spans on each side of its centre: a box is ``2 * Z_HALF + 1`` positions deep.
+Z_HALF = 1
+#: The shallowest volume the script fits: a box centred on position 1, 2 or 3 spans positions 0 to 4.
+MIN_DEPTH = 5
+
+
+def _zpos(n: int, i: int) -> int:
+    """The stack position of nucleus *n*'s centre at index *i*, for a volume (always 1, 2 or 3 of at least 5)."""
+    return {
+        1: 1 + min(i // 4, 2),   # sinks one position at index 4 and another at 8
+        2: 2,
+        3: 1,
+        4: 3,                    # the two daughters of 2 are born one position above and one below it
+        5: 1,
+        6: 2,
+        7: 3 - min(i // 3, 2),   # rises one position at index 3 (it only lives to index 5)
+        8: 3,
+        9: 1,
+    }[n]
+
+
 def timepoint_token(i: int) -> str:
     return f"{i // 2:02d}h{(i % 2) * 30:02d}m"
 
@@ -91,6 +122,16 @@ class TrackedDataset:
     wells: tuple[str, ...]
     timepoints: tuple[str, ...]
     expected: dict
+
+
+@dataclass(frozen=True)
+class _Volume:
+    """What a volume dataset writes: its depth, the acquisition index of each stack position, the acquired spacing."""
+
+    depth: int
+    plane_indices: tuple[int, ...]
+    z_step_um: float | None
+    stored_step_um: float | None  # what the stacks' own metadata says: the spacing between adjacent stored planes
 
 
 @dataclass(frozen=True)
@@ -155,6 +196,49 @@ def _paint(shape: tuple[int, int], cells: list[_Cell], index: int, drift_col: in
     return image
 
 
+def _paint_volume(shape: tuple[int, int], depth: int, cells: list[_Cell], index: int, drift_col: int, value) -> np.ndarray:
+    """The raw-position stack of one frame: *value(cell, position)* in each nucleus's box (``(depth, rows, cols)``)."""
+    stack = np.zeros((depth, *shape), np.int32)
+    for cell in cells:
+        if cell.index != index:
+            continue
+        r, c = int(cell.row), int(cell.col - drift_col)
+        z = _zpos(cell.n, index)
+        for position in range(z - Z_HALF, z + Z_HALF + 1):
+            stack[position, r - HALF : r + HALF + 1, c - HALF : c + HALF + 1] = value(cell, position)
+    return stack
+
+
+def _frame(shape: tuple[int, int], cells: list[_Cell], index: int, drift_col: int, value, volume: "_Volume | None") -> np.ndarray:
+    """One frame painted with *value(cell)*: the 2-D image, or the volume's stack (the one painter dispatch)."""
+    if volume is None:
+        return _paint(shape, cells, index, drift_col, value)
+    return _paint_volume(shape, volume.depth, cells, index, drift_col, lambda cell, position: value(cell))
+
+
+def _encode(array: np.ndarray, volume: "_Volume | None") -> bytes:
+    """The member's bytes: a 2-D TIFF, or the volume's stack as a run writes it."""
+    return _tif(array) if volume is None else _stack_tif(array, volume)
+
+
+def _raw_image(mask: np.ndarray, i: int, volume: "_Volume | None") -> np.ndarray:
+    """The raw image of timepoint *i* where *mask* (a painted frame) is nonzero; a volume's planes differ by 10 each, so
+    reading the wrong plane changes the array."""
+    image = np.where(mask > 0, 1000 + 100 * i, 100).astype(np.uint16)
+    if volume is not None:
+        image = image + (10 * np.arange(volume.depth, dtype=np.uint16))[:, None, None]
+    return image
+
+
+def _stack_tif(stack: np.ndarray, volume: _Volume) -> bytes:
+    """A ``ZYX`` stack as a whole-volume run writes it (``write_stack``), naming the planes it holds."""
+    from pipeline.zstack import write_stack
+
+    buffer = io.BytesIO()
+    write_stack(buffer, stack, z_step_um=volume.stored_step_um, plane_indices=volume.plane_indices)
+    return buffer.getvalue()
+
+
 def _segments(cells: list[_Cell]) -> list[dict]:
     """The field's tracks as the script defines them, numbered locally by decision 5's rule (not yet well-wide)."""
     by_nucleus: dict[int, list[_Cell]] = {}
@@ -182,6 +266,8 @@ def _expected_for(
     gap_fov: str | None,
     gap_index: int,
     first_track_id: int,
+    volume: "_Volume | None" = None,
+    pixel_size_um: float | None = None,
 ) -> tuple[dict, int]:
     """What the tests assert for one well, from the script alone. Returns it and the next free track id."""
     next_id = first_track_id
@@ -191,6 +277,8 @@ def _expected_for(
     fate: dict[int, str] = {}
     cycle: dict[int, int | None] = {}
     n_born = n_complete = 0
+    volume_cells: dict[tuple[str, int, int], dict] = {}
+    volume_tracks: dict[int, dict] = {}
     for fov in sorted(per_field):
         cells = per_field[fov]
         cell_at = {(c.index, c.nucleus): c for c in cells}
@@ -236,6 +324,8 @@ def _expected_for(
             cycle[s["id"]] = s["last"] - s["first"] + 1 if begin == "born" and end == "divided" else None
             n_born += begin == "born"
             n_complete += begin == "born" and end == "divided"
+        if volume is not None:
+            _volume_answers(fov, cells, cell_at, segments, volume, pixel_size_um, volume_cells, volume_tracks)
         track_ids[fov] = {}
         for s in segments:
             if s["nucleus"] <= LAST_NUCLEUS:  # copy 0
@@ -249,8 +339,18 @@ def _expected_for(
 
         two = next(s for s in segments if s["nucleus"] == 2)
         lineage[fov] = tuple(sorted(s["id"] for s in segments if root(s)["id"] == root(two)["id"]))
+    answers = {} if volume is None else {"volume": {
+        "depth": volume.depth,
+        "plane_indices": volume.plane_indices,
+        "um_per_px": pixel_size_um,
+        "um_per_plane_index": volume.z_step_um,
+        "distances_3d": pixel_size_um is not None and volume.z_step_um is not None,
+        "cells": volume_cells,
+        "tracks": volume_tracks,
+    }}
     return (
         {
+            **answers,
             "track_ids": track_ids,
             "lineage_of_track_2": lineage,
             "start": start,
@@ -264,6 +364,61 @@ def _expected_for(
     )
 
 
+def _planes_text(first: float, last: float) -> str:
+    """The Planes column's words for the acquisition indices *first* to *last*, which are voxel means and so may be
+    fractional. Each is rounded half up (``floor(x + 0.5)``) to the plane it lies on, and a plane number is its index plus
+    one (written here by the rule, not imported)."""
+    first_number, last_number = math.floor(first + 0.5) + 1, math.floor(last + 0.5) + 1
+    return f"{first_number}" if first_number == last_number else f"{first_number} to {last_number}"
+
+
+def _z_index_of(cell: _Cell, volume: _Volume) -> float:
+    """A cell's ``z_index`` by the script alone: the mean acquisition index over the box's stack positions."""
+    z = _zpos(cell.n, cell.index)
+    held = volume.plane_indices[z - Z_HALF : z + Z_HALF + 1]
+    return sum(held) / len(held)
+
+
+def _volume_answers(fov, cells, cell_at, segments, volume, pixel_size_um, volume_cells, volume_tracks) -> None:
+    """Each cell's ``z_index`` and ``step_um`` and each track's planes, ``path_um`` and ``net_um``, by plain arithmetic.
+
+    ``z_index`` is the mean over the cell's voxels of their acquisition index: the box is ``Z_HALF`` positions each side of
+    its centre, every position holding the same 25 voxels, so it is the mean of ``plane_indices`` over those positions (the
+    same as the centre position's index on an even cut, and a fraction on an uneven one). A step is the distance to the cell's
+    predecessor (a daughter's first step runs from its mother): in micrometres through ``pixel_size_um`` (rows and
+    columns) and ``volume.z_step_um`` (acquisition indices); with no Z step only the rows and columns count (the
+    distance stays in XY), and with no pixel size there is no micrometre distance, so ``None``. A track's path is
+    the sum of the steps of its cells after the first.
+    """
+    def z_of(cell) -> float:
+        return _z_index_of(cell, volume)
+
+    def distance(a, b) -> float | None:
+        if pixel_size_um is None:
+            return None
+        dy, dx = (a.row - b.row) * pixel_size_um, (a.col - b.col) * pixel_size_um
+        dz = 0.0 if volume.z_step_um is None else (z_of(a) - z_of(b)) * volume.z_step_um
+        return math.sqrt(dy * dy + dx * dx + dz * dz)
+
+    for cell in cells:
+        before = None if cell.prev_index is None else cell_at[(cell.prev_index, cell.prev_nucleus)]
+        volume_cells[(fov, cell.index, cell.nucleus)] = {
+            "z_index": z_of(cell),
+            "step_um": None if before is None else distance(cell, before),
+        }
+    for s in segments:
+        run = [cell_at[(i, s["nucleus"])] for i in range(s["first"], s["last"] + 1)]
+        steps = [volume_cells[(fov, c.index, c.nucleus)]["step_um"] for c in run[1:]]
+        low, high = min(z_of(c) for c in run), max(z_of(c) for c in run)
+        volume_tracks[s["id"]] = {
+            "fov": fov,
+            "z_index_range": (low, high),
+            "planes": _planes_text(low, high),
+            "path_um": None if pixel_size_um is None else sum(steps),
+            "net_um": distance(run[-1], run[0]),
+        }
+
+
 def _left_the_field(cell: _Cell, drift_col: int, *, per_field_shape: int) -> bool:
     """Whether the cell's raw centre is strictly within the edge margin of a (64, per_field_shape) frame."""
     m = tt.EDGE_MARGIN_PX
@@ -272,7 +427,8 @@ def _left_the_field(cell: _Cell, drift_col: int, *, per_field_shape: int) -> boo
 
 
 def _write_out_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, list[_Cell]], tokens: list[str],
-                   copies: int, with_images: bool, altered: bool, whole: dict[str, list[_Cell]]) -> None:
+                   copies: int, with_images: bool, altered: bool, whole: dict[str, list[_Cell]],
+                   volume: _Volume | None = None) -> None:
     """The well's output archive. *altered* rewrites the first label of every field with a different byte."""
     shape = (BLOCK, BLOCK * copies)
     with zipfile.ZipFile(path, "w") as zout:
@@ -282,31 +438,61 @@ def _write_out_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, 
             for i in range(len(tokens)):
                 drift_col = 0 if position == 0 else -i
                 # the drift is [0, -i]: raw = corrected - drift = corrected + i
-                label = _paint(shape, cells, i, drift_col, lambda c: c.nucleus)
+                label = _frame(shape, cells, i, drift_col, lambda c: c.nucleus, volume)
                 if i in present:
                     if altered and i == present[0]:
-                        label[BLOCK - 1, 0] = 99
+                        label[(BLOCK - 1, 0) if volume is None else (0, BLOCK - 1, 0)] = 99
                     stem = f"exp_DAPI_{well}_{fov}_{tokens[i]}"
-                    zout.writestr(stem + "_labels.tif", _tif(label))
+                    zout.writestr(stem + "_labels.tif", _encode(label, volume))
                 if with_images:
                     # a failed segmentation still has cells in the image: the gap's image shows the script's nuclei
-                    shown = _paint(shape, whole[fov], i, drift_col, lambda c: 1)
+                    image = _raw_image(_frame(shape, whole[fov], i, drift_col, lambda c: 1, volume), i, volume)
                     for channel in ("DAPI", "GFP"):
-                        image = np.where(shown > 0, 1000 + 100 * i, 100).astype(np.uint16)
-                        zout.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}_tophat.tif", _tif(image))
+                        zout.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}_tophat.tif", _encode(image, volume))
 
 
 def _write_in_zip(path: Path, well: str, fovs: list[str], whole: dict[str, list[_Cell]], tokens: list[str],
-                  copies: int) -> None:
+                  copies: int, volume: _Volume | None = None) -> None:
     shape = (BLOCK, BLOCK * copies)
     with zipfile.ZipFile(path, "w") as zin:
         for position, fov in enumerate(fovs):
             for i in range(len(tokens)):
                 drift_col = 0 if position == 0 else -i
-                label = _paint(shape, whole[fov], i, drift_col, lambda c: 1)
-                image = np.where(label > 0, 1000 + 100 * i, 100).astype(np.uint16)
+                image = _raw_image(_frame(shape, whole[fov], i, drift_col, lambda c: 1, volume), i, volume)
                 for channel in ("DAPI", "GFP"):
-                    zin.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}.tif", _tif(image))
+                    zin.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}.tif", _encode(image, volume))
+
+
+def _volume_of(depth, z_step_um, plane_indices) -> _Volume | None:
+    """The variant's settings, checked; ``None`` for the 2-D dataset (and a refusal of Z settings without a depth)."""
+    if depth is None:
+        if z_step_um is not None or plane_indices is not None:
+            raise ValueError("z_step_um and plane_indices describe a volume: give depth= with them")
+        return None
+    if not isinstance(depth, int) or depth < MIN_DEPTH:
+        raise ValueError(f"depth must be an integer of at least {MIN_DEPTH}, which the script's boxes need, not {depth!r}")
+    indices = tuple(range(depth)) if plane_indices is None else tuple(int(i) for i in plane_indices)
+    if len(indices) != depth or any(i < 0 for i in indices) or any(a >= b for a, b in zip(indices, indices[1:])):
+        raise ValueError(f"plane_indices must be {depth} ascending non-negative indices, not {tuple(plane_indices)!r}")
+    if z_step_um is not None and not z_step_um > 0:
+        raise ValueError(f"z_step_um must be positive, not {z_step_um!r}")
+    stored = None
+    if z_step_um is not None:
+        gaps = {b - a for a, b in zip(indices, indices[1:])}
+        stored = float(z_step_um) * gaps.pop() if len(gaps) == 1 else None
+    return _Volume(depth=depth, plane_indices=indices, z_step_um=z_step_um, stored_step_um=stored)
+
+
+def _record_volume(stamp: dict, volume: _Volume) -> None:
+    """One timepoint's Z keys as the converters write them for a kept stack (``record_plane_cut``'s rule)."""
+    from util.acquisition_record import record_plane_cut
+
+    cut = volume.plane_indices != tuple(range(volume.depth))
+    stamp["z_import"] = "kept"
+    stamp["z_planes"] = volume.plane_indices[-1] + 1  # the acquired depth: at least as deep as the last kept index
+    stamp["z_step_um"] = volume.z_step_um
+    stamp["z_step_acquired_um"] = volume.z_step_um
+    record_plane_cut(stamp, list(volume.plane_indices) if cut else None, z_import="kept")
 
 
 def build_tracked_dataset(
@@ -324,12 +510,16 @@ def build_tracked_dataset(
     with_images: bool = False,
     pixel_size_um: float | None = None,
     edits: dict[str, list[dict]] | None = None,
+    depth: int | None = None,
+    z_step_um: float | None = None,
+    plane_indices=None,
 ) -> TrackedDataset:
-    """Write the tracked dataset under *dest* and return it. See the module docstring and row J13."""
+    """Write the tracked dataset under *dest* and return it. See the module docstring and rows J13 and K11."""
     if not 1 <= n_timepoints <= MAX_TIMEPOINTS:
         raise ValueError(
             f"n_timepoints must be from 1 to {MAX_TIMEPOINTS}, the length of the script, not {n_timepoints}"
         )
+    volume = _volume_of(depth, z_step_um, plane_indices)
     dest = Path(dest)
     wells, fovs = tuple(wells), tuple(fovs)
     copies = {"A02": 10} if copies is None else dict(copies)
@@ -345,6 +535,14 @@ def build_tracked_dataset(
         "nuclear_token": NUCLEAR_TOKEN, "fluor_tokens": list(FLUOR_TOKENS),
         "available_timepoints": list(tokens), "available_fovs": list(fovs),
     }
+    if volume is not None:
+        # the ``z`` block a whole-volume run writes (``pipeline.zstack_record.z_block_for_run``): the stacks it measured whole, the
+        # planes the files hold, the acquisition index of each, and the acquired spacing
+        from pipeline.zstack_record import z_block_for_run
+
+        info["z"] = z_block_for_run({"z_handling": "volume", "outputs": "stacks", "pixel_size_um": pixel_size_um},
+                                    planes_total=volume.depth, z_step_um=volume.z_step_um,
+                                    plane_kept=list(volume.plane_indices))
     (out_dir / "pipeline_info.json").write_text(json.dumps(info))
 
     expected: dict[str, dict] = {}
@@ -355,9 +553,9 @@ def build_tracked_dataset(
         base = _gfp_base(position)
 
         if with_images:
-            _write_in_zip(in_dir / f"{well}.zip", well, list(fovs), whole, tokens, k)
+            _write_in_zip(in_dir / f"{well}.zip", well, list(fovs), whole, tokens, k, volume)
         out_zip = out_dir / f"{well}_out.zip"
-        _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, False, whole)
+        _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, False, whole, volume)
 
         rows = []
         for field_position, fov in enumerate(fovs):
@@ -402,13 +600,16 @@ def build_tracked_dataset(
                 "drift_not_estimated": [], "tiling": None,
                 "n_cells": len(cells), "n_unlinked": n_unlinked,
                 "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0,
-                "labels_digest": digests[fov], "z_planes": 1, "plane_index_by_timepoint": None,
+                "labels_digest": digests[fov], "z_planes": 1 if volume is None else volume.depth,
+                "plane_index_by_timepoint": None,
+                "shape_vox": None if volume is None else [volume.depth, BLOCK, BLOCK * k],
             }
             for c in cells:
                 link_rows.append((fov, tokens[c.index], c.nucleus,
                                   None if c.prev_index is None else tokens[c.prev_index], c.prev_nucleus))
                 drift_col = 0 if field_position == 0 else -c.index
-                centroids.append((fov, tokens[c.index], c.nucleus, c.row, c.col - drift_col))
+                centroids.append((fov, tokens[c.index], c.nucleus, c.row, c.col - drift_col,
+                                  None if volume is None else _z_index_of(c, volume)))
 
         links = pd.DataFrame(
             {
@@ -426,6 +627,7 @@ def build_tracked_dataset(
                 "nucleus_id": pd.array([r[2] for r in centroids], dtype="Int64"),
                 "row": [r[3] for r in centroids],
                 "col": [r[4] for r in centroids],
+                **({} if volume is None else {"z": [r[5] for r in centroids]}),
             }
         )
         if well in failed:
@@ -442,13 +644,21 @@ def build_tracked_dataset(
             provenance={
                 "mode": "greedy", "model": "fixture", "weights_hash": "0" * 20, "trackastra_version": "0",
                 "drift_correction": True, "frame_interval_min": 30, "nuclear_token": NUCLEAR_TOKEN,
-                "z": {"handling": None, "plane_index": None, "range_index": None, "step_every": 1,
-                      "phase_plane": False},
+                "z": {"handling": None if volume is None else "volume", "plane_index": None, "range_index": None,
+                      "step_every": 1, "phase_plane": False},
             },
             parameters={
                 "edge_margin_px": tt.EDGE_MARGIN_PX, "tile_max_cells": tt.TILE_MAX_CELLS,
                 "node_id_base": tt.NODE_ID_BASE, "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"],
                 "filename_schema": SCHEMA, "filename_sep": SEPARATOR,
+                # what the step reads from the acquisition record: the pixel size, and for a volume the micrometres
+                # between two original plane indices (the acquired spacing, which the fixture is handed as it is)
+                "um_per_px": pixel_size_um,
+                "um_per_plane_index": None if volume is None else volume.z_step_um,
+                "distances_3d_reason": (
+                    "3-D distances need the Z step, which is not recorded."
+                    if volume is not None and volume.z_step_um is None else None
+                ),
             },
             fields=fields,
         )
@@ -456,18 +666,22 @@ def build_tracked_dataset(
 
         if well in stale:
             # One label of every field is rewritten with other bytes after the tracks were written.
-            _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, True, whole)
+            _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, True, whole, volume)
 
         if well not in failed:
             first_id = 1
-            expected_well, _ = _expected_for(well, per_field, list(fovs), n_timepoints, gap_fov, gap_index, first_id)
+            expected_well, _ = _expected_for(well, per_field, list(fovs), n_timepoints, gap_fov, gap_index, first_id,
+                                             volume, pixel_size_um)
             expected[well] = expected_well
 
-    if pixel_size_um is not None:
+    if pixel_size_um is not None or volume is not None:
         payload = new_record()
         for token in tokens:
             stamp = new_timepoint()
-            stamp["pixel_size_um"] = {"x": float(pixel_size_um), "y": float(pixel_size_um)}
+            if pixel_size_um is not None:
+                stamp["pixel_size_um"] = {"x": float(pixel_size_um), "y": float(pixel_size_um)}
+            if volume is not None:
+                _record_volume(stamp, volume)
             payload["timepoints"][token] = stamp
             # a tile for every well, field and timepoint the dataset holds (the gap's raw image included), so the
             # record agrees with the archives; positions are nullable and unknown here

@@ -25,7 +25,7 @@ from pipeline.zstack import middle_plane
 from util.z_words import lower_first as _lower_first
 from util.z_words import plane_list, z_step_not_recorded
 
-#: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1), and the one reading of
+#: The field-record key holding the plane a best-focus run chose for the segmentation channel, and the one reading of
 #: it (a boolean is not a plane): both are ``pipeline/field_quality_record.py``'s, re-exported here for the viewers that name them.
 from pipeline.field_quality_record import FOCUS_PLANE_KEY, recorded_focus_plane  # noqa: F401
 #: The field-record key holding the plane a phase channel took under a reduction.
@@ -40,8 +40,10 @@ def is_volume_block(z_block) -> bool:
 NO_FOCUS_RECORD = "No best-focus plane is recorded for this field."
 #: The tail of the chip on a well kept from an earlier version, which measured it at page 0 of its stack.
 OLD_WELL_TAIL = "measured by an earlier version"
-#: The tail of the chip on a whole-volume run, for a plane and for a projection alike (§6.13, §6.14 rule 2).
+#: The tail of the chip on a whole-volume run, for a plane and for a projection alike.
 VOLUME_TAIL = "measured as a whole volume"
+#: Why *As measured* is not a choice of *Show* for a whole volume: its entry is left out and its tooltip says so.
+NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
 #: The sentence under a cell surface's count on a whole-volume dataset, where a tile is the plane its cell is centred on.
 VOLUME_TILES_NOTE = "Tiles show each cell's centre plane."
 
@@ -123,7 +125,7 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
     if handling is None or well in (block.get("page0_wells") or []):
         return ZRead("plane", 0)
     if handling == "volume":
-        raise NotImplementedError("Review does not yet show a whole-volume run's frame (the V rows of the Z-stack tracker).")
+        raise NotImplementedError("Review does not yet show a whole-volume run's frame (whole-volume Review is not built yet).")
     record = field_record or {}
     if handling == "plane":
         if block.get("plane_index") is None:
@@ -147,7 +149,7 @@ def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
     """*read*, a plane or projection the run recorded, marked as the acquisition's own: every index the run records is an
     acquisition index, so the decode door finds the page holding it (a file a converter cut holds only some planes), through
     the member's own plane list, else *kept*, the dataset's kept planes (``dataset_z(record)["kept"]``). Plane 0 of the
-    acquisition is not page 0 of a cut file. The one place a measured read is made (§10.18 A22): the Review frame, the
+    acquisition is not page 0 of a cut file. The one place a measured read is made: the Review frame, the
     Nanowells tiles and the reference reads all mark theirs here. It lives beside ``ZRead`` so the domain's own
     ``reference_read`` can use it; ``review.data.frame_load`` re-exports it for the viewers."""
     return replace(read, acquisition=True, kept=kept)
@@ -166,14 +168,17 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     * no handling, or a member of one page: page 0;
     * ``plane``: the named plane, for every channel;
     * ``max`` / ``mean`` on a non-phase channel: that reduction over the considered planes;
-    * ``best_focus`` on a non-phase blank: the middle considered plane (the upper middle when their number is even, §8 Q46);
+    * ``volume`` (a whole-volume run) as ``mean``: the run divides every plane by one 2-D field per channel and timepoint, and
+      reduces the frames it estimates that field from by the mean of the considered planes, a phase channel by its own sharpest
+      plane (``pipeline.empty_well._load_image_source``);
+    * ``best_focus`` on a non-phase blank: the middle considered plane (the upper middle when their number is even);
     * everything else is the member's **own sharpest plane**, which no read can name without pixels, so ``None``: a phase
-      channel under ``max`` / ``mean`` / ``best_focus`` (§8 Q9), and a non-blank frame under ``best_focus``. The run chooses
+      channel under ``max`` / ``mean`` / ``best_focus``, and a non-blank frame under ``best_focus``. The run chooses
       that plane on the frame's own stack, not the plane it recorded for the field (that was chosen on the segmentation
       channel): ``frame_load.reference_array`` chooses it the same way.
 
-    Raises ``NotImplementedError`` for a whole-volume run and ``ValueError`` for a request the member cannot meet (a plane
-    or a range past its depth), as the run's own reduction does.
+    Raises ``ValueError`` for a request the member cannot meet (a plane or a range past its depth), as the run's own reduction
+    does.
     """
     from pipeline.zstack import ZSpec
 
@@ -184,7 +189,9 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     if depth <= 1:  # one page: there is nothing to choose between, as the run's own read of the member finds
         return ZRead("plane", 0)
     if handling == "volume":
-        raise NotImplementedError("Review does not yet show a whole-volume run's frame (the V rows of the Z-stack tracker).")
+        # A whole-volume run divides every plane by one 2-D field per channel and timepoint, so its reference frames are
+        # reduced as ``mean`` reduces them (a phase channel taking its own sharpest plane): pipeline.empty_well._load_image_source.
+        block, handling = {**block, "handling": "mean"}, "mean"
     if handling == "plane":
         if block.get("plane_index") is None:
             raise ValueError("The dataset's z block says plane but records no plane_index.")
@@ -269,18 +276,18 @@ def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None, *, 
 STAGE_NAMES = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
 #: The stage that needs no mention on the chip: the saved final image a run measured.
 DEFAULT_STAGE = "corrected"
-#: Why Flat-field and Corrected cannot be chosen while a viewer shows anything but the measured image (§6.4 rule 4).
+#: Why Flat-field and Corrected cannot be chosen while a viewer shows anything but the measured image.
 STAGE_LOOK_ONLY_TIP = "Corrected images exist only as measured."
-#: Why a control that acts on the measured image is greyed while the view is a plane or a projection (§6.4 rule 3).
+#: Why a control that acts on the measured image is greyed while the view is a plane or a projection.
 EDIT_LOOK_ONLY = "Switch Show to As measured to edit."
-#: Why the cell tools are greyed under a projection of a whole-volume dataset, where *As measured* does not exist (§6.13).
+#: Why the cell tools are greyed under a projection of a whole-volume dataset, where *As measured* does not exist.
 EDIT_PROJECTION = "Switch Show to Plane to edit."
 BINARY_LOOK_ONLY = "Switch Show to As measured to use the binary mask."
 THRESHOLD_LOOK_ONLY = "Switch Show to As measured to set the threshold."
 
 
 #: What the three look-only reasons say in a whole-volume dataset, where *As measured* does not exist: a plane is the thing to
-#: switch to (§6.13).
+#: switch to.
 _VOLUME_REASONS = {
     EDIT_LOOK_ONLY: EDIT_PROJECTION,
     BINARY_LOOK_ONLY: "Switch Show to Plane to use the binary mask.",
@@ -296,9 +303,9 @@ def look_only_reason(reason: str, *, volume: bool = False) -> str:
 
 def is_look_only(view: ZView, *, volume: bool = False) -> bool:
     """Whether *view* is something other than the image the run measured: a plane, or a maximum or a mean, which the
-    outlines, the cell values and the editing tools do not belong to (§6.4 rule 3).
+    outlines, the cell values and the editing tools do not belong to.
 
-    In a whole-volume dataset (*volume*) a plane **is** the measured data (§6.14 rule 3: the object's slice, solid
+    In a whole-volume dataset (*volume*) a plane **is** the measured data (the object's slice, solid
     outlines, editable) and only a projection is look-only; there is no *As measured* there."""
     if volume:
         return view.kind in ("max", "mean")
@@ -346,8 +353,8 @@ def measured_planes(z_block: dict | None, *, field_record: dict | None = None, w
 
 
 def volume_default_plane(z_block: dict | None) -> int | None:
-    """The plane a whole-volume dataset opens on (§6.14 rule 1): the middle of the planes the run measured (the upper middle
-    when their number is even, as §8 Q46 chooses a blank's), as an acquisition index; ``None`` when the block lists no
+    """The plane a whole-volume dataset opens on: the middle of the planes the run measured (the upper middle
+    when their number is even, as a blank's is chosen), as an acquisition index; ``None`` when the block lists no
     planes, in which case the viewer opens on its first. Never restored from disk: a plane means nothing on another dataset."""
 
     block = z_block or {}
@@ -372,8 +379,8 @@ def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | 
 
 
 def _refuse_volume() -> None:
-    """The one refusal for a whole-volume run, whose Show has three values (the V rows of the Z-stack tracker)."""
-    raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+    """The one refusal for a whole-volume run, whose Show has three values (whole-volume Review is not built yet)."""
+    raise NotImplementedError("Review does not yet say what a whole-volume run measured (whole-volume Review is not built yet).")
 
 
 def _handling_phrase(handling: str) -> str:
@@ -423,6 +430,14 @@ def _total_against(held: int | None, kept, acquired: int | None) -> int | None:
     page numbers)."""
     cut = bool(kept) and held is not None and len(kept) == held
     return _planes_total(acquired, tuple(kept) if cut else None, held, None)
+
+
+def acquired_total(held: int | None, kept, acquired: int | None) -> int | None:
+    """The plane count a sentence about a dataset's planes counts against, the Z bar's rule made public for a surface that is
+    given no frame: *held* is the planes the dataset's files hold (the run block's ``planes_total``), *kept* and *acquired* the
+    acquisition record's kept planes and acquired count (``dataset_dims.source_planes``). The acquired count of a cut, *held*
+    for a dataset no cut touched, ``None`` for a cut whose acquired count is unknown: ``plane 10 of 5`` is a false total."""
+    return _total_against(held, kept, acquired)
 
 
 def _of(total: int | None) -> str:
@@ -500,7 +515,7 @@ def _where_measured(handling: str | None, block: dict, record: dict | None, numb
 def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, stage: str | None = None,
               well: str | None = None, phase: bool = False, numbers: tuple[int, ...] | None = None,
               source_total: int | None = None, depth: int | None = None, centre: bool = False) -> str:
-    """The words of the chip on a viewer's image: what is shown, and what the run measured (§6.3, §6.4 rule 2).
+    """The words of the chip on a viewer's image: what is shown, and what the run measured.
 
     ``As measured · max of 11 planes``, ``As measured · best-focus plane 4 of 11``, ``As measured · plane 6 of 11``;
     for a plane or a projection the user chose, ``Plane 6 of 11 · measured on max projection`` and ``Mean of 11 planes ·
@@ -560,7 +575,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
 def tuning_text(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
                 numbers: tuple[int, ...] | None = None, source_total: int | None = None, depth: int | None = None) -> str:
     """The Playground's statement that its live correction and segmentation run on a frame the run did not measure:
-    ``Tuning on plane 6 of 11; the run measured on max projection.`` (the user's ruling, §8a Q52). ``""`` under *As measured*,
+    ``Tuning on plane 6 of 11; the run measured on max projection.``. ``""`` under *As measured*,
     where the Playground tunes on what the run measured, and for a dataset with no Z handling that is not a stack (2-D),
     which has nothing to say. The arguments are :func:`chip_text`'s, and the two sentences name the same planes."""
     if not is_look_only(view):
@@ -592,7 +607,7 @@ def loose_tuning_text(view: ZView, depth: int) -> str:
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
                 phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None,
                 depth: int | None = None, centre: bool = False) -> str:
-    """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
+    """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11``.
 
     Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
     measured on); under a plane or a projection it is that view. ``""`` for a dataset with no Z handling that is not a stack,
@@ -602,7 +617,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are the acquisition's numbering of a
     cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``, and with no acquired
     total known the token carries no total (``Z:3``). *centre* marks a plane view as the plane a cell tile is centred on (a
-    whole-volume tile, §6.16): ``Z:center 6/11``."""
+    whole-volume tile): ``Z:center 6/11``."""
     handling, total, page0 = _block_facts(z_block, well)
     stacked_legacy = handling is None and not page0 and (depth or 0) > 1
     total = _planes_total(source_total, numbers, total, int(depth) if stacked_legacy else None)
@@ -620,7 +635,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
         # No plane recorded for this phase field: "Z:focus", as its segmentation-channel twin reads without a record.
         return "Z:focus" if index is None else f"Z:{int(index) + 1}{'/' + str(total) if total else ''}"
     if handling == "volume":
-        raise NotImplementedError("Review does not yet label a whole-volume run's frame (the V rows of the Z-stack tracker).")
+        raise NotImplementedError("Review does not yet label a whole-volume run's frame (whole-volume Review is not built yet).")
     if handling in ("max", "mean"):
         return f"Z:{handling}"
     if handling == "best_focus":
@@ -678,19 +693,24 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
 
     *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
     stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
-    ``NotImplementedError`` for *As measured* of a whole-volume run only, as :func:`chip_text` does, and ``ValueError`` for a
-    ``plane`` run with no ``plane_index``."""
+    ``NotImplementedError`` for *As measured* of a whole-volume run only, as :func:`chip_text` does (a volume has no single
+    measured image, and the page never holds that view there), and ``ValueError`` for a ``plane`` run with no ``plane_index``.
+    A plane or a projection of a whole-volume run is a look of the measured volume and ends in :func:`chip_text`'s own words
+    (``Located on phase, best-focus plane · showing GFP, plane 3 of 5 · measured as a whole volume``)."""
     block = z_block if isinstance(z_block, dict) else {}
     handling, total, _page0 = _block_facts(block, None)
-    total = _planes_total(source_total, numbers, total, None)      # a cut file of unknown acquired depth has no total (Q88)
+    total = _planes_total(source_total, numbers, total, None)      # a cut file of unknown acquired depth has no total
     if handling is None:
         if (depth or 0) <= 1:
             return ""
         return chip_text(view, z_block=block, field_record=None, numbers=numbers, source_total=source_total, depth=depth)
-    if handling == "volume":
+    if handling == "volume" and view.kind == "measured":
         _refuse_volume()
     shown_channel = channel or "phase"
-    if view.kind != "measured":
+    if handling == "volume":
+        volume_chip = chip_text(view, z_block=block, field_record=None, numbers=numbers, source_total=source_total, depth=depth)
+        showing = f"{shown_channel}, {_lower_first(volume_chip)}"
+    elif view.kind != "measured":
         showing = f"{shown_channel}, {_lower_first(_shown(view, total, numbers))}"
     elif not channel:
         showing = f"{shown_channel} as measured (best-focus plane)"
@@ -718,7 +738,7 @@ def wells_at_page0(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
-    """The wells an earlier version measured at page 0, when the dataset also holds wells it did not (§6.12).
+    """The wells an earlier version measured at page 0, when the dataset also holds wells it did not.
 
     A well counts only when it has results (a name left in ``page0_wells`` for a well that is not loaded is not a well
     the user can see), and the dataset is *mixed* only when at least one other well with results is not page-0.
@@ -733,7 +753,7 @@ def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
 
 
 def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
-    """The notice on Home for a mixed dataset (§6.12), ``handling_words`` being what the rest were measured on."""
+    """The notice on Home for a mixed dataset, ``handling_words`` being what the rest were measured on."""
     return (f"{n_old} of {n_total} wells were measured on plane 1 by an earlier version; the rest on {handling_words}. "
             "To re-measure them, run again with Redo it.")
 
@@ -848,7 +868,7 @@ def mixed_clause(z_block: dict | None, wells) -> str:
 
 
 def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None,
-                         wells=None, execution: dict | None = None) -> list[tuple[str, object]]:
+                         wells=None, execution: dict | None = None, engine: str | None = None) -> list[tuple[str, object]]:
     """The Z rows of Home's Pipeline info, ``(name, value)``, a ``None`` value being ``not recorded``.
 
     ``Z planes``, ``Measured on`` (the one line Home's run summary shows too, :func:`pipeline.zstack_record.measured_on_words`) and
@@ -863,6 +883,9 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     ``Z step`` is the run's own record only: a run that recorded none reads ``not recorded``, followed by the acquisition
     record's reason for a null step when it states one (``Not recorded (the source states no Z step)``). A projected
     stack states no reason (it stores one plane, so no spacing is owed) and reads plain ``not recorded``.
+    Each of the run's ``fallbacks`` adds a ``Volume segmentation`` row holding the sentence the run's log said for it
+    (:func:`pipeline.zstack_volume.fallback_sentence`, worded for *engine*, the sidecar's ``segmentation_method``), so a
+    3-D run that fell back to linking the planes never reads like one that asked for it.
     """
     block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
@@ -893,10 +916,14 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS
         if any(isinstance(g, dict) and g.get(GEOMETRY_IMAGE_KEY) == GEOMETRY_PHASE_BEST_FOCUS for g in grids):
             rows.append(("Nanowells located on", LOCATED_ON_WORDS))
+    fallbacks = [f for f in (block.get("fallbacks") or []) if isinstance(f, dict)]
+    if fallbacks:
+        from pipeline.zstack_volume import fallback_sentence
+        rows.extend(("Volume segmentation", fallback_sentence(f, engine)) for f in fallbacks)
     return rows
 
 
-# ── the words of editing a whole-volume dataset's cells (§6.13, §6.14 rule 3) ────────────────────────────────────────
+# ── the words of editing a whole-volume dataset's cells ────────────────────────────────────────
 
 def edit_notice(plane: int, planes: int | None) -> str:
     """What Segmentation says while its cell tools are armed on plane number *plane* (1-based, as a person reads it) of a

@@ -26,6 +26,8 @@ metric                 value                                           undefined
                        over baseline                                   no signal above background at baseline
 ``signal_fc_<ch>``     site-integrated intensity, t over baseline      unmeasurable or no fluorescence at either,
                                                                        or no signal above background at baseline
+``volume_fc``          mean cell volume (a whole-volume run's), t      no cells, or no volume, at either, or a
+                       over baseline                                   baseline volume of zero
 ``growth_rate``        slope of ln n against time (per hour)           fewer than three timepoints with a time and
                                                                        n > 0
 ``occupancy_class``    "0" / "1" / "2" / "3+" cells at baseline        no count at baseline
@@ -66,8 +68,13 @@ from pipeline.nanowell_identity import CONTRADICTED, NOT_CHECKED
 from review.domain import nanowell_rim_focus
 from review.features.nanowell import background_compute, cell_gate_compute, size_class_compute
 from review.features.nanowell.collect import (
-    IDENTITY_CONTRADICTED, MEASURABLE, NOT_LOCATED, UNADDRESSED, NanowellData,
+    CELL_VOLUME, IDENTITY_CONTRADICTED, MEASURABLE, NOT_LOCATED, UNADDRESSED, VOLUME_METRIC, NanowellData, is_volume,
 )
+
+#: A whole-volume run's mean cell volume per nanowell (µm³, or voxels where the voxel's size is unknown), its fold change
+#: over the Baseline, and why it is missing where a nanowell has cells but no volume: its cells carry no volume value at
+#: all, or its well was recorded in the other unit than the dataset's (``collect.NanowellData.volume_column``).
+VOLUME, VOLUME_FC, NO_VOLUME = VOLUME_METRIC, f"{VOLUME_METRIC}_fc", "no volume"
 
 ABSENT = "absent"
 EARLIEST, FIRST_MEASURABLE = "earliest", "first_measurable"
@@ -264,6 +271,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     """
     if not is_baseline(baseline):
         raise ValueError(f"baseline must be one of {BASELINES} or a timepoint, not {baseline!r}")
+    volume = is_volume(data)
     frame = _addressed_grid(data)
     # The state the run (and the join) gave each row, before Cell Gating or the rim-focus rule overwrite it: the
     # subset's per-row properties (``subset_compute.ROW_FLAGS``) read each property from its own column, so a
@@ -277,6 +285,9 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     for ch in data.channels:
         frame[f"brightness_{ch}"] = frame[f"brightness_{ch}"].where(measurable)
         frame[f"signal_{ch}"] = frame[f"{ch}_integrated"].where(measurable)
+    if volume:                                     # the mean volume of the nanowell's cells (µm³, or voxels), like brightness
+        frame[VOLUME] = (frame[CELL_VOLUME] if CELL_VOLUME in frame else pd.Series(np.nan, index=frame.index)
+                         ).where(measurable)
     cell_gate_compute.apply(frame, gate, data.channels)
     size_class_compute.apply(frame, gate)                  # the kept cells per size class, over the gated count
     # Wells whose run wrote no ``<channel>_background`` column. Read beside wells that did (a subset re-run after
@@ -295,7 +306,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
             frame[f"brightness_{ch}"] = frame[f"brightness_{ch}"] - level
     base = {}
     for value in (["n", "c"] + [f"{kind}_{ch}" for ch in data.channels for kind in ("brightness", "signal")]
-                  + list(size_class_compute.FC_OF.values())):
+                  + ([VOLUME] if volume else []) + list(size_class_compute.FC_OF.values())):
         mask = _baseline_rows(frame, baseline, value)
         frame[f"_base_tp_{value}"] = _at_baseline(frame, mask, "timepoint")
         frame[f"_base_state_{value}"] = _at_baseline(frame, mask, "state")
@@ -319,6 +330,8 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     for ch in data.channels:
         frame[f"brightness_fc_{ch}"] = _ratio(frame[f"brightness_{ch}"], base[f"brightness_{ch}"]).where(ok)
         frame[f"signal_fc_{ch}"] = _ratio(frame[f"signal_{ch}"], base[f"signal_{ch}"]).where(ok)
+    if volume:
+        frame[VOLUME_FC] = _ratio(frame[VOLUME], base[VOLUME]).where(ok)
     # Each size class's count, and their ratio, over the same Baseline as the count's fold change: "T cells grew
     # threefold" as one number per nanowell. Undefined where either timepoint's value is, or the baseline is zero
     # (``exclusion_reason`` says which).
@@ -418,13 +431,16 @@ _NEVER = "never measured"
 
 #: metric column -> (kind, base value column). Kinds: "value" (a measurement at t), "fc" (t over baseline),
 #: "site" (one number per nanowell).
-def metric_kinds(channels) -> dict:
+def metric_kinds(channels, volume: bool = False) -> dict:
     kinds = {"n": ("value", "n"), "c": ("value", "c"), "count_fc": ("fc", "n"), "log2_count_fc": ("fc", "n"),
              "confluence_fc": ("fc", "c"), "growth_rate": ("site", "n"), "occupancy_class": ("base", "n")}
     # The size-class metrics are measurements at a timepoint, undefined wherever the count is and for reasons of
     # their own beyond it (``size_class_compute.exclusion_reason``).
     kinds.update({column: ("value", "n") for column in size_class_compute.COLUMNS})
     kinds.update({fc: ("fc", value) for fc, value in size_class_compute.FC_OF.items()})
+    if volume:                                         # only a whole-volume run's metrics table has them
+        kinds[VOLUME] = ("value", VOLUME)
+        kinds[VOLUME_FC] = ("fc", VOLUME)
     for ch in channels:
         kinds[f"brightness_{ch}"] = ("value", f"brightness_{ch}")
         kinds[f"signal_{ch}"] = ("value", f"signal_{ch}")
@@ -442,6 +458,8 @@ def _value_reason(frame: pd.DataFrame, value: str) -> pd.Series:
         return pd.Series("no confluence", index=frame.index)
     if value.startswith("brightness_"):
         return pd.Series(np.where(frame["n"].eq(0), "no cells", "no fluorescence"), index=frame.index)
+    if value == VOLUME:
+        return pd.Series(np.where(frame["n"].eq(0), "no cells", NO_VOLUME), index=frame.index)
     if value in size_class_compute.COLUMNS:
         # A size metric's own reason (no rule, cells not read, an empty second class, …), the count's first.
         state = pd.Series("", index=frame.index, dtype=object)
@@ -456,7 +474,7 @@ def exclusion_reason(metrics: pd.DataFrame, metric: str, channels=()) -> pd.Seri
     The first cause in this order wins: the state at the timepoint; the value missing at the timepoint;
     then, for a fold change, the baseline's state, the value missing there, or a baseline at zero.
     """
-    kind, value = metric_kinds(channels)[metric]
+    kind, value = metric_kinds(channels, VOLUME in metrics.columns)[metric]
     defined = metrics[metric].notna()
     out = pd.Series("", index=metrics.index, dtype=object)
     state_bad = ~metrics["state"].isin(MEASURABLE)
@@ -514,6 +532,8 @@ def zero_baseline_reason(value: str) -> str:
     on the row. One sentence per value, shared with ``moving_compute``'s averaged baseline."""
     if value == "c":
         return "no confluence at baseline"
+    if value == VOLUME:
+        return "no volume at baseline"
     if value == size_class_compute.RATIO_COLUMN:
         return "size ratio zero at baseline"
     if value in size_class_compute.COUNT_COLUMNS:
@@ -532,6 +552,7 @@ def long_format(metrics: pd.DataFrame, channels) -> pd.DataFrame:
                   "log2_count_fc", "confluence_fc"]
                + [c for ch in channels for c in (f"brightness_fc_{ch}", f"signal_fc_{ch}")]
                + ["growth_rate", *size_class_compute.ALL_COLUMNS]
+               + ([VOLUME, VOLUME_FC] if VOLUME in metrics.columns else [])      # only a whole-volume run's
                + [f"{fc}_baseline_timepoint" for fc in size_class_compute.FC_COLUMNS])
     out = metrics.reindex(columns=columns)
     out["n_cells"] = metrics["n"]

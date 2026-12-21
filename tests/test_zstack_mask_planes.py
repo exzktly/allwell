@@ -1,4 +1,4 @@
-"""Review shows a plane's slice of a whole-volume dataset's masks, and mask edits are addressed by plane (Z-stack row V5).
+"""Review shows a plane's slice of a whole-volume dataset's masks, and mask edits are addressed by plane.
 
 Pure except the two tests that build Segmentation's page (``_World``): the mask the loader returns for each plane, the
 signature the renderer's cache is keyed by, the per-plane apply of the mask-edit operations, the file's format version, the
@@ -21,15 +21,15 @@ H, W = 24, 30
 # The mask-edit modules belong to the Tracking feature (``review.persistence.mask_edits`` is the Tracking editor's file, and
 # the effective mask is applied by it): a build without the feature has no edits to address by plane, so these tests skip.
 def _domain():
-    return pytest.importorskip("review.domain.mask_edits")
+    return pytest.importorskip("review.domain.mask_edits", reason="the Tracking feature is not in this build")
 
 
 def _persistence():
-    return pytest.importorskip("review.persistence.mask_edits")
+    return pytest.importorskip("review.persistence.mask_edits", reason="the Tracking feature is not in this build")
 
 
 def _effective():
-    return pytest.importorskip("review.data.effective_mask")
+    return pytest.importorskip("review.data.effective_mask", reason="the Tracking feature is not in this build")
 
 
 def _disc(row, col, radius=4):
@@ -627,7 +627,7 @@ def test_as_measured_is_not_offered_for_a_volume_with_a_real_page(world):
     """The Show list of a whole-volume dataset has no *As measured*: the entry is greyed with the reason and left out of the list."""
     from PySide6.QtCore import Qt
 
-    from review.features.image_browser.review_image.volume_view import NO_MEASURED_IMAGE
+    from review.domain.z_view import NO_MEASURED_IMAGE
 
     combo = world.ctx.widgets.get("_review_image_z_bar").show_combo
     assert combo.itemText(0) == "As measured"

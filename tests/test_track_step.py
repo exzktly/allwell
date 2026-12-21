@@ -18,6 +18,7 @@ import tifffile
 
 from pipeline import track_tables as tt
 from pipeline import tracking as trk
+from tests import _track_real as real_linker
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
 SEP = "_"
@@ -1179,7 +1180,7 @@ def test_the_self_test_flag_runs_the_self_test_and_no_longer_says_it_is_not_buil
     monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
     assert trk.main(["--self_test"]) == 0
     captured = capsys.readouterr()
-    assert captured.out.splitlines() == ["self-test greedy: ok", "self-test ilp: ok"]
+    assert captured.out.splitlines() == ["self-test greedy: ok", "self-test ilp: ok", "self-test volume: ok"]
     assert "not built yet" not in captured.err
     import json
 
@@ -1879,18 +1880,12 @@ def test_an_unknown_mode_is_refused_before_anything_is_imported(monkeypatch):
         trk.link_stack(*arrays, mode="greedy", model="general_2d", device="tpu")
 
 
+@pytest.mark.real_linker
 @pytest.mark.parametrize("mode", ["greedy", "ilp"])
 def test_link_stack_links_synthetic_discs_with_the_real_trackastra(mode):
     """Needs Trackastra, Torch and weights on this host (a bootstrapped one), and motile for ``ilp``: skips
     everywhere else, with the reason. The frames are this test's own; A5's self-test frames are not built yet."""
-    pytest.importorskip("torch")
-    pytest.importorskip("trackastra")
-    if mode == "ilp":
-        pytest.importorskip("motile")
-    try:
-        trk.weights_path("general_2d")
-    except trk.TrackingUnavailable as err:
-        pytest.skip(str(err))
+    real_linker.require_real_linker("general_2d", motile=mode == "ilp")
     yy, xx = np.mgrid[:128, :128]
     centres = {1: (30, 30), 2: (30, 90), 3: (90, 60)}
     frames = []
@@ -1904,7 +1899,7 @@ def test_link_stack_links_synthetic_discs_with_the_real_trackastra(mode):
     try:
         got = trk.link_stack(images, labels, mode=mode, model="general_2d", device="cpu")
     except (FileNotFoundError, trk.TrackingUnavailable) as err:  # a malformed weights folder, or a broken solver
-        pytest.skip(f"this host's tracking install is not usable: {err}")
+        real_linker.unavailable(f"this host's tracking install is not usable: {err}")
     pairs = sorted(tuple(int(v) for v in row) for row in got[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
     assert pairs == [(0, 1, 1, 1), (0, 2, 1, 2), (0, 3, 1, 3)]
 
@@ -2085,14 +2080,9 @@ def test_linker_versions_are_empty_for_what_is_not_installed(monkeypatch):
     assert trk.linker_versions() == {"trackastra": "0.5.3", "motile": "", "torch": "2.4.1"}
 
 
+@pytest.mark.real_linker
 def test_the_real_linker_passes_the_self_test():
-    pytest.importorskip("torch")
-    pytest.importorskip("trackastra")
-    pytest.importorskip("motile")
-    try:
-        trk.weights_path("general_2d")
-    except trk.TrackingUnavailable as err:
-        pytest.skip(str(err))
+    real_linker.require_real_linker("general_2d", motile=True)
     assert trk.self_test() == {"greedy": "ok", "ilp": "ok"}
 
 
@@ -2162,7 +2152,7 @@ def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, mo
     assert record["parameters"] == {
         "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
         "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"], "filename_schema": wf.SCHEMA,
-        "filename_sep": "_",
+        "filename_sep": "_", "um_per_px": None, "um_per_plane_index": None, "distances_3d_reason": None,
     }
     entry = record["fields"]["1"]
     assert entry["shape_px"] == [48, 48] and entry["n_cells"] == 18 and entry["n_unlinked"] == 0
@@ -2311,7 +2301,7 @@ def _skipped_entry(fov: str, reason: str, digest: str) -> dict:
         "status": "skipped", "reason": reason, "timepoints": list(wf.FIELD_TIMEPOINTS[fov]), "gaps": [],
         "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0, "n_unlinked": 0,
         "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": digest, "z_planes": None,
-        "plane_index_by_timepoint": None,
+        "plane_index_by_timepoint": None, "shape_vox": None,
     }
 
 
@@ -2597,7 +2587,8 @@ def test_the_self_test_command_exits_1_and_leaves_no_marker(monkeypatch, tmp_pat
     assert trk.main(["--self_test"]) == 1
     assert not marker.exists()
     assert capsys.readouterr().out.splitlines() == ["self-test greedy: RuntimeError: boom",
-                                                    "self-test ilp: RuntimeError: boom"]
+                                                    "self-test ilp: RuntimeError: boom",
+                                                    "self-test volume: RuntimeError: boom"]
 
 
 def test_the_self_test_command_removes_the_marker_before_linking(monkeypatch, tmp_path):
@@ -2613,7 +2604,7 @@ def test_the_self_test_command_removes_the_marker_before_linking(monkeypatch, tm
     monkeypatch.setattr(trk, "link_stack", killed_here)
     monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "", "motile": "", "torch": ""})
     assert trk.main(["--self_test"]) == 0
-    assert gone_at_link == [True, True]
+    assert gone_at_link == [True, True, True]      # greedy, ilp and the 3-D case
     assert marker.exists()  # and the passing run wrote a new one
 
 

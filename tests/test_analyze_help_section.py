@@ -64,7 +64,12 @@ def analyze_tab(qapp):
     tab.resize(400, VIEWPORT_H)
     tab.show()
     _settle(qapp)
-    return tab
+    yield tab
+    # Shown and never closed, this window outlived the file: it stayed the visible top-level under the cursor, and a
+    # later file's first window got no Enter event from a pointer move (test_a_double_click_leaves_no_button_down).
+    import shiboken6
+    tab.close()
+    shiboken6.delete(tab)
 
 
 def _settle(app, n: int = 10) -> None:

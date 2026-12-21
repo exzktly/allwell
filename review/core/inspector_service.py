@@ -48,6 +48,7 @@ from PySide6.QtWidgets import QWidget
 from core import phone_layout
 from core import app_settings as _settings
 from core.safe import swallowed
+from core.weak_slot import weak_ctx_slot
 from ui import theme
 from widgets.docked_panel import DockedPanel
 from widgets.inspector import Inspector
@@ -117,8 +118,9 @@ class InspectorHost(QObject):
         self._ctx = ctx
         self.inspector = Inspector()
         self.inspector.setTabs(list(TABS))
-        self.inspector.closeRequested.connect(lambda: close(ctx))
-        self.inspector.tabChanged.connect(lambda _key: _notify(ctx))
+        # The inspector is a widget no parent owns, so its connections outlive the window unless they name the context weakly.
+        self.inspector.closeRequested.connect(weak_ctx_slot(ctx, close))
+        self.inspector.tabChanged.connect(weak_ctx_slot(ctx, lambda live, _key: _notify(live)))
         #: The leaf the inspector was last filled from.
         self.leaf = ""
         #: Whether the user wants the desk column open: it closes itself on a
@@ -311,6 +313,9 @@ def retry(ctx) -> None:
 
 
 #: The control that pushed each page (``push``'s *anchor*), so a mode change can tell the modes' pages apart.
+#: Both ends are weak. A page is the key and its anchor the value, and the anchor's own panel reaches the page it
+#: opens (and the window's context behind it); a strong value would hold its key for ever, so every page ever pushed
+#: kept its context, event bus and widget wrappers alive for the whole session.
 _pushed_by: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
@@ -336,7 +341,8 @@ def page_mode_changed(ctx) -> None:
     from review.core import inspector_panels
 
     def _other_mode_s(widget) -> bool:
-        anchor = _pushed_by.get(widget)
+        ref = _pushed_by.get(widget)
+        anchor = ref() if ref is not None else None
         return anchor is not None and shiboken6.isValid(anchor) and not inspector_panels._is_current(
             ctx, anchor, hidden_ok=True)
     insp.dropPages("data", _other_mode_s)
@@ -521,7 +527,7 @@ def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
     h.wanted = True
     insp.pushPage(key, title, widget, tab=tab, large=large, owned=owned)
     if anchor is not None:
-        _pushed_by[widget] = anchor
+        _pushed_by[widget] = weakref.ref(anchor)
     return True
 
 

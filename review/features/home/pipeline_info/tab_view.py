@@ -182,7 +182,7 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
             ("Filename schema", info.get("schema") or info.get("schema_fields")),
             ("Separator", info.get("separator")),
         ]
-        # The Z rows join Acquisition (§6.3 names them "Pipeline info rows", not a section of their own).
+        # The Z rows join Acquisition (they are rows of that section, not a section of their own).
         from review.domain.z_view import pipeline_info_z_rows
         z_block = info.get("z")
         handling = z_block.get("handling") if isinstance(z_block, dict) else None
@@ -190,7 +190,8 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
         acquisition_rows.extend(pipeline_info_z_rows(
             z_block, acquisition_record(ctx), _grid_blocks(ctx) if handling else None,
             wells=dict(getattr(dataset, "well_paths", None) or {}),
-            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None))
+            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None,
+            engine=info.get("segmentation_method")))
         section("Acquisition", acquisition_rows)
         section("Channels", [
             ("Nuclear", info.get("nuclear_token")),

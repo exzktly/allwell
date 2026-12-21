@@ -1,4 +1,4 @@
-"""Home > Pipeline info names what a run did to Z (Z_STACK_TRACKER row R12).
+"""Home > Pipeline info names what a run did to Z.
 
 ``pipeline_info_z_rows`` is driven with the blocks the run's own writer makes (``z_block_for_run``, so the fixture
 carries every key a real sidecar does), and the tree is built through the real ``build_pipeline_info_subtab``.

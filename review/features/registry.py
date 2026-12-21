@@ -360,6 +360,8 @@ def _redraw_nanowell():
 
 
 _build_tracking = _lazy_build("review.features.tracking.tab_view", "build_tracking_tab")
+_state_cell_inspector = _lazy_state("review.features.cell_inspector.state", "CellInspectorState")
+_CELL_INSPECTOR = "review.features.cell_inspector.controller"
 _state_tracking = _lazy_state("review.features.tracking.state", "TrackingState")
 _TRACKING = "review.features.tracking.controller"
 _activate_tracking = _lazy_hook(_TRACKING, "tr_on_activate")
@@ -601,6 +603,16 @@ def _svc_saved_plots_report_pdf():
 def _svc_saved_plots_report_cover():
     from review.features.saved_plots._cover import cover_for
     return cover_for
+
+
+def _svc_saved_plots_save_figure():
+    from review.features.saved_plots.controller import save_figure_to_gallery
+
+    def save(ctx, *, tab: str, title: str, png: bytes, svg: bytes = b"", params: dict | None = None) -> str:
+        """File an already-drawn figure with the parameters naming what it shows (service ``saved_plots.save_figure``)."""
+        return save_figure_to_gallery(ctx, tab=tab, title=title, png_bytes=png, svg_bytes=svg, params=params or {},
+                                      panel_only=False)
+    return save
 
 
 def _svc_saved_plots_render():
@@ -936,6 +948,9 @@ def _loaded_image_browser(ctx) -> None:
         pv.clear_caches()
 
 
+_loaded_cell_browser = _lazy_hook("review.features.image_browser.cell_browser.criteria_view", "reset_for_dataset")
+
+
 def _loaded_playground(ctx) -> None:
     # Playground's per-frame + reference-field caches are keyed by well/channel,
     # not by data dir, so they must be dropped on a dataset swap.
@@ -1007,10 +1022,10 @@ def _sel_cell_browser(ctx) -> None:
     # selection change doesn't trigger a heavy re-composite unprompted.
     if not ctx.runtime.split.active:
         return
-    from review.features.image_browser.cell_browser.controller import (
-        apply_filters,
+    from review.features.image_browser.cell_browser.criteria_view import (
+        apply_for_selection,
     )
-    apply_filters(ctx, live_sync=True)
+    apply_for_selection(ctx)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1342,7 +1357,8 @@ def _features() -> list[FeatureDescriptor]:
             view_state_io=_tracking_view_state_io,
             per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
-                      "tracking.track_of": _svc_tracking("track_of")},
+                      "tracking.track_of": _svc_tracking("track_of"),
+                      "tracking.track_frames": _svc_tracking("track_frames")},
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),
@@ -1383,7 +1399,10 @@ def _features() -> list[FeatureDescriptor]:
                       # sub-tab no profile removes, so the service survives
                       # every build that ships Image Browser at all.
                       "image_browser.show_field": _svc_image_browser_show_field,
-                      "image_browser.show_cell": _svc_image_browser_show_cell},
+                      "image_browser.show_cell": _svc_image_browser_show_cell,
+                      # The flat-field the side views divide each plane by, for the cell inspector's flat-field Stage.
+                      "image_browser.flatfield_for_strips": lambda: _import_attr(
+                          "review.features.image_browser.review_image.collect", "flatfield_for_strips")},
         ),
         FeatureDescriptor(
             name="Review CSV", group="Inspect", on_phone=False, icon="file-spreadsheet",
@@ -1399,6 +1418,17 @@ def _features() -> list[FeatureDescriptor]:
             rail_sections=_MAIN, build=_build_saved_cells,
             on_activate=_activate_saved_cells,
         ),
+        # The per-cell 3-D inspector: no rail entry and no page. It is the card on the inspector's Detail tab, opened
+        # by an *Inspect cell* action on the Scatter cell popup, a Cell Browser tile and a nucleus in Segmentation, each a
+        # call to ``cell_inspector.open`` so a build without this feature offers none of them.
+        FeatureDescriptor(
+            name="Cell Inspector",
+            states=(StateSpec("cell_inspector", _state_cell_inspector),),
+            services={"cell_inspector.open": lambda: _import_attr(_CELL_INSPECTOR, "open_inspector"),
+                      "cell_inspector.can_inspect": lambda: _import_attr(_CELL_INSPECTOR, "can_inspect"),
+                      "cell_inspector.render_saved": lambda: _import_attr(_CELL_INSPECTOR, "render_saved"),
+                      "cell_inspector.restore_saved": lambda: _import_attr(_CELL_INSPECTOR, "restore_saved")},
+        ),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(
             name="Saved Plots", group="Output", on_phone=True, icon="image",
@@ -1410,6 +1440,7 @@ def _features() -> list[FeatureDescriptor]:
             # through these, so the report names no feature.
             services={"saved_plots.gallery": _svc_saved_plots_gallery,
                       "saved_plots.render": _svc_saved_plots_render,
+                      "saved_plots.save_figure": _svc_saved_plots_save_figure,
                       "saved_plots.report_pdf": _svc_saved_plots_report_pdf,
                       "saved_plots.report_cover": _svc_saved_plots_report_cover},
         ),
@@ -1497,7 +1528,8 @@ def _features() -> list[FeatureDescriptor]:
             states=(StateSpec("scatter", _state_scatter),),
             # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
             services={"scatter.reset_view": lambda: _import_attr(
-                "review.features.scatter.view_state_io", "reset_scatter")},
+                "review.features.scatter.view_state_io", "reset_scatter"),
+                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.controller", "show_cell")},
             view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),
@@ -1549,6 +1581,7 @@ def _features() -> list[FeatureDescriptor]:
                           rail_sections=_CELL_BROWSER,
                           on_activate=_activate_cell_browser,
                           on_selection_changed=_sel_cell_browser,
+                          on_dataset_loaded=_loaded_cell_browser,
                           per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
                           services={"cell_browser.browse": _svc_cell_browser_browse,

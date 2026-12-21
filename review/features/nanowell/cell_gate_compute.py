@@ -53,7 +53,7 @@ import numpy as np
 import pandas as pd
 
 from review.features.nanowell import size_class_compute
-from review.features.nanowell.collect import FIELD_EXCLUDED
+from review.features.nanowell.collect import CELL_VOLUME, FIELD_EXCLUDED, VOLUME_METRIC, volume_column_of
 
 SITE_KEY = ["well", "timepoint", "nw_q", "nw_r"]
 #: The well-frame position columns a left-out cell is matched on (:func:`hidden_cells`).
@@ -125,6 +125,9 @@ def well_left_out(well: str, cells: pd.DataFrame, included) -> tuple[pd.DataFram
     if not out:
         return _empty_sites(), total, 0
     intensity = [c for c in cells.columns if str(c).endswith(MEAN_SUFFIX)]
+    volume_column = volume_column_of(cells.columns)
+    if volume_column:                                         # a whole-volume run's cell volume: gated like brightness
+        intensity.append(volume_column)
     sub = cells.loc[rows, intensity].apply(pd.to_numeric, errors="coerce")
     sub = sub.where(pd.DataFrame({c: kept[rows] for c in intensity}, index=sub.index))     # kept cells' values only
     key = _keyed(cells.loc[rows].assign(well=str(well)))
@@ -133,7 +136,8 @@ def well_left_out(well: str, cells: pd.DataFrame, included) -> tuple[pd.DataFram
     grouped = sub.groupby(SITE_KEY, sort=False)
     sites = grouped["excluded"].sum().to_frame()
     for column in intensity:
-        sites[KEPT_PREFIX + column[: -len(MEAN_SUFFIX)].lower()] = grouped[column].mean()
+        kept_name = CELL_VOLUME if column == volume_column else column[: -len(MEAN_SUFFIX)].lower()
+        sites[KEPT_PREFIX + kept_name] = grouped[column].mean()
     sites = sites[sites["excluded"] > 0].reset_index()
     return sites, total, out
 
@@ -280,6 +284,11 @@ def apply(frame: pd.DataFrame, gate: GateTally | None, channels) -> None:
             values = (pd.Series(merged[kept].to_numpy(dtype=float), index=frame.index) if kept in merged.columns
                       else pd.Series(np.nan, index=frame.index))
             frame.loc[hit, column] = values[hit]
+    if VOLUME_METRIC in frame.columns:                        # the kept cells' mean volume, as for the brightness above
+        kept = KEPT_PREFIX + CELL_VOLUME
+        values = (pd.Series(merged[kept].to_numpy(dtype=float), index=frame.index) if kept in merged.columns
+                  else pd.Series(np.nan, index=frame.index))
+        frame.loc[hit, VOLUME_METRIC] = values[hit]
 
 
 def left_out_counts(frame: pd.DataFrame, gate: GateTally | None) -> pd.Series:

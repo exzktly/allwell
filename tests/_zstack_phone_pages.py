@@ -1,4 +1,4 @@
-"""The pages that host the Z bar, built by their real builders and held at the phone's size (R14).
+"""The pages that host the Z bar, built by their real builders and held at the phone's size.
 
 Shared by ``tests/test_zstack_bar_phone.py`` (UI lane: geometry) and ``tests/test_zstack_plane_drag.py`` (behaviour), which
 must stay in different files because the first is on the UI roster, whose tests never run in CI.
@@ -63,8 +63,6 @@ def _playground(qtbot, tmp_path):
     from review.features.image_browser.playground.state import PlaygroundState
     from ui import theme
 
-    T.playground_repopulate_dropdowns = lambda *_a: None
-    T.render_playground_display = lambda *_a: None
     win = types.SimpleNamespace(_app_state=types.SimpleNamespace(
         playground=PlaygroundState(), image_view=ImageViewState(), dataset=DatasetState()))
     ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(), state=win._app_state)
@@ -86,6 +84,16 @@ def _playground(qtbot, tmp_path):
 BUILDERS = {"Segmentation": _segmentation, "smFISH": _smfish, "Playground": _playground}
 
 
+def _release_the_bands_width(window) -> None:
+    """On a phone a page's control band is the Controls sheet's, not the page's; this minimal shell leaves it in the page,
+    where its least width (533 px at the phone's type) holds the window wider than the phone and the image is fitted to
+    that width. Hiding it puts the window at the phone's width, which is what a person's page is."""
+    from widgets.control_band import ControlBand
+
+    for band in window.findChildren(ControlBand):
+        band.hide()
+
+
 @pytest.fixture(params=PAGES)
 def phone_page(request, qtbot, qapp, tmp_path, monkeypatch):
     """The page, in a window of the phone's size, in the phone's touch sizing and with the bar in its phone form."""
@@ -94,6 +102,14 @@ def phone_page(request, qtbot, qapp, tmp_path, monkeypatch):
 
     monkeypatch.setattr(phone_layout, "is_on", lambda: True)
     qapp.setStyleSheet(theme.qss())
+    if request.param == "Playground":
+        # The dock is built with the frame selectors and the render stubbed. These were plain assignments to
+        # ``tab_view``, never undone, so every later test that built the dock on this worker got a dock whose
+        # selectors were never filled (``test_playground_controls_are_specs.py`` saw a combo holding only '—').
+        from review.features.image_browser.playground import tab_view as T
+
+        monkeypatch.setattr(T, "playground_repopulate_dropdowns", lambda *_a: None)
+        monkeypatch.setattr(T, "render_playground_display", lambda *_a: None)
     page = BUILDERS[request.param](qtbot, tmp_path)
     page.name = request.param
     page.window.resize(PHONE.width(), PHONE.height())
@@ -101,6 +117,10 @@ def phone_page(request, qtbot, qapp, tmp_path, monkeypatch):
     qtbot.waitExposed(page.window)
     with touch_sizes(qapp, PHONE, [page.window]):
         form_registry.custom_apply(page.bar)(True)
+        # After the touch sizing, which is what puts the band's least width up; then the window is put at the phone's width.
+        _release_the_bands_width(page.window)
+        qapp.processEvents()
+        page.window.resize(PHONE.width(), PHONE.height())
         qapp.processEvents()
         yield page
 

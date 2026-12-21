@@ -25,11 +25,16 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 # here, the other xdist workers — so a test that counts the wells a cache holds would pass or fail by
 # timing. Off for the suite; ``tests/test_memory_budget.py`` turns it on where it is the subject.
 os.environ.setdefault("ALLWELL_MEMORY_FLOOR_MB", "0")
+# A batch export runs on a worker thread; the suite drives most of them through ``_run_batch()`` and reads the files
+# straight after, so it runs the same body on the calling thread (``review/features/batch_export/_run_mixin.py``). The
+# tests of the threading itself clear this.
+os.environ.setdefault("ALLWELL_EXPORT_INLINE", "1")
 
 # The offscreen container has no Helvetica; matplotlib logs a findfont warning
 # per text draw, drowning the test output. The Agg fallback is harmless.
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
+import sys
 import threading
 # Bound at import: the reaper runs before a test's monkeypatches are undone, and a test that fakes
 # ``time.monotonic`` must not stretch or skip its wait.
@@ -981,6 +986,187 @@ def _close_pyplot_figures_being_reaped(before: frozenset) -> None:
         addr = _cpp_id(window) if window is not None else None
         if addr is not None and addr not in before:
             helpers.Gcf.destroy(manager)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _a_file_gives_the_application_style_sheet_back(request):
+    """Put the application's style sheet back to what it was before the file, when the file ends.
+
+    Dozens of files apply ``theme.qss()`` to the ``QApplication`` for a module fixture, or from a test's own
+    ``finally``, and a few leave it there (``test_a_focused_button_shows_a_ring.py``'s ``palette`` fixture ends by
+    applying the blue theme's sheet). The fast lane runs whole files one after another in a worker, so the next
+    file's widgets were laid out under a sheet it never asked for. That is how
+    ``test_analyze_phone_view.py::test_progress_on_a_short_screen_fits_the_page_without_scrolling`` (bare-sheet floor
+    520 px; 541 px under the application's sheet) failed in every full local lane while passing alone.
+
+    The restore is per *file*, not per test, because several files apply the sheet in a module-scoped fixture and
+    rely on it for all their tests. It runs after that file's own fixtures and per-test reaping (a module-scoped
+    autouse fixture is set up first, so torn down last), which matters: clearing the sheet while a widget it styled is
+    alive, then setting a sheet again, is the crash ``test_no_test_clears_the_application_sheet.py`` describes. A file
+    holding a ``slow`` full-app test is left alone, since its ``ReviewApp`` is never reaped (see the reaper below).
+    Before any ``QApplication`` exists the sheet is empty, which is what a file that creates one starts from.
+    """
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:      # pragma: no cover - no Qt in this environment
+        yield
+        return
+    app = QApplication.instance()
+    before = "" if app is None else app.styleSheet()
+    yield
+    app = QApplication.instance()
+    if app is None or app.styleSheet() == before:
+        return
+    module = request.module
+    if any(item.get_closest_marker("slow") is not None
+           for item in request.session.items if getattr(item, "module", None) is module):
+        return
+    app.setStyleSheet(before)
+
+
+def _colour_tokens() -> dict | None:
+    """The colour tokens now on ``ui.theme.Colors`` (the active palette), or ``None`` if ``ui.theme`` was never imported.
+
+    ``theme.apply_theme`` writes the palette onto the class's attributes, process-wide, so a test that applies the grey
+    palette and does not put the blue baseline back leaves every later test on the worker drawing grey. One shallow copy
+    of a ~200-entry ``vars()``, about ten microseconds, and it sees a palette applied by name, one a startup helper
+    applied, and a token set by hand alike."""
+    theme = sys.modules.get("ui.theme")
+    if theme is None:
+        return None
+    return {k: v for k, v in vars(theme.Colors).items() if not k.startswith("__") and isinstance(v, str)}
+
+
+def _layout_state() -> tuple:
+    """``(phone layout on, touch unit, colour tokens)``: the process-wide switches a test turns on and must turn off.
+
+    Read only from modules already imported — a module nobody imported cannot have been changed — so a test that never
+    touches the phone layout or the theme pays a few dict lookups and no import."""
+    phone = sys.modules.get("core.phone_layout")
+    theme = sys.modules.get("ui.theme")
+    return (
+        bool(phone.is_on()) if phone is not None else False,
+        theme.touch_unit() if theme is not None else None,
+        _colour_tokens(),
+    )
+
+
+def _changed_tokens(before: dict | None, after: dict | None) -> str:
+    """``Colors.canvas '#0B0F17' -> '#141618'`` for the first few tokens that differ (the page ground first), or ``""``."""
+    if before is None or after is None or before == after:
+        return ""
+    changed = [f"Colors.{k} {before.get(k)!r} -> {after.get(k)!r}"
+               for k in sorted(set(before) | set(after), key=lambda k: (k != "canvas", k)) if before.get(k) != after.get(k)]
+    return "; ".join(changed[:3]) + (f"; and {len(changed) - 3} more" if len(changed) > 3 else "")
+
+
+def _give_layout_state_back(tokens: dict | None = None) -> None:
+    """Put the switches back to the desk without notifying listeners (the widgets they would reach are being reaped), and
+    the colour tokens back to *tokens* (the palette the test or file started with)."""
+    phone = sys.modules.get("core.phone_layout")
+    theme = sys.modules.get("ui.theme")
+    if phone is not None:
+        phone._state["on"] = False
+    if theme is not None:
+        theme.set_touch_unit(None)
+        if tokens is not None:
+            for name, value in tokens.items():
+                if getattr(theme.Colors, name, None) != value:
+                    setattr(theme.Colors, name, value)
+            theme.refresh_legacy_palette()
+
+
+@pytest.fixture(autouse=True)
+def _a_test_leaves_the_layout_as_it_found_it(request):
+    """Fail the test that leaves phone layout, the touch unit or the colour palette changed, naming it (CLAUDE.md §2,
+    fast-lane rules 12 and 13).
+
+    ``phone_layout.set_on(False)`` flips the flag and nothing else: the touch unit ``ui.theme`` adds to the application
+    sheet is dropped only by ``PhoneShell.set_on(False)``. A test that ended with the bare flag reset left the touch sheet
+    on, and every file run after it on the same worker laid out under phone padding (a button row of 395 px where 264
+    were free) while passing alone. The palette is the same kind of state: ``theme.apply_theme`` / ``apply_startup_palette``
+    write the grey palette onto ``Colors``, and a fixture that did not apply the blue baseline again left two later files
+    reading ``#141618`` where they expected ``#0B0F17``. The failure turns up in the victim, files away from the cause, so
+    the leak is caught where it is made: this fixture compares the state at the end of each test with the state at its
+    start, fails the test that changed it, and then restores the desk so one leak is one failure and not a failure in every
+    test after it.
+
+    Relative to the start, not absolute, so a module-scoped fixture that holds phone layout or a palette for a whole file
+    is not reported against each of its tests (a module-scoped fixture is set up before this one and torn down after it).
+    The cost is a few ``sys.modules`` lookups, two attribute reads and one shallow copy of the colour tokens per test."""
+    before = _layout_state()
+    yield
+    after = _layout_state()
+    if after == before:
+        return
+    _give_layout_state_back(before[2])
+    palette = _changed_tokens(before[2], after[2])
+    pytest.fail(
+        f"{request.node.nodeid} left the layout changed: phone layout {before[0]} -> {after[0]}, touch unit "
+        f"{before[1]} -> {after[1]}, palette {palette or 'unchanged'}. Leave through the shell (PhoneShell.set_on(False)), "
+        "not only phone_layout.set_on(False): the touch sheet stays on the application and the next files on this worker "
+        "are laid out under it; and put the palette back (theme.apply_theme('blue')) after applying one.",
+        pytrace=False)
+
+
+def _visible_window_addresses() -> frozenset:
+    """C++ addresses of the visible top-level windows right now (empty before any ``QApplication`` exists)."""
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:      # pragma: no cover - no Qt in this environment
+        return frozenset()
+    app = QApplication.instance()
+    if app is None:
+        return frozenset()
+    return frozenset(a for a in (_cpp_id(w) for w in app.topLevelWidgets() if w.isVisible()) if a is not None)
+
+
+def _hide_windows_this_file_left_visible(before: frozenset) -> list[str]:
+    """Hide each parentless top-level window that is visible now and was not when the file started; return their class names.
+
+    A module-scoped fixture is out of the per-test reaper's reach (the reaper keeps whatever existed when its test began,
+    which includes a module fixture's window), so a fixture that showed a window and never closed it left that window
+    visible, under the cursor, for every file after it on the worker: a later file's first window then got no Enter event
+    from a pointer move (``test_a_double_click_leaves_no_button_down.py`` failed in whole-lane runs, passing alone, behind
+    ``test_analyze_help_section.py``'s ``AnalyzeTab``). Hidden, not deleted: a window kept by a session fixture or a full-app
+    test's object web is not freed behind its owner (``_reap_widgets_the_test_created``), only taken off the screen.
+    """
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:      # pragma: no cover - no Qt in this environment
+        return []
+    app = QApplication.instance()
+    if app is None:
+        return []
+    hidden = []
+    for widget in list(app.topLevelWidgets()):
+        addr = _cpp_id(widget)
+        if addr is None or addr in before or widget.parentWidget() is not None or not widget.isVisible():
+            continue
+        hidden.append(type(widget).__name__)
+        widget.hide()
+    return hidden
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _a_file_leaves_the_desk_layout(request):
+    """At the end of a file, phone layout is off, the touch unit unset and the palette the one the file started with,
+    whoever left it otherwise (a module fixture's own ``finally`` included, which the per-test check above cannot see)."""
+    tokens = _colour_tokens()
+    windows = _visible_window_addresses()
+    yield
+    left = _hide_windows_this_file_left_visible(windows)
+    if left:     # hidden so later files are unaffected, and named so the leak is fixed where it is made
+        import warnings
+        warnings.warn(f"[window-leak] {request.node.nodeid} left visible windows at its end (hidden): {', '.join(left)}", stacklevel=1)
+    state = _layout_state()
+    palette = _changed_tokens(tokens, state[2])
+    if state[:2] == (False, None) and not palette:
+        return
+    _give_layout_state_back(tokens)
+    pytest.fail(f"{request.module.__name__} ended in phone layout (on={state[0]}, touch unit={state[1]}) or on another "
+                f"palette ({palette or 'unchanged'}); the next file on this worker would be laid out under it.",
+                pytrace=False)
 
 
 @pytest.fixture(autouse=True)

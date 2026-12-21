@@ -61,6 +61,22 @@ def test_every_pair_of_outlines_stays_apart(vision):
     assert d >= MIN_APART, f"under {vision}, {a} and {b} are only CIEDE2000 {d:.1f} apart (need {MIN_APART})"
 
 
+@pytest.mark.parametrize("vision", VISIONS)
+def test_the_off_plane_mark_stays_apart_from_every_link_ink(vision):
+    """The film marks where a cell is on a plane its object does not occupy in ``track_off_plane``. The blue-grey it
+    replaced, #6F86A0, was CIEDE2000 4.7 from the division's magenta under deuteranopia; a mark that reads as a link state says
+    something false, so it is held to the same floor as the link inks are to each other."""
+    d, other = min((de2000(lab(seen(_hex("track_off_plane"), vision)), lab(seen(_hex(n), vision))), n) for n in INKS)
+    assert d >= MIN_APART, f"under {vision}, track_off_plane is only CIEDE2000 {d:.1f} from {other} (need {MIN_APART})"
+
+
+def test_the_off_plane_mark_reads_on_the_crop_s_ground_and_is_not_the_old_blue_grey():
+    ink = _hex("track_off_plane")
+    assert contrast(ink, GROUNDS["black"]) >= MIN_CONTRAST, f"{ink}: {contrast(ink, GROUNDS['black']):.2f}:1 on black"
+    assert ink.upper() == "#F0C060"
+    assert min(de2000(lab(seen("#6F86A0", v)), lab(seen(_hex("track_division"), v))) for v in VISIONS) < MIN_APART
+
+
 @pytest.mark.parametrize("ground", sorted(GROUNDS))
 def test_every_outline_reads_on_the_crop_s_ground(ground):
     weak = {n: round(contrast(_hex(n), GROUNDS[ground]), 2) for n in INKS if contrast(_hex(n), GROUNDS[ground]) < MIN_CONTRAST}

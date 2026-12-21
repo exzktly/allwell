@@ -77,7 +77,7 @@ REUSE_CONTRACTS = {
     # build that had no Z handling is kept when the run sets one. The four Z keys are the keys it deliberately
     # ignores, and only there: the incremental path and the field checkpoints never accept that key. The decision
     # is not "every key declines alone": for these four it accepts by design, so it is registered as the keys it
-    # ignores, each with the reason it may (§8 Q5 — such a well keeps its numbers until Redo it).
+    # ignores, each with the reason it may (such a well keeps its numbers until Redo it).
     "well_skip.finished_output (page-0 path)": {
         key: ("ignored on purpose: a well measured before Z handling existed was measured at page 0 of each stack, "
               "and keeps its numbers until Redo it (--force / --force_wells); the run lists it in z.page0_wells")
@@ -425,12 +425,16 @@ REUSE_CONTRACTS = {
                   "record at all sends the well to the earlier rule, which is always safe",
     },
     # A well's tracks, kept from an earlier run and not computed again (``pipeline.track_tables.field_is_current``): what
-    # is reused is the linker's answer for one field, so the key is everything that decides it. Four recorded values
+    # is reused is the linker's answer for one field, so the key is everything that decides it. Six recorded values
     # are deliberately not keys: `frame_interval_min` (no link depends on it; the rewritten record takes the new
     # value), `edge_margin_px` (it decides `fate` only, and the per-track table is rebuilt from the links on every
-    # write), `node_id_base` (the exchange archive is rewritten on every write) and `provenance["nuclear_token"]` (the
+    # write), `node_id_base` (the exchange archive is rewritten on every write), `provenance["nuclear_token"]` (the
     # labels are segmented from the nuclear images, so another token writes other label images and `labels_digest`
-    # already differs).
+    # already differs), and the two scales `parameters["um_per_px"]` and `["um_per_plane_index"]` (read from the
+    # acquisition record on every run and rewritten into the record; the stored link columns, `corrected_*` and `z_index`,
+    # are pixels and original plane indices and do not depend on them, and every micrometre column is derived on read from
+    # them, so a corrected pixel size or Z step takes effect without relinking:
+    # `tests/test_zstack_tracking_units.py::test_a_corrected_pixel_size_takes_effect_without_relinking`).
     "track_tables.field_is_current": {
         "labels_digest": (
             "the field's label images, as the zip directory describes them: each frame's timepoint, CRC-32 and size, "

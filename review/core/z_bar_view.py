@@ -4,7 +4,7 @@ It is built from :class:`widgets.step_scrubber.StepScrubber`, the parts the Trac
 adds what only Review knows: the four things to *Show* (**As measured**, **One plane**, **Max projection**, **Mean
 projection**), the keys, the throttle, and the reasons it is unavailable.
 
-**What the bar says and does** (the tracker's §6.5):
+**What the bar says and does**:
 
 * Stepping or dragging while *Show* is not *One plane* switches it to *One plane*. A step from *As measured* starts from
   the slider's position, which opens at the plane the run measured for a ``plane`` or ``best_focus`` run (the host passes it
@@ -20,7 +20,7 @@ projection**), the keys, the throttle, and the reasons it is unavailable.
 * A channel with fewer planes than the chosen one clamps the *displayed* position; the view is left as chosen and the host
   draws :func:`review.domain.z_view.ragged_text` in the image's place.
 * :meth:`ZBar.set_unavailable` disables the bar and puts the reason in every tooltip: the bar is never hidden for a frame
-  that merely has one plane, or the image would jump (§6.5).
+  that merely has one plane, or the image would jump.
 
 Plane numbers are 1-based on screen, and plane indexes 0-based everywhere else (``pipeline.zstack.plane_number``).
 
@@ -43,7 +43,7 @@ from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
-from review.domain.z_view import ZView
+from review.domain.z_view import NO_MEASURED_IMAGE, ZView  # noqa: F401  (re-exported: why *As measured* is not a choice of *Show* for a whole volume)
 from ui import text_roles, theme
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
@@ -56,14 +56,14 @@ _logger = logging.getLogger("review")
 #: The longest a choice waits while the user is still stepping or dragging, in milliseconds.
 THROTTLE_MS = 100
 
-#: The *Show* choices, the words of the tracker's §6.3, and the view kind each one means.
+#: The *Show* choices, the words of each choice, and the view kind each one means.
 SHOW_OPTIONS = (("As measured", "measured"), ("One plane", "plane"), ("Max projection", "max"), ("Mean projection", "mean"))
 #: The Show choice, a control spec like every choice the app hand-builds no combo for. Its value is the view's kind and lives
 #: in the bar's own store; the bar reads a user's choice from the store's write.
 SHOW = control_spec.ControlSpec(
     id="z_bar_show", kind=control_spec.CHOICE, label="Show", place=control_spec.Placement(control_spec.DETAIL),
     bind="show", options=tuple(control_spec.Option(kind, label) for label, kind in SHOW_OPTIONS),
-    label_hidden=("the bar draws the choice bare, [Show \u25be] (tracker \u00a76.5, user ruling Q94): its current entry, such as "
+    label_hidden=("the bar draws the choice bare, [Show \u25be]: its current entry, such as "
                   "'Max projection', is its own caption, and its accessible name stays 'Show' for a screen reader"))
 BACK_TIP = "Previous plane. Key: ,"
 FORWARD_TIP = "Next plane. Key: ."
@@ -91,7 +91,7 @@ def update_chip(chip, ctx, frame, *, well: str | None = None, stage: str | None 
 
 
 def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
-    """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it (§6.7).
+    """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it.
 
     *shared* is the bar's own (``ZBar(shared=False)`` keeps its own view): the item then follows that bar's choices
     (``viewChosen``) and not the view the single-frame viewers share.
@@ -99,7 +99,9 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
     at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
     (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it. The item is
-    registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does."""
+    registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does. A page built
+    while the phone layout is already on has the item put in its phone form when it is registered (``adapt_on_register``): the shell
+    otherwise adapts a declared widget on its first Show only, and this item is hidden until the bar is shown."""
     from widgets.labeled_combo import unlabelled
 
     box = unlabelled("Show")
@@ -132,7 +134,7 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
             sync_phone_show(shown, bar_ref())     # shown only on a phone and only for a dataset that holds stacks
 
     ctx.widgets.register(key, item)
-    form_registry.register(item, apply)
+    form_registry.register(item, apply, adapt_on_register=True)     # hidden until the bar is shown, so never adapted on a Show
     if shared:
         follow(ctx.state.image_view.z_view)
         ctx.state.image_view.add_z_view_listener(follow)
@@ -144,15 +146,18 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
 
 def build_bar(ctx, key: str, parent: QWidget, *, page: QWidget | None = None, layout=None, band=None,
               phone_key: str | None = None, shared: bool = True, on_view: Callable[[ZView], None] | None = None,
-              margins: tuple[int, int, int, int] | None = None) -> "ZBar":
+              margins: tuple[int, int, int, int] | None = None, stack_when_narrow: bool = False) -> "ZBar":
     """The Z bar every viewer builds, registered under *key* and hidden until a field shows the dataset holds stacks:
     ``,`` and ``.`` step it while the keyboard focus is in *page* (default *parent*), it is added to *layout* when one is
     given (a host that places it later, as the Playground does, adds it itself), and *Show* is offered in the phone's
     Controls sheet through *band* under *phone_key* when both are given (:func:`add_phone_show`). *margins* is the bar's
-    content margins (default: the page inset at each side, the secondary gap above). The one construction (§10.18 A21);
+    content margins (default: the page inset at each side, the secondary gap above). *stack_when_narrow* puts the slider on a row
+    of its own whenever the bar is too narrow for one row, at the desk as on a phone (a host whose column is narrower than a
+    one-row bar: the track viewer in the 350 px inspector). The one construction;
     Shift + wheel over the image is :meth:`ZBar.scrub_from_wheel` (a Qt wheel event) or :func:`scrub_from_scroll` (a
     matplotlib one)."""
-    bar = ctx.widgets.register(key, ZBar(ctx, parent, shared=shared, on_view=on_view))
+    bar = ctx.widgets.register(key, ZBar(ctx, parent, shared=shared, on_view=on_view,
+                                       stack_when_narrow=stack_when_narrow))
     bar.setContentsMargins(*(margins if margins is not None
                              else (theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)))
     bar.hide()
@@ -176,7 +181,7 @@ def scrub_from_scroll(bar: "ZBar", event) -> bool:
     """Shift + wheel over a matplotlib figure: one plane a notch through *bar* (which clamps at the ends and ignores the wheel
     while it is unavailable). The wheel event the bar reads is the Qt one behind *event* when there is one, otherwise one made
     from the matplotlib step, and only when Shift is held. ``True`` when the bar took the event. The one scrub every
-    matplotlib page shares (§10.18 A21)."""
+    matplotlib page shares."""
     gui = getattr(event, "guiEvent", None)
     if not (gui is not None and hasattr(gui, "angleDelta") and hasattr(gui, "modifiers")):
         if not shift_held(event):
@@ -226,7 +231,7 @@ class ZBar(QWidget):
     viewChosen = Signal(object)
 
     def __init__(self, ctx, parent: QWidget | None = None, *, shared: bool = True,
-                 on_view: Callable[[ZView], None] | None = None) -> None:
+                 on_view: Callable[[ZView], None] | None = None, stack_when_narrow: bool = False) -> None:
         super().__init__(parent)
         self._ctx, self._shared, self._on_view = ctx, bool(shared), on_view
         self._view = ctx.state.image_view.z_view if self._shared else ZView.MEASURED
@@ -255,6 +260,8 @@ class ZBar(QWidget):
         lay.addWidget(self.show_combo)
         self.scrubber = StepScrubber(self, back_tip=BACK_TIP, forward_tip=FORWARD_TIP)
         self.scrubber.set_slider_max_width(theme.Metrics.form_column_w)
+        self._stack_narrow = bool(stack_when_narrow)
+        self.scrubber.set_stacked(self._stack_narrow)
         lay.addWidget(self.scrubber, 1)
         self._loading_label = text_roles.help_text(LOADING_TEXT, self)
         self._loading_label.hide()
@@ -319,7 +326,7 @@ class ZBar(QWidget):
         """Put the bar in the state the shown field allows: gone for a dataset of 2-D images (*stacks* false), disabled with
         *no_input_reason* where the field's input is not there (*depth* 0), disabled with :data:`ONE_PLANE` for a field of one
         plane, and otherwise holding *depth* planes, numbered by *numbers* and *total* (a cut file), opened at the page
-        *measured_index*. The one sync every viewer's bar goes through (§10.18 A20).
+        *measured_index*. The one sync every viewer's bar goes through.
 
         A one-plane field is told ``set_planes(1)`` first, so the bar hears a dataset swap's reset of the shared view
         (``set_unavailable`` does not look at it)."""
@@ -335,7 +342,7 @@ class ZBar(QWidget):
             self.set_planes(depth, measured_index=measured_index, numbers=numbers, total=total)
 
     def set_unavailable(self, reason: str) -> None:
-        """Disable the bar and put *reason* in the tooltip of each of its parts (the bar stays in place, §6.5)."""
+        """Disable the bar and put *reason* in the tooltip of each of its parts (the bar stays in place)."""
         self._clear_unavailable()
         self._reason = reason
         self.setEnabled(False)
@@ -507,7 +514,7 @@ class ZBar(QWidget):
 
     def _apply_phone(self, phone: bool) -> None:
         """The phone's form: the slider on a full-width row of its own while the bar is too narrow for one row, the chevrons a thumb wide, Show out of the bar."""
-        self.scrubber.set_stacked(phone)
+        self.scrubber.set_stacked(phone or self._stack_narrow)
         self.scrubber.set_slider_max_width(None if phone else theme.Metrics.form_column_w)
         for button in (self.scrubber.back_button, self.scrubber.forward_button):
             touch_glyph.mark(button)

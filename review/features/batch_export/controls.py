@@ -41,6 +41,7 @@ from ui.controls.spec import ControlSpec, Option
 
 NO_GROUPS = "There are no export groups to clear."
 RUNNING = "An export is running."
+NOT_RUNNING = "No export is running."
 NO_FILES_FOR_FORMAT = "Format describes the image files, and this run writes none."
 NO_FILES_FOR_CELLS = "The raw per-cell CSV is a file beside the image files, and this run writes none."
 NO_SMFISH = "This channel has no smFISH spot count."
@@ -177,6 +178,10 @@ _SPECS_COMMANDS: tuple[ControlSpec, ...] = (
     ControlSpec(id="sync", kind=k.ACTION, label="Sync from app", place=k.card("Title"), button=k.QUIET,
                 on_press=lambda s: s.panel._sync_from_app(),
                 tooltip="Replace the export groups with the app's replicate sets."),
+    ControlSpec(id="cancel_export", kind=k.ACTION, label="Cancel export", place=k.card("Title"), button=k.QUIET,
+                on_press=lambda s: s.panel._cancel_run(), disabled=lambda s: None if s.out.running else NOT_RUNNING,
+                registry="_cancel_btn",
+                tooltip="Stop the export before its next figure. Nothing is kept: the output folder is left as it was."),
     ControlSpec(id="clear_all", kind=k.ACTION, label="Clear all", place=k.card("Groups"), button=k.QUIET,
                 on_press=lambda s: s.panel._grp_clear_all(),
                 disabled=lambda s: None if s.has_groups() else NO_GROUPS),

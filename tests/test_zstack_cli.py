@@ -1,4 +1,4 @@
-"""The four Z flags: parsed, validated, keyed in the settings digest, and quiet when absent (tracker row P1).
+"""The four Z flags: parsed, validated, keyed in the settings digest, and quiet when absent.
 
 Pure parsing: ``build_parser`` and ``z_options_from_args`` / ``settings_key_from_argv`` over argv lists, no run.
 """
@@ -6,15 +6,14 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.cli_args import (
-    Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING, build_parser, settings_key_from_argv, z_options_from_args)
+from pipeline.cli_args import build_parser, settings_key_from_argv, z_options_from_args
 
 #: ``--background sliding_disk`` is named because the keys below were recorded when that was the flag-less default; a run
 #: with no flag is robust_mesh now, which is another configuration (``tests/test_background_default_is_one_value.py``).
 BASE = ["--input_dir", "a", "--output_dir", "b", "--background", "sliding_disk"]
 
 #: The keys of these argvs, computed once on the tree before the four flags existed (commit 4e083edab, the base of
-#: row P1) by ``settings_key_from_argv``. A digest that moved here would make every plate measured so far look as if
+#: settings digest) by ``settings_key_from_argv``. A digest that moved here would make every plate measured so far look as if
 #: it had been measured with other settings.
 DEFAULT_KEY = ("1a95cdd6bbe71db6~c2b4ff09a5e65c33~79a4cab00448e386~f67850adb7141d5c~615f7bb03a079d23"
                "~138fba69dd8aacbb")
@@ -84,13 +83,12 @@ def test_planes_and_volume_are_refused_with_their_sentences():
     with pytest.raises(Refused) as planes:
         _parsed("--z_handling", "planes")
     assert str(planes.value) == "Each plane separately is not available yet."
-    for flags in (("--segmentation_method", "cellpose"), ("--segmentation_method", "cellpose_labelfree")):
-        with pytest.raises(Refused) as volume:
-            _parsed("--z_handling", "volume", *flags)
-        assert str(volume.value) == Z_VOLUME_NOT_BUILT
-    with pytest.raises(Refused) as tracked:
-        _parsed("--z_handling", "volume", "--track", "greedy")
-    assert str(tracked.value) == Z_VOLUME_WITH_TRACKING == "Whole volume is not yet available with tracking."
+    # Cellpose measures a volume: its native 3-D and its stitched planes are both accepted, and neither is refused for a want
+    # of a scale here (the run falls back to the stitched planes and records it when the scale is missing).
+    for method in ("cellpose", "cellpose_labelfree"):
+        for choice in (None, "3d", "linked"):
+            flags = ["--segmentation_method", method] + ([] if choice is None else ["--z_volume_method", choice])
+            assert _parsed("--z_handling", "volume", *flags).z_volume_method == choice
     # StarDist and the classical segmenter measure a volume by plane linking, which needs no refusal.
     assert _parsed("--z_handling", "volume").z_handling == "volume"
     assert _parsed("--z_handling", "volume", "--segmentation_method", "classical_threshold").z_handling == "volume"
@@ -101,10 +99,16 @@ def test_nanowell_with_a_z_handling_is_accepted():
     assert (args.z_handling, args.nanowell_format) == ("max", "100um")
     plane = _parsed("--z_handling", "plane", "--z_plane_index", "2", "--nanowell_format", "100um", "--phase_token", "BF")
     assert (plane.z_handling, plane.z_plane_index) == ("plane", 2)
-    # No volume path exists for a nanowell run yet: the refusal stays, in its own words.
-    with pytest.raises(Refused) as volume:
-        _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
-    assert str(volume.value) == Z_VOLUME_WITH_NANOWELL == "Whole volume is not yet available in nanowell mode."
+
+
+def test_nanowell_with_whole_volume_is_accepted():
+    """Whole volume has a nanowell path: the combination is not refused, and every nanowell segmenter control is
+    accepted beside it, ``rim`` included (N5's answer: the stack is used as imaged and the run log says so)."""
+    args = _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
+    assert (args.z_handling, args.nanowell_format, args.nanowell_segment_on) == ("volume", "100um", "rim")
+    tile = _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF",
+                   "--nanowell_segment_scope", "tile", "--nanowell_segment_scale", "levelled", "--nanowell_resize", "cell")
+    assert (tile.z_handling, tile.nanowell_segment_scope, tile.nanowell_resize) == ("volume", "tile", "cell")
 
 
 def test_z_with_track_is_accepted():
@@ -134,10 +138,25 @@ def test_each_z_flag_changes_the_digest_alone():
     assert len(set(keys.values())) == len(keys)
 
 
-def test_settings_key_from_argv_applies_the_z_validation():
+def test_settings_key_from_argv_applies_the_z_validation(tmp_path):
     assert settings_key_from_argv([*BASE, "--z_handling", "plane"]) is None
-    assert settings_key_from_argv([*BASE, "--z_handling", "volume", "--segmentation_method", "cellpose"]) is None
+    here = ["--input_dir", str(tmp_path), "--output_dir", str(tmp_path / "out"), "--background", "sliding_disk",
+            "--z_handling", "volume"]
+    assert settings_key_from_argv([*here, "--segmentation_method", "cellpose"])           # Cellpose measures a volume now
+    assert settings_key_from_argv([*here, "--segmentation_method", "stardist_nuclei", "--z_volume_method", "3d"]) is None
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--nanowell_format", "100um",
                                    "--phase_token", "BF"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--z_range_index", "8:2"]) is None
+
+
+def test_the_nanowell_settings_key_changes_with_the_handling(tmp_path):
+    """A nanowell well measured under one Z handling is not reused by a run under another: ``z_handling`` and
+    the Z step are keyed in nanowell mode as everywhere, so *Whole volume* never answers a well measured on its sharpest
+    plane, nor one measured at another Z step. Values are compared as keys, not as a property of them."""
+    nano = ["--input_dir", str(tmp_path), *BASE[2:], "--nanowell_format", "100um", "--phase_token", "BF"]
+    keys = {name: settings_key_from_argv([*nano, *flags]) for name, flags in {
+        "none": [], "max": ["--z_handling", "max"], "volume": ["--z_handling", "volume"],
+        "volume_step": ["--z_handling", "volume", "--z_step_um", "2.0"],
+        "volume_other_step": ["--z_handling", "volume", "--z_step_um", "3.0"]}.items()}
+    assert len(set(keys.values())) == len(keys)

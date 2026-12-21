@@ -918,3 +918,119 @@ def test_the_editor_and_the_bundle_see_the_same_pixels_of_an_edited_frame(tmp_pa
         data_dir=str(ds.out_dir), pipeline_info={"schema": SCHEMA, "separator": SEPARATOR})))
     drawn = controller.frame_mask(ctx, WELL, FOV, ds.timepoints[EDITED_INDEX])
     assert np.array_equal(drawn, sent) and not (drawn == 1).any() and (_archive_frame(ds, EDITED_INDEX) == 1).any()
+
+
+# ── a whole-volume run's field (row K9) ───────────────────────────────────────────────────────────────────
+
+VOLUME_FOV = "001"
+
+
+def _volume_dataset(tmp_path, **kwargs):
+    """K11's volume fixture, five timepoints (cell 1 sinks one plane at index 4 and cell 7 rises one at index 3), depth 5, a
+    Z step of 2.0 µm and a pixel size of 0.65 µm, one copy of the script (field ``001`` is 64 x 64, with no drift)."""
+    kwargs.setdefault("n_timepoints", 5)
+    kwargs.setdefault("depth", 5)
+    kwargs.setdefault("z_step_um", 2.0)
+    kwargs.setdefault("pixel_size_um", 0.65)
+    kwargs.setdefault("gap_fov", None)
+    return _dataset(tmp_path, copies={WELL: 1}, **kwargs)
+
+
+def _volume_bundle(tmp_path, **kwargs):
+    ds = _volume_dataset(tmp_path, **kwargs)
+    tracks = _load(ds)
+    dest = tmp_path / "volume-bundle"
+    info = _write(ds, tracks, dest, fov=VOLUME_FOV)
+    return ds, tracks, dest, info
+
+
+def test_a_volume_bundle_is_four_dimensional_with_its_scale(tmp_path, memo):
+    """Rules out: a bundle that stays ``(T, Y, X)`` (it cannot be built: the writer raised), one that is four-dimensional
+    and states no scale (Motile Tracker then draws every plane one pixel apart), and one that states a hard-coded scale."""
+    ds, _tracks, dest, info = _volume_bundle(tmp_path)
+    nuclear, labels = tifffile.imread(dest / "nuclear.tif"), tifffile.imread(dest / "labels.tif")
+    assert nuclear.shape == labels.shape == (5, 5, 64, 64)
+    assert nuclear.dtype == np.uint16 and labels.dtype == np.int32
+    manifest = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    assert manifest["format_version"] == 2
+    assert manifest["shape_vox"] == [5, 64, 64] and manifest["shape_px"] == [64, 64]
+    assert manifest["plane_indices"] == [0, 1, 2, 3, 4]
+    assert manifest["scale"] == [1.0, 2.0, 0.65, 0.65]          # t, z, y, x: the record's 2.0 µm and 0.65 µm
+    assert info.shape_px == (64, 64)
+    assert sorted(p.name for p in dest.iterdir()) == FILES
+
+
+def test_a_volume_bundle_holds_each_cell_on_the_planes_the_script_puts_it(tmp_path, memo):
+    """Cell 1 (nucleus 1, centre row 8, column 8 + 2 i) is a box three planes deep centred on plane 1 and, from index 4, on
+    plane 2 (the fixture script's ``_zpos``); cell 7 (row 40 - 7 i, column 40) rises from plane 3 to plane 2 at index 3. The
+    labels say it where the script does, and the cell that moved in Z is on different planes at the two timepoints."""
+    _ds, _tracks, dest, _info = _volume_bundle(tmp_path)
+    labels = tifffile.imread(dest / "labels.tif")
+    assert labels[0, :, 8, 8].tolist() == [1, 1, 1, 0, 0]
+    assert labels[3, :, 8, 14].tolist() == [1, 1, 1, 0, 0]
+    assert labels[4, :, 8, 16].tolist() == [0, 1, 1, 1, 0]      # sank one plane
+    assert labels[2, :, 26, 40].tolist() == [0, 0, 7, 7, 7]
+    assert labels[3, :, 19, 40].tolist() == [0, 7, 7, 7, 0]   # rose one plane
+
+
+def test_the_z_scale_is_per_stored_plane_when_planes_were_cut_evenly(tmp_path, memo):
+    """Planes 2, 4, 6, 8, 10 of an acquisition 2.0 µm apart are 4.0 µm apart. Rules out a scale that is the record's per-
+    acquired-plane step unmultiplied by the gap (2.0), and one that is the stored step taken from the typed Z step."""
+    ds = _volume_dataset(tmp_path, plane_indices=(1, 3, 5, 7, 9))
+    dest = tmp_path / "cut"
+    _write(ds, _load(ds), dest, fov=VOLUME_FOV)
+    manifest = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    assert manifest["plane_indices"] == [1, 3, 5, 7, 9]
+    assert manifest["scale"] == [1.0, 4.0, 0.65, 0.65]
+
+
+def test_a_volume_without_a_pixel_size_is_sent_in_voxels_and_says_no_scale(tmp_path, memo):
+    """The record states no pixel size, so it states no scale: ``null`` and not a scale of 1 µm a pixel. Rules out a
+    manifest that invents the missing number."""
+    ds = _volume_dataset(tmp_path, pixel_size_um=None)
+    dest = tmp_path / "no-pixel-size"
+    _write(ds, _load(ds), dest, fov=VOLUME_FOV)
+    manifest = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    assert manifest["format_version"] == 2 and manifest["scale"] is None
+
+
+def test_an_unevenly_cut_volume_is_refused_with_the_reason_and_nothing_is_written(tmp_path, memo):
+    """Planes 3, 5, 6, 8 and 11 have no one spacing. Rules out the uncaught ``ValueError`` the writer raised on every volume, a
+    refusal that names the planes by index (2, 4, 5, 7, 10), and one that sends the stack with a wrong scale."""
+    ds = _volume_dataset(tmp_path, plane_indices=(2, 4, 5, 7, 10))
+    dest = tmp_path / "uneven"
+    dest.mkdir()
+    with pytest.raises(bc.BundleRefused) as refused:
+        bc.write_bundle(
+            dest, well=WELL, fov=VOLUME_FOV, in_zip=ds.in_dir / f"{WELL}.zip", out_zip=ds.out_dir / f"{WELL}_out.zip",
+            record=_record(_load(ds)), cells=_load(ds).links, frame_checksums=_sums(ds), session=SESSION, created_at=CREATED)
+    assert str(refused.value) == "Motile Tracker needs evenly spaced planes; this dataset keeps planes 3, 5 to 6, 8, 11."
+    assert list(dest.iterdir()) == []
+
+
+def test_a_2d_bundle_is_still_format_1(sent):
+    """Rules out bumping the format for a 2-D bundle too, which would make an older launcher refuse every 2-D run, and a 2-D
+    manifest that gains a volume key."""
+    _ds, _tracks, dest, _info = sent
+    manifest = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    assert manifest["format_version"] == 1
+    assert not {"shape_vox", "plane_indices", "scale"} & set(manifest)
+    assert tifffile.imread(dest / "labels.tif").shape == (12, 64, 192)
+
+
+def test_a_volume_bundle_applies_a_saved_pixel_correction_to_the_acquisition_plane_it_names(tmp_path, memo):
+    """A correction drawn on acquisition plane 5 lands on the page that holds plane 5 (the third of 1, 3, 5, 7, 9), not on page
+    5 (which does not exist). Rules out sending the effective volume with its pages addressed by position."""
+    from review.persistence import mask_edits
+
+    ds = _volume_dataset(tmp_path, plane_indices=(1, 3, 5, 7, 9))
+    token = ds.timepoints[0]
+    op = {"op": "paint", "fov": VOLUME_FOV, "timepoint": token, "label": 30, "plane_index": 5,
+          "rle": [4 * 64 + 4, 2], "frames": {token: _sums(ds)[(VOLUME_FOV, token)]}, "source": "all-well", "batch": "b1"}
+    (op_id,) = mask_edits.append_ops(ds.out_dir, WELL, [op])
+    dest = tmp_path / "corrected"
+    _write(ds, _load(ds), dest, fov=VOLUME_FOV)
+    edited = tifffile.imread(dest / "labels.tif")[0]
+    assert edited[2, 4, 4:6].tolist() == [30, 30]                  # page 2 holds acquisition plane 5
+    assert (edited == 30).sum() == 2
+    assert json.loads((dest / "bundle.json").read_text(encoding="utf-8"))["mask_op_ids"] == [op_id]

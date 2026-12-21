@@ -40,6 +40,7 @@ from review.core.stats_cache_state import StatsCacheState
 # exists to produce. ``tests/test_feature_slice_names.py`` holds both directions.
 _FEATURE_STATE_OWNERS = {
     "bar": "Bar Plots",
+    "cell_inspector": "Cell Inspector",
     "distribution": "Distribution",
     "heatmap": "Heat Map",
     "home": "Home",

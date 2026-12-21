@@ -78,7 +78,7 @@ from review.features.nanowell import starting_cells_compute as sc
 from review.features.nanowell.collect import (
     CLIPPED, EMPTY, FIELD_EXCLUDED, MEASURABLE, MEASURED, NOT_LOCATED, OCCLUDED, UNADDRESSED,
 )
-from review.features.nanowell.distribution_compute import METRICS, PER_NANOWELL
+from review.features.nanowell.distribution_compute import METRICS, PER_NANOWELL, offered_metrics
 from review.features.nanowell.series_compute import baseline_timepoint
 from review.features.nanowell.views_compute import lattice_kind, lattice_ring, lattice_xy, well_pitch
 
@@ -140,7 +140,7 @@ _RECORDED = (MEASURED, EMPTY, OCCLUDED, CLIPPED)
 #: The fields whose values are whole numbers: their bounds are typed without decimals.
 INTEGER_FIELDS = frozenset({START, "n", "ring", "nw_q", "nw_r"})
 #: Fold changes are measured from the baseline, so a condition on one depends on the Baseline control.
-_FOLD_CHANGES = ("count_fc", "log2_count_fc", "confluence_fc", "brightness_fc", "signal_fc")
+_FOLD_CHANGES = ("count_fc", "log2_count_fc", "confluence_fc", "brightness_fc", "signal_fc", "volume_fc")
 
 #: How a numeric field is compared, and how the imaging field is: op -> what the editor and the figure write.
 NUMERIC_OPS = {"ge": "≥", "le": "≤", "eq": "=", "between": "between", "outside": "not between"}
@@ -231,13 +231,16 @@ def field_label(name: str) -> str:
     return METRICS[key][0] + (f" · {channel}" if channel else "")
 
 
-def field_choices(channels=(), *, gates: bool = False, sizes=None) -> list[tuple[str, str, str]]:
+def field_choices(channels=(), *, gates: bool = False, sizes=None,
+                  volume: bool = False) -> list[tuple[str, str, str]]:
     """Every field a condition can test for a dataset with *channels*: ``(field, label, group)`` in the editor's
     order — the cells at the start, the metrics (each channel metric once per channel), the position, the tile and
     seam, the identity verdict and the per-timepoint properties, and the scatter gates when *gates* (some gate is
-    drawn on two nanowell metrics). *sizes* (Cell Gating's ``SizeClassRule``) names the size classes in the menu."""
+    drawn on two nanowell metrics). *sizes* (Cell Gating's ``SizeClassRule``) names the size classes in the menu.
+    *volume* (a whole-volume run) adds the metrics only such a run measures (``distribution_compute.offered_metrics``)."""
     out = [(START, field_label(START), "Cells")]
-    for key, (_label, needs) in METRICS.items():
+    for key in offered_metrics(volume):
+        needs = METRICS[key][1]
         if key == "occupancy_class":
             continue
         for column in ([f"{key}_{ch}" for ch in channels] if needs else [key]):

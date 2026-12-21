@@ -23,6 +23,7 @@ from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
+from review.data.volume_mask import is_volume
 from review.domain.mask_edits import MaskEditReport
 from review.domain.track_edits import EditReport, apply_edits
 from review.persistence import mask_edits as mask_file
@@ -30,7 +31,7 @@ from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
-from review.features.tracking import _frame_masks, _mask_projector, _viewer_phone, mask_preview_compute
+from review.features.tracking import _frame_masks, film_compute, _mask_projector, _viewer_phone, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
@@ -147,7 +148,7 @@ def page_coverage(ctx) -> caption_compute.Coverage | None:
 
 def refresh_status(ctx) -> None:
     """Set the page's status line: the views' summary (``state.summary``) and the round trip's sentence, joined by
-    ``" · "`` when both are present, and in phone layout the note that editing needs the desk layout. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
+    ``" · "`` when both are present, in phone layout the note that editing needs the desk layout, and a whole-volume run's notes. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
     and ``RoundTrip`` emits ``status_changed``, which is connected here; neither sets the label."""
     st = _state(ctx)
     label = ctx.widgets.get_or_none("_tr_status")
@@ -156,7 +157,15 @@ def refresh_status(ctx) -> None:
     rt = ctx.widgets.get_or_none("_tr_roundtrip")
     session = rt.status_text() if rt is not None else ""
     note = _viewer_phone.editing_reason() or ""        # phone layout: the editor is for the desk (decision D12)
-    label.setText(" · ".join(t for t in (st.summary, session, note) if t))
+    label.setText(" · ".join(t for t in (st.summary, session, note, *_volume_notes(ctx, st)) if t))
+
+
+def _volume_notes(ctx, st) -> tuple[str, ...]:
+    """What a whole-volume run's wells on the page owe the reader: why distances are in X and Y only, and that drift is not
+    corrected in Z (``_units_page.page_notes``). Nothing for a 2-D dataset, and nothing before the wells are read."""
+    if st.data is None:
+        return ()
+    return units_page.page_notes(st.data[w] for w in collect.page_wells(ctx) if w in st.data)
 
 
 def _refresh_notice(ctx) -> None:
@@ -166,7 +175,7 @@ def _refresh_notice(ctx) -> None:
     if notice is None:
         return
     cover = page_coverage(ctx)
-    if cover is None or not cover.partial or tracking_empty_reason(ctx) is not None:
+    if cover is None or not cover.has_notice or tracking_empty_reason(ctx) is not None:
         notice.hide()
         return
     notice.setMessage(caption_compute.notice_lead(cover), caption_compute.notice_text(cover))
@@ -314,29 +323,45 @@ def on_frame_changed(ctx, timepoint: str) -> None:
 
 def track_of(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> int | None:
     """The ``track_id`` of the cell ``(fov, timepoint, nucleus_id)`` of *well*, from the well's rows, or ``None`` when the
-    cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The field is
-    compared as the join does, normalised (an address's ``"001"`` is the table's ``"1"``)."""
+    cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The cell is looked up
+    as every one-cell lookup does (``domain.image_identity.cell_row_mask``: the field normalised)."""
     import pandas as pd
 
-    from domain.image_identity import (
-        FOV_COLUMN_NAMES, NUCLEUS_ID_COLUMN_NAMES, normalize_fov, resolve_identity_column)
-    from domain.text_columns import text_column
+    from domain.image_identity import cell_row_mask, resolve_identity_column
     from review.data.data_loading import get_rows
 
     rows = get_rows(ctx, well)
     if rows is None or not len(rows) or "track_id" not in rows.columns:
         return None
-    fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
-    id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
-    tp_column = resolve_identity_column(rows, "timepoint")
-    if id_column is None or tp_column is None:
+    keep = cell_row_mask(rows, fov, timepoint, nucleus_id)
+    if keep is None or resolve_identity_column(rows, "timepoint") is None:
         return None
-    fovs = text_column(rows, fov_column or "fov").map(normalize_fov)
-    ids = pd.to_numeric(rows[id_column], errors="coerce")
-    wanted = pd.to_numeric(pd.Series([nucleus_id]), errors="coerce").iloc[0]
-    hit = rows[(fovs == normalize_fov(fov)) & (text_column(rows, tp_column) == str(timepoint)) & (ids == wanted)]
-    track = pd.to_numeric(hit["track_id"], errors="coerce").dropna()
+    track = pd.to_numeric(rows[keep]["track_id"], errors="coerce").dropna()
     return int(track.iloc[0]) if len(track) else None
+
+
+def track_frames(ctx, well: str, track_id: int) -> tuple[list[tuple[str, str, int | None]], bool] | None:
+    """``(frames, ends_early)`` of track *track_id* of *well* (service ``tracking.track_frames``). *frames* are the track's
+    frames first to last as ``(fov, timepoint, nucleus_id)``; a timepoint the track has no cell at (a correction linked across
+    it) is a step of its own with the nucleus id ``None``, so a caller names it instead of skipping it. *ends_early* is true when
+    the track's last frame is before the movie's last timepoint (a track that runs to the movie's end has not *ended*). ``None``
+    when the well has no usable tracks or the track is not in them. Reads the well's tracks (files), so it belongs on a worker
+    thread."""
+    data = collect.collect_wells(ctx, [well], chosen(ctx).column).get(well)
+    if data is None or data.status.kind != "usable":
+        return None
+    frames = film_compute.track_frames(data.cells, int(track_id), data.timepoints)
+    if not frames:
+        return None
+    first = int(data.cells[data.cells["track_id"] == int(track_id)]["index"].min())
+    out: list[tuple[str, str, int | None]] = []
+    for i, f in enumerate(frames):
+        if f is not None:
+            out.append((f.fov, f.timepoint, f.nucleus_id))
+        else:
+            out.append((out[-1][0] if out else "", str(data.timepoints[first + i]), None))   # a gap keeps the field it fell in
+    ends_early = first + len(frames) < len(data.timepoints)
+    return out, ends_early
 
 
 def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
@@ -1186,10 +1211,20 @@ def preview_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = No
             frozenset(), frozenset(), frozenset())
     cache = {} if cache is None else cache
     read = _checksum_reader(sums)
-    return mask_preview_compute.preview(
-        ops,
-        lambda fov, timepoint: _frame_masks.frame_mask(ctx, cache, well, fov, timepoint),
-        read, mask_file.op_problem)
+    planes: dict[tuple[str, str], tuple[int, ...]] = {}
+    volume = is_volume(ctx)
+
+    def mask_of(fov: str, timepoint: str) -> np.ndarray | None:
+        if not volume:
+            return _frame_masks.frame_mask(ctx, cache, well, fov, timepoint)
+        found = _frame_masks.edited_stack(ctx, cache, well, fov, timepoint)      # the whole stack and each page's plane
+        if found is None:
+            return None
+        planes[(fov, timepoint)] = found[1]
+        return found[0]
+
+    return mask_preview_compute.preview(ops, mask_of, read, mask_file.op_problem,
+                                        lambda fov, timepoint: planes.get((fov, timepoint)))
 
 
 def apply_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = None) -> MaskEditReport:

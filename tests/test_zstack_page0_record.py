@@ -1,5 +1,5 @@
 """A run that reads page 0 of a Z-stack says so: per well in the run log and the well record, in ``pipeline_info.json``'s
-``z`` block, and in Home > Pipeline Info (Z_STACK_TRACKER row H2).
+``z`` block, and in Home > Pipeline Info.
 
 ``main`` runs for real over a small plate (the harness of ``tests/_pipeline_plate``), so the real loader decides what
 is a stack. Plate: ``C01`` holds F001 as 2-D images and F002 and F003 with a 3-page DAPI stack, so the first member of

@@ -27,6 +27,8 @@ review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")
 review_image_set_lut = _lazy(_RI_RENDER, "review_image_set_lut")
 review_image_set_color = _lazy(_RI_RENDER, "review_image_set_color")
 reset_review_image_colors = _lazy(_RI_RENDER, "reset_review_image_colors")
+_SIDE_VIEWS = "review.features.image_browser.review_image._side_views_page"
+side_views_follow_changed = _lazy(_SIDE_VIEWS, "follow_changed")
 
 #: ``image_source`` value → what the Stage control and its row read.
 STAGES = dict(STAGE_NAMES)
@@ -64,7 +66,10 @@ LAYERS_TIP = (
 #: The three overlay colours, as ``ReviewImageState`` fields (the ones the drawing reads).
 COLOR_PATHS = ("review_image.boundary_color", "review_image.selected_color", "review_image.tint_color")
 
-_FIELDS = ("image_source", "show_outline", "binary_mask", "show_exclusion_layers")
+_FIELDS = ("image_source", "show_outline", "binary_mask", "show_exclusion_layers", "side_follow", "side_views")
+
+#: The tip of the band's *Follow selected cell* box (side views).
+FOLLOW_TIP = "Put the crosshair on the cell you select (a click in the Cell Browser, a plot or the table)."
 
 
 class ReviewImageStore:
@@ -116,6 +121,11 @@ class ReviewImageStore:
         if field == "image_source":
             set_review_image_source(self.ctx, value)       # also drops the stage's stale brightness and redraws
             return
+        if field == "side_views":
+            raise KeyError(path)                           # read-only: the Side views button owns it
+        if field == "side_follow":
+            side_views_follow_changed(self.ctx, bool(value))    # the crosshair is put on the focused cell again
+            return
         setattr(self.st, field, bool(value))
         self.st.preserve_view_on_refresh = True
         refresh_review_image_ctx(self.ctx)
@@ -155,8 +165,8 @@ def _look_only(store) -> bool:
 
 def stage_options(store) -> list[Option]:
     """The Stage's entries: while the view is a plane or a projection only Raw can be chosen, and Flat-field and Corrected
-    stay in the list, greyed, with the reason (§6.4 rule 4: nothing is hidden). A whole-volume dataset has a corrected image
-    for every measured plane, so its Stage is free in every view (§6.14 rule 6) and nothing is greyed."""
+    stay in the list, greyed, with the reason (nothing is hidden). A whole-volume dataset has a corrected image
+    for every measured plane, so its Stage is free in every view and nothing is greyed."""
     look_only = _look_only(store) and not is_volume(store.ctx)
     return [Option(key, label, enabled=not (look_only and key != "raw"),
                    tip=STAGE_LOOK_ONLY_TIP if look_only and key != "raw" else "")
@@ -166,6 +176,11 @@ def stage_options(store) -> list[Option]:
 def binary_disabled(store) -> str | None:
     """Why the binary render cannot be switched on now, or ``None``."""
     return look_only_reason(BINARY_LOOK_ONLY, volume=is_volume(store.ctx)) if _look_only(store) else None
+
+
+def side_views_on(store) -> bool:
+    """Whether the side views are shown (the box is offered only then)."""
+    return bool(store.read("review_image.side_views"))
 
 
 SPECS: tuple[ControlSpec, ...] = (
@@ -183,4 +198,7 @@ SPECS: tuple[ControlSpec, ...] = (
     # "Why was this cell removed" — the one surface in the app that answers it.
     ControlSpec(id="layers", kind=k.SWITCH, label="Show why cells were removed", place=k.appearance("Overlays"),
                 bind="review_image.show_exclusion_layers", tooltip=LAYERS_TIP),
+    # Side views: whether the crosshair follows the selected cell. In the band, offered only while the side views are shown.
+    ControlSpec(id="side_follow", registry="_review_image_side_follow", kind=k.CHECKBOX, label="Follow selected cell",
+                place=k.band(), bind="review_image.side_follow", tooltip=FOLLOW_TIP, visible=side_views_on),
 )

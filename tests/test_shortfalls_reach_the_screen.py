@@ -81,7 +81,8 @@ def _render_ctx(*, fluor=None, binary=False):
             show_outline=False, boundary_color=(0, 255, 0),
             selected_color=(255, 0, 0), zoom=1.0, pan_x=0.0, pan_y=0.0,
             base_pil=None, last_fluor_arr=None, include_edit_mode=False,
-            crop_edit_mode=False, preserve_view_on_refresh=False,
+            crop_edit_mode=False, preserve_view_on_refresh=False, side_views=False, side_included=None,
+            side_base_text="",
         ),
         image_view=SimpleNamespace(lut_by_channel={}, z_view=ZView.MEASURED),
         channel=SimpleNamespace(

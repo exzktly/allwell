@@ -41,7 +41,13 @@ def test_a_frame_choice_writes_the_state_and_renders(dock):
     ctx, renders, _frame, _window = dock
     st = ctx.state.playground
     combo = _w(ctx, "_playground_tp_cb")
-    assert combo.count() > 1, "the mini dataset needs several timepoints"
+    if combo.count() <= 1:  # seen once, only in a full lane: say what the page was given, so the next one names its cause
+        from review.data.dataset_dims import timepoint_options
+        info = ctx.state.dataset.pipeline_info or {}
+        pytest.fail("the mini dataset needs several timepoints; the combo holds "
+                    f"{[combo.itemText(i) for i in range(combo.count())]}, the dataset's options are "
+                    f"{timepoint_options(ctx)}, pipeline_info lists {info.get('available_timepoints')!r}, "
+                    f"the store holds {ctx.widgets.get('_playground_binder').store.frame_options!r}")
     combo.setCurrentIndex(combo.count() - 1)
     assert st.timepoint == combo.currentData() and renders == ["render"]   # the token; the item reads "48 h"
 

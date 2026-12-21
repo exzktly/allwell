@@ -73,8 +73,8 @@ class AxesSpec:
     """One run's answer about its axes, read once before the first job.
 
     Read once for the reason every other control on these panels is
-    (``ScatterAxes``): ``_run_batch_jobs`` pumps ``processEvents()`` between
-    jobs, so a field edited mid-export would apply to some figures and not
+    (``ScatterAxes``): ``_run_batch_jobs`` runs the export on a worker thread while the
+    window stays live, so a field edited mid-export would apply to some figures and not
     others, and the folder would hold one manifest describing two different
     sets of axes.
     """

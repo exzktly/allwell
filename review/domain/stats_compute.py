@@ -34,6 +34,7 @@ from review.data.data_loading import (
     resolve_value_series,
 )
 from review.domain.batch_models import ReplicateSet
+from review.core import thread_scoped
 from domain.text_columns import fov_text
 from review.domain.fov_integrity import check_fov_labels
 from review.domain.ratio_models import RATIO_PREFIX
@@ -761,12 +762,18 @@ def prefetch_populations(ctx, labels, *, val_col: str, fluor_gates,
     if len(missing) < 2:
         return 0
 
+    # The pool's threads see what the calling thread sees: a Batch Export worker's group, column, gates and its own
+    # stores (``review.core.thread_scoped``). Without this a population built for the export would be keyed and
+    # stored as the window's, in the window's store.
+    layers = thread_scoped.snapshot()
+
     def build(label: str) -> bool:
         if store.held_bytes > 0.8 * store.budget_bytes:
             return False
         try:
-            _population(ctx, label, val_col=val_col, tp_col=tp_col, fluor_gates=fluor_gates,
-                        per_fov=per_fov, version=version, on_col=on_col)
+            with thread_scoped.adopted(layers):
+                _population(ctx, label, val_col=val_col, tp_col=tp_col, fluor_gates=fluor_gates,
+                            per_fov=per_fov, version=version, on_col=on_col)
         except Exception:
             _logger.debug("population prefetch of %s failed; the redraw builds it itself",
                           label, exc_info=True)

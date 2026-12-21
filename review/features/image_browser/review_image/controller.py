@@ -27,12 +27,12 @@ from review.features.image_browser.review_image.callbacks import (  # noqa: F401
 )
 from review.core.channel_state_controller import set_active_image_channel
 from review.data.curation import apply_curation_to_cache
-from review.core.ui_helpers import set_combo_values as _set_combo_values
-from review.core.ui_helpers import norm_timepoint
+from review.core.ui_helpers import norm_timepoint, set_combo_values as _set_combo_values
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
-from review.features.image_browser.review_image import volume_view
+from review.data.volume_mask import look_only
+from review.features.image_browser.review_image import _navigate, volume_view
 import numpy as _np
 
 from core.safe import swallowed
@@ -139,13 +139,12 @@ def on_review_image_click(ctx, event, logger) -> None:
     nid = int(mask_arr[y, x])
     if nid <= 0:
         return
-    fov_menu = ctx.runtime.review_image.fov_menu or ctx.widgets.get_or_none("_preview_fov_cb")
-    fov = fov_menu.currentText().strip() if fov_menu is not None else ""
-    tp_cb = ctx.runtime.review_image.tp_cb
-    tp = tp_cb.currentText().strip() if tp_cb is not None else ""
+    fov, tp = _navigate.shown_field(ctx)
     if ctx.state.review_image.include_edit_mode:
         set_review_cell_included(ctx, fov, tp, str(nid), "0")
         ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}." + volume_view.delete_note(ctx, fov, tp, nid))
+        return
+    if _navigate.inspect_on_right_click(ctx, event, fov, tp, nid):
         return
     from review.core.cell_focus import focus_cell
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
@@ -516,9 +515,9 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
             nid = int(_np.asarray(mask_arr)[int(img_y), int(img_x)])
             if nid > 0:
                 # The cell's numbers were measured on the measured image: while a plane or a projection is shown the
-                # pixel value above is the shown pixel's, and these are not (§6.4 rule 3).
+                # pixel value above is the shown pixel's, and these are not.
                 view = getattr(getattr(ctx.state, "image_view", None), "z_view", None)
-                extra = f"  {MEASURED_PREFIX if view is not None and volume_view.look_only(ctx, view) else ''}cell:{nid}"
+                extra = f"  {MEASURED_PREFIX if view is not None and look_only(ctx, view) else ''}cell:{nid}"
                 mfi_by_nid = ctx.state.review_image.mfi_by_nid or {}
                 mfi = mfi_by_nid.get(nid)
                 if mfi is not None:

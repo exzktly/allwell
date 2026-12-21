@@ -15,7 +15,8 @@ already complete, so nothing that goes wrong here may stop the well being sealed
     No options: tracking was not asked for. Nothing was touched.
 ``"tracked"``
     The step exited 0 and left a record that parses as a JSON object. Per-field statuses inside it may still be
-    ``skipped`` or ``failed``; Review reports those.
+    ``skipped`` or ``failed``; Review reports those, and so does the run log, one :data:`UNTRACKED_FIELD_LINE` for each
+    (the well is not partial: its measurements are whole, so nothing here is a ``PARTIAL`` marker).
 ``"skipped"``
     The step exited 3 (Trackastra or its weights are unavailable, and it has written a record whose every field is
     ``skipped``), or there is no interpreter to run it with (``options["python"]`` is empty or not a file), in which
@@ -38,15 +39,18 @@ import logging
 import os
 import threading
 from collections import deque
+from collections.abc import Collection
 from pathlib import Path
 
 from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
 from util.aw_safe import swallow, swallowed
+from util.track_models import model_for_volume
 
 __all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
-           "track_finished_well", "tracking_block", "tracking_block_from_options", "write_not_tracked_record"]
+           "track_finished_well", "tracking_block", "tracking_block_from_options", "untracked_field_lines", "untracked_fields",
+           "UNTRACKED_FIELD_LINE", "write_not_tracked_record"]
 
 #: The key of ``pipeline_info.json`` that says what a tracked run asked for (row C11). It is the run's block and not
 #: the user's, so it is not in ``pipeline.sidecar.USER_SIDE_BLOCKS``.
@@ -83,6 +87,12 @@ PARENT_PID_ENV = "ALLWELL_TRACK_PARENT_PID"
 #: (:func:`tracking_lock_path`), because what it protects is the node's one GPU, and because the shared output
 #: folder is the filesystem most likely to be unable to lock at all.
 TRACKING_LOCK_NAME = ".allwell_tracking.lock"
+
+#: The run log's line for one field of a tracked well that was not tracked (record status ``skipped`` or ``failed``), with
+#: the reason the record holds. It is worded so that neither ``services.remote_batch_ledger`` nor
+#: ``services.pipeline_runner._PARTIAL_MARKERS`` reads it as a well that lost FOV-groups: the well's CSV and out.zip are
+#: whole, and a run that re-ran it with ``--incremental`` would track nothing more.
+UNTRACKED_FIELD_LINE = "Well %s: field %s not tracked (%s)."
 
 _warned_unavailable = False
 
@@ -185,6 +195,10 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
                       ("range_index", "--z_range_index"), ("step_every", "--z_step_every")):
         if z.get(key) is not None:
             argv += [flag, str(z[key])]
+    if options.get("z_step_um") is not None:
+        argv += ["--z_step_um", repr(float(options["z_step_um"]))]
+    if options.get("pixel_size_um") is not None:
+        argv += ["--pixel_size_um", repr(float(options["pixel_size_um"]))]
     if options.get("phase_token"):
         argv += ["--phase_token", str(options["phase_token"])]
     if options["interval_min"] is not None:
@@ -301,6 +315,57 @@ def _skip(well: str, tracks_dir: Path, last_line: str, log: logging.Logger) -> s
     return "skipped"
 
 
+def untracked_fields(record: object) -> list[tuple[str, str, str]]:
+    """``(field, status, reason)`` for each field of a well record that was not tracked, in field order.
+
+    A field is not tracked when its entry's status is ``skipped`` or ``failed``; ``reason`` is the entry's, whole (a
+    caller that wants one line takes the first). Anything that is not a record with a ``fields`` object gives ``[]``.
+    The one reading of a record for this: the launcher's log lines, the run summary and the Tracking page all go
+    through it.
+    """
+    fields = record.get("fields") if isinstance(record, dict) else None
+    if not isinstance(fields, dict):
+        return []
+    found = []
+    for fov in sorted(fields):
+        entry = fields[fov]
+        if isinstance(entry, dict) and entry.get("status") in ("skipped", "failed"):
+            found.append((str(fov), str(entry["status"]), str(entry.get("reason") or "")))
+    return found
+
+
+def _first_line(reason: str) -> str:
+    """The reason's first line, so that a log line stays one line (a failure's reason carries its whole traceback)."""
+    return reason.strip().splitlines()[0].strip() if reason.strip() else "no reason recorded"
+
+
+def untracked_field_lines(output_dir: Path, wells: Collection[str] | None = None) -> list[str]:
+    """One :data:`UNTRACKED_FIELD_LINE` for each field ``<output_dir>/tracks/*_record.json`` says was not tracked.
+
+    Read from the records on disk, so a well tracked by an earlier run counts as well as one tracked now; *wells*
+    limits it to the wells named. A record that cannot be read is left out (the well's own status says so); wells in
+    sorted order.
+    """
+    lines: list[str] = []
+    for path in sorted((Path(output_dir) / "tracks").glob("*_record.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        well = record.get("well") if isinstance(record, dict) else None
+        if not isinstance(well, str) or (wells is not None and well not in wells):
+            continue
+        lines.extend(UNTRACKED_FIELD_LINE % (well, fov, _first_line(reason)) for fov, _status, reason in untracked_fields(record))
+    return lines
+
+
+def _say_untracked_fields(well: str, record_path: Path, log: logging.Logger) -> None:
+    """Log each field of the well that came out not tracked; never raises (the well is tracked as far as it goes)."""
+    with swallow(f"reading {record_path} for the fields not tracked", level=logging.WARNING):
+        for fov, _status, reason in untracked_fields(json.loads(record_path.read_text(encoding="utf-8"))):
+            log.warning(UNTRACKED_FIELD_LINE, well, fov, _first_line(reason))
+
+
 def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: Path, options: dict | None,
                         log: logging.Logger) -> str:
     """Track one finished well in a subprocess and return its status (see the module docstring). Never raises."""
@@ -333,7 +398,10 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
         last_line = tail[-1] if tail else ""
         record = tracks_dir / track_file_names(well)[3]
         if code in (0, EXIT_UNAVAILABLE) and _record_is_an_object(record):
-            return "tracked" if code == 0 else _skip(well, tracks_dir, last_line, log)
+            if code != 0:
+                return _skip(well, tracks_dir, last_line, log)
+            _say_untracked_fields(well, record, log)
+            return "tracked"
         if code in (0, EXIT_UNAVAILABLE):
             reason = f"exit code {code}: the step left no record (<well>_record.json) that reads as a JSON object"
         else:
@@ -353,8 +421,9 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
 def tracking_block(*, mode: str, model: str, drift_correction: bool, frame_interval_min: float | None) -> dict:
     """What a run asked of tracking, under the key names of a record's ``provenance``.
 
-    It states the request. What became of each well is that well's record, which can differ (a well can be skipped
-    or failed).
+    It states the request, with one exception the caller decides: a whole-volume run names the model that links it, not the
+    one asked for (:func:`tracking_block_from_options`). What became of each well is that well's record, which can differ (a
+    well can be skipped or failed).
     """
     return {"format_version": TRACKING_BLOCK_FORMAT_VERSION, "mode": mode, "model": model,
             "drift_correction": drift_correction, "frame_interval_min": frame_interval_min}
@@ -364,7 +433,10 @@ def tracking_block_from_options(options: dict | None) -> dict | None:
     """The block for the options ``pipeline.cli_args.tracking_options_from_args`` returned; ``None`` when off."""
     if options is None:
         return None
-    return tracking_block(mode=options["mode"], model=options["model"], drift_correction=bool(options["drift"]),
+    model = options["model"]
+    if (options.get("z") or {}).get("handling") == "volume":
+        model = model_for_volume(model)          # the step links a volume with this model, whatever was asked
+    return tracking_block(mode=options["mode"], model=model, drift_correction=bool(options["drift"]),
                           frame_interval_min=options["interval_min"])
 
 

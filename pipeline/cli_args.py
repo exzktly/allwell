@@ -731,9 +731,11 @@ def build_parser() -> argparse.ArgumentParser:
     zstack.add_argument("--z_volume_method", choices=("3d", "linked"), default=None,
                         help=("With --z_handling volume: segment the whole volume in 3-D (3d), or segment each plane and "
                               "link the plane masks into objects by overlap (linked). The seeded watershed's 3d is one 3-D watershed of "
-                              "the cytoplasm from linked nuclei, and its linked links the nuclei only. Absent: the engine's own default, "
-                              "which is 3d for the classical segmenter and the seeded watershed (linked where the stack records no Z step "
-                              "or pixel size) and linked for the others."))
+                              "the cytoplasm from linked nuclei, and its linked links the nuclei only. Cellpose's 3d is its native 3-D "
+                              "mode, which needs the Z step and pixel size, and its linked is Cellpose segmenting each plane and "
+                              "stitching the masks (about 20 to 50 times quicker, measured on a GPU). Absent: the engine's own default, "
+                              "which is 3d for the classical segmenter, the seeded watershed and Cellpose (linked where the stack records "
+                              "no Z step or pixel size) and linked for StarDist."))
     zstack.add_argument("--smfish_filter_z", choices=("3d", "per_plane"), default=None,
                         help=("With --z_handling volume and --smfish_tokens: filter the smFISH channels as one 3-D "
                               "volume with the Z step (3d), or plane by plane with the 2-D kernel (per_plane). "
@@ -743,8 +745,8 @@ def build_parser() -> argparse.ArgumentParser:
                               "micrometres. Absent: the acquisition record's."))
     zstack.add_argument("--pixel_size_um", type=float, default=None,
                         help=("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a "
-                              "whole-volume run (--z_handling volume), robust_mesh's default background radius, and the "
-                              "classical segmenter's seed spacing."))
+                              "whole-volume run (--z_handling volume), robust_mesh's default background radius, the "
+                              "classical segmenter's seed spacing, and the micrometre lengths of the tracking step."))
 
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
@@ -768,14 +770,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-#: The sentence for ``--z_handling volume`` where the volume path does not exist yet: Cellpose in 3-D, a nanowell run and
-#: a tracked run (a V, K or N row deletes the case it covers).
-Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
-
-#: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
-#: Analyze card (the rows that build those paths delete them).
-Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
-Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
 
 #: The flags only a whole-volume run reads.
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
@@ -854,17 +848,8 @@ def _refuse_volume_flags(args, error) -> None:
 
 
 def _check_volume(args, error) -> None:
-    """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
-    that is not a length."""
+    """The refusals of ``--z_handling volume``: a method the engine lacks, a scale that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
-    from util.settings_digest import CELLPOSE_METHODS
-
-    if args.nanowell_format is not None:
-        error(Z_VOLUME_WITH_NANOWELL)
-    if args.track is not None:
-        error(Z_VOLUME_WITH_TRACKING)
-    if args.segmentation_method in CELLPOSE_METHODS:
-        error(Z_VOLUME_NOT_BUILT)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")
@@ -903,7 +888,13 @@ def tracking_options_from_args(args, error) -> dict | None:
             "sep": str(args.filename_sep),
             "z": {"handling": args.z_handling, "plane_index": args.z_plane_index,
                   "range_index": args.z_range_index, "step_every": args.z_step_every},
-            "phase_token": str(args.phase_token or "")}
+            "phase_token": str(args.phase_token or ""),
+            # the Z step as the run resolved it (the record's, else the one typed): the step uses it only when its own
+            # reading of the acquisition record finds none (util.acquisition_record.um_per_plane_index)
+            "z_step_um": None if getattr(args, "z_step_um", None) is None else float(args.z_step_um),
+            # the XY pixel size as the run resolved it (the one typed, else the record's): the step uses it in preference to the
+            # record's (util.acquisition_record.pixel_size_um_in_force), as the run's own measurements do
+            "pixel_size_um": None if getattr(args, "pixel_size_um", None) is None else float(args.pixel_size_um)}
 
 
 def _count_thresholds(args, error) -> dict:
@@ -955,7 +946,9 @@ def nanowell_options_from_args(args, error) -> dict | None:
     if not (-45.0 <= args.nanowell_square_edge_deg <= 45.0):
         error("--nanowell_square_edge_deg must be within -45 and 45 degrees (a square repeats every 90).")
     args.nuclear_token = str(args.phase_token).strip()
-    args.segmentation_method = "cellpose_labelfree"      # no StarDist model is built for a run that never calls it
+    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
+
+    args.segmentation_method = NANOWELL_SEGMENTATION_METHOD
     options = {"plate_format": args.nanowell_format, "cell_diameter_um": float(args.nanowell_cell_diameter_um),
                "margin_um": None if args.nanowell_margin_um is None else float(args.nanowell_margin_um),
                "square_edge_deg": float(args.nanowell_square_edge_deg),

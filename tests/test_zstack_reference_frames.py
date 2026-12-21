@@ -1,4 +1,4 @@
-"""R23: the frames a flat-field or a background is estimated from are read as the run reads them, not at page 0.
+"""The frames a flat-field or a background is estimated from are read as the run reads them, not at page 0.
 
 The oracle is ``pipeline.io.load_2d_reduced`` itself, which the run's blank loader and BaSiC sampler call: the array Review
 decodes (``frame_load.reference_array``, through the real decode door from a real zip member) must equal the oracle's byte
@@ -35,7 +35,7 @@ SLOPE = (1, 3, 5, 9, 2)
 SHARP = 3
 X = np.arange(W, dtype=np.float64)[None, :] * np.ones((H, 1))
 
-#: ``(label, z block)``: every handling, a range, and a range holding an even number of planes (the upper middle, Q46).
+#: ``(label, z block)``: every handling, a range, and a range holding an even number of planes (the upper middle).
 BLOCKS = [
     ("max", {"handling": "max", "planes_total": 5}),
     ("mean", {"handling": "mean", "planes_total": 5}),
@@ -123,6 +123,45 @@ def test_a_reference_frame_is_the_array_the_run_measures(member, label, block, b
     got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=blank)
     assert got is not None
     assert np.array_equal(np.asarray(got, dtype=np.float32), expected), (label, blank, phase)
+
+
+#: Whole-volume z blocks: every plane, and a range (the considered planes are the range's).
+VOLUME_BLOCKS = [
+    ("volume", {"handling": "volume", "planes_total": 5}),
+    ("volume_range", {"handling": "volume", "range_index": [1, 3], "planes_total": 5}),
+]
+
+
+def _volume_oracle(member, block, *, blank: bool, phase: bool):
+    """What a whole-volume run estimates its field from: ``pipeline.empty_well._load_image_source``, which reads a blank or a
+    plate sample as ``mean`` reduces it (``load_2d_reduced`` refuses ``volume``), a phase channel at its own sharpest plane."""
+    from pipeline.empty_well import _load_image_source
+
+    return _load_image_source((member.zip_path, member.zip_member), ZSpec.from_block(block), phase=phase, blank=blank)
+
+
+@pytest.mark.parametrize("phase", [False, True], ids=["fluor", "phase"])
+@pytest.mark.parametrize("blank", [True, False], ids=["blank", "own"])
+@pytest.mark.parametrize("label,block", VOLUME_BLOCKS, ids=[b[0] for b in VOLUME_BLOCKS])
+def test_a_whole_volume_runs_reference_frame_is_the_array_the_run_estimates_from(member, label, block, blank, phase):
+    expected = _volume_oracle(member, block, blank=blank, phase=phase)
+    ctx = _ctx(block, phase=phase)
+    got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=blank)
+    assert got is not None
+    assert np.array_equal(np.asarray(got, dtype=np.float32), expected), (label, blank, phase)
+    # The fixture tells the mean from page 0, the middle plane and the sharpest plane, so a read of any of those fails here.
+    others = [_stack()[k].astype(np.float32) for k in (0, 2, SHARP)]
+    if not phase:
+        assert not any(np.array_equal(expected, other) for other in others)
+    else:
+        assert np.array_equal(expected, _stack()[SHARP].astype(np.float32)), "a phase channel takes its own sharpest plane"
+
+
+def test_the_helper_reads_a_whole_volume_run_as_mean():
+    assert reference_read({"handling": "volume"}, 5, blank=True, phase=False) == ZRead("mean", planes=(0, 1, 2, 3, 4), acquisition=True)
+    assert reference_read({"handling": "volume", "range_index": [1, 3]}, 5, blank=False, phase=False) == \
+        ZRead("mean", planes=(1, 2, 3), acquisition=True)
+    assert reference_read({"handling": "volume"}, 5, blank=True, phase=True) is None      # its own sharpest plane
 
 
 def test_a_frame_without_a_handling_is_page_zero_as_before(member):
@@ -333,17 +372,108 @@ def test_the_gui_thread_returns_before_the_flat_field_is_built(member, qtbot, mo
     ctx = _collect_ctx(block, {("F001", "0"): member})
     ready = []
     arr = np.zeros((H, W), np.float32)
-    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(1)) == (None, True)
+    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(1), "page.xy") == (None, True)
     assert ctx.statuses[-1] == "Building flat-field preview…" and not ready
-    # a redraw while it builds starts no second build and is still pending
-    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(2)) == (None, True)
+    # a redraw while it builds starts no second build, is still pending, and is the same waiter (its latest repaint is called)
+    ctx.statuses.append("another feature's sentence")
+    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(2), "page.xy") == (None, True)
     assert len(ctx.state.review_image.flatfield_bridges) == 1
+    assert ctx.statuses[-1] == "another feature's sentence", "the building sentence is said when the build starts, not per ask"
     release.set()
-    qtbot.waitUntil(lambda: ready == [1], timeout=10000)
+    qtbot.waitUntil(lambda: ready == [2], timeout=10000)
     field, pending = collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(3))
     assert not pending and ctx.statuses[-1] == ""
     assert np.array_equal(field, estimate_basic_flatfield([_oracle(block, blank=False, phase=False).image]))
-    assert ready == [1] and ctx.state.review_image.flatfield_building == set()
+    assert ready == [2] and ctx.state.review_image.flatfield_building == set()
+
+
+def _held(ctx_member, monkeypatch, *, fail=False):
+    """A ``max`` build of *ctx_member*'s well held on its worker until the returned event is set (a second build is not held)."""
+    import threading
+
+    from review.features.image_browser.review_image import collect
+
+    release = threading.Event()
+    real = collect._estimate_flatfield
+    calls: list = []
+
+    def estimate(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            assert release.wait(10), "the test never released the build"
+            if fail:
+                raise RuntimeError("no frame to estimate from")
+        return real(*a, **k)
+
+    monkeypatch.setattr(collect, "_estimate_flatfield", estimate)
+    block = {"handling": "max", "planes_total": 5}
+    return _collect_ctx(block, {("F001", "0"): ctx_member}), release, calls, collect
+
+
+def test_every_owner_waiting_on_one_build_is_called_once(member, qtbot, monkeypatch):
+    # The XY image starts the build, asks five times more while it runs; the strips and the Cell Browser ask too, and a fourth
+    # owner's repaint raises. Each owner is called once, in the order it first asked, and the raising one stops no other.
+    ctx, release, calls, collect = _held(member, monkeypatch)
+    arr = np.zeros((H, W), np.float32)
+    ready: list = []
+
+    def boom():
+        ready.append("boom")
+        raise RuntimeError("a repaint failed")
+
+    for _ask in range(6):
+        assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append("xy"), "page.xy")[1]
+    assert collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append("strips"), "page.strips")[1]
+    assert collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", boom, "broken")[1]
+    assert collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append("cb"), "cell_browser")[1]
+    release.set()
+    qtbot.waitUntil(lambda: len(ready) == 4, timeout=10000)
+    qtbot.wait(100)
+    assert ready == ["xy", "strips", "boom", "cb"] and calls == [1]
+    assert ctx.state.review_image.flatfield_waiters == {}
+
+
+def test_two_callers_with_no_owner_are_two_waiters(member, qtbot, monkeypatch):
+    ctx, release, _calls, collect = _held(member, monkeypatch)
+    ready: list = []
+    collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append(1))
+    collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append(2))
+    release.set()
+    qtbot.waitUntil(lambda: sorted(ready) == [1, 2], timeout=10000)
+
+
+def test_a_build_that_fails_still_calls_its_waiters(member, qtbot, monkeypatch):
+    ctx, release, _calls, collect = _held(member, monkeypatch, fail=True)
+    ready: list = []
+    collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append("xy"), "page.xy")
+    collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append("cb"), "cell_browser")
+    release.set()
+    qtbot.waitUntil(lambda: ready == ["xy", "cb"], timeout=10000)
+    field, pending = collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", lambda: ready.append("again"), "page.xy")
+    assert field is None and not pending, "a failed build is not started again on every ask"
+
+
+def test_a_waiter_from_before_a_dataset_load_asks_again_and_draws_the_new_field(member, tmp_path, qtbot, monkeypatch):
+    # The old build ends after the load: its waiter is called, asks again, starts the new dataset's build, and draws its field.
+    ctx, release, calls, collect = _held(member, monkeypatch)
+    drawn: list = []
+
+    def repaint():
+        field, pending = collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", repaint, "page.xy")
+        drawn.append("pending" if pending else field)
+
+    assert collect.flatfield_field_async(ctx, "GFP", None, "0", "A01", repaint, "page.xy") == (None, True)
+    ctx.state.review_image.clear_caches()
+    other, other_bytes = _second_member(tmp_path)
+    ctx.state.preview.fluor = {("F001", "0"): other}
+    release.set()
+    qtbot.waitUntil(lambda: len(drawn) == 2, timeout=10000)
+    data = io.BytesIO(other_bytes)
+    data.name = "B02_GFP_F001_0.tif"
+    wanted = estimate_basic_flatfield([load_2d_reduced(data, ZSpec.from_block({"handling": "max", "planes_total": 5}),
+                                                       blank=False).image])
+    assert drawn[0] == "pending" and np.array_equal(drawn[1], wanted) and calls == [1, 1]
+    assert ctx.state.review_image.flatfield_waiters == {}
 
 
 def test_the_renderer_asks_for_the_field_off_the_gui_thread():
@@ -415,13 +545,13 @@ def test_a_build_in_flight_across_a_dataset_load_lands_on_nothing(member, tmp_pa
     assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append("new")) == (None, True)
     qtbot.waitUntil(lambda: ready == ["new"], timeout=10000)
     release.set()
-    qtbot.wait(300)             # the old build lands now, and must be dropped
+    qtbot.waitUntil(lambda: ready == ["new", "old"], timeout=10000)   # the old build lands now: dropped, its waiter still called
     data = io.BytesIO(other_bytes)
     data.name = "B02_GFP_F001_0.tif"
     wanted = estimate_basic_flatfield([load_2d_reduced(data, ZSpec.from_block(block), blank=False).image])
     (entry,) = ctx.state.review_image.flatfield_field_cache.values()
     assert np.array_equal(entry[0], wanted), "the previous dataset's field was cached under the new dataset's key"
-    assert ready == ["new"] and ctx.state.review_image.flatfield_building == set()
+    assert ready == ["new", "old"] and ctx.state.review_image.flatfield_building == set()
     assert ctx.statuses[-1] == ""            # nothing said by the old build either
 
 

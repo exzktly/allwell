@@ -448,3 +448,139 @@ def test_the_nanowell_rows_write_the_options_a_run_reads_and_grey_what_a_view_do
     assert (settings["view"], settings["moving"], settings["moving_centred"], settings["metrics"]) == (
         "trajectories", 3, True, ["n", "c"]) and not nw.subset
     assert set(p._threshold_edits) >= {"n", "c"} and not p._threshold_edits["count_fc"].isVisibleTo(p)
+
+
+def _volume_panel(qtbot, tmp_path, *, volume: bool, voxels: bool = False):
+    """The panel on a whole-volume run's output (``volume``) or on its 2-D twin, built by the real constructor."""
+    from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
+    from tests._minimal_shell import load_dataset, minimal_shell
+    from tests.test_zstack_nanowell_volume_page import _write
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    out = _write(tmp_path / ("vol" if volume else "twin"), volume=volume)
+    if voxels:                                   # a run that knew no voxel size writes volume_vox, not volume_um3
+        import pandas as pd
+
+        cells = pd.read_csv(out / "measurements_A01.csv").rename(columns={"volume_um3": "volume_vox"})
+        cells.to_csv(out / "measurements_A01.csv", index=False)
+    load_dataset(ctx, out)
+    p = NanowellBatchExportPanel(ctx, window)
+    p._groups = [BarGroup("Drug A", solo_wells=["A01"])]
+    p._out_dir_edit.setText(str(tmp_path / "export"))
+    p._out_dir_edit.editingFinished.emit()
+    return p
+
+
+def test_a_whole_volume_run_offers_cell_volume_and_draws_it_in_the_volume_wording(qtbot, tmp_path, monkeypatch):
+    (tmp_path / "vol").mkdir()
+    (tmp_path / "twin").mkdir()
+    p = _volume_panel(qtbot, tmp_path, volume=True)
+    offered = p._metric_offer()
+    assert (offered.get("volume"), offered.get("volume_fc")) == ("Cell volume (mean per cell, µm³)",
+                                                                 "Cell volume fold change")
+    assert offered["c"] == "Confluence (on the locating plane)"          # the page's volume wording, not the 2-D one
+    assert list(p._metric_list.keys()) == list(offered)                  # the tick list is the offer
+    for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+        box.setChecked(key == "volume")
+    p._threshold_edits["volume"].setText("150")
+    p._threshold_edits["volume"].editingFinished.emit()
+    calls = _drawn(monkeypatch)
+    p._run_batch()
+    # The metric is drawn as chosen: a default of "volume=True" or an unset flag would put Cell count in its place.
+    assert [(c["view"], c["metric"]) for c in calls] == [("distribution", "volume")]
+    assert [f.name for f in sorted((tmp_path / "export").glob("nanowell_*.png"))] == ["nanowell_Drug_A_volume.png"]
+    twin = _volume_panel(qtbot, tmp_path, volume=False)
+    assert not {"volume", "volume_fc"} & set(twin._metric_offer())
+    assert twin._metric_offer()["c"] == "Confluence"
+
+
+def test_a_voxel_only_run_is_worded_in_voxels_in_the_tick_list_the_cut_rows_and_the_warning(qtbot, tmp_path,
+                                                                                         monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    (tmp_path / "vol").mkdir()
+    p = _volume_panel(qtbot, tmp_path, volume=True, voxels=True)
+    word = "Cell volume (mean per cell, voxels)"
+    assert p._metric_offer()["volume"] == word                          # the tick list (and what the rows are built from)
+    p._cmd_binder.refresh()                                              # runs the follow that words the cut rows
+    assert p._threshold_edits["volume"]._cut_label.text() == word
+    for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+        box.setChecked(key == "volume")
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    p._threshold_edits["volume"].setText("")
+    p._threshold_edits["volume"].editingFinished.emit()
+    p._run_batch()
+    assert shown and word in shown[0]                                   # the "Responding above not set" warning
+
+
+def test_the_mode_runs_on_its_worker_reads_its_tables_there_touches_no_widget_and_writes_what_the_inline_run_writes(
+        panel, tmp_path, monkeypatch, qtbot):
+    """The Nanowells mode reads its tables in its ``prepare`` step and draws in its jobs, both on the worker. The
+    inline run is the reference (``ALLWELL_EXPORT_INLINE``, which the suite sets); the threaded run must write the
+    same files, from a thread that is not the GUI thread, calling no widget there."""
+    import threading
+
+    from review.features.batch_export import nanowell_panel
+    from tests._widgets_off_thread import watching_widgets
+
+    p, _ctx = panel
+    out = tmp_path / "export"
+    p._run_batch()
+    reference = {f.name: f.read_bytes() for f in out.glob("nanowell_*") if f.suffix == ".csv"}
+    assert reference, "the inline run wrote no summary CSV"
+    for f in out.iterdir():
+        f.unlink()
+
+    monkeypatch.setenv("ALLWELL_EXPORT_INLINE", "0")
+    threads = []
+    real_draw = nanowell_panel._draw_view
+    monkeypatch.setattr(nanowell_panel, "_draw_view",
+                        lambda *a, **k: threads.append(threading.current_thread()) or real_draw(*a, **k))
+    with watching_widgets() as off_thread:
+        p._run_batch()
+        qtbot.waitUntil(lambda: p._export_run is None, timeout=60000)
+    assert len(threads) == 2 and all(t is not threading.main_thread() for t in threads), [t.name for t in threads]
+    assert off_thread == [], off_thread[:5]
+    assert {f.name: f.read_bytes() for f in out.glob("nanowell_*") if f.suffix == ".csv"} == reference
+    assert sorted(f.name for f in out.glob("nanowell_*.png")) == ["nanowell_Drug_A_c.png", "nanowell_Drug_A_n.png"]
+
+
+def test_a_cancel_off_the_gui_thread_stops_after_the_figure_in_hand_not_at_the_end_of_the_group(panel, tmp_path, qtbot,
+                                                                                                 monkeypatch):
+    """One group, two metrics: one job that draws two figures. Run on its worker (the inline seam taken out), held
+    inside the first figure while Cancel is pressed; the second metric is never drawn, and nothing is kept. A cancel
+    that waited for the end of the job would draw both — every figure of an array map of a whole plate, in the
+    worst case, before the window got its answer."""
+    import threading
+
+    from review.features.batch_export import nanowell_panel
+    from review.features.nanowell import controller
+
+    p, _ctx = panel
+    monkeypatch.delenv("ALLWELL_EXPORT_INLINE", raising=False)
+    reached, release = threading.Event(), threading.Event()
+    drawn: list[threading.Thread] = []
+    real = controller.draw_view
+
+    def held(fig, view, *args, **kwargs):
+        drawn.append(threading.current_thread())
+        if len(drawn) == 1:
+            reached.set()
+            assert release.wait(30)
+        return real(fig, view, *args, **kwargs)
+
+    monkeypatch.setattr(nanowell_panel, "_draw_view", held)
+    p._run_batch()
+    qtbot.waitUntil(reached.is_set, timeout=60000)
+    p._cancel_btn.click()
+    release.set()
+    qtbot.waitUntil(lambda: p._export_run is None, timeout=60000)
+
+    assert drawn and drawn[0] is not threading.main_thread(), "the figure was drawn off the GUI thread"
+    assert len(drawn) == 1, f"{len(drawn)} figures were drawn after the cancel; the second metric should never be"
+    assert p._prog_lbl.text().startswith("Cancelled after 1 figure(s) drawn (0 of 1 export steps finished)"), (
+        p._prog_lbl.text())
+    out = tmp_path / "export"
+    assert not out.exists() or not any(out.iterdir()), list(out.iterdir())

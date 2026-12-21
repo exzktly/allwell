@@ -11,7 +11,7 @@ from pipeline.tile_register import (
     _AperiodicTiles,
     LATTICE, MIN_PEAK, OVERLAP, RECORDED, STEP_CHAINED, STEP_CONTENT, STEP_STAGE, STEP_TIMEPOINTS, PairConstraint, TileObservation,
     build_montage, correlate_overlap, fused_crop, lattice_phase_constraints, overlap_constraints, register_tiles,
-    search_radius_px, solve_placements,
+    search_radius_px, shared_bases, solve_placements,
 )
 from pipeline import nanowell_tiles
 from pipeline.io import load_2d_reduced
@@ -286,6 +286,76 @@ def test_cells_of_a_fused_site_belong_to_the_tile_holding_most_of_its_disk():
     assert crop.fused is True
 
 
+def _stacks_of(tiled, depth=3):
+    """Each tile as *depth* planes that differ in value, and differ between tiles, so a blend that took one plane's
+    pixels, a projection, or another tile's weights for a plane would not equal the plane's own blend."""
+    return {n: np.stack([img * (k + 1) + 0.37 * k * (1 + i) for k in range(depth)]).astype(np.float32)
+            for i, (n, img) in enumerate(sorted(tiled.images.items()))}
+
+
+def _seam_site(plan, tiled):
+    left = plan.step_um[0]
+    reach = DIAMETER / 2
+    return next(s for s in tiled.sites_um
+                if left - reach < s[0] < plan.extent_um[0] + reach
+                and not any(l <= s[0] - reach and s[0] + reach <= l + plan.extent_um[0] for l in (0.0, left))
+                and plan.extent_um[1] / 3 < s[1] < plan.extent_um[1])
+
+
+def test_a_fused_crop_of_stacks_is_each_planes_fused_crop():
+    plan, tiled, _ = _seam_scene()
+    stacks = _stacks_of(tiled)
+    site = _seam_site(plan, tiled)
+    volume = fused_crop(site, DIAMETER, {n: (st, *tiled.true_left_top_um[n]) for n, st in stacks.items()}, PX,
+                        margin_um=10.0)
+    assert volume.crop.shape[0] == 3 and volume.crop.ndim == 3
+    for k in range(3):
+        plane = fused_crop(site, DIAMETER, {n: (st[k], *tiled.true_left_top_um[n]) for n, st in stacks.items()}, PX,
+                           margin_um=10.0)
+        assert np.array_equal(volume.crop[k], plane.crop, equal_nan=True), f"plane {k} is not that plane's own blend"
+        assert (volume.attributed_tile, volume.disk_fraction, volume.uncovered_fraction, volume.tiles_used,
+                volume.origin_um) == (plane.attributed_tile, plane.disk_fraction, plane.uncovered_fraction,
+                                      plane.tiles_used, plane.origin_um)
+    assert len(volume.tiles_used) >= 2
+    assert not np.array_equal(volume.crop[0], volume.crop[1], equal_nan=True), "the fixture's planes must differ"
+
+
+def test_a_stack_of_one_plane_is_still_a_stack():
+    image = np.arange(100, dtype=np.float32).reshape(10, 10)
+    assert fused_crop((5.0, 5.0), 6.0, {"t": (image[None], 0.0, 0.0)}, 1.0).crop.shape[0] == 1
+    assert fused_crop((5.0, 5.0), 6.0, {"t": (image, 0.0, 0.0)}, 1.0).crop.ndim == 2
+
+
+@pytest.mark.parametrize("tiles, listed", [
+    ({"L": np.zeros((10, 10)), "R": np.zeros((3, 10, 10))}, "L (2-D), R (3 planes)"),
+    ({"L": np.zeros((4, 10, 10)), "M": np.zeros((4, 10, 10)), "R": np.zeros((3, 10, 10))},
+     "L (4 planes), M (4 planes), R (3 planes)")])
+def test_mixed_depths_are_refused_naming_the_tiles(tiles, listed):
+    placed = {name: (image, 20.0 * n, 0.0) for n, (name, image) in enumerate(tiles.items())}
+    with pytest.raises(ValueError) as caught:
+        fused_crop((15.0, 5.0), 10.0, placed, 1.0)
+    assert f"differ in depth: {listed}" in str(caught.value)
+
+
+def test_a_blend_of_a_four_dimensional_tile_is_refused_naming_it():
+    with pytest.raises(ValueError, match=r"Tile T is a 4-D array of shape \(2, 2, 5, 5\)"):
+        fused_crop((2.0, 2.0), 4.0, {"T": (np.zeros((2, 2, 5, 5)), 0.0, 0.0)}, 1.0)
+
+
+def test_plane_shifts_read_a_stacks_drift_and_leave_an_unmatched_plane_unmeasured():
+    from pipeline.tile_register import plane_shifts
+    from tests._nanowell_stack import phase_stack
+
+    plan, tiled, _ = _seam_scene()
+    stack = phase_stack(tiled.images["F0"], 1, 4, (0.5, -0.25), sigma_px_per_plane=1.0)      # plane z shifted by (z - 1) * drift
+    stack[3] = np.full_like(stack[3], 0.7)                                              # a plane with nothing to match
+    shifts = plane_shifts(stack, 1)
+    assert shifts[1] == (0.0, 0.0) and shifts[3] is None, "an unmeasured plane is None, never (0, 0)"
+    assert shifts[0] == pytest.approx((-0.5, 0.25), abs=0.12) and shifts[2] == pytest.approx((0.5, -0.25), abs=0.12)
+    with pytest.raises(ValueError, match="takes one"):
+        plane_shifts(stack[0], 0)
+
+
 def test_a_site_nothing_covers_reports_how_much_of_it_is_missing():
     image = np.ones((50, 50), dtype=np.float32)
     crop = fused_crop((0.0, 25.0), 20.0, {"only": (image, 0.0, 0.0)}, 1.0)
@@ -440,17 +510,54 @@ def test_lattice_and_overlap_disagreeing_about_a_pair_is_warned_about():
     assert len(warnings) == 1 and "A-B" in warnings[0] and "8.0 um" in warnings[0]
 
 
+def _hex_fit(n, scatter, *, a1=(40.0, 0.0), a2=(20.0, 34.64), rms=1.0, mean=(0.3, -0.2)):
+    """A fit on *n* sites whose lattice indices have the scatter matrix *scatter* ``(Sqq, Sqr, Srr)``."""
+    return LatticeFit(True, "", a1, a2, 40.0, 0.0, "hex", (5.0, 3.0), rms, (True,) * n, 60.0, 1.0, False, None,
+                      scatter, mean)
+
+
+def _sigma_between(fit_a, fit_b, gap_um):
+    tiles = [TileObservation("A", (0.0, 0.0), (1000.0, 1000.0), fit_a),
+             TileObservation("B", (gap_um, 0.0), (1000.0, 1000.0), fit_b)]
+    return lattice_phase_constraints(tiles)[0][0].sigma_um
+
+
 def test_a_lattice_uncertainty_shrinks_with_the_number_of_sites_fitted():
     def fit(n):
-        return LatticeFit(True, "", (40.0, 0.0), (20.0, 34.64), 40.0, 0.0, "hex", (0.0, 0.0), 2.0, (True,) * n)
-    sigmas = {}
-    for n in (100, 25):
-        tiles = [TileObservation("A", (0.0, 0.0), (100.0, 100.0), fit(n)),
-                 TileObservation("B", (60.0, 0.0), (100.0, 100.0), fit(n))]
-        sigmas[n] = lattice_phase_constraints(tiles)[0][0].sigma_um
-    # 0.25 um systematic allowance in quadrature with 2 * (2.0 um rms)^2 / n.
-    assert sigmas[100] == pytest.approx(math.sqrt(0.25 ** 2 + 2 * 4.0 / 100))
-    assert sigmas[25] == pytest.approx(math.sqrt(0.25 ** 2 + 2 * 4.0 / 25))
+        return _hex_fit(n, (n * n / 12.0, 0.0, n * n / 12.0), rms=2.0, mean=(0.0, 0.0))
+    # Two fits on 100 or 25 sites, 60 um apart (a step of two lattice vectors): the statistical phase term (2 * (2.0 um
+    # rms)^2 / n) and the stated 0.25 um allowance, in quadrature, plus what the basis adds over that step (under half a micrometre here).
+    sigmas = {n: _sigma_between(fit(n), fit(n), 60.0) for n in (100, 25)}
+    for n, sigma in sigmas.items():
+        assert math.sqrt(0.25 ** 2 + 2 * 4.0 / n) < sigma < math.sqrt(0.25 ** 2 + 2 * 4.0 / n + 0.5 ** 2)
+    assert sigmas[25] > 1.5 * sigmas[100]
+
+
+def test_a_thin_fit_claims_little_across_a_long_step_and_still_counts_across_a_short_one():
+    """Two fits on six sites in a clump of about one lattice vector have a basis uncertain by a micrometre a vector;
+    the constraint reaching 15 vectors multiplies it by 15, and the one reaching 1.5 does not."""
+    thin, good = _hex_fit(6, (6.0, -5.0, 8.0)), _hex_fit(400, (3000.0, 0.0, 3000.0))
+    short, long = _sigma_between(thin, thin, 60.0), _sigma_between(thin, thin, 600.0)
+    assert short == pytest.approx(1.34, abs=0.05)
+    assert long == pytest.approx(8.87, abs=0.1)
+    # The same step across two well-fitted tiles costs almost nothing: the sigma is the step's, not a flat cut's.
+    assert _sigma_between(good, good, 600.0) - _sigma_between(good, good, 60.0) < 0.1
+
+
+def test_a_thin_tile_reads_its_phase_through_the_basis_the_well_shares():
+    """Six sites cut by a tile's edge fit a basis 1.2 um a vector off the other tiles' (within the 5 % that still counts
+    as one lattice); read through the shared basis the thin tile takes theirs and its phase moves with it, while
+    a well-fitted tile does not move at all."""
+    good, thin = _hex_fit(400, (3000.0, 0.0, 3000.0)), _hex_fit(6, (6.0, -5.0, 8.0), a1=(40.0, -1.2), a2=(21.2, 33.4))
+    shared = shared_bases({"G1": good, "G2": good, "T": thin})
+    truth = np.column_stack((good.a1, good.a2))
+    assert np.abs(shared["T"].basis - truth).max() < 0.01
+    assert np.abs(np.column_stack((thin.a1, thin.a2)) - truth).max() > 1.0
+    assert shared["G1"].moved_um < 1e-3
+    # the phase moved by (own basis - shared basis) @ the sites' mean index: (-1.2 * 0 + ..., ...) read off directly.
+    expected = (np.column_stack((thin.a1, thin.a2)) - truth) @ np.array(thin.index_mean)
+    assert shared["T"].phase_um - np.array(thin.phase_origin) == pytest.approx(expected, abs=0.01)
+    assert shared["T"].moved_um == pytest.approx(float(np.linalg.norm(expected)), abs=0.01)
 
 
 def test_an_overlap_uncertainty_falls_as_the_correlation_rises():
@@ -661,17 +768,13 @@ def _call_correlate_overlap(rendered, flat, stacked, tiles):
     correlate_overlap(stacked["F0"], flat["F1"], (10.0, 0.0), search_radius=5)
 
 
-def _call_fused_crop(rendered, flat, stacked, tiles):
-    fused_crop((100.0, 100.0), DIAMETER, {n: (img, *rendered.true_left_top_um[n]) for n, img in stacked.items()}, PX)
-
-
 def _call_aperiodic_get(rendered, flat, stacked, tiles):
     _AperiodicTiles(stacked, PX, tiles).get("F0", np.eye(2) * PITCH)
 
 
 @pytest.mark.parametrize("fn, names", [
     (_call_register_tiles, "F0"), (_call_build_montage, "F0"), (_call_correlate_overlap, "i"),
-    (_call_fused_crop, "F0"), (_call_aperiodic_get, "F0")], ids=lambda v: getattr(v, "__name__", v))
+    (_call_aperiodic_get, "F0")], ids=lambda v: getattr(v, "__name__", v))
 def test_a_stack_passed_to_registration_raises_naming_the_tile(fn, names):
     with pytest.raises(ValueError) as caught:
         fn(*_stack_scene())
@@ -701,7 +804,7 @@ def test_overlap_constraints_names_the_tile_by_its_own_id_not_by_i_and_j():
         overlap_constraints(tiles, stacked, PX, PITCH)
 
 
-# ── a rendered stack registers where its geometry plane alone registers (tracker row G4) ─────────────────────────────
+# ── a rendered stack registers where its geometry plane alone registers ─────────────────────────────
 STACK_DEPTH, DRIFT_PX = 7, (0.3, 0.0)
 
 
@@ -763,3 +866,92 @@ def test_a_raw_stack_is_refused_loudly():
     message = str(caught.value)
     assert f"Tile F0 is a 3-D array of shape ({STACK_DEPTH}, " in message, message
     assert "geometry image" in message
+
+
+def _four_stack_tiles(planes, side=400):
+    rng = np.random.default_rng(4)
+    return {f"t{i}": (rng.integers(0, 60000, (planes, side, side), dtype=np.uint16), float(left), float(top))
+            for i, (left, top) in enumerate([(0, 0), (350, 0), (0, 350), (350, 350)])}
+
+
+def test_a_fused_stack_crop_is_each_planes_own_2d_crop_and_never_holds_every_plane_as_float64():
+    """Plane *k* of a stack's crop is byte-for-byte the 2-D crop of plane *k* alone, and blending a stack converts one plane of one
+    tile to float64 at a time, so its peak stays far under one float64 copy of the covering tiles' stacks (4 tiles x 11 planes:
+    ~56 MB of float64 here; the whole-stack conversion peaked above it)."""
+    import tracemalloc
+
+    tiles = _four_stack_tiles(11)
+    site = (370.0, 370.0)
+    tracemalloc.start()
+    tracemalloc.reset_peak()
+    stack_crop = fused_crop(site, 60.0, tiles, 1.0, margin_um=4.0)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    whole_stacks_as_float64 = sum(image.size for image, _l, _t in tiles.values()) * 8
+    assert peak < whole_stacks_as_float64 / 4, (peak, whole_stacks_as_float64)
+    assert stack_crop.crop.shape[0] == 11
+    for k in (0, 5, 10):
+        plane = fused_crop(site, 60.0, {n: (image[k], left, top) for n, (image, left, top) in tiles.items()}, 1.0, margin_um=4.0)
+        assert plane.crop.tobytes() == stack_crop.crop[k].tobytes()
+
+
+def _fused_crop_as_it_was(site_xy_um, diameter_um, tiles, pixel_size_um, margin_um=0.0):
+    """The blend as written before its sampling geometry was made again for each plane of a stack (the whole of it kept from the
+    first pass to the last): the oracle the present one is compared with, byte for byte."""
+    from scipy import ndimage
+
+    depth = None if all(np.ndim(t[0]) == 2 for t in tiles.values()) else np.shape(next(iter(tiles.values()))[0])[0]
+    planes = 1 if depth is None else depth
+    half = diameter_um / 2 + margin_um
+    n = int(math.ceil(2 * half / pixel_size_um))
+    cx, cy = float(site_xy_um[0]), float(site_xy_um[1])
+    xs = cx - half + (np.arange(n) + 0.5) * pixel_size_um
+    ys = cy - half + (np.arange(n) + 0.5) * pixel_size_um
+    gx, gy = np.meshgrid(xs, ys)
+    weight = np.zeros((n, n))
+    sampled = []
+    for name in sorted(tiles):
+        image, left, top = tiles[name]
+        stack = np.asarray(image).reshape(planes, *np.shape(image)[-2:])
+        height, width = stack.shape[1:]
+        u = (gx - left) / pixel_size_um - 0.5
+        v = (gy - top) / pixel_size_um - 0.5
+        inside = (u >= 0) & (u <= width - 1) & (v >= 0) & (v <= height - 1)
+        if not inside.any():
+            continue
+        ramp = np.minimum.reduce([u + 1, width - u, v + 1, height - v])
+        w = np.where(inside, np.maximum(ramp, 1e-3), 0.0)
+        sampled.append((stack, u, v, w))
+        weight += w
+    crop = np.full((planes, n, n), np.nan, dtype=np.float32)
+    ok = weight > 0
+    for k in range(planes):
+        total = np.zeros((n, n))
+        for stack, u, v, w in sampled:
+            total += ndimage.map_coordinates(np.asarray(stack[k], dtype=np.float64), [v, u], order=1, mode="nearest") * w
+        crop[k][ok] = (total[ok] / weight[ok]).astype(np.float32)
+    return crop[0] if depth is None else crop
+
+
+@pytest.mark.parametrize("planes", [None, 1, 4])
+@pytest.mark.parametrize("shape", [(360, 360), (300, 420), (420, 300)])
+@pytest.mark.parametrize("site, pixel, uncovered", [((370.0, 370.0), 1.0, False), ((340.0, 20.0), 0.8, True),
+                                                    ((-5.0, 700.0), 1.3, True)])
+def test_the_blend_is_byte_for_byte_what_it_was_before_the_geometry_was_made_again_for_each_plane(planes, shape, site, pixel,
+                                                                                                  uncovered):
+    """A 2-D crop, a one-plane stack and a stack, of square and of wide and tall tiles (swapping a tile's width and height in the
+    sampling geometry would pass on square ones), at a site four tiles meet at, at one on the top edge and at one off the tiles
+    (NaN where none covers it): the crop is the old whole-geometry blend's, including the bytes of the NaNs. A stack keeps only
+    each tile's weight and makes the coordinates again for each plane."""
+    rng = np.random.default_rng(3)
+    height, width = shape
+    tiles = {f"t{i}": ((rng.integers(0, 60000, (height, width), dtype=np.uint16) if planes is None
+                        else rng.integers(0, 60000, (planes, height, width), dtype=np.uint16)), float(left), float(top))
+             for i, (left, top) in enumerate([(0, 0), (350, 0), (0, 350), (350, 350)])}
+    # A tile of another shape is laid out in proportion, so the four still overlap and the sites stay where they were to them.
+    tiles = {n: (image, left * width / 360, top * height / 360) for n, (image, left, top) in tiles.items()}
+    site = (site[0] * width / 360, site[1] * height / 360)
+    now = fused_crop(site, 60.0, tiles, pixel, margin_um=4.0)
+    expected = _fused_crop_as_it_was(site, 60.0, tiles, pixel, margin_um=4.0)
+    assert now.crop.shape == expected.shape and now.crop.tobytes() == expected.tobytes()
+    assert np.isnan(expected).any() == uncovered                       # the sites off the tiles really have uncovered pixels

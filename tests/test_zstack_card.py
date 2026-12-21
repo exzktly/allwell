@@ -1,4 +1,4 @@
-"""The Analyze form's *Z stack* card (row P5), driven through the real ``AnalyzeTab``.
+"""The Analyze form's *Z stack* card, driven through the real ``AnalyzeTab``.
 
 The card is built by the form's own builder and fed by the real input scan: each test sets the input field to a plate
 folder and waits for the probe's answer, so the card is shown (or not) the way a user's folder shows it. Controls are
@@ -579,7 +579,7 @@ def test_timepoints_that_keep_different_planes_refuse_a_plane_choice_and_a_narro
 
 
 def test_z_with_nanowell_mode_is_not_a_run_problem(tab, qtbot, tmp_path):
-    """Nanowell runs take a Z handling (row N1), so the mode alone reports nothing, and a card problem still does."""
+    """Nanowell runs take a Z handling, so the mode alone reports nothing, and a card problem still does."""
     _land(tab, qtbot, tmp_path)
     tab._form_binder.write("analyze.nanowell_on", True)
     assert _problems(tab) == []

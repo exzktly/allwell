@@ -29,6 +29,7 @@ import numpy as np
 from review.features.nanowell._array_key import (KEY_COLUMNS, draw_key, key_entries, no_value_marks, reason_tag,
                                                   state_word)
 from review.features.nanowell.array_compute import padded
+from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION
 from review.features.nanowell._caption_room import caption_fraction
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell.background_compute import short_clause
@@ -44,6 +45,7 @@ from review.features.nanowell.identity_compute import marks_legend
 from review.features.nanowell.series_compute import baseline_text
 from review.features.nanowell.summary_compute import names_its_hours, well_statistic, well_value
 from ui import theme
+from ui.dash_mask import LOOK_ONLY_LINESTYLE
 from util.timepoint import hours_label
 
 #: A dot's diameter, in points.
@@ -276,15 +278,18 @@ def _line_step(fig, size_pt: float = FOOTER_PT) -> float:
     return max(_LINE, _LINE_LEADING * size_pt / max(_figure_pt(fig)[1], 1.0))
 
 
-def _head_room(fig, *, floor_top: float, title_pt: float = _TITLE_PT) -> tuple[float, float, float]:
+def _head_room(fig, *, floor_top: float, title_pt: float = _TITLE_PT,
+               key_text: str = "") -> tuple[float, float, float]:
     """``(top, key_bottom, key_height)``, as shares of the figure's height, for panels with a *title_pt* title over
     them and the occupancy key above that.
 
     *floor_top* is where the panels' tops sit on a figure tall enough for them; on a short one they come down just
     far enough that the key, the title and the panels' counts each have their own band instead of the key being
-    written over the titles."""
+    written over the titles. *key_text* is the key's title (:func:`_key_heading`): on a figure too narrow to hold it on
+    one line left of the key's dots it is broken to the room it has (``FittedText``), and the key is as many rows tall
+    as that takes (:func:`_key_rows`), so the title stays inside its band instead of running over the panels' titles."""
     h_pt = max(_figure_pt(fig)[1], 1.0)
-    key_h = max(_LINE * 0.9, _KEY_PT / h_pt)
+    key_h = max(_LINE * 0.9, _KEY_PT / h_pt) * _key_rows(fig, key_text)
     top = min(floor_top, 0.995 - key_h - title_pt / h_pt)
     return top, min(0.995 - key_h, max(0.955, top + title_pt / h_pt)), key_h
 
@@ -346,7 +351,10 @@ def render_distribution(fig, model: DistributionModel, *, selected=(), spacing: 
     panels = model.panels[:MAX_PANELS]
     rows, cols = _grid(len(panels))
     bottom = 0.10 if footer_out else 0.10 + _FOOTER_BASE + _line_step(fig) * _FOOTER_LINES
-    top, key_bottom, key_h = _head_room(fig, floor_top=0.86, title_pt=_PANEL_TITLE_PT)
+    # The room the occupancy key takes is its title's too (``_figure_key`` writes it; a value key has none).
+    key_text = "" if model.decoration.colours else _key_heading("Cells at baseline", baseline_text(model.baseline),
+                                                                model.starting)
+    top, key_bottom, key_h = _head_room(fig, floor_top=0.86, title_pt=_PANEL_TITLE_PT, key_text=key_text)
     # The left margin in points — the y tick numbers and the y label beside them — rather than a share: with the
     # inspector open beside the page the figure is narrower and its type the same size, and at 7% "Cell count"
     # started 8 px left of the figure.
@@ -902,6 +910,33 @@ def _value_key(fig, decoration) -> None:
         _ink(text, muted=True)
 
 
+def _key_heading(title: str, baseline: str = "", starting=(None, None)) -> str:
+    """The occupancy key's title: ``title (baseline; faint: filtered out):``, each part in the brackets only when it
+    applies (*starting* as :func:`_occupancy_key` takes it)."""
+    lo, hi = starting
+    all_kept = all(occupancy_in_filter(cls, lo, hi) for cls in ("0", "1", "2", "3+", None))
+    said = [part for part in (baseline, "" if all_kept else "faint: filtered out") if part]
+    return title + (f" ({'; '.join(said)})" if said else "") + ":"
+
+
+def _key_rows(fig, text: str) -> int:
+    """How many lines the key's title *text* is drawn on, so the key can be that many rows tall. The title ends where
+    the first dot begins (the key's right six tenths are its dots) and runs left to the figure's edge; ``FittedText``
+    makes it smaller first (to :data:`_KEY_TITLE_SMALLEST`) and only then breaks it at spaces, which this repeats."""
+    if not text:
+        return 1
+    width_pt = max(_figure_pt(fig)[0], 1.0)
+    key_width = min(0.96, max(0.38, _KEY_WIDTH_PT / width_pt))
+    room_pt = (0.98 - 0.6 * key_width) * width_pt - 4.0 * 72.0 / max(fig.dpi, 1.0)
+    size = ANNOTATION_PT + 0.5
+    lines = _greedy_lines(text, lambda line: _width_pt(line, size * _KEY_TITLE_SMALLEST), room_pt)
+    return max(1, len(lines))
+
+
+#: The share of its size the occupancy key's title is made smaller to before it is broken (``_occupancy_key``).
+_KEY_TITLE_SMALLEST = 0.66
+
+
 def _width_pt(text: str, size_pt: float) -> float:
     """*text*'s width in points at *size_pt*, in the face the figures are drawn in: measured from the glyphs'
     outlines (``TextToPath``), which needs no renderer, so a montage can be laid out before it is drawn. An estimate
@@ -998,7 +1033,8 @@ def _occupancy_key(fig, title: str, *, baseline: str = "", starting=(None, None)
     titles whatever the figure's height. Without one the key sits where a tall figure puts it."""
     from widgets.plot_card import theme_paired_colours
 
-    bottom, height = at if at is not None else _head_room(fig, floor_top=0.88)[1:]
+    heading = _key_heading(title, baseline, starting)
+    bottom, height = at if at is not None else _head_room(fig, floor_top=0.88, key_text=heading)[1:]
     # Five dots with their class beside each, and the title ending where the first begins: 217 pt holds them at the key's
     # type with a dot's room between, so a narrow figure's key takes more of its width than 38% rather than touching.
     width = min(0.96, max(0.38, _KEY_WIDTH_PT / max(_figure_pt(fig)[0], 1.0)))
@@ -1006,7 +1042,7 @@ def _occupancy_key(fig, title: str, *, baseline: str = "", starting=(None, None)
     # Phone layout hands the panels to constrained layout, which keeps clear of text written on the figure and knows
     # nothing of an axes added by hand (``plot_style._figure_text_band``). A blank line of the key's own height at
     # the key's own place tells it the band is taken, so the panels' titles start below the key rather than under it.
-    fig.text(0.98, bottom + height / 2, " ", fontsize=ANNOTATION_PT + 0.5, ha="right", va="center", alpha=0.0,
+    fig.text(0.98, bottom + height / 2, "\n".join([" "] * _key_rows(fig, heading)), fontsize=ANNOTATION_PT + 0.5, ha="right", va="center", alpha=0.0,
              color=_inks(key)[1], gid="nw-legend-band")
     key.set_axis_off()
     key.set_xlim(0, 10)
@@ -1023,15 +1059,13 @@ def _occupancy_key(fig, title: str, *, baseline: str = "", starting=(None, None)
     coll.set_alpha([1.0 if k else 0.2 for k in kept])
     theme_paired_colours(coll, screen=screen, publication=publication)
     muted = _inks(key)[2]
-    said = [part for part in (baseline, "" if all(kept) else "faint: filtered out") if part]
     # The title ends where the first dot begins and runs leftwards; on a phone's narrow figure it ran past the
     # figure's left edge ("Cells at baseline (earliest):" from -96 px), so it is broken to the room it has there.
     # Fitted as it is drawn, to the room between the figure's left edge and the first dot (``_fitted_text_class``):
     # made smaller first, to two thirds of its size, and only then broken. The key is one line high, and the
     # style pass sets the type size after this, so a title broken here ran three lines over the panels' titles.
-    heading = title + (f" ({'; '.join(said)})" if said else "") + ":"
     item = _fitted_text_class()(4.0, 0.5, heading, ha="right", va="center", fontsize=ANNOTATION_PT + 0.5,
-                                color=muted, linespacing=1.0, gid=KEY_TITLE_GID, smallest=0.66,
+                                color=muted, linespacing=1.0, gid=KEY_TITLE_GID, smallest=_KEY_TITLE_SMALLEST,
                                 room=_key_title_room)
     key._add_text(item)                  # among the axes' texts, where every reader of the figure's words looks
     _ink(item, muted=True)
@@ -1142,11 +1176,16 @@ def _draw_crop_cells(ax, crop, tally: dict, size: float | None = None) -> None:
         tally["outlined"] = tally.get("outlined", 0) + int((~dotted).sum())
         tally["unoutlined"] = tally.get("unoutlined", 0) + int(dotted.sum())
         if lines:
+            # A footprint (a whole-volume run's outline: the cell over all its planes) is dashed, the rim as well, so
+            # it never reads as the cell's own shape on the plane in view; the caption says so.
+            dashes = {"linestyles": LOOK_ONLY_LINESTYLE} if getattr(crop, "footprint", False) else {}
+            if dashes:
+                tally["footprint"] = True
             # The rim colour under the fill colour, so an outline reads on a bright cell and a dark floor alike.
             ax.add_collection(LineCollection(lines, colors=CELL_EDGE_COLOUR, linewidths=1.6, zorder=5,
-                                             gid="nw-crop-outlines-rim"))
+                                             gid="nw-crop-outlines-rim", **dashes))
             ax.add_collection(LineCollection(lines, colors=colours, linewidths=0.8, zorder=5,
-                                             gid="nw-crop-outlines"))
+                                             gid="nw-crop-outlines", **dashes))
     if len(crop.cells):
         if dotted.any():
             ax.scatter(crop.cells[dotted, 0], crop.cells[dotted, 1], s=size or CELL_DOT_PT2,
@@ -1212,6 +1251,8 @@ def _cells_clause(tally: dict) -> str:
         what = ("outlines" if outlined and outlined == tally["drawn"] else
                 "outlines and dots" if outlined else "dots")
         said.append(f"{what}: the {tally.get('drawn', 0):,} cells the run counted in this nanowell")
+    if tally.get("footprint"):
+        said.append(FOOTPRINT_CAPTION)
     if tally.get("gated"):
         said.append(f"{tally['gated']:,} more Cell Gating leaves out, not drawn")
     if tally.get("in_fields"):
@@ -2127,7 +2168,12 @@ def _hover_label(scene, prefix: str = ""):
 
 
 def _array_axes(fig, scene, image, region, *, right: float, bottom: float, top: float = 0.92) -> ArrayDrawn:
-    """The axes, looking at *region* (or at everything drawn) widened to their shape, so pixels stay square."""
+    """The axes, looking at *region* (or at everything drawn) widened to their shape, so pixels stay square.
+
+    *bottom* is held at least :data:`_MIN_PANEL_SHARE` below *top*, as ``_adjust`` holds the other views' panels: on a
+    figure too short for the title, the key and the footer, the footer is drawn over the array's lowest part rather
+    than ``add_axes`` refusing a negative height and the page being left undrawn."""
+    bottom = min(bottom, top - _MIN_PANEL_SHARE)
     ax = fig.add_axes([0.03, bottom, right - 0.03, top - bottom])
     ax.set_axis_off()
     # A map in the well frame, with its own zoom: an axis range, log scale or tick choice typed in Properties is the
@@ -2622,7 +2668,7 @@ def render_trajectories(fig, panels, *, label: str, time_source: str | None = No
     fig.clear()
     shown = panels[:MAX_PANELS]
     rows, cols = _grid(len(shown))
-    top, key_bottom, key_h = _head_room(fig, floor_top=0.88)
+    top, key_bottom, key_h = _head_room(fig, floor_top=0.88, key_text=_key_heading("Thick lines · cells at baseline"))
     _adjust(fig, left=0.07, right=0.98, top=top, bottom=0.10 + _FOOTER_BASE + 2 * _line_step(fig), wspace=0.12,
                         hspace=0.42)
     axes = [fig.add_subplot(rows, cols, i + 1) for i in range(len(shown))]

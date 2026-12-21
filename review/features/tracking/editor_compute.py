@@ -50,6 +50,24 @@ def outline_rgba(mask: np.ndarray, state_of: Mapping[int, str], ink_of: Callable
     return rgba
 
 
+def footprint_rgba(stack: np.ndarray, state_of: Mapping[int, str], ink_of: Callable[[str], str],
+                   keep: np.ndarray) -> np.ndarray:
+    """An ``(H, W, 4)`` uint8 image of a projection's outlines: each cell's **footprint** (every pixel any plane of the cell
+    covers, ``pipeline.zstack_cells``) bounded in the ink of the cell's state, whatever other cell lies over it, then only the
+    pixels *keep* says are drawn (the shared look-only dash, ``ui.dash_mask``), so the picture reads as look-only. *stack* is the
+    ``ZYX`` label stack; *keep* is ``(H, W)`` bool. Every other pixel is transparent."""
+    from pipeline.zstack_cells import cell_footprints
+
+    rgba = np.zeros((*stack.shape[1:], 4), dtype=np.uint8)
+    for label, (ys, xs, footprint) in cell_footprints(stack).items():
+        edge = boundary(np.where(footprint, label, 0))
+        part = rgba[ys, xs]                                  # a view: the write lands in rgba
+        part[edge, :3] = _rgb(ink_of(state_of.get(int(label), states.NEITHER)))
+        part[edge, 3] = 255
+    rgba[~np.asarray(keep, dtype=bool), 3] = 0
+    return rgba
+
+
 def label_centres(mask: np.ndarray) -> dict[int, tuple[float, float]]:
     """``{label: (row, col)}``: the centroid of every cell, in pixel-centre coordinates (a one-pixel cell at row 3,
     column 5 is ``(3.0, 5.0)``)."""

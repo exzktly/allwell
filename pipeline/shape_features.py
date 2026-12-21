@@ -82,8 +82,8 @@ _FEATURES: tuple[ShapeFeature, ...] = (
     ShapeFeature("centroid_row",      "shape_centroid_row",      "Centroid (row)",    "centroid",          "coord"),
     ShapeFeature("centroid_col",      "shape_centroid_col",      "Centroid (col)",    "centroid",          "coord"),
     # The whole-volume columns (see VOLUME_KEYS): not regionprops properties, so no ``regionprop``; the volume path writes
-    # them from the cells' voxels (``pipeline.zstack_quantify``). They carry no ``shape_`` prefix (the names §10.1 of the
-    # Z-stack tracker rules), which :func:`is_shape_column` therefore answers by membership.
+    # them from the cells' voxels (``pipeline.zstack_quantify``). They carry no ``shape_`` prefix (their names were chosen
+    # for the whole-volume dataset), which :func:`is_shape_column` therefore answers by membership.
     ShapeFeature("volume",            "volume_um3",              "Volume (µm³)",      "",                  "volume_um3"),
     ShapeFeature("volume_vox",        "volume_vox",              "Volume (voxels)",   "",                  "count"),
     ShapeFeature("centroid_z",        "centroid_z_um",           "Centroid (Z, µm)",  "",                  "coord"),

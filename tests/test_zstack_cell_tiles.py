@@ -1,4 +1,4 @@
-"""R7: cell tiles (the Scatter popup's crop and the Cell Browser's thumbnails) are always the measured image.
+"""Cell tiles (the Scatter popup's crop and the Cell Browser's thumbnails) are always the measured image.
 
 No app is built. A five-plane member is served through the real decode door; plane *k* of it holds the disc value
 ``10 * (k + 1)``, so plane 3 (a best-focus field's recorded plane) reads 40 and the plane the shared Z view asks for
@@ -181,10 +181,12 @@ def test_a_blank_tile_is_explained_under_the_count_by_the_real_loader(qtbot, wor
     assert label.text() == BLANK_LABEL
 
 
-def test_redrawing_outlines_does_not_count_the_blank_tile_twice(qtbot, world):
+def test_redrawing_outlines_does_not_count_the_blank_tile_twice(qtbot, world, monkeypatch):
     from review.features.image_browser.cell_browser import controller as C
 
     ctx, st, label = _blank_gallery(qtbot, world)
+    cells = list(st.cells)
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))     # the gallery is hand-built: collect what it holds
     C.redraw_outlines(ctx, "A01")
     qtbot.waitUntil(lambda: not st.loading_page, timeout=10000)
     assert label.text() == BLANK_LABEL
@@ -255,7 +257,7 @@ def test_the_popup_chip_for_a_projection_run(ctx, qtbot, monkeypatch):
 
 
 def test_the_popup_chip_for_a_stack_from_before_the_z_work(ctx, qtbot, monkeypatch):
-    """No ``z`` block and a 5-plane member: it was measured on plane 1 (Q76), and the popup says so."""
+    """No ``z`` block and a 5-plane member: it was measured on plane 1, and the popup says so."""
     from review.data import dataset_dims
 
     ctx.state.dataset.pipeline_info = {"z": {"handling": None}}      # the shape read_pipeline_info always yields

@@ -392,12 +392,25 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_cell_inspector_track.py": "reaches the tracking feature's ``collect`` and ``controller`` only through "
+                                          "module-level ``pytest.importorskip``, which skips the whole file when the feature is absent",
+    "tests/test_zstack_volume_review_load.py": "reaches ``review.data.effective_mask`` through a module-level "
+                                               "``pytest.importorskip``, which skips the file when the feature is absent",
+    "tests/_page_tour.py": "names the Tracking film's Z bar only under ``in_this_build()`` and steps the film only on the "
+                           "``tracked-volume`` dataset's Tracking pages, which exist only when the feature is built",
+    "tests/test_zstack_volume_fits_the_page.py": "reaches the Tracking controls through ``pytest.importorskip`` and reads "
+                                                 "``viewer_view.py`` only when the file exists, skipping either test otherwise",
     "tests/test_zstack_volume_outputs.py": "imports the tracking feature's ``label_frames`` inside its one test, through "
                                            "``pytest.importorskip``, which skips that test when the feature is absent",
     "tests/test_zstack_mask_planes.py": "reaches the mask-edit modules (``review.domain.mask_edits``, ``review.persistence.mask_edits``, "
                                         "``review.data.effective_mask``) only through ``pytest.importorskip`` in three helpers "
                                         "the tests that address edits by plane call first, which skip those tests when the feature "
                                         "is absent; the loader, signature and page tests do not name it",
+    "tests/test_track_end_to_end.py": "reaches the tracking feature's ``collect`` only through a module-level "
+                                      "``pytest.importorskip``, which skips the whole file when the feature is absent",
+    "tests/test_zstack_tracking_film_side_views.py": "the film's side views: a module-level ``pytest.importorskip`` of "
+                                                     "``review.features.tracking`` comes before every import that names the "
+                                                     "feature, so the whole file skips when the feature is absent",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",
@@ -439,8 +452,33 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
                                            "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
                                            "``review.features.tracking`` is absent",
+    "tests/test_zstack_tracking_motile.py": "``pytest.importorskip(\"review.features.tracking.roundtrip_compute\")`` at the top skips the "
+                                            "whole file when ``review.features.tracking`` is absent; the round trip it drives is the feature's",
+    "tests/test_zstack_tracking_motile_apply.py": "``pytest.importorskip(\"review.features.tracking.roundtrip_compute\")`` at the top skips the "
+                                                  "whole file when ``review.features.tracking`` is absent; the page it drives is the feature's",
     "tests/test_zstack_tracking_review.py": "``pytest.importorskip(\"review.features.tracking._remeasure_reads\")`` at the top skips the "
                                             "whole file when ``review.features.tracking`` is absent; the reader it drives is the feature's",
+    "tests/test_zstack_tracking_units.py": "the one test that compares the Tracking page's pixel size with the step's reaches "
+                                           "``review.features.tracking.units_compute`` through ``pytest.importorskip``, which "
+                                           "skips it when the feature is absent",
+    "tests/test_zstack_volume_card.py": "the one test of the Analyze Tracking section's whole-volume note calls "
+                                        "``pytest.importorskip(\"review.features.tracking\")`` first, which skips it when the "
+                                        "feature is absent",
+    "tests/test_zstack_tracking_volume.py": "the one test that reads the Tracking page's well status reaches "
+                                            "``review.features.tracking.collect`` through ``pytest.importorskip``, which skips "
+                                            "that test when the feature is absent",
+    "tests/test_zstack_tracking_review_store.py": "``pytest.importorskip(\"review.features.tracking.units_compute\")`` at the top skips the "
+                                                  "whole file when ``review.features.tracking`` is absent; the store, page and inspector it drives are the feature's",
+    "tests/test_zstack_tracking_film.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                          "skips the whole file when the feature is absent; the film, the page and the Z bar it drives are the feature's",
+    "tests/test_zstack_tracking_app.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                         "skips the whole file when the feature is absent; the page, film, Z bar and editor inspector it drives are the feature's",
+    "tests/test_review_image_outlines_a_created_cell.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                                          "skips the whole file when the feature is absent; the cell it outlines is made in the feature's track editor",
+    "tests/test_zstack_tracking_edit.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                          "skips the whole file when the feature is absent; the mask editor it drives is the feature's",
+    "tests/test_zstack_tracking_phone.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
+                                           "skips the whole file when the feature is absent; the page it builds at phone size is the feature's",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }
@@ -449,13 +487,15 @@ TESTS_THAT_NAME_THE_FEATURE = {
 def _surviving_test_sources():
     """``(path, tree)`` for every Python file under ``tests/`` that stays in a build without the feature, this file and
     the removal helpers that only name modules through the profile excluded."""
-    from tests._repo_scan import parse_source
+    from tests._repo_scan import parse_source_transient
 
     for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
         name = path.relative_to(REPO_ROOT).as_posix()
         if path.name.startswith("test_tracking_") or name == "tests/test_track_feature_removable.py":
             continue
-        yield name, parse_source(path)
+        # One tree at a time, none kept: every file under tests/ is 22 MB of text, and the shared cache would hold
+        # ~860 MB of syntax trees in this worker for every file that runs after this one.
+        yield name, parse_source_transient(path)
 
 
 def test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes():
@@ -738,14 +778,15 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 
 
 #: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
-#: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
+#: container does not install (torch, geff, stardist, Trackastra) skips whatever the build, and so does a page with no spec-built band control.
 #: A surviving test may also cope by ``importorskip`` with the reason "the Tracking feature is not in this build" (the roster's
 #: entries below say which do). The F821 cases in ``tests/test_guards_bite.py`` skip with "no ruff binary" wherever ``ruff`` is
 #: not on ``PATH`` (the slow lane's job installs the test stack without it; lint is its own job), which has nothing to do with
 #: the build under test. ``tests/test_zstack_public_tracking.py`` skips with "no tracking interpreter" wherever no interpreter
 #: with Torch and Trackastra is found (``ALLWELL_TRACK_PYTHON``), which is the same missing package in another wording and
-#: holds in every build. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
+#: holds in every build, and so does a test that reads a commit from git, which the copy (made without .git) cannot (tests/test_guards_bite.py's "is not in this clone's history"); the wordings of ``tests/_track_real.py`` (a package, the weights, the interpreter or the install not usable,
+#: for the tests marked ``real_linker``) are the same absence and are listed beside it. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff|stardist)'|no band control of this page|Trackastra is not installed here|(?:torch|trackastra|motile) is not installed here; this test has not been run|the (?:general_2d|ctc) weights are not on this host|ALLWELL_TRACK_PYTHON=.* is not a file|this host's tracking install is not usable|no ruff binary \(CI runs it as its own job\)|no tracking interpreter|is not in this clone's history")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:
@@ -759,18 +800,21 @@ def _surviving_tests_in(tree: Path, env: dict) -> dict:
     base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-m", "not slow"]
     env = {k: v for k, v in env.items() if k not in _PYTEST_ENV}
     env.update(PYTHONPATH=str(tree), QT_QPA_PLATFORM="offscreen", ALLWELL_MEMORY_FLOOR_MB="0")
-    counted = subprocess.run([*base, "--collect-only", "-q", *files], cwd=tree, env=env, capture_output=True, text=True,
-                             timeout=600)
+    counted = subprocess.run([*base, "--collect-only", "-q", "-rs", *files], cwd=tree, env=env, capture_output=True,
+                             text=True, timeout=600)
     selected = re.search(r"(\d+)(?:/\d+)? tests? collected", counted.stdout)
     assert selected, counted.stdout[-2000:] + counted.stderr[-2000:]
-    done = subprocess.run([*base, "-q", "-rs", "-n", "2", "--dist", "loadfile", *files], cwd=tree, env=env,
+    # A module that skips itself at import (``pytest.importorskip`` of the deleted feature) collects no test, yet the run
+    # reports it as one skipped; count those so the run's total can be held to the selection.
+    module_skips = sum(int(n) for n in re.findall(r"^SKIPPED \[(\d+)\] ", counted.stdout, re.MULTILINE))
+    done = subprocess.run([*base, "-q", "-rsfE", "-n", "2", "--dist", "loadfile", *files], cwd=tree, env=env,
                           capture_output=True, text=True, timeout=1300)
 
     def count(word):
         found = re.search(rf"(\d+) {word}", done.stdout.splitlines()[-1] if done.stdout else "")
         return int(found.group(1)) if found else 0
 
-    return {"selected": int(selected.group(1)), "passed": count("passed"), "skipped": count("skipped"),
+    return {"selected": int(selected.group(1)) + module_skips, "passed": count("passed"), "skipped": count("skipped"),
             "failed": count("failed"), "errors": count("error"),
             "skip_reasons": [reason for n, reason in re.findall(r"^SKIPPED \[(\d+)\] [^:]+:\d+: (.*)$", done.stdout,
                                                               re.MULTILINE) for _ in range(int(n))],

@@ -53,7 +53,7 @@ EVERY_PLANE = ("volume",)
 
 #: The TIFF compression :func:`write_stack` uses. ``None``: a stack member is
 #: stored uncompressed inside a ``ZIP_STORED`` zip member, because measured
-#: (tracker M1) a stored member's page is reached in 100-240 ms and deflate is 4-5
+#: a stored member's page is reached in 100-240 ms and deflate is 4-5
 #: times slower on every path, so a compressed member costs more than the bytes it
 #: saves.
 MEMBER_COMPRESSION: str | None = None
@@ -81,7 +81,7 @@ def plane_index(number: int) -> int:
 
 
 def middle_plane(planes: Iterable[int]) -> int | None:
-    """The middle of the 0-based plane *indices*: the upper middle when their number is even (the tracker's §8 Q46 rule), ``None``
+    """The middle of the 0-based plane *indices*: the upper middle when their number is even (the rule every Z surface shares), ``None``
     for none. The one place a blank field's reference plane (``pipeline.io.load_2d_reduced``, and Review's reading of it in
     ``review.domain.z_view.reference_read``) and a whole-volume dataset's opening plane (``review.domain.z_view.volume_default_plane``)
     take it from."""

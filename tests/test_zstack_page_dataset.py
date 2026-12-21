@@ -1,4 +1,4 @@
-"""R14: the ``stacks`` dataset of the every-page tour (``tests/_page_datasets.image_plate(planes=)``) is what it says.
+"""The ``stacks`` dataset of the every-page tour (``tests/_page_datasets.image_plate(planes=)``) is what it says.
 
 The tour's Z stops are only as good as the files under them: a stack written without ``photometric="minisblack"``
 is one colour page, and a dataset of those would tour a bar that says ``1 / 1`` or none at all. Each file is read back

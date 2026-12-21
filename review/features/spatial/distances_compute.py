@@ -8,11 +8,11 @@ payloads all ask :func:`dataset_distances`, so the three cannot disagree.
 * A **volume dataset** is one whose ``pipeline_info.json`` ``z`` block says ``handling == "volume"``. Any other
   dataset is not offered the choice and is analysed exactly as before (positions in pixels or, for a nanowell run,
   µm in the well frame).
-* **3-D needs a scale in every axis**: the Z step and the XY pixel size. The ``z`` block's ``z_step_um`` is the step the
-  run was given, which is not always one number that describes the planes it measured: when a converter cut the stack
-  and kept planes that are not evenly spaced in the specimen (planes 1, 2 and 5) no one step is the spacing, whatever
-  step was entered, so such a dataset is not offered 3-D (:func:`pipeline.zstack_volume.kept_spacing`, the one test of
-  whether one step describes the planes kept). The pixel size is the acquisition record's, per axis, unless the run
+* **3-D needs a scale in every axis**: the Z step and the XY pixel size. The Z step is micrometres per original plane
+  index, :func:`util.acquisition_record.um_per_plane_index` of the record (its acquired step always wins, so a stack a
+  converter cut to planes that are not evenly spaced, such as planes 1, 2 and 5, is still placed in micrometres: the
+  cell table's ``centroid_z_um`` is that times the plane index) with the ``z`` block's ``z_step_um`` as the typed step
+  it falls back to when the record states none, the same function the cell table and the tracking record use. The pixel size is the acquisition record's, per axis, unless the run
   was told a pixel size that contradicts the record's X (:func:`util.acquisition_record.scales_differ`): the run's
   volumes were built with the entered one, so it stands for both axes. Without both scales the choice is disabled with
   the reason and the page is analysed in 2-D; nothing is ever computed from a Z in µm beside an X in pixels. A well
@@ -24,14 +24,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# the sentences and the rule that picks them are shared with the tracking step, which records them for a well
+from util.distances_3d_reason import NO_PIXEL_SIZE, NO_SCALE, NO_Z_STEP, reason_3d  # noqa: F401
+
 DISTANCES_2D = "2d"
 DISTANCES_3D = "3d"
 DISTANCES = (DISTANCES_2D, DISTANCES_3D)
 
-NO_Z_STEP = "3-D distances need the Z step, which is not recorded."
-NO_PIXEL_SIZE = "3-D distances need the pixel size, which is not recorded."
-NO_SCALE = "3-D distances need the Z step and the pixel size, which are not recorded."
-UNEVEN_PLANES = "3-D distances need one Z step, and the planes kept are not evenly spaced."
 #: A well whose table has no ``centroid_z_um`` (an earlier version measured it at page 0) while the dataset is in 3-D.
 NO_Z_POSITIONS = "This well has no Z positions; set Distances to 2-D to analyse it."
 
@@ -80,28 +79,21 @@ def dataset_distances(ctx) -> DatasetDistances:
     block = (getattr(dataset, "pipeline_info", None) or {}).get("z")
     if not isinstance(block, dict) or block.get("handling") != "volume":
         return NOT_A_VOLUME
-    from pipeline.zstack_volume import kept_spacing
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_pixel_size_um, dataset_z, scales_differ
+    from util.acquisition_record import dataset_pixel_size_um, recorded_pixel_size_um, scales_differ, um_per_plane_index
 
     data_dir = getattr(dataset, "data_dir", None)
     record = read_acquisition_record(data_dir)[0] if data_dir is not None else None
-    recorded = dataset_pixel_size_um(record)
+    recorded = {**dataset_pixel_size_um(record), "x": recorded_pixel_size_um(record)}
     stated = _positive(block.get("pixel_size_um"))
     if stated is not None and scales_differ(stated, recorded["x"]):
         x_um = y_um = stated           # entered, contradicting the record: the one the run's volumes were built with
     else:
         x_um, y_um = recorded["x"] or stated, recorded["y"] or stated
-    no_step = _positive(block.get("z_step_um")) is None
+    no_step = um_per_plane_index(record, _positive(block.get("z_step_um"))) is None
     no_pixel = x_um is None or y_um is None
-    if kept_spacing(dataset_z(record)["kept"])[0] is None:
-        reasons = [UNEVEN_PLANES] + ([NO_PIXEL_SIZE] if no_pixel else [])
-    elif no_step and no_pixel:
-        reasons = [NO_SCALE]
-    else:
-        reasons = ([NO_Z_STEP] if no_step else []) + ([NO_PIXEL_SIZE] if no_pixel else [])
     calibration = None if no_pixel else Calibration(x_um, y_um)
-    return DatasetDistances(True, " ".join(reasons) or None, calibration)
+    return DatasetDistances(True, reason_3d(no_step=no_step, no_pixel=no_pixel), calibration)
 
 
 def effective_mode(found: DatasetDistances, chosen: str) -> str | None:

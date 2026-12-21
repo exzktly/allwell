@@ -5,9 +5,9 @@ puts the app on a real screen — a 1640×980 desktop, a phone held upright (432
 sideways (936×432), the iPhone Duo unfolded upright (939×1335) and sideways (1335×939), where the page's
 Controls are docked beside it, and folded (699×1017), and a 16:9 tablet held sideways in phone layout (1280×720) — loads a dataset that carries data for the pages it covers, visits every page
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
-(``tests/_layout_checks.py``). Six datasets, seven screens: forty-two app constructions, each in a
+(``tests/_layout_checks.py``). Seven datasets, seven screens: forty-nine app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
-slowed from seconds per page to minutes per page), ``PARALLEL_CASES`` at a time (169 tests). The first five datasets
+slowed from seconds per page to minutes per page), ``PARALLEL_CASES`` at a time (197 tests). The first five datasets
 are about 7,500 s of work, forty-two minutes three at a time and about sixty-two two at a time; ``cho`` adds about
 thirty-six minutes three at a time, so it is a slow-lane file run on its own::
 
@@ -42,14 +42,14 @@ from pathlib import Path
 import pytest
 
 from tests._layout_checks import Finding
-from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
-from tests._page_datasets import DATASETS, public_data_missing
+from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SIDE_STOP, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND, STRIP_STOP
+from tests._page_datasets import DATASETS, TRACKED_KINDS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
 
 _SMFISH_SIDEWAYS_HEIGHT = (
-    "Row R19, after the status line wraps (it no longer clips or widens the page at any screen): on a sideways phone (432 px "
+    "After the status line wraps (it no longer clips or widens the page at any screen): on a sideways phone (432 px "
     "high) the smFISH page's content asks for 453 px of height, so the window is 21 px short (measured 'QWidget#AppRoot "
     "936×432 px of the 454×453 its content needs; inside: QWidget 288 of 309 px tall'). The 21 px are in the page's own "
     "stack (the image area and the rows under it add up to more than the sideways screen leaves it), not in the label; which "
@@ -59,7 +59,7 @@ _SMFISH_SIDEWAYS_HEIGHT = (
 #: page, not that someone will get to it; an entry whose finding is gone fails
 #: ``test_the_known_findings_are_all_still_found``, so this only shrinks.
 KNOWN: dict[tuple[str, str, str, str], str] = {
-    # The ``stacks`` dataset (R14) is the first to put a Z bar, a Z chip and the Z notes on the pages that host them, and the
+    # The ``stacks`` dataset is the first to put a Z bar, a Z chip and the Z notes on the pages that host them, and the
     # tour's first measurement of them found what follows. Each is a defect of the surface, not of the tour: they are held
     # here, with what was measured, until the surface is fixed, and an entry whose finding is gone fails the test below.
     **{("stacks", "phone-sideways", page, "under least"): _SMFISH_SIDEWAYS_HEIGHT
@@ -68,7 +68,7 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
 
 _T = "Tracking/"
 
-# Nothing is recorded as known for the Tracking page: an every-page run with a tracked dataset (row J12) found a status
+# Nothing is recorded as known for the Tracking page: an every-page run with a tracked dataset found a status
 # line without the page's inset, a Table whose headers and Search placeholder were wider than their widgets, a Lineage
 # colour-bar title past the figure's edge, Divisions, Motility and Traces figures laid out for a width a phone does not
 # have, and on the unfolded Duo a Controls sheet that scrolled sideways, thumbnails under the touch floor and a Time axis
@@ -90,7 +90,7 @@ def _design_key(page: str, check: str) -> tuple[str, str]:
 _NO_NANOWELLS = "the dataset has no nanowell record, so the Nanowells pages show their empty state"
 _NANOWELL_PAGES = ("Distribution", "Array", "Trajectories", "Position", "Extremes", "Identity", "Statistics")
 _NO_NANOWELLS_IN_STACKS = (
-    _NO_NANOWELLS + "; the Nanowells Z bar (row N9) therefore has no '▸ plane 2' stop in this tour: giving the stacks dataset "
+    _NO_NANOWELLS + "; the Nanowells Z bar therefore has no '▸ plane 2' stop in this tour: giving the stacks dataset "
     "a nanowell record means a second plate of rendered tiles per case, which is not cheap, and the bar's own behaviour is "
     "held by tests/test_zstack_nanowell_bar.py")
 _NO_SMFISH = "the dataset carries no smFISH spot counts ('No smFISH data was generated during the processing pipeline.')"
@@ -119,8 +119,9 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("cho", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH_CHO,
                  **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
-        ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
-                     "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),
+        *[(tracked, {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
+                      "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES})
+          for tracked in TRACKED_KINDS],
     )
 }
 
@@ -228,6 +229,14 @@ def test_the_tour_reaches_every_page_the_screen_offers(rendered):
     # The Datasets tools and Analyze's views are toured once, with the mini dataset.
     missing = [name for name in offered if name not in visited]
     assert not missing, f"{kind} on {screen}: the tour never reached {missing}"
+    if kind == "tracked-volume":
+        assert f"Tracking/Traces{PLANE_STOP}" in result, f"{kind} on {screen}: the tour never stepped the Tracking film's Z bar"
+        assert "Image Browser/Cell Browser" + STRIP_STOP in result, f"{kind} on {screen}: the tour never chose Planes strip"
+    if kind == "tracked-volume":
+        assert f"Tracking/Traces{SIDE_STOP}" in result, f"{kind} on {screen}: the tour never drew the Tracking film's side views"
+    if kind in ("stacks", "cho"):
+        for page in ("Image Browser/Segmentation", "Image Browser/Playground"):
+            assert page + SIDE_STOP in result, f"{kind} on {screen}: the tour never drew {page}'s side views"
     if kind == "mini":
         assert any(p.startswith("datasets/") for p in result) and any(p.startswith("analyze/") for p in result)
     if screen == SHEET_PAGES_SCREEN:

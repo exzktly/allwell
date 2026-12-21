@@ -1,4 +1,4 @@
-"""The Nanowells page's Z bar and the chip over its image (tracker N9).
+"""The Nanowells page's Z bar and the chip over its image.
 
 The bar is the app's (:class:`review.core.z_bar_view.ZBar`), built with ``shared=False``: the page holds its own view
 (``NanowellState.z_view``) as it holds its own timepoint, so stepping the bar here leaves the Segmentation, Playground and
@@ -17,7 +17,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
-from review.core.z_bar_view import ONE_PLANE, ZBar, build_bar, sync_phone_show
+from review.core.z_bar_view import NO_MEASURED_IMAGE, ONE_PLANE, ZBar, build_bar, sync_measured_entry, sync_phone_show
 from review.core.z_bar_view import scrub_from_scroll as scrub_bar
 from review.features.nanowell import z_bar_compute as zbc
 from ui import theme
@@ -66,7 +66,9 @@ def sync_z_bar(ctx, st, bar: ZBar, chip: StatusChip, canvas, channel: str) -> No
              total=shown.total, no_input_reason=ONE_PLANE)       # a page with no tile to count says what a one-plane page says
     if offered and bar.view() != st.z_view:
         bar.set_view(st.z_view)                      # the page's view was put back (a new dataset), or chosen elsewhere
-    sync_phone_show(ctx.widgets.get_or_none(PHONE_SHOW_KEY), bar)
+    phone_show = ctx.widgets.get_or_none(PHONE_SHOW_KEY)
+    sync_measured_entry(bar, phone_show, reason=NO_MEASURED_IMAGE if zbc.is_volume(st.data) else "", hidden=True)
+    sync_phone_show(phone_show, bar)
     text = zbc.chip(st, channel)
     chip.setText(text)
     chip.setToolTip(text)

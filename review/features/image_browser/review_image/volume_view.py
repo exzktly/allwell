@@ -1,5 +1,5 @@
 """What a whole-volume dataset adds to Segmentation's page: which mask it draws, which plane it opens on, and what its cell
-tools say (§6.13, §6.14). The renderer and the controller call these; they decide nothing else.
+tools say. The renderer and the controller call these; they decide nothing else.
 
 Qt-free. Reads go through ``review.data.volume_mask`` (the label stack) and ``ImageRepository``.
 """
@@ -8,17 +8,21 @@ from __future__ import annotations
 
 import numpy as np
 
-from review.data.mask_source import edit_frame_mask, mask_signature
-from review.data.volume_mask import cell_plane_span, clear_edited, edited_stack, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
+from review.core.z_bar_view import NO_MEASURED_IMAGE  # noqa: F401  (the one wording, shared with the Nanowells page)
+from review.data import volume_mask
+from review.data.volume_mask import is_volume, plane_slice, shown_plane
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
-from review.domain.z_view import ZView, delete_notice, edit_notice, volume_default_plane
+from review.domain.z_view import edit_notice
 
 
-def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_undecodable) -> tuple:
+def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_undecodable, field: tuple) -> tuple:
     """``(labels, footprint outline or None, why)`` for the shown frame of any dataset: *decode* is the renderer's own
     ``_decode_frame`` for a dataset of one mask per image. A whole volume reads the page of the shown plane
-    (:func:`review.data.volume_mask.plane_slice`), or under a projection the maximum of the planes' labels with each cell's own
-    footprint outlined; a plane the run did not measure, and a field with no label map, draw nothing."""
+    (:func:`review.data.volume_mask.plane_slice`, left for the caller to correct), or under a projection the maximum of the planes'
+    labels with each cell's own footprint outlined, **already carrying the saved corrections**
+    (:func:`review.data.volume_mask.projection`, the reader the Image Table's projection uses too, which corrects the whole stack
+    before it is reduced: a cell drawn on one plane is in the maximum); a plane the run did not measure, and a field with no label
+    map, draw nothing. *field* is the shown ``(well, fov, tp)``."""
     if no_mask or (is_volume(ctx) and zf.unmeasured):
         return np.zeros(np.shape(fluor_raw)[:2], dtype=np.int32), None, ""
     if not is_volume(ctx):
@@ -34,42 +38,10 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
         except ZReadError as exc:
             return None, None, exc.sentence
         return (arr, None, "") if arr is not None else (None, None, why_undecodable(ctx, mask_ref, None))
-    found = footprints(mask_ref, kept)
+    found = volume_mask.projection(ctx, mask_ref, *field)
     if found is None:
         return None, None, why_undecodable(ctx, mask_ref, None)
     return found[0], found[1], ""
-
-
-#: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out and its tooltip says so.
-NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
-
-def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
-    """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.
-
-    A plane of a whole volume is the page of the **edited whole stack** (:func:`review.data.volume_mask.edited_stack`), kept per
-    field so stepping the Z bar does not apply the corrections again. Anything else (a projection, a dataset of 2-D images, a
-    well with no corrections file, a stack that does not decode, a plane the stack does not hold) goes through the seam as it
-    is, or is returned as it is when nothing could change it."""
-    if plane is None or mask_ref is None:
-        return edit_frame_mask(ctx, well, fov, tp, labels)
-    if mask_signature(ctx, well) is None:
-        return labels                                  # no corrections file for the well: nothing to apply, nothing to keep
-    found = edited_stack(ctx, mask_ref, well, fov, tp)
-    if found is None:
-        return edit_frame_mask(ctx, well, fov, tp, labels)
-    edited, planes = found
-    return edited[planes.index(int(plane))] if int(plane) in planes else labels
-
-
-def open_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
-    """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
-    view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it."""
-    from review.data.dataset_dims import measured_page
-
-    page = measured_page(volume_default_plane(z_block), depth, numbers)
-    view = ZView("plane", page if page is not None else 0)
-    ctx.state.image_view.set_z_view(view)
-    return view
 
 
 def armed_note(ctx, shown: tuple | None) -> str:
@@ -98,15 +70,8 @@ def armed_note(ctx, shown: tuple | None) -> str:
 
 
 def delete_note(ctx, fov: str, tp: str, nid: int) -> str:
-    """`` Delete removes the cell from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere. The
-    planes are the cell's voxels' in the label stack, not the cell table's ``z_extent_planes``, so the sentence and the table
-    cannot disagree about where the cell is."""
-    from review.data.dataset_dims import source_planes
-
+    """:func:`review.data.volume_mask.delete_note` for the field-frame of *fov* and *tp* the page resolves: `` Delete removes the cell
+    from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere."""
     if not is_volume(ctx):
-        return ""
-    mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)[1]
-    if mask_ref is None:
-        return ""
-    span = cell_plane_span(mask_ref, int(nid), source_planes(ctx)[0])
-    return "" if span is None else " " + delete_notice(*span)
+        return ""                  # no refs are resolved for a dataset of 2-D images
+    return volume_mask.delete_note(ctx, review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)[1], nid)

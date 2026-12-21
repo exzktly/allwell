@@ -1,4 +1,4 @@
-"""The Cell Tracking Challenge scorer (``tests/_ctc_score.py``) against cases worked by hand (tracker rows E6 and E7).
+"""The Cell Tracking Challenge scorer (``tests/_ctc_score.py``) against cases worked by hand.
 
 The scorer is what makes the public tracking measurement trustworthy, so every answer here is worked out on paper
 in the docstring of its case and written as a literal. Nothing is computed with the scorer's own helpers.
@@ -240,13 +240,39 @@ def test_seg_score_scores_a_volume_as_a_volume():
     assert ctc.seg_score(truth, truth) == 1.0
 
 
+def test_volume_detection_is_the_majority_rule_on_voxels():
+    """One truth marker fills a 2 x 2 block in each of two planes (8 voxels), a second fills one plane's 2 x 2 (4 voxels).
+    A run object covering 5 of the first's 8 voxels matches it; the second marker, covered 2 of 4 by one object (exactly
+    half), is missed, because the rule is MORE than half. A run that cuts the first marker into one object per plane covers
+    4 of 8 with each, which is not more than half: missed, though every plane is perfect."""
+    markers = np.zeros((2, 8, 8), np.uint16)
+    markers[:, 1:3, 1:3] = 1
+    markers[0, 5:7, 5:7] = 2
+    run = np.zeros_like(markers)
+    run[0, 1:3, 1:3] = 7            # 4 voxels
+    run[1, 1, 1:3] = 7              # 2 voxels
+    run[1, 2, 1] = 7                # 1 voxel: 7 in all, covering 7 of 8 of marker 1
+    run[0, 5, 5:7] = 9              # 2 of marker 2's 4 voxels: exactly half
+    assert ctc.volume_detection_matches(markers, run) == {1: 7}
+    split = np.zeros_like(markers)
+    split[0, 1:3, 1:3] = 3
+    split[1, 1:3, 1:3] = 4
+    split[0, 5:7, 5:7] = 5
+    assert ctc.volume_detection_matches(markers, split) == {2: 5}
+
+
+def test_volume_detection_refuses_a_run_of_another_shape():
+    with pytest.raises(ValueError, match="stack of the markers' shape"):
+        ctc.volume_detection_matches(np.ones((2, 4, 4)), np.ones((4, 4)))
+
+
 def test_seg_score_refuses_an_empty_truth():
     with pytest.raises(ValueError):
         ctc.seg_score(np.zeros((3, 3)), np.zeros((3, 3)))
 
 
 def test_the_scorer_imports_nothing_from_the_app():
-    """The scorer must be independent of what it scores (tracker K11's warning): numpy and the standard library."""
+    """The scorer must be independent of what it scores : numpy and the standard library."""
     tree = parse_source(Path(ctc.__file__))
     imported = set()
     for node in ast.walk(tree):

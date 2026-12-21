@@ -76,9 +76,13 @@ def _drop_image_table_frames(ctx) -> int:
     """Drop the pixel arrays the Image Table holds, keeping its file inventories; return the bytes dropped.
 
     The inventories (which files hold which well's frames) are kept: they are
-    small, and re-scanning them means re-walking every well's archives.
+    small, and re-scanning them means re-walking every well's archives. A whole-volume
+    dataset's projection of the field last drawn (its label image and outline, held
+    under ``volume_mask.PROJECTION_CACHE_KEY``) is dropped and counted with them.
     """
     import numpy as np
+
+    from review.data.volume_mask import PROJECTION_CACHE_KEY
 
     cache = getattr(getattr(getattr(ctx, "state", None), "image_table", None), "image_cache", None)
     if not isinstance(cache, dict):
@@ -88,6 +92,10 @@ def _drop_image_table_frames(ctx) -> int:
         value = cache.get(key)
         if isinstance(value, np.ndarray):
             freed += int(value.nbytes)
+            del cache[key]
+        elif key == PROJECTION_CACHE_KEY:
+            held = value[1] if isinstance(value, tuple) and len(value) == 2 else None
+            freed += sum(int(part.nbytes) for part in (held or ()) if isinstance(part, np.ndarray))
             del cache[key]
         elif isinstance(key, tuple) and key and key[0] == "nanowell-frame-of":
             del cache[key]

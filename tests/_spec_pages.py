@@ -530,8 +530,15 @@ def _with_stage_open(ctx):
             inspector_service.pop(ctx)
             assert inspector_panels.press(ctx.widgets.get(row)), f"the {name} page did not open"
         return open_it
+    def side_views():
+        # Follow selected cell is on the band and offered only while the side views are shown (the state the Side views
+        # button sets; the walk puts it there and refreshes, with no stack to cut).
+        ctx.state.review_image.side_views = True
+        ctx.widgets.get("_review_image_binder").refresh()
+
     return [(f"{name} open", show(row, name)) for row, name in (
-        ("_review_image_stage_btn", "Stage"), ("_review_lut_btn", "Brightness"), ("_review_colors_btn", "Colors"))]
+        ("_review_image_stage_btn", "Stage"), ("_review_lut_btn", "Brightness"), ("_review_colors_btn", "Colors"))
+            ] + [("side views shown", side_views)]
 
 
 def _as_built(name):
@@ -546,7 +553,13 @@ def _cell_browser_views(ctx):
             st().cells, st().loaded = cells, 0
             ctx.widgets.get("_cell_browser_binder").refresh()
         return show
-    return [("nothing left", put([])), ("cells left", put(list(range(10))))]
+    def whole_volume():
+        # A dataset measured as a whole volume offers Tiles show (the control's visible predicate reads only the z block), so the
+        # walk writes the tile mode and checks every home shows it.
+        ctx.state.dataset.pipeline_info["z"] = {"handling": "volume", "planes_total": 5}
+        put(list(range(10)))()
+
+    return [("nothing left", put([])), ("cells left", put(list(range(10)))), ("a whole volume", whole_volume)]
 
 
 def _image_table_page(qtbot, tmp_path):
@@ -760,11 +773,19 @@ def _as_shown(c):
 #: ``module -> {spec id: reason}``: specs of a walked page that no view of the walk can offer, each with the test that
 #: drives it instead. A reason per spec, never a module-wide pass: the rest of the page is still walked.
 NOT_OFFERED_BY_THE_WALK = {
-    # The Distances choice is shown only on a whole-volume dataset (Z-stack tracker V7); the walk's mini dataset is 2-D.
+    # The Distances choice is shown only on a whole-volume dataset; the walk's mini dataset is 2-D.
     "review.features.spatial.controls": {
         "distances": "offered only on a whole-volume dataset, which the walk's mini dataset is not; "
                      "tests/test_zstack_spatial3d.py flips it through the real Spatial page and reads the numbers, the "
                      "figure's note and the summary it changes, and checks when it is hidden or disabled with its reason",
+    },
+    # The Playground's Side views box and its mode are offered only when the shown frame is a stack; the walk's mini
+    # dataset is 2-D.
+    "review.features.image_browser.playground.controls": {
+        spec_id: "offered only on a frame that is a Z stack, which the walk's mini dataset has not; "
+                 "tests/test_zstack_playground_side_views.py ticks the box and chooses the mode through the real page "
+                 "and reads the strips they draw, and checks the box hidden on a 2-D frame"
+        for spec_id in ("side_views", "side_mode")
     },
     "review.features.scatter.controls": {
         spec_id: "offered only under Observations: Nanowells on a dataset with a nanowell run, which the walk's mini "
@@ -773,7 +794,7 @@ NOT_OFFERED_BY_THE_WALK = {
         for spec_id in ("nw_x", "nw_y", "nw_subset", "nw_baseline",
                         "agg_nw_x", "agg_nw_y", "agg_nw_subset", "agg_nw_baseline")
     },
-    # The "Z stacks" row is shown only once the chosen source holds Z stacks (Z-stack tracker I6); the walk's
+    # The "Z stacks" row is shown only once the chosen source holds Z stacks; the walk's
     # sources are flat, so the row is never offered to it. tests/test_zstack_converter_form.py drives it through
     # the real ND2, CZI and OME-TIFF pages with stacked sources, and checks its value reaches the conversion.
     "datasets.core.packed_form": {
@@ -812,6 +833,16 @@ WALK_EXEMPT = {
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
                                             "set_focus and the real viewer (choices, typed range, bad text)",
+    "review.features.cell_inspector.controls": "the inspector card's Channel and Show neighbours, built with the card, "
+                                               "which appears on the Detail tab only once a cell is inspected; "
+                                               "tests/test_cell_inspector_app.py chooses a channel through the real "
+                                               "combo (the cell is read again in it) and turns the switch on and off "
+                                               "(the neighbours are meshed, drawn and hidden), and a restore checks "
+                                               "the switch shows the saved value",
+    "review.features.tracking._film_side_view": "the film's Side views box and mode, rendered into the track viewer's "
+                                                "film section, which appears only once a track of a whole-volume run is "
+                                                "focused; tests/test_zstack_tracking_film_side_views.py ticks the box and "
+                                                "picks the mode through the real viewer and checks TrackingState and the figure",
     "review.features.tracking.editor_frame_bar_view": "one switch spec (Auto-advance after link) in the track "
                                                       "editor's own window, not a Review page, so no page walk "
                                                       "reaches it; tests/test_tracking_editor_header.py presses it "
@@ -1022,3 +1053,4 @@ def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables
 
 
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.cell_inspector.", SPEC_PAGES, WALK_EXEMPT)

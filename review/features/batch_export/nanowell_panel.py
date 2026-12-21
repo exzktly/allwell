@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.lazy import lazy as _lazy
+from review.data.dataset_dims import dataset_is_volume
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
@@ -42,6 +43,7 @@ from review.features.batch_export._common import (
     unique_export_stem,
 )
 from review.features.batch_export._panels import Panel
+from review.features.batch_export._run import Refusal
 from review.features.batch_export import controls
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
 from review.features.batch_export.state import (
@@ -65,6 +67,8 @@ _named_groups = _lazy("review.features.nanowell.controller", "named_groups")
 _well_names = _lazy("review.features.nanowell.controller", "well_names")
 _wells_summary = _lazy("review.features.nanowell.distribution_compute", "wells_summary")
 _metric_labels = _lazy("review.features.nanowell.distribution_compute", "metric_labels")
+_site_volume_column = _lazy("review.features.nanowell.collect", "site_volume_column")
+_volume_of = _lazy("review.features.nanowell.distribution_compute", "volume_of")
 _metric_column = _lazy("review.features.nanowell.distribution_compute", "metric_column")
 _match_channel = _lazy("review.features.nanowell.distribution_compute", "match_channel")
 _moving_window_for = _lazy("review.features.nanowell.distribution_compute", "moving_window_for")
@@ -105,6 +109,14 @@ _FRAME_EDGES = 2
 # so offering it later is a roster entry and a per-timepoint loop, not a second implementation. The rosters
 # (``VIEWS``, ``AXES``, ``BASELINES``, ``LATEST``, ``EARLIEST``) are in ``state``.
 
+
+
+def _label_volume(ctx) -> str:
+    """The *volume* argument of the metric labels for the open dataset: the column its cells' volume is read from (whose
+    unit the label names), ``""`` when it is not a whole-volume run. Read from the cell tables' header rows, so it needs
+    no data loaded."""
+    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    return _site_volume_column(data_dir) if data_dir and dataset_is_volume(ctx) else ""
 
 class NanowellBatchExportPanel(BatchExportPanel):
     """Batch exporter for the Nanowells page."""
@@ -224,7 +236,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
         def follow() -> None:
             """The labels follow the page's size-class names, and a row hides with its metric."""
-            labels = _metric_labels(_size_rule(ctx))
+            labels = _metric_labels(_size_rule(ctx), _label_volume(ctx))
             for key, edit in edits.items():
                 label = edit._cut_label
                 label.setText(labels.get(key, key))
@@ -236,7 +248,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
     def _metric_offer(self) -> dict:
         """``{metric key: label}`` for every metric the page offers, the size classes named by the rule in force on
         Cell Gating (the rule may have been set or renamed since the panel was built)."""
-        return dict(_metric_labels(_size_rule(self._ctx)))
+        return dict(_metric_labels(_size_rule(self._ctx), _label_volume(self._ctx)))
 
     def _timepoint_offer(self) -> list[tuple[str, str]]:
         """Latest and Earliest, then the dataset's own timepoints when the Nanowells page has read them."""
@@ -339,9 +351,10 @@ class NanowellBatchExportPanel(BatchExportPanel):
                 "thresholds": self._thresholds()[0], "subset": (subset := self._subset()),
                 "subset_label": self._subset_name(subset)}
 
-    def _load(self, baseline: str, wells) -> tuple | None:
-        """``(data, metrics, gate_note)`` for the open dataset's *wells* at *baseline*, or ``None`` with the user
-        told why.
+    def _read(self, baseline: str, wells) -> tuple | Refusal:
+        """``(data, metrics, gate_note)`` for the open dataset's *wells* at *baseline*, or the :class:`Refusal` saying why
+        there is nothing to export. Reads the tables, so it runs on the run's worker thread (``_run_batch``'s prepare
+        step) and touches no widget; :meth:`_load` is the same read with the refusal shown.
 
         The Nanowells page reads only the wells it draws, so its tables are used only when they hold every one of
         *wells* that has a table; otherwise exactly *wells* are read here. The cells Home's Cell Gating leaves out
@@ -359,26 +372,31 @@ class NanowellBatchExportPanel(BatchExportPanel):
             try:
                 data = _load_nanowell_data(Path(data_dir), wells=sorted(set(wells))) if data_dir else None
             except (ValueError, OSError) as exc:            # NanowellSchemeError is a ValueError
-                QMessageBox.warning(self, "Nanowell tables unreadable",
-                                    f"The nanowell tables could not be read, so nothing was exported:\n\n{exc}")
-                return None
+                return Refusal("Nanowell tables unreadable",
+                               f"The nanowell tables could not be read, so nothing was exported:\n\n{exc}")
         if data is None:
-            QMessageBox.warning(self, "No nanowell tables",
-                                "This dataset has no nanowell tables (out/nanowells/), so there is nothing to "
-                                "export in this mode.")
-            return None
+            return Refusal("No nanowell tables",
+                           "This dataset has no nanowell tables (out/nanowells/), so there is nothing to "
+                           "export in this mode.")
         if not len(data.sites):
             # Only the batch's wells are read, so none of them having a table leaves no site at all, and the
             # metrics cannot be computed over nothing (they raised KeyError: 'state').
-            QMessageBox.warning(self, "No nanowell tables",
-                                "None of the groups' wells has a nanowell table (out/nanowells/), so there is "
-                                "nothing to export in this mode.")
-            return None
+            return Refusal("No nanowell tables",
+                           "None of the groups' wells has a nanowell table (out/nanowells/), so there is "
+                           "nothing to export in this mode.")
         gate = _gate_tally(self._ctx, data)
         rule = _focus_rule(self._ctx)
         metrics = _site_metrics(data, baseline, gate, rule)
         note = " ".join(filter(None, [_gate_note(gate), _focus_note(metrics, rule, wells)]))
         return data, metrics, note
+
+    def _load(self, baseline: str, wells) -> tuple | None:
+        """:meth:`_read` with a refusal shown to the user, and ``None`` returned for it."""
+        loaded = self._read(baseline, wells)
+        if isinstance(loaded, Refusal):
+            QMessageBox.warning(self, loaded.title, loaded.text)
+            return None
+        return loaded
 
     def _run_batch(self) -> None:
         if self._run_is_refused():
@@ -389,7 +407,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
             return
         _cuts, missing = self._thresholds()
         if missing:
-            labels = _metric_labels(_size_rule(self._ctx))
+            labels = _metric_labels(_size_rule(self._ctx), _label_volume(self._ctx))
             QMessageBox.warning(self, "Responding above not set",
                                 "Set a number in Responding above for each ticked metric — the summary's fraction "
                                 "responding is computed at it, and there is no default:\n\n"
@@ -399,26 +417,33 @@ class NanowellBatchExportPanel(BatchExportPanel):
         if not groups:
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
-        out_dir = self._resolve_out_dir()
-        if out_dir is None:
-            return
-        loaded = self._load(settings["baseline"], {w for g in groups for w in g.wells})
-        if loaded is None:
-            return
-        data, metrics, gate_note = loaded
-        settings = {**settings, "gate_note": gate_note}
         self._log_sample_definitions_snapshot(groups)
         used_stems: set = set()
+        #: What the prepare step read, for the jobs: the tables, the per-site metrics and the settings with the gate's
+        #: note. Read on the worker, because reading the tables is the slow part of this mode.
+        held: dict = {}
+        wells = {w for g in groups for w in g.wells}
+
+        def _prepare(ctl) -> Refusal | None:
+            loaded = self._read(settings["baseline"], wells)
+            if isinstance(loaded, Refusal):
+                return loaded
+            data, metrics, gate_note = loaded
+            held.update(data=data, metrics=metrics, settings={**settings, "gate_note": gate_note})
+            return None
 
         def _progress(grp: BarGroup, step: int, total: int) -> str:
             return f"Exporting '{grp.name}' ({step}/{total})…"
 
         def _run_group(grp: BarGroup, write_dir: Path) -> str | None:
-            return self._export_group(grp, write_dir, data, metrics, settings, used_stems)
+            return self._export_group(grp, write_dir, held["data"], held["metrics"], held["settings"], used_stems)
 
+        # ``out_dir=None``: the folder is chosen after the tables have read, so a dataset with none of them leaves no
+        # empty folder behind.
         self._run_batch_jobs(jobs=groups, progress_text_fn=_progress, run_job_fn=_run_group,
                              success_text=f"Exported {len(groups)} group(s)",
-                             status_text=f"Nanowells batch export: {len(groups)} group(s)", out_dir=out_dir)
+                             status_text=f"Nanowells batch export: {len(groups)} group(s)", out_dir=None,
+                             prepare_fn=_prepare)
 
     def _figure_groups(self, grp: BarGroup, have: set) -> dict:
         """``group -> wells`` for the figure: the export group's replicate sets and solo wells, as the page draws
@@ -444,9 +469,9 @@ class NanowellBatchExportPanel(BatchExportPanel):
         safe = unique_export_stem("nanowell_" + re.sub(r"[^A-Za-z0-9_\-]", "_", grp.name), used_stems)
         view, fmt = settings["view"], settings["fmt"]
         wells = [w for members in groups.values() for w in members]
-        tables, labels = [], _metric_labels(_size_rule(self._ctx))
+        tables, labels = [], _metric_labels(_size_rule(self._ctx), _volume_of(data))   # the loaded data names the unit
         for metric in settings["metrics"]:
-            drawn, channel, note = _resolve_metric(view, metric, settings["channel"], data.channels)
+            drawn, channel, note = _resolve_metric(view, metric, settings["channel"], data.channels, dataset_is_volume(self._ctx))
             note = " ".join(filter(None, [note, settings.get("gate_note", "")]))
             # The cut was set for the ticked metric. When another is drawn in its place (a channel metric with no
             # channel), applying it there would count against a number chosen for something else.

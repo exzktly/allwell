@@ -118,12 +118,20 @@ def render_crop(crop: dict, size: int = 160) -> QPixmap:
     import numpy as np
     from scipy import ndimage
 
+    from ui.dash_mask import look_only_dash_mask
+
     rim = np.asarray(crop["rim"], dtype=float)
     scale = crop.get("scale")
     low, high = scale if scale is not None else np.nanpercentile(rim, [1, 99])
     grey = np.clip((rim - low) / max(high - low, 1e-6), 0, 1)
     rgb = np.stack([grey] * 3, axis=-1)
-    edge = ndimage.binary_dilation(crop["labels"] > 0) & ~ndimage.binary_erosion(crop["labels"] > 0)
+    outlines = crop.get("outlines")
+    if outlines is not None:
+        # A Whole volume run's cells are 3-D objects: each one's footprint is outlined, dashed because the image under
+        # it is the one plane the wells were located on, not the plane the cell was segmented on.
+        edge = np.asarray(outlines, dtype=bool) & look_only_dash_mask(*np.shape(outlines))
+    else:
+        edge = ndimage.binary_dilation(crop["labels"] > 0) & ~ndimage.binary_erosion(crop["labels"] > 0)
     rgb[edge] = (1.0, 0.1, 0.1)
     data = np.ascontiguousarray((rgb * 255).astype("uint8"))
     h, w, _ = data.shape

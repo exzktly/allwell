@@ -26,7 +26,9 @@ from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import moving_compute as mvc
 from review.features.nanowell import _section_controls
-from review.features.nanowell.distribution_compute import BASELINE_METRICS, METRICS, PER_NANOWELL, format_cut
+from review.features.nanowell.distribution_compute import (
+    BASELINE_METRICS, METRICS, PER_NANOWELL, available_metrics, format_cut, metric_name, volume_of,
+)
 from review.features.nanowell.identity_compute import worst_verdict
 from review.features.nanowell.moving_compute import MAX_WINDOW
 from review.features.nanowell.series_compute import baseline_at, baseline_timepoint
@@ -316,8 +318,11 @@ def _metric_options(s: NanowellStore) -> list[Option]:
     rule = nwc.size_rule(s.ctx)
     channel = nwc.page_channel(s.ctx) if s.loaded else None
     view = s.view
+    data = s.st.data if s.st is not None else None
+    volume = volume_of(data)
     out = []
-    for key, (label, uses_channel) in METRICS.items():
+    for key in available_metrics(data):
+        label, uses_channel = metric_name(key, volume), METRICS[key][1]
         has_channel = not uses_channel or channel is not None
         over_time = not (view in OVER_TIME_VIEWS and key in PER_NANOWELL)
         tip = ("" if has_channel and over_time else

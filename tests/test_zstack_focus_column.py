@@ -1,6 +1,6 @@
 """The per-cell focus column is kept under every Z handling and says what it was measured on.
 
-Measured (tracker M13): on a max or mean projection the column still orders cells sharp to soft, but on another scale
+Measured: on a max or mean projection the column still orders cells sharp to soft, but on another scale
 than on a plane (in-focus cells read about 0.5 to 0.8 of the plane value under max, 0.3 to 0.75 under mean), so a cut
 set on a plane run misjudges a projection run. Review therefore labels the column with the Z setting the dataset's own
 ``z`` record names (never the one an Analyze form currently shows), and Analyze fills the remembered cut in only while

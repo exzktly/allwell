@@ -356,3 +356,70 @@ def test_closing_the_window_while_a_run_is_going_cancels_it(qtbot, isolated_conf
     assert made.cancelled
     release.set()
     qtbot.waitUntil(lambda: dlg._state.has_result, timeout=5000)
+
+
+def test_a_long_summary_scrolls_inside_the_window_instead_of_growing_it(qtbot, isolated_config, monkeypatch):  # noqa: F811
+    """The user saw the results window run past the screen with no scroll: the summary was a word-wrapped QLabel,
+    and every sentence added to the window's minimum height. It is a scrolling ResultText now."""
+    _manage, dlg = _open_from_manage(qtbot, monkeypatch)
+    dlg.resize(760, 620)
+    dlg.show()
+    qtbot.waitExposed(dlg)
+    before = dlg.minimumSizeHint().height()
+    dlg._summary_lbl.setText("\n".join(f"Measurement sentence number {i}, long enough to wrap at this width "
+                                       "when the window is at its default size." for i in range(80)))
+    qtbot.wait(50)
+    assert dlg.minimumSizeHint().height() - before < 200, (before, dlg.minimumSizeHint().height())
+    assert dlg._summary_lbl.verticalScrollBar().maximum() > 0
+    assert dlg.height() <= 620
+
+
+def test_the_z_separation_case_can_only_be_paired_by_depth():
+    """M6's equal counts on a projection and a volume did not show whether ``ctc`` reads Z; this case does. In every
+    frame the two discs cover the same pixels in XY, so only their planes tell them apart, and their labels swap each
+    frame, so pairing by label gives the opposite links to the expected ones."""
+    from pipeline.zstack_measure import z_separation_case
+
+    images, labels, expected = z_separation_case()
+    assert labels.shape == images.shape == (3, 12, 64, 64)
+    for t in range(3):
+        assert np.array_equal(labels[t].max(axis=0) > 0, (labels[t] == 1).any(axis=0))      # one XY footprint …
+        assert np.array_equal((labels[t] == 1).any(axis=0), (labels[t] == 2).any(axis=0))    # … shared by both cells
+    low = [int(labels[t, 2].max()) for t in range(3)]                                         # the cell on planes 1-4
+    assert [(t, low[t], t + 1, low[t + 1]) for t in range(2)] == [e for e in expected if e[1] == low[e[0]]]
+    assert all(a != c for _t, a, _u, c in expected[:2])                                        # by label would pair 1-1
+
+
+def test_the_summary_says_whether_the_links_follow_z():
+    from services.zstack_measure import _detail
+
+    assert _detail({"z_used": True}) == "the links follow Z: two cells apart only in Z stayed two tracks"
+    assert _detail({"z_used": False, "links": [[0, 1, 1, 1]]}).startswith("the links do not follow Z")
+
+
+def test_m8_loads_the_model_alone_and_measures_five_planes_again_after_eleven(monkeypatch, tmp_path):
+    """The first volume case pays start-up costs no later case does; m8 repeats it last on the same crops, so the GPU
+    peak of 5 planes is read from a case that did not pay them, and the model load is its own row."""
+    models = types.ModuleType("cellpose.models")
+    models.CellposeModel = _Cellpose
+    package = types.ModuleType("cellpose")
+    package.models = models
+    monkeypatch.setitem(sys.modules, "cellpose", package)
+    monkeypatch.setitem(sys.modules, "cellpose.models", models)
+    monkeypatch.setattr(script, "RECORDS", [])
+    monkeypatch.setattr(script, "_MODEL", [])
+    monkeypatch.setattr(_Cellpose, "calls", [])
+
+    assert script.main(["--which", "m8", "--quick", "--synthetic", "--out", str(tmp_path)]) == 0
+
+    saved = json.loads((tmp_path / "results.json").read_text())
+    assert [(r["case"], r.get("planes")) for r in saved["records"]] == [
+        ("load the model", None),
+        ("5 planes, each crop a volume (do_3D)", 5),
+        ("5 planes, one plane of each crop (today's 2-D path)", 5),
+        ("11 planes, each crop a volume (do_3D)", 11),
+        ("11 planes, one plane of each crop (today's 2-D path)", 11),
+        ("5 planes, each crop a volume (do_3D), again", 5),
+    ]
+    volume_calls = [c for c in _Cellpose.calls if c.get("do_3D")]
+    assert len(volume_calls) == 3 * 4  # three volume cases of the four --quick crops each

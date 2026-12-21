@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from collections.abc import Callable, Iterable, Iterator
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -338,7 +339,7 @@ def serialised(segment, lock=None):
         with lock:
             return segment(*args, **kwargs)
 
-    for name in ("accepts_range", "accepts_size_cap"):
+    for name in ("accepts_range", "accepts_size_cap", "is_volume"):
         if hasattr(segment, name):
             setattr(call, name, getattr(segment, name))
     many = getattr(segment, "segment_many", None)
@@ -360,3 +361,125 @@ def synchronised(fn: Callable | None) -> Callable | None:
         with lock:
             return fn(*args, **kwargs)
     return call
+
+
+# ── what a Whole volume run costs ────────────────────────────────────────────────────────────────────────
+#
+# One function, :func:`nanowell_volume_cost`, serves the Analyze form's preflight sentence; the GPU figure it states is the one
+# the run's worker cap reads (``zstack_volume.nanowell_crops_key`` through ``fit_volume_workers``).
+#
+# **The time is Cellpose's tile model (``pipeline.zstack_volume``: ``cellpose_3d_tiles`` and ``NATIVE_3D_SECONDS_PER_TILE``), not a
+# per-plane constant.** M8 measured 32 nanowell crops of 160 px on an NVIDIA L4: 17.3 s a crop at 5 planes and 18.2 s a crop at 11.
+# Those are 3.46 s and 1.65 s per crop-plane, so no one seconds-per-crop-plane figure fits both ends. The network tiles Cellpose runs
+# for a crop (335 at 5 planes, 353 at 11, at anisotropy 3) reproduce both readings at 0.0516 s a tile.
+
+@dataclass(frozen=True)
+class NanowellVolumeCost:
+    """What a Whole volume nanowell run costs, the totals over the record's wells and timepoints.
+
+    *seconds* is the segmentation time (the slower end of the measured seconds a network tile takes) and *gpu_bytes* the GPU
+    memory the run holds at a time (``VOLUME_GPU_PEAK_BYTES`` of the run's key). *crops* is the nanowells the run segments (an upper
+    bound: the array is taken to fill the tiles) or, when *scope* is ``tile``, the tiles it segments whole. *wells*, *tiles* (the
+    most any well and timepoint holds), *planes* and *timepoints* say what the figures were made of; *native_3d* whether Cellpose
+    follows flows in three axes (else it stitches planes). *seam_tiles*, under the tile scope, is how many of *crops* are seam
+    tiles the run blends (at most: :func:`pipeline.nanowell_seams.seam_tile_estimate`); the rest are placed tiles.
+    No host memory is stated: M8 recorded none."""
+    seconds: float
+    gpu_bytes: int
+    wells: int
+    tiles: int
+    planes: int
+    timepoints: int
+    crops: int
+    scope: str
+    native_3d: bool
+    seam_tiles: int = 0
+
+
+def volume_gpu_key(native: bool, scope: str) -> str:
+    """The ``VOLUME_GPU_PEAK_BYTES`` entry of a Whole volume nanowell run: native 3-D Cellpose on crops or on whole tiles, or its
+    plane stitching."""
+    from pipeline.zstack_volume import nanowell_crops_key
+
+    return nanowell_crops_key("cellpose_3d" if native else "cellpose_stitched", {"segment_scope": scope})
+
+
+def _placed_plans(record: dict):
+    """``(plan, tile_size_px, pixel_size_um)`` of each (well, timepoint) of *record* whose tiles place on a grid, the way the run
+    places them (:func:`pipeline.tile_grid.place_from_record`); one that cannot be placed is left out."""
+    from pipeline.tile_grid import OK, place_from_record, tiles_from_record
+
+    keys = {(tile["well"], tile["timepoint"]) for tile in record.get("tiles") or ()}
+    for well, tp in sorted(keys):
+        try:
+            found = tiles_from_record(record, well, tp)
+            if found is None:
+                continue
+            tiles, size, pixel, overlap = found
+            plan = place_from_record(tiles, tile_size_px=size, pixel_size_um=pixel, declared_overlap_percent=overlap)
+        except (KeyError, TypeError):
+            continue                        # a timepoint that states no tile size or pixel size places nothing
+        if plan.status == OK:
+            yield plan, size, pixel
+
+
+def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVolumeCost | None:
+    """What segmenting *record*'s nanowells in a Whole volume run of *planes* planes costs under the form's *opts*, or ``None``
+    when the record does not place its tiles or says too little (no pixel size, no format). Reads no image.
+
+    The nanowells a run measures are every site of the array the tiles cover, those on a seam included (each is
+    segmented from a seam tile blended from the tiles that cover it, ``pipeline.nanowell_seams``): ``total`` of
+    :func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's own ``ownership_report``, per placed (well,
+    timepoint). Native 3-D Cellpose takes the slower of ``NATIVE_3D_SECONDS_PER_TILE`` for each of ``cellpose_3d_tiles`` network tiles of one crop (:func:`pipeline.nanowell_measure.crop_side_px`); under
+    ``--nanowell_segment_scope tile`` it segments each whole tile instead, and the tile is the unit: every placed tile, and every seam tile the run blends
+    for the sites on a seam (:func:`pipeline.nanowell_seams.seam_tile_estimate`). Plane stitching (no Z step to
+    work an anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of
+    plane. The method and anisotropy are the run's own (``plan_volume``)."""
+    from pipeline.nanowell_run import plate_pitch_diameter
+    from pipeline.nanowell_measure import crop_side_px
+    from pipeline.nanowell_seams import seam_surround_um, seam_tile_estimate
+    from pipeline.tile_grid import seam_site_estimate
+    from pipeline.zstack_volume import (
+        NATIVE_3D_SECONDS_PER_TILE, STITCHED_SECONDS_PER_MEGAPIXEL_PLANE, VOLUME_GPU_PEAK_BYTES, cellpose_3d_tiles, plan_volume,
+        volume_args)
+
+    try:
+        pitch, diameter = plate_pitch_diameter(str(opts.get("nanowell_format") or ""), opts.get("nanowell_pitch_um"),
+                                               opts.get("nanowell_diameter_um"))
+        cell_um = float(str(opts.get("nanowell_cell_diameter_um") or 15.0))
+        margin = float(str(opts.get("nanowell_margin_um") or "").strip() or diameter / 10)
+    except (KeyError, ValueError):
+        return None
+    scope = "tile" if str(opts.get("nanowell_segment_scope") or "") == "tile" else "nanowells"
+    plans = list(_placed_plans(record))
+    if not plans or planes < 1:
+        return None
+    plan = plan_volume(volume_args(opts), record, depth=None)
+    native = plan.volume_method == "3d" and plan.scale.anisotropy is not None
+    resize = str(opts.get("nanowell_resize") or "cell").strip() != "none"
+    units = tiles = seam_total = 0
+    seconds = 0.0
+    for placed, size, pixel in plans:
+        cell_px = cell_um / float(pixel["x"]) if resize else 0.0
+        if scope == "tile":
+            # Every real tile is segmented whole, and so is every seam tile the run blends for the sites on a seam.
+            surround = seam_surround_um(diameter, pitch, float(pixel["x"]))
+            rows, cols = int(size["y"]), int(size["x"])
+            seam = seam_tile_estimate(placed, pitch, diameter, margin, surround)
+            count = len(placed.placements) + seam
+            seam_total += seam
+        else:
+            _seams, total = seam_site_estimate(placed, pitch, diameter, margin)
+            rows = cols = crop_side_px(diameter / 2, float(pixel["x"]))
+            count = total
+        per_unit = (NATIVE_3D_SECONDS_PER_TILE[1] * cellpose_3d_tiles(planes, rows, cols, plan.scale.anisotropy, cell_px) if native
+                    else STITCHED_SECONDS_PER_MEGAPIXEL_PLANE[1] * planes * rows * cols / 1e6)
+        seconds += per_unit * count
+        units += count
+        tiles = max(tiles, len(placed.placements))
+    if not units:
+        return None
+    return NanowellVolumeCost(
+        seconds=seconds, gpu_bytes=VOLUME_GPU_PEAK_BYTES[volume_gpu_key(native, scope)], wells=len({tile["well"] for tile in record["tiles"]}), tiles=tiles, planes=planes,
+        timepoints=len({tile["timepoint"] for tile in record["tiles"]}), crops=units, scope=scope, native_3d=native, seam_tiles=seam_total)
+

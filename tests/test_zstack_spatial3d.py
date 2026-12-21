@@ -1,4 +1,4 @@
-"""Spatial in three dimensions (Z-stack tracker V7, ruling Q57): a whole-volume dataset's cells placed in space, in µm.
+"""Spatial in three dimensions: a whole-volume dataset's cells placed in space, in µm.
 
 Distances, nearest neighbours, local density and colonies use X, Y and Z; Ripley's L, hull areas and the radial profile
 stay in X and Y. The pure compute is tested on fixtures where the 2-D and the 3-D answers differ; the rest drives the
@@ -31,7 +31,7 @@ def _px_row(point_um) -> tuple[float, float, float]:
 
 
 def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixel=(X_UM, Y_UM), block_pixel=X_UM,
-                         handling: str = "volume", kept=None, page0_wells=()):
+                         handling: str = "volume", kept=None, page0_wells=(), acquired=None, block_z_step="as_z_step"):
     """The mini dataset with well A01 holding *cells* (``(fov, col, row, z_um)``, one timepoint) and a sidecar whose
     ``z`` block says *handling*. With no *z_step* the Z column is the plane index, as a run with no step writes it."""
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -48,7 +48,8 @@ def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixe
     rows["centroid_z_um" if z_step is not None else "centroid_z_index"] = [float(c[3]) for c in cells]
     rows.to_csv(path / "mini_A01.csv", index=False)
     info = json.loads((path / "pipeline_info.json").read_text())
-    block = {"handling": handling, "planes_total": 5, "z_step_um": z_step, "pixel_size_um": block_pixel,
+    block = {"handling": handling, "planes_total": 5, "z_step_um": z_step if block_z_step == "as_z_step" else block_z_step,
+             "pixel_size_um": block_pixel,
              "page0_wells": list(page0_wells)}
     info["z"] = block
     (path / "pipeline_info.json").write_text(json.dumps(info))
@@ -59,6 +60,8 @@ def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixe
         if kept is not None:
             stamp["z_planes"] = 5
             stamp["z_plane_indices_kept"] = list(kept)
+        if acquired is not None:
+            stamp["z_step_acquired_um"] = acquired       # the source's own spacing, per original plane index
         record["timepoints"] = {"0h": stamp}
         record["source_files"] = ["source.czi"]
         record["tiles"] = [dict(well="A01", field="1", timepoint="0h", mosaic_xy_px=[2, 3], stage_xy_um=None,
@@ -251,6 +254,20 @@ def test_the_cell_export_names_the_3d_columns(page):
 # ── when the control is offered, and when it cannot be used ──────────────────────────────────────────────────────
 
 
+def _tracking_scales(path, tmp_path):
+    """What the tracking step reads from the dataset's own acquisition record, put beside an input archive as the step finds it."""
+    from pipeline import tracking as trk
+    from review.domain.acquisition_time import read_acquisition_record
+    from util.acquisition_record import write_record_file
+
+    record = read_acquisition_record(path)[0]
+    assert record is not None
+    folder = tmp_path / "tracking_input"
+    folder.mkdir(exist_ok=True)
+    write_record_file(folder / "acquisition.json", record)
+    return trk.well_scales(folder / "A01.zip", ["0h"], volume=True)
+
+
 def _page_on(qtbot, tmp_path, **kwargs):
     from tests._minimal_shell import build_page
 
@@ -288,14 +305,40 @@ def test_distances_shows_only_on_a_volume_dataset_and_is_disabled_without_a_step
         "3-D distances need the Z step and the pixel size, which are not recorded.")
 
 
-def test_an_unevenly_cut_volume_is_disabled_with_its_reason_and_computes_in_2d(qtbot, tmp_path):
-    ctx, window = _page_on(qtbot, tmp_path, kept=[0, 1, 4])                  # spaced 1 and then 3 planes
+def test_an_unevenly_cut_volume_is_placed_in_3d_when_the_record_states_its_step(qtbot, tmp_path):
+    """The record's acquired step is per original plane index, so planes 1, 2 and 5 (spaced 1 and then 3) still have
+    micrometres, as the cell table's ``centroid_z_um`` and the tracking record say for the same dataset."""
+    from review.features.spatial import distances_compute as sp_dist
+
+    path = write_volume_dataset(tmp_path, _three_cells(), kept=[0, 1, 4], acquired=2.0,
+                                 block_z_step=None,                 # nothing typed: only the record states a step
+                                 record_pixel=(X_UM, X_UM))      # square: the tracking step needs one size
+    from tests._minimal_shell import build_page
+
+    ctx, window, _frame, _bands = build_page(qtbot, "Spatial", path)
+    ctx.state.selection.selected_wells = {"A01"}
     seg = ctx.widgets.get("_sp_distances_seg")
-    assert seg.isVisibleTo(window) and not seg.isEnabled()
-    assert seg.toolTip().endswith("3-D distances need one Z step, and the planes kept are not evenly spaced.")
+    assert seg.isVisibleTo(window) and seg.isEnabled()
+    found = sp_dist.dataset_distances(ctx)
+    assert found.available and found.reason is None
     payload = _payload(ctx)
-    assert payload["distances"] == "2d" and payload["unit"] == "px" and "error" not in payload
-    assert payload["nnd"][0] == pytest.approx(4.0)
+    assert payload["distances"] == "3d" and "error" not in payload
+    scales = _tracking_scales(path, tmp_path)                                  # the tracking step, same record
+    assert scales["um_per_plane_index"] == 2.0 and scales["distances_3d_reason"] == found.reason
+
+
+def test_an_unevenly_cut_volume_with_no_recorded_step_has_the_same_reason_on_the_page_and_in_the_tracking_record(qtbot, tmp_path):
+    from review.features.spatial import distances_compute as sp_dist
+    from tests._minimal_shell import build_page
+
+    path = write_volume_dataset(tmp_path, _three_cells(), kept=[0, 1, 4], record_pixel=(X_UM, X_UM))   # typed 2.0, none recorded
+    ctx, window, _frame, _bands = build_page(qtbot, "Spatial", path)
+    ctx.state.selection.selected_wells = {"A01"}
+    seg = ctx.widgets.get("_sp_distances_seg")
+    assert seg.isVisibleTo(window) and not seg.isEnabled()                       # no one number divides a typed step
+    assert seg.toolTip().endswith("3-D distances need the Z step, which is not recorded.")
+    assert _payload(ctx)["distances"] == "2d"
+    assert _tracking_scales(path, tmp_path)["distances_3d_reason"] == sp_dist.dataset_distances(ctx).reason
     even, _w = _page_on(qtbot, tmp_path / "even", kept=[0, 2, 4])             # one step of two planes: fine
     assert even.widgets.get("_sp_distances_seg").isEnabled()
 

@@ -62,12 +62,19 @@ STALE_LEAD = "The corrections are out of date."
 class MaskPaint:
     """One cell's returned pixels: ``cell`` (its final label), ``rle`` (``review.domain.mask_edits.encode_rle`` of them)
     and, for a new cell, whether its label had to be chosen here (``renumbered``) and the value the return held
-    (``returned``, a node id)."""
+    (``returned``, a node id). A volume's cell carries ``planes`` and ``cleared`` instead of one ``rle``."""
 
     cell: Cell
     rle: tuple[int, ...]
     returned: int = 0
     renumbered: bool = False
+    #: A whole-volume field's cell is drawn plane by plane (``rle`` is then empty): ``(plane_index, rle)`` of each plane
+    #: whose pixels of the cell differ from the sent ones and still hold some, ``plane_index`` the **acquisition** plane
+    #: (``review.domain.mask_edits`` addresses a pixel operation by it), and ``cleared``, the planes the cell was on and the return
+    #: took it off. ``by_plane`` says the cell is a volume's (both may then be empty); all three are unset for a 2-D field.
+    planes: tuple[tuple[int, tuple[int, ...]], ...] = ()
+    cleared: tuple[int, ...] = ()
+    by_plane: bool = False
 
 
 @dataclass(frozen=True)
@@ -165,9 +172,28 @@ def _new_label(
     return mask_domain.next_label(sent_frame, [*mask_ops, *assigned], fov, token)
 
 
+def _planes_of(
+    returned_cell: np.ndarray, sent_cell: np.ndarray | None, plane_indices: Sequence[int]
+) -> tuple[tuple[tuple[int, tuple[int, ...]], ...], tuple[int, ...]]:
+    """``(planes, cleared)`` of one cell of a ``ZYX`` stack: *returned_cell* and *sent_cell* are the boolean ZYX masks of its
+    returned and its sent pixels (``None``: it was not sent). A plane whose page is unchanged is left out; one that is
+    changed and still holds the cell is ``(plane_index, rle of its page)``; one that held it and does not now is cleared."""
+    drawn: list[tuple[int, tuple[int, ...]]] = []
+    cleared: list[int] = []
+    for z, plane in enumerate(plane_indices):
+        page = returned_cell[z]
+        if sent_cell is not None and np.array_equal(page, sent_cell[z]):
+            continue
+        if page.any():
+            drawn.append((int(plane), tuple(mask_domain.encode_rle(page))))
+        else:
+            cleared.append(int(plane))
+    return tuple(drawn), tuple(cleared)
+
+
 def _diff_masks(
     sent_labels: np.ndarray, returned_labels: np.ndarray, *, fov: str, timepoints: Sequence[str], base: int,
-    mask_ops: Sequence[Mapping],
+    mask_ops: Sequence[Mapping], plane_indices: Sequence[int] | None = None,
 ) -> _Masks:
     found = _Masks(set(), set(), [], {}, set())
     for t in range(returned_labels.shape[0]):
@@ -188,15 +214,32 @@ def _diff_masks(
             label = _new_label(value - offset, base, taken, sent_frame, mask_ops, fov, token, assigned)
             taken.add(label)
             assigned.append({"fov": fov, "timepoint": token, "label": label})
-            rle = tuple(mask_domain.encode_rle(returned_frame == value))
-            found.added[(t, value)] = MaskPaint((fov, token, label), rle, value, label != value - offset)
+            renumbered = label != value - offset
+            if returned_frame.ndim == 3:
+                planes, _cleared = _planes_of(returned_frame == value, None, _planes(returned_frame, plane_indices))
+                found.added[(t, value)] = MaskPaint((fov, token, label), (), value, renumbered, planes, (), True)
+            else:
+                rle = tuple(mask_domain.encode_rle(returned_frame == value))
+                found.added[(t, value)] = MaskPaint((fov, token, label), rle, value, renumbered)
     return found
 
 
-def _paint_of(node: int, returned_labels: np.ndarray, *, fov: str, timepoints: Sequence[str], base: int) -> MaskPaint:
+def _planes(frame: np.ndarray, plane_indices: Sequence[int] | None) -> Sequence[int]:
+    """The acquisition plane of each page of a ``ZYX`` *frame*: *plane_indices*, ``range(Z)`` when the bundle names none."""
+    return range(frame.shape[0]) if plane_indices is None else plane_indices
+
+
+def _paint_of(
+    node: int, sent_labels: np.ndarray, returned_labels: np.ndarray, *, fov: str, timepoints: Sequence[str], base: int,
+    plane_indices: Sequence[int] | None = None,
+) -> MaskPaint:
     t, label = divmod(node, base)
     frame = np.asarray(returned_labels[t])
-    return MaskPaint((fov, _token(timepoints, t), label), tuple(mask_domain.encode_rle(frame == node)), node)
+    cell = (fov, _token(timepoints, t), label)
+    if frame.ndim == 3:
+        planes, cleared = _planes_of(frame == node, np.asarray(sent_labels[t]) == label, _planes(frame, plane_indices))
+        return MaskPaint(cell, (), node, False, planes, cleared, True)
+    return MaskPaint(cell, tuple(mask_domain.encode_rle(frame == node)), node)
 
 
 def compare(
@@ -210,11 +253,13 @@ def compare(
     timepoints: Sequence[str],
     node_id_base: int,
     mask_ops: Sequence[Mapping] = (),
+    plane_indices: Sequence[int] | None = None,
 ) -> Comparison:
     """What the returned tracks and masks change, against what was sent (decisions 8 and 9).
 
     *sent* is the bundle's ``links.csv`` and *returned* the return's (``node_id``, ``t``, ``parent_node_id``); the
-    label stacks are ``(T, Y, X)``, the sent one (the bundle's own ``labels.tif``) holding ``nucleus_id`` values and the
+    label stacks are ``(T, Y, X)`` (``(T, Z, Y, X)`` for a whole-volume field, *plane_indices* then naming the acquisition
+    plane of each ``Z`` position, ``range(Z)`` when ``None``), the sent one (the bundle's own ``labels.tif``) holding ``nucleus_id`` values and the
     returned one node ids. *mask_ops* are the well's saved mask operations, which only the choice of a new cell's label
     reads. *well* is only for the sentence of a rejection. Raises
     :class:`~review.features.tracking.bundle_compute.ReturnRejected` for a node given two parents.
@@ -223,7 +268,8 @@ def compare(
     _reject_two_parents(returned, well=well, fov=fov, timepoints=timepoints, base=base)
     sent_nodes, returned_nodes = _node_ids(sent), _node_ids(returned)
     sent_parent, returned_parent = _parent_map(sent), _parent_map(returned)
-    masks = _diff_masks(sent_labels, returned_labels, fov=fov, timepoints=timepoints, base=base, mask_ops=mask_ops)
+    masks = _diff_masks(sent_labels, returned_labels, fov=fov, timepoints=timepoints, base=base, mask_ops=mask_ops,
+                        plane_indices=plane_indices)
 
     def cell_of_sent(node: int) -> Cell:
         return (fov, _token(timepoints, node // base), node % base)
@@ -276,8 +322,8 @@ def compare(
         cuts=tuple(cell(n) for n in cuts),
         links=tuple((cell(p), cell(c)) for p, c in links),
         mask_erased=tuple(cell_of_sent(n) for n in sorted(masks.erased)),
-        mask_redrawn=tuple(_paint_of(n, returned_labels, fov=fov, timepoints=timepoints, base=base)
-                           for n in sorted(masks.redrawn)),
+        mask_redrawn=tuple(_paint_of(n, sent_labels, returned_labels, fov=fov, timepoints=timepoints, base=base,
+                                     plane_indices=plane_indices) for n in sorted(masks.redrawn)),
         mask_added=tuple(masks.added[key] for key in sorted(masks.added)),
         links_not_importable=not_importable,
         reparented=tuple(cell(n) for n in reparented),
@@ -310,7 +356,12 @@ def to_ops(
         return {"fov": cell[0], "timepoint": cell[1], "label": cell[2]}
 
     ops: list[dict] = [stamp({"op": "delete", **at(cell)}, cell) for cell in c.mask_erased]
-    ops += [stamp({"op": "paint", **at(p.cell), "rle": list(p.rle)}, p.cell) for p in (*c.mask_redrawn, *c.mask_added)]
+    painted = (*c.mask_redrawn, *c.mask_added)
+    # A volume's cell is one paint per plane that changed, each naming its plane (the acquisition index), in ascending plane
+    # order so a cell that grows is joined to itself at every step; the planes it left follow as a delete of that plane.
+    ops += [stamp({"op": "paint", **at(p.cell), "rle": list(rle), **({"plane_index": plane} if p.by_plane else {})}, p.cell)
+            for p in painted for plane, rle in (p.planes if p.by_plane else ((None, p.rle),))]
+    ops += [stamp({"op": "delete", **at(p.cell), "plane_index": plane}, p.cell) for p in painted for plane in p.cleared]
     ops += [stamp({"op": "delete", "cell": list(cell)}, cell) for cell in c.deletes]
     ops += [stamp({"op": "cut", "cell": list(cell)}, cell) for cell in c.cuts]
     ops += [stamp({"op": "cut", "cell": list(cell)}, cell) for cell in c.reparented]
@@ -450,6 +501,14 @@ def _recorded_ids(manifest: Mapping) -> EditIds | None:
     return frozenset(i for i in track if isinstance(i, str)), frozenset(i for i in mask if isinstance(i, str))
 
 
+def _plane_indices_of(manifest: Mapping) -> tuple[int, ...] | None:
+    """The acquisition plane of each Z position of a volume bundle (``plane_indices``), ``None`` for a 2-D one."""
+    planes = manifest.get("plane_indices")
+    if isinstance(planes, list) and planes and all(isinstance(i, int) and not isinstance(i, bool) for i in planes):
+        return tuple(planes)
+    return None
+
+
 def load_and_compare(
     bundle: Path, returned: bundle_compute.Returned | None, *, well: str, mask_ops: Sequence[Mapping] = (),
     current_ids: EditIds | None = None,
@@ -481,8 +540,12 @@ def load_and_compare(
         dtype={"node_id": "Int64", "t": "Int64", "parent_node_id": "Int64"}, encoding="utf-8",
     )
     sent_labels = np.asarray(tifffile.imread(bundle / bundle_compute.LABELS_FILE))
-    if sent_labels.ndim == 2:
-        sent_labels = sent_labels[np.newaxis]
+    plane_indices = _plane_indices_of(manifest)
+    try:
+        sent_labels = bundle_compute.as_stack(sent_labels, bundle_compute._sent_shape(manifest))
+    except ValueError:      # a manifest that does not state its size: a lone frame is the one timepoint it is
+        if sent_labels.ndim == 2:
+            sent_labels = sent_labels[np.newaxis]
     try:
         back = returned if returned is not None else bundle_compute.read_returned(bundle)
         if back is None:
@@ -492,7 +555,7 @@ def load_and_compare(
             if since is not None:
                 return Offer(None, frames, since, stale=True, sent_ids=recorded)
         comparison = compare(sent, back.links, sent_labels, back.labels, well=well, fov=fov,
-                             timepoints=timepoints, node_id_base=base, mask_ops=mask_ops)
+                             timepoints=timepoints, node_id_base=base, mask_ops=mask_ops, plane_indices=plane_indices)
     except ReturnRejected as err:
         return Offer(None, frames, str(err))
     return Offer(comparison, frames, sent_ids=recorded)

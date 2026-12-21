@@ -6,7 +6,7 @@ datasets that carry data for the pages they cover, select the wells, and configu
 pages whose content depends on a choice the user makes (comparison groups, feature
 columns, a generated gallery). :func:`prepare` does that when the tour reaches a page.
 
-Six datasets, because no single one carries everything:
+Seven datasets, because no single one carries everything:
 
 * ``mini`` — four wells, three timepoints, two fluorescent channels, per-cell shape features (so
   Spatial and Multivariate have columns) and an smFISH spot-count column, no images;
@@ -14,6 +14,9 @@ Six datasets, because no single one carries everything:
 * ``images`` — two wells of real TIFFs with segmentation labels, for the Image Browser;
 * ``tracked`` — two wells of tracked cells with their images (``tests/fixtures/tracked_dataset.py``), for the
   Tracking page's five views and its track viewer;
+* ``tracked-volume`` — ``tracked`` as a whole-volume run (``depth=``, five planes, its ``z`` block written by
+  ``pipeline.zstack_record.z_block_for_run``), so the Tracking film has a Z bar and the image pages stacked labels;
+  the tour presses ``.`` on the film's bar (``tests/_page_tour.py``);
 * ``stacks`` — the ``images`` plate with every ``in/`` member an eleven-plane Z stack and the run recorded as max
   projection (:func:`image_plate` with ``planes=``), so the Z bar, the chip and the look-only states are on the pages
   that host them; the tour presses ``.`` on each (``tests/_page_tour.py``);
@@ -34,7 +37,15 @@ from pathlib import Path
 from tests._track_build import in_this_build
 
 #: ``tracked`` exists for the Tracking page alone, so a build without the feature does not render it.
-DATASETS = ("mini", "nanowell", "images", "stacks", "cho") + (("tracked",) if in_this_build() else ())
+DATASETS = ("mini", "nanowell", "images", "stacks", "cho") + (("tracked", "tracked-volume") if in_this_build() else ())
+
+#: The datasets that carry tracks, for the Tracking page and its film: the 2-D one and the whole-volume one.
+TRACKED_KINDS = ("tracked", "tracked-volume")
+
+#: The depth of the ``tracked-volume`` dataset (``tests/fixtures/tracked_dataset.py``'s ``depth=``) and the readout its
+#: tour stop reads: the film opens on the middle page (page 3 of 5, measured) and ``.`` steps it to page 4.
+TRACKED_VOLUME_PLANES = 5
+TRACKED_VOLUME_READOUT = f"4 / {TRACKED_VOLUME_PLANES}"
 
 #: The depth of the ``stacks`` dataset's members, and the readout its tour stops press ``.`` to reach (plane 2 of 11).
 STACK_PLANES = 11
@@ -45,7 +56,7 @@ CHO_PLANES = 5
 CHO_READOUT = f"2 / {CHO_PLANES}"
 
 #: The datasets whose members are Z stacks, with the readout the tour's pressed stop reads on each.
-STACK_READOUTS = {"stacks": STACK_READOUT, "cho": CHO_READOUT}
+STACK_READOUTS = {"stacks": STACK_READOUT, "cho": CHO_READOUT, "tracked-volume": TRACKED_VOLUME_READOUT}
 
 
 def build(kind: str, root: Path) -> tuple[Path, set[str]]:
@@ -72,6 +83,12 @@ def build(kind: str, root: Path) -> tuple[Path, set[str]]:
 
         wells = ("A01", "A02")
         return build_tracked_dataset(root / "tracked", wells=wells, copies={}, with_images=True).out_dir, set(wells)
+    if kind == "tracked-volume":
+        from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+        wells = ("A01", "A02")
+        return build_tracked_dataset(root / "tracked-volume", wells=wells, copies={}, with_images=True, pixel_size_um=0.75,
+                                     depth=TRACKED_VOLUME_PLANES, z_step_um=1.0).out_dir, set(wells)
     raise ValueError(kind)
 
 
@@ -313,7 +330,7 @@ def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
              "y_col": "area", "name": "Gate 2", "wells": []}]
         cg.use_scatter_gates, cg.gating_choices = True, {"Gate 1"}
         refresh(ctx)
-    elif kind == "tracked" and page.startswith("Tracking/"):
+    elif kind in TRACKED_KINDS and page.startswith("Tracking/"):
         # The viewer is in the inspector's Detail tab, and shows nothing until a track is focused (decision 17).
         import time
 

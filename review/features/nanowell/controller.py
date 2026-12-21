@@ -29,7 +29,8 @@ from review.domain.size_classes import SizeClassRule, classify_rows
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
 from review.features.nanowell import views_compute as vc
 from review.features.nanowell.distribution_compute import (
-    METRICS, PER_NANOWELL, TIME, WELLS, distribution_model, match_channel, metric_column, metric_label,
+    METRICS, PER_NANOWELL, TIME, VOLUME_ONLY, WELLS, distribution_model, is_volume, match_channel, metric_column,
+    metric_label, volume_of,
 )
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import z_bar_compute as zbc
@@ -96,6 +97,7 @@ def load_into(state, data_dir) -> None:
     for problem in data.problems:
         log.warning("Nanowells: %s", problem)
     state.data = data
+    zbc.open_on(state)
     state.metrics = site_metrics(data, state.baseline, focus=state.rim_focus_rule())
     state.loaded_for = (str(data_dir), state.baseline)     # what the page's own load records (roll-up review X16)
     state.focus_for = state.rim_focus_rule().key()
@@ -438,7 +440,7 @@ def _metrics_of(data, baseline: str, gate=None, focus=None, ungated=None) -> pd.
         return pd.DataFrame(columns=["well", "timepoint", "nw_q", "nw_r", "state"])
     metrics = site_metrics(data, baseline, gate, focus)
     if ungated is not None:
-        columns = [c for c in metric_kinds(data.channels) if c != "occupancy_class"]
+        columns = [c for c in metric_kinds(data.channels, is_volume(data)) if c != "occupancy_class"]
         metrics = ss.with_gate_values(metrics, site_metrics(data, baseline, ungated, focus), columns)
     return metrics
 
@@ -642,6 +644,7 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
         if request != st.request:
             return                                       # a newer request has been made; this one is stale
         st.data, st.metrics, st.load_error = data, metrics, error
+        zbc.open_on(st)                                  # a whole-volume run opens on a plane, not on an As measured it lacks
         st.gate, (st.gated_for, st.focus_for) = gate, version
         st.loaded_for, st.computing, st.load_progress = key, False, None
         if st.parts_for == key[0]:
@@ -735,7 +738,8 @@ def _redraw(ctx) -> None:
     set_pref_scope(ctx, fig, "" if st.view == "distribution" else st.view)
     if st.loaded_for is not None and (st.loaded_for[1] != st.baseline or stale_focus):
         return                                           # the right metrics are on their way
-    metric, channel, note = resolve_metric(st.view, st.metric, page_channel_name(ctx), st.data.channels)
+    metric, channel, note = resolve_metric(st.view, st.metric, page_channel_name(ctx), st.data.channels,
+                                        is_volume(st.data))
     note = " ".join(filter(None, [note, excluded_note(ctx), cg.note(st.gate),
                                   rfc.note(st.metrics, st.rim_focus_rule(), page_wells(ctx))]))
     well = page_well(ctx)
@@ -823,11 +827,17 @@ def _draw_identity_page(ctx, st, fig, canvas, *, well: str, note: str = "") -> N
 _CHANNEL_METRICS = ("brightness", "signal", "brightness_fc", "signal_fc")
 
 
-def resolve_metric(view: str, metric: str, active_channel, channels) -> tuple[str, str | None, str]:
+def resolve_metric(view: str, metric: str, active_channel, channels,
+                   volume: bool = False) -> tuple[str, str | None, str]:
     """The metric drawn, the shared channel spelled as the data spells it, and a note when the chosen metric
-    cannot be drawn: a channel metric with no site intensities for the shared channel, or a metric with one
-    value per nanowell on Trajectories, which draws values over time. The page and Batch Export both ask."""
+    cannot be drawn: a channel metric with no site intensities for the shared channel, a metric with one
+    value per nanowell on Trajectories, which draws values over time, or a metric only a whole-volume run measures
+    on a dataset that is not one (*volume* False: a choice kept from another dataset). The page and Batch Export
+    both ask."""
     channel = match_channel(active_channel, channels)
+    if metric in VOLUME_ONLY and not volume:
+        return "n", None, (f"{METRICS[metric][0]} is measured only in a whole-volume run, so {METRICS['n'][0]} is "
+                           f"shown.")
     if view == "trajectories" and metric in PER_NANOWELL:
         return "n", None, (f"{METRICS[metric][0]} has one value per nanowell, not one per timepoint, so "
                            f"Trajectories shows Cell count.")
@@ -1177,7 +1187,7 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                                baseline=baseline, cohort=cohort, responding_above=responding_above,
                                moving=moving, baseline_moving=baseline_moving, moving_centred=moving_centred,
                                decoration=decoration,
-                               sizes=sizes)
+                               sizes=sizes, volume=volume_of(data))
     model.starting = subset.start_bounds()
     z_note = z_sentence(data, channel)
     if z_note:
@@ -1224,7 +1234,8 @@ def _compose_statistics(fig, metrics, data, *, groups: dict, metric: str, channe
     model = distribution_model(metrics, metric, channels=data.channels, backgrounds=data.fluor_backgrounds,
                                channel=channel, axis=WELLS, groups=groups, timepoint=timepoint,
                                time_source=data.time_source, baseline=baseline, cohort=cohort, moving=moving,
-                               baseline_moving=baseline_moving, moving_centred=moving_centred, sizes=sizes)
+                               baseline_moving=baseline_moving, moving_centred=moving_centred, sizes=sizes,
+                               volume=volume_of(data))
     if model.empty:            # the window left nothing to compare: say why, as Distribution does, not "n = 0"
         render_message(fig, model.empty, gid="nw-moving-empty")
         return None
@@ -1325,7 +1336,8 @@ def _named(text: str, sizes) -> str:
 def _label(metric: str, channel: str | None, data=None, sizes=None) -> str:
     """*metric*'s axis label, naming what the shown wells' fluorescence was measured above (``background_compute``)
     and the size classes by the user's labels (*sizes*, a ``SizeClassRule``)."""
-    return metric_label(metric, channel, list(getattr(data, "fluor_backgrounds", {}).values()), sizes)
+    return metric_label(metric, channel, list(getattr(data, "fluor_backgrounds", {}).values()), sizes,
+                        volume_of(data))
 
 
 def page_wells(ctx) -> list[str]:
@@ -3127,7 +3139,8 @@ def drawn_metric_column(ctx) -> str | None:
     st = _state(ctx)
     if st is None or st.data is None:
         return None
-    metric, channel, _note = resolve_metric(st.view, st.metric, page_channel_name(ctx), st.data.channels)
+    metric, channel, _note = resolve_metric(st.view, st.metric, page_channel_name(ctx), st.data.channels,
+                                        is_volume(st.data))
     return metric_column(metric, channel)
 
 

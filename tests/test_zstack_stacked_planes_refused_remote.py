@@ -1,4 +1,4 @@
-"""Remote staging refuses an archive of one file per Z-plane before anything is uploaded (tracker row S3).
+"""Remote staging refuses an archive of one file per Z-plane before anything is uploaded.
 
 The sentence is the pipeline's and the Analyze planner's (``pipeline.input_layout.planes_as_files_sentence``): a remote
 run would otherwise upload every plane and then be refused by the pipeline on the cluster.

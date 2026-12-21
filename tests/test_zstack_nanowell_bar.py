@@ -1,4 +1,4 @@
-"""The Nanowells page's Z bar: a look through the stack the wells were located on (tracker N9). Builds the real page.
+"""The Nanowells page's Z bar: a look through the stack the wells were located on. Builds the real page.
 
 The bar is the page's **display** control. It changes which plane of each raw tile the Array view's *Full resolution* layer
 draws, it is the page's own view (``NanowellState.z_view``, never the one the three single-frame viewers share), and the
@@ -25,7 +25,7 @@ from review.domain.z_view import ZView, nanowell_chip_text  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
 from tests.test_nanowell_full_montage import PHASE as PHASE_TOKEN  # noqa: E402
 from tests.test_nanowell_full_montage import SIDE as TILE_SIDE  # noqa: E402
-from tests.test_nanowell_full_montage import VALUES, _full, montage_page  # noqa: E402,F401  (the page fixture)
+from tests.test_nanowell_full_montage import VALUES, _full, montage_page, write_montage_dataset  # noqa: E402,F401
 
 LOCATED_PLANE = 2
 Z_MAX = {"handling": "max", "planes_total": 3, "plane_indices": [0, 1, 2], "plane_index": None}
@@ -54,17 +54,42 @@ def _write_tiles(in_dir, pages: int) -> None:
                 zf.writestr(f"exp-GFP-A01-{tile}-{tp}.tif", _stack(tile, "GFP", pages=pages))
 
 
-@pytest.fixture
-def stack_page(montage_page):
-    """The montage page, its raw tiles rewritten as three-plane phase and GFP stacks and its run recorded as ``max``."""
-    ctx, in_dir = montage_page
+def write_stack_dataset(tmp_path, z_block=None, located=LOCATED_PLANE):
+    """The montage dataset as a run of three-plane tiles, as the pipeline records it on disk (``record_z_block``): a ``max``
+    run located on plane 2 unless *z_block* and *located* say another (a whole-volume run's, say): ``(output folder, in
+    folder)``. The full-app tests load it into a real ``ReviewApp``."""
+    from tests._nanowell_stack import record_z_block
+
+    out, in_dir = write_montage_dataset(tmp_path)
+    _write_tiles(in_dir, 3)
+    record_z_block(out, Z_MAX if z_block is None else z_block, located)
+    return out, in_dir
+
+
+def _record_and_reload(montage, z_block, located):
+    """The montage page's dataset rewritten as three-plane tiles of a run recorded as *z_block*, located on *located*, and the
+    page's own load run again, so the view it opens on is the page's decision."""
+    from pathlib import Path
+
+    from tests._nanowell_stack import record_z_block
+
+    ctx, in_dir = montage
     st = ctx.state.feature_slice("nanowell")
     _write_tiles(in_dir, 3)
-    st.data.z_block = dict(Z_MAX)
-    for block in st.data.grids["A01"].values():
-        for tile in block.get("tiles") or []:
-            tile["geometry_plane_index"] = LOCATED_PLANE
-    nwc._call(ctx, "_nw_refresh_controls")
+    record_z_block(Path(st.loaded_for[0]), z_block, located)
+    nwc.nw_on_dataset_loaded(ctx)
+    return ctx
+
+
+@pytest.fixture
+def stack_page(montage_page, qtbot):
+    """The montage page, its raw tiles rewritten as three-plane phase and GFP stacks and its run recorded as ``max``."""
+    from tests.test_nanowell_page import _loaded
+
+    ctx = _record_and_reload(montage_page, Z_MAX, LOCATED_PLANE)
+    _loaded(qtbot, ctx)
+    nwc.set_view(ctx, "array")
+    nwc.set_timepoint(ctx, "t_a")
     return ctx
 
 
@@ -248,8 +273,11 @@ def test_the_chip_words_every_handling_and_a_cut_dataset():
     assert nanowell_chip_text(view, {"handling": None}, "GFP") == "" == nanowell_chip_text(ZView("plane", 1), {}, "")
     assert nanowell_chip_text(view, {"handling": None}, "GFP", depth=1) == ""
     assert nanowell_chip_text(view, {}, "GFP", depth=11) == "As measured · plane 1 of 11"      # a stack from before the z block
-    with pytest.raises(NotImplementedError):
-        nanowell_chip_text(view, {"handling": "volume", "planes_total": 11}, "GFP")
+    volume = {"handling": "volume", "planes_total": 11, "plane_indices": list(range(11))}
+    with pytest.raises(NotImplementedError):                      # a volume has no single measured image to word
+        nanowell_chip_text(view, volume, "GFP")
+    assert nanowell_chip_text(ZView("plane", 2), volume, "GFP") == located + "GFP, plane 3 of 11 \u00b7 measured as a whole volume"
+    assert nanowell_chip_text(ZView("max"), volume, "") == located + "phase, max of 11 planes \u00b7 measured as a whole volume"
 
 
 def test_a_look_marks_the_hover_values_as_the_run_s(stack_page, qtbot):
@@ -304,3 +332,120 @@ def test_the_view_is_never_saved(stack_page, qtbot):
     assert st.z_view == ZView("plane", 1)
     assert json.dumps(snapshot_nanowell(ctx), default=str, sort_keys=True) == at_measured
     assert at_measured != "{}"
+
+
+# ── a whole-volume run: no single measured image, so the page opens on a plane and has no As measured ──────────
+Z_VOLUME = {"handling": "volume", "planes_total": 3, "plane_indices": [0, 1, 2]}
+#: Where each tile's wells were located, none of them the middle plane the page opens on, and not all the same plane.
+VOLUME_LOCATED = {"F0": 0, "F1": 2, "F2": 0, "F3": 2}
+VOLUME_CHIP = "Located on phase, best-focus plane \u00b7 showing GFP, plane {plane} of 3 \u00b7 measured as a whole volume"
+
+
+@pytest.fixture
+def volume_page(montage_page, qtbot):
+    """The montage page loaded again from a dataset on disk whose run recorded ``handling: volume`` over three-plane tiles
+    (the pipeline's own record, ``record_z_block``): the page's own load decides the view it opens on."""
+    from tests.test_nanowell_page import _loaded
+
+    ctx = _record_and_reload(montage_page, Z_VOLUME, VOLUME_LOCATED)
+    _loaded(qtbot, ctx)
+    nwc.set_view(ctx, "array")
+    nwc.set_timepoint(ctx, "t_a")
+    nwc.set_image_channel(ctx, "GFP")
+    return ctx
+
+
+def test_a_whole_volume_run_opens_on_its_middle_plane_with_no_as_measured(volume_page, qtbot):
+    """No single measured image, so the bar has no *As measured* and the page opens on the middle plane (the
+    same ``volume_default_plane`` rule every viewer opens on), not on the plane any tile was located on (0 and 2), and draws
+    every GFP tile at it. The bar is offered, its first plane is not skipped by ``.`` and ``,``, and the chip says it."""
+    from review.core.z_bar_view import NO_MEASURED_IMAGE
+    from review.features.nanowell import z_bar_compute as zbc
+
+    ctx = volume_page
+    st = ctx.state.feature_slice("nanowell")
+    assert st.data.z_block["handling"] == "volume"
+    assert st.z_view == ZView("plane", 1) == zbc.opening_view(st.data), "the page opens on the middle measured plane"
+    _step_to_tiles(qtbot, ctx)
+    bar, chip = ctx.widgets.get("_nw_z_bar"), ctx.widgets.get("_nw_z_chip")
+    assert bar.isVisible() and bar.isEnabled()
+    assert bar.show_combo.view().isRowHidden(0), "As measured is left out of Show on a volume run"
+    assert bar.show_combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
+    assert bar.view() == ZView("plane", 1) and bar.scrubber.readout.text() == "2 / 3"
+    for tile in VALUES:                                               # GFP at the opening plane, not at the located one
+        assert _coarse(st, tile) == [float(_plane_value(tile, 1, channel="GFP"))], tile
+    assert chip.text() == VOLUME_CHIP.format(plane=2)
+    _press(qtbot, ctx, Qt.Key_Period)                                 # `.` goes to the next plane, 3, and no plane is skipped
+    bar.flush()
+    assert st.z_view == ZView("plane", 2) and bar.scrubber.readout.text() == "3 / 3"
+    qtbot.waitUntil(lambda: st.tile_store.loaded() == len(VALUES) and not st.tile_pending, timeout=20000)
+    for tile in VALUES:
+        assert _coarse(st, tile) == [float(_plane_value(tile, 2, channel="GFP"))], tile
+    _press(qtbot, ctx, Qt.Key_Comma)
+    bar.flush()
+    _press(qtbot, ctx, Qt.Key_Comma)
+    bar.flush()
+    assert st.z_view == ZView("plane", 0) and bar.scrubber.readout.text() == "1 / 3"
+    assert chip.text() == VOLUME_CHIP.format(plane=1)
+
+
+def test_a_non_volume_run_keeps_as_measured_in_its_bar(stack_page, qtbot):
+    """The control for the test above: a ``max`` run still lists *As measured* (row 0 shown, no tooltip) and opens on it."""
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    bar = ctx.widgets.get("_nw_z_bar")
+    assert not bar.show_combo.view().isRowHidden(0) and bar.show_combo.itemText(0) == "As measured"
+    assert st.z_view == ZView.MEASURED
+
+
+def test_every_view_of_a_volume_run_is_a_look_the_hover_footer_and_crop_note_say(volume_page, qtbot):
+    """A plane or a projection of a volume run is a look of the measured volume: a nanowell's hover value begins ``measured: ``,
+    the figure's footer carries the chip's words, and the Extremes crop note names the plane in them."""
+    from review.features.nanowell import array_hover_compute as ahc
+
+    ctx = volume_page
+    st = _step_to_tiles(qtbot, ctx)
+    nwc.redraw(ctx)
+    x, y = st.drawn.scene.sites.x[0], st.drawn.scene.sites.y[0]
+    assert st.drawn.look_only, "the opening view of a volume run is a look"
+    assert ahc.MEASURED_PREFIX in st.drawn.ax._aw_hover_label(x, y)
+    words = VOLUME_CHIP.format(plane=2)
+    assert any(words in " ".join(t.split()) for t in nwc_footer(ctx)), nwc_footer(ctx)
+    assert nwc.crop_z_sentence(st, "GFP", {}).endswith(f"{words}.")
+    nwc.set_view(ctx, "extremes")
+    fig = ctx.widgets.get("_nw_fig")
+    qtbot.waitUntil(lambda: any(words in " ".join(t.get_text().split()) for t in fig.texts
+                                if t.get_gid() == "nw-extremes-caption"), timeout=10000)
+    nwc.set_view(ctx, "array")
+    ctx.widgets.get("_nw_z_bar").set_view(ZView("max"))              # a projection is a look too
+    nwc.redraw(ctx)
+    assert st.drawn.look_only and ahc.MEASURED_PREFIX in st.drawn.ax._aw_hover_label(x, y)
+    assert words.replace("plane 2 of 3", "max of 3 planes") in nwc.crop_z_sentence(st, "GFP", {})
+
+
+def test_a_reload_of_a_volume_run_keeps_the_plane_the_user_stepped_to(volume_page, qtbot):
+    """Opening is for a page still on its first view: the same dataset landing again (more wells, a gate edit) must not put a
+    plane the user chose back on the middle one."""
+    from review.features.nanowell import z_bar_compute as zbc
+
+    ctx = volume_page
+    st = _step_to_tiles(qtbot, ctx)
+    ctx.widgets.get("_nw_z_bar").set_view(ZView("plane", 2))
+    zbc.open_on(st)                                                   # what each landing of the same dataset runs
+    assert st.z_view == ZView("plane", 2)
+    st.reset_data()                                                   # a new dataset: a plane means nothing on another
+    assert st.z_view == ZView.MEASURED
+
+
+def test_the_opening_plane_of_a_cut_volume_is_the_page_that_holds_the_middle_acquisition_plane():
+    """A converter-cut volume (acquisition planes 3 to 9 of 11, seven pages) opens on the middle *measured* plane, named by
+    its acquisition index (6, the fifth of 3..9) and shown at the page that holds it (page 3), as the bar's readout numbers it."""
+    from types import SimpleNamespace
+
+    from review.features.nanowell import z_bar_compute as zbc
+
+    kept = tuple(range(2, 9))
+    data = SimpleNamespace(z_block={"handling": "volume", "planes_total": 7, "plane_indices": list(kept)}, z_kept=kept,
+                           z_record={"z_planes": 11, "z_plane_indices_kept": list(kept)})
+    assert zbc.opening_view(data) == ZView("plane", 3)
+    assert zbc.opening_view(SimpleNamespace(z_block={"handling": "max", "planes_total": 7}, z_kept=None, z_record=None)) == ZView.MEASURED

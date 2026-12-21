@@ -1,4 +1,4 @@
-"""What a figure says about the Z handling of the wells it draws (§6.4 rule 7, §6.12).
+"""What a figure says about the Z handling of the wells it draws.
 
 Read off ``ctx`` and built by :mod:`review.domain.z_view`; Qt-free. The sentence belongs in a figure's Details and in the
 saved-plot note, never on the canvas.

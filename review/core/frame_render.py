@@ -140,3 +140,28 @@ def build_frame_rgb(fluor_arr, mask_arr, *, lo=None, hi=None,
             rgb = np.ascontiguousarray(rgb)
             rgb[boundary] = np.asarray(boundary_color, dtype=np.uint8)
     return np.ascontiguousarray(rgb)
+
+
+def tint_rgb(base: np.ndarray, tint) -> np.ndarray:
+    """A greyscale ``uint8`` image *base* as ``uint8`` RGB, scaled channel by channel by *tint* (``(255, 255, 255)`` is plain
+    grey): the page's own rule for turning a frame into the colour the Tint swatch names, shared by the Segmentation image and the side views' strips."""
+    tr, tg, tb = (max(0, min(255, int(c))) for c in tint)
+    rgb = np.empty((*base.shape, 3), dtype=np.uint8)
+    if (tr, tg, tb) == (255, 255, 255):
+        rgb[..., 0] = base
+        rgb[..., 1] = base
+        rgb[..., 2] = base
+    else:
+        base_f = base.astype(np.float32)
+        rgb[..., 0] = np.clip(base_f * (tr / 255.0), 0, 255).astype(np.uint8)
+        rgb[..., 1] = np.clip(base_f * (tg / 255.0), 0, 255).astype(np.uint8)
+        rgb[..., 2] = np.clip(base_f * (tb / 255.0), 0, 255).astype(np.uint8)
+    return rgb
+
+
+def lut_to_u8(arr: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """*arr* stretched from the display range ``[lo, hi]`` to ``uint8`` (values outside are clipped): the one brightness rule of
+    the Segmentation image and its side views' strips. An empty range (``hi <= lo``) is read as one grey level wide."""
+    if hi <= lo:
+        hi = lo + 1.0
+    return ((np.clip(np.asarray(arr, dtype=np.float32), lo, hi) - lo) / (hi - lo) * 255).astype(np.uint8)

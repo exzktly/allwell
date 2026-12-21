@@ -27,7 +27,6 @@ from PySide6.QtWidgets import QLabel, QWidget
 from analyze import z_stack_controls as zc
 from analyze.z_cost import volume_cost_report
 from analyze.z_volume_rule import range_text, whole_number
-from pipeline.cli_args import Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING
 from pipeline.nanowell_parallel import memory_available
 from pipeline.zstack import plane_index, plane_number
 from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note
@@ -42,7 +41,7 @@ _QUIET.propagate = False
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
 _UNOFFERED = {"planes": "each plane separately"}
-#: The handlings whose phase channel is measured on its own best-focus plane (§8 Q9); *One plane* applies to it too.
+#: The handlings whose phase channel is measured on its own best-focus plane; *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
 
 NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}
@@ -309,7 +308,8 @@ class ZStackSection:
         self._z_readout_lbl.setVisible(bool(readout))
         phase = bool(stacks and stacks > 1 and state.z_handling in _PHASE_NOTED and self._phase_token())
         self._z_phase_lbl.setVisible(phase)
-        cost = self._z_cost_lines() if state.z_handling == "volume" and stacks and stacks > 1 else []
+        cost = (self._z_cost_lines() if state.z_handling == "volume" and stacks and stacks > 1 and not state.nanowell_on
+                else [])         # a nanowell run states its own, per crop (nanowell_preflight)
         self._z_cost_lbl.setText("\n".join(cost))
         self._z_cost_lbl.setVisible(bool(cost))
         kept_note_text = ""
@@ -336,19 +336,17 @@ class ZStackSection:
     def _z_cost_lines(self) -> list[str]:
         """The whole-volume cost sentences (memory held, wells in parallel, output size) for the form as it reads now."""
         from pipeline.parallelism import plan_parallelism
-        from util.settings_digest import CELLPOSE_METHODS
 
         state = self._form_state
         method = self._seg_method()
-        if method in CELLPOSE_METHODS:
-            return []                       # no 3-D path to cost yet, and the run problem says so
         channels = quantified_channel_tokens(state.fluor_tokens(), nuclear_token=state.nuclear_token,
                                              segmentation_method=method, cytoplasm_token=state.cytoplasm_token)
         opts = {**self._z_option_values(), "segmentation_method": method, "z_volume_method": state.z_volume_method_shown,
-                "channels": max(1, len(channels))}
+                "channels": max(1, len(channels)), "cellpose_diameter": state.cellpose_diameter}
         asked = SimpleNamespace(tf_threads=_whole_number(state.tf_threads) or 0, workers=_whole_number(state.workers) or 0,
                                 cpu_only=state.cpu_only, segmentation_method=method)
-        workers = plan_parallelism(asked, _QUIET).workers
+        probe_gpus = tuple(getattr(self._z_probe, "gpu_free", ()) or ())
+        workers = plan_parallelism(asked, _QUIET, n_gpu=len(probe_gpus)).workers
         problems, warnings = volume_cost_report(self._z_probe, opts, available=memory_available(), cpu_workers=workers,
                                                 this_computer=state.remote_name is None)
         return [*problems, *warnings]
@@ -490,22 +488,13 @@ class ZStackSection:
         return "\n".join(problems) or None
 
     def _z_volume_problems(self) -> list[str]:
-        """What stops a whole-volume run: a Z step or pixel size that is not a length, a Cellpose method (whose 3-D path does not
-        exist yet, so it asks for no scale), and the two combinations that have no volume path yet."""
-        from util.settings_digest import CELLPOSE_METHODS
-
+        """What stops a whole-volume run: a Z step or pixel size that is not a length."""
         state = self._form_state
         problems: list[str] = []
         for text, typed, bad in ((state.z_step_um, state.z_step_typed, zc.Z_STEP_BAD),
                                  (state.pixel_size_um, state.pixel_size_typed, zc.PIXEL_SIZE_BAD)):
             if text.strip() and typed is None:
                 problems.append(bad)
-        if self._seg_method() in CELLPOSE_METHODS:
-            problems.append(Z_VOLUME_NOT_BUILT)
-        if state.track_on:
-            problems.append(Z_VOLUME_WITH_TRACKING)
-        if state.nanowell_on:
-            problems.append(Z_VOLUME_WITH_NANOWELL)
         return problems
 
     def _z_in_bounds(self, held, depth: int) -> bool:
@@ -601,7 +590,10 @@ class ZStackSection:
         why = self._form_state.z_3d_blocked if self._z_depth() is not None else ""   # no scan yet: nothing is known to be missing
         if d.get("z_handling") != "volume" or not why:
             return []
-        asked = [word for word, key, value in (("3-D watershed", "z_volume_method", "3d"),
+        from util.settings_digest import CELLPOSE_METHODS
+
+        three_d = "native 3-D" if self._seg_method() in CELLPOSE_METHODS else "3-D watershed"
+        asked = [word for word, key, value in ((three_d, "z_volume_method", "3d"),
                                                ("3-D smFISH filter", "smfish_filter_z", "3d")) if d.get(key) == value]
         if not asked:
             return []

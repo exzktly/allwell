@@ -27,7 +27,9 @@ from review.features.nanowell import subset_compute as ss
 from review.features.nanowell import window_compute as wc
 from review.features.nanowell._composite_render import corner_text, render_composite
 from review.features.nanowell._window_render import DRAG_GID, draw_drag, draw_window
-from review.features.nanowell.distribution_compute import METRICS, PER_NANOWELL, metric_column
+from review.features.nanowell.distribution_compute import (
+    METRICS, PER_NANOWELL, available_metrics, is_volume, metric_column, metric_name, volume_of,
+)
 from review.features.nanowell.crop_grid_compute import shown_timepoints
 from review.features.nanowell.distribution_style_compute import density_above
 from review.features.nanowell.renderer import MAX_PANELS, render_message, render_site_rows
@@ -469,9 +471,10 @@ def composite_colouring(ctx, st, wells, every=()) -> tuple[dict, tuple, str]:
 BY_RANK = ""
 
 
-def composite_sort_choices() -> list:
-    """``(label, key)`` for **Sort**: the window's rank, then every metric the page's Metric menu offers."""
-    return [("Window rank", BY_RANK)] + [(label, key) for key, (label, _needs) in METRICS.items()]
+def composite_sort_choices(data=None) -> list:
+    """``(label, key)`` for **Sort**: the window's rank, then every metric the page's Metric menu offers for *data*
+    (``distribution_compute.available_metrics``)."""
+    return [("Window rank", BY_RANK)] + [(metric_name(key, volume_of(data)), key) for key in available_metrics(data)]
 
 
 def set_composite_sort(ctx, key) -> None:
@@ -494,7 +497,8 @@ def metric_values(ctx, st, key: str, sites, timepoint) -> tuple[dict | None, str
     if key not in METRICS or st.metrics is None or st.data is None:
         return None, "", ""
     nwc = _nwc()
-    metric, channel, note = nwc.resolve_metric("distribution", key, nwc.page_channel_name(ctx), st.data.channels)
+    metric, channel, note = nwc.resolve_metric("distribution", key, nwc.page_channel_name(ctx), st.data.channels,
+                                              is_volume(st.data))
     if metric != key:
         return None, "", note.rstrip(".")
     column = metric_column(metric, channel)
@@ -544,9 +548,10 @@ def composite_page(ctx, st, rows, timepoint) -> tuple[list, dict | None, str]:
 NO_LABEL = ""
 
 
-def composite_label_choices() -> list:
-    """``(label, key)`` for **Corner**: none, then every metric the page's Metric menu offers."""
-    return [("No label", NO_LABEL)] + [(label, key) for key, (label, _needs) in METRICS.items()]
+def composite_label_choices(data=None) -> list:
+    """``(label, key)`` for **Corner**: none, then every metric the page's Metric menu offers for *data*
+    (``distribution_compute.available_metrics``)."""
+    return [("No label", NO_LABEL)] + [(metric_name(key, volume_of(data)), key) for key in available_metrics(data)]
 
 
 def set_composite_label(ctx, key) -> None:
@@ -653,7 +658,7 @@ def draw_window_popout(ctx, st, fig) -> None:
     _want_crops(ctx, st, sites, sorted(columns, key=lambda tp: tp != result.rank_key))
     image_channel = nwc.page_image_channel(st)
     metric, channel, _note = nwc.resolve_metric("distribution", st.metric, nwc.page_channel_name(ctx),
-                                                st.data.channels)
+                                                st.data.channels, is_volume(st.data))
     label = nwc._label(metric, channel, st.data, getattr(getattr(st, "gate", None), "sizes", None))
     model = wc.WindowRows(result.rank_key, st.window_model.column, timepoints)
     page = _page_crops(st, sites, columns)

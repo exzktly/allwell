@@ -180,6 +180,53 @@ def _unreadable(well: str, reason: str) -> WellTracks:
 # --- The reading of a well as a whole -------------------------------------------------------------------------
 
 
+def is_volume_record(record: Mapping | None) -> bool:
+    """Whether *record* (a well's tracking record) is a whole-volume run's: a tracked field states its ``shape_vox``, the
+    ``(Z, Y, X)`` of the 3-D labels it was linked on (``None`` for a 2-D field and for a field that was not tracked)."""
+    fields = record.get("fields") if isinstance(record, Mapping) else None
+    return isinstance(fields, Mapping) and any(
+        isinstance(e, Mapping) and e.get("status") == "tracked" and e.get("shape_vox") is not None for e in fields.values()
+    )
+
+
+def _stated_scale(record: Mapping | None, key: str) -> float | None:
+    """The finite positive number *key* of a whole-volume run's record ``parameters`` states, else ``None``."""
+    parameters = record.get("parameters") if isinstance(record, Mapping) else None
+    value = parameters.get(key) if isinstance(parameters, Mapping) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        return None
+    return float(value) if is_volume_record(record) else None
+
+
+def record_pixel_size(record: Mapping | None) -> float | None:
+    """The XY pixel size in micrometres the tracking step scaled this well with (the record's ``parameters["um_per_px"]``), in a 2-D
+    run as in a whole-volume one; ``None`` when it states none, or it is not a finite positive number."""
+    parameters = record.get("parameters") if isinstance(record, Mapping) else None
+    value = parameters.get("um_per_px") if isinstance(parameters, Mapping) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        return None
+    return float(value)
+
+
+def record_z_scale(record: Mapping | None) -> float | None:
+    """Micrometres between two original plane indices, as a whole-volume run's record states it (``None``: it states none, or
+    the run was 2-D). The step wrote it through ``util.acquisition_record.um_per_plane_index``; nothing here recomputes it."""
+    return _stated_scale(record, "um_per_plane_index")
+
+
+def record_scales(record: Mapping | None) -> dict[str, float]:
+    """``{"um_per_px": …, "um_per_plane_index": …}`` when a whole-volume run's record states **both**, else ``{}``.
+
+    Given to ``derive_track_columns`` and ``track_table`` they make the micrometre columns (``step_um``, ``path_um``,
+    ``net_um``, ``mean_step_um``) in 3-D, from the scales the step derived its own distances with. A volume run missing either
+    scale (or a 2-D run) gets none, so its lengths stay what they were: XY pixels, which the page converts with its pixel size."""
+    pixel, plane = _stated_scale(record, "um_per_px"), record_z_scale(record)
+    return {} if pixel is None or plane is None else {"um_per_px": pixel, "um_per_plane_index": plane}
+
+
+NO_Z_INDEX = "the links file is a whole-volume run's but has no z_index column"
+
+
 def well_kind(tracks: WellTracks) -> tuple[str, str]:
     """``(kind, reason)``: ``untracked`` (reason empty, or the launcher's), ``unreadable`` or ``tracked``."""
     record = tracks.record
@@ -461,22 +508,34 @@ def _read_mask_corrections(well: str, files: _Files) -> tuple[list[dict], str | 
         return [], f"The mask corrections file for {well} could not be read and is not applied: {err.reason}"
 
 
-def _pixel_centre(mask: np.ndarray, label: int) -> tuple[float, float]:
-    """The mean row and column of the pixels holding *label* (what the tracker's centroids are)."""
+def _pixel_centre(mask: np.ndarray, label: int, plane_indices=None) -> tuple[float, ...]:
+    """The mean row and column of the pixels holding *label* (what the tracker's centroids are); for a ``ZYX`` stack, the mean
+    row and column of its voxels and its Z position in **original plane indices**, ``(row, col, z_index)``.
+
+    *plane_indices* are the acquisition plane indices of the stack's pages (``effective_mask.read_label_stack``). The Z position is
+    :func:`pipeline.track_tables.z_index_from_stack_position`'s, the one rule the tracking step and the per-cell CSV use, so a
+    cell created here and a cell the step linked speak the same axis (on an uneven cut it is not the mean page position)."""
+    if mask.ndim == 3:
+        planes, rows, cols = np.nonzero(mask == label)
+        if plane_indices is None:
+            plane_indices = tuple(range(mask.shape[0]))
+        return (float(rows.mean()), float(cols.mean()), tt.z_index_from_stack_position(planes, plane_indices))
     rows, cols = np.nonzero(mask == label)
     return (float(rows.mean()), float(cols.mean()))
 
 
-def _drifted_centre(centre: tuple[float, float], drift: object) -> tuple[float, float]:
+def _drifted_centre(centre: tuple[float, ...], drift: object) -> tuple[float, ...]:
     """The corrected position of a created cell: its pixel centre plus the field's cumulative drift at that
-    timepoint; NaN, "not computed", when the record holds no drift entry for it, never zero."""
+    timepoint; NaN, "not computed", when the record holds no drift entry for it, never zero. The drift is XY only (Z is never
+    corrected, ``parameters["drift_axes"]``), so a Z position, when the centre has one, is carried as it is."""
+    z = tuple(centre[2:])
     try:
         d_row, d_col = (float(v) for v in drift)  # type: ignore[union-attr]
     except (TypeError, ValueError):
-        return (math.nan, math.nan)
+        return (math.nan, math.nan, *z)
     if not (math.isfinite(d_row) and math.isfinite(d_col)):
-        return (math.nan, math.nan)
-    return (round(centre[0] + d_row, 3), round(centre[1] + d_col, 3))
+        return (math.nan, math.nan, *z)
+    return (round(centre[0] + d_row, 3), round(centre[1] + d_col, 3), *z)
 
 
 # What applying one frame's mask operations produced, kept so that a save which changes nothing about that frame (a track
@@ -502,6 +561,9 @@ def _frame_key(archive: Path, member: str, checksum: str, ops: list[dict]) -> tu
 def _edited_frame(archive: Path, member: str, checksum: str, ops: list[dict]):
     """``(report, {created label: pixel centre})`` of applying *ops* to the label image *member* of *archive*.
 
+    A whole-volume run's member is a ``ZYX`` stack: the operations are applied to the whole volume (each pixel edit to the page of
+    its ``plane_index``, ``review.domain.mask_edits``) and a created cell's centre is ``(row, col, z_index)``.
+
     Raises what reading the member raises (``OSError``, ``zipfile.BadZipFile``, ``ValueError``); a failure is never kept.
     """
     key = _frame_key(archive, member, checksum, ops)
@@ -511,9 +573,9 @@ def _edited_frame(archive: Path, member: str, checksum: str, ops: list[dict]):
             if held is not None:
                 _FRAME_RESULTS.move_to_end(key)
                 return held
-    original = effective_mask.read_label_frame(archive, member)
-    mask, rep = apply_mask_edits(original, ops, checksum)
-    result = (rep, {int(label): _pixel_centre(mask, int(label)) for label in rep.created})
+    original, planes = effective_mask.read_label_stack(archive, member)
+    mask, rep = apply_mask_edits(original, ops, checksum, plane_indices=planes)
+    result = (rep, {int(label): _pixel_centre(mask, int(label), planes) for label in rep.created})
     if key is not None:
         with _LOCK:
             _FRAME_RESULTS[key] = result
@@ -522,12 +584,16 @@ def _edited_frame(archive: Path, member: str, checksum: str, ops: list[dict]):
     return result
 
 
-def _created_rows(raw: pd.DataFrame, created: Mapping[Cell, tuple[float, float]]) -> pd.DataFrame:
-    """Rows for created cells in *raw*'s columns and dtypes: no parent, the position given, and nothing else."""
+def _created_rows(raw: pd.DataFrame, created: Mapping[Cell, tuple[float, ...]]) -> pd.DataFrame:
+    """Rows for created cells in *raw*'s columns and dtypes: no parent, the position given, and nothing else.
+
+    A table that carries ``z_index`` (a whole-volume run's) gets the created cell's own, in original plane indices; a created
+    cell with no Z position (its member was one page) has NaN there, never zero."""
     rows = [
         {"fov": fov, "timepoint": tp, "nucleus_id": label, "prev_timepoint": None, "prev_nucleus_id": None,
-         "corrected_row_px": row, "corrected_col_px": col}
-        for (fov, tp, label), (row, col) in sorted(created.items())
+         "corrected_row_px": at[0], "corrected_col_px": at[1],
+         **({"z_index": at[2] if len(at) > 2 else math.nan} if "z_index" in raw.columns else {})}
+        for (fov, tp, label), at in sorted(created.items())
     ]
     frame = pd.DataFrame(rows).reindex(columns=list(raw.columns))
     for column in raw.columns:
@@ -583,7 +649,7 @@ def _apply_mask_corrections(
     index = {} if archive is None else effective_mask.frame_index(
         archive, schema=_parameter(record, "filename_schema", schema), sep=_parameter(record, "filename_sep", sep)
     )
-    created: dict[Cell, tuple[float, float]] = {}
+    created: dict[Cell, tuple[float, ...]] = {}
     created_all: set[Cell] = set()
     reshaped: set[Cell] = set()
     removed: set[Cell] = set()
@@ -748,6 +814,8 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
             if files.links is None:
                 return _unreadable(well, "the links file is missing")
             raw = tt.read_links(files.links)
+            if is_volume_record(record) and "z_index" not in raw.columns:
+                return _unreadable(well, NO_Z_INDEX)
         else:
             raw = None
         clash = _normalised_clash(fields, raw)
@@ -786,10 +854,12 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
                 well, files, record, raw, states, digests, schema, sep
             )
             raw, ops, report = _apply_corrections(well, files, record, raw, states, digests, schema, sep)
+            scales = record_scales(record)
             derived = tt.derive_track_columns(
                 raw,
                 timepoints,
                 field_timepoints={f: e.get("timepoints", []) for f, e in fields.items() if isinstance(e, Mapping)},
+                **scales,
             )
             derived = _mark_edited(derived, report.touched | mask_touched)
             margin = _parameter(record, "edge_margin_px", None)
@@ -798,6 +868,7 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
                 well_timepoints=timepoints,
                 fields=fields,
                 edge_margin_px=margin if isinstance(margin, int) and not isinstance(margin, bool) else tt.EDGE_MARGIN_PX,
+                **scales,
             )
             stale = {f for f, s in states.items() if s == "stale"}
             links = derived[~derived["fov"].isin(stale)].reset_index(drop=True)

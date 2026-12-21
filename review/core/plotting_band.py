@@ -27,6 +27,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from core.weak_slot import weak_ctx_slot
 from review.core import channel_state_controller as csc
 from review.core import decoration_specs
 from review.data.metric_labels import METRIC_KEY_TO_LABEL
@@ -238,8 +239,7 @@ def build_z_line(ctx, band) -> QLabel:
     """The static line saying what the loaded dataset's plots were measured on (``_plotting_z_line``), one label in the band's
     help row (``_plotting_notes``), as the Observations band's cells-only sentence is. It is built once for the shared band,
     so every leaf in ``features.sub_leaves("Plotting")`` has it with no list of tabs; :func:`refresh_z_line` sets its text and
-    shows it only when :func:`review.core.z_note.measured_on_line` has something to say. It is never drawn on a canvas
-    (§6.4 rule 7)."""
+    shows it only when :func:`review.core.z_note.measured_on_line` has something to say. It is never drawn on a canvas."""
     label = QLabel("")
     label.setProperty("textRole", "help")
     label.setWordWrap(True)
@@ -253,7 +253,7 @@ def build_z_line(ctx, band) -> QLabel:
     # Which wells a figure draws follows the selection and group visibility, so the line does too.
     bus = getattr(ctx, "bus", None)
     if bus is not None:
-        bus.selection_changed.connect(lambda *_: refresh_z_line(ctx))
+        bus.selection_changed.connect(weak_ctx_slot(ctx, lambda c, *_: refresh_z_line(c)))
     return label
 
 

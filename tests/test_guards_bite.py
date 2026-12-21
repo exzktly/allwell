@@ -22,6 +22,7 @@ quietly reopening the hole.
 
 from __future__ import annotations
 
+import ast
 import importlib
 from pathlib import Path
 
@@ -106,6 +107,32 @@ def test_divider_guard_clears_a_named_frame(tmp_path, monkeypatch):
                   '    f.setFrameShape(QFrame.HLine)\n')
     assert _run_scan(monkeypatch, "tests.test_divider_naming",
                      "test_no_unnamed_divider_frames", [good]) is None
+
+
+# ── rcParams ────────────────────────────────────────────────────────────────
+
+RC_VIOLATIONS = {
+    # How Save figure, the batch writer and the clipboard each entered one before the lock.
+    "aliased": "import matplotlib as _mpl\n\ndef save(fig):\n    with _mpl.rc_context({}):\n        fig.savefig('x')\n",
+    "plain": "import matplotlib\n\ndef save(fig):\n    with matplotlib.rc_context({}):\n        fig.savefig('x')\n",
+    "pyplot": "import matplotlib.pyplot as plt\n\ndef save(fig):\n    with plt.rc_context({}):\n        fig.savefig('x')\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(RC_VIOLATIONS))
+def test_rc_context_guard_catches_an_unlocked_context(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_rc.py", RC_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_rc_context_is_locked",
+                    "test_no_save_enters_rc_context_except_through_the_lock", [bad])
+    assert exc is not None and "bad_rc.py" in str(exc), f"the {shape} rc_context went uncaught"
+
+
+def test_rc_context_guard_clears_the_locked_one(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_rc.py",
+                  "from widgets.rc_lock import rc_overrides\n\ndef save(fig):\n"
+                  "    with rc_overrides({}):\n        fig.savefig('x')\n")
+    assert _run_scan(monkeypatch, "tests.test_rc_context_is_locked",
+                     "test_no_save_enters_rc_context_except_through_the_lock", [good]) is None
 
 
 # ── colours and pixel sizes ─────────────────────────────────────────────────
@@ -7846,7 +7873,7 @@ def test_kept_planes_guard_names_the_function_that_holds_the_read():
     assert len(found) == 1 and found[0].startswith("probe.py:4 ") and " in inner;" in found[0], found
 
 
-# -- the header guard (tests/test_zstack_shared_helpers.py, tracker H9b): a TIFF page's or series' shape read by hand --
+# -- the header guard (tests/test_zstack_shared_helpers.py): a TIFF page's or series' shape read by hand --
 
 HEADER_READ_VIOLATIONS = {
     "series_zero_shape": "def f(tif):\n    return tif.series[0].shape\n",
@@ -7885,7 +7912,7 @@ def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
     assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []
 
 
-# -- the Z-words guard (tests/test_zstack_shared_helpers.py, tracker H9f): an ordinal, a Z-plane count or a handling's label
+# -- the Z-words guard (tests/test_zstack_shared_helpers.py): an ordinal, a Z-plane count or a handling's label
 #    written by hand instead of through util.z_words / pipeline.zstack_record ---------------------------------------------
 
 Z_WORD_VIOLATIONS = {
@@ -7938,7 +7965,7 @@ def test_the_z_words_guard_clears_what_is_not_a_hand_written_word(shape):
     assert _word_violations(ast.parse(Z_WORD_CLEAN[shape])) == []
 
 
-# -- the H9g guard (tests/test_zstack_shared_helpers.py, tracker H9g): a max loop, a ZSpec from a block, a range split --
+# -- the shared-singles guard (tests/test_zstack_shared_helpers.py): a max loop, a ZSpec from a block, a range split --
 
 SINGLES_VIOLATIONS = {
     "a_max_loop_over_planes": ("import numpy as np\n\n\ndef f(planes):\n    acc = planes[0].copy()\n"
@@ -8001,7 +8028,7 @@ def test_the_singles_guard_exempts_only_the_home_of_the_helpers():
     assert len(_singles_reads(ast.parse(home), home=False)) >= 2
 
 
-# -- the Z-view guard (tests/test_zstack_frame_reads_name_a_view.py, tracker T3): a frame decoded with no view named --
+# -- the Z-view guard (tests/test_zstack_frame_reads_name_a_view.py): a frame decoded with no view named --
 
 Z_VIEW_VIOLATIONS = {
     "frame_door_bare": "def f(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1')\n",
@@ -8279,3 +8306,195 @@ def test_the_placement_guard_names_the_set_it_reads_by_glob_and_includes_itself(
         _write(tmp_path, name, "")
     assert [p.name for p in guard.zstack_test_files(tmp_path)] == ["test_one_image_reader.py", "test_zstack_a.py"]
     assert Path(guard.__file__).name in [p.name for p in guard.zstack_test_files()]
+
+
+def test_the_removed_tracked_run_sentence_guard_fires_on_a_file_saying_it_and_clears_one_that_does_not(tmp_path):
+    """``tests.test_zstack_tracking_film`` (K8): no source file says that tracked runs measure a projection."""
+    from tests.test_zstack_tracking_film import THE_REMOVED_SENTENCE, files_saying
+
+    says = _write(tmp_path, "says.py", f'NOTE = "{THE_REMOVED_SENTENCE}"\n')
+    quotes = _write(tmp_path, "quotes.py", f'"""\n{THE_REMOVED_SENTENCE}\n"""\n')
+    silent = _write(tmp_path, "silent.py", 'NOTE = "Tracked runs measure the plane the Z bar names."\n')
+    assert files_saying(THE_REMOVED_SENTENCE, [says, quotes, silent]) == ["says.py", "quotes.py"]
+
+
+@pytest.mark.parametrize("body", [
+    "from PySide6.QtTest import QTest\n\ndef t(w):\n    QTest.mouseDClick(w, 1)\n",
+    "from PySide6.QtTest import QTest as T\n\ndef t(w):\n    T.mouseDClick(w, 1)\n",
+    "def t(qtbot, w):\n    qtbot.mouseDClick(w, 1)\n",
+    "from PySide6.QtTest import QTest\n\ndef t(w):\n    getattr(QTest, \"mouseDClick\")(w, 1)\n",
+], ids=["attribute", "alias", "qtbot", "getattr-string"])
+def test_raw_double_click_guard_catches_each_spelling(body):
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import raw_double_clicks
+
+    assert raw_double_clicks(ast.parse(body)) != []
+
+
+def test_raw_double_click_guard_clears_the_helper_and_a_single_click():
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import raw_double_clicks
+
+    body = ("from PySide6.QtTest import QTest\nfrom tests._qt_input import double_click\n\n"
+            "def t(w):\n    double_click(w, 1, 0, None)\n    QTest.mouseClick(w, 1)\n")
+    assert raw_double_clicks(ast.parse(body)) == []
+
+
+@pytest.mark.parametrize("body", [
+    "from PySide6.QtTest import QTest\n\ndef t(w):\n    QTest.mousePress(w, 1)\n    assert w.armed\n",
+    "def t(qtbot, w):\n    qtbot.mousePress(w, 1)\n",
+    "from PySide6.QtTest import QTest as T\n\ndef t(w):\n    T.mousePress(w, 1)\n    T.mousePress(w, 2)\n    T.mouseRelease(w, 1)\n",
+    "def outer(qtbot, w):\n    def inner():\n        qtbot.mouseRelease(w, 1)\n    qtbot.mousePress(w, 1)\n",
+], ids=["no-release", "qtbot", "two-presses-one-release", "release-only-in-a-nested-function"])
+def test_unreleased_press_guard_catches_each_shape(body):
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import unreleased_presses
+
+    assert len(unreleased_presses(ast.parse(body))) == 1
+
+
+def test_unreleased_press_guard_clears_a_pair_a_click_and_hand_built_events():
+    import ast
+
+    from tests.test_a_double_click_leaves_no_button_down import unreleased_presses
+
+    body = ("from PySide6.QtTest import QTest\n\n"
+            "def paired(w):\n    QTest.mousePress(w, 1)\n    QTest.mouseRelease(w, 1)\n"
+            "def clicked(w):\n    QTest.mouseClick(w, 1)\n"
+            "def by_hand(w, ev):\n    w.mousePressEvent(ev)\n")
+    assert unreleased_presses(ast.parse(body)) == []
+
+
+# ---- the real-linker marker guard (tests/_real_linker_marker.py) ------------------------------------------------------
+
+_UNMARKED_SHAPES = {
+    "a named import of a function": "from tests._track_real import require_real_linker\ndef test_x():\n    require_real_linker('ctc')\n",
+    "an aliased import of a function": "from tests._track_real import require_weights as _rw\ndef test_x():\n    _rw('ctc')\n",
+    "the module imported from tests": "from tests import _track_real\ndef test_x():\n    _track_real.require_weights('ctc')\n",
+    "the module under an alias": "from tests import _track_real as rl\ndef test_x():\n    rl.require_weights('ctc')\n",
+    "the module imported whole": "import tests._track_real\ndef test_x():\n    tests._track_real.require_weights('ctc')\n",
+    "a test in a class": "from tests import _track_real\nclass TestX:\n    def test_x(self):\n        _track_real.require_weights('ctc')\n",
+    "a helper function of the file": "from tests import _track_real\ndef _go():\n    _track_real.require_weights('ctc')\ndef test_x():\n    _go()\n",
+    "a method reached through self": "from tests import _track_real\nclass TestX:\n    def _go(self):\n        _track_real.unavailable('x')\n    def test_x(self):\n        self._go()\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_UNMARKED_SHAPES))
+def test_the_real_linker_marker_guard_fires_on_each_way_to_reach_the_helper(shape):
+    from tests._real_linker_marker import unmarked_tests
+    assert unmarked_tests(ast.parse(_UNMARKED_SHAPES[shape])) == ["test_x"]
+
+
+@pytest.mark.parametrize("body", [
+    "import pytest\nfrom tests import _track_real\n@pytest.mark.real_linker\ndef test_x():\n    _track_real.require_weights('ctc')\n",
+    "import pytest\nfrom tests import _track_real\npytestmark = pytest.mark.real_linker\ndef test_x():\n    _track_real.require_weights('ctc')\n",
+    "import pytest\nfrom tests import _track_real\n@pytest.mark.real_linker\nclass TestX:\n    def test_x(self):\n        _track_real.require_weights('ctc')\n",
+    "from tests import _track_real\ndef _helper():\n    _track_real.require_weights('ctc')\ndef test_unrelated():\n    assert True\n",
+    "def test_x():\n    assert True\n",
+])
+def test_the_real_linker_marker_guard_clears_a_marked_a_helper_only_and_an_unrelated_file(body):
+    from tests._real_linker_marker import unmarked_tests
+    assert unmarked_tests(ast.parse(body)) == []
+
+
+def test_a_cached_parse_of_a_file_under_tests_is_seen_as_resident(monkeypatch):
+    """The residency check in ``test_the_fast_lane_stays_fast`` must be able to fail: with ``parse_source`` caching a
+    file under ``tests/`` as it did before (the predicate made false), the tree is still alive after its caller drops it,
+    and with the real predicate it is freed."""
+    import gc
+    import weakref
+    from pathlib import Path
+
+    from tests import _repo_scan
+
+    target = Path(__file__)
+
+    def survives() -> bool:
+        tree = _repo_scan.parse_source(target)
+        alive = weakref.ref(tree)
+        del tree
+        gc.collect()
+        return alive() is not None
+
+    assert survives() is False
+    monkeypatch.setattr(_repo_scan, "_is_a_test_file", lambda path: False)
+    try:
+        assert survives() is True
+    finally:
+        # Both maps hold the tree strongly: _TREES by its text, _SHARED (the walk replay) by its id.
+        held = _repo_scan._TREES.pop(target.read_text(encoding="utf-8"), None)
+        if held is not None:
+            _repo_scan._SHARED.pop(id(held), None)
+            alive = weakref.ref(held)
+            del held
+            gc.collect()
+            assert alive() is None, "this test left its tree resident"
+
+
+# ── no test writes under the repository root ───────────────────────────────
+
+REPO_WRITE_VIOLATIONS = {
+    # The shape that shipped (df11addbd^, tests/test_remote_dialog.py): move the real script aside, write a shim there.
+    "rename_then_write": (
+        "from pathlib import Path\n"
+        "def test_x(tmp_path):\n"
+        "    target = Path(__file__).resolve().parent.parent / 'services' / 'remote_bootstrap.py'\n"
+        "    backup = target.with_suffix('.py.bak')\n"
+        "    target.rename(backup)\n"
+        "    target.write_text('x')\n"
+    ),
+    "repo_root_constant": "from tests._repo_scan import REPO_ROOT\ndef test_x():\n    (REPO_ROOT / 'a.txt').write_text('x')\n",
+    "repo_root_call": "def test_x():\n    repo_root().joinpath('a').unlink()\n",
+    "open_for_writing": "def test_x():\n    with open(Path(__file__).parent / 'a', 'w') as f:\n        f.write('x')\n",
+    "a_variable_of_the_root": "def test_x():\n    here = Path(__file__).parents[1]\n    d = here / 'out'\n    d.mkdir()\n",
+    "shutil_rmtree": "import shutil\ndef test_x():\n    shutil.rmtree(Path(__file__).parent / 'cache')\n",
+    "copy_into_the_repo": "import shutil\ndef test_x(tmp_path):\n    shutil.copy(tmp_path / 'a', REPO_ROOT / 'a')\n",
+    "move_a_scratch_file_in": "def test_x(tmp_path):\n    (tmp_path / 'a').replace(REPO_ROOT / 'a')\n",
+    "os_remove": "import os\ndef test_x():\n    os.remove(os.path.join(str(REPO_ROOT), 'a'))\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(REPO_WRITE_VIOLATIONS))
+def test_repo_write_guard_catches_a_write_under_the_repo(shape):
+    from tests._repo_writes import repo_writes
+    assert repo_writes(ast.parse(REPO_WRITE_VIOLATIONS[shape])), shape
+
+
+def test_repo_write_guard_names_every_step_of_the_shape_that_shipped():
+    from tests._repo_writes import repo_writes
+    found = repo_writes(ast.parse(REPO_WRITE_VIOLATIONS["rename_then_write"]))
+    assert [(what) for _l, _w, what in found] == [".rename", ".write_text"]
+    assert {where for _l, where, _w in found} == {"test_x"}
+
+
+def test_repo_write_guard_catches_the_real_parent_of_the_fix(tmp_path):
+    """The guard run on ``tests/test_remote_dialog.py`` as it was before df11addbd, from git, not from a copy of the shape."""
+    import subprocess
+    from tests._repo_writes import repo_writes
+    old = subprocess.run(["git", "show", "df11addbd^:tests/test_remote_dialog.py"], cwd=_REPO_ROOT,
+                         capture_output=True, text=True)
+    if old.returncode != 0:
+        pytest.skip("df11addbd is not in this clone's history")
+    found = repo_writes(ast.parse(old.stdout))
+    assert {w for _l, _f, w in found} >= {".rename", ".write_text", ".unlink"}, found
+    assert repo_writes(parse_source(_REPO_ROOT / "tests" / "test_remote_dialog.py")) == []
+
+
+@pytest.mark.parametrize("body", [
+    "def test_x(tmp_path):\n    (tmp_path / 'a').write_text('x')\n    (tmp_path / 'a').rename(tmp_path / 'b')\n",
+    # Reading the repository, and copying it into a scratch tree, are not writes.
+    "import shutil\ndef test_x(tmp_path):\n    t = (REPO_ROOT / 'a').read_text()\n    shutil.copytree(REPO_ROOT / 'pkg', tmp_path / 'pkg')\n",
+    "def test_x():\n    with open(REPO_ROOT / 'a') as f:\n        f.read()\n",
+    # A name reassigned from the scratch dir stops being the root.
+    "def test_x(tmp_path):\n    root = REPO_ROOT\n    root = tmp_path / 'r'\n    (root / 'a').write_text('x')\n",
+    # A parameter is whatever the caller passes, even when it is called ``root``.
+    "def _helper(root):\n    (root / 'a').write_text('x')\n",
+    # str.replace on text read from the repository.
+    "def test_x():\n    t = (REPO_ROOT / 'a').read_text().replace('a', 'b')\n",
+])
+def test_repo_write_guard_clears_scratch_and_read_only_use(body):
+    from tests._repo_writes import repo_writes
+    assert repo_writes(ast.parse(body)) == []

@@ -62,6 +62,10 @@ class PlaygroundState:
     # distinguishable: the first triggers a build, the second must not (it would
     # respawn a worker on every keystroke) and is reported instead of applied.
     ref_missing: dict = field(default_factory=dict)   # key -> why
+    # How many reference fields have been filed: every write to ``ref_fields`` goes through :meth:`store_reference`, which
+    # counts it, so a correction memo keyed on the field's cache key and this number cannot hand back a result made from a
+    # field that has since been replaced (an ``id()`` of the array can be reused by the next array the allocator places there).
+    ref_generation: int = 0
 
     # view
     source: str = "corrected"           # "raw" | "flatfield" | "corrected"
@@ -183,6 +187,27 @@ class PlaygroundState:
     z_warm: set = field(default_factory=set)
     z_bridges: list = field(default_factory=list)
 
+    # ── side views (``_side_views``): an XZ strip under the image and a YZ strip beside it, cut through a crosshair ──
+    # Whether they are on, the *Side views show* mode (``review.domain.side_views.MODES``), the crosshair (an image pixel; ``None``
+    # until the first click, when it is the image's centre) and whether phone layout asked for the XZ strip alone. Session-only:
+    # nothing here is saved. ``side_reader`` is the field's stack read off the UI thread (a ``review.core.side_views_load.StackReader``,
+    # held as ``object`` so this module imports nothing); ``side_sentence`` is the status line's first sentence for the last draw.
+    side_views: bool = False
+    side_mode: str = "cut"
+    side_x: int | None = None
+    side_y: int | None = None
+    side_phone: bool = False
+    side_reader: object = None
+    side_corr_reader: object = None       # the same stack with the tab's correction applied to every plane (a StackReader, keyed by the settings)
+    side_centre: tuple | None = None      # where a drag on the image moved the shown region's centre (``None``: the crosshair)
+    side_sentence: str = ""
+    side_offer: tuple | None = None
+
+    def store_reference(self, key, value) -> None:
+        """File a built reference field under *key*, counting the write (``ref_generation``)."""
+        self.ref_fields[key] = value
+        self.ref_generation += 1
+
     def clear_caches(self) -> None:
         """Drop per-frame caches + reference fields (call on dataset swap)."""
         self.raw_arr = None
@@ -197,6 +222,17 @@ class PlaygroundState:
         self.last_corrected_arr = None
         self.z_frame = None
         self.z_warm.clear()
+        self.side_x = self.side_y = None
+        self.side_centre = None
+        self.side_views = False
+        self.side_mode = "cut"
+        self.side_sentence = ""
+        self.ref_generation += 1
+        self.side_offer = None
+        if self.side_reader is not None:
+            self.side_reader.clear()
+        if self.side_corr_reader is not None:
+            self.side_corr_reader.clear()
         # Loading a plate is a deliberate "work on this dataset" act, so it ends
         # loose-image mode rather than leaving the tab showing a stray file while
         # the sidebar plate appears to drive it.

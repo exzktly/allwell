@@ -1,7 +1,7 @@
 """The CZI and ND2 converters build their pages, params and plans through one shared set of helpers.
 
 The two converters were separate copies of one design, and each Z-stack row edited both copies of the same twenty-odd
-methods (audit A27). Their copies now live once: the view half in ``datasets/core/packed_page.PackedConverterPage`` (and ``datasets/core/z_rows_page.ZRowsMixin``, which
+methods. Their copies now live once: the view half in ``datasets/core/packed_page.PackedConverterPage`` (and ``datasets/core/z_rows_page.ZRowsMixin``, which
 the OME-TIFF page shares too),
 the compute half in ``datasets/core/packed_form`` (``packed_problems``, ``parse_count``, ``timepoint_phrase``,
 ``params_for_depth``, ``per_well_progress``).

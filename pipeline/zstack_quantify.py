@@ -96,7 +96,7 @@ def centre_plane_focus(nir_corr: np.ndarray, labels: np.ndarray, ids: np.ndarray
     *ids*): the corrected nuclear plane and that plane's mask of the cell, by ``pipeline.field_quality.cell_focus_by_label``.
 
     Not a 3-D edge width: the axial point-spread is several times the lateral one, so a width measured across Z would mix
-    the Z step into a number the plate-wide focus score compares across wells (tracker section 8a, Q56). A cell that has
+    the Z step into a number the plate-wide focus score compares across wells (a rule the plate-wide score shares across wells). A cell that has
     no voxel on its own centre plane (a cell with a gap in Z) is ``None``, not a neighbouring plane's reading."""
     from pipeline.field_quality import cell_focus_by_label
 
@@ -110,6 +110,40 @@ def centre_plane_focus(nir_corr: np.ndarray, labels: np.ndarray, ids: np.ndarray
     return out
 
 
+def volume_column_names(scale, z_index_um: float | None) -> tuple[str, str, str]:
+    """``(volume, Z position, Z extent)`` column names a whole-volume run writes for *scale* and *z_index_um*: the volume in
+    µm³ only when all three lengths are known (else in voxels), the Z position in µm only when the physical spacing of one
+    acquisition plane index is (else as that index). The one rule :func:`voxel_geometry_columns` and every header that must
+    name the columns before a row exists (an empty well's CSV) share."""
+    import pipeline.shape_features as sfc
+
+    by_key = sfc.BY_KEY
+    sized = scale is not None and None not in (scale.z_um, scale.y_um, scale.x_um)
+    return (by_key["volume" if sized else "volume_vox"].column,
+            by_key["centroid_z" if z_index_um is not None else "centroid_z_index"].column, by_key["z_extent"].column)
+
+
+def voxel_geometry_columns(labels: np.ndarray, ids: np.ndarray, voxels, *, scale, z_index_um: float | None,
+                           indices) -> list[dict]:
+    """One ``{column: value}`` per entry of *ids* (sorted cell ids of the ``ZYX`` *labels*): the volume, the Z position and
+    the Z extent, named and valued by the rules :func:`quantify_volume` states for them. *voxels* is each cell's voxel
+    count; *indices* the acquisition index of each measured plane. Shared by the per-field volume rows and a nanowell
+    run's cell rows, so a cell's volume and Z are one definition."""
+    import pipeline.shape_features as sfc
+
+    volume, position, extent = volume_column_names(scale, z_index_um)
+    in_um3 = volume == sfc.BY_KEY["volume"].column
+    z_position = acquisition_position(labels, ids, indices)
+    extents = z_extents(labels, ids)
+    out = []
+    for i in range(len(ids)):
+        n = int(round(float(voxels[i])))
+        out.append({volume: n * scale.y_um * scale.x_um * scale.z_um if in_um3 else n,
+                    position: float(z_position[i]) * z_index_um if z_index_um is not None else float(z_position[i]),
+                    extent: int(extents[i])})
+    return out
+
+
 def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dict, nir_corr: np.ndarray,
                     shape_features=None, measure_focus: bool = True, scale=None, z_index_um: float | None = None,
                     indices=None) -> list[dict]:
@@ -117,8 +151,9 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
     channel's intensity columns, the shape, volume, region, border and focus columns, each by the rule below.
 
     *nir_corr* is the corrected nuclear stack (``ZYX``); *scale* the run's ``VolumeScale`` (effective Z spacing, Y and X
-    pixel size, each ``None`` when not stated); *z_index_um* the physical spacing of one **acquisition** plane index (the record's
-    stored-plane step divided by the acquisition planes between adjacent stored pages: ``VolumePlan.z_index_um``); *indices* the
+    pixel size, each ``None`` when not stated); *z_index_um* the physical spacing of one **acquisition** plane index
+    (:func:`util.acquisition_record.um_per_plane_index`, the record's acquired step else a typed one divided by the kept planes'
+    gap: ``VolumePlan.z_index_um``); *indices* the
     acquisition index of each measured plane (default the planes' own positions).
 
     * intensity: every voxel of the cell, as in 2-D (:func:`cell_intensity_stats`).
@@ -150,12 +185,11 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
     shape_by_id = footprint_shapes(footprints, shape_features)
     region_by_id = region_areas_of_footprints(nir_corr, labels, footprints)
     centroids = cell_centroids_3d(labels, ids)
-    extents = z_extents(labels, ids)
     centre = np.array([measured_centre_plane(z) for z in centroids[:, 0]])
-    z_position = acquisition_position(labels, ids, np.arange(len(labels)) if indices is None else indices)
+    geometry = voxel_geometry_columns(labels, ids, count, scale=scale, z_index_um=z_index_um,
+                                      indices=np.arange(len(labels)) if indices is None else indices)
     border_ids, z_end_ids = sfc.labels_touching_border(labels), sfc.labels_touching_z_end(labels)
     focus_by_id = centre_plane_focus(nir_corr, labels, ids, centre) if measure_focus else {}
-    sized = scale is not None and None not in (scale.z_um, scale.y_um, scale.x_um)
     by_key = sfc.BY_KEY
 
     records: list[dict] = []
@@ -167,16 +201,7 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
         shape = shape_by_id[nid]
         shape[by_key["centroid_row"].column], shape[by_key["centroid_col"].column] = float(centroids[i, 1]), float(centroids[i, 2])
         record.update(shape)
-        voxels = int(round(float(count[i])))
-        if sized:
-            record[by_key["volume"].column] = voxels * scale.y_um * scale.x_um * scale.z_um
-        else:
-            record[by_key["volume_vox"].column] = voxels
-        if z_index_um is not None:
-            record[by_key["centroid_z"].column] = float(z_position[i]) * z_index_um
-        else:
-            record[by_key["centroid_z_index"].column] = float(z_position[i])
-        record[by_key["z_extent"].column] = int(extents[i])
+        record.update(geometry[i])
         record["qc_region_area"] = region_by_id.get(nid)
         record[sfc.BORDER_COLUMN] = int(nid in border_ids)
         record[sfc.Z_END_COLUMN] = int(nid in z_end_ids)

@@ -1,4 +1,4 @@
-"""The shared whole-volume path: plan, load, correct, segment, link, quantify (tracker row V1b).
+"""The shared whole-volume path: plan, load, correct, segment, link, quantify.
 
 The caller-sequence test runs ``process_microscopy.main`` over a plate whose cells are three and five planes deep, with the
 classical segmenter (no model to load), so the groups reach ``process_image_group`` the way a run's do.
@@ -305,16 +305,16 @@ def test_volume_rows_carry_every_always_on_column(tmp_path, monkeypatch):
     assert rows["qc_region_area"].notna().all()
 
 
-def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypatch, caplog):
+def test_the_records_z_step_wins_over_an_entered_one_and_the_run_says_so(tmp_path, monkeypatch, caplog):
     plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
     with caplog.at_level(logging.INFO):
         assert run_main(monkeypatch, plate, extra=(*_RUN, "--z_step_um", "0.5")) == 0
     sentences = [r.getMessage() for r in caplog.records]
-    assert "Z step 0.5 µm entered; the acquisition record says 0.4 µm." in sentences
+    assert "Z step 0.5 µm entered; the acquisition record says 0.4 µm, which is used." in sentences
     assert not [m for m in sentences if "images are not written" in m], "a volume run writes its images now"
     z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
     assert (z["z_step_um"], z["pixel_size_um"], z["volume_method"], z["smfish_filter_z"], z["outputs"]) == (
-        0.5, 0.65, "3d", None, "stacks")
+        0.4, 0.65, "3d", None, "stacks")      # the record's 0.4, not the 0.5 typed
 
 
 def test_the_record_scale_is_what_the_run_uses_when_nothing_is_entered_and_nothing_is_said(tmp_path, monkeypatch, caplog):
@@ -540,7 +540,7 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
     assert peak / group >= VOLUME_PEAK_FACTOR[key] / 4, "the constant is no longer near the measurement; re-measure it"
 
 
-# ── corrections are per plane with 2-D fields (tracker row V2) ───────────────────────────────────────────────────────
+# ── corrections are per plane with 2-D fields ───────────────────────────────────────────────────────
 
 
 def _correct_gaussian(nuclear: np.ndarray, fluor: np.ndarray):
@@ -598,3 +598,21 @@ def test_the_shared_2d_reader_refuses_volume_and_only_the_blank_loader_converts_
     from pipeline.empty_well import _load_image_source
 
     assert float(_load_image_source(path, ZSpec(handling="volume"))[0, 0]) == pytest.approx(20.0)
+
+
+def test_a_missing_z_step_is_told_in_the_words_of_what_the_engine_then_does():
+    from types import SimpleNamespace
+
+    from pipeline.zstack_volume import fallback_sentence, plan_volume
+
+    for engine, sentence in (("cellpose_labelfree", "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched "
+                                                    "into 3-D cells."),
+                             ("classical_threshold", "The 3-D watershed needs the Z step, so each plane was segmented and the "
+                                                     "planes linked into 3-D cells.")):
+        args = SimpleNamespace(z_handling="volume", segmentation_method=engine, z_volume_method="3d", z_step_um=None,
+                               pixel_size_um=0.5, z_range_index=None, z_step_every=1, smfish_tokens=None)
+        (fallback,) = plan_volume(args, None, depth=5).fallbacks
+        assert fallback == {"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"}   # record unchanged
+        assert fallback_sentence(fallback, engine) == sentence
+    other = {"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no Z step"}
+    assert fallback_sentence(other, "cellpose") == "smfish_filter_z: 3d asked, per_plane used (no Z step)."

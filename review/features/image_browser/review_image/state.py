@@ -112,6 +112,31 @@ class ReviewImageState:
     z_decode_seq: int = 0
     #: The bridges of the Z step's workers still running. A garbage-collected bridge never delivers, so they are held here.
     z_bridges: list = field(default_factory=list)
+    #: Side views (an XZ strip under the image and a YZ strip to its right, cut at a crosshair): whether the page shows them, which
+    #: of ``review.domain.side_views.MODES`` they cut by, whether the crosshair follows the focused cell, and where it is (an image
+    #: pixel; ``None`` until the first click or follow, when it is the image's centre). ``side_followed_nid`` is the cell the
+    #: crosshair last centred on, so a click that moves it is not undone by the next redraw. Session-only.
+    side_views: bool = False
+    side_mode: str = "cut"
+    side_follow: bool = True
+    side_x: int | None = None
+    side_y: int | None = None
+    side_followed_nid: int | None = None
+    #: Whether the page is in its phone form (XZ strip only), which the strip control's declared form sets.
+    side_phone: bool = False
+    #: The shown field's whole stack (``ZYX``), its label volume and its ids, read off the UI thread by the shared reader
+    #: (``review.core.side_views_load.StackReader``, held as ``object`` so this module imports nothing; its ``data`` is
+    #: ``(key, stack, labels, ids)``), and the side-views sentence of the last draw (the status line's first sentence while
+    #: side views are shown).
+    side_reader: object = None
+    side_sentence: str = ""
+    side_included: frozenset | None = None
+    #: ``(key, ids)``: the ids of the included cells over the whole label volume, for the strips (``side_included`` is those on the
+    #: shown plane only, and a cell the cut passes through on other planes is not among them).
+    side_volume_included: tuple | None = None
+    side_zf: object = None
+    #: The status line's text before the side-views sentence replaced its first sentence, so a click can say it again.
+    side_base_text: str = ""
     # Per-(channel, flatfield-mode) cache of the recomputed mean-1 flat-field
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
@@ -120,6 +145,10 @@ class ReviewImageState:
     #: delivers). The sentence the flat-field preview last put on the status line, so only that sentence is cleared.
     flatfield_building: set = field(default_factory=set)
     flatfield_bridges: list = field(default_factory=list)
+    #: Who to call when a build ends: ``(generation, key)`` -> ``{owner: on_ready}`` (``collect.flatfield_field_async``). Keyed by
+    #: the generation too, and so *not* cleared by :meth:`clear_caches`: a build a dataset load dropped still calls its waiters
+    #: when it ends, so none is left waiting for a build no one will finish.
+    flatfield_waiters: dict = field(default_factory=dict)
     flatfield_status: str = ""
     #: Bumped by :meth:`clear_caches` (a dataset load or rescan): a build that started before it lands on nothing.
     flatfield_generation: int = 0
@@ -174,6 +203,11 @@ class ReviewImageState:
         self.has_stacks = None
         self.source_planes = None
         self.z_warm.clear()
+        if self.side_reader is not None:
+            self.side_reader.clear()
+        self.side_volume_included = None
+        self.side_sentence = ""
+        self.side_x = self.side_y = self.side_followed_nid = None
 
 
 @dataclass

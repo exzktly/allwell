@@ -6,7 +6,7 @@ raw images, and a **Review** pane that explores the CSVs it produced. Both live
 in one window; a dataset folder is the unit of work that flows between them.
 
 **`_Docs/Markdowns/ARCHITECTURE.md` is the canonical map of this codebase**
-(~30,400 lines, kept current). Read the section that covers what you're touching
+(~31,300 lines, kept current). Read the section that covers what you're touching
 before you change it — this file is the short operational layer on top, not a
 replacement. `_Docs/Markdowns/README_WellViewer.md` is the user-facing manual.
 
@@ -164,16 +164,26 @@ the container**:
   touch the UI. A test that drives a control and asserts what reached a spec,
   argv, state or file is *behaviour* and must not join the roster, or CI stops
   running it.
-- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 78
+- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 87
   minutes at its default of three cases at a time, slow lane. The file is one module, so it runs on one xdist worker
-  whatever the worker count; its parallelism is `PARALLEL_CASES`. The first five datasets' 35 cases are documented at
+  whatever the worker count; its parallelism is `PARALLEL_CASES`. On GitHub it is not dealt to a round-robin shard
+  (a shard's batch cap is 30 minutes): `slow-lane.yml` gives it nine runners of its own, one per dataset and `cho`'s
+  seven cases in three, each selecting its cases with `-k` on the ids (`scripts/test_slow.sh --only
+  tests/test_every_page_renders.py`), sized from a measurement: runs 47494156249 and 47477362440 ran the every-page batch (18 cases, three at a time) on
+  GitHub's two-vCPU runner in 986 s and 993 s, against ~1,140 s locally on four CPUs (about 0.87x), and the caps are
+  about three times the resulting per-runner estimates; `tests/test_the_slow_lane_splits_the_page_tour.py` holds that they
+  cover every case once and that each runner selects at least one. The one test that reads every case together
+  (`design_pending`) runs only in a whole local run (`scripts/test.sh tests/test_every_page_renders.py -m ""`);
+  `DESIGN_PENDING` is empty today, so that loses nothing yet, but once an entry is added that local command is where it
+  is checked. The first five datasets' 35 cases are documented at
   about 7,500 s of work, which is ~42 minutes three at a time and ~62 two at a time (not re-measured); the sixth's
   (`cho`, the public CHO stacks, skipped where the archive is not cached) were measured at 2,142 s for its seven cases
-  run three at a time. 42 + 36 is the 78; run two at a time, expect about 100): six datasets × desk / phone upright / phone sideways /
+  run three at a time; `tracked-volume` (the `tracked` dataset as a whole-volume run, five planes) adds 558 s for its seven cases three at a
+  time, 116 s to 270 s a case alone (desk 116, phone upright 270, sideways 189, Duo upright 224, Duo sideways 204, folded 197, tablet 192). 42 + 36 + 9 is the 87; run two at a time, expect about 110): seven datasets × desk / phone upright / phone sideways /
   iPhone Duo unfolded upright / unfolded sideways / folded / a 16:9 tablet sideways (1280×720), each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It
-  cannot see what appears only once a control is pressed — §7.10 — except the `stacks` and `cho` datasets' Z bar, which the tour steps
+  cannot see what appears only once a control is pressed — §7.10 — except the `stacks`, `cho` and `tracked-volume` datasets' Z bar (on `tracked-volume`, the Tracking film's), which the tour steps
   to plane 2 with the `.` key (`"<page> ▸ plane 2"`). Run it with `scripts/test.sh
   tests/test_every_page_renders.py -m ""` whenever a page's layout or a plot's
   fit changes; `ALLWELL_PAGE_SHOTS=<dir>` saves a PNG per page. ARCHITECTURE.md
@@ -429,6 +439,12 @@ So a run that failed a few tests, ran out of time near the end, or was killed by
 again only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the pytest configuration,
 `requirements-dev.txt`) — which resume does on its own, since `lane_needed.py` answers ALL for them.
 
+**Never interrupt a lane you started, failures or not.** A full lane goes to its end even when failures appear early,
+so its record holds every failure of that commit at once. An agent that kills its own lane at the first red to start
+fixing leaves the rest of the tests unrun and the run unsettled, and the next run starts from a moving tree. Investigate
+a failure alongside the lane (that file alone, through `scripts/test.sh`), and finish an interrupted lane with
+`ALLWELL_RESUME=1`, never by starting it over. Only a hang (`lane_status.py` says `HUNG`) is stopped, by pid.
+
 **A run that hits its time limit gets a longer limit only once something else
 is ruled out.** A run that stops at the limit having reported nearly every test
 has usually not run slowly: a worker that stopped answering at the end
@@ -472,7 +488,7 @@ a subagent:
    watch that stops or a notification that is lost. Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its ~78 minutes plus margin. The
+   and for the every-page render test its ~87 minutes plus margin. The
    check-in's message says to run `python scripts/lane_status.py --lane <name>`
    and names the lane and commit, so it still makes sense after a compaction.
    This is pre-authorized (§6).
@@ -507,6 +523,42 @@ and `pkill -f "test_foo"` kills the run you just launched. The `[t]est_foo`
 bracket trick drops the immediate shell but not ancestors, so it is not a fix.
 Wait on a PID (`until ! kill -0 "$PID" 2>/dev/null`) or on an artifact the job
 writes, bound the loop, and kill by PID.
+
+**Never delete another run's temp directory, and give each run its own.** pytest
+keeps every run's scratch files in a numbered directory under
+`/tmp/pytest-of-<user>/pytest-<N>`, and every run in the container — yours, a
+subagent's, a reviewer's — draws from the same numbering. When the disk filled during
+one session, a worker cleared `pytest-15*` and `pytest-16*` on the belief that they
+were all its own. Two belonged to other runs that were still going, one of them a
+reviewer's 25-minute every-page run, which went on writing into deleted files: its
+result was worthless and nothing in it said so. Three rules follow:
+
+- **Each run has its own base temp, and `scripts/test.sh` gives it one:**
+  `${TMPDIR:-/tmp}/aw-bt/<lane>-<pid>`, named on stderr; at each start it removes
+  finished runs' directories beyond the newest three and never a live run's
+  (ARCHITECTURE.md §10.4). So go through `scripts/test.sh`, never a bare `python -m
+  pytest`, which draws from the shared pool again. A `--basetemp` you pass wins:
+  never pass two runs the same one, because pytest empties it when a run starts.
+- **Never delete anything under `/tmp/pytest-of-*`**, whatever the numbers look like.
+  When the disk is full (§ *Disk space* of the environment notes), delete only
+  directories under your own scratch directory, build artifacts you made, or stale
+  worktrees you created — and check with `/proc/*/cwd` and `/proc/*/fd` that no live
+  process holds a directory before removing it.
+- **A run whose temp directory vanished is not evidence.** If a run fails on a
+  missing temp file, or overlapped someone else's cleanup, re-run it before reporting
+  its result in either direction.
+
+**Test runs share a gate, so side-by-side runs cannot run the container out of memory.**
+Agents and a coordinator once ran lanes at the same time and the kernel killed
+workers of runs that had done nothing wrong, more than once in one night.
+`scripts/test.sh` takes slots before it starts pytest: four container-wide, one per
+xdist worker (the CPU count for `auto`, two for the every-page tour), and a run
+starts only with 4 GB plus 1.5 GB per slot free; it says on stderr when it is
+waiting. Taking both slots for every heavy run serialised the agents behind one
+25-minute page tour while 14 GB sat free, so the weight follows what a run uses. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+So never start pytest except through `scripts/test.sh`, and never set
+`ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
+mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
 
 **Keep scratch output out of the repo.** `SLOW_REPORT_DIR` and friends put JUnit
 XML wherever you point them; a `git add -A` then sweeps it into the commit, and
@@ -822,7 +874,14 @@ what was in flight (rows, agents, branches, the tracker), so a session woken aft
 the tracker rather than from memory. It needs no permission, under the same standing grant as the check-ins
 below. A time the user gives for a particular restart replaces it for that restart.
 
-**Unfinished agent work goes to GitHub every ten minutes.** A worker or reviewer that is stopped by a usage limit, a container reclaim or a restart loses whatever it had not committed and pushed, and its transcript lives only in the container. So whenever subagents are working on a branch of their own, the orchestrating session runs a background loop that, every ten minutes, (1) snapshots each agent worktree's uncommitted changes as a commit on top of the agent's HEAD and force-pushes it to `wip/<agent-dir>` — built from a temporary copy of the index (`GIT_INDEX_FILE`, `git add -A`, `write-tree`, `commit-tree`), so the agent's own index, worktree and branch are never touched, and skipping any tree holding `.env`, credential or secret files — and (2) pushes the agents' gzipped transcripts and the orchestrator's briefs and state notes to a transcripts branch, refusing any file that holds a token or the user's email. Start it in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
+**Unfinished agent work goes to GitHub every ten minutes.** A worker or reviewer that is stopped by a usage limit, a container reclaim or a restart loses whatever it had not committed and pushed, and its transcript lives only in the container. So whenever subagents are working on a branch of their own, the orchestrating session runs a background loop that, every ten minutes, (1) snapshots each agent worktree's uncommitted changes as a commit on top of the agent's HEAD and force-pushes it to `wip/<agent-dir>` — built from a temporary copy of the index (`GIT_INDEX_FILE`, `git add -A`, `write-tree`, `commit-tree`), so the agent's own index, worktree and branch are never touched, and skipping any tree holding `.env`, credential or secret files — and (2) pushes the agents' gzipped transcripts and the orchestrator's briefs and state notes to a transcripts branch, refusing any file that holds a token or the user's email. (3) rebuilds a **hand-off branch for every open tracker row**, `wip/<row>-handoff`: the row's own branch at its current head plus one commit adding `_handoff/<row>/`, which holds a `README.md` saying where the row stands, what comes next and which user rulings bind it; `transcripts/` with the gzipped transcript and `.meta.json` of every agent that worked on the row (builders, reviewers, fixers, the spec writer); `notes/` with its briefs, fix briefs, review reports and rulings; and `logs/` with the small logs, probes and mutation scripts of its rounds. Each tracker row names its hand-off branch, so a new session, or a different assistant, picks the row up from GitHub alone. The folder is deleted before the row's pull request opens. A row the user pauses (moved to a later pull request) keeps its hand-off branch, and its tracker row says so.
+
+Start the loop in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. **Do not maintain the loop's lists by hand.** The worktrees it snapshots are found by globbing `.claude/worktrees/*`, and it saves every agent's transcript whatever its task is named. A hand-edited worktree list was once broken by an append to the wrong line; the loop then died, and for ten hours nothing was saved while it was believed to be running. So check that the loop is alive, and that its newest `wip/` push is minutes old, whenever you report status. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
+
+**When the backup branches are deleted.** Each kind has a condition that can be checked, and nothing is deleted on a belief.
+- `wip/<row>-handoff`: once the row's work is on `main`, meaning its pull request has merged and `git merge-base --is-ancestor <row branch head> origin/main` succeeds. First copy its `_handoff/<row>/transcripts/` to the long-lived `zstack/agent-transcripts` branch, so no transcript is lost. A paused row's hand-off branch (for example `wip/r18-3d-view`) follows the same rule when its own pull request merges.
+- `wip/<agent-dir>` snapshots: once that agent has finished and what the snapshot holds is captured elsewhere. That means every file the snapshot changed against its parent has the same content on a branch that contains that parent (the row's branch or `main`), or the row was abandoned and the tracker says so. A snapshot of a worktree that is still in use is never deleted.
+- Who deletes them: the session that merges the pull request, in the same step that deletes the tracker. A check-in sweeps anything left over, applying the same checks.
 
 **Scheduling your own check-ins is pre-authorized.** `send_later` (and the
 equivalent self-wakeup tools) needs no permission — standing grant, never ask.
@@ -1072,6 +1131,92 @@ reproduce a finding before fixing it — the same rule §7.3 #3 applies to
 alongside what was fixed. Writing "declined, the module has two importers" is
 worth more than a closed row, because the next reader can tell a finding that was
 answered from one that was waved away.
+
+## 6.2 Worker rounds that converge
+
+On the Z-stack tracker, rows took four to six implement-and-review rounds each: K9 six, R17a and R32 four or more.
+Almost none of the findings were defects an earlier review had missed. Most were created by the previous round's own
+fix (the code that announced a removed criterion overwrote itself when two were removed; the fix that outlined cells
+on other planes scanned the whole label volume on the UI thread; the rewrite of a plane check broke on a strided
+volume), or by a ruling that arrived after the build had started. Each round is a build of several minutes and a
+review of several more, run one after the other, so a row that bounces five times costs an hour and a half of wall
+time for work that one careful round could have done. Four habits make a row converge in one or two rounds:
+
+1. **A worker applies a done-checklist before it reports, not the reviewer after.** Write it into every
+   implementation and fix brief:
+   - every new branch of the code has a test, and the worker shows that test failing when the branch is mutated;
+   - the fixtures are ones where right and wrong answers differ (§7.8 #2) — for this codebase that means an uneven Z
+     cut, a strided volume, two or more of whatever the code loops over, nothing selected, a missing pixel size, a
+     group mode with a stale selection — never only the even, single, happy-path input;
+   - no volume-sized or every-well work runs on the UI thread;
+   - the guard family runs as a set, with the touched files and `ruff check .`;
+   - any new user-visible string is listed in the report, so the reviewer reads it (this user has pre-approved wording, so
+     no row waits on an approval; another user may not have).
+   Without the checklist a fix brief that says "fix findings 1 to 5" is read literally: the worker fixes exactly those
+   five and never asks what its new code can break, and the second-order defect becomes the next round's finding.
+2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not
+   try and the behaviours with no test that would fail if they broke — not to stop at the blocking ones. A review
+   that reports one blocking finding per pass turns one hour of reading into four rounds of building.
+3. **A row that has bounced twice gets its next fix round from Opus, not Sonnet** — and the reviewer who found the
+   defects, which already holds the code in context, is the cheapest Opus to give it to. A fresh reviewer then checks
+   that round.
+4. **Ask the user's rulings before the build starts.** Read the spec for every decision the user must make (a wording,
+   a behaviour where two readings are defensible, a scope question) and ask them together before the worker starts.
+   A ruling that arrives mid-build is a round spent building the wrong thing.
+
+Do not hold rows that depend on an unfinished row when the caps leave workers idle. Base the dependent row on the
+unfinished row's branch head and merge its later changes in; R17b, R30 and R31 sat waiting for R17a's acceptance with
+three worker slots empty before that was corrected.
+
+## 6.3 Running a night of parallel work without hurting the user
+
+One night on the Z-stack tracker went wrong in ways no test could catch, because each mistake was the coordinator's
+and not the code's. The work moved, but the user paid for it in CI money, in time and in having to step in. Each habit
+below answers one of those mistakes.
+
+1. **An open pull request receives one push per verified round, and nothing in between.** PR #1419 was opened as soon
+   as stage 2 had something in it, against §6's "open it last", and then took tracker notes and CLAUDE.md edits one
+   commit at a time: 30 billed CI runs in a day, most of them documentation-only. The session's Stop hook, which asks
+   for unpushed commits to be pushed, was read as a reason to push to the PR. It is not: push interim work to a branch
+   with no PR (`<branch>-wip`), set the local branch's upstream to it (`git branch --set-upstream-to=origin/<branch>-wip`)
+   so the hook is satisfied there, and push to the PR's branch only when a round is done and verified.
+2. **A decision you have announced is made; do not ask it again.** Having told the user interim work would go to a
+   backup branch, the coordinator then asked whether to close the PR instead. Asking again what was already settled
+   reads as not having listened, and spends the user's turn on nothing.
+3. **Before starting parallel workers, list what they share and make each shared thing safe first.** Three agents and
+   a coordinator shared one container: pytest's numbered temp directories, memory, and one another's checkouts. The
+   failures came in that order: a worker cleared temp directories it believed were its own and wrecked a reviewer's run;
+   simultaneous lanes ran the container out of memory and the kernel killed workers of runs that had done nothing
+   wrong; one agent ran tests from the coordinator's checkout instead of its own worktree. Each rule was written after
+   its damage. `scripts/test.sh` now enforces the first two (per-run `--basetemp`, the container-wide gate — §2); the
+   third is a line in every brief: *work, run and read only inside your own worktree.*
+4. **A safeguard enforced in code beats one written in a brief.** The gate first lived in a wrapper script the agents
+   were told to use; an agent whose worktree predated it ran ungated within the hour. Put the safeguard where every
+   path goes through it — the test runner — and merge it to every branch the workers build on.
+5. **Never rewrite a script while processes are running it.** Bash reads a script as it executes, so a process waiting
+   in a loop of the old file resumes at its old byte offset in the new one. The gate script was rewritten in place
+   while runs were waiting in it, and one had to be killed with the user's permission. Write the new version beside the
+   old one and `mv` it over, which replaces the file while running shells keep the old one open.
+6. **A gate must be measured against the work it holds back, not only against the failure it prevents.** The first
+   gate gave every heavy run the whole container, and four runs then queued behind one 25-minute page tour with 14 GB
+   free. Weigh each run by what it uses (§2), and after adding any throttle, look at the queue it creates.
+7. **Every worker runs what CI will run before reporting.** Implementers and reviewers both ran hand-picked sets — one
+   round passed 1,748 chosen tests and failed six whole-tree `_repo_scan` guards that CI runs on every change. Before an
+   implementer reports and before a reviewer accepts, run the branch's own fast-lane selection: `scripts/test.sh` with
+   no file arguments, which includes every whole-tree guard. Rows were bouncing three and four times; this is one of the
+   reasons.
+8. **Estimate from the measured rate, including the failure rate.** ETAs given that night assumed rows would pass their
+   next review, while the record showed nearly every review rejecting. Take round durations and the bounce rate from the
+   agents' recorded run times and the state log, give a range, and say what moved it since the last estimate.
+9. **A status update has one shape.** When the user asks for status, or a scheduled status check-in fires, answer in
+   this form and no other. Give every time in the user's time zone (Pacific for this user). Open with a single line,
+   "Status at <time>:". Then a table with one row per tracker row that is in progress or waiting, plus the finished
+   rows since the last update, with the columns **Row** (its id and a few words naming it), **Where it is** (the step
+   and any commit, measured, never remembered), **Next** (the step after it, with its usual duration) and **Expected**
+   (a time or time range). Paused rows get one line naming their hand-off branch. Under the table, a **Machine
+   state** list: the test-gate slots, the disk free, and the backup loop's last pass. End with one line on what a
+   rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
+   reports and the record at the moment of writing.
 
 ## 7. Diagnosing a wrong number
 

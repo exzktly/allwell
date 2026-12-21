@@ -28,6 +28,12 @@ def um_known(wells) -> bool:
     return bool(usable) and all(w.units.um_per_px is not None for w in usable)
 
 
+def page_notes(wells) -> tuple[str, ...]:
+    """What the page says of its usable *wells* (an iterable of ``WellData``) because they are whole-volume runs: each well's
+    ``Units.z_notes``, each sentence once, in the order the wells come. Empty for a 2-D dataset, whose page says nothing more."""
+    return tuple(dict.fromkeys(note for w in _usable(wells) for note in w.units.z_notes))
+
+
 def page_units(wells: dict, *, in_hours: bool | None = None) -> dict:
     """``{well: Units}`` for *wells* (``{well: WellData}``) as one view shows them.
 
@@ -42,5 +48,6 @@ def page_units(wells: dict, *, in_hours: bool | None = None) -> dict:
         u = wd.units
         per_frame = u.hours_per_frame if hours else None
         out[well] = replace(u, um_per_px=u.um_per_px if use_um else None, hours_per_frame=per_frame,
+                            um_per_plane_index=u.um_per_plane_index if use_um else None,
                             length="µm" if use_um else "px", time="h" if per_frame is not None else "frame")
     return out

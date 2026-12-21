@@ -9220,19 +9220,38 @@ their scope controls are greyed (`Not available while side views are shown.`); t
 one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why.
 
 **Inspect cell (a dataset measured as a whole volume).** Right-click a nucleus on Segmentation, right-click a tile in the Cell
-Browser, or press **Inspect cell** in the Scatter cell popup, and the inspector's Detail tab shows that cell in three dimensions:
-its crop cut through its centre (XY, XZ and YZ, the Z stretched to true scale where the run recorded the plane spacing), a surface
-drawn from its measured mask that you turn with the mouse (or **⟲** / **⟳**, 45° a press; **Reset view** returns it), the area of
-the cell on each plane it occupies (a plane it skips is named, never drawn as zero), and the values the run measured: volume, the
-planes it spans, the centre plane and the channel's mean. **Show neighbours** draws the cells that touch it as a faint wireframe.
+Browser and choose **Inspect cell**, or press **Inspect cell** in the Scatter cell popup, and the inspector's Detail tab shows that
+cell in three dimensions. A phone has no right-click, so there the Scatter cell popup's button is the way in. A right-click on a
+dataset of 2-D images does what it always did (it picks the nucleus), and such a dataset offers no Inspect cell.
+
+The card shows, top to bottom: the cell's crop cut through its centre (XY, XZ and YZ, the Z stretched to true scale where the run
+recorded the plane spacing); a surface drawn from its measured mask, labelled with its scale bar (*Scale bar: 5 µm*), that you turn
+by dragging it (or with **⟲** / **⟳**, 45° a press; **Reset view** returns it); the area of the cell on each plane it occupies (a
+plane it skips is named, never drawn as zero); and the values the run wrote for it: its volume, the planes it spans, its centre
+plane and each channel's mean, then the brightness the picture is drawn in, in the Scatter popup's words (*Brightness: the shared
+GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell*). **Show neighbours** draws the cells that touch
+it as a faint wireframe (they are hidden while you drag, so the cell turns smoothly, and drawn again when you let go).
 **Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
-Stage divides the same field out of every plane as the side views do; if the field could not be built, the planes are drawn without it and
-the card, the status line and the strips say *Shown without the flat field: it could not be built.*). On a tracked dataset **‹** and **›** step the card along the cell's track,
-and a timepoint where the track has no cell says so. **Back** returns the tab to what it held. **Show in Scatter** takes you to the Scatter Plot with the cell ringed (or says the cell is not plotted there: filtered out, or its
-well is not selected). **Save to Saved Plots** files the
-figure; the headless report and the PowerPoint export redraw it from the cell's current mask, and a cell that is no longer in the
-segmentation is reported, not drawn. On a phone the surface is turned by the buttons only, so a swipe still scrolls the sheet.
-A dataset of 2-D images offers no Inspect cell.
+Stage divides the same field out of every plane as the side views do; if the field could not be built, the planes are drawn without
+it and the card, the status line and the strips say *Shown without the flat field: it could not be built.*).
+
+The card follows the cell you focus anywhere in the app: while it is on the Detail tab, picking another cell on Segmentation, in the
+Cell Browser, on the Scatter Plot or on the track shows that cell, read at the Stage and brightness the page has then, with the
+channels of the dataset that is open. Opening another dataset empties the card.
+
+On a tracked dataset **‹** and **›** step the card along the cell's track (*Frame 3 of 12*); a timepoint where the track has no cell
+says so, and the card says *Track ends at t …* on a track's last frame only when that is before the movie's last timepoint. A step
+onto a cell no longer in the segmentation says so and keeps the buttons, so you can step back. **Back** returns the tab to what it
+held. **Show in Scatter** takes you to the Scatter Plot with the cell ringed, and the card stays on the Detail tab there (with no
+Back: what it replaced belonged to the page you left). If the Scatter was drawing one point per well it is switched to one point per
+cell and the status line says so; a cell the plot does not draw is named (filtered out, or its well is not selected).
+
+**Save to Saved Plots** files the picture, drawn without the *Drag to turn* hint and without the track's line, at the angle you
+turned it to. **Restore** in Saved Plots opens the card on that cell at that angle, channel and *Show neighbours*, and changes
+nothing else: your gates and selections stay as they are. The PowerPoint export places the saved picture as it was saved (a mask
+corrected since then shows on the slide only once you save the cell again); the headless report redraws it from the cell's current
+mask, and a cell that is no longer in the segmentation is reported, not drawn. On a phone the surface is turned by the buttons
+only, so a swipe still scrolls the sheet, and the whole card scrolls with the sheet.
 
 **A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
 measured* image to return to: a plane is the measured data. The Nanowells page's Z bar follows the same rule. **Show: Plane** draws that plane's cells with solid outlines, and
@@ -10227,8 +10246,9 @@ python allwell_report.py --dataset /data/plate-01 --output /reports/plate-01
 ```
 
 draws every saved plot of a dataset from its **current** data — the same as
-pressing Restore on each — without opening a window (a saved Cell Inspector figure is redrawn from the cell's current mask; a cell
-no longer in the segmentation is listed in the manifest with the reason and not drawn), and writes:
+pressing Restore on each — without opening a window (a saved Cell Inspector figure is redrawn from the cell's current mask at the
+saved angle, channel and Stage; a cell no longer in the segmentation is listed in the manifest with the reason and not drawn), and
+writes:
 
 ```
 /reports/plate-01/

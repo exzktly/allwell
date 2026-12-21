@@ -739,3 +739,329 @@ def test_a_flat_field_that_was_built_says_nothing_of_the_kind(world, monkeypatch
     card = _open(world)
     assert card._drawn is not None and card.message.isHidden()
     assert not any("could not be built" in t for t in _texts(card))
+
+
+# ── the review's fix round: restore, focus, the reads behind the picture, the ways in ───────────────────────────
+
+def _stored(world, monkeypatch, rec):
+    """Saved Plots' store holding *rec* alone, as ``restore_saved_plot`` reads it."""
+    from review.features.saved_plots import controller as sp
+
+    monkeypatch.setattr(sp, "get_store", lambda _ctx: type("Store", (), {"get": lambda self, i: rec if i == rec.id else None})())
+
+
+def _gate(world):
+    cg = world.ctx.state.cell_gating
+    cg.fluor_gates["gfp"] = 150.0
+    cg.use_scatter_thresh = True
+    return cg
+
+
+def test_restoring_a_saved_inspector_opens_it_at_the_saved_view_and_keeps_the_users_gates(world, monkeypatch):
+    from types import SimpleNamespace
+
+    from review.core import inspector_service as svc
+    from review.features.saved_plots.controller import restore_saved_plot
+
+    params = {"well": "A01", "fov": "F001", "tp": "0", "nucleus_id": 2, "channel": "gfp", "stage": "raw", "azim": 30.0,
+              "elev": 55.0, "show_neighbours": True}
+    rec = SimpleNamespace(id="i1", title="Cell 2", tab="Cell Inspector", params=params, thresholds={}, summary="", copied_from="")
+    _stored(world, monkeypatch, rec)
+    cg = _gate(world)
+    restore_saved_plot(world.ctx, "i1")
+    assert cg.fluor_gates == {"gfp": 150.0} and cg.use_scatter_thresh is True     # the generic restore cleared both
+    card = world.ctx.widgets.get("_cell_inspector_card")
+    _until(world, lambda: card._drawn is not None, "the restored cell was drawn")
+    assert card.cell.nucleus_id == 2 and "Cell 2" in _texts(card)
+    assert (card.st.azim, card.st.elev) == (30.0, 55.0) and card.neighbours_box.isChecked()
+    ax = card._drawn["surface"]
+    assert (ax.azim, ax.elev) == (30.0, 55.0)                                # drawn at the saved angle, not the default
+    assert svc.inspector(world.ctx).tabWidget("detail") is card
+
+
+def test_a_plot_of_a_tab_still_restores_its_gating_the_fixture_tells_the_two_apart(world, monkeypatch):
+    """The control for the test above: a tab's plot restores its (empty) gating block, so the same fixture's gates go."""
+    from types import SimpleNamespace
+
+    from review.features.saved_plots.controller import restore_saved_plot
+
+    rec = SimpleNamespace(id="b1", title="Bars", tab="Bar Plot", params={}, thresholds={}, summary="", copied_from="")
+    _stored(world, monkeypatch, rec)
+    cg = _gate(world)
+    restore_saved_plot(world.ctx, "b1")
+    assert cg.fluor_gates == {} and cg.use_scatter_thresh is False
+
+
+def test_a_restore_that_cannot_be_shown_says_why_on_the_status_line(world, monkeypatch):
+    from types import SimpleNamespace
+
+    from review.features.saved_plots.controller import restore_saved_plot
+
+    said = []
+    monkeypatch.setattr(world.ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
+    rec = SimpleNamespace(id="i2", title="Cell 1", tab="Cell Inspector", params={"well": "A01"}, thresholds={}, summary="",
+                          copied_from="")
+    _stored(world, monkeypatch, rec)
+    restore_saved_plot(world.ctx, "i2")
+    assert said[-1] == "Could not restore “Cell 1”: the saved record does not name a cell."
+    rec.params = dict(_PARAMS_OF_CELL_1)
+    world.ctx.state.dataset.pipeline_info = {**world.ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
+    restore_saved_plot(world.ctx, "i2")
+    assert said[-1] == "Could not restore “Cell 1”: the inspector needs a whole-volume dataset."
+
+
+_PARAMS_OF_CELL_1 = {"well": "A01", "fov": "F001", "tp": "0", "nucleus_id": 1, "channel": "gfp", "stage": "raw"}
+
+
+def test_the_card_follows_the_apps_focus_with_the_stage_and_channels_as_they_are_then(world):
+    from review.core.cell_focus import set_focused_cell
+    from review.domain import side_views as sv
+
+    card = _open(world)
+    assert [card.channel_box.itemText(i) for i in range(card.channel_box.count())] == ["gfp", "dapi"]
+    world.ctx.state.channel.fluor_channels = ["gfp", "rfp"]                  # the list changed since the card was filled
+    world.ctx.state.review_image.image_source = "corrected"                  # and so did the Stage
+    set_focused_cell(world.ctx, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))     # focused elsewhere
+    _until(world, lambda: "Cell 2" in _texts(card), "the newly focused cell was drawn")
+    assert [card.channel_box.itemText(i) for i in range(card.channel_box.count())] == ["gfp", "rfp", "dapi"]
+    assert card.channel_box.currentText() == "gfp"                           # the chosen channel is kept while offered
+    assert any(sv.RAW_STRIPS in t for t in _texts(card))                     # read at the Stage as it is now
+
+
+def test_a_focus_while_the_card_is_not_on_the_detail_tab_reads_nothing(world):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+
+    card = _open(world)
+    svc.show_detail(world.ctx, QLabel("another page's pick", world.window), "Cell")
+    request = card.st.request
+    set_focused_cell(world.ctx, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2))
+    assert card.st.request == request and card.cell == CELL
+
+
+def test_a_new_dataset_clears_the_card_and_refills_its_channels(world):
+    card = _open(world)
+    world.ctx.state.channel.fluor_channels = ["mcherry"]
+    world.ctx.state.dataset.pipeline_info = {**world.ctx.state.dataset.pipeline_info, "nuclear_token": "",
+                                             "z": {"handling": "plane", "planes_total": 5}}
+    world.ctx.bus.dataset_loaded.emit(world.ctx.state.dataset)
+    assert card.cell is None and card._loaded is None and not card._track_row.isVisibleTo(card)
+    assert [card.channel_box.itemText(i) for i in range(card.channel_box.count())] == ["mcherry"]
+    assert card.message.text() == "The inspector needs a whole-volume dataset."
+
+
+def test_the_run_s_numbers_are_the_row_at_the_cell_s_own_timepoint(world):
+    csv = world.mask_path.parent / "A01.csv"
+    csv.write_text("well,fov,timepoint,timepoint_hours,channel,nucleus_id,area_px,gfp_mean_intensity,volume_um3,z_extent_planes\n"
+                   "A01,F001,1,1.0,gfp,1,253,99.0,9999.0,3\n"                # cell 1 at the NEXT timepoint, listed first
+                   "A01,F001,0,0.0,gfp,1,253,25.0,1234.4,3\n")
+    world.ctx.state.repo.load_well("A01", csv)
+    card = _open(world)
+    texts = _texts(card)
+    assert "1,234 µm³" in texts and "9,999 µm³" not in texts
+
+
+def test_cell_row_mask_compares_the_field_normalised_and_the_timepoint_as_text():
+    import pandas as pd
+
+    from domain.image_identity import cell_row_mask
+
+    rows = pd.DataFrame({"fov": ["001", "1", "2"], "timepoint": ["0", "1", "0"], "nucleus_id": [5, 5, 5]})
+    assert list(cell_row_mask(rows, "1", "0", 5)) == [True, False, False]
+    assert cell_row_mask(rows.drop(columns="nucleus_id"), "1", "0", 5) is None
+    no_tp = rows.drop(columns="timepoint")
+    assert list(cell_row_mask(no_tp, "1", "7", 5)) == [True, True, False]   # no timepoint column: not narrowed by it
+    no_fov = rows.drop(columns="fov")
+    assert list(cell_row_mask(no_fov, "1", "0", 5)) == [True, False, True]   # no field column: the one field "1"
+
+
+def _corrected_stack():
+    """A 5-plane corrected stack unlike the raw one: plane k is 3k, the disc 15 (k + 1)."""
+    stack = np.stack([np.full((H5, W5), 3 * k, np.uint16) for k in range(5)])
+    for k in range(5):
+        stack[k][DISC5] = 15 * (k + 1)
+    return stack
+
+
+def test_the_corrected_stage_reads_the_corrected_stack_where_it_holds_the_planes(world):
+    import tifffile
+
+    from review.core.frame_render import lut_to_u8, tint_rgb
+    from review.data import image_discovery as D
+    from review.domain import side_views as sv
+
+    stack = _corrected_stack()
+    tifffile.imwrite(world.tophat_path, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    world.ctx.state.review_image.image_source = "corrected"
+    card = _open(world)
+    xz = np.asarray(card._drawn["triplet"]["xz"].images[0].get_array())
+    assert np.array_equal(xz, tint_rgb(lut_to_u8(stack[:, 20, 2:50], *LUT_0_100), (255, 255, 255)))
+    assert not any(sv.RAW_STRIPS in t for t in _texts(card))
+
+
+def test_the_channel_box_reads_the_cell_again_in_the_channel_chosen(world, monkeypatch):
+    import tifffile
+
+    from review.core.frame_render import lut_to_u8, tint_rgb
+    from review.data import frame_load
+    from review.data import image_discovery as D
+
+    dapi = world.mask_path.parent / "A01_DAPI_F001_0.tif"
+    stack = _corrected_stack()
+    tifffile.imwrite(dapi, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    real = frame_load.load_well_channel
+
+    def scan(ctx, cache, well, chan_lower, **kw):
+        got = real(ctx, cache, well, chan_lower, **kw)
+        return {("F001", "0"): D.ImgRef(disk_path=dapi)} if chan_lower == "dapi" else got
+
+    monkeypatch.setattr(frame_load, "load_well_channel", scan)
+    world.ctx.state.image_view.set_lut("dapi", *LUT_0_100)
+    card = _open(world)
+    first = card._loaded
+    card.channel_box.setCurrentText("dapi")                                  # the user's pick, through the real combo
+    _until(world, lambda: card._loaded is not None and card._loaded is not first, "the cell was read again")
+    assert card._loaded.data.channel == "dapi"
+    xz = np.asarray(card._drawn["triplet"]["xz"].images[0].get_array())
+    assert np.array_equal(xz, tint_rgb(lut_to_u8(stack[:, 20, 2:50], *LUT_0_100), (255, 255, 255)))
+    assert card.params()["channel"] == "dapi"
+
+
+def test_the_saved_parameters_carry_the_view_and_the_report_draws_the_saved_angle(world, monkeypatch):
+    from review.features.cell_inspector import controller, renderer
+
+    card = _open(world)
+    card.right_btn.click()
+    card.neighbours_box.setChecked(True)
+    _until(world, lambda: card._loaded is not None and card._loaded.with_neighbours, "the neighbours were read")
+    world.ctx.state.review_image.image_source = "raw"
+    rec, filed = _save_through_the_button(world, monkeypatch)
+    p = filed["params"]
+    assert (p["azim"], p["elev"], p["show_neighbours"], p["stage"]) == (-15.0, 20.0, True, "raw")
+    drawn = []
+    real = renderer.export
+    monkeypatch.setattr(renderer, "export", lambda inp: drawn.append(inp) or real(inp))
+    png, _svg, reason = controller.render_saved(world.ctx, rec)
+    assert reason == "" and png
+    assert (drawn[0].azim, drawn[0].elev, drawn[0].show_neighbours) == (-15.0, 20.0, True) and len(drawn[0].neighbours) == 1
+
+
+def test_the_saved_picture_is_the_one_the_report_draws_from_the_same_parameters(world, monkeypatch):
+    from review.features.cell_inspector import controller
+
+    rec, filed = _save_through_the_button(world, monkeypatch)
+    png, _svg, reason = controller.render_saved(world.ctx, rec)
+    assert reason == "" and png == filed["png"]                              # one drawing: no hint, no card-only line
+
+
+def test_the_decks_repair_asks_the_inspector_for_a_record_with_no_vector(world, monkeypatch):
+    from types import SimpleNamespace
+
+    from review.features.saved_plots import controller as sp
+
+    rec, _filed = _save_through_the_button(world, monkeypatch)
+    rec = SimpleNamespace(**{**vars(rec), "svg_filename": "", "frames_filename": ""})
+    kept = []
+    store = type("Store", (), {"attach_vector": lambda self, ctx, r, svg, persist=True: kept.append((r.id, svg)) or True,
+                               "hold_vector": lambda self, ctx, r, svg: False, "persist": lambda self, ctx: None})()
+    monkeypatch.setattr(sp, "_LiveState", lambda ctx: SimpleNamespace(restore=lambda _ctx: None))
+    done = sp.regenerate_missing_vectors(world.ctx, store, [rec])
+    assert done == {rec.id} and kept and kept[0][1].lstrip().startswith((b"<?xml", b"<svg"))
+
+
+def test_dragging_hides_the_neighbours_wireframes_until_the_drag_ends(world):
+    from types import SimpleNamespace
+
+    card = _open(world)
+    card.neighbours_box.setChecked(True)
+    _until(world, lambda: card._loaded is not None and card._loaded.with_neighbours, "the neighbours were read")
+    ax = card._drawn["surface"]
+    wires = [c for c in ax.collections if getattr(c, "_aw_neighbour", False)]
+    assert len(wires) == 1 and wires[0].get_visible()
+    card._on_press(SimpleNamespace(inaxes=ax, button=1, x=100.0, y=100.0))
+    card._on_motion(SimpleNamespace(x=120.0, y=100.0))
+    assert not wires[0].get_visible() and card.st.azim == pytest.approx(-60.0 - 20 * 0.8)
+    card._on_release(SimpleNamespace())
+    assert wires[0].get_visible()
+
+
+def test_a_right_click_on_a_2d_dataset_focuses_the_nucleus_as_before(world):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from review.core.cell_focus import focused_cell
+    from review.features.image_browser.review_image import controller as ri
+
+    ctx = world.ctx
+    label = ctx.runtime.review_image.label
+    scale = float(ctx.runtime.review_image.scale or 1.0)
+    pm = label.pixmap()
+    off_x, off_y = max(0, (label.width() - pm.width()) // 2), max(0, (label.height() - pm.height()) // 2)
+    ys, xs = np.nonzero(label._mask_arr == 1)
+    pos = QPointF((xs[0] + 0.5) * scale + off_x, (ys[0] + 0.5) * scale + off_y)
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
+    ri.on_review_image_click(ctx, QMouseEvent(QEvent.MouseButtonRelease, pos, pos, Qt.RightButton, Qt.RightButton,
+                                              Qt.NoModifier), ri._logger)
+    assert ctx.widgets.get_or_none("_cell_inspector_card") is None
+    assert focused_cell(ctx) is not None and focused_cell(ctx).nucleus_id == 1      # the click was not swallowed
+
+
+def test_a_right_press_on_a_cell_browser_tile_does_not_visit_the_cell_and_a_left_press_does(world, monkeypatch):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from types import SimpleNamespace
+
+    from review.features.image_browser.cell_browser import controller as cb
+
+    visits = []
+    monkeypatch.setattr(cb, "on_cell_clicked", lambda ctx, desc: visits.append(desc))
+    desc = SimpleNamespace(well="A01", fov="F001", tp_token="0", nucleus_id=1.0, timepoint_h=0.0, spot_count=None)
+    tile = cb._CellThumb(world.ctx, desc)
+
+    def press(button):
+        return QMouseEvent(QEvent.MouseButtonPress, QPointF(3, 3), QPointF(3, 3), button, button, Qt.NoModifier)
+
+    tile.mousePressEvent(press(Qt.RightButton))
+    assert visits == []
+    tile.mousePressEvent(press(Qt.LeftButton))
+    assert visits == [desc]
+
+
+def test_after_show_in_scatter_the_card_is_on_the_new_pages_detail_tab_with_no_back(world, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.scatter import controller as sc
+
+    ax, *_ = _scatter(world, monkeypatch, [("A01", "F001", "0", 1)])
+    popup = QLabel("the Cell Browser's pick", world.window)
+    svc.show_detail(world.ctx, popup, "Cell")
+    card = _open(world)
+    assert card.back_btn.isVisibleTo(card) or card.replaced is popup
+    real = sc.show_cell
+
+    def page_change_then_show(ctx, *a):
+        svc.clear_detail(ctx)                                              # what a page change does to the Detail tab
+        return real(ctx, *a)
+
+    monkeypatch.setattr(sc, "show_cell", page_change_then_show)
+    card.scatter_btn.click()
+    assert svc.inspector(world.ctx).tabWidget("detail") is card
+    assert card.replaced is None and not card.back_btn.isVisibleTo(card)   # the last page's pick is not this page's to go back to
+    assert len(_rings(ax)) == 1
+
+
+def test_show_in_scatter_says_when_it_switched_the_plot_to_one_point_per_cell(world, monkeypatch):
+    from review.features.scatter.controller import SWITCHED_TO_CELLS
+
+    ax, *_ = _scatter(world, monkeypatch, [("A01", "F001", "0", 1)])
+    world.ctx.state.scatter.mode = "aggregate"
+    modes = []
+    monkeypatch.setattr(world.ctx.runtime.scatter, "set_mode", lambda m: modes.append(m) or setattr(world.ctx.state.scatter, "mode", m))
+    said = []
+    monkeypatch.setattr(world.ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
+    assert world.ctx.features.query("scatter.show_cell", world.ctx, "A01", "F001", "0", 1, default=None) == ""
+    assert modes == ["cells"] and said == [SWITCHED_TO_CELLS]

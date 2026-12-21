@@ -2763,6 +2763,9 @@ review/
 │   │                 _cell_rows.py (the raw rows behind a figure)
 │   │                 variable_select_panel.py + _variable_groups.py
 │   │                   (group members chosen by sample variable)
+│   ├── cell_inspector/ controller.py, collect.py, worker.py, inspector_compute.py, renderer.py,
+│   │                 inspector_view.py, _card_phone.py, state.py   ← the per-cell 3-D inspector (no rail
+│   │                 entry: reached through its services from Segmentation, the Cell Browser and Scatter)
 │   └── registry.py   ← the FEATURES list: the sole importer of features/* (§5.3)
 └── persistence/                   ← JSON read/write, debounced save registry; track_edits.py and
                                      mask_edits.py are the per-well corrections files (§6.2m), written only by explicit action
@@ -19226,23 +19229,55 @@ its input.
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
   XY axes moves the crosshair; **Follow selected cell** centres it on the focused cell once per focus.
 - **The per-cell 3-D inspector (`review/features/cell_inspector/`).** A descriptor with no rail entry, group or parent, offering
-  services `cell_inspector.open`, `.can_inspect` and `.render_saved`; Segmentation (right-click, `_navigate.inspect_on_right_click`),
-  the Cell Browser tile menu and the Scatter popup's *Inspect cell* reach it only through `ctx.features.query`, so a build without
-  it offers no action. It acts only where `volume_mask.is_volume(ctx)`. `controller.open_inspector` focuses the cell
-  (`cell_focus.set_focused_cell`) and lends `inspector_view.CellInspectorCard` to the inspector's Detail tab through
-  `inspector_service.show_detail`; **Show in Scatter** calls the Scatter service `scatter.show_cell` (`features/scatter/controller.py`: focus the cell, bring up the Scatter Plot in cells mode, redraw, paint the focus ring, and answer `NOT_PLOTTED` when no ring was drawn). **Back** restores the widget `setTabWidget` returned. `collect.read_cell` reads through the
-  shared readers (`cell_crop.volume_site`, `volume_mask.label_stack`, `frame_load.field_stack`, `dataset_dims.dataset_scale`,
-  `data_loading.get_rows`) and `worker.load` runs on `core.worker_bridge.run_off_thread` (a request counter drops a stale result); on the flat-field Stage the card asks `collect.flat_for` on the GUI thread, which asks the Image Browser's `image_browser.flatfield_for_strips` service (`review_image.collect.flatfield_for_strips`: the field the side views divide by; the card waits while the page builds it and the report builds it on the calling thread) and the worker applies `side_views.flatfielded` to the raw stack (a built-field method whose build gave nothing is `failed`: the planes stay raw and `collect.FLATFIELD_FAILED` is the strips' note, the card's message and the status line);
-  the mesh is `skimage.measure.marching_cubes` with `step_size` raised until it has at most `inspector_compute.MAX_FACES` faces
-  (a 3,000-face surface redraws in about 50 ms at 320 x 200 px on matplotlib 3.9, so drag-to-rotate is desk only and the phone
-  turns by buttons). `renderer.draw_inspector` is the one drawing for the card, the phone sheet, a Saved Plots replay and the
-  headless report; it draws R17a's `draw_side_views` into a sub-figure. A plane the cell has no voxel on is *not occupied*
-  or *skipped* and has no bar. Measurements are the run's own columns only. `tracking.track_frames` supplies the track
-  stepper (a gap is a step with nucleus id `None`).
-- **Saved Plots render services.** `saved_plots.controller.render_service_for(ctx, tab)` looks up the service
+  services `cell_inspector.open`, `.can_inspect`, `.render_saved` and `.restore_saved`; Segmentation (right-click,
+  `_navigate.inspect_on_right_click`, which answers whether the inspector opened, so a right-click that opened nothing goes on to
+  the click's focus or exclusion), the Cell Browser tile menu (`_CellThumb.contextMenuEvent`; the tile's press visits the cell on
+  the left button only) and the Scatter popup's *Inspect cell* reach it only through `ctx.features.query`, so a build without it
+  offers no action. It acts only where `volume_mask.is_volume(ctx)`. `controller.open_inspector` lends
+  `inspector_view.CellInspectorCard` to the inspector's Detail tab through `inspector_service.show_detail` (with `fill`) and focuses
+  the cell (`cell_focus.set_focused_cell`). The card follows the focus: it listens for `focused_cell_changed` and, while it is the
+  Detail tab's widget, shows the focused cell, reading the page's Stage and brightness and refilling its channel list
+  (`cell_crop.popup_channels`, the list the Scatter popup and the Tracking film offer) at that moment; on `dataset_loaded` it drops
+  what it held. **Back** gives the tab back what it held, lent the way it was (`Inspector.tabFilled`). **Show in Scatter** calls
+  `scatter.show_cell` (`features/scatter/controller.py`: focus the cell, bring up the Scatter Plot, switch a per-well plot to one
+  point per cell and say so with `SWITCHED_TO_CELLS`, redraw, paint the focus ring, and answer `NOT_PLOTTED` when no ring was
+  drawn); the page change gives the Detail tab to the Scatter's page, so the card lends itself again with no Back.
+  `collect.read_cell` reads through the shared readers (`cell_crop.volume_site`, `cell_crop.padded_box`,
+  `volume_mask.label_stack`, `frame_load.field_stack`, `dataset_dims.dataset_scale`, and the run's row by
+  `image_identity.cell_row_mask`, the lookup Tracking's `track_of` uses too) and `worker.load` runs on
+  `core.worker_bridge.run_off_thread` (a request counter drops a stale result). The worker meshes the touching cells only while
+  *Show neighbours* is on (turning it on reads again), and a track read once (`tracking.track_frames`) is passed back in for every
+  step along it. On the flat-field Stage the card asks `collect.flat_for` on the GUI thread, which asks the Image Browser's
+  `image_browser.flatfield_for_strips` service (`review_image.collect.flatfield_for_strips`: the field the side views divide by;
+  the card waits while the page builds it and the report builds it on the calling thread) and the worker applies
+  `side_views.flatfielded` to the raw stack (a built-field method whose build gave nothing is `failed`: the planes stay raw and
+  `collect.FLATFIELD_FAILED` is the strips' note, the card's message and the status line). The mesh is
+  `skimage.measure.marching_cubes` with `step_size` raised until it has at most `inspector_compute.MAX_FACES` faces. Drag-to-rotate
+  is desk only (the phone turns by buttons); while a drag turns the surface the neighbours' wireframes are hidden and drawn again on
+  release, because they are about half of a redraw's cost: measured on the whole card figure at 318 x 879 px (matplotlib 3.9,
+  4 CPUs under a load average of 4.5, offscreen), a 2,852-face cell with six 456-face neighbour wireframes redraws in a median
+  139 ms (7 frames a second) and with the wireframes hidden in 64 ms (16 frames a second).
+  `renderer.draw_inspector` is the one drawing for the card and its phone form: rows fixed in inches (`_HEAD_IN`, `_TRIPLET_IN`,
+  `_SURFACE_IN`, `_AREAS_IN`) and a numbers row as tall as its lines (`figure_height_in`), so the card pins its canvas to
+  `height_in` at the figure's resolution and no line falls off the figure; long sentences are wrapped at `_WRAP_CHARS`. The scale
+  bar's label is a flat label in the surface axes' corner (a 3-D text reports an extent that is not where it is drawn). It draws
+  R17a's `draw_side_views` into a sub-figure, and the XY plane with `cell_crop.grey_with_outline`, the Scatter popup's drawing; the
+  brightness sentence is `cell_crop.window_sentence`, the popup's words. A plane the cell has no voxel on is *not occupied* or
+  *skipped* and has no bar. Measurements are the run's own columns only. `renderer.export` is the saved picture: drawn offscreen at
+  `FIG_W_IN` by `figure_height_in` at `SAVED_DPI`, with no interaction hint and no stepper line, by the card's *Save to Saved
+  Plots*, `controller.render_saved` (the headless report and the deck's repair of a record with no vector) alike, so the three are
+  one drawing. `controller.restore_saved` is Saved Plots' *Restore* for such a record: it opens the card on the record's cell at its
+  channel, angle and *Show neighbours* and touches no gating, soloed wells or view state. The phone form is `_card_phone`: no
+  scroll inside the card (the Controls sheet's is the one scroll; the card's scroll area is as tall as its figure), and the glyph
+  buttons (⟲ ⟳ ‹ ›) at least `phone_layout.TOUCH_MIN_PT` wide at the shell's unit. The track stepper reads `Frame n of m`, and says
+  `Track ends at t …` only when `tracking.track_frames` reports the track ending before the movie's last timepoint.
+- **Saved Plots render and restore services.** `saved_plots.controller.render_service_for(ctx, tab)` looks up the service
   `<tab, lower-cased, spaces as underscores>.render_saved`; `_render.render_saved_plot` and the deck's
   `regenerate_missing_vectors` call it before the card path, so a figure with no card on screen (the inspector's) is redrawn
-  from its record: `(png, svg, reason)`, the reason naming a cell no longer in the segmentation.
+  from its record: `(png, svg, reason)`, the reason naming a cell no longer in the segmentation. The deck otherwise places a saved
+  plot's own vector or picture as it was saved; only a record with no vector is redrawn. `restore_service_for(ctx, tab)` looks up
+  `<tab>.restore_saved`, and `restore_saved_plot` calls it in place of its own steps (gating block, soloed wells, stats, view
+  state), which a plot with none of those would only clear.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `projection`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines` over the stack with the saved corrections applied to every plane first, which Segmentation's projection and the Image Table's both read; `cell_plane_span`; `look_only`, true

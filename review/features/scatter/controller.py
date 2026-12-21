@@ -698,6 +698,8 @@ def update_tp_selection_display(ctx) -> None:
 
 #: The sentence for a cell the Scatter did not draw (``scatter.show_cell``). The cell is still focused.
 NOT_PLOTTED = "This cell is not plotted in Scatter: it is filtered out, or its well is not selected."
+#: Said when *Show in Scatter* found the plot drawing one point per well and switched it to one per cell.
+SWITCHED_TO_CELLS = "Scatter now draws one point per cell, so the cell can be ringed."
 
 
 def show_cell(ctx, well: str, fov, tp, nucleus_id) -> str:
@@ -710,8 +712,13 @@ def show_cell(ctx, well: str, fov, tp, nucleus_id) -> str:
     plotting = getattr(ctx.window, "_plotting_notebook", None)
     if plotting is not None:
         plotting.setCurrentByName("Scatter Plot")
-    if ctx.state.scatter.mode == "aggregate" and ctx.runtime.scatter.set_mode is not None:
-        ctx.runtime.scatter.set_mode("cells")                   # an aggregate plot has no cells to ring
+    switched = ctx.state.scatter.mode == "aggregate" and ctx.runtime.scatter.set_mode is not None
+    if switched:
+        ctx.runtime.scatter.set_mode("cells")                   # an aggregate plot has no cells to ring: said, never silent
     if not plots_held(ctx):
         redraw_scatter_orchestrate(ctx)
-    return "" if paint_focus_ring(ctx) else NOT_PLOTTED
+    if paint_focus_ring(ctx):
+        if switched:
+            ctx.notify.set_status(SWITCHED_TO_CELLS)
+        return ""
+    return f"{SWITCHED_TO_CELLS} {NOT_PLOTTED}" if switched else NOT_PLOTTED

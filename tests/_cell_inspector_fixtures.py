@@ -21,7 +21,8 @@ def ellipsoid_mask(depth=DEPTH, size=24, planes=(1, 2, 3, 5), radius=7.0):
     return mask
 
 
-def cell(*, planes=(1, 2, 3, 5), um_per_px=UM_PER_PX, um_per_plane=UM_PER_PLANE, row=None, nid=7, at_edge=False, others=None, **kw):
+def cell(*, planes=(1, 2, 3, 5), um_per_px=UM_PER_PX, um_per_plane=UM_PER_PLANE, row=None, nid=7, at_edge=False, others=None,
+         mean_columns=(("GFP", "gfp_mean_intensity"),), **kw):
     mask = ellipsoid_mask(planes=planes)
     rng = np.random.default_rng(3)
     intensity = (rng.random(mask.shape) * 50 + mask * 400).astype(np.float32)
@@ -31,4 +32,4 @@ def cell(*, planes=(1, 2, 3, 5), um_per_px=UM_PER_PX, um_per_plane=UM_PER_PLANE,
         plane_numbers=tuple(range(1, mask.shape[0] + 1)), centre_page=planes[1], depth=mask.shape[0],
         um_per_px=um_per_px, um_per_plane=um_per_plane,
         row={"volume_um3": 1234.4, "z_extent_planes": 5, "gfp_mean_intensity": 321.04} if row is None else row,
-        mean_columns=(("GFP", "gfp_mean_intensity"),), at_edge=at_edge, window=(0.0, 450.0), **kw)
+        mean_columns=mean_columns, at_edge=at_edge, window=(0.0, 450.0), **kw)

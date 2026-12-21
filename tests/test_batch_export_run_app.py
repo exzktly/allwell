@@ -225,8 +225,9 @@ def test_closing_the_window_mid_export_stops_the_run_and_writes_nothing(eval_app
 
 
 def test_cancelling_a_line_export_between_groups_stops_before_the_next_group_and_keeps_nothing(ctx, tmp_path, monkeypatch):
-    """The per-group modes cancel at the job boundary, not at a per-figure tick: two groups, the first held mid-figure,
-    Cancel pressed through the real button, then released. The second group's job must never start, and the folder
+    """A cancel lands after the figure in hand (``_save_figure`` checks once the figure is written), not at the end
+    of its job: two groups, the first held mid-figure, Cancel pressed through the real button, then released. The
+    first group's job stops after its figure — so no step finished — the second group's never starts, and the folder
     must not exist (an all-or-nothing run that was cancelled leaves it as it was)."""
     from review.domain.batch_models import BarGroup
 
@@ -242,7 +243,7 @@ def test_cancelling_a_line_export_between_groups_stops_before_the_next_group_and
     release.set()
     _pump_until(lambda: panel._export_run is None)
     assert len(written) == 1, "the figure in flight finishes; the second group never starts"
-    assert panel._prog_lbl.text().startswith("Cancelled after 1 figure(s) drawn (1 of 2 export steps finished)"), (
+    assert panel._prog_lbl.text().startswith("Cancelled after 1 figure(s) drawn (0 of 2 export steps finished)"), (
         panel._prog_lbl.text())
     assert not out.exists() or not any(out.iterdir()), list(out.iterdir())
 

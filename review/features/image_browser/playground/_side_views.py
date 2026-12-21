@@ -25,7 +25,7 @@ so (:data:`LIVE_NO_VOLUME`) rather than drawing an outline in a strip that nothi
 outlined in them, but the tab cannot show a whole-volume run's frame yet (``frame_load`` refuses it: "whole-volume Review is not built
 yet"), so no field it shows has a label volume; when it can, ``review.data.volume_mask.label_stack`` is the reader to add here.
 
-**A loose file** has no run, so its scale is whatever the file states. Its planes are read with ``pipeline.zstack.read_stack`` and its
+**A loose file** has no run, so its scale is whatever the file states. Its planes are read through the decode door (``frame_load.field_stack`` of a reference to its path) and its
 Z step from the same file (``StackSource.z_step_um``, what ``write_stack`` records). It states no pixel size, so its strips print
 ``Z spacing unknown`` and are never drawn at a scale nobody stated, followed by the recorded step when there is one.
 
@@ -37,6 +37,7 @@ the plane line. Qt lives here and only here: the figure is pure matplotlib and t
 from __future__ import annotations
 
 import logging
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -167,6 +168,15 @@ def release(ctx) -> None:
 
 # ── building ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _weakly(obj):
+    """A callable returning *obj* while it lives: a weak reference, or *obj* itself for an object that cannot be weakly referred to
+    (a test's ``SimpleNamespace`` context; the app's ``ViewerContext`` can)."""
+    try:
+        return weakref.ref(obj)
+    except TypeError:
+        return lambda: obj
+
+
 def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> None:
     """Build the canvas (in *column_layout* just under *scroll*, the XY scroll area it replaces while on) and the phone's note (in
     *note_layout*, the dock's)."""
@@ -176,7 +186,6 @@ def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> No
     from widgets.canvas import make_canvas
 
     reg = ctx.widgets
-    st = ctx.state.playground
     canvas = make_canvas(Figure(), parent)
     canvas.hide()
     column_layout.insertWidget(column_layout.indexOf(scroll) + 1, canvas, 1)
@@ -189,12 +198,20 @@ def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> No
     note_layout.addWidget(note)
     reg.register(NOTE_KEY, note)
 
+    # The form registry keys its callables weakly on the note, so the callable may hold neither the note (its own key: the
+    # entry would never be dropped) nor the context, which reaches the note through the widget registry; either kept the
+    # closed shell alive for the process (tests/test_a_closed_shell_is_freed.py).
+    note_ref, ctx_ref = weakref.ref(note), _weakly(ctx)
+
     def phone_form(phone: bool) -> None:
-        st.side_phone = bool(phone)
-        note.setVisible(bool(phone) and st.side_views)
-        if st.side_views and active(ctx):
+        held, live = note_ref(), ctx_ref()
+        if held is None or live is None or not shiboken6.isValid(held):
+            return
+        live.state.playground.side_phone = bool(phone)
+        held.setVisible(bool(phone) and live.state.playground.side_views)
+        if live.state.playground.side_views and active(live):
             with swallow("Side views: redrawing for the phone form failed", level=logging.WARNING):
-                redraw(ctx)
+                redraw(live)
 
     form_registry.register(note, phone_form, adapt_on_register=True)
     canvas.mpl_connect("button_press_event", lambda event: _on_press(ctx, event))
@@ -264,17 +281,19 @@ def _key(f: _Field) -> tuple:
 
 
 def _assemble(f: _Field) -> tuple | None:
-    """Worker thread: ``(stack, z_step_um)``: every plane through the decode door (a loose file: ``pipeline.zstack.read_stack``, with
-    the Z step the file records, else ``None``). ``None`` when the planes do not decode, or are not a stack of grey planes."""
+    """Worker thread: ``(stack, z_step_um)``: every plane through the decode door (``frame_load.field_stack``; a loose file is a
+    reference to its path, with the Z step the file records, read from its metadata alone, else ``None``). ``None`` when the planes
+    do not decode."""
     from review.data.frame_load import field_stack
 
     if f.path is not None:
-        from pipeline.zstack import open_stack, read_stack
+        from pipeline.zstack import open_stack
+        from review.data.image_discovery import ImgRef
 
-        stack = np.asarray(read_stack(Path(f.path)))           # refuses a colour image
-        if stack.ndim != 3:
+        stack = field_stack(ImgRef(disk_path=Path(f.path)))
+        if stack is None or stack.ndim != 3:
             return None
-        with open_stack(Path(f.path)) as st:
+        with open_stack(Path(f.path)) as st:                    # the metadata only: no plane is decoded here
             step = st.z_step_um
         return stack, step
     stack = field_stack(f.ref)

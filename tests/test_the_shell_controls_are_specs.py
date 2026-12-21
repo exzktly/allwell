@@ -16,7 +16,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
-pytestmark = pytest.mark.slow
+# Each test builds the whole window, and the first phone-layout window's setup alone measured 134 s in a whole-file run (about 21 s
+# for each after it, 20 s for a test alone): the 90 s limit ``scripts/test.sh`` gives every test is for a pure-logic test, not this.
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(300)]
 
 
 @pytest.fixture
@@ -33,11 +35,13 @@ def window(qapp):
     win.deleteLater()
     for _ in range(5):
         QApplication.processEvents()
-    # ``start_window`` applies the start-up palette (the grey one), as ``allwell.main`` does; put the blue baseline and
-    # its application sheet back, or the layout guard fails this test and every file after it reads grey.
+    # ``start_window`` applies the start-up palette (the grey one), as ``allwell.main`` does; put the blue baseline back, or the
+    # layout guard fails this test and every file after it reads grey. Only the colour tokens are put back, not the application
+    # sheet: ``QApplication.setStyleSheet`` re-polishes every live widget, and this file's windows are never reclaimed, so each
+    # call is slower than the last (measured, run alone and whole: 20 s for the first test, then 22 of 42 test phases timed out at
+    # the 90 s limit in that call). The next ``start_window`` applies the sheet itself.
     from ui import theme
     theme.apply_theme("blue")
-    qapp.setStyleSheet(theme.qss())
 
 
 def _settle() -> None:
@@ -227,7 +231,9 @@ def phone_window(qapp):
         _settle()
         assert phone_layout.is_on()
         yield win
-        phone_layout.set_on(False)
+        # Through the shell, with its restyle: the bare ``phone_layout.set_on(False)`` leaves the touch unit on, which the layout
+        # guard reports against this test.
+        win._phone.set_on(False)
         theme.apply_ui_scale(1.0)
         win.close()
         win.deleteLater()

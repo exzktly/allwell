@@ -191,11 +191,11 @@ def test_a_click_on_a_cell_focuses_it_and_a_focus_elsewhere_is_said(volume_world
     win._picked(1)                                    # what the canvas calls with the cell a click landed on
     cell = focused_cell(w.ctx)
     assert (cell.well, cell.fov, cell.tp, cell.nucleus_id) == ("A01", "F001", "0", 1)
-    assert canvas.recoloured[-1] == 1                 # the bus event came back and the surface was recoloured
+    assert canvas.recoloured[-1:] == [1], "the bus event came back and the surface was recoloured"
     win._picked(None)                                 # a click on nothing changes nothing
     assert focused_cell(w.ctx).nucleus_id == 1
     focus_cell(w.ctx, "B02", "F003", "12", 7)
-    assert canvas.recoloured[-1] is None              # not in this field: nothing highlighted
+    assert canvas.recoloured[-1:] == [None], "not in this field: nothing highlighted"
     assert "The selected cell is in another field (B02 · field F003 · t 12)." in win.lines()
     assert win.src.well == "A01"                      # Q173: the window stays on its field
 

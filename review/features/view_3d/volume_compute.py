@@ -292,6 +292,8 @@ MISMATCHED_MASKS = "The cell masks do not match this stack's size, so only the i
 PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
 RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
 READING = "Reading the stack…"
+#: The window's line once another dataset is loaded: its field belonged to the dataset that was open, so it is let go.
+DATASET_CHANGED = "The dataset changed: pick a cell to show it here."
 FLAT_BUILDING = "Building the flat-field…"
 #: What a read is given when no flat-field is divided out (``image_browser.read_stack``'s own default).
 NO_FLAT = (None, None, False, False)

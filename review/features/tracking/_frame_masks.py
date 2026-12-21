@@ -26,18 +26,14 @@ import numpy as np
 
 from review.data import effective_mask, frame_load, volume_mask
 from review.data.dataset_dims import source_planes
+from review.domain.channel_roles import image_channels
 from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ
 
 
 def popup_channels(ctx) -> list[str]:
-    """The channels offered: the quantified ones, then the nuclear stain. The same list Scatter's cell viewer offers; a
-    feature may not import another, so its short body is repeated here."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    info = ctx.state.dataset.pipeline_info or {}
-    nuclear = str(info.get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
+    """The channels offered: the quantified ones, then the nuclear stain, the list Scatter's cell viewer and the 3-D view offer
+    (``review.domain.channel_roles.image_channels``)."""
+    return image_channels(ctx.state.channel.fluor_channels, ctx.state.dataset.pipeline_info)
 
 
 def _prime(ctx, cache: dict, well: str) -> None:

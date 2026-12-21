@@ -9980,11 +9980,13 @@ planes in this field, so GFP is drawn.`). There is one
 window: pressing either again shows the new field in it. The window does not block the rest of the app. A
 dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
 sheet says `3-D view needs a desk-sized window. Side views show this field in depth on a phone.`, and switching an open window
-to phone layout closes it.
+to phone layout closes it. Loading another dataset while it is open lets its field go and says
+`The dataset changed: pick a cell to show it here.`; press **3-D view** again to open a field of the new dataset.
 
 **The controls.** **Channel** chooses the image channel drawn (it opens on the Segmentation page's, or the track viewer's, and a
-change reads that channel's stack for the same field; its brightness range is the one saved for it, else the stack's own, and its
-colour is the page's); a channel with no stack in the field says `MCHERRY has no stack of two or more planes in this field.`
+change reads that channel's stack for the window's own field, even after Segmentation has moved to another; its brightness range
+is the one saved for it, else the stack's own, and its colour is the one saved for that channel, else white, never the Segmentation
+channel's colour); a channel with no stack in the field says `MCHERRY has no stack of two or more planes in this field.`
 **Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
 surfaces show through it). **Z stretch** draws the planes further apart: *×1 (true scale)* (the default), ×2, ×4 or ×8.
 **Reset view** turns the field back to where it started; a new Z stretch keeps the angle you turned to.

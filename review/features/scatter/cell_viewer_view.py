@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from review.data.cell_crop import AUTO_WINDOW, display_window, normalise
 from review.data.data_loading import get_rows
+from review.domain.channel_roles import image_channels
 from ui import theme
 from ui import buttons
 from widgets.overflow_row import OverflowRow
@@ -104,13 +105,8 @@ def address_from_row(ctx, well: str, row_idx: int, nuclear_id: str) -> tuple[Cel
 
 
 def popup_channels(ctx) -> list[str]:
-    """The channels offered: the quantified ones, then the nuclear stain."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    info = ctx.state.dataset.pipeline_info or {}
-    nuclear = str(info.get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
+    """The channels offered: the quantified ones, then the nuclear stain (``review.domain.channel_roles.image_channels``)."""
+    return image_channels(ctx.state.channel.fluor_channels, ctx.state.dataset.pipeline_info)
 
 
 def _grey_with_outline(crop: np.ndarray, window, outline_mask) -> np.ndarray:

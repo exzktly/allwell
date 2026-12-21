@@ -486,3 +486,180 @@ def test_the_3d_button_follows_the_page_to_the_field_it_shows_after_a_cell_is_op
     finally:
         page.wait_for_reads(w.ctx)
         D.invalidate_decode_cache()
+
+
+# ── the window keeps its own field ───────────────────────────────────────────────────────────────────────────────────
+
+def test_a_channel_change_reads_the_window_s_own_field_after_the_page_has_moved_on(qtbot, tmp_path):
+    """Two fields, each with GFP and mCherry. The window opens on F001, the Segmentation page then moves to F002, and the user
+    picks mCherry: the window reads mCherry of F001, its own field. Wrong implementation: the channel read through the page's
+    shown field, which moved the window to F002 (the reviewer's probe: ``3-D view: A01 · field F002 · t 0 · MCHERRY``)."""
+    import re
+
+    import tifffile
+
+    from review.data import image_discovery as D
+    from review.features.image_browser.review_image import _navigate
+    from review.features.image_browser.review_image import _side_views_page as page
+    from tests.test_side_views_page import VOLUME
+    from tests.test_zstack_segmentation import _World, _write_2d, _write_mask, _write_stack
+
+    w = _World(qtbot, tmp_path, block=VOLUME, depth=5)
+    try:
+        _write_stack(tmp_path / "A01_GFP_F002_0.tif", 5)
+        _write_2d(tmp_path / "A01_GFP_F002_0_tophat.tif", 20)
+        _write_mask(tmp_path / "A01_mask_F002_0.tif")
+        for fov, base in (("F001", 100), ("F002", 300)):           # the two fields' mCherry planes differ in every pixel
+            tifffile.imwrite(tmp_path / f"A01_mCherry_{fov}_0.tif",
+                             np.stack([np.full((H5, W5), base + k, np.uint16) for k in range(5)]),
+                             photometric="minisblack", metadata={"axes": "ZYX"})
+        D.invalidate_decode_cache()
+        w.ctx.state.dataset.fov_tp_extractor = lambda stem: re.search(r"_(F\d{3})_(\d+)", stem).groups()
+        w.ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+        canvas = _open_with_canvas(w, _passing())
+        win = _window(w)
+        assert win.src.fov == "F001"
+        assert _navigate.show_cell(w.ctx, "A01", "F002", "0", "1") is True
+        assert page.stack_source(w.ctx).fov == "F002", "the page has moved on"
+        data = _choose(w, canvas, "mcherry")
+        assert (win.src.fov, win.src.channel) == ("F001", "mcherry")
+        assert win.windowTitle() == "3-D view: A01 · field F001 · t 0 · MCHERRY"
+        assert _planes(data) == [100, 101, 102, 103, 104]
+        _choose(w, canvas, "gfp")                                    # back to the page's channel: still the window's field
+        assert win.src.fov == "F001" and "F001" in win.src.stack_ref.full_path_str
+    finally:
+        page.wait_for_reads(w.ctx)
+        D.invalidate_decode_cache()
+
+
+def test_another_channel_is_drawn_in_its_own_colour_never_the_page_channel_s(volume_world):
+    """The page draws GFP in green; mCherry, picked in the window, is drawn in the colour saved for mCherry, else white. Wrong
+    implementation: every channel in the page channel's tint (mCherry painted green)."""
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.review_image.tint_color = (0, 255, 0)
+    canvas = _open_with_canvas(w, _passing())
+    assert canvas.kwargs["tint"] == (0, 255, 0)                     # the page's channel: the page's colour
+    w.ctx.state.image_view.set_tint("mcherry", (255, 0, 255))
+    _choose(w, canvas, "mcherry")
+    assert canvas.kwargs["tint"] == (255, 0, 255)
+    _choose(w, canvas, "gfp")
+    w.ctx.state.image_view.set_tint("mcherry", None)
+    _choose(w, canvas, "mcherry")
+    assert canvas.kwargs["tint"] == (255, 255, 255)
+
+
+# ── a target that moves on while the flat-field is built ─────────────────────────────────────────────────────────────
+
+def _held_flat_build(monkeypatch):
+    """Hold every flat-field build on an event; return (the field it returns, the event)."""
+    import threading
+
+    from review.features.image_browser.review_image import collect
+
+    field = _ramp()
+    gate = threading.Event()
+
+    def held(*_a, **_k):
+        gate.wait(20)
+        return field, ""
+
+    monkeypatch.setattr(collect, "_estimate_flatfield", held)
+    return field, gate
+
+
+def _record_reads(monkeypatch):
+    """Record the field and channel of every read the controller starts (its ``_read``), still starting it."""
+    from review.features.view_3d import controller
+
+    reads = []
+    real = controller._read
+
+    def recording(ctx, win, src, read, flat):
+        reads.append((src.fov, src.channel))
+        return real(ctx, win, src, read, flat)
+
+    monkeypatch.setattr(controller, "_read", recording)
+    return reads
+
+
+def test_a_window_re_targeted_while_the_flat_field_is_built_reads_only_its_new_target(volume_world, monkeypatch):
+    """The window waits on GFP's flat-field, then the user picks mCherry; when the builds land only mCherry is read. Wrong
+    implementation: the first waiter, called back after the re-target, also reads GFP (a whole field decoded for nothing, and a
+    race for which picture is drawn last)."""
+    field, gate = _held_flat_build(monkeypatch)
+    w = _flatfield_world(volume_world, "basic")
+    _second_channel(w)
+    reads = _record_reads(monkeypatch)
+    try:
+        canvas = _open_without_waiting(w, _passing())
+        win = _window(w)
+        _until(w, lambda: vc.FLAT_BUILDING in win.lines(), "the window waits for GFP's flat-field")
+        win.channel_combo.setCurrentIndex(win.channel_combo.findText("mcherry"))
+        assert win.src.channel == "mcherry"
+        assert reads == [], "nothing is read while the fields are being built"
+    finally:
+        gate.set()
+    _until(w, lambda: canvas.data is not None, "mCherry was read once its field landed")
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_waiters, "every waiter was called")
+    page_wait(w)
+    assert reads == [("F001", "mcherry")]
+    assert int(canvas.data.image[0, 0, 0]) == pytest.approx(100 / field[0, 0])
+
+
+def page_wait(w):
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    page.wait_for_reads(w.ctx)
+    w.qtbot.wait(50)
+
+
+# ── another dataset is loaded while the window is open ──────────────────────────────────────────────────────────────
+
+def _load_another_dataset(w):
+    """What the app's load does for this feature: its ``on_dataset_loaded`` hook, from the registry."""
+    descriptor = w.ctx.features.get("3-D View")
+    descriptor.on_dataset_loaded(w.ctx)
+
+
+def test_a_dataset_load_drops_the_window_s_target_and_says_so(volume_world):
+    """Wrong implementations: the old field kept on show (a click would then select a cell of the old dataset in the new one), or
+    a channel change that reads the old target."""
+    from review.core.cell_focus import focused_cell
+
+    w = volume_world
+    _second_channel(w)
+    canvas = _open_with_canvas(w, _passing())
+    win = _window(w)
+    _load_another_dataset(w)
+    assert win.src is None and win.prepared is None
+    assert vc.DATASET_CHANGED in win.lines()
+    assert win.windowTitle() == vc.BUTTON
+    before = focused_cell(w.ctx)
+    win._picked(1)                                                   # a click that would have landed on the old field
+    assert focused_cell(w.ctx) == before
+    canvas.data = None
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText("mcherry"))
+    w.qtbot.wait(200)
+    assert canvas.data is None, "a channel change after the load reads nothing"
+    assert vc.DATASET_CHANGED in win.lines()
+
+
+def test_a_flat_field_waiter_of_the_old_dataset_starts_no_read(volume_world, monkeypatch):
+    """The window waits on the flat-field build when another dataset is loaded; the build then lands and calls it back. Wrong
+    implementation: the waiter asks again with the old target and reads the old field (divided by the new dataset's flat-field)."""
+    _field, gate = _held_flat_build(monkeypatch)
+    w = _flatfield_world(volume_world, "basic")
+    reads = _record_reads(monkeypatch)
+    try:
+        canvas = _open_without_waiting(w, _passing())
+        win = _window(w)
+        _until(w, lambda: vc.FLAT_BUILDING in win.lines(), "the window waits for the flat-field")
+        _load_another_dataset(w)
+    finally:
+        gate.set()
+    _until(w, lambda: not w.ctx.state.review_image.flatfield_waiters, "the build called its waiters")
+    page_wait(w)
+    assert reads == []
+    assert canvas.data is None
+    assert vc.DATASET_CHANGED in win.lines() and vc.FLAT_BUILDING not in win.lines()

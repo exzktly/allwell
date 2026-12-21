@@ -52,10 +52,37 @@ def test_a_tile_made_after_the_focus_arrives_ringed(qtbot):
     assert _thumbs(ctx)[("A01", "1", "0", "3")].property("focused") is True
 
 
-def test_the_ring_is_drawn_in_the_accent():
-    import inspect
+def test_the_ring_is_drawn_in_the_accent_on_the_tile_itself(qtbot):
+    """Read the tile's own pixels: its edge is the theme's accent while it is the focused cell, and not once another cell is.
+    Wrong implementations: the ``focused`` property set but no rule drawing it, a rule in another colour, or a tile never
+    re-polished so the ring stays after the focus has moved on."""
+    from PySide6.QtGui import QColor
 
-    import ui.component_qss as component_qss
+    from review.core.cell_focus import focus_cell
+    from ui import theme
 
-    src = inspect.getsource(component_qss)
-    assert '#CellThumb[focused="true"] {{ border: 2px solid {c.accent}; }}' in src
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    sheet = app.styleSheet()
+    app.setStyleSheet(theme.qss())                     # the app's own sheet, as the running app applies it
+    ctx, _window, _frame, _bands = build_page(qtbot, "Cell Browser")
+    gen = ctx.runtime.cell_browser.gen or 0
+    controller.on_cell_ready(ctx, {"gen": gen, "index": 0, "rgb": np.zeros((24, 24, 3), np.uint8),
+                                   "desc": _desc("A01", "1", "0", 3)})
+    tile = _thumbs(ctx)[("A01", "1", "0", "3")]
+    tile.show()
+
+    def edge() -> str:
+        image = tile.grab().toImage()
+        return image.pixelColor(0, image.height() // 2).name()
+
+    accent = QColor(theme.Colors.accent).name()
+    try:
+        assert edge() != accent, "an unfocused tile carries no ring"
+        focus_cell(ctx, "A01", "1", "0", 3)
+        assert edge() == accent
+        focus_cell(ctx, "A01", "1", "0", 4)
+        assert edge() != accent, "the ring goes when the focus moves to another cell"
+    finally:
+        app.setStyleSheet(sheet)

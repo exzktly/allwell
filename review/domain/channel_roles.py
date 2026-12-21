@@ -54,3 +54,15 @@ def default_fluor_channel(channels: list[str], pipeline_info: dict[str, Any] | N
         if not is_phase(channel, pipeline_info):
             return channel
     return channels[0] if channels else ""
+
+
+def image_channels(fluor_channels, pipeline_info: dict[str, Any] | None) -> list[str]:
+    """The image channels a viewer of one cell or field offers (Scatter's cell viewer, the track viewer's film, the 3-D view's
+    *Channel*): the quantified channels in sorted order, then the nuclear stain the run segmented on, when it is not one of
+    them (compared without case). One list, so the three viewers offer the same channels."""
+    chans = [str(c) for c in sorted(fluor_channels or ())]
+    info = pipeline_info if isinstance(pipeline_info, dict) else {}
+    nuclear = str(info.get("nuclear_token") or "").strip()
+    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
+        chans.append(nuclear)
+    return chans

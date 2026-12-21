@@ -6463,7 +6463,11 @@ everything core used to hard-code:
   returning `False` and the refresh simply never happening. So
   `tests/test_feature_services_partition.py` relates the two sides in both
   directions: every key called from the tree must be declared, and every
-  declared service must be called. The first half catches the typo; the second
+  declared service must be called. A key counts as called when it is passed
+  to the registry's `call`, `query` or `service` (the lookup that hands back
+  the callable, for a caller that builds its control only when the feature is
+  in the build); the registry must be named as `ctx.features` or
+  `app._features` at the call, not through a local alias. The first half catches the typo; the second
   catches the service left behind by a rewritten call site, which would
   otherwise sit there looking like live wiring.
 
@@ -9176,24 +9180,32 @@ line that cannot say why. The feature is in every build, `thin`
 included (the user's ruling): whether a computer can draw it is decided at run time by the graphics check, never by the build.
 
 **It reads nothing new.** The Image Browser exposes R17a's side-views reader as services — `image_browser.stack_source(ctx,
-channel=None)` (a `StackSource`: well, field, timepoint, the stack and mask refs, whether the run is whole-volume, the channel, its
-LUT and tint, the focused cell; for a channel other than the page's the refs come from `ImageRepository.images_for_well` resolved by
-the same Stage rule as the page, the LUT is that channel's saved range or `(0, 0)`, which `collect.prepare` reads as the data's own,
-and the tint is the page's), `image_browser.flat_plan` (the flat-field the Stage divides out, `(token, field, per_plane, pending)`,
+channel=None, frame=None)` (a `StackSource`: well, field, timepoint, the stack and mask refs, whether the run is whole-volume, the
+channel, its LUT and tint, the focused cell). The page's channel on the field the page shows is read as the page reads it (its Z
+bar's frame, LUT and tint). Any other channel, or any other *frame* `(well, fov, tp)`, takes its refs from
+`ImageRepository.images_for_well` resolved by the same Stage rule as the page (`_fields_for_channel`), its LUT from that channel's
+saved range or `(0, 0)`, which `collect.prepare` reads as the data's own, and its tint from that channel's saved colour
+(`ImageViewState.get_tint`) or white, never the page channel's, `image_browser.flat_plan` (the flat-field the Stage divides out, `(token, field, per_plane, pending)`,
 and the reason a build failed, both from the strips' own `flatfield_for_strips`), `image_browser.read_stack(ctx, src, flat)`
 (`_side_views_page._assemble`: `frame_load.field_stack`, divided by the flat-field on the flat-field Stage, and
 `volume_mask.label_stack`) and `image_browser.included_ids` (the side views' included-cell rule). So on the flat-field Stage the
 window draws the pixels the XY image shows. The controller asks for the plan on the GUI thread before it starts the read and, while
 the field is still being built (once per field, shared with the page's own preview; the window starts no second build), waits as
 the build's waiter `("view_3d", id(win))` — `collect.flatfield_field_async` calls every waiter once when the build lands, after a
-dataset swap too, and the window then asks again — saying `Building the flat-field…` meanwhile; nothing polls. A build that
+dataset swap too, and the window then asks again if it still shows that field — saying `Building the flat-field…` meanwhile; nothing polls. A build that
 failed is said under the picture and the planes are drawn as read. The raw-planes note (the Stage asks for the corrected image and the
 run kept no stack holding these planes) is `StackSource.raw_note`, the strips' own rule. µm per pixel and per plane come
 from `dataset_dims.dataset_scale`, which already gives µm between *stored* planes, so an evenly cut stack needs no correction;
 an unevenly cut one is refused before any read with `volume_compute.uneven_refusal`, which shares the side views' rule and plane
 list (`side_views.uneven_plane_list`; the K9 rule: no single spacing exists). The window's **Channel** combo lists the
-quantified channels and the nuclear stain (`controller.channels`); a change calls `controller.set_channel`, which asks
-`stack_source` for that channel and reads again, and a channel with no stack of two or more planes in the field says so.
+quantified channels and the nuclear stain (`controller.channels`, which is `review.domain.channel_roles.image_channels`, the one
+list Scatter's cell viewer and the track viewer's film offer too); a change calls `controller.set_channel`, which asks
+`stack_source` for that channel **at the window's own frame** (`win.src`'s well, field and timepoint, which stays put while the page
+moves on) and reads again, and a channel with no stack of two or more planes in the field says so. A dataset load reaches the
+window through the descriptor's `on_dataset_loaded` hook (`registry._loaded_view_3d`, which imports the controller only while a
+window is open): `controller.on_dataset_loaded` drops the target (`View3dWindow.drop_dataset`) and says
+`The dataset changed: pick a cell to show it here.`, so a read, a prepare or a flat-field waiter still under way for the old field
+finds the target gone and does nothing, and a click cannot select a cell of the old dataset in the new one.
 The window's three choices (*Channel*, *Show*, *Z stretch*) are control specs (`view_3d/controls.py`, `DIALOG_BODY`), rendered
 into its controls row by `render_rows` and kept by the window's own `Binder` on a small store (`window_view._Store`): `show`
 and `stretch` live on `View3dState`, the chosen channel and the list offered on the window. `tests/_spec_pages.py` walks them.
@@ -9202,7 +9214,8 @@ and `stretch` live on `View3dState`, the chosen channel and the list offered on 
 raises at context creation; either inside the app's process would take the app down or leave a half-built canvas. So the first
 open of a session runs `_gl_probe.py` in a subprocess (`controller.run_probe`: `[sys.executable, _gl_probe.py]` from source,
 `[exe, "--run-gl-probe"]` frozen, dispatched by `all_well_launcher.py`), off the GUI thread through
-`core.worker_bridge.run_off_thread`, with a 20 s timeout. The probe imports nothing first-party; it creates a `QOpenGLContext` on
+`core.worker_bridge.run_off_thread`, with a 20 s timeout, through `util.bounded_run.run_bounded` (so the timeout holds on Windows
+too) and decoding its output as UTF-8 (`services.subprocess_text.TEXT_UTF8`). The probe imports nothing first-party; it creates a `QOpenGLContext` on
 a `QOffscreenSurface`, reads the version through Qt, and only for desktop GL ≥ 2.1 imports PyOpenGL (for
 `GL_MAX_3D_TEXTURE_SIZE`) and vispy, and draws a 64 × 64 canvas holding a `Volume`, a shaded `Mesh` and a `Text`. It prints one
 line, `ALLWELL_GL_PROBE {json}`, and `probe_compute.parse_probe` maps the exit status and report to a `GlVerdict` with one reason

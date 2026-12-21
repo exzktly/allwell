@@ -30,8 +30,7 @@ def build(ctx, *, tools_row, band, parent) -> None:
     """The button and the phone line, when this build has the 3-D view."""
     from widgets import form_registry
 
-    features = ctx.features
-    if features.service("view_3d.open") is None:
+    if ctx.features.service("view_3d.open") is None:
         return
     reg = ctx.widgets
     btn = buttons.default(BUTTON, parent)
@@ -39,7 +38,7 @@ def build(ctx, *, tools_row, band, parent) -> None:
     reg.register(BUTTON_KEY, btn)
     tools_row.add(btn)
 
-    note_fn = features.service("view_3d.phone_note")
+    note_fn = ctx.features.service("view_3d.phone_note")
     note = QLabel(note_fn(ctx) if note_fn is not None else "", parent)
     note.setProperty("textRole", "help")
     note.setWordWrap(True)
@@ -48,7 +47,7 @@ def build(ctx, *, tools_row, band, parent) -> None:
     reg.register(NOTE_KEY, note_item)
 
     def pressed() -> None:
-        opener = features.service("view_3d.open")
+        opener = ctx.features.service("view_3d.open")
         if opener is not None:
             with swallow("3-D view: opening the window failed", level=logging.WARNING):
                 opener(ctx)

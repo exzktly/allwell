@@ -25,6 +25,7 @@ from pathlib import Path
 import shiboken6
 
 from core.safe import swallow
+from review.domain.channel_roles import image_channels
 from review.features.view_3d import probe_compute as pc
 from review.features.view_3d import volume_compute as vc
 from review.features.view_3d.collect import Prepared, prepare
@@ -44,9 +45,14 @@ def probe_argv() -> list[str]:
 def run_probe(timeout_s: float = pc.TIMEOUT_S) -> pc.GlVerdict:
     """Worker thread: run the graphics check in a child process with this process's environment (so ``QT_QPA_PLATFORM``,
     ``DISPLAY`` and any ``MESA_*`` setting apply to it too) and read its verdict."""
+    from services.subprocess_text import TEXT_UTF8
+    from util.bounded_run import run_bounded
+
     try:
-        done = subprocess.run(probe_argv(), capture_output=True, text=True, timeout=timeout_s, env=dict(os.environ),
-                              check=False)
+        # UTF-8, not the locale (a renderer's name is not always ASCII, and Windows decodes cp1252), and bounded: on Windows a
+        # plain ``subprocess.run`` can wait past its timeout for pipes a grandchild holds (``util.bounded_run``).
+        done = run_bounded(probe_argv(), capture_output=True, timeout=timeout_s, env=dict(os.environ), check=False,
+                           **TEXT_UTF8)
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
@@ -73,13 +79,9 @@ def can_open(ctx) -> bool:
 
 
 def channels(ctx) -> list[str]:
-    """The image channels the *Channel* combo offers: the quantified ones, then the nuclear stain (the list the track viewer and the
-    Scatter cell viewer offer; a feature may not import another, so the short body is repeated)."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    nuclear = str((ctx.state.dataset.pipeline_info or {}).get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
+    """The image channels the *Channel* combo offers: the quantified ones, then the nuclear stain, the list the track viewer and
+    Scatter's cell viewer offer (``review.domain.channel_roles.image_channels``)."""
+    return image_channels(ctx.state.channel.fluor_channels, ctx.state.dataset.pipeline_info)
 
 
 def open_view(ctx, channel: str | None = None) -> bool:
@@ -117,13 +119,15 @@ def open_view(ctx, channel: str | None = None) -> bool:
 
 
 def set_channel(ctx, channel: str) -> None:
-    """The *Channel* combo changed: re-target the window on the same field in *channel* and read it again."""
+    """The *Channel* combo changed: re-target the window on the same field (its own ``(well, fov, tp)``, not the one the
+    Segmentation page shows now) in *channel* and read it again."""
     st = _state(ctx)
     win = st.window
     if win is None or win.src is None:
         return
     source = ctx.features.service("image_browser.stack_source")
-    src = source(ctx, channel) if source is not None else None
+    here = (win.src.well, win.src.fov, win.src.tp)     # the window's own field, wherever the Segmentation page has moved since
+    src = source(ctx, channel, here) if source is not None else None
     if src is None:
         win.drop_target()
         win.show_message(vc.no_channel_line(channel))
@@ -279,6 +283,17 @@ def picked(ctx, nid: int | None) -> None:
     if nid is None or win is None or win.src is None:
         return
     focus_cell(ctx, win.src.well, win.src.fov, win.src.tp, nid)
+
+
+def on_dataset_loaded(ctx) -> None:
+    """Another dataset was loaded while the window is open: its field and everything read from it belong to the dataset that was
+    open, so the window lets them go and says so (:data:`~volume_compute.DATASET_CHANGED`). No read starts with the old target: a
+    read, a prepare or a flat-field waiter still under way for it finds the window's target gone and does nothing."""
+    win = _state(ctx).window
+    if win is None or not shiboken6.isValid(win):
+        return
+    win.drop_dataset(channels(ctx))
+    win.show_message(vc.DATASET_CHANGED)
 
 
 def phone_note(ctx) -> str:

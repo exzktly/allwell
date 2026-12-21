@@ -23,6 +23,7 @@ from review.features.view_3d import volume_compute as vc
 from ui import buttons, theme
 from ui.controls.binding import Binder
 from ui.controls.build import render_rows
+from widgets.overflow_row import OverflowRow
 
 _logger = logging.getLogger("review")
 
@@ -132,15 +133,14 @@ class View3dWindow(QDialog):
         self.fallback_label.setWordWrap(True)
         self.fallback_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         fl.addWidget(self.fallback_label)
-        row = QHBoxLayout()
-        self.check_btn = buttons.default("Check again", fallback)
+        row = OverflowRow(fallback)
+        self.check_btn = buttons.default("Check again", row)
         self.check_btn.clicked.connect(self._check_again)
-        self.copy_btn = buttons.default("Copy details", fallback)
+        self.copy_btn = buttons.default("Copy details", row)
         self.copy_btn.clicked.connect(self._copy_details)
-        row.addWidget(self.check_btn)
-        row.addWidget(self.copy_btn)
-        row.addStretch(1)
-        fl.addLayout(row)
+        row.add(self.check_btn)
+        row.add(self.copy_btn)
+        fl.addWidget(row)
         fl.addStretch(1)
         self.pages.addWidget(fallback)
 
@@ -198,6 +198,18 @@ class View3dWindow(QDialog):
         if self.canvas is not None:
             self.canvas.clear()
         self._update_info()
+
+    def drop_dataset(self, names: list[str]) -> None:
+        """Let go of the field of a dataset that is no longer open: no target, nothing drawn, and the new dataset's channels
+        offered (none chosen until a field is opened)."""
+        self.src = None
+        self.prepared = None
+        self.flat_failure = ""
+        self.channel_note = ""
+        if self.canvas is not None:
+            self.canvas.clear()
+        self.setWindowTitle(vc.BUTTON)
+        self.set_channels(names, "")
 
     def set_channels(self, names: list[str], current: str) -> None:
         """Offer *names* in the *Channel* combo with *current* chosen, without re-reading (the controller is opening the field)."""

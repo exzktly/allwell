@@ -8407,3 +8407,25 @@ def test_the_vispy_guard_clears_the_canvas_itself_and_a_deferred_import(tmp_path
     for test in ("test_vispy_and_pyopengl_are_imported_only_by_the_canvas_and_the_check",
                  "test_the_canvas_is_imported_only_inside_a_function"):
         assert _run_scan(monkeypatch, "tests.test_vispy_is_imported_in_one_place", test, [canvas, window]) is None
+
+
+# ── feature services: the ``service`` lookup is a call site too ──────────────
+
+@pytest.mark.parametrize("body", [
+    'def build(ctx):\n    opener = ctx.features.service("view_3d.opne")\n    opener(ctx)\n',
+    'def build(ctx):\n    if ctx.features.service("view_3d.opne") is not None:\n        pass\n',
+])
+def test_the_service_key_guard_catches_a_typo_in_a_service_lookup(tmp_path, monkeypatch, body):
+    """A key misspelt in ``ctx.features.service(...)`` returns ``None`` and the control is silently never built: the same
+    dead call ``call`` / ``query`` with a typo make."""
+    pytest.importorskip("PySide6")
+    bad = _write(tmp_path, "bad_service.py", body)
+    exc = _run_scan(monkeypatch, "tests.test_feature_services_partition", "test_every_called_service_key_is_declared", [bad])
+    assert exc is not None and "view_3d.opne" in str(exc)
+
+
+def test_the_service_key_guard_clears_a_declared_key_looked_up(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    good = _write(tmp_path, "good_service.py", 'def build(ctx):\n    return ctx.features.service("view_3d.open")\n')
+    assert _run_scan(monkeypatch, "tests.test_feature_services_partition", "test_every_called_service_key_is_declared",
+                     [good]) is None

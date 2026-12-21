@@ -429,31 +429,43 @@ class StackSource:
 NO_FLAT = (None, None, False, False)
 
 
-def stack_source(ctx, channel: str | None = None) -> StackSource | None:
-    """The field the Segmentation page shows, as a :class:`StackSource`; ``None`` when no stack of two or more planes is shown (or,
-    for another *channel* than the page's, that channel has none for this frame). Runs on the GUI thread and decodes nothing: the
-    brightness window is the page's own for the page's channel (the one it drew with), else the channel's saved range, else
-    ``(0, 0)``, which the 3-D view reads as the data's own."""
+def stack_source(ctx, channel: str | None = None, frame: tuple | None = None) -> StackSource | None:
+    """A field as a :class:`StackSource`: the one the Segmentation page shows, or *frame* ``(well, fov, tp)`` (the 3-D view's own
+    field, which stays put while the page moves on), in the page's channel or *channel*. ``None`` when that channel has no stack
+    of two or more planes for the frame. Runs on the GUI thread and decodes nothing.
+
+    The page's channel on the page's own frame is read as the page reads it (its Z bar's frame, its brightness window, its tint).
+    Any other channel or frame is resolved by the page's listing rule (:func:`_fields_for_channel`) and drawn in that channel's
+    own saved brightness window (else ``(0, 0)``, which the 3-D view reads as the data's own range) and its own saved colour
+    (``ImageViewState.get_tint``, else white): never the page channel's colour, which would paint mCherry in GFP's green."""
+    from review.core.cell_focus import focused_nucleus_in
     from review.data import volume_mask
 
     active = str(ctx.state.channel.active_image_channel or "")
-    other = bool(channel) and str(channel).strip().lower() != active.strip().lower()
-    if other:
-        shown = _HOOKS["shown_field"](ctx)
-        f = _fields_for_channel(ctx, *shown, str(channel)) if shown is not None else None
-    else:
+    chan = str(channel) if channel else active
+    shown = _HOOKS["shown_field"](ctx)
+    at = tuple(str(part) for part in frame) if frame is not None else (tuple(str(p) for p in shown) if shown else None)
+    page = chan.strip().lower() == active.strip().lower() and shown is not None and at == tuple(str(p) for p in shown)
+    if page:
         f = _fields(ctx)
+    else:
+        f = _fields_for_channel(ctx, *at, chan) if at is not None else None
     if f is None:
         return None
     ri = ctx.state.review_image
-    if other:
-        saved = ctx.state.image_view.lut_by_channel.get(str(channel).strip().lower())
-        lut = saved if saved is not None and saved[1] > saved[0] else (0.0, 0.0)
-    else:
+    view = ctx.state.image_view
+    if page:
         arr = ri.last_fluor_arr
         lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
+        tint = tuple(ri.tint_color)
+        focused = _HOOKS["focused_nucleus"](ctx)
+    else:
+        saved = view.get_lut(chan)
+        lut = saved if saved is not None and saved[1] > saved[0] else (0.0, 0.0)
+        tint = tuple(view.get_tint(chan) or (255, 255, 255))
+        focused = focused_nucleus_in(ctx, f.well, f.fov, f.tp)
     return StackSource(f.well, f.fov, f.tp, f.stack_ref, f.mask_ref, volume_mask.is_volume(ctx) and f.mask_ref is not None,
-                       str(channel) if other else active, tuple(lut), tuple(ri.tint_color), _HOOKS["focused_nucleus"](ctx), f)
+                       active if page else chan, tuple(lut), tint, focused, f)
 
 
 def flat_plan(ctx, src: StackSource, on_ready=None, owner=None) -> tuple:

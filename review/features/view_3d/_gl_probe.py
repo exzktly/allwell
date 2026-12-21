@@ -93,7 +93,7 @@ def probe() -> dict:
     try:
         report["max_3d_texture"] = int(GL.glGetIntegerv(GL.GL_MAX_3D_TEXTURE_SIZE))
     except Exception as exc:  # noqa: BLE001 - any failure is the verdict, reported in the line
-        report["max_3d_error"] = f"{type(exc).__name__}: {exc}"
+        report["max_3d_failure"] = f"{type(exc).__name__}: {exc}"
     ctx.doneCurrent()
     try:
         import vispy

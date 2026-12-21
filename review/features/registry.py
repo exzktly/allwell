@@ -626,6 +626,14 @@ def _svc_side_views(attr: str):
     return make
 
 
+def _loaded_view_3d(ctx) -> None:
+    # Only while its window is open: the controller (and its Qt window module) is imported on a load only then.
+    state = getattr(ctx.state, "view_3d", None)
+    if state is None or state.window is None:
+        return
+    _import_attr("review.features.view_3d.controller", "on_dataset_loaded")(ctx)
+
+
 def _svc_view_3d(attr: str):
     def make():
         return _import_attr("review.features.view_3d.controller", attr)
@@ -1451,6 +1459,7 @@ def _features() -> list[FeatureDescriptor]:
         FeatureDescriptor(
             name="3-D View",
             states=(StateSpec("view_3d", _state_view_3d),),
+            on_dataset_loaded=_loaded_view_3d,
             services={"view_3d.open": _svc_view_3d("open_view"),
                       "view_3d.can_open": _svc_view_3d("can_open"),
                       "view_3d.phone_note": _svc_view_3d("phone_note")},

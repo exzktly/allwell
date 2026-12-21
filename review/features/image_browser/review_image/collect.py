@@ -237,7 +237,7 @@ def _stack_gaussian_field(ref, z_block: dict, kept, measured=None) -> tuple:
     from review.domain import side_views as sv
 
     if (z_block or {}).get("handling") != "volume":
-        if measured is False:               # a best-focus field with no recorded plane: no frame of the run's to estimate from
+        if measured is None:               # a best-focus field with no recorded plane: no frame of the run's to estimate from
             return None, "the run recorded no focus plane for this field"
         frame = ImageRepository.array(ref, greyscale=True, z=measured)
         if frame is None:

@@ -30,6 +30,7 @@ os.environ.setdefault("ALLWELL_MEMORY_FLOOR_MB", "0")
 # per text draw, drowning the test output. The Agg fallback is harmless.
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
+import sys
 import threading
 # Bound at import: the reaper runs before a test's monkeypatches are undone, and a test that fakes
 # ``time.monotonic`` must not stretch or skip its wait.
@@ -1018,6 +1019,69 @@ def _a_file_gives_the_application_style_sheet_back(request):
            for item in request.session.items if getattr(item, "module", None) is module):
         return
     app.setStyleSheet(before)
+
+
+def _layout_state() -> tuple:
+    """``(phone layout on, touch unit)``: the two process-wide switches a phone test turns on and must turn off.
+
+    Read only from modules already imported — a module nobody imported cannot have been changed — so a test that never
+    touches the phone layout pays two dict lookups and no import."""
+    phone = sys.modules.get("core.phone_layout")
+    theme = sys.modules.get("ui.theme")
+    return (
+        bool(phone.is_on()) if phone is not None else False,
+        theme.touch_unit() if theme is not None else None,
+    )
+
+
+def _give_layout_state_back() -> None:
+    """Put both switches back to the desk without notifying listeners (the widgets they would reach are being reaped)."""
+    phone = sys.modules.get("core.phone_layout")
+    theme = sys.modules.get("ui.theme")
+    if phone is not None:
+        phone._state["on"] = False
+    if theme is not None:
+        theme.set_touch_unit(None)
+
+
+@pytest.fixture(autouse=True)
+def _a_test_leaves_the_layout_as_it_found_it(request):
+    """Fail the test that leaves phone layout or the touch unit changed, naming it (CLAUDE.md §2, fast-lane rule 12).
+
+    ``phone_layout.set_on(False)`` flips the flag and nothing else: the touch unit ``ui.theme`` adds to the application
+    sheet is dropped only by ``PhoneShell.set_on(False)``. A test that ended with the bare flag reset left the touch sheet
+    on, and every file run after it on the same worker laid out under phone padding (a button row of 395 px where 264
+    were free) while passing alone. The failure turns up in the victim, files away from the cause, so the leak is caught
+    where it is made: this fixture compares the state at the end of each test with the state at its start, fails the test
+    that changed it, and then restores the desk so one leak is one failure and not a failure in every test after it.
+
+    Relative to the start, not absolute, so a module-scoped fixture that holds phone layout for a whole file is not
+    reported against each of its tests (a module-scoped fixture is set up before this one and torn down after it). The
+    cost is two ``sys.modules`` lookups and two attribute reads per test, no string compared."""
+    before = _layout_state()
+    yield
+    after = _layout_state()
+    if after == before:
+        return
+    _give_layout_state_back()
+    pytest.fail(
+        f"{request.node.nodeid} left the layout changed: phone layout {before[0]} -> {after[0]}, touch unit "
+        f"{before[1]} -> {after[1]}. Leave through the shell (PhoneShell.set_on(False)), not only phone_layout.set_on(False): "
+        "the touch sheet stays on the application and the next files on this worker are laid out under it.",
+        pytrace=False)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _a_file_leaves_the_desk_layout(request):
+    """At the end of a file, phone layout is off and the touch unit unset, whoever left it on (a module fixture's own
+    ``finally`` included, which the per-test check above cannot see)."""
+    yield
+    state = _layout_state()
+    if state == (False, None):
+        return
+    _give_layout_state_back()
+    pytest.fail(f"{request.module.__name__} ended in phone layout (on={state[0]}, touch unit={state[1]}); "
+                "the next file on this worker would be laid out under it.", pytrace=False)
 
 
 @pytest.fixture(autouse=True)

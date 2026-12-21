@@ -518,6 +518,28 @@ bracket trick drops the immediate shell but not ancestors, so it is not a fix.
 Wait on a PID (`until ! kill -0 "$PID" 2>/dev/null`) or on an artifact the job
 writes, bound the loop, and kill by PID.
 
+**Never delete another run's temp directory, and give each run its own.** pytest
+keeps every run's scratch files in a numbered directory under
+`/tmp/pytest-of-<user>/pytest-<N>`, and every run in the container — yours, a
+subagent's, a reviewer's — draws from the same numbering. When the disk filled during
+one session, a worker cleared `pytest-15*` and `pytest-16*` on the belief that they
+were all its own. Two belonged to other runs that were still going, one of them a
+reviewer's 25-minute every-page run, which went on writing into deleted files: its
+result was worthless and nothing in it said so. Three rules follow:
+
+- **Each run passes its own base temp:** `scripts/test.sh … --basetemp=<your scratch
+  dir>/bt-<n>`, with a fresh `n` per run (pytest empties the directory when a run
+  starts, so two runs must never share one). Every brief for a subagent that runs
+  tests says so.
+- **Never delete anything under `/tmp/pytest-of-*`**, whatever the numbers look like.
+  When the disk is full (§ *Disk space* of the environment notes), delete only
+  directories under your own scratch directory, build artifacts you made, or stale
+  worktrees you created — and check with `/proc/*/cwd` and `/proc/*/fd` that no live
+  process holds a directory before removing it.
+- **A run whose temp directory vanished is not evidence.** If a run fails on a
+  missing temp file, or overlapped someone else's cleanup, re-run it before reporting
+  its result in either direction.
+
 **Keep scratch output out of the repo.** `SLOW_REPORT_DIR` and friends put JUnit
 XML wherever you point them; a `git add -A` then sweeps it into the commit, and
 adding a `.gitignore` rule afterwards cannot undo that. Read `git status` before

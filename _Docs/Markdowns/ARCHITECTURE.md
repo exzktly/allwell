@@ -29907,7 +29907,18 @@ help while `qtbot` still holds the app).
    a live one: at each start it removes the finished ones beyond the newest three
    and never one whose pid is running. A run started from inside a test keeps
    pytest's default. `tests/test_each_run_has_its_own_temp.py` drives the script
-   for all three.
+   for all three. The script also holds a container-wide gate before it
+   starts pytest, because runs started side by side by several agents once took
+   the container past its memory and the kernel killed their workers: two runs
+   at a time hold a slot (flock locks on files under
+   `${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}`, kept on file
+   descriptors 8 and 9, which survive the `exec`, so a slot is freed exactly
+   when the run's pytest ends); a heavy run (any lane, more than one xdist
+   worker, or a `-m` that lets slow tests in) takes both; and no run starts
+   while less than `ALLWELL_TEST_GATE_MIN_MB` (4,000) is free. A run started by
+   another run inherits `ALLWELL_TEST_GATE_HELD` and passes through, since
+   waiting for its parent's slot would never end; `ALLWELL_TEST_GATE=0` turns
+   the gate off. `tests/test_test_runs_share_a_gate.py` drives it.
 
    **A worker's resident memory is bounded by what the application lets go.** A worker's memory grows with every
    window a test builds, and a module-level `weakref.WeakKeyDictionary` whose *value* reaches its own key makes a weak

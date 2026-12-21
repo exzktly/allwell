@@ -542,6 +542,17 @@ result was worthless and nothing in it said so. Three rules follow:
   missing temp file, or overlapped someone else's cleanup, re-run it before reporting
   its result in either direction.
 
+**Test runs share a gate, so side-by-side runs cannot run the container out of memory.**
+Agents and a coordinator once ran lanes at the same time and the kernel killed
+workers of runs that had done nothing wrong, more than once in one night.
+`scripts/test.sh` now takes a slot before it starts pytest: two runs at a time
+container-wide, a heavy run (any lane, more than one worker, or `-m ""`) takes
+both, and no run starts while less than 4 GB is free; it says on stderr when it is
+waiting. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+So never start pytest except through `scripts/test.sh`, and never set
+`ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
+mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
+
 **Keep scratch output out of the repo.** `SLOW_REPORT_DIR` and friends put JUnit
 XML wherever you point them; a `git add -A` then sweeps it into the commit, and
 adding a `.gitignore` rule afterwards cannot undo that. Read `git status` before

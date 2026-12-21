@@ -2,9 +2,15 @@
 
 With **Side views** ticked (a whole-volume run only) the frame label shows one picture: the film's own frame (the same pixels, outline
 and link ink as without) with the XZ strip under it and the YZ strip beside it, cut through the window's centre, which is the tracked
-cell (``review.core.side_views_figure``, the figure Segmentation, the Playground and Batch Export share). The window is read once per
-frame, off the GUI thread (:func:`._film_side.read_window`), and the cuts, the mode and the layout are made from it on this thread with
-nothing left to read: they are ``Z x side x side`` crops, never a field's stack.
+cell (``review.core.side_views_figure``, the figure Segmentation, the Playground and Batch Export share), and the film's scale bar over
+the frame. The window is read off the GUI thread (:func:`._film_side.read_window`) through the shared reader
+(``review.core.side_views_load.StackReader``): at most one read under way and one waiting behind it, so scrubbing across the strip
+reads the frame the scrubber stops on and not every frame it passed, and a read that lands for a frame no longer on show is dropped.
+The reader keeps the windows of the last :data:`WINDOW_CACHE_MAX` frames (``Z x side x side`` crops, never a field's stack); the cuts,
+the mode and the layout are made from a window on this thread with nothing left to read.
+
+The toggle and the choice are control specs (:data:`SPECS`) on the page's state (``TrackingState.film_side_views`` /
+``film_side_mode``), rendered into the viewer's row by ``ui.controls.build.render_rows`` and kept by their own binder.
 
 **Where it fits.** The label is as wide as the dock lets it be, so the figure is laid out for that width. When the XY image would
 come out narrower than the film's own minimum the YZ strip is left out (the figure's phone form) and the toggle's tooltip says so; on a
@@ -14,18 +20,18 @@ phone the strip is left out always and the sheet says so (:data:`review.domain.s
 from __future__ import annotations
 
 import logging
-from collections import OrderedDict
 
 import numpy as np
 import shiboken6
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from core.worker_bridge import run_off_thread
 from review.domain import side_views as sv
-from review.features.tracking import _film_side
-from review.features.tracking._film_side import Windowed
+from review.features.tracking import _film_side, film_compute
 from ui import theme
+from ui.controls import spec as k
+from ui.controls.spec import ControlSpec, Option
 from widgets.flow_layout import FlowLayout
 
 _logger = logging.getLogger("review")
@@ -46,44 +52,125 @@ def rgb_of(image: QImage) -> np.ndarray:
     return np.frombuffer(image.constBits(), dtype=np.uint8, count=3 * w * h).reshape(h, w, 3).copy()
 
 
+# ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+class _Store:
+    """The viewer's side-view settings as paths, on the Tracking page's state."""
+
+    PATHS = ("tracking.film_side_views", "tracking.film_side_mode")
+
+    def __init__(self, views: SideViews) -> None:
+        self.views = views
+
+    @property
+    def st(self):
+        return self.views.state()
+
+    def read(self, path: str):
+        if path not in self.PATHS:
+            raise KeyError(path)
+        st = self.st
+        if path == "tracking.film_side_views":
+            return bool(st.film_side_views) if st is not None else False
+        return str(st.film_side_mode) if st is not None else sv.CUT
+
+    def write(self, path: str, value) -> None:
+        if path not in self.PATHS:
+            raise KeyError(path)
+        st = self.st
+        if st is None:
+            return
+        if path == "tracking.film_side_views":
+            st.film_side_views = bool(value)
+            self.views.toggled()
+        else:
+            st.film_side_mode = str(value or sv.CUT)
+            self.views.mode_changed()
+
+
+def _offered(store: _Store) -> bool:
+    return store.views.offered()
+
+
+def _one_plane(store: _Store) -> str | None:
+    from review.core.z_bar_view import ONE_PLANE
+
+    return ONE_PLANE if store.views.one_plane() else None
+
+
+def _tip(store: _Store) -> str:
+    return TIP + (" " + NARROW_TIP if store.views.narrow else "")
+
+
+def _mode_shown(store: _Store) -> bool:
+    return store.views.active()
+
+
+SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="film_side_views", kind=k.CHECKBOX, label="Side views", place=k.card("Side views"),
+                bind="tracking.film_side_views", tooltip=_tip, visible=_offered, disabled=_one_plane),
+    ControlSpec(id="film_side_mode", kind=k.CHOICE, label="Side views show", place=k.card("Side views"),
+                bind="tracking.film_side_mode", options=tuple(Option(key, words) for key, words in sv.MODES),
+                visible=_mode_shown),
+)
+
+
+class _Rows:
+    """The viewer's side-view row as a host ``render_rows`` fills: each row an item of one flow (a caption and its control kept
+    on one line, as the viewer's other pairs are)."""
+
+    def __init__(self, viewer, parent: QWidget, flow: FlowLayout) -> None:
+        self.viewer, self.parent, self.flow = viewer, parent, flow
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        if caption:
+            item, row = self.viewer._pair(caption, self.parent)
+        else:
+            from PySide6.QtWidgets import QHBoxLayout
+
+            item = QWidget(self.parent)
+            row = QHBoxLayout(item)
+            row.setContentsMargins(0, 0, 0, 0)
+        for widget in widgets:
+            row.addWidget(widget)
+        self.flow.addWidget(item)
+        return item
+
+
+# ── the side views ───────────────────────────────────────────────────────────────────────────────────────────────
+
 class SideViews:
-    """One viewer's side views: its toggle and mode, the windows read, and the drawing of the figure into the viewer's frame label."""
+    """One viewer's side views: its controls, the windows read, and the drawing of the figure into the viewer's frame label."""
 
     def __init__(self, viewer, min_xy_px: int) -> None:
+        from review.core.side_views_load import StackReader
+
         self.viewer = viewer
         self.min_xy_px = min_xy_px
-        self.mode = sv.CUT
-        self.windows: OrderedDict = OrderedDict()
-        self.loading: tuple | None = None
-        self.failed: set = set()
-        self.generation = 0
+        self.reader = StackReader(keep=WINDOW_CACHE_MAX)
         self.drawn: dict | None = None
         self.narrow = False
         self.inputs = None                    # the SideInputs the figure on show was drawn from (what a test reads)
         self.shown_frame = None               # the frame the figure on show is of
+        self.store = _Store(self)
         self.section = self._build(viewer)
 
     # ── building ────────────────────────────────────────────────────────────────────────────────────────────
 
     def _build(self, viewer) -> QWidget:
+        from ui.controls.binding import Binder
+        from ui.controls.build import render_rows
+
         section = QWidget(viewer)
         lay = QVBoxLayout(section)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.xs)
         row_host = QWidget(section)
-        row = FlowLayout(row_host, 0, theme.Spacing.sm, theme.Spacing.xs)
-        self.box = QCheckBox("Side views", row_host)
-        self.box.setToolTip(TIP)
-        self.box.toggled.connect(self._toggled)
-        row.addWidget(self.box)
-        self.mode_pair, mode_row = viewer._pair("Side views show", row_host)
-        self.combo = QComboBox(self.mode_pair)
-        for key, words in sv.MODES:
-            self.combo.addItem(words, key)
-        self.combo.currentIndexChanged.connect(self._mode_changed)
-        mode_row.addWidget(self.combo)
-        self.mode_pair.hide()
-        row.addWidget(self.mode_pair)
+        flow = FlowLayout(row_host, 0, theme.Spacing.sm, theme.Spacing.xs)
+        self.binder = Binder(self.store)
+        bound = render_rows(_Rows(viewer, row_host, flow), SPECS, self.binder, registry=viewer.ctx.widgets)
+        self.box = bound["film_side_views"].widget
+        self.combo = bound["film_side_mode"].widget
         lay.addWidget(row_host)
         self.note = QLabel(sv.PHONE_NOTE, section)
         self.note.setWordWrap(True)
@@ -91,93 +178,81 @@ class SideViews:
         self.note.hide()
         lay.addWidget(self.note)
         section.hide()
+        self.binder.refresh()
         return section
 
     # ── state ───────────────────────────────────────────────────────────────────────────────────────────────
 
+    def state(self):
+        return self.viewer.ctx.state.feature_slice("tracking")
+
+    @property
+    def mode(self) -> str:
+        st = self.state()
+        return str(st.film_side_mode) if st is not None else sv.CUT
+
+    def offered(self) -> bool:
+        return bool(self.viewer._z.volume)
+
+    def one_plane(self) -> bool:
+        z = self.viewer._z
+        return bool(z.volume and z.depth <= 1)
+
     def active(self) -> bool:
         """Whether the figure is drawn in the frame's place: the box is ticked, the run is whole volumes and a frame holds planes."""
+        st = self.state()
         z = self.viewer._z
-        return bool(self.box.isChecked() and z.volume and z.depth > 1)
+        return bool(st is not None and st.film_side_views and z.volume and z.depth > 1)
 
     def sync(self) -> None:
         """The run's Z facts changed (a track was set, the dataset changed): the section is offered for a whole-volume run, greyed with
         the reason when a field holds one plane."""
-        from review.core.z_bar_view import ONE_PLANE
-
-        z = self.viewer._z
-        self.section.setVisible(bool(z.volume))
-        one = bool(z.volume and z.depth <= 1)
-        self.box.setEnabled(not one)
-        self.box.setToolTip(ONE_PLANE if one else TIP)
+        self.section.setVisible(self.offered())
         self._chrome()
 
     def _chrome(self) -> None:
-        on = self.active()
-        self.mode_pair.setVisible(on)
-        self.note.setVisible(on and self.viewer._phone)
+        self.binder.refresh()
+        self.note.setVisible(self.active() and self.viewer._phone)
 
     def phone_changed(self) -> None:
         self._chrome()
         if self.active():
             self.viewer._show_frame()
 
-    def _toggled(self, _on: bool) -> None:
+    def toggled(self) -> None:
+        if not self.active():
+            self.reader.clear()              # the windows are not kept while nothing draws them
         self._chrome()
         self.viewer._show_frame()
 
-    def _mode_changed(self, _index: int) -> None:
-        self.mode = str(self.combo.currentData())
+    def mode_changed(self) -> None:
+        self._chrome()
         if self.active():
             self.viewer._show_frame()
 
     def forget(self) -> None:
-        """The dataset changed: drop every window and let a read under way land into nothing."""
-        self.generation += 1
-        self.windows.clear()
-        self.failed.clear()
-        self.loading = None
+        """The dataset or the track changed: drop every window and let a read under way land into nothing."""
+        self.reader.clear()
 
     # ── the data ────────────────────────────────────────────────────────────────────────────────────────────
 
-    def _window(self, frame) -> Windowed | str:
-        """The frame's window when it is read; else the sentence that says why not. A read is started once per key."""
+    def _window(self, frame) -> _film_side.Windowed | str:
+        """The frame's window when it is read; else the sentence that says why not."""
         v = self.viewer
         key = _film_side.window_key(v.ctx, v._well, frame, v._channel_name(), v._source_name(), v._side)
-        hit = self.windows.get(key)
-        if hit is not None:
-            self.windows.move_to_end(key)
-            return hit
-        if key in self.failed:
-            return sv.UNREADABLE
-        if self.loading == key:
-            return sv.READING
-        self.loading = key
-        generation = self.generation
         ctx, cache, well = v.ctx, v._frame_cache, v._well
         channel, source, side = v._channel_name(), v._source_name(), v._side
 
         def job():
-            return _film_side.read_window(ctx, cache, well, frame, channel, source, side)
+            window = _film_side.read_window(ctx, cache, well, frame, channel, source, side)
+            return (window,) if window is not None else None
 
-        def landed(result=None) -> None:
-            if generation != self.generation or not shiboken6.isValid(v):
-                return
-            if self.loading == key:
-                self.loading = None
-            if isinstance(result, Windowed):
-                self.windows[key] = result
-                while len(self.windows) > WINDOW_CACHE_MAX:
-                    self.windows.popitem(last=False)
-            else:
-                if isinstance(result, str):
-                    _logger.warning("Tracking: the side views of %s could not be read: %s", frame.timepoint, result)
-                self.failed.add(key)
-            if self.active():
+        def landed() -> None:
+            if shiboken6.isValid(v) and self.active():
                 v._show_frame()
 
-        self._bridge = run_off_thread(job, on_done=landed, on_failed=landed)
-        return sv.READING
+        got = self.reader.get(key, job, landed)
+        return got if isinstance(got, str) else got[0]
 
     # ── drawing ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -208,7 +283,7 @@ class SideViews:
         width = max(self.min_xy_px, label.width())
         phone = bool(v._phone)
         self.narrow = False
-        if not phone and fig.xy_width(width, region, depth, aspect, um_plane, False) < self.min_xy_px:
+        if not phone and fig.xy_width(width, region, depth, aspect, um_plane, False, 100.0, z.numbers) < self.min_xy_px:
             phone, self.narrow = True, True               # the XY image would be narrower than the film's own minimum: no YZ strip
         plane = z.view.plane_index if z.view.kind == "plane" else None
         window_lut = v._window() or (0.0, 1.0)
@@ -218,12 +293,14 @@ class SideViews:
             included=None, focused=int(frame.nucleus_id), phone=phone,
             note=sv.RAW_STRIPS if window is not None and window.raw_note else "", message=message)
         px_w = int(round(width * dpr))
-        px_h = fig.fitted_height(px_w, region, depth, aspect, um_plane, phone)
+        px_h = fig.fitted_height(px_w, region, depth, aspect, um_plane, phone, 100.0 * dpr, z.numbers)
         self.inputs, self.shown_frame = inp, frame
         rgba, self.drawn = fig.render_rgba(inp, px_w, px_h, region, dpi=100.0 * dpr)
         h, w = rgba.shape[:2]
         image = QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
         image.setDevicePixelRatio(dpr)
-        self.box.setToolTip(TIP + (" " + NARROW_TIP if self.narrow else ""))
-        label.set_figure(image, caption, tooltip)
+        left, top, xy_w, xy_h = self.drawn["layout"]["xy"]
+        xy_box = QRectF(left / dpr, top / dpr, xy_w / dpr, xy_h / dpr)      # the frame's place in the figure, in label pixels
+        bar = film_compute.scale_bar(v._um_per_px, side)
+        label.set_figure(image, caption, tooltip, bar=None if bar is None else (bar[0], bar[1], side), xy_box=xy_box)
         self._chrome()

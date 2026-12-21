@@ -256,6 +256,7 @@ class _FrameLabel(QLabel):
         self._dashed = False
         self._message = ""
         self._figure = False                     # the image is the side-views figure, drawn over the whole label
+        self._xy_box: QRectF | None = None       # where the frame lies in that figure (the caption and scale bar go over it)
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(FRAME_MIN_PX, FRAME_MIN_PX)
@@ -288,10 +289,13 @@ class _FrameLabel(QLabel):
             self._figure = on
             self.updateGeometry()
 
-    def set_figure(self, image: QImage, caption: str, tooltip: str = "") -> None:
+    def set_figure(self, image: QImage, caption: str, tooltip: str = "", *, bar=None, xy_box: QRectF | None = None) -> None:
         """Show the side-views figure (the frame, its XZ strip under it and its YZ strip beside it) over the whole label. *image*
-        carries the pixel ratio it was drawn at, so it is shown one device pixel to one."""
-        self._image, self._caption, self._bar, self._dashed = image, caption, None, False
+        carries the pixel ratio it was drawn at, so it is shown one device pixel to one. *xy_box* is where the frame lies in the
+        figure, in label pixels: the caption and the scale bar (*bar*, as :meth:`set_image` takes it) are drawn over it, as they
+        are over the frame alone."""
+        self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
+        self._xy_box = xy_box
         self._message = ""
         self.setText("")
         self.setToolTip(tooltip)
@@ -346,9 +350,11 @@ class _FrameLabel(QLabel):
             return
         p = QPainter(self)
         box = QRectF(self.rect()) if self._figure else self.picture_box()
-        side = box.width()
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.drawImage(box, self._image)
+        if self._figure and self._xy_box is not None:
+            box = QRectF(self._xy_box)               # the caption and the scale bar go over the frame, not the strips
+        side = box.width()
         font = QFont(self.font())
         p.setFont(font)
         ink = QColor(theme.Colors.text_primary)

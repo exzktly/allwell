@@ -97,11 +97,11 @@ def test_a_step_reads_the_fields_planes_once_and_stepping_back_reads_none(qtbot,
     _on(qtbot, viewer)
     assert len(reads) == 2                                                          # the frame on show: its planes and its label volume
     viewer.set_position(viewer._pos + 1)
-    _until(qtbot, lambda: len(viewer._sv.windows) == 2 and viewer._sv.shown_frame is _on_show(viewer), "the next frame was not drawn")
+    _until(qtbot, lambda: len(viewer._sv.reader.held) == 2 and viewer._sv.shown_frame is _on_show(viewer), "the next frame was not drawn")
     assert len(reads) == 4                                                          # one step: one more read of each
     viewer.set_position(viewer._pos - 1)
     _until(qtbot, lambda: viewer._sv.shown_frame is _on_show(viewer), "the first frame was not drawn again")
-    viewer._sv.mode = sv.MAX                                                        # a mode and a redraw are not reads
+    ctx.state.feature_slice("tracking").film_side_mode = sv.MAX                     # a mode and a redraw are not reads
     viewer._show_frame()
     assert len(reads) == 4
 
@@ -110,7 +110,7 @@ def test_the_choice_of_what_the_strips_show_is_the_pictures(qtbot, tmp_path):
     ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     _on(qtbot, viewer)
-    window = next(iter(viewer._sv.windows.values()))
+    window = next(iter(viewer._sv.reader.held.values()))[0]
     cut_xz = viewer._sv.inputs.cuts.xz.copy()
     assert viewer._sv.inputs.cuts.mode == sv.CUT
     viewer._sv.combo.setCurrentIndex(1)                                             # Max over the shown region, by the combo
@@ -227,7 +227,7 @@ def test_a_field_of_one_plane_greys_the_box_with_the_reason(qtbot, tmp_path):
     assert viewer._sv.box.isEnabled() and viewer._sv.box.toolTip() == _film_side_view.TIP
     viewer._z = viewer._z.__class__(True, viewer._z.view, viewer._z.plane, 1, viewer._z.numbers, viewer._z.total)
     viewer._sv.sync()
-    assert not viewer._sv.box.isEnabled() and viewer._sv.box.toolTip() == ONE_PLANE
+    assert not viewer._sv.box.isEnabled() and viewer._sv.box.toolTip().endswith(ONE_PLANE)
     viewer._sv.box.setChecked(True)
     assert not viewer._sv.active()                                                  # ticked or not, a field of one plane has no strips
 
@@ -255,3 +255,70 @@ def test_a_phone_gets_the_xz_strip_and_the_sheet_says_why_there_is_no_yz(held, q
             assert viewer._sv.drawn["yz"] is None and viewer._sv.drawn["xz"] is not None
             assert viewer._sv.note.text() == sv.PHONE_NOTE and viewer._sv.note.isVisibleTo(viewer)
             assert viewer._sv.inputs.cuts.xz[:, viewer._side // 2].tolist() == _expected_column(_on_show(viewer), len(CUT))
+
+
+def test_scrubbing_five_frames_starts_at_most_two_reads_and_draws_the_frame_it_stops_on(qtbot, tmp_path, monkeypatch):
+    """Each read waits at a gate while the scrubber moves on: a viewer that read every frame it passed would start five; the shared
+    reader runs one and keeps one waiting behind it, the newest asked for, and the frame the scrubber stops on is the one drawn."""
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 3, frames=6)
+    _on(qtbot, viewer)
+    gate = threading.Event()
+    lock = threading.Lock()
+    running, peak, images = [0], [0], []
+    real = frame_load.field_stack
+
+    def slow(ref, **kw):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+            images.append(getattr(ref, "full_path_str", ref))
+        gate.wait(10)
+        try:
+            return real(ref, **kw)
+        finally:
+            with lock:
+                running[0] -= 1
+
+    monkeypatch.setattr(frame_load, "field_stack", slow)
+    before = viewer._sv.reader.started
+    for position in (1, 2, 3, 4, 5):
+        viewer.set_position(position)
+        qtbot.wait(40)
+    qtbot.wait(200)
+    assert viewer._sv.reader.started - before == 1 and peak[0] == 1, "one read at a time while the scrubber moves"
+    gate.set()
+    _until(qtbot, lambda: viewer._sv.shown_frame is _on_show(viewer) and viewer._sv.inputs.cuts is not None, "the last frame was not drawn")
+    assert viewer._sv.reader.started - before <= 2, f"{viewer._sv.reader.started - before} reads were started for one scrub"
+    assert viewer._pos == 5 and viewer._sv.inputs.cuts.xz[:, viewer._side // 2].tolist() == _expected_column(_on_show(viewer), len(CUT))
+
+
+def test_the_figure_keeps_the_films_scale_bar_over_the_frame(qtbot, tmp_path):
+    from review.features.tracking import film_compute
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    bar = film_compute.scale_bar(viewer._um_per_px, viewer._side)
+    assert bar is not None, "the fixture states a pixel size, so the film has a bar"
+    assert viewer._frame._bar == (bar[0], bar[1], viewer._side)
+    box = viewer._frame._xy_box
+    left, top, width, height = viewer._sv.drawn["layout"]["xy"]
+    dpr = viewer._frame.devicePixelRatioF()
+    assert (box.left(), box.top(), box.width(), box.height()) == pytest.approx((left / dpr, top / dpr, width / dpr, height / dpr))
+    assert box.right() <= viewer._frame.width() + 1 and box.width() < viewer._frame.width(), "the bar sits over the frame, not the strips"
+
+
+def test_the_toggle_and_the_choice_are_the_pages_state(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    st = ctx.state.feature_slice("tracking")
+    assert st.film_side_views is False and not viewer._sv.combo.isVisibleTo(viewer)
+    _on(qtbot, viewer)
+    assert st.film_side_views is True and viewer._sv.combo.isVisibleTo(viewer)       # the choice is offered once the views are on
+    viewer._sv.combo.setCurrentIndex(viewer._sv.combo.findData(sv.MAX))
+    assert st.film_side_mode == sv.MAX
+    _until(qtbot, lambda: viewer._sv.inputs.cuts.mode == sv.MAX, "the choice did not reach the figure")
+    viewer._sv.box.setChecked(False)
+    assert st.film_side_views is False and not viewer._sv.reader.held, "the windows are dropped when nothing draws them"
+    assert viewer._frame.figure_width() == 0, "the frame alone is drawn again"

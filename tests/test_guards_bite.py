@@ -8429,6 +8429,8 @@ def test_the_service_key_guard_clears_a_declared_key_looked_up(tmp_path, monkeyp
     good = _write(tmp_path, "good_service.py", 'def build(ctx):\n    return ctx.features.service("view_3d.open")\n')
     assert _run_scan(monkeypatch, "tests.test_feature_services_partition", "test_every_called_service_key_is_declared",
                      [good]) is None
+
+
 def test_a_cached_parse_of_a_file_under_tests_is_seen_as_resident(monkeypatch):
     """The residency check in ``test_the_fast_lane_stays_fast`` must be able to fail: with ``parse_source`` caching a
     file under ``tests/`` as it did before (the predicate made false), the tree is still alive after its caller drops it,

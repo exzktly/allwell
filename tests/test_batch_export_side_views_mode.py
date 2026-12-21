@@ -38,7 +38,7 @@ def _open(qtbot, tmp_path, *, handling="volume", pixel_size_um=0.75, depth=DEPTH
         info = json.loads(path.read_text())
         info["z"] = {"handling": handling, "planes_total": depth, "plane_index": plane, "page0_wells": []}
         path.write_text(json.dumps(info))
-    ctx, window = minimal_shell(qtbot)
+    ctx, window = minimal_shell(qtbot, saves=True)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, ds.out_dir)
     ctx.state.dataset.in_dir = ds.in_dir
@@ -213,7 +213,7 @@ def _tab(qtbot, tmp_path, *, depth):
 
     ds = build_tracked_dataset(tmp_path / "ds", wells=("A01",), fovs=("001",), gap_fov=None, copies={}, n_timepoints=2, with_images=True,
                                pixel_size_um=0.75, depth=depth, z_step_um=1.0 if depth else None)
-    ctx, window = minimal_shell(qtbot)
+    ctx, window = minimal_shell(qtbot, saves=True)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, ds.out_dir)
     ctx.state.dataset.in_dir = ds.in_dir

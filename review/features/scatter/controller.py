@@ -723,7 +723,6 @@ def show_cell(ctx, well: str, fov, tp, nucleus_id) -> str:
         # Held through a load or a gating pass: nothing is drawn yet, so whether the cell is on the plot is not known. The
         # hold's own redraw rings it (the focus is set); saying "not plotted" now would be a guess.
         return f"{SWITCHED_TO_CELLS} {PLOT_HELD}" if switched else PLOT_HELD
-    redraw_scatter_orchestrate(ctx)
     if paint_focus_ring(ctx):
         if switched:
             ctx.notify.set_status(SWITCHED_TO_CELLS)

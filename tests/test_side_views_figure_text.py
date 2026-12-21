@@ -50,3 +50,24 @@ def test_a_sentence_that_fits_is_left_on_one_line():
     figure, _ = _draw(64, 40, px=(900, 700))
     lines = [t for t, _e in _extents(figure)]
     assert lines == ["Z spacing unknown: planes drawn ×" + lines[0].rsplit("×", 1)[1]], lines
+
+
+@pytest.mark.parametrize("dpi", [100.0, 200.0])
+def test_a_surface_sized_by_width_gets_the_layout_the_figure_is_then_drawn_with(dpi):
+    """``fitted_height`` and ``xy_width`` lay the figure out with the tick labels and dpi ``draw_side_views`` draws with, so a surface
+    sized from them (the Tracking film) gets an XY panel and strips exactly where they are then drawn. Plane numbers in the hundreds make
+    the labels wider than counting from 1 would, and a dpi of 200 makes them twice as wide: either difference moves the panel."""
+    image_w, image_h, depth, width = 80, 60, 6, 520
+    numbers = (101, 103, 105, 107, 109, 111)
+    stack = np.random.default_rng(1).integers(0, 1000, (depth, image_h, image_w)).astype(np.uint16)
+    region = sv.whole(image_w, image_h)
+    height = fig.fitted_height(width, region, depth, 1.5, 2.0, False, dpi, numbers)
+    inp = fig.SideInputs(rgb=np.zeros((image_h, image_w, 3), np.uint8), cuts=sv.side_cuts(stack, 40, 30, region, sv.CUT), depth=depth,
+                         plane=1, plane_numbers=numbers, aspect=1.5, um_per_plane=2.0, lut=(0.0, 1000.0), tint=(255, 255, 255))
+    figure = Figure(figsize=(width / dpi, height / dpi), dpi=dpi)
+    FigureCanvasAgg(figure)
+    lay = fig.draw_side_views(figure, inp, region)["layout"]
+    assert lay["xy"][2] == pytest.approx(fig.xy_width(width, region, depth, 1.5, 2.0, False, dpi, numbers), abs=1e-6)
+    left, top, _w, h = lay["xz"]
+    assert top + h + fig._PAD == pytest.approx(height, abs=1.0), "the figure is exactly as tall as its contents"
+    assert left == pytest.approx(fig._PAD + fig._tick_label_px(["101", "107", "111"], dpi))   # pages 0, 3, 5

@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from review.features.tracking import bundle_compute, controller, roundtrip_compute
+from review.features.tracking import _frame_masks, bundle_compute, controller, roundtrip_compute
 from review.persistence.mask_edits import read_mask_edits
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 
@@ -220,6 +220,19 @@ class ReturnOffer:
         mask_ops, track_ops = roundtrip_compute.split_ops(ops)
         failures = (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError, ValueError)
         saved_masks: list[dict] = []
+        every_mask_op = mask_ops
+        refused: list[str] = []
+        if any("plane_index" in op for op in mask_ops):
+            try:
+                mask_ops, refused = self._whole_cells_only(rt.ctx, well, mask_ops)
+            except failures as exc:
+                log.warning("Judge the return's masks for %s: %s", where, exc)
+                rt._say(f"The mask corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+                return
+            if refused and not mask_ops and not track_ops:
+                rt._say(f"None of the corrections for {where} could be applied, so nothing was written: "
+                        f"{'; '.join(refused)}. Discard the return to dismiss it.")
+                return
         if mask_ops:
             writer = self._mask_apply()
             try:
@@ -244,7 +257,8 @@ class ReturnOffer:
                 log.warning("Apply the return for %s: %s", where, exc)
                 written = self._written(well, track_ops)
                 if not written and not saved_masks:
-                    rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+                    rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}."
+                            + (f" Also not applied: {'; '.join(refused)}." if refused else ""))
                     return
                 # the write went through and the refresh after it did not: the corrections are saved, so the return is done
                 if written:
@@ -258,26 +272,115 @@ class ReturnOffer:
             n_track = sum(1 for op in track_ops if op["id"] in held)
             if n_track == 0 and not saved_masks:
                 problem = track_report.problem or controller.preview_track_ops(rt.ctx, well, track_ops).problem
-                rt._say(problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
-                                    "written: the images may have changed since they were sent. Discard the return to "
-                                    "dismiss it."))
+                said = problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
+                                   "written: the images may have changed since they were sent. Discard the return to "
+                                   "dismiss it.")
+                if refused:       # the cells refused before the write are part of why nothing was applied
+                    said += f" Also not applied: {'; '.join(refused)}."
+                rt._say(said)
                 return
-        n = len(saved_masks) + n_track
+        n = self._whole_cells(every_mask_op, saved_masks) + n_track
         sentence = f"{_corrections(n)} applied to {where}"
         words = self._applied_words(comparison, saved_masks)
         sentence += f" ({words})." if words else "."
-        if len(ops) - n:
-            sentence += f" {len(ops) - n} could not be applied."
+        left = len({self._cell_of(op) for op in every_mask_op}) + len(track_ops) - n
+        if left:
+            sentence += f" {left} could not be applied" + (f": {'; '.join(refused)}." if refused else ".")
         self._finish(sentence)
 
+    @classmethod
+    def _whole_cells_only(cls, ctx, well: str, mask_ops: list[dict]) -> tuple[list[dict], list[str]]:
+        """*mask_ops* without every cell one of whose operations the save would refuse, and one sentence per such cell.
+
+        A whole-volume cell is several operations, one per plane (``roundtrip_compute.to_ops``), and a cell that is only
+        partly changed is not what was returned (a paint refused because it would split the cell, its deletes applied,
+        and the cell is gone), so the cell goes whole or not at all. Each pass previews what is left as the writer will
+        (``controller.preview_mask_ops``, which judges each operation after the one before it) and drops the cells that
+        pass refused, until a pass refuses none: dropping a cell can change what a later operation of another is judged
+        against. The sentence is ``cell <label> at <timepoint>, <the reason>``, the reason being the preview's own."""
+        kept, sentences, named, cache = list(mask_ops), [], set(), {}
+        for _ in range(len({cls._cell_of(op) for op in mask_ops}) + 1):
+            report = controller.preview_mask_ops(ctx, well, kept)
+            why = dict(report.not_applicable)
+            why.update({i: "the image changed since the return was sent" for i in (*report.stale, *report.unknown)})
+            bad: dict[tuple[str, int], str] = {}
+            for op in kept:
+                if op["id"] in why:      # the first reason an operation of the cell was refused for is the one named
+                    bad.setdefault(cls._cell_of(op), why[op["id"]])
+            if not bad:
+                break
+            for (timepoint, label), reason in bad.items():
+                if (timepoint, label) not in named:
+                    named.add((timepoint, label))
+                    sentences.append(cls._why(ctx, well, kept, timepoint, label, reason, cache))
+            kept = [op for op in kept if cls._cell_of(op) not in bad]
+        return kept, sentences
+
+    @classmethod
+    def _why(cls, ctx, well: str, ops: list[dict], timepoint: str, label: int, reason: str, cache: dict) -> str:
+        """The sentence for one refused cell. A split (the 3-D editor's own refusal, whose advice is for a hand erase) is worded
+        for a return, naming the pieces the cell would be in, as original plane numbers by the shared list rule. Any other
+        refusal keeps the preview's text."""
+        from review.domain.z_view import split_refusal
+        from util.z_words import plane_list
+
+        if reason == split_refusal(label):
+            planes = cls._pieces(ctx, well, ops, timepoint, label, cache)
+            return (f"cell {label} at {timepoint} would be split apart ({plane_list(planes)}); "
+                    "edit it one plane at a time in Motile Tracker")
+        return f"cell {label} at {timepoint}, {reason[:1].lower() + reason[1:].rstrip('.')}"
+
+    @classmethod
+    def _pieces(cls, ctx, well: str, ops: list[dict], timepoint: str, label: int, cache: dict) -> set[int]:
+        """The original plane numbers the refused cell would be on, for the sentence's ``plane_list``.
+
+        The cell's planes after the edit (the planes it has now, less the ones the return deletes, plus the ones it paints)
+        when those are not one run of adjacent pages of the label stack (the editor counts pieces over pages, so on a strided
+        or unevenly cut volume two planes far apart in acquisition can be neighbours). When they are one run (a cell moved
+        across a gap: the editor judges the paint before the deletes, so it is refused while the cell is on its old planes and
+        its new one together), the planes it has now and the ones it paints, which are what the editor refused. The sets are
+        kept in acquisition indices, which is what the operations name, and turned to plane numbers at the end."""
+        from pipeline.zstack import plane_number
+
+        mine = [op for op in ops if cls._cell_of(op) == (timepoint, label)]
+        have: set[int] = set()
+        pages: tuple[int, ...] = ()
+        found = _frame_masks.edited_stack(ctx, cache, well, mine[0]["fov"], timepoint)
+        if found is not None:
+            stack, pages = found
+            have = {int(i) for page, i in zip(stack, pages) if (page == label).any()}
+        deleted = {op["plane_index"] for op in mine if op["op"] == "delete" and "plane_index" in op}
+        painted = {op["plane_index"] for op in mine if op["op"] == "paint" and "plane_index" in op}
+        after = (have - deleted) | painted
+        at = {int(i): n for n, i in enumerate(pages)}
+        spots = sorted(at.get(i, -1) for i in after)
+        one_run = bool(spots) and spots[-1] - spots[0] + 1 == len(spots)
+        return {plane_number(i) for i in (have | painted if one_run else after)}
+
     @staticmethod
-    def _applied_words(comparison: roundtrip_compute.Comparison, saved_masks: list[dict]) -> str:
-        """The mask operations that were saved, in words: ``"3 cells redrawn, 1 added, 2 erased"``."""
+    def _cell_of(op: dict) -> tuple[str, int]:
+        return (op["timepoint"], op["label"])
+
+    @classmethod
+    def _whole_cells(cls, mask_ops: list[dict], saved_masks: list[dict]) -> int:
+        """How many cells of *mask_ops* were saved whole. A 2-D cell is one operation; a whole-volume cell is one operation per
+        plane it changed, and counts as saved only when every one of them was, so a cell half written is one that
+        could not be applied and not one that was."""
+        saved = {op["id"] for op in saved_masks}
+        parts: dict[tuple[str, int], list[bool]] = {}
+        for op in mask_ops:
+            parts.setdefault(cls._cell_of(op), []).append(op["id"] in saved)
+        return sum(1 for done in parts.values() if all(done))
+
+    @classmethod
+    def _applied_words(cls, comparison: roundtrip_compute.Comparison, saved_masks: list[dict]) -> str:
+        """The mask operations that were saved, in words by cell: ``"3 cells redrawn, 1 added, 2 erased"``. A volume's cell
+        drawn on several planes is one cell, and a delete that names a plane takes the cell off that plane only, so it is a
+        redrawn cell and not an erased one."""
         added = {(p.cell[1], p.cell[2]) for p in comparison.mask_added}
-        erased = sum(1 for op in saved_masks if op["op"] == "delete")
-        new = sum(1 for op in saved_masks if op["op"] == "paint" and (op["timepoint"], op["label"]) in added)
-        redrawn = sum(1 for op in saved_masks if op["op"] == "paint") - new
-        return roundtrip_compute.mask_words(redrawn, new, erased)
+        erased = {cls._cell_of(op) for op in saved_masks if op["op"] == "delete" and "plane_index" not in op}
+        drawn = {cls._cell_of(op) for op in saved_masks if op["op"] == "paint" or "plane_index" in op}
+        return roundtrip_compute.mask_words(len(drawn - added), len(drawn & added), len(erased))
 
     def _written(self, well: str, ops: list[dict]) -> int:
         """How many of *ops* the edits file holds now (by id); 0 when it cannot be read."""

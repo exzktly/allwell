@@ -153,7 +153,7 @@ def test_the_segmentation_status_line_updates_when_the_edit_is_saved_and_when_it
     qtbot.waitUntil(lambda: "track editor" not in status.text(), timeout=20000)
 
 
-def test_the_cell_browser_count_updates_when_the_edit_is_saved(qtbot, world):
+def test_the_cell_browser_count_updates_when_the_edit_is_saved(qtbot, world, monkeypatch):
     """The gallery's count label is drawn from its state at recount; saving an edit must recount it. Without the service
     call the label keeps the run's own sentence."""
     from types import SimpleNamespace
@@ -164,6 +164,8 @@ def test_the_cell_browser_count_updates_when_the_edit_is_saved(qtbot, world):
     ctx = _page(qtbot, world, "Cell Browser")
     st = ctx.runtime.cell_browser.state
     st.cells = [SimpleNamespace(well=WELL, fov="001", tp_token="00h00m", timepoint_h=0.0, nucleus_id="2")]
+    cells = list(st.cells)
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))   # a hand-built gallery: collect what it holds
     st.n_matched, st.loaded = 1, 1
     C._update_count(ctx)
     label = ctx.widgets.get("_cell_browser_count_label")

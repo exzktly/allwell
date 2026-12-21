@@ -36,6 +36,7 @@ def qapp():
 
 @pytest.fixture
 def dashboard(qapp):
+    from ui import theme
     from ui.palette_setting import apply_startup_palette
 
     apply_startup_palette()
@@ -43,8 +44,14 @@ def dashboard(qapp):
     d.resize(1100, 400)
     d.show()
     qapp.processEvents()
-    yield d
-    d.close()
+    try:
+        yield d
+    finally:
+        d.close()
+        # ``apply_startup_palette`` put the shipped grey palette onto the token classes, process-wide; the next
+        # file on this worker (``test_tracking_editor_canvas.py`` reads ``Colors.canvas`` as the blue baseline)
+        # read grey. Every other file that applies a palette puts the blue baseline back the same way.
+        theme.apply_theme("blue")
 
 
 def test_an_idle_well_on_the_run_plate_carries_no_accent_tint(dashboard):

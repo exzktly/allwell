@@ -314,8 +314,93 @@ if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWE
     fi
 fi
 
+# Every run gets a base temp directory of its own. Left to pytest, every run in the container draws a numbered
+# directory from one shared pool (/tmp/pytest-of-<user>/pytest-<N>), and nothing marks which run owns which: a worker
+# that cleared pytest-15* and pytest-16* to free disk took the directory of a reviewer's every-page run that was still
+# going, which then wrote into deleted files and reported nothing useful. Here the directory is named after this run's
+# pid (exec keeps it), so a cleanup can tell a live run's directory from a dead one's, and the ones whose run has
+# ended are removed at the next start, keeping the newest three for reading after a failure. A --basetemp of the
+# caller's own wins; a run started from inside a test keeps pytest's default, as it does for the JUnit report.
+BASETEMP=()
+OWN_BASETEMP=""
+for arg in "$@"; do
+    [[ "$arg" == --basetemp* ]] && OWN_BASETEMP=1
+done
+if [[ -z "$OWN_BASETEMP" && -z "${PYTEST_CURRENT_TEST:-}" ]]; then
+    bt_root="${ALLWELL_TEST_TEMP_ROOT:-${TMPDIR:-/tmp}/aw-bt}"
+    mkdir -p "$bt_root"
+    # Directories are <lane>-<pid>; one whose pid is no longer running belongs to a finished run.
+    dead=()
+    while IFS= read -r dir; do
+        pid="${dir##*-}"
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        kill -0 "$pid" 2>/dev/null || dead+=("$dir")
+    done < <(ls -1dt "$bt_root"/*-* 2>/dev/null)
+    for dir in "${dead[@]:3}"; do
+        rm -rf -- "$dir"
+    done
+    basetemp="$bt_root/$LANE_NAME-$$"
+    rm -rf -- "$basetemp"
+    BASETEMP=("--basetemp=$basetemp")
+    echo "scripts/test.sh: temp -> $basetemp (this run's own)" >&2
+fi
+
+# A container-wide gate, so test runs started side by side (several agents, a coordinator, a person) cannot together
+# take the container past its memory and have the kernel kill one of them. Four slots, and a run takes as many as it
+# has xdist workers (one for a serial or one-worker run, the CPU count for "auto"), two for the every-page tour, which
+# renders three cases at a time in subprocesses, never more than four. A run starts only when its slots are free and
+# at least ALLWELL_TEST_GATE_MIN_MB (4,000) plus 1,500 MB per slot it takes is free: the measured peak of a lane worker
+# is about 2.7 GB, of a one-worker full-app file about 2. The slots are flock locks on files under
+# ALLWELL_TEST_GATE_DIR, held on file descriptors 5 to 8, which survive the exec below, so they are freed exactly when
+# this run's pytest ends, however it ends. A run started by another run (a harness test driving this script) inherits
+# ALLWELL_TEST_GATE_HELD and passes straight through: waiting for a slot its parent holds would never end.
+# ALLWELL_TEST_GATE=0 turns the gate off, which a CI runner, running one job, has no need of either way.
+if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] && command -v flock > /dev/null; then
+    gate_dir="${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}"
+    gate_min_mb="${ALLWELL_TEST_GATE_MIN_MB:-4000}"
+    mkdir -p "$gate_dir"
+    case "$workers" in
+        0 | 1) weight=1 ;;
+        auto) weight=$(nproc 2> /dev/null || echo 4) ;;
+        *) weight="$workers" ;;
+    esac
+    [[ "$weight" =~ ^[0-9]+$ ]] || weight=4
+    for arg in "$@"; do
+        [[ "$arg" == *test_every_page_renders* ]] && (( weight < 2 )) && weight=2
+    done
+    (( weight > 4 )) && weight=4
+    (( weight < 1 )) && weight=1
+    waited=0
+    while :; do
+        free_mb=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 999999)
+        if (( free_mb >= gate_min_mb + 1500 * weight )); then
+            got=()
+            for n in 1 2 3 4; do
+                fd=$((4 + n))
+                eval "exec $fd> \"\$gate_dir/slot$n\""
+                if flock -n "$fd"; then
+                    got+=("$fd")
+                    (( ${#got[@]} == weight )) && break
+                else
+                    eval "exec $fd>&-"
+                fi
+            done
+            (( ${#got[@]} == weight )) && break
+            for fd in "${got[@]}"; do
+                eval "exec $fd>&-"
+            done
+        fi
+        (( waited % 60 == 0 )) && echo "scripts/test.sh: waiting for $weight test slot(s) of 4 (${free_mb} MB free)" >&2
+        sleep 5
+        waited=$((waited + 5))
+    done
+    export ALLWELL_TEST_GATE_HELD=1
+    echo "scripts/test.sh: test slots taken ($weight of 4)" >&2
+fi
+
 exec python -m pytest -m "$MARK" -q \
     "${LANE_ARGS[@]+"${LANE_ARGS[@]}"}" \
+    "${BASETEMP[@]+"${BASETEMP[@]}"}" \
     "${RESULTS[@]+"${RESULTS[@]}"}" \
     "${REPORT[@]+"${REPORT[@]}"}" \
     "${XDIST[@]+"${XDIST[@]}"}" \

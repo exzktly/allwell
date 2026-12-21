@@ -40,7 +40,7 @@ import ast
 
 from pathlib import Path
 
-from tests._repo_scan import parse_source
+from tests._repo_scan import parse_source_transient
 
 #: The fixtures that hand a test a real ``ReviewApp``. ``conftest.py``
 #: auto-marks anything using one of these ``slow``; they are the only objects in
@@ -68,7 +68,7 @@ def _offenders(root: Path | None = None):
     out = []
     root = root or Path(__file__).resolve().parent
     for path in sorted(root.glob("test_*.py")):
-        for node in ast.walk(parse_source(path)):
+        for node in ast.walk(parse_source_transient(path)):
             if not isinstance(node, ast.Call):
                 continue
             if getattr(node.func, "attr", None) != "setattr":

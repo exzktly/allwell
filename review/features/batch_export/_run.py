@@ -56,7 +56,14 @@ class ExportCancelled(BaseException):
 
     A ``BaseException`` so that a job's ``except Exception`` — every mode has one around its figure — turns it into
     neither a figure error nor, worse, a swallowed cancel that lets the next figure draw.
+
+    ``reason`` is ``"user"`` for the Cancel button (and a load or close that stops the run) and ``"dataset"`` when the
+    run noticed, at a checkpoint, that the open dataset is no longer the one it started on.
     """
+
+    def __init__(self, reason: str = "user") -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 #: What a ``prepare`` returns to stop the run without saying anything: the user was asked and answered no.
@@ -80,6 +87,8 @@ class RunOutcome:
     #: The run committed: its files are in the output folder (or, for a gallery-only run, it succeeded).
     committed: bool = False
     cancelled: bool = False
+    #: Why it was cancelled: ``"user"`` or ``"dataset"`` (the open dataset changed under the run).
+    cancel_reason: str = ""
     #: The reason a preparation refused the run, shown as a dialog.
     refusal: Refusal | None = None
     #: The traceback of anything the run did not expect. A failed run discards its staging like an errored one.
@@ -166,6 +175,12 @@ class RunControl:
         """Stop here if the run was cancelled. Call between figures, never inside one."""
         if self._run._cancel.is_set():
             raise ExportCancelled()
+        same = self._run._same_dataset
+        if same is not None and not same():
+            # The dataset the run started on is no longer the open one: every read from here would come from the
+            # other dataset and be filed under the first one's names. Stop, and say why.
+            self._run._cancel.set()
+            raise ExportCancelled("dataset")
 
     def figure_drawn(self) -> None:
         self.figures += 1
@@ -216,8 +231,10 @@ class ExportRun:
 
     def __init__(self, *, jobs: list, progress_text: Callable, run_job: Callable, prepare: Callable | None,
                  begin: Callable, commit: Callable, discard: Callable, finish: Callable,
-                 on_progress: Callable, inline: bool = False) -> None:
+                 on_progress: Callable, inline: bool = False, same_dataset: Callable | None = None) -> None:
         self.jobs = jobs
+        #: ``() -> bool``: is the open dataset still the one the run started on? Asked at every checkpoint.
+        self._same_dataset = same_dataset
         self._progress_text = progress_text
         self._run_job = run_job
         self._prepare = prepare
@@ -354,8 +371,9 @@ class ExportRun:
                 ctl.checkpoint()
                 self._commit(staging)
                 out.committed = True
-        except ExportCancelled:
+        except ExportCancelled as stop:
             out.cancelled = True
+            out.cancel_reason = stop.reason
             self._safely_discard(staging)
         except BaseException:  # noqa: BLE001 - the worker's last stop; reported, never re-raised off the GUI thread
             out.failure = traceback.format_exc()

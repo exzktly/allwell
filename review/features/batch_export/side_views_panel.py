@@ -38,6 +38,7 @@ from __future__ import annotations
 import csv
 import logging
 import re
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -139,6 +140,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
         self._scan = {}
+        self._snapshot = self._take_snapshot(channel)
         self._log_sample_definitions_snapshot(groups)
         used_stems: set = set()
         fmt = self._out.fmt
@@ -172,6 +174,19 @@ class SideViewsBatchExportPanel(BatchExportPanel):
                              success_text=f"Exported {len(groups)} group(s)",
                              status_text=f"Side views batch export: {len(groups)} group(s)", out_dir=None,
                              prepare_fn=_prepare)
+
+    def _take_snapshot(self, channel: str) -> SimpleNamespace:
+        """Everything the run reads from the context, taken once on the GUI thread when the run starts.
+
+        The worker draws from this and never asks the context again, so a channel or dataset change while it runs
+        cannot reach a figure: the channel, whether the dataset is a whole-volume run, the pixel and plane spacing and
+        the plane range are the start's. (A dataset change is also caught at every checkpoint, and cancels the run.)
+        """
+        from review.data.dataset_dims import dataset_is_volume, dataset_scale, source_planes
+
+        um_px, um_plane = dataset_scale(self._ctx)
+        return SimpleNamespace(channel=channel, is_volume=dataset_is_volume(self._ctx), um_px=um_px, um_plane=um_plane,
+                               planes=source_planes(self._ctx), data_dir=self._ctx.state.dataset.data_dir)
 
     def figure_count(self, groups: list, channel: str, ctl=None) -> int:
         """How many figures the export would write: one per field of every group's wells (a well in two groups is drawn for each).
@@ -248,10 +263,10 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         from review.core import side_views_figure as fig
         from review.core.frame_render import lut_to_u8, tint_rgb
         from review.data import frame_load
-        from review.data.dataset_dims import dataset_is_volume, dataset_scale
         from review.data.image_repository import ImageRepository
 
         ctx = self._ctx
+        snap = self.__dict__.get("_snapshot") or self._take_snapshot(channel)
         depth = int(ImageRepository.page_count(ref))
         if depth <= 1:
             return {"plane": "", "mode": "", "x": "", "y": "", "z_stretch": "", "um_per_plane": "", "note": ONE_PLANE_NOTE, "file": ""}
@@ -260,14 +275,14 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             raise ValueError("the field's planes could not be read")
         _d, h, w = stack.shape
         zf = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=channel.lower(), depth=depth)
-        page = None if dataset_is_volume(ctx) else zf.measured_index      # a whole-volume run measured no single plane
+        page = None if snap.is_volume else zf.measured_index      # a whole-volume run measured no single plane
         lo, hi = (float(v) for v in np.percentile(stack, (1.0, 99.8)))
         xy = stack[page] if page is not None else stack.max(axis=0)
         rgb = tint_rgb(lut_to_u8(xy, lo, hi), (255, 255, 255))
         region = sv.whole(w, h)
         x, y = sv.clamp_point(w // 2, h // 2, w, h)
         cuts = sv.side_cuts(stack, x, y, region, sv.MAX)
-        um_px, um_plane = dataset_scale(ctx)
+        um_px, um_plane = snap.um_px, snap.um_plane
         inp = fig.SideInputs(
             rgb=rgb, cuts=cuts, depth=depth, plane=page, plane_numbers=zf.numbers, aspect=sv.plane_aspect(um_px, um_plane),
             um_per_plane=um_plane, lut=(lo, hi), tint=(255, 255, 255), phone=False,

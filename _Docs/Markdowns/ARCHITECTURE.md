@@ -5971,6 +5971,15 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   figure, commit or gallery record is written for a dataset that is no longer
   the open one; `_finish_run` also declines to file records if the open dataset
   is not the one the run started on.
+* **A run reads the context once, at its start, and stops if the dataset
+  changes.** `ExportRun` is given a `same_dataset` predicate that every
+  `RunControl.checkpoint` asks; when the open dataset is no longer the one the
+  run started on it cancels with reason `"dataset"` and the sentence says so
+  (`_run_mixin.CANCELLED_DATASET`), so a figure is never drawn from one dataset
+  and filed under the other. A mode that reads the context for its figures takes
+  a snapshot on the GUI thread first and draws from it — the Side views panel's
+  `_take_snapshot` holds the channel, the whole-volume flag, the pixel and plane
+  spacing and the plane range.
 * **The shared state a figure's draw swaps is the worker's alone.** The plot
   collectors the export reuses read `selection.selections`,
   `selection.selected_wells`, `channel.active_val_col` and the Scatter page's

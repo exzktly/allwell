@@ -204,3 +204,47 @@ def test_a_run_that_committed_does_not_file_gallery_records_for_a_dataset_that_i
     panel._run_notes = []
     panel._finish_run(RunOutcome(committed=True, total=1))
     assert filed == [1], "and go to it when it is still the open one"
+
+
+def test_a_dataset_that_changes_under_the_run_cancels_it_says_so_and_never_mixes_the_two(qtbot, tmp_path, gate):
+    """Not through the load controller (which stops the run first): the open dataset is swapped from underneath, as
+    any other path that reassigns it would. The worker notices at its next checkpoint, draws nothing more, and the
+    folder is left as it was."""
+    panel, ctx, out = _open(qtbot, tmp_path)
+    gate.hold(2)
+    panel._run_batch()
+    qtbot.waitUntil(gate.reached.is_set, timeout=30000)
+    original = ctx.state.dataset.data_dir
+    ctx.state.dataset.data_dir = tmp_path / "another_dataset"
+    gate.release.set()
+    _finished(qtbot, panel)
+    ctx.state.dataset.data_dir = original
+
+    assert len(gate.threads) == 2, "figure 2 was in progress and finished; no figure of the other dataset was drawn"
+    assert panel._prog_lbl.text() == ("Cancelled after 2 figure(s) drawn: the open dataset changed during the export. "
+                                      "Nothing was kept, and no figure of one dataset was filed under the other.")
+    assert not out.exists() or not any(out.iterdir()), list(out.iterdir())
+
+
+def test_the_run_draws_every_figure_from_what_it_read_at_the_start_not_from_the_context_as_it_is_later(qtbot, tmp_path, gate, monkeypatch):
+    """The plane spacing and the whole-volume flag are read once, on the GUI thread, when the run starts. Changing
+    them while figure 2 is held must not reach figures 3 to 6 (a worker that asked the context again would draw the
+    later figures with the changed spacing)."""
+    from review.data import dataset_dims
+
+    panel, _ctx, _out = _open(qtbot, tmp_path)
+    seen = []
+    real_draw = fig.draw_side_views
+
+    def spy(figure, inp, region=None):
+        seen.append(inp.um_per_plane)
+        return real_draw(figure, inp, region)
+
+    monkeypatch.setattr(fig, "draw_side_views", spy)
+    gate.hold(2)
+    panel._run_batch()
+    qtbot.waitUntil(gate.reached.is_set, timeout=30000)
+    monkeypatch.setattr(dataset_dims, "dataset_scale", lambda _ctx: (0.75, 99.0))
+    gate.release.set()
+    _finished(qtbot, panel)
+    assert len(seen) == FIGURES and set(seen) == {1.0}, seen

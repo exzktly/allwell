@@ -54,6 +54,8 @@ ALREADY_RUNNING = ("An export is already running ({what}). Wait for it to finish
 CANCELLING = "Cancelling — the export stops before its next figure."
 CANCELLED = ("Cancelled after {figures} figure(s) drawn ({step} of {total} export steps finished). Nothing was kept: "
              "an export is all-or-nothing, so {where} is as it was.")
+CANCELLED_DATASET = ("Cancelled after {figures} figure(s) drawn: the open dataset changed during the export. Nothing was kept, "
+                     "and no figure of one dataset was filed under the other.")
 PREPARING = "Preparing the export…"
 FAILED = "Export failed: {why}. Nothing was written. See the log."
 
@@ -137,7 +139,8 @@ class BatchRunMixin:
         run = ExportRun(
             jobs=jobs, progress_text=progress_text_fn, run_job=run_job_fn, prepare=prepare_fn,
             begin=lambda: self._begin_run(len(jobs)), commit=self._commit_run, discard=self._discard_run,
-            finish=self._finish_run, on_progress=self._on_run_progress, inline=_inline())
+            finish=self._finish_run, on_progress=self._on_run_progress, inline=_inline(),
+            same_dataset=lambda: self._ctx.state.dataset.data_dir == self._run_dataset)
         self._export_run = run
         self._run_ctl = run.control
         runtime = self._ctx.runtime.batch_export
@@ -282,6 +285,11 @@ class BatchRunMixin:
             self._prog_lbl.setText(FAILED.format(why=why))
             text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
             self._ctx.notify.set_status(f"Batch export failed: {why}")
+            return
+        if outcome.cancelled and outcome.cancel_reason == "dataset":
+            self._prog_lbl.setText(CANCELLED_DATASET.format(figures=outcome.figures))
+            text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
+            self._ctx.notify.set_status("Batch export cancelled — the dataset changed; nothing was written")
             return
         if outcome.cancelled:
             self._prog_lbl.setText(CANCELLED.format(step=outcome.step, total=outcome.total,

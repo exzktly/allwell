@@ -17,6 +17,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a0ee6145986456e59` | Implement Z-stack row N10 |
 | `agent-a0f0a0dcf8246de6b` | Review G4 (stack registration test) |
 | `agent-a0f94dc6adc51c941` | Review H9b (header helpers) |
+| `agent-a107a1460cd773a15` | Review R32 Cell Browser reset |
 | `agent-a11bb5873b239b25b` | Implement E2 |
 | `agent-a12298a7e41da47ce` | Review R7b (Scatter popup chip) |
 | `agent-a125baca89dd8e447` | Review P2 (pipeline reduces Z) |
@@ -71,6 +72,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
 | `agent-a36ddb589c9f08bb0` | Fix V2 round 2 |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
+| `agent-a39e1f666d9db961d` | Review H19 remainder |
 | `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
 | `agent-a3ace8948cb5d6bbf` | Review V8 (volume size gate) |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
@@ -180,6 +182,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a8e6755785d1dbd9a` | Implement I10b (Z-plane stride and pick) |
 | `agent-a8f098bc3dd873168` | Review I11b (Subset refuses Z cut) |
 | `agent-a900c4910fa3d3fd5` | Fix H9h round 2 |
+| `agent-a9095ee1cbe455116` | Review R17a side views |
 | `agent-a90eebfdbd9a16665` | Fix V12b round 2 |
 | `agent-a91580dace2b01c9e` | Review E1 (public data lane) |
 | `agent-a922e9d7a446cf8fa` | Review H4 (auto_threshold) |
@@ -197,9 +200,11 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
 | `agent-a9b9e9e09e8cd0c0c` | Implement V3 (3-D measurement) |
+| `agent-a9c3b780794beecfe` | Review C13 round 2 |
 | `agent-a9cc8fc1d0dfdbdd9` | Fix H14 round 2 |
 | `agent-a9cdc040db9821c7b` | Review H11 round 2 |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
+| `agent-a9ea09c7eed21f0e8` | Review C13 slow-lane linker job |
 | `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |
 | `agent-a9f199dd615bbd2ea` | Review I14 (OME layout) |
 | `agent-a9f65d54e9ff56a37` | Implement R9 (smFISH and Z) |
@@ -313,6 +318,8 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae1fe022d24b2a580` | Fix D1 round 2 (ARCHITECTURE) |
 | `agent-ae35e1fd629be4ce1` | Review P3 (run Z record) |
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
+| `agent-ae6c41fd69a8454d3` | Review R29 erased cells |
+| `agent-ae7583b6fecd426f6` | Review K9 Motile round trip |
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
 | `agent-aead829462dd9f41e` | Implement Z-stack row K5 |

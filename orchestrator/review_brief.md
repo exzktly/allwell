@@ -20,3 +20,8 @@ git worktree of the All-Well repository; do not push, do not edit the tracker, d
 sibling row's merged code), or that copies logic between two of its own sites, unless the report gives a written
 reason it cannot share. Check by searching for the concept the new code computes (record keys, tifffile calls,
 numbering/kept-plane rules, sentences), not only its function names. List any duplication found, with both sites.
+
+## Exhaustive first review (CLAUDE.md §6.2, 2026-12-20)
+List EVERY finding you can, not only blocking ones: the inputs you did not try, behaviours with no test that would fail
+if broken, second-order effects of the round's new code. One complete list per review, so the next round can close the row.
+- Also run tests/test_deferred_imports.py and tests/test_monolith_budgets.py with the guard family (a function-local 'from review.features' import counts against a budget).

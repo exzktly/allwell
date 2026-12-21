@@ -481,3 +481,50 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [14:20] fast lane 52ba7f3fb DONE: 21,457 passed, 2 failed (li test -> fixed in C11 r4; double-click order leak -> Sonnet btn aa6186a). C6 done (floors) 34b78a6cd; all C rows done. Gated lanes running sequentially at 34b78a6cd in lane worktree (remote, nanowell-features, nanowell, public-data) -> scratchpad gated_summary.log. Next: resume fast lane after btn merges, then stage-2 PR.
 [15:01] Gated at 34b78a6cd: remote 2223 passed; nanowell-features 2747 passed; nanowell 500 passed 1 failed (test_nanowell_tile_brightness light_added_toward_the_middle, reproduces alone 0.0567<0.05 -> Sonnet a5d5ec9 bisecting in worktree bright); public-data 54 passed.
 [15:44] btn: culprit NOT found (no button-down state in 110 files/504-file chain probes; failure seen once with fix in place, 0.014s); merged wider guard (unreleased_presses) + diagnostic failure message. Report as intermittent, not fixed. Resume fast lane running at 675093b93.
+[17:26] Q154/Q155/Q156/Q158 answered; rows R29 (erased cells, Q156) and C13 (slow-lane linker job, Q158) added; Sonnet workers started in worktrees r29, c13. Slow-lane rerun 50656219455 at 53391c444: stacks job failed on Ubuntu mirror sync (rerun failed jobs once at end). 3-D view canvas https://claude.ai/artifact/WwWpdXRC2sUV6Zcb72BESy; 5 questions put to user.
+[17:33] USER: always keep workers busy (fill caps 3 Opus / 3 Sonnet).
+[17:34] USER: prioritize work already started. R29 done 60555de00 -> Opus review. C13 review running.
+[17:34] Running: Opus = C13 review (c13rev), R29 review (r29rev), M7 headless Motile round trip (m7, report scratchpad/m7_report.md). Sonnet = H19 remainder (h19c), R17a side views stage 3 (r17a, brief r17a_brief.md; merges into zstack/stage3 created at 1cbc00c69). Slow-lane rerun 50656219455 in progress; stacks job hit Ubuntu mirror sync (rerun failed jobs when run ends).
+[17:40] R29 review REJECT (open gallery not re-collected on editor landing; saved-set untested; .eq(1); docs). r29_fix.md queued for R29 worker a829d9550c48d69ff when a Sonnet slot frees (cap 3: C13, H19c, R17a).
+[18:00] C13 r2 done ebc12df6a -> Opus review (c13rev2). R29 r2 Sonnet resumed. M7 done (K9 round trip); R18 measured; Q165-Q171 answered; R17a/R17b rows.
+[18:06] H19c done (824aed02b merge; parse-cache dedupe -1.27GB; item 2 not reproduced outside -m "") -> Opus review h19rev. K9 Sonnet started (k9_brief.md).
+[18:06] Slow lane run 50656219455 at 53391c444: SUCCESS (all jobs, after one mirror re-run). Slow-lane findings from run 50651581246 all fixed.
+[18:21] import_loose order fix 365f06af2 (CI fast lane part 2 failure). H19c ACCEPT merged e161bf137 (H19 still open: lane measurement). C13 r2 REJECT -> r3 resumed. R17a done 79a91e2d8 -> Opus review r17arev. R18 brief done; Q172 ship in every build, Q173, Q174.
+[18:26] K9 done 40009d9d0 -> Opus review k9rev. C13 r3 c3c6a0db6 -> re-review by a9c3b780794beecfe.
+[18:35] C13 ACCEPT, merged locally (push held until CI run 50662509360 + remote rerun end).
+[18:53] Reviews: R17a REJECT, K9 REJECT, R29 r2 REJECT -> fix rounds sent (r17a_fix.md, k9_fix.md, r29_fix2.md). Q178-Q181 answered. Held local commits until remote rerun ends.
+[19:10] R29 r3 REJECT (loaded jumps with sort+reshape) -> r4 sent. Pre-existing: CellBrowserState never reset on dataset switch (note for tracker). R17a r2 ea41e2885 -> re-review a9095ee1cbe455116.
+[19:17] R29 ACCEPT merged; R32 added + Sonnet. K9 r2 0610136e0 + Q182 reason round. nanowell e2e at 9f2b43a42 hit 20-min cap at 86% (whole lane from pyproject marker) -> rerun once (run 50665991696).
+[19:29] CONTAINER RESTART 19:28. Pushed 8 held commits (CI green at 9f2b43a42 after nanowell rerun). R32 done 3be441a3e (needs review). K9 r3 REJECT (split sentence planes wrong). R17a r2 REJECT (strips raw on reduced runs/flat-field, silent). Old agents cannot be messaged after restart: fresh agents needed.
+[20:06] RESTART again. CI green at 53f16261a. K9 r4 done d10ecaa79 (needs review; new string 'Also not applied:'). R32 REJECT (F1 saved-set source triggers Generate on activate after load; F2 no test for load mid-compose; F3 criteria re-target to first property on vanished column, user decision).
+[21:54] Q183 R17a apply-what-can else 'Strips show the raw planes: this run kept no corrected stack.'; Q184 K9 timepoint yes + 'Also not applied' approved; Q185 R32 clear criteria rows on load. Launching K9 Opus review, R32 Sonnet r2, R17a Sonnet r3.
+[22:11] K9 r4 REJECT (timepoint, plane_list dup, 3-piece, 3 low). Q186 count-free 'split apart'. R32 r2 1cf7401fb, R17a r3 09ecc58ea -> Opus reviews.
+[22:15] K9 r5 done 534549d34 -> Opus re-review.
+[22:19] R32 r2 REJECT (2 untested branches; Q187 vanished column removed+stated). r32_fix2.md -> Sonnet r3. Tracker commit local (push batched).
+[22:22] K9 r6 cd8c19ae6 -> resume reviewer. R17a r3 REJECT (UI-thread np.unique, 3 untested keys, dup) -> r4 Sonnet resumed; Q188 leave as is.
+[22:26] K9 ACCEPT; added uneven-cut test 48da773bf; merged d4d09a5c9; tracker done. R32 r3 REJECT (multi-row status overwrite; docs/first-well) -> r4.
+[22:30] USER asked why slow. Started R17b, R30, R31 Sonnets on zstack/r17a head 81029effe (not waiting for R17a merge). Running: Opus R32 r4 review, R17a r4 review; Sonnet R17b, R30, R31. R18 next when an Opus/Sonnet slot frees.
+[22:34] R17a ACCEPT -> stage3 = 81029effe (pushed); tracker R17a done. R32 r5 by Opus reviewer itself. R18 Opus builder starting on zstack/r18 off stage3.
+[22:38] CLAUDE.md §6.2 added (8d? see git log); review_brief gets exhaustive-first-review section.
+[22:50] CI d9b7b2828 fast1 red: deferred import budget 67>66 (K9). Fixed module-scope import, pushed.
+[22:53] R32 r5 REJECT (F3 test unguarded, sort rows, pickers). Q189-191. r6 by reviewer ad590971 itself; then a2187a78 re-checks. Tracker commit local, push with next round.
+[23:04] R30 built 271a197dd; Q192-194 -> worker follow-up. stage3 1a8bc830c deferred-import fix (R17a had 68>66; reviewers didn't run test_deferred_imports — added to briefs).
+[23:06] R32 r6 8294fe157 (Q189-191, manual-render fix). Q195 empty-gallery sentence -> same implementer; then a2187a78 re-check.
+[23:19] stage3 bb? hardcoded font sizes fixed (R17a broke test_hardcoded_tokens too). Lesson: run whole fast lane on stage3 before merging stage3 into pr-next. R30 follow-up done 28f9bebc4; R31 built b0e01f962.
+[23:31] R32 re-review REJECT (Split View sentence overwritten by count) -> r8 by ad590971. R30 Q196 note -> worker. R31 r2 (Q197-199) -> worker. Then: R30 exhaustive Opus review, R31 review, R32 re-check.
+[23:38] R30 Q196 done 2526733b9 -> exhaustive Opus review. CI dfc9d5e8e all green.
+[23:41] USER Q200: never ask about wording again (pre-approved). R17b built 87c844831 -> r2 (Q201 per-plane, Q202 >200 confirm, stage3 merge, 9 order-dependent failures to diagnose).
+[23:46] R18 built 787ea53b8 (GL lane found 3 real drawing bugs; budget raised 66->67 = must undo; CLAUDE.md --gl lines owed by coordinator after accept; Mac M1-M8 + Windows W1-W4 owed by user) -> exhaustive Opus review.
+[23:54] R32 ACCEPT 01b4bd80d merged into pr-next; tracker done; pushed.
+[00:00] Q203 follow focus, Q204 deck as saved -> tracker b465a8e1a. R30 fix round: Opus reviewer abc0df4a322659d50 implements (merge stage3). Running: Opus R30 fix, Opus R18 review; Sonnet R17b r2, R31 r2.
+[00:03] R31 r2 done b7bfbd76a -> Opus review (r31rev). New sentence approved per Q200.
+[00:04] R31 Opus review ac8d495bd0060d18a; H19 narrow (test_track_feature_removable RSS) Sonnet a95c3dbb217cf85fd in h19c. Opus: R30 fix, R18 rev, R31 rev. Sonnet: R17b r2, H19.
+[00:11] H19c r1 4c40fd3a7: transient parse for test_track_feature_removable (+786MB -> +9MB). Resumed same Sonnet for _facade_scan + test_no_patch_misses_its_target. Opus review of h19c when a slot frees.
+[00:11] R18 Opus REJECT (16 findings) -> r18_fix.md, Sonnet r2.
+[00:20] H19c r2 425c17048 (facade+patch scans -850MB each). Opus review h19crev. Stage3 pixel-constants fix -> Sonnet on wt-st3.
+[00:27] stage3 pixel fix b2ed4a57f (hairline, Spacing.sm gap, measured tick margin, MIN_STRIP_PX budget 1 w/ reason). PR 1419 green at b465a8e1a.
+[00:36] H19c Opus REJECT (4 more files cache tests/ tree; weak test; docs; row text) -> Sonnet r3 a95c3dbb. Reviewer a709a6c5 idle for re-review.
+[00:38] R18 r2 adc5c7192 -> re-review by aa70592850b602586 (asked to judge flatfield_field_async on_ready fix shared with R31 blocking #1). CLAUDE.md lines saved claude_md_gl_lines.md.
+[00:49] R18 r2 REJECT (polling; 4 untested branches). Shared flatfield waiter fix assigned to R31 fixer ac8d495 (own commit -> stage3 first). R18 r3: Opus aa705 implements 2-10 now; controller half of #1 after shared fix lands on stage3 (I must notify). Opus: R30, R31, R18. Sonnet: R17b, H19c.
+[00:50] usage restart re-armed 06:21Z (trig_01CCfK6KB7LMQRGcBkNyPuVQ); WIP loop restarted pid 20210
+[00:51] H19c r3 dfdbf4810: parse_source never caches tests/ (runtime residency test + bite). Peak 1682->840MB, time 69->103s (load 5). Re-review by a709a6c5 when an Opus slot frees (ask: repeated reparse cost in test_zstack_tests_are_placed ~370 calls / plotting facades ~380).

@@ -1357,6 +1357,11 @@ def apply_export_style_prefs(fig, prefs: dict) -> None:
     marks = _MarkPrefs(prefs)
 
     for idx, ax in enumerate(fig.axes, start=1):
+        # A figure laid out around its own measured text, and made of images (the side views, ``side_views_figure.OWN_STYLE_ATTR``):
+        # the pass leaves it whole. Its tick labels sized from the Properties type grew past the margin measured for them, and the
+        # grid pass drew dashed lines across every strip of every Batch Export file.
+        if bool(getattr(ax, "_aw_own_style", False)):
+            continue
         title_fg = _style_axis_typography(ax, idx, axis_prefs)
 
         # A colour bar is a legend for the plot's norm, not a plot axis of its

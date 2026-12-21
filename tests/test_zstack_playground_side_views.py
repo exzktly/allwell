@@ -528,5 +528,6 @@ def test_a_loose_stack_with_a_recorded_z_step_prints_the_step_when_the_pixel_siz
     write_stack(str(path), w.stack, z_step_um=0.5)                  # the step a stack written by All-Well records
     C.playground_open_loose_image(w.ctx, str(path))
     w.tick()
-    assert "Z spacing unknown: planes drawn ×" in w.text()
+    # the step is a fact, so the head names what is missing (the pixel size) rather than denying the spacing printed under it
+    assert "Pixel size unknown: planes drawn ×" in w.text() and "Z spacing unknown" not in w.text()
     assert "true: 0.5 µm per plane" in w.text()

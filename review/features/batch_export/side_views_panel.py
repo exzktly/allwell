@@ -9,7 +9,14 @@ move and no zoom, so the choices the page offers are fixed, and the figure says 
 * the XY panel is the **plane the run measured the field on**, named in the figure's corner (``plane N``); a field the run measured
   no single plane of (a whole-volume run, or a best-focus field with no recorded plane) shows the maximum over the planes, and says so;
 * Z is drawn at true micrometre scale, stretched by the smallest whole factor that brings the strip to the figure's minimum
-  thickness (``side_views.plan_stretch``), and the factor and the true spacing are printed on every file. The stretch is not an option.
+  thickness (``side_views.plan_stretch``), and the factor and the true spacing are printed on every file. The stretch is not an option;
+* no crosshair and no ``x · y`` readout: the strips are a maximum over the whole field, so no cut passes through any one point;
+* the brightness is the Segmentation page's for the channel (its saved display range, ``image_view.lut_by_channel``, and its tint),
+  the same for every field of the run, so two wells' figures can be compared by eye. A channel with no saved range takes the
+  first drawn field's own range for the whole run (the rule the page applies to a frame it opens). The range is in the CSV.
+
+Each file is drawn for a page (``SideInputs.publication``: white ground, the publication inks) and keeps its own type: the
+Properties style pass leaves its axes alone (``side_views_figure.OWN_STYLE_ATTR``).
 
 The mode is offered only on a dataset whose images are stacks (``tab_view._sync_side_views_tab``), and a run on one that is not says so.
 Nothing here reads a screen: the figure is laid out at a fixed 1,000 x 650 pixels (saved at the Format's own resolution), so the
@@ -20,9 +27,11 @@ of a whole-volume run for the record that the cut passes through cells (not outl
 and nothing else: no figure is drawn from a field whose stack did not decode, the run stops and names it (the same all-or-nothing
 as every Batch Export run). A field of one plane has no side view and is named in the CSV's ``note`` column, not dropped.
 
-**The CSV** is one per run (:data:`CSV_NAME`): ``group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file``,
-a row for every field of every group's wells (``file`` empty for a field that drew none), so the numbers beside each picture are the
-ones printed on it. It is written with the last group, into the same staging as the figures, so it is committed with them or not at all.
+**The CSV** is one per run (:data:`CSV_NAME`): ``group, well, field, timepoint, plane, mode, z_stretch, um_per_plane, lut_lo, lut_hi,
+note, file``, a row for every field of every group's wells (``file`` empty for a field that drew none), so the numbers beside each
+picture are the ones printed on it. It is written with the last group, into the same staging as the figures, so it is committed with them
+or not at all. A run in which every group was skipped (every field holds one plane) draws no figure and commits nothing, and then the CSV
+is written on its own into the output folder, so the fields it skipped are still listed.
 
 **The run's cost.** One field is a decode of every plane, a percentile over the stack and a figure: a second or more at 11 x 2048².
 The run stays on the GUI thread, as every Batch Export mode does, and lets the window repaint and says which field it is drawing after
@@ -70,7 +79,7 @@ XY_PROJECTED = "XY: maximum over the planes (no single plane was measured)"
 #: The CSV's ``note`` for a field of one plane.
 ONE_PLANE_NOTE = "one plane: no side view"
 
-COLUMNS = ("group", "well", "field", "timepoint", "plane", "mode", "x", "y", "z_stretch", "um_per_plane", "note", "file")
+COLUMNS = ("group", "well", "field", "timepoint", "plane", "mode", "z_stretch", "um_per_plane", "lut_lo", "lut_hi", "note", "file")
 #: The run's one CSV.
 CSV_NAME = "side_views_fields.csv"
 
@@ -95,6 +104,13 @@ class SideViewsBatchExportPanel(BatchExportPanel):
     _INCLUDES_SPREAD = False
     _INCLUDES_FOLD_CHANGE = False
     _CHANNEL_COMBO_ATTRS = ()
+
+    # One run's facts, set when it starts (``_run_batch``): the brightness window and tint every figure of the run is drawn with,
+    # whether any figure was drawn and whether a group failed.
+    _run_window: tuple[float, float] | None = None
+    _run_tint: tuple[int, int, int] = (255, 255, 255)
+    _drew_any = False
+    _failed = False
 
     def _mode_key(self) -> str:
         return "side_views"
@@ -138,6 +154,10 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No groups", "Define at least one non-empty group.")
             return
         self._scan = {}
+        self._run_window = self._page_window(channel)
+        self._run_tint = self._page_tint()
+        self._drew_any = False
+        self._failed = False
         if not self._confirm_figure_count(groups, channel):
             return
         out_dir = self._resolve_out_dir()
@@ -154,6 +174,8 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         def _run_group(grp: BarGroup, write_dir: Path) -> str | None:
             step = next(i for i, g in enumerate(groups, 1) if g is grp)
             outcome = self._export_group(grp, write_dir, channel, fmt, used_stems, rows, (step, len(groups)))
+            if isinstance(outcome, str) and not isinstance(outcome, SkippedJob):
+                self._failed = True
             if step == len(groups) and rows and not (isinstance(outcome, str) and not isinstance(outcome, SkippedJob)):
                 try:
                     self._write_rows(self._out_path(write_dir, CSV_NAME), rows)
@@ -164,6 +186,23 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         self._run_batch_jobs(jobs=groups, progress_text_fn=_progress, run_job_fn=_run_group,
                              success_text=f"Exported {len(groups)} group(s)",
                              status_text=f"Side views batch export: {len(groups)} group(s)", out_dir=out_dir)
+        if rows and not self._drew_any and not self._failed:
+            # Every group was skipped, so the runner committed nothing; the CSV still lists the fields it skipped and why.
+            try:
+                self._write_rows(self._out_path(out_dir, CSV_NAME), rows)
+            except OSError as exc:
+                QMessageBox.warning(self, "CSV not written", f"{CSV_NAME}: {exc}")
+
+    def _page_window(self, channel: str) -> tuple[float, float] | None:
+        """The Segmentation page's saved display range for *channel* (``image_view.lut_by_channel``, what the Brightness page edits),
+        or ``None`` when the channel has none yet."""
+        saved = self._ctx.state.image_view.lut_by_channel.get(channel.lower())
+        return (float(saved[0]), float(saved[1])) if saved is not None and saved[1] > saved[0] else None
+
+    def _page_tint(self) -> tuple[int, int, int]:
+        """The Segmentation page's tint (white where the build has no such page)."""
+        page = getattr(self._ctx.state, "review_image", None)
+        return tuple(int(c) for c in getattr(page, "tint_color", (255, 255, 255)))
 
     def figure_count(self, groups: list, channel: str) -> int:
         """How many figures the export would write: one per field of every group's wells (a well in two groups is drawn for each).
@@ -229,6 +268,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
                 rows.append({"group": grp.name, "well": well, "field": fov, "timepoint": tp, **row,
                              "file": name if self._out_path(write_dir, name) is not None else ""})
                 drawn += 1
+                self._drew_any = True
         if len(rows) == first:
             return SkippedJob(f"{grp.name}: none of its wells has an image in {channel} — nothing exported")
         if not drawn:
@@ -248,31 +288,37 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         ctx = self._ctx
         depth = int(ImageRepository.page_count(ref))
         if depth <= 1:
-            return {"plane": "", "mode": "", "x": "", "y": "", "z_stretch": "", "um_per_plane": "", "note": ONE_PLANE_NOTE, "file": ""}
+            return {"plane": "", "mode": "", "z_stretch": "", "um_per_plane": "", "lut_lo": "", "lut_hi": "", "note": ONE_PLANE_NOTE,
+                    "file": ""}
         stack = frame_load.field_stack(ref)
         if stack is None or stack.shape[0] != depth:
             raise ValueError("the field's planes could not be read")
         _d, h, w = stack.shape
         zf = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=channel.lower(), depth=depth)
         page = None if dataset_is_volume(ctx) else zf.measured_index      # a whole-volume run measured no single plane
-        lo, hi = (float(v) for v in np.percentile(stack, (1.0, 99.8)))
         xy = stack[page] if page is not None else stack.max(axis=0)
-        rgb = tint_rgb(lut_to_u8(xy, lo, hi), (255, 255, 255))
+        if self._run_window is None:
+            # No saved range for the channel: the first field drawn gives the run its range, as the page takes a frame's own.
+            lo, hi = float(np.min(xy)), float(np.max(xy))
+            self._run_window = (lo, hi if hi > lo else lo + 1.0)
+        lo, hi = self._run_window
+        tint = self._run_tint
+        rgb = tint_rgb(lut_to_u8(xy, lo, hi), tint)
         region = sv.whole(w, h)
         x, y = sv.clamp_point(w // 2, h // 2, w, h)
         cuts = sv.side_cuts(stack, x, y, region, sv.MAX)
         um_px, um_plane = dataset_scale(ctx)
         inp = fig.SideInputs(
             rgb=rgb, cuts=cuts, depth=depth, plane=page, plane_numbers=zf.numbers, aspect=sv.plane_aspect(um_px, um_plane),
-            um_per_plane=um_plane, lut=(lo, hi), tint=(255, 255, 255), phone=False,
+            um_per_plane=um_plane, lut=(lo, hi), tint=tint, phone=False, crosshair=False, publication=True,
             note=f"{well} · field {fov} · {tp}\n" + (XY_MEASURED if page is not None else XY_PROJECTED))
         figure = Figure(figsize=FIGSIZE, dpi=LAYOUT_DPI, facecolor=theme.CPub.bg)
         drawn = fig.draw_side_views(figure, inp, region)
         plan = drawn["layout"]["plan"]
         number = "" if page is None else (int(zf.numbers[page]) if zf.numbers is not None else page + 1)
-        row = {"plane": number if number != "" else "max", "mode": sv.MAX, "x": x, "y": y, "z_stretch": plan.factor,
-               "um_per_plane": "" if plan.um_per_plane is None else plan.um_per_plane,
-               "note": "" if plan.known else sv.SPACING_UNKNOWN.rstrip("× ")}
+        row = {"plane": number if number != "" else "max", "mode": sv.MAX, "z_stretch": plan.factor,
+               "um_per_plane": "" if plan.um_per_plane is None else plan.um_per_plane, "lut_lo": lo, "lut_hi": hi,
+               "note": "" if plan.known else sv.stretch_lines(plan)[0]}
         return figure, row
 
     @staticmethod

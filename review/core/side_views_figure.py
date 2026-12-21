@@ -57,6 +57,28 @@ class SideInputs:
     phone: bool = False                  # XZ only
     note: str = ""                       # said in the corner beside the strips (they are the raw planes, not the Stage's)
     message: str = ""                    # drawn in the strips' place while they cannot be (reading, unreadable, mismatch, uneven)
+    crosshair: bool = True               # the crosshair and its x / y readout (off for a maximum over a whole field: no cut is drawn)
+    publication: bool = False            # drawn for a file (white page, ``theme.CPub`` inks) rather than for the screen
+
+
+#: The attribute that keeps the Properties style pass (``review.core.plot_style.apply_export_style_prefs``) off the figure's axes: the
+#: figure is laid out around its own measured tick labels (:func:`_tick_label_px`) and is images, so the pass's type sizes, grid,
+#: limits and ticks would only break it (grid lines over the strips, tick labels larger than the margin measured for them).
+OWN_STYLE_ATTR = "_aw_own_style"
+
+
+@dataclass(frozen=True)
+class _Inks:
+    bg: str
+    text: str
+    edge: str
+
+
+def _inks(inp: SideInputs) -> _Inks:
+    """The background, the text and the edge ink: the screen's, or the publication page's for a file."""
+    if inp.publication:
+        return _Inks(theme.CPub.bg, theme.CPub.text_muted, theme.CPub.spine)
+    return _Inks(theme.Colors.plot_bg, theme.Colors.text_secondary, theme.Colors.hairline)
 
 
 def _px(points_dpi: float, px: float) -> float:
@@ -174,11 +196,12 @@ def _outline(ax, cols, rows, labels: np.ndarray, *, included, focused, dpi: floa
                    linewidths=_px(dpi, _hairline_px() * (_FOCUS_WEIGHT if is_focus else 1)))
 
 
-def _style(ax, *, ticks: bool) -> None:
-    ax.set_facecolor(theme.Colors.plot_bg)
+def _style(ax, inks: _Inks, *, ticks: bool) -> None:
+    setattr(ax, OWN_STYLE_ATTR, True)
+    ax.set_facecolor(inks.bg)
     for spine in ax.spines.values():
-        spine.set_color(theme.Colors.hairline)
-    ax.tick_params(colors=theme.Colors.text_secondary, labelsize=theme.PlotType.small, length=2)
+        spine.set_color(inks.edge)
+    ax.tick_params(colors=inks.text, labelsize=theme.PlotType.small, length=2)
     if not ticks:
         ax.set_xticks([])
         ax.set_yticks([])
@@ -200,7 +223,10 @@ def corner_text(inp: SideInputs, plan: sv.StretchPlan) -> list[str]:
         if inp.plane is not None:
             numbers = inp.plane_numbers
             number = int(numbers[inp.plane]) if numbers is not None and 0 <= inp.plane < len(numbers) else inp.plane + 1
-        lines += sv.readout(cuts.x, cuts.y, number)
+        if inp.crosshair:
+            lines += sv.readout(cuts.x, cuts.y, number)
+        elif number is not None:
+            lines.append(sv.plane_readout(number))
     if inp.note:
         lines.append(inp.note)
     return lines
@@ -212,7 +238,8 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     fig.clear()
     dpi = float(fig.dpi)
     fw, fh = fig.get_size_inches() * dpi
-    fig.patch.set_facecolor(theme.Colors.plot_bg)
+    inks = _inks(inp)
+    fig.patch.set_facecolor(inks.bg)
     h, w = inp.rgb.shape[:2]
     cuts = inp.cuts
     region = (cuts.region if cuts is not None else region) or sv.whole(w, h)
@@ -226,7 +253,7 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
     ax_xy.imshow(inp.rgb, extent=(-0.5, w - 0.5, h - 0.5, -0.5), interpolation="nearest", aspect="auto")
     ax_xy.set_xlim(region.x0 - 0.5, region.x1 - 0.5)
     ax_xy.set_ylim(region.y1 - 0.5, region.y0 - 0.5)
-    _style(ax_xy, ticks=False)
+    _style(ax_xy, inks, ticks=False)
     ax_xz = ax_yz = None
     if cuts is not None:
         a = plan.aspect
@@ -238,13 +265,14 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
                      interpolation="nearest", aspect="auto")
         ax_xz.set_xlim(region.x0 - 0.5, region.x1 - 0.5)
         ax_xz.set_ylim(d * a, 0)
-        _style(ax_xz, ticks=True)
+        _style(ax_xz, inks, ticks=True)
         ax_xz.set_xticks([])
         ax_xz.set_yticks([zs[i] for i in ticks])
         ax_xz.set_yticklabels(labels)
         if cuts.xz_labels is not None:
             _outline(ax_xz, xs, zs, cuts.xz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
-        ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _hairline_px()))
+        if inp.crosshair:
+            ax_xz.axvline(cuts.x, color=accent, linewidth=_px(dpi, _hairline_px()))
         if inp.plane is not None:
             ax_xz.axhline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _hairline_px()))
         if lay["yz"] is not None:
@@ -253,24 +281,26 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
                          interpolation="nearest", aspect="auto")
             ax_yz.set_xlim(0, d * a)
             ax_yz.set_ylim(region.y1 - 0.5, region.y0 - 0.5)
-            _style(ax_yz, ticks=True)
+            _style(ax_yz, inks, ticks=True)
             ax_yz.set_yticks([])
             ax_yz.xaxis.tick_top()
             ax_yz.set_xticks([zs[i] for i in ticks])
             ax_yz.set_xticklabels(labels)
             if cuts.yz_labels is not None:
                 _outline(ax_yz, zs, ys, cuts.yz_labels, included=inp.included, focused=inp.focused, dpi=dpi, colour=ink, focus_colour=accent)
-            ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _hairline_px()))
+            if inp.crosshair:
+                ax_yz.axhline(cuts.y, color=accent, linewidth=_px(dpi, _hairline_px()))
             if inp.plane is not None:
                 ax_yz.axvline(zs[min(inp.plane, d - 1)], color=accent, linewidth=_px(dpi, _hairline_px()))
-        _cross(ax_xy, cuts.x, cuts.y, region, theme.Spacing.sm / scale, accent, _px(dpi, _hairline_px()))
+        if inp.crosshair:
+            _cross(ax_xy, cuts.x, cuts.y, region, theme.Spacing.sm / scale, accent, _px(dpi, _hairline_px()))
     if cuts is None and inp.message:
         left, top, bw, bh = lay["xz"]
         fig.text((left + bw / 2) / fw, 1.0 - (top + max(bh, 24) / 2) / fh, inp.message, ha="center", va="center",
-                 color=theme.Colors.text_secondary, fontsize=theme.PlotType.body, wrap=True)
+                 color=inks.text, fontsize=theme.PlotType.body, wrap=True)
     text = corner_text(inp, plan)
     if cuts is not None:
-        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note)
+        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note, inks.text)
     return {"xy": ax_xy, "xz": ax_xz, "yz": ax_yz, "layout": lay, "text": text}
 
 
@@ -297,16 +327,16 @@ def _wrap_into(fig, ax, label, lines: list[str]) -> None:
         width -= 2
 
 
-def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "") -> None:
+def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "", ink: str = theme.Colors.text_secondary) -> None:
     """The corner block: in the empty cell right of the XZ strip on a desk, inside the XZ strip's top-right corner on a phone
     (which has no YZ strip, so no empty cell)."""
     if lay["yz"] is not None:
         left, top, _w, _h = lay["xz"]
         x = fw - _PAD
         y = 1.0 - (top + 4) / fh
-        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=theme.Colors.text_secondary, fontsize=theme.PlotType.small, linespacing=1.4)
+        fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=ink, fontsize=theme.PlotType.small, linespacing=1.4)
     else:
         lines = sv.stretch_lines(lay["plan"]) + ([note] if note else [])
         label = ax_xz.text(0.99, 0.95, "\n".join(lines), transform=ax_xz.transAxes, ha="right", va="top",
-                           color=theme.Colors.text_secondary, fontsize=theme.PlotType.small)
+                           color=ink, fontsize=theme.PlotType.small)
         _wrap_into(fig, ax_xz, label, lines)

@@ -2489,7 +2489,7 @@ review/
 │   ├── lazy.py                       ← call-time proxy so core never imports a feature
 │   ├── frame_render.py               ← build_frame_rgb: one frame + label mask → RGB; tint_rgb (the Tint rule)
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
-│   ├── side_views_load.py            ← `StackReader`: one field's stack read off the GUI thread, once per key, with a failure remembered (the Playground's; Segmentation keeps its own copy of the same logic)
+│   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, failures remembered
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -3129,7 +3129,7 @@ and registers every centre page. The current page-list:
 | Inspect | **Image Browser** | Segmentation / Image Table / Cell Browser / Playground |
 | Inspect | **Review CSV** | — |
 | Output | **Saved Plots** | — (the plot gallery; decorates every plot card with a "save to gallery" button, and exports the gallery as a PDF report or a PowerPoint deck — each chart as editable shapes, each Image Table grid as one editable group per field of view) |
-| Output | **Batch Export** | — (one figure + CSV per export group, in six modes — Bar Plots, Line Graphs, Response Curves, Scatter Plot (cells), Scatter Plot (aggregate), Nanowells, each called by the Plotting page it exports and listed in Plotting's order (`batch_export/_modes.py`) — and optionally into the Saved Plots gallery and a PowerPoint deck as well as into files) |
+| Output | **Batch Export** | — (one figure + CSV per export group, in seven modes — Bar Plots, Line Graphs, Response Curves, Scatter Plot (cells), Scatter Plot (aggregate), Nanowells, Segmentation (side views) on a dataset of stacks, each called by the Plotting page it exports and listed in Plotting's order (`batch_export/_modes.py`) — and optionally into the Saved Plots gallery and a PowerPoint deck as well as into files) |
 
 **Plotting** is a `NamedPageStack`; **Image Browser** (`QTabWidget`: the unified
 home for the disparate image-review surfaces — the review-image **Segmentation**
@@ -6186,18 +6186,22 @@ placeable points writes nothing at all rather than blank axes beside an empty
 CSV.
 
 **Side views mode** (`side_views_panel.py`, "Segmentation (side views)") exports the Segmentation page's figure
-(`core/side_views_figure.draw_side_views`) for each export group's wells, one file per field (well, field, timepoint) and one CSV per group
-(`COLUMNS`: group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file). The choices the page offers are fixed:
+(`core/side_views_figure.draw_side_views`) for each export group's wells, one file per field (well, field, timepoint) and one CSV per run, `CSV_NAME`
+(`COLUMNS`: group, well, field, timepoint, plane, mode, x, y, z_stretch, um_per_plane, note, file), written with the last group into the
+same staging, so it is committed with the figures or not at all; `um_per_plane` is the recorded Z step even when the pixel size is not, as on
+the figure. The choices the page offers are fixed:
 the strips are `side_views.MAX` over `whole(width, height)`, the crosshair is the field's centre, the XY panel is the plane the run measured
 (`frame_load.resolve_frame(...).measured_index`; a whole-volume run has none, so it is the maximum over the planes and the corner says so,
 `XY_PROJECTED`), named in the corner through `SideInputs.note`; the stretch is `plan_stretch`'s on a figure laid out at 1000 x 650 pixels
 (`FIGSIZE` at `LAYOUT_DPI`, saved at the Format's resolution), printed on every file and recorded in the CSV. One field's stack is read at a
-time (`frame_load.field_stack`) and a field of one plane is a CSV row with `ONE_PLANE_NOTE` and no figure; an unreadable stack fails the run
+time (`frame_load.field_stack`), on the GUI thread as every mode's run is, with `QApplication.processEvents` and the status line
+(`field i of n`) after every field rather than every group; each well's fields are listed once per run (`_listing`, kept in `_scan` by the
+count and reused by the export) and a field of one plane is a CSV row with `ONE_PLANE_NOTE` and no figure; an unreadable stack fails the run
 (the all-or-nothing of every mode). `_has_saved_plots` is `False`: no deck and no gallery, since a gallery record restores a Plotting page
 and this figure has none. Before anything is written `_confirm_figure_count` counts the figures (`figure_count`: every field of every
 group's wells, in the image channel) and, above `CONFIRM_ABOVE` (200; exactly 200 does not ask), asks `This writes N figures. Continue?` with
 the app's `QMessageBox.question`; No ends the press before the output folder is touched. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
-tab (`QTabBar.setTabVisible`, because tabs are addressed by position) unless the dataset has stacks, on every `_show_batch_mode`; a saved view
+tab (`QTabBar.setTabVisible`, because tabs are addressed by position) unless the dataset has stacks (`has_stacks`, through the cached `dataset_dims.dataset_offers_z_bar`), on every `_show_batch_mode`; a saved view
 naming the mode on a dataset without stacks falls back to Line Graphs, and a run that is started anyway says `NO_STACKS`. The module reaches
 the page's side only through `review.core` and `review.data`.
 
@@ -19227,7 +19231,7 @@ its input.
   the cuts (`side_cuts`: *Cut through the crosshair*, or *Max over the shown region*) from the field's whole raw stack
   (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; the Stage's own stack where it holds the raw member's
   planes, else the raw one, so the strips show what the XY image shows; read and assembled, with the label stack, off the UI thread by
-  `review_image/_side_views_page.py` and kept in `ReviewImageState.side_data`; a failed key is kept in `side_failed` and not read again) over the region zoom leaves, centred on the crosshair; the
+  `review_image/_side_views_page.py` through the page's `StackReader`, `ReviewImageState.side_reader`, whose `data` is the result held) over the region zoom leaves, centred on the crosshair; the
   label volume (`volume_mask.label_stack`, the corrections applied) is cut alike in *Cut* mode and each included cell's cut is outlined
   (focused cell: accent, 2 px). The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
   smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: 2.0 µm per plane` /
@@ -19239,7 +19243,7 @@ its input.
   raw planes and `side_views.RAW_STRIPS` is drawn in the corner (`SideInputs.note`) and appended to the status sentence; on the flat-field
   Stage the strips are divided plane by plane by the field the XY image uses (`collect.flatfield_for_strips`, sharing `flatfield_field_async`'s
   one build, `side_views.flatfielded` on the worker; the field's token is in the stack's key). The strips' outlines use the included verdicts of
-  every label of the volume (`_volume_included`, keyed by field and `override_version`; the ids are found on the worker and kept in `side_data[3]`), since the page's own map covers the shown plane only.
+  every label of the volume (`_volume_included`, keyed by field and `override_version`; the ids are found on the worker and kept in the held result's fourth item), since the page's own map covers the shown plane only.
   While the canvas is shown `_side_views_page.apply_tool_lock` greys Delete cell, Crop cells and their scope controls
   (`set_cell_editing` calls it, so a refresh does not hand them back). A phone draws XZ only; the Controls sheet row is declared through `form_registry`. The page module
   receives the renderer's functions through `bind` (the renderer imports it, so it cannot import the renderer). A click on the
@@ -19253,14 +19257,24 @@ its input.
   (member and stamp, well, field, timepoint; a loose file: path and stamp) by the shared `core/side_views_load.StackReader` on a worker and
   assembled by `_assemble`. **The tab's correction is laid over every plane**: a second `StackReader` (`PlaygroundState.side_corr_reader`)
   holds the corrected stack, keyed on the field and on every setting and field the shown plane was corrected with (modes, radius,
-  `fft_small`, mesh ratio and sigma, the identity of the reference fields); its job runs `process_microscopy.correct_single_frame` on each
-  plane on a worker, with the modes `_correction` resolves through the tab's own seams (`_effective_correction_modes`,
+  `fft_small`, mesh ratio and sigma, and `controller.reference_token`: the reference fields' cache keys with `PlaygroundState.ref_generation`,
+  which `store_reference` bumps each time a field is filed, so a field rebuilt under the same key re-corrects the planes, where an `id()` could
+  be reused by a new array after the old one was collected; the live frame's memo is keyed the same way); its job runs
+  `process_microscopy.correct_single_frame` on each plane on a worker, asking `StackReader.superseded` between planes and giving up
+  (`SUPERSEDED`) once a newer setting is wanted, so a radius box stepped through ten values runs at most the first and the last. While it runs
+  the strips and the status line say `correcting_sentence` (`Correcting every plane of the stack for the side views…`, with `(about N s)` when
+  `CORRECTION_S_PER_MVOXEL`, measured on 2048 x 2048 planes, puts it above five seconds: about 35 s for Sliding disk on 11 planes). The raw
+  stack (90 MB a channel at 11 x 2048²) and the corrected one (185 MB, float32) are kept only while the strips are drawn: `sync` calls
+  `release` when the box is unticked or the frame has no planes to cut, and `clear_caches` (a dataset swap) resets the box and the mode, with the modes `_correction` resolves through the tab's own seams (`_effective_correction_modes`,
   `_reference_fields_for`). Where it cannot be laid over every plane (a reference field still being built, or the planes could not be
   corrected) the strips are the raw planes and the corner says the shared `side_views.RAW_STRIPS`. With the live segmentation on the corner says `LIVE_NO_VOLUME`: the
   strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
   label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
-  `pipeline.zstack.read_plane` and states no Z step, so its strips print `Z spacing unknown`. A click on the XY axes sets the crosshair
-  (`side_x` / `side_y`), the wheel zooms the region, Shift + wheel steps the Z bar (`z_bar_view.scrub_from_scroll`); the Z-bar listener treats the page
+  `pipeline.zstack.read_stack` and states no pixel size, so its strips print `Z spacing unknown`, followed by `true: X µm per plane` when the
+  file records its Z step (`StackSource.z_step_um`). A click on the XY axes (a press and release within `_CLICK_SLOP_PX`) sets the crosshair
+  (`side_x` / `side_y`) and lets the region follow it again; a drag pans the region (`PlaygroundState.side_centre`, the drag's start held in
+  `ctx.runtime.playground.side_drag`); a hover shows the pixel's value as a tooltip (`controller.pixel_text`, the image label's own text);
+  the wheel zooms the region, Shift + wheel steps the Z bar (`z_bar_view.scrub_from_scroll`); the Z-bar listener treats the page
   as shown while the side canvas is (`zbar_view.z_view_listener`), so `.` steps the plane line while the image label is hidden. The status
   line's second sentence is the cuts' own (`PlaygroundState.side_sentence`, after `Frame:`). A phone draws XZ only and the dock row says
   why (`form_registry`, `adapt_on_register`).
@@ -19633,22 +19647,25 @@ service and is built only when that service exists; Scatter's cell viewer shows 
 words, and fills its action row with the *Edit in All-Well…* entry (`editor_view.add_entry`, `_tr_viewer_edit_btn`) that opens the
 editor on the cell's field.
 
-**The film's side views** (`_film_side.py`, the Qt-free read; `_film_side_view.py`, the toggle and the figure; hooks in `viewer_view.py`). A
+**The film's side views** (`_film_side.py`, the Qt-free read; `_film_side_view.py`, the toggle and the figure; hooks in `viewer_view.py`). The
+box and the mode are `ControlSpec`s (`_film_side_view.SPECS`, rendered by `render_rows` through the section's own `Binder`), their state on
+`TrackingState.film_side_views` / `film_side_mode` (not stored: the film opens without them). A
 whole-volume run's film has a *Side views* section under the scrubber (`_viewer_phone.DESK_ORDER` / `PHONE_ORDER` hold `"side"`; the section is
 shown when `TrackZ.volume`, the box greyed with `ONE_PLANE` for a field of one plane). Ticked, `_show_frame` composes the frame as ever at the
 window's own size (`_compose(..., size=self._side)`) and hands it to `SideViews.show`, which draws `side_views_figure` into an Agg figure
 (`render_rgba`, laid out for the label's width and as tall as `fitted_height` says) and gives the label's `set_figure` the picture; the label then
 asks `heightForWidth` of the figure's own ratio. The crosshair is the window's centre, which is the tracked cell (`centred_crop` puts the cell's
 rounded centroid at `[side // 2, side // 2]`), so it follows the cell from frame to frame with nothing stored. **What is read:**
-`_film_side.read_window` on a worker (`run_off_thread`), for the frame on show only: the raw member's planes, or on Corrected the corrected
+`_film_side.read_window` through the section's `StackReader` (`SideViews.reader`, `keep=WINDOW_CACHE_MAX`), for the frame on show only, so
+a scrubber dragged across twenty frames starts two reads (the first and the last) and only the newest lands: the raw member's planes, or on Corrected the corrected
 member's when it holds the same page count (else the raw member and `RAW_STRIPS`), through `frame_load.field_stack`, and the label volume through
-`volume_mask.label_stack`; each plane is cut to the window and the whole stack dropped, so the bounded cache (`SideViews.windows`,
-`WINDOW_CACHE_MAX`) holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
-`mask_signature`; a failure is remembered in `failed` and not retried on redraw; a read that lands after `forget_images` (a dataset load) is
-dropped by `generation`. The mode (`MODES`) and the layout are made from the crops on the GUI thread (a step costs one figure draw, 10–25 ms on the
+`volume_mask.label_stack`; each plane is cut to the window and the whole stack dropped, so the reader's bounded cache holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
+`mask_signature`; a failure is remembered by the reader and not retried on redraw; a read that lands after `forget_images` (a dataset load)
+is dropped by the reader's `generation`, and unticking the box clears the reader. The mode (`MODES`) and the layout are made from the crops on the GUI thread (a step costs one figure draw, 10–25 ms on the
 tracked-volume fixture, and one read when the frame is new; stepping back reads nothing). The YZ strip is left out when `xy_width` would give the XY
 image less than `FRAME_MIN_PX` (the box's tooltip then adds `NARROW_TIP`), and always on a phone (`PHONE_NOTE` in the section). The film's scale bar
-and the caption's link-state outline styles apply to the XY picture only; the scale bar is not drawn in the figure.
+(`film_compute.scale_bar` of the window) and the caption are painted over the XY panel only: `set_figure` takes the panel's box in the label
+(`xy_box`, from the layout's `xy` rectangle) and `paintEvent` places both inside it.
 
 **Track corrections, and the one write path.** Track corrections live in `out/tracks/<WELL>_edits.json`, read and written only by
 `review/persistence/track_edits.py` (`read_edits`, `append_ops`, `remove_ops`); the one exception is that the Datasets tools copy

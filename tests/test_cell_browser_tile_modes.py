@@ -1040,3 +1040,102 @@ def test_a_hold_from_before_a_dataset_load_is_not_carried_into_the_new_one(monke
     C.flat_plans(ctx, _cells(), lambda: calls.append("new page"), C.LOAD_NEXT)
     C._flat_ready(ctx)
     assert calls == ["new page"]
+
+
+# ── round 5: what a strip page holds, and a field the run's range cannot be made from ─────────────────────────────────
+
+def test_a_gaussian_field_the_member_cannot_give_is_said_and_the_planes_are_drawn_undivided(tmp_path, monkeypatch):
+    # The run considered planes 5 to 9 (range [4, 8]); this member holds no plane 5, so no field of the run's can be made from it.
+    # The strip is still drawn, undivided, and the page says the flat field was not applied (FLAT_REFUSED → FLAT_FAILED). Wrong
+    # implementations: the ValueError reaching the loader (a "No image" tile, said nowhere), a field from the planes it does hold.
+    w = _gappy_world(tmp_path, monkeypatch)
+    w.ctx.state.dataset.pipeline_info["z"]["range_index"] = [4, 8]
+    cache = {tl.FLAT: {("A01", "0", "gfp"): (None, True)}}
+    tile = tl.compose_cell_strip(w.ctx, w.descriptor(SHAPED), ["gfp"], False, cache, lut_by_channel=LUT)
+    plain = tl.compose_cell_strip(w.ctx, w.descriptor(SHAPED), ["gfp"], False, {}, lut_by_channel=LUT)
+    assert tile is not None and cache.get(tl.FLAT_REFUSED) and not cache.get(tl.FLAT_DIVIDED)
+    assert all(np.array_equal(a.rgb, b.rgb) for a, b in zip(tile.squares, plain.squares)), "the planes are drawn undivided"
+
+
+def test_a_page_whose_field_cannot_be_made_draws_the_strip_and_the_count_line_says_so(qtbot, tmp_path, monkeypatch, page):
+    # Through the real page and loader: Generate on the flat-field Stage with the gaussian method, the run's range naming a plane
+    # the member lacks. The strip lands, undivided, and the count line says the flat field could not be built.
+    ctx, _w = page
+    gap = _gappy_world(tmp_path, monkeypatch)
+    gap.ctx.state.dataset.pipeline_info["z"]["range_index"] = [4, 8]
+    ctx.state.dataset.pipeline_info = gap.ctx.state.dataset.pipeline_info
+    cells = [gap.descriptor(SHAPED)]
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))
+    monkeypatch.setattr(C, "flatfield_for_strips", lambda *_a, **_k: (("gaussian",), None, True, False))
+    ctx.state.review_image.image_source = "flatfield"
+    _choose(ctx, "planes")
+    (tile,) = _generate(qtbot, ctx)
+    assert type(tile).__name__ == "StripTileWidget"
+    label = ctx.widgets.get("_cell_browser_count_label").text()
+    assert C.FLAT_FAILED in label and C.FLAT_APPLIED not in label
+
+
+def _arrays_in(value, seen=None) -> list:
+    """Every ndarray reachable from *value* through dicts, tuples and lists (what a page's cache keeps alive)."""
+    seen = set() if seen is None else seen
+    if id(value) in seen:
+        return []
+    seen.add(id(value))
+    if isinstance(value, np.ndarray):
+        return [value]
+    if isinstance(value, dict):
+        return [a for v in list(value.keys()) + list(value.values()) for a in _arrays_in(v, seen)]
+    if isinstance(value, (tuple, list)):
+        return [a for v in value for a in _arrays_in(v, seen)]
+    return []
+
+
+def test_a_page_holds_one_fields_channel_stacks_at_a_time(world, monkeypatch):
+    # Field 1's raw stack is let go once field 2 is composed: a page that visits fifty fields must not hold fifty ~92 MB stacks.
+    # Wrong implementation: a stack kept per field (each passes every pixel test, and the memory is the defect).
+    fovs = _fields(world, monkeypatch, 2)
+    read: list = []
+    real = frame_load.field_stack
+    monkeypatch.setattr(frame_load, "field_stack", lambda ref, **kw: read.append((ref, real(ref, **kw))) or read[-1][1])
+    cache: dict = {}
+    for fov in fovs:
+        desc = CellDescriptor(well="A01", fov=fov, tp_token="0", timepoint_h=0.0, filename="f", nucleus_id=str(SHAPED), row_idx=0,
+                              centroid_row=32.0, centroid_col=0.0)
+        assert tl.compose_cell_strip(world.ctx, desc, ["gfp"], False, cache, lut_by_channel=LUT) is not None
+    raws = [arr for ref, arr in read if "gfp" in f"{ref.disk_path} {ref.zip_member}".lower()]   # the label stacks are read too
+    assert len(raws) == 2, f"one gfp member read per field: {[(r.disk_path, r.zip_member) for r, _a in read]}"
+    first, second = raws
+    held = {id(a) for a in _arrays_in(cache)}
+    assert id(second) in held and id(first) not in held
+
+
+def test_a_fields_cells_are_found_by_one_pass_over_its_label_stack(world, monkeypatch):
+    # The tile's site (cell_crop.volume_site) and the strip's table (_tiles_load._field_table) share the field's StackObjects.
+    # Wrong implementation: each building its own (two whole-stack find_objects passes per field).
+    from review.data import cell_crop
+
+    made: list = []
+
+    class Counted(cell_crop.StackObjects):
+        def __init__(self, stack):
+            made.append(1)
+            super().__init__(stack)
+
+    monkeypatch.setattr(cell_crop, "StackObjects", Counted)
+    cache: dict = {}
+    for nid in (SHAPED, LOW):
+        assert tl.compose_cell_strip(world.ctx, world.descriptor(nid), ["gfp"], False, cache, lut_by_channel=LUT) is not None
+    assert made == [1]
+
+
+def test_a_cell_the_strips_table_does_not_hold_is_said_not_left_blank(world, monkeypatch):
+    real = tl._field_table
+
+    def without(ctx, cache, desc):
+        shape, planes, cells = real(ctx, cache, desc)
+        return shape, planes, {k: v for k, v in cells.items() if k != SHAPED}
+
+    monkeypatch.setattr(tl, "_field_table", without)
+    notes: dict = {}
+    assert tl.compose_cell_strip(world.ctx, world.descriptor(SHAPED), ["gfp"], False, {}, lut_by_channel=LUT, frame_notes=notes) is None
+    assert notes == {("A01", "0", "F001"): f"Nucleus {SHAPED} is not in the segmentation mask of A01, field F001, timepoint 0."}

@@ -18,7 +18,9 @@ from __future__ import annotations
 import numpy as np
 
 from pipeline.zstack import held_planes, plane_number
-from review.data.cell_crop import StackObjects, _field_stack, volume_site
+from review.data.cell_crop import (
+    _field_stack, _no_mask_sentence, field_objects, field_objects_key, not_in_mask_sentence, volume_site,
+)
 from review.data.volume_mask import is_volume
 from review.features.image_browser.cell_browser import tiles_compute as tc
 from review.features.image_browser.cell_browser.collect import CellDescriptor
@@ -87,51 +89,65 @@ def _channel_stacks(ctx, cache: dict, desc: CellDescriptor, channels: list[str],
     (``pipeline.flatfield.apply_flatfield``), so a crop of the divided plane is the crop divided by the field's crop, and the page
     never holds a ``float32`` copy of a whole stack. A ``gaussian`` field is the stack's own, the one a whole-volume run divides
     every plane by (Q209): it is estimated here, on the worker, from the mean of the planes the run considers
-    (``side_views.gaussian_field`` over ``side_views.considered_pages``), and then divided out crop by crop like a built one."""
-    field = (*field_key(desc), bool(use_tophat))
+    (``side_views.stack_gaussian_field``, the helper the side views' build uses), and then divided out crop by crop like a built
+    one."""
+    which = (*field_key(desc), bool(use_tophat))
     held = cache.get(_HELD)
-    if held is None or held[0] != field:
-        cache[_HELD] = held = (field, {})
+    if held is None or held[0] != which:
+        cache[_HELD] = held = (which, {})
     by_channel = held[1]
     flat = cache.get(FLAT) or {}
     for channel in channels:
         if channel not in by_channel:
             entry = channel_stack(ctx, cache, desc.well, channel, desc.fov, desc.tp_token, use_tophat, scan_misses)
             plan = flat.get((desc.well, str(desc.tp_token), channel))
-            field = None
+            divisor = None
             if entry is not None and plan is not None and not use_tophat:
-                field, estimate = plan
-                if field is None and estimate:
-                    from review.domain import side_views as sv
-
-                    z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
-                    field = sv.gaussian_field(entry[0], sv.considered_pages(z_block, tuple(entry[1])))
-                if field is not None and tuple(np.shape(field)) != tuple(entry[0].shape[1:]):
-                    # As ``apply_flatfield`` does with a field of another shape: the planes stay as they were, and it is said.
-                    cache[FLAT_REFUSED] = True
-                    field = None
-                if field is not None:
-                    cache[FLAT_DIVIDED] = True
-            by_channel[channel] = None if entry is None else (*entry, field)
+                divisor = _flat_divisor(ctx, cache, entry, plan)
+            by_channel[channel] = None if entry is None else (*entry, divisor)
     return [by_channel[channel] for channel in channels]
+
+
+def _flat_divisor(ctx, cache: dict, entry: tuple, plan: tuple) -> np.ndarray | None:
+    """The flat field one channel's crops are divided by, from its page *plan* ``(field, estimate)``: the built field, or the
+    stack's own Gaussian field when *estimate* (``side_views.stack_gaussian_field``, the run's rule, Q209). ``None``, with
+    :data:`FLAT_REFUSED` set so the count line says the planes are shown undivided, when no field of the run's can be made from
+    this member (the run's range names a plane it does not hold) or the field is not the frame's shape (as ``apply_flatfield``
+    leaves such a plane); :data:`FLAT_DIVIDED` is set for a field that is divided out."""
+    field, estimate = plan
+    if field is None and estimate:
+        from review.domain import side_views as sv
+
+        z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
+        try:
+            field = sv.stack_gaussian_field(entry[0], tuple(entry[1]), z_block)
+        except ValueError:
+            cache[FLAT_REFUSED] = True
+            return None
+    if field is not None and tuple(np.shape(field)) != tuple(entry[0].shape[1:]):
+        cache[FLAT_REFUSED] = True
+        return None
+    if field is not None:
+        cache[FLAT_DIVIDED] = True
+    return field
 
 
 def _field_table(ctx, cache: dict, desc: CellDescriptor):
     """``((height, width), planes, {cell id: (occupied pages, padded box)})`` for every cell of the field's label stack, built on
-    the first ask and kept in *cache* (so a page's cells of the field share one pass, ``review.data.cell_crop.StackObjects``, not a
-    search of the stack per cell); ``None`` for a field with no label stack. A cell's box is its footprint over every plane it
-    occupies, padded (``StackObjects.footprint_box``, the box ``cell_crop._build_sites`` gives a cell off its centre plane), so the
-    cell is in frame on every square."""
-    from review.data.mask_source import mask_signature
-
-    key = (desc.well, "__strips__", str(desc.tp_token), str(desc.fov), mask_signature(ctx, desc.well))
+    the first ask and kept in *cache* (so a page's cells of the field share one pass, not a search of the stack per cell);
+    ``None`` for a field with no label stack. The pass is the field's one ``cell_crop.StackObjects`` (``cell_crop.field_objects``),
+    the one the tiles' sites were found with, so the stack's ``find_objects`` runs once per field. A cell's box is its footprint
+    over every plane it occupies, padded (``StackObjects.footprint_box``, the box ``cell_crop._build_sites`` gives a cell off its
+    centre plane), so the cell is in frame on every square."""
+    which = field_objects_key(ctx, desc.well, desc.fov, desc.tp_token)
+    key = ("__strips__", *which)
     if key in cache:
         return cache[key]
     found = _field_stack(ctx, cache, desc.well, desc.fov, desc.tp_token)
     table = None
     if found is not None:
         stack, planes = found
-        objects = StackObjects(stack)
+        objects = field_objects(cache, which, stack)
         cells = {nid: (objects.occupied(nid), objects.footprint_box(nid))
                  for nid, where in enumerate(objects.footprint, start=1) if where is not None}
         table = (objects.shape, planes, cells)
@@ -201,13 +217,16 @@ def _locate(ctx, cache: dict, desc: CellDescriptor, frame_notes: dict | None) ->
             frame_notes[field_key(desc)] = why
         return None
     table = _field_table(ctx, cache, desc)
-    if table is None or nid not in table[2]:
+    found = _field_stack(ctx, cache, desc.well, desc.fov, desc.tp_token) if table is not None else None
+    if found is None or nid not in table[2]:
+        # The site and the table are found in the same label stack, so this is a stack the shared store could not give again, or
+        # a cell it no longer holds: said in the words every tile uses, never a tile left blank and unsaid.
+        if frame_notes is not None:
+            frame_notes[field_key(desc)] = (_no_mask_sentence(desc.well, desc.fov, desc.tp_token) if found is None
+                                            else not_in_mask_sentence(nid, desc.well, desc.fov, desc.tp_token))
         return None
     shape, planes, cells = table
     entry = cells[nid]
-    found = _field_stack(ctx, cache, desc.well, desc.fov, desc.tp_token)
-    if found is None:
-        return None
     return planes, entry[0], entry[1], shape, planes.index(site.plane), found[0]
 
 

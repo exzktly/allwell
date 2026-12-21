@@ -175,14 +175,16 @@ def padded_box(sl_y: slice, sl_x: slice, shape: tuple[int, int]) -> tuple[int, i
 class StackObjects:
     """Where each cell of a field's label stack (``ZYX``) is: ``scipy.ndimage.find_objects`` of the whole stack, and of each page
     on its first ask. The one place a cell's footprint over every plane, its slice on one page and the pages it occupies are
-    found, for the sites of the tiles (:func:`_build_sites`) and the Cell Browser's strips (``cell_browser._tiles_load``). It
-    holds the stack only while it is in use: the tables built from it keep the answers, not the stack."""
+    found, for the sites of the tiles (:func:`_build_sites`) and the Cell Browser's strips (``cell_browser._tiles_load``), one per
+    field through :func:`field_objects`. It holds the stack, so a page keeps one at a time (:data:`_OBJECTS`): the tables built
+    from it keep the answers, not the stack."""
 
     def __init__(self, stack: np.ndarray) -> None:
         from scipy import ndimage as ndi
 
         self._ndi = ndi
-        self._stack = stack
+        #: The label stack the answers are of.
+        self.stack = stack
         self.shape = (int(stack.shape[1]), int(stack.shape[2]))
         #: ``find_objects`` of the whole stack: cell *n*'s ``(z, y, x)`` slices at ``n - 1``, ``None`` for an absent id.
         self.footprint = ndi.find_objects(stack)
@@ -191,7 +193,7 @@ class StackObjects:
     def on_page(self, page: int, cell: int) -> tuple[slice, slice] | None:
         """Cell *cell*'s ``(y, x)`` slices on *page* of the stack, ``None`` when it has no pixel there."""
         if page not in self._pages:
-            self._pages[page] = self._ndi.find_objects(self._stack[page])
+            self._pages[page] = self._ndi.find_objects(self.stack[page])
         found = self._pages[page]
         return found[cell - 1] if cell - 1 < len(found) else None
 
@@ -209,8 +211,31 @@ class StackObjects:
         return tuple(page for page in range(where[0].start, where[0].stop) if self.on_page(page, cell) is not None)
 
 
-def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int] = frozenset()
-                 ) -> tuple[tuple[int, int], dict[int, VolumeSite]]:
+#: The page cache's key for the one field whose :class:`StackObjects` is kept: ``(field key, StackObjects)``. One slot, so a page
+#: that visits many fields holds one field's label stack through it at a time (the tables built from it keep the answers).
+_OBJECTS = ("", "__stack_objects__")
+
+
+def field_objects(cache: dict, key: tuple, stack: np.ndarray) -> StackObjects:
+    """The :class:`StackObjects` of the field *key*'s label *stack*, made once and shared by every table built from the field in
+    this page's *cache*: the tiles' sites (:func:`_field_sites`) and the Cell Browser's strips (``cell_browser._tiles_load``), so
+    the whole-stack ``find_objects`` is one pass per field. Another field, or another array for this one (the shared store
+    decoded it again after an edit), replaces it."""
+    held = cache.get(_OBJECTS)
+    if held is None or held[0] != key or held[1].stack is not stack:
+        held = cache[_OBJECTS] = (key, StackObjects(stack))
+    return held[1]
+
+
+def field_objects_key(ctx, well: str, fov, tp) -> tuple:
+    """The key :func:`field_objects` keeps a field's objects under: the field and its saved mask corrections."""
+    from review.data.mask_source import mask_signature
+
+    return well, str(tp), str(fov), mask_signature(ctx, well)
+
+
+def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int] = frozenset(),
+                 objects: StackObjects | None = None) -> tuple[tuple[int, int], dict[int, VolumeSite]]:
     """``((height, width), {cell id: VolumeSite})`` for every cell of a field's label stack. Each cell's centre plane is one
     pass over the voxels (``pipeline.zstack_cells.cell_centre_planes``), its box comes from ``scipy.ndimage.find_objects``
     (:class:`StackObjects`: of the whole stack for a cell with no pixels on its centre plane, of that plane's page otherwise) and
@@ -219,7 +244,7 @@ def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int
     fields would hold about a GiB of crops no tile reads."""
     from pipeline.zstack_cells import cell_centre_planes
 
-    objects = StackObjects(stack)
+    objects = StackObjects(stack) if objects is None else objects
     shape = objects.shape
     sites: dict[int, VolumeSite] = {}
     for cell, plane in cell_centre_planes(stack, planes).items():
@@ -243,7 +268,8 @@ def _field_sites(ctx, cache: dict, well: str, fov, tp, want: frozenset[int] = fr
     table = cache.get(key)
     if table is None:
         found = _field_stack(ctx, cache, well, fov, tp)
-        table = _NO_STACK if found is None else _build_sites(*found, want)
+        table = (_NO_STACK if found is None
+                 else _build_sites(*found, want, field_objects(cache, field_objects_key(ctx, well, fov, tp), found[0])))
         cache[key] = table
     return table
 
@@ -267,6 +293,11 @@ def volume_plane_for(ctx, well: str, fov, tp, nucleus_id: int, *, cache: dict | 
     return None if site is None else site.plane
 
 
+def not_in_mask_sentence(nucleus_id, well: str, fov, tp) -> str:
+    """The one sentence for a cell the field's segmentation mask does not hold, said by every path that cannot find it."""
+    return f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}."
+
+
 def _no_mask_sentence(well: str, fov, tp) -> str:
     """The one sentence for a field with no segmentation mask, said by every path that cannot locate a cell."""
     return f"No segmentation mask was found for {well}, field {fov}, timepoint {tp}, so the cell cannot be located."
@@ -287,7 +318,7 @@ def volume_site(ctx, cache: dict, well: str, fov, tp, nucleus_id: int, *, want=(
         return None, _no_mask_sentence(well, fov, tp)
     site = sites.get(nucleus_id)
     if site is None:
-        return None, f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}."
+        return None, not_in_mask_sentence(nucleus_id, well, fov, tp)
     if crop and site.mask_crop is None:
         found = _field_stack(ctx, cache, well, fov, tp)
         if found is None:
@@ -367,8 +398,7 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
             return CellCrops(problem=_no_mask_sentence(well, fov, tp))
         box = bbox_for(mask, int(nucleus_id), CELL_PAD_PX)
         if box is None:
-            return CellCrops(problem=f"Nucleus {nucleus_id} is not in the segmentation mask of "
-                                     f"{well}, field {fov}, timepoint {tp}.")
+            return CellCrops(problem=not_in_mask_sentence(nucleus_id, well, fov, tp))
         shape, mask_crop = mask.shape[:2], mask[box[0]:box[2], box[1]:box[3]]
     r0, c0, r1, c1 = box
     crops: dict[str, np.ndarray] = {}

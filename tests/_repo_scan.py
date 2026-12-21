@@ -171,6 +171,20 @@ def parse_source(path: Path | str) -> ast.Module:
     return _parse_text(path.read_text(encoding="utf-8"), str(path))
 
 
+def parse_source_transient(path: Path | str) -> ast.Module:
+    """The parsed module at ``path`` for a guard that reads each file once and keeps none of them.
+
+    A tree already in the shared cache is returned as it is; any other is parsed and **not** cached, so a guard that
+    walks every file under ``tests/`` (2,100 files, 22 MB of text) holds one tree at a time and frees it, instead of
+    leaving ~860 MB of syntax trees resident in the worker for every file that runs after it. Use it only where the
+    caller looks at a tree once, in a loop, and drops it; a tree that is kept or read twice belongs in
+    :func:`parse_source`. The result is not a shared tree: it may be walked, and nothing here replays its walk."""
+    path = Path(path)
+    source = path.read_text(encoding="utf-8")
+    tree = _TREES.get(source)
+    return tree if tree is not None else ast.parse(source, filename=str(path))
+
+
 def parsed_sources(*, roots: tuple[str, ...] = PACKAGE_ROOTS,
                    include_root_modules: bool = True,
                    ) -> list[tuple[Path, ast.Module]]:

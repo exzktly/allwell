@@ -199,6 +199,27 @@ def test_a_file_read_as_text_gets_the_tree_parse_source_holds():
     assert parse_text(text, "another_name.py") is parse_source(path)
 
 
+def test_a_transient_parse_is_the_cached_tree_when_there_is_one_and_leaves_the_cache_alone_when_there_is_not(tmp_path):
+    """``parse_source_transient`` is for a guard that walks every file under ``tests/`` once (2,100 files): it hands
+    back a tree the cache already holds, and otherwise parses without adding to the cache, so the worker does not keep
+    ~860 MB of syntax trees for the files that run after it. Caching every parse made
+    ``test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes`` +786 MB resident."""
+    from tests import _repo_scan
+    from tests._repo_scan import parse_source_transient
+
+    held = python_sources()[0]
+    cached = parse_source(held)
+    assert parse_source_transient(held) is cached
+
+    fresh = tmp_path / "fresh_unique_module.py"
+    fresh.write_text("VALUE_OF_A_FILE_NO_ONE_ELSE_PARSES = 1\n", encoding="utf-8")
+    before = len(_repo_scan._TREES)
+    tree = parse_source_transient(fresh)
+    assert [type(n).__name__ for n in tree.body] == ["Assign"]
+    assert len(_repo_scan._TREES) == before
+    assert fresh.read_text(encoding="utf-8") not in _repo_scan._TREES
+
+
 def test_rewriting_a_file_is_not_answered_from_the_cache(tmp_path):
     """The cache key is the source text, so a file rewritten in place — which
     is what ``test_guards_bite.py`` does between cases — is re-parsed.

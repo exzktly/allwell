@@ -482,13 +482,15 @@ TESTS_THAT_NAME_THE_FEATURE = {
 def _surviving_test_sources():
     """``(path, tree)`` for every Python file under ``tests/`` that stays in a build without the feature, this file and
     the removal helpers that only name modules through the profile excluded."""
-    from tests._repo_scan import parse_source
+    from tests._repo_scan import parse_source_transient
 
     for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
         name = path.relative_to(REPO_ROOT).as_posix()
         if path.name.startswith("test_tracking_") or name == "tests/test_track_feature_removable.py":
             continue
-        yield name, parse_source(path)
+        # One tree at a time, none kept: every file under tests/ is 22 MB of text, and the shared cache would hold
+        # ~860 MB of syntax trees in this worker for every file that runs after this one.
+        yield name, parse_source_transient(path)
 
 
 def test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes():

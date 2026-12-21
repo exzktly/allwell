@@ -273,7 +273,7 @@ class ExportRun:
         """Begin. Returns at once; the outcome arrives through ``finish``. Inline (tests only) runs it all here."""
         if self._inline:
             self.thread_ident = threading.get_ident()
-            self._deliver(self._body())
+            self._deliver(self._scoped_body())
             return
         self._thread = threading.Thread(target=self._work, name="batch-export-run", daemon=True)
         self._thread.start()
@@ -346,23 +346,25 @@ class ExportRun:
 
     def _work(self) -> None:
         self.thread_ident = threading.get_ident()
-        outcome = self._body()
+        outcome = self._scoped_body()
         self.outcome = outcome
         self._bridge.finished.emit(outcome)
 
-    def _body(self) -> RunOutcome:
-        """The whole run, on whichever thread called it. Never raises: whatever happens becomes the outcome."""
+    def _scoped_body(self) -> RunOutcome:
+        """The whole run, on whichever thread called it, inside the run's ``scope``. Never raises: whatever happens
+        becomes the outcome."""
         if self._scope is None:
-            return self._steps()
+            return self._body()
         try:
             with self._scope():
-                return self._steps()
+                return self._body()
         except BaseException:  # noqa: BLE001 - entering or leaving the scope failed: reported like any other failure
             failure = traceback.format_exc()
             _logger.error("Batch export: the run failed:\n%s", failure)
             return RunOutcome(total=len(self.jobs), failure=failure, figures=self.control.figures)
 
-    def _steps(self) -> RunOutcome:
+    def _body(self) -> RunOutcome:
+        """The run's steps: prepare, begin, every job, then commit or discard. Never raises."""
         out = RunOutcome(total=len(self.jobs))
         ctl = self.control
         staging: Path | None = None

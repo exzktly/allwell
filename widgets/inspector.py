@@ -410,6 +410,12 @@ class Inspector(QWidget):
     def tabWidget(self, key: str) -> QWidget | None:
         return self._tab_widgets.get(key)
 
+    def tabFilled(self, key: str) -> bool:
+        """Whether tab *key*'s widget was lent with ``fill`` (``False`` for a tab with none), so a caller that takes the tab
+        over can give it back the way it came."""
+        widget = self._tab_widgets.get(key)
+        return any(loan.widget is widget and loan.box is not None for loan in self._loans) if widget is not None else False
+
     def setTabEnabled(self, key: str, enabled: bool) -> None:
         if key not in self._tab_enabled:
             raise KeyError(key)

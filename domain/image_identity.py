@@ -663,6 +663,29 @@ def resolve_identity_column(df, *names: str) -> str | None:
     return None
 
 
+
+def cell_row_mask(rows, fov: Any, timepoint: Any, nucleus_id: Any):
+    """Boolean ``Series`` over *rows* marking the cell ``(fov, timepoint, nucleus_id)``, ``None`` when *rows* has no nucleus-id
+    column. The one rule a caller that looks one cell up in a well's table uses (Tracking's ``track_of``, the Cell Inspector's
+    row): the field is compared normalised (:func:`normalize_fov`, so an address's ``"001"`` is the table's ``"1"`` and a table
+    with no field column is the single field ``"1"``), the timepoint as text, and the id as a number. A table with no timepoint
+    column is not narrowed by timepoint; a caller that needs one checks :func:`resolve_identity_column` itself."""
+    import pandas as pd
+
+    from domain.text_columns import text_column
+
+    id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
+    if id_column is None:
+        return None
+    wanted = pd.to_numeric(pd.Series([nucleus_id]), errors="coerce").iloc[0]
+    keep = pd.to_numeric(rows[id_column], errors="coerce") == wanted
+    tp_column = resolve_identity_column(rows, "timepoint")
+    if tp_column is not None:
+        keep &= text_column(rows, tp_column) == str(timepoint)
+    fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
+    keep &= text_column(rows, fov_column or "fov").map(normalize_fov) == normalize_fov(fov)
+    return keep
+
 def frame_token_series(df):
     """Normalised ``(fov, tp)`` token ``Series`` pair aligned with ``df.index``.
 

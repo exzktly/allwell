@@ -143,4 +143,4 @@ def test_titles_and_hints():
     assert ic.title(1482) == "Cell 1,482"
     assert ic.subtitle("C04", "3", "12") == "C04 · field 3 · t 12"
     assert ic.hint(False).endswith("Drag to turn.") and ic.hint(True).endswith("Turn it with the buttons.")
-    assert ic.track_position("12", 48) == "t 12 of 48"
+    assert ic.track_position(11, 48) == "Frame 12 of 48" and ic.track_position(0, 3) == "Frame 1 of 3"

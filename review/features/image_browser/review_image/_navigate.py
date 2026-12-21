@@ -115,8 +115,9 @@ def show_field(ctx, well: str, fov: str, timepoint: str) -> None:
 
 def inspect_on_right_click(ctx, event, fov: str, tp: str, nucleus_id: int) -> bool:
     """A right-click on a nucleus opens the per-cell inspector on it (service ``cell_inspector.open``: nothing in a build without the
-    Cell Inspector, nothing for a dataset that is not a whole volume). ``True`` when *event* was a right-button press, so the caller
-    does not also treat it as the left click's focus and edit."""
+    Cell Inspector, nothing for a dataset that is not a whole volume). ``True`` when the inspector opened, so the caller does not also
+    treat the press as a click's focus and edit; ``False`` for any other press, and for a right-click that opened nothing, which then
+    focuses (or, in edit mode, excludes) the nucleus as a right-click did before the inspector existed."""
     from PySide6.QtCore import Qt
 
     from review.core.focus_state import FocusedCell
@@ -124,6 +125,5 @@ def inspect_on_right_click(ctx, event, fov: str, tp: str, nucleus_id: int) -> bo
     button = getattr(event, "button", None)
     if not (callable(button) and button() == Qt.RightButton):
         return False
-    ctx.features.query("cell_inspector.open", ctx, FocusedCell(
-        well=ctx.state.preview.selected_well, fov=fov, tp=tp, nucleus_id=int(nucleus_id)), default=False)
-    return True
+    return bool(ctx.features.query("cell_inspector.open", ctx, FocusedCell(
+        well=ctx.state.preview.selected_well, fov=fov, tp=tp, nucleus_id=int(nucleus_id)), default=False))

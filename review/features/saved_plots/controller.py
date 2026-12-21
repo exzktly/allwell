@@ -211,6 +211,13 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     rec = get_store(ctx).get(plot_id)
     if rec is None:
         return
+    # A plot that is not a tab's card restores through its feature (``restore_service_for``): it carries no gating, no soloed
+    # wells and no view state, so the steps below would only clear the user's own.
+    own = restore_service_for(ctx, rec.tab)
+    if own is not None:
+        with swallow(f"saved_plots: restore {plot_id!r} through its feature"):
+            own(ctx, rec)
+        return
     # Re-apply the gating block (fluor gates / ON cutoffs / scatter-gate config)
     # FIRST so the Included population that shapes every downstream plot matches
     # the saved figure — the async gating worker recomputes it, and the redraws
@@ -1134,6 +1141,16 @@ def render_service_for(ctx, tab: str) -> Callable | None:
     if not tab:
         return None
     return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.render_saved")
+
+
+def restore_service_for(ctx, tab: str) -> Callable | None:
+    """The per-feature restore service for plots saved from *tab* (``<tab name, lower case, spaces as underscores>.restore_saved``,
+    ``fn(ctx, rec)``), ``None`` when no feature in this build offers one. :func:`restore_saved_plot` calls it in place of its own
+    steps, which re-apply a tab's gating, soloed wells and view state: a plot with none of those (a saved inspector) offers
+    one so that *Restore* does not clear the user's gates."""
+    if not tab:
+        return None
+    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.restore_saved")
 
 
 def _regenerate_with_service(ctx, store, rec, service) -> bool:

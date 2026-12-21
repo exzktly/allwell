@@ -1425,7 +1425,8 @@ def _features() -> list[FeatureDescriptor]:
             states=(StateSpec("cell_inspector", _state_cell_inspector),),
             services={"cell_inspector.open": lambda: _import_attr(_CELL_INSPECTOR, "open_inspector"),
                       "cell_inspector.can_inspect": lambda: _import_attr(_CELL_INSPECTOR, "can_inspect"),
-                      "cell_inspector.render_saved": lambda: _import_attr(_CELL_INSPECTOR, "render_saved")},
+                      "cell_inspector.render_saved": lambda: _import_attr(_CELL_INSPECTOR, "render_saved"),
+                      "cell_inspector.restore_saved": lambda: _import_attr(_CELL_INSPECTOR, "restore_saved")},
         ),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(

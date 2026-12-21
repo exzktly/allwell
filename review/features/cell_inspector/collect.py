@@ -15,7 +15,9 @@ from review.features.cell_inspector.inspector_compute import CellData
 
 #: Said on the card, the status line and the strips' corner when the page's flat field could not be built and the planes are drawn without it.
 FLATFIELD_FAILED = "Shown without the flat field: it could not be built."
-NOT_VOLUME = "The inspector needs a whole-volume dataset."
+#: Why nothing is drawn on a dataset that is not a whole volume: as a reason (the report's, a restore's) and as the card's sentence.
+NOT_VOLUME_REASON = "the inspector needs a whole-volume dataset"
+NOT_VOLUME = NOT_VOLUME_REASON[:1].upper() + NOT_VOLUME_REASON[1:] + "."
 
 
 def gone(cell) -> str:
@@ -24,38 +26,19 @@ def gone(cell) -> str:
 
 
 def row_of(ctx, cell) -> dict:
-    """The run's row for *cell* as ``{column: value}``, ``{}`` when the table has none (the field is compared as the join does:
-    normalised)."""
-    from domain.image_identity import (
-        FOV_COLUMN_NAMES, NUCLEUS_ID_COLUMN_NAMES, normalize_fov, resolve_identity_column)
-    from domain.text_columns import text_column
+    """The run's row for *cell* as ``{column: value}``, ``{}`` when the table has none (looked up as every one-cell lookup is,
+    ``domain.image_identity.cell_row_mask``)."""
+    from domain.image_identity import cell_row_mask
     from review.data.data_loading import get_rows
-    import pandas as pd
 
     rows = get_rows(ctx, cell.well)
     if rows is None or not len(rows):
         return {}
-    id_col = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
-    tp_col = resolve_identity_column(rows, "timepoint")
-    fov_col = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
-    if id_col is None:
+    keep = cell_row_mask(rows, cell.fov, cell.tp, cell.nucleus_id)
+    if keep is None:
         return {}
-    keep = pd.to_numeric(rows[id_col], errors="coerce") == int(cell.nucleus_id)
-    if tp_col is not None:
-        keep &= text_column(rows, tp_col) == str(cell.tp)
-    if fov_col is not None:
-        keep &= text_column(rows, fov_col).map(normalize_fov) == normalize_fov(cell.fov)
     hit = rows[keep]
     return {} if not len(hit) else {str(k): v for k, v in hit.iloc[0].to_dict().items()}
-
-
-def channels_of(ctx) -> list[str]:
-    """The channels the inspector offers: the quantified ones, then the nuclear stain (the Scatter popup's list)."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    nuclear = str((ctx.state.dataset.pipeline_info or {}).get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
 
 
 def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None = None) -> CellData | str:
@@ -68,7 +51,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
 
     from pipeline.zstack import plane_number
     from review.data import frame_load, volume_mask
-    from review.data.cell_crop import CELL_PAD_PX, SHARED_WINDOW, display_window, volume_site
+    from review.data.cell_crop import display_window, padded_box, popup_channels, volume_site
     from review.data.dataset_dims import dataset_scale
     from review.data.image_repository import ImageRepository
     from review.domain import side_views as sv
@@ -90,8 +73,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
         return gone(cell)
     sz, sy, sx = here[0]
     depth, height, width = labels.shape
-    r0, r1 = max(0, sy.start - CELL_PAD_PX), min(height, sy.stop + CELL_PAD_PX)
-    c0, c1 = max(0, sx.start - CELL_PAD_PX), min(width, sx.stop + CELL_PAD_PX)
+    r0, c0, r1, c1 = padded_box(sy, sx, (height, width))
     at_edge = sy.start == 0 or sx.start == 0 or sy.stop == height or sx.stop == width
 
     corrected = stage == "corrected"
@@ -121,12 +103,12 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     um_per_px, um_per_plane = dataset_scale(ctx)
     row = row_of(ctx, cell)
     rows_have = set(row)
-    means = tuple((c, f"{c.lower()}_mean_intensity") for c in channels_of(ctx) if f"{c.lower()}_mean_intensity" in rows_have)
+    means = tuple((c, f"{c.lower()}_mean_intensity") for c in popup_channels(ctx) if f"{c.lower()}_mean_intensity" in rows_have)
     return CellData(
         well=cell.well, fov=cell.fov, tp=cell.tp, nucleus_id=nid, channel=channel, intensity=crop, mask=lab == nid,
         others=np.where(lab == nid, 0, lab).astype(np.int32), plane_numbers=tuple(plane_number(i) for i in planes),
         centre_page=planes.index(site.plane), depth=depth, um_per_px=um_per_px, um_per_plane=um_per_plane, row=row,
-        mean_columns=means, at_edge=at_edge, note=note, window=window, window_rule="shared" if rule == SHARED_WINDOW else "auto")
+        mean_columns=means, at_edge=at_edge, note=note, window=window, window_rule=rule)
 
 
 def flat_for(ctx, cell, channel: str, on_ready, *, wait: bool = False) -> tuple[tuple | None, bool]:

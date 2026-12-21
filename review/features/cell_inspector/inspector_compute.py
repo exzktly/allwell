@@ -35,7 +35,6 @@ MAX_NEIGHBOURS = 6
 SCALE_BAR_UM = (1, 2, 5, 10, 20, 50, 100)
 
 SPACING_UNKNOWN_SURFACE = "Scale not recorded: the surface is drawn with one voxel as one unit."
-ACTION = "Inspect cell"
 BACK = "Back"
 
 
@@ -173,6 +172,11 @@ def mesh_extent(mesh: Mesh) -> tuple[float, float, float]:
     return float(span[0]), float(span[1]), float(span[2])
 
 
+def scale_bar_label(bar_um: int) -> str:
+    """The surface's scale-bar label, ``Scale bar: 5 µm``."""
+    return f"Scale bar: {int(bar_um)} µm"
+
+
 def scale_bar_um(extent_um: float) -> int:
     """The longest of :data:`SCALE_BAR_UM` that is at most half of *extent_um* (the smallest when none is)."""
     fit = [b for b in SCALE_BAR_UM if b <= extent_um / 2.0]
@@ -207,9 +211,9 @@ def title(nucleus_id: int) -> str:
     return f"Cell {int(nucleus_id):,}"
 
 
-def subtitle(channel: str, fov: str, tp: str) -> str:
+def subtitle(well: str, fov: str, tp: str) -> str:
     """``C04 · field 3 · t 12`` is the mock-up's shape: the well, the field and the timepoint."""
-    return " · ".join(p for p in (channel, f"field {fov}" if fov else "", f"t {tp}" if tp else "") if p)
+    return " · ".join(p for p in (well, f"field {fov}" if fov else "", f"t {tp}" if tp else "") if p)
 
 
 def hint(buttons_only: bool) -> str:
@@ -260,6 +264,7 @@ TRACK_NO_CELL = "No cell at t {tp}."
 TRACK_ENDS = "Track ends at t {tp}."
 
 
-def track_position(tp: str, count: int) -> str:
-    """``‹ t 12 of 48 ›``'s middle: ``t 12 of 48`` (the timepoint *tp*, of the *count* timepoints the track spans)."""
-    return f"t {tp} of {count}"
+def track_position(index: int, count: int) -> str:
+    """The track stepper's middle, ``Frame 12 of 48``: the step *index* (0-based) of the *count* steps the track has. The step's
+    timepoint is the subtitle's, so the stepper counts steps and never puts a timepoint label beside a count."""
+    return f"Frame {int(index) + 1} of {int(count)}"

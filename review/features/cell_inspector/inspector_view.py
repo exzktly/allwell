@@ -1,28 +1,33 @@
 """The inspector card: the figure (:func:`~review.features.cell_inspector.renderer.draw_inspector`) with the controls round it.
 
 One card per Review window, lent to the inspector's **Detail** tab (``review.core.inspector_service.show_detail``), so it replaces
-what the tab held (the Scatter popup, the track viewer) and *Back* puts that back. It follows the app's one focused cell
-(``review.core.focus_state``): :meth:`CellInspectorCard.show_cell` is called with it, never with a selection of its own.
+what the tab held (the Scatter popup, the track viewer) and *Back* puts that back, lent the way it was. It follows the app's one
+focused cell (``review.core.focus_state``, Q203): while it is the Detail tab's, focusing another cell anywhere shows that cell,
+read at the page's Stage and brightness as they are then, with the channel list of the open dataset.
 
 **Off the GUI thread.** A cell is read, meshed and its neighbours meshed on a worker (``worker.load``); a result for a cell that
-is no longer the one asked for is dropped (``state.request``). Turning the surface only changes the view angle and draws again.
+is no longer the one asked for is dropped (``state.request``). Turning the surface only changes the view angle and draws again;
+while a drag turns it the neighbours' wireframes are hidden, and drawn again when the drag ends. The neighbours are meshed only
+while *Show neighbours* is on, and a track read for one cell is kept for the steps along it.
 
-**Phone.** The card declares its form to ``widgets.form_registry``: on a phone the surface turns by the buttons only (no drag).
-The figure sits in a scroll area that scrolls vertically; the rows of buttons are ``OverflowRow``\\ s and never scroll sideways.
+**Phone.** The card declares its form to ``widgets.form_registry``; ``_card_phone`` gives it: the surface turns by the buttons
+only (no drag), the sheet scrolls the card (no scroll inside it) and the one-glyph buttons are at least the touch floor wide.
+The rows of buttons are ``OverflowRow``\\ s and never scroll sideways.
 """
 
 from __future__ import annotations
 
 import logging
+import math
+import weakref
 
 import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from review.core.focus_state import FocusedCell
+from review.features.cell_inspector import _card_phone, collect, renderer, worker
 from review.features.cell_inspector import inspector_compute as ic
-from review.features.cell_inspector import renderer, worker
-from review.features.cell_inspector import collect
 from ui import buttons, theme
 from widgets import form_registry
 from widgets.canvas import make_canvas, pin_min_height
@@ -30,9 +35,11 @@ from widgets.overflow_row import OverflowRow
 
 _logger = logging.getLogger(__name__)
 
-#: The figure's size in inches: tall, because the card reads down.
-FIG_W_IN, FIG_H_IN = 3.6, 9.0
-#: The figure's height in pixels at the card's width.
+#: The Saved Plots record's tab: the one name a saved inspector is filed under and restored and drawn by.
+TAB = "Cell Inspector"
+#: The figure's first height in inches, before a cell is drawn (each drawing sets its own, ``renderer.figure_height_in``).
+FIG_H_IN = 9.0
+#: The canvas's height in pixels before a cell is drawn.
 CANVAS_MIN_H = 820
 #: Degrees a rotate button turns the surface, and degrees of turn per pixel dragged.
 STEP_DEG = 45.0
@@ -60,12 +67,16 @@ class CellInspectorCard(QWidget):
         self._bridge = None
         self._buttons_only = False
         self._drag_from: tuple[float, float] | None = None
-        #: What the Detail tab held before the card replaced it, and where *Back* returns.
+        #: What the Detail tab held before the card replaced it, where *Back* returns, and whether it was lent with ``fill``.
         self.replaced: QWidget | None = None
+        self._replaced_fill = False
         #: A track step onto a timepoint with no cell: its sentence, shown until the next step.
         self._gap: str = ""
+        #: ``(frames, ends_early)`` of the track on show (``worker.track_of``), kept across the steps along it.
+        self._track: tuple | None = None
         self._build_ui()
         form_registry.register(self, self._apply_phone, adapt_on_register=True)
+        self._follow_the_app()
 
     # ── layout ──────────────────────────────────────────────────────────────
 
@@ -102,11 +113,13 @@ class CellInspectorCard(QWidget):
         self.right_btn.clicked.connect(lambda: self.rotate(STEP_DEG))
         self.reset_btn = buttons.default(RESET_VIEW)
         self.reset_btn.clicked.connect(self.reset_view)
+        for w in (self.left_btn, self.right_btn, self.reset_btn):
+            turn.add(w, keep=True)
+        root.addWidget(turn)
+        # a row of its own: in the turn row it was the first thing a narrow card folded into "⋯"
         self.neighbours_box = QCheckBox(SHOW_NEIGHBOURS)
         self.neighbours_box.toggled.connect(self._on_neighbours)
-        for w in (self.left_btn, self.right_btn, self.reset_btn, self.neighbours_box):
-            turn.add(w)
-        root.addWidget(turn)
+        root.addWidget(self.neighbours_box)
 
         self.figure = _figure()
         self.canvas = make_canvas(self.figure)
@@ -156,38 +169,131 @@ class CellInspectorCard(QWidget):
         self._foot = foot
         root.addWidget(foot)
 
+    def glyph_buttons(self) -> tuple:
+        """The buttons drawn as one glyph, which the phone form widens to the touch floor."""
+        return self.left_btn, self.right_btn, self.prev_btn, self.next_btn
+
     def _apply_phone(self, on: bool) -> None:
-        """Phone form: the surface turns by the buttons only (a swipe on it scrolls the sheet)."""
+        """Phone form (``_card_phone``): the surface turns by the buttons only (a swipe on it scrolls the sheet), the sheet
+        scrolls the card, and the glyph buttons are touch-sized."""
         self._buttons_only = bool(on)
+        _card_phone.apply(self, self._buttons_only)
         if self._loaded is not None:
             self._redraw()
+
+    # ── following the app ───────────────────────────────────────────────────
+
+    def _follow_the_app(self) -> None:
+        """Show the focused cell while the card is the Detail tab's (Q203), and start afresh on a new dataset."""
+        from core.weak_slot import connect_for_window_life
+
+        bus = getattr(self.ctx, "bus", None)
+        if bus is None:
+            return
+        ref = weakref.ref(self)
+
+        def _focus(focus, *_a):
+            card = ref()
+            if card is not None and shiboken6.isValid(card):
+                card._on_focus(getattr(focus, "cell", None))
+
+        def _dataset(*_a):
+            card = ref()
+            if card is not None and shiboken6.isValid(card):
+                card._on_dataset()
+
+        connect_for_window_life(self.ctx, bus.focused_cell_changed, _focus)
+        connect_for_window_life(self.ctx, bus.dataset_loaded, _dataset)
+
+    def on_show(self) -> bool:
+        """Whether the card is the inspector's Detail tab's widget now."""
+        from review.core import inspector_service
+
+        return self.ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(self.ctx).tabWidget("detail") is self
+
+    def _on_focus(self, cell: FocusedCell | None) -> None:
+        from review.data.volume_mask import is_volume
+
+        if cell is None or cell == self.cell or not self.on_show() or not is_volume(self.ctx):
+            return
+        self.show_cell(cell)
+
+    def _on_dataset(self) -> None:
+        """A dataset was opened: nothing of the last one is shown, and the channel list is the new one's."""
+        from review.data.volume_mask import is_volume
+
+        self.st.request += 1                                    # a read still on its way is for the last dataset: dropped
+        self.cell, self._loaded, self._drawn, self._track, self._gap = None, None, None, None, ""
+        self.st.track_index = None
+        self.figure.clear()
+        self.canvas.draw_idle()
+        self._fill_channels()
+        self._track_row.setVisible(False)
+        said = "" if not self.on_show() or is_volume(self.ctx) else collect.NOT_VOLUME
+        self.message.setText(said)
+        self.message.setVisible(bool(said))
+
+    def apply_view(self, view: dict) -> None:
+        """Take a saved record's channel, angle and *Show neighbours* (Saved Plots' *Restore*)."""
+        if view.get("channel"):
+            self.st.channel = str(view["channel"])
+        for key in ("azim", "elev"):
+            try:
+                setattr(self.st, key, float(view[key]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        self.st.show_neighbours = bool(view.get("show_neighbours", self.st.show_neighbours))
+        blocked = self.neighbours_box.blockSignals(True)
+        try:
+            self.neighbours_box.setChecked(self.st.show_neighbours)
+        finally:
+            self.neighbours_box.blockSignals(blocked)
+
+    def set_replaced(self, replaced: QWidget | None) -> None:
+        """What *Back* returns to (``None``: no *Back*), with the way the Detail tab held it."""
+        from review.core import inspector_service
+
+        if replaced is not None:
+            self.replaced = replaced
+            self._replaced_fill = inspector_service.inspector(self.ctx).tabFilled("detail")
+        elif replaced is None and not self.on_show():
+            self.replaced = None
+        self._top.set_offered(self.back_btn, self.replaced is not None)
 
     # ── showing a cell ──────────────────────────────────────────────────────
 
     def _fill_channels(self) -> None:
-        chans = collect.channels_of(self.ctx)
-        want = self.st.channel or str(self.ctx.state.channel.active_image_channel or "")
+        """The open dataset's channels (``cell_crop.popup_channels``), keeping the one chosen while it is offered."""
+        from review.data.cell_crop import popup_channels
+
+        chans = popup_channels(self.ctx)
+        offered = {c.lower(): c for c in chans}
+        want = next((w for w in (self.st.channel, str(self.ctx.state.channel.active_image_channel or ""))
+                     if w and w.lower() in offered), "")
+        pick = offered[want.lower()] if want else (chans[0] if chans else "")
         blocked = self.channel_box.blockSignals(True)
         try:
             self.channel_box.clear()
             self.channel_box.addItems(chans)
-            pick = next((c for c in chans if c.lower() == want.lower()), chans[0] if chans else "")
             if pick:
                 self.channel_box.setCurrentText(pick)
             self.st.channel = pick
         finally:
             self.channel_box.blockSignals(blocked)
 
-    def show_cell(self, cell: FocusedCell, *, replaced: QWidget | None = None) -> None:
-        """Show *cell* (the focused one): read it on a worker, then draw."""
-        if replaced is not None:
-            self.replaced = replaced
+    def show_cell(self, cell: FocusedCell) -> None:
+        """Show *cell* (the focused one): read it on a worker at the page's Stage and brightness as they are now, then draw."""
         self._top.set_offered(self.back_btn, self.replaced is not None)
         self.cell = cell
         self._gap = ""
-        if self.channel_box.count() == 0:
-            self._fill_channels()
+        self._fill_channels()
         self.reload()
+
+    def _track_for(self, cell: FocusedCell) -> tuple | None:
+        """The track on show when *cell* is a step of it (a step along it needs no second read of the well's tracks)."""
+        if self._track is None or not self._track[0]:
+            return None
+        return self._track if worker._index_in(self._track[0], cell) is not None else None
 
     def reload(self) -> None:
         from core.worker_bridge import run_off_thread
@@ -198,6 +304,10 @@ class CellInspectorCard(QWidget):
         request = self.st.request
         cell, channel, ctx = self.cell, self.st.channel, self.ctx
         stage = str(getattr(ctx.state.review_image, "image_source", "raw") or "raw")
+        neighbours = bool(self.st.show_neighbours)
+        track = self._track_for(cell)
+        if track is None:
+            self._track = None              # another cell than the track's: its own is read with it
         self._loaded = None
         self.message.setText(READING)
         self.message.setVisible(True)
@@ -218,7 +328,9 @@ class CellInspectorCard(QWidget):
             _logger.debug("cell inspector: read failed: %s", text)
             self._landed(f"The cell could not be read: {text}")
 
-        self._bridge = run_off_thread(lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat), on_done=_done, on_failed=_failed)
+        self._bridge = run_off_thread(
+            lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat, neighbours=neighbours, track=track),
+            on_done=_done, on_failed=_failed)
 
     def _flat_ready(self, request: int) -> None:
         if request == self.st.request and shiboken6.isValid(self):
@@ -226,13 +338,16 @@ class CellInspectorCard(QWidget):
 
     def _landed(self, result) -> None:
         if isinstance(result, str):
+            # nothing to draw; the track row stays (when this was a step along it) so the user can step back
             self._loaded = None
+            self._drawn = None
             self.figure.clear()
             self.canvas.draw_idle()
             self.message.setText(result[:1].upper() + result[1:] if result else result)
             self._refresh_track()
             return
         self._loaded = result
+        self._track = (result.track, result.ends_early) if result.track else None
         self.st.track_index = result.track_index
         if result.data.note == collect.FLATFIELD_FAILED:
             self.message.setText(collect.FLATFIELD_FAILED)          # drawn, but not as the Stage asked: the card and the status line say so
@@ -251,22 +366,29 @@ class CellInspectorCard(QWidget):
         if loaded is None:
             return None
         lines = []
-        track = loaded.track
+        frames, ends_early = self._track or (None, False)
         if self._gap:
             lines.append(self._gap)
-        elif track and self.st.track_index is not None and self.st.track_index == len(track) - 1:
-            lines.append(ic.TRACK_ENDS.format(tp=track[-1][1]))
+        elif frames and ends_early and self.st.track_index == len(frames) - 1:
+            lines.append(ic.TRACK_ENDS.format(tp=frames[-1][1]))
         return renderer.InspectorInputs(
             data=loaded.data, mesh=loaded.mesh, neighbours=loaded.neighbours, left_out=loaded.left_out,
             show_neighbours=self.st.show_neighbours, azim=self.st.azim, elev=self.st.elev,
-            buttons_only=self._buttons_only, phone=self._buttons_only, track_lines=tuple(lines))
+            buttons_only=self._buttons_only, phone=self._buttons_only, track_lines=tuple(lines), show_hint=True)
 
     def _redraw(self) -> None:
         inp = self.inputs()
         if inp is None:
             return
         self._drawn = renderer.draw_inspector(self.figure, inp)
+        self._fit_height(self._drawn["height_in"])
         self.canvas.draw_idle()
+
+    def _fit_height(self, height_in: float) -> None:
+        """Pin the canvas to the drawing's height at the figure's resolution, so the numbers row's last line is on it."""
+        ratio = float(getattr(self.canvas, "device_pixel_ratio", 1.0) or 1.0)
+        pin_min_height(self.canvas, math.ceil(height_in * float(self.figure.dpi) / ratio))
+        _card_phone.fit_scroll(self, self._buttons_only)
 
     def rotate(self, degrees: float) -> None:
         """Turn the surface by *degrees* about the vertical axis and draw again."""
@@ -286,7 +408,10 @@ class CellInspectorCard(QWidget):
 
     def _on_neighbours(self, on: bool) -> None:
         self.st.show_neighbours = bool(on)
-        self._redraw()
+        if on and self._loaded is not None and not self._loaded.with_neighbours:
+            self.reload()                   # read without them: mesh them now
+        else:
+            self._redraw()
 
     def _on_channel(self, *_args) -> None:
         self.st.channel = self.channel_box.currentText()
@@ -294,10 +419,17 @@ class CellInspectorCard(QWidget):
 
     # ── dragging (desk only) ────────────────────────────────────────────────
 
+    def _neighbour_wires(self, visible: bool) -> None:
+        ax = (self._drawn or {}).get("surface")
+        for c in (ax.collections if ax is not None else ()):
+            if getattr(c, "_aw_neighbour", False):
+                c.set_visible(visible)
+
     def _on_press(self, event) -> None:
         ax = (self._drawn or {}).get("surface")
         if not self._buttons_only and ax is not None and event.inaxes is ax and event.button == 1:
             self._drag_from = (float(event.x), float(event.y))
+            self._neighbour_wires(False)            # a drag draws the cell alone, so it turns at the cell's own speed
 
     def _on_motion(self, event) -> None:
         if self._drag_from is None or event.x is None:
@@ -309,35 +441,35 @@ class CellInspectorCard(QWidget):
         self._turn()
 
     def _on_release(self, _event) -> None:
+        if self._drag_from is None:
+            return
         self._drag_from = None
+        self._neighbour_wires(True)
+        self.canvas.draw_idle()
 
     # ── the track ───────────────────────────────────────────────────────────
 
     def _refresh_track(self) -> None:
-        loaded = self._loaded
-        track = None if loaded is None else loaded.track
-        self._track_row.setVisible(bool(track))
-        if not track:
+        frames = (self._track or (None, False))[0]
+        self._track_row.setVisible(bool(frames))
+        if not frames:
             return
-        i = self._track_pos
-        self.track_label.setText(ic.track_position(track[i][1], len(track)) if i is not None else "")
+        i = self.st.track_index
+        self.track_label.setText(ic.track_position(i, len(frames)) if i is not None else "")
         self.prev_btn.setEnabled(i is not None and i > 0)
-        self.next_btn.setEnabled(i is not None and i < len(track) - 1)
-
-    @property
-    def _track_pos(self) -> int | None:
-        return self.st.track_index
+        self.next_btn.setEnabled(i is not None and i < len(frames) - 1)
 
     def step_track(self, direction: int) -> None:
         """Move to the previous (-1) or next (+1) timepoint of the track. A timepoint with no cell is named and the picture stays
-        where it was; the step after it goes on from there."""
-        loaded = self._loaded
-        if loaded is None or not loaded.track or self.st.track_index is None or self.cell is None:
+        where it was; the step after it goes on from there. A step focuses the cell it lands on (the app's focus), which is
+        what shows it."""
+        frames = (self._track or (None, False))[0]
+        if not frames or self.st.track_index is None or self.cell is None:
             return
         j = self.st.track_index + direction
-        if not 0 <= j < len(loaded.track):
+        if not 0 <= j < len(frames):
             return
-        fov, tp, nid = loaded.track[j]
+        fov, tp, nid = frames[j]
         self.st.track_index = j
         if nid is None:
             self._gap = ic.TRACK_NO_CELL.format(tp=tp)
@@ -346,11 +478,10 @@ class CellInspectorCard(QWidget):
             return
         from review.core.cell_focus import set_focused_cell
 
-        self._gap = ""
         cell = FocusedCell(well=self.cell.well, fov=fov, tp=tp, nucleus_id=int(nid))
         set_focused_cell(self.ctx, cell)
-        self.cell = cell
-        self.reload()
+        if self.cell != cell:
+            self.show_cell(cell)            # not the Detail tab's (a test's card), so the focus did not show it
 
     # ── the buttons that leave the card ─────────────────────────────────────
 
@@ -359,7 +490,7 @@ class CellInspectorCard(QWidget):
 
         previous, self.replaced = self.replaced, None
         if previous is not None and shiboken6.isValid(previous):
-            inspector_service.show_detail(self.ctx, previous, "Cell")
+            inspector_service.show_detail(self.ctx, previous, "Cell", anchor=self, fill=self._replaced_fill)
         self._top.set_offered(self.back_btn, False)
 
     def params(self) -> dict:
@@ -370,11 +501,20 @@ class CellInspectorCard(QWidget):
             "azim": self.st.azim, "elev": self.st.elev, "show_neighbours": self.st.show_neighbours}
 
     def show_in_scatter(self) -> None:
-        """Select the cell on the Scatter plot; a cell the plot did not draw is said so on the status line and on the card."""
+        """Select the cell on the Scatter plot; a cell the plot did not draw is said so on the status line and on the card.
+
+        Going to the Scatter is a page change, and a page change gives the Detail tab to the new page's (it was the last
+        page's pick). The card is put back on it, with no *Back*: what it replaced belonged to the page left behind."""
+        from review.core import inspector_service
+
         c = self.cell
         if c is None:
             return
         said = self.ctx.features.query("scatter.show_cell", self.ctx, c.well, c.fov, c.tp, c.nucleus_id, default="")
+        if not self.on_show():
+            self.replaced = None
+            self._top.set_offered(self.back_btn, False)
+            inspector_service.show_detail(self.ctx, self, ic.title(c.nucleus_id), fill=True)
         if said:
             self.ctx.notify.set_status(str(said))
             self._gap = ""
@@ -385,28 +525,22 @@ class CellInspectorCard(QWidget):
             self.message.setVisible(False)
 
     def save_to_gallery(self) -> None:
-        """File the picture in Saved Plots with the parameters that name the cell, so a report can draw it again."""
-        import io
-
-        if self._loaded is None or self.cell is None:
+        """File the picture in Saved Plots with the parameters that name the cell, so a report can draw it again. The picture
+        is ``renderer.export``'s, the drawing the report and the deck's repair make from the same parameters."""
+        inp = self.inputs()
+        if inp is None or self.cell is None:
             return
-        png, svg = io.BytesIO(), io.BytesIO()
-        self.figure.savefig(png, format="png", dpi=200, facecolor=self.figure.get_facecolor())
-        self.figure.savefig(svg, format="svg", facecolor=self.figure.get_facecolor())
+        png, svg = renderer.export(inp)
         status = self.ctx.features.query(
-            "saved_plots.save_figure", self.ctx, tab=TAB, title=ic.title(self.cell.nucleus_id), png=png.getvalue(),
-            svg=svg.getvalue(), params=self.params(), default=None)
+            "saved_plots.save_figure", self.ctx, tab=TAB, title=ic.title(self.cell.nucleus_id), png=png,
+            svg=svg, params=self.params(), default=None)
         if status:
             self.ctx.notify.set_status(str(status))
-
-
-#: The Saved Plots record's tab.
-TAB = "Cell Inspector"
 
 
 def _figure():
     from matplotlib.figure import Figure
 
-    fig = Figure(figsize=(FIG_W_IN, FIG_H_IN))
+    fig = Figure(figsize=(renderer.FIG_W_IN, FIG_H_IN))
     fig.patch.set_facecolor(theme.Colors.plot_bg)
     return fig

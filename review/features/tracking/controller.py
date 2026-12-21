@@ -31,7 +31,7 @@ from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
-from review.features.tracking import _frame_masks, collect, film_compute, _mask_projector, _viewer_phone, mask_preview_compute
+from review.features.tracking import _frame_masks, film_compute, _mask_projector, _viewer_phone, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
@@ -323,36 +323,30 @@ def on_frame_changed(ctx, timepoint: str) -> None:
 
 def track_of(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> int | None:
     """The ``track_id`` of the cell ``(fov, timepoint, nucleus_id)`` of *well*, from the well's rows, or ``None`` when the
-    cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The field is
-    compared as the join does, normalised (an address's ``"001"`` is the table's ``"1"``)."""
+    cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The cell is looked up
+    as every one-cell lookup does (``domain.image_identity.cell_row_mask``: the field normalised)."""
     import pandas as pd
 
-    from domain.image_identity import (
-        FOV_COLUMN_NAMES, NUCLEUS_ID_COLUMN_NAMES, normalize_fov, resolve_identity_column)
-    from domain.text_columns import text_column
+    from domain.image_identity import cell_row_mask, resolve_identity_column
     from review.data.data_loading import get_rows
 
     rows = get_rows(ctx, well)
     if rows is None or not len(rows) or "track_id" not in rows.columns:
         return None
-    fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
-    id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
-    tp_column = resolve_identity_column(rows, "timepoint")
-    if id_column is None or tp_column is None:
+    keep = cell_row_mask(rows, fov, timepoint, nucleus_id)
+    if keep is None or resolve_identity_column(rows, "timepoint") is None:
         return None
-    fovs = text_column(rows, fov_column or "fov").map(normalize_fov)
-    ids = pd.to_numeric(rows[id_column], errors="coerce")
-    wanted = pd.to_numeric(pd.Series([nucleus_id]), errors="coerce").iloc[0]
-    hit = rows[(fovs == normalize_fov(fov)) & (text_column(rows, tp_column) == str(timepoint)) & (ids == wanted)]
-    track = pd.to_numeric(hit["track_id"], errors="coerce").dropna()
+    track = pd.to_numeric(rows[keep]["track_id"], errors="coerce").dropna()
     return int(track.iloc[0]) if len(track) else None
 
 
-def track_frames(ctx, well: str, track_id: int) -> list[tuple[str, str, int | None]] | None:
-    """The frames of track *track_id* of *well*, first to last, as ``(fov, timepoint, nucleus_id)`` in order (service
-    ``tracking.track_frames``). A timepoint the track has no cell at (a correction linked across it) is a step of its own with
-    the nucleus id ``None``, so a caller names it instead of skipping it. ``None`` when the well has no usable tracks or the
-    track is not in them. Reads the well's tracks (files), so it belongs on a worker thread."""
+def track_frames(ctx, well: str, track_id: int) -> tuple[list[tuple[str, str, int | None]], bool] | None:
+    """``(frames, ends_early)`` of track *track_id* of *well* (service ``tracking.track_frames``). *frames* are the track's
+    frames first to last as ``(fov, timepoint, nucleus_id)``; a timepoint the track has no cell at (a correction linked across
+    it) is a step of its own with the nucleus id ``None``, so a caller names it instead of skipping it. *ends_early* is true when
+    the track's last frame is before the movie's last timepoint (a track that runs to the movie's end has not *ended*). ``None``
+    when the well has no usable tracks or the track is not in them. Reads the well's tracks (files), so it belongs on a worker
+    thread."""
     data = collect.collect_wells(ctx, [well], chosen(ctx).column).get(well)
     if data is None or data.status.kind != "usable":
         return None
@@ -366,7 +360,8 @@ def track_frames(ctx, well: str, track_id: int) -> list[tuple[str, str, int | No
             out.append((f.fov, f.timepoint, f.nucleus_id))
         else:
             out.append((out[-1][0] if out else "", str(data.timepoints[first + i]), None))   # a gap keeps the field it fell in
-    return out
+    ends_early = first + len(frames) < len(data.timepoints)
+    return out, ends_early
 
 
 def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:

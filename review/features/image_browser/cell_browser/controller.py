@@ -45,7 +45,8 @@ class _CellThumb(QLabel):
         self.setObjectName("CellThumb")
 
     def mousePressEvent(self, ev) -> None:  # Qt override
-        on_cell_clicked(self._ctx, self._desc)
+        if ev.button() == Qt.LeftButton:            # a right-click is the tile's menu (contextMenuEvent), not a visit
+            on_cell_clicked(self._ctx, self._desc)
         super().mousePressEvent(ev)
 
     def contextMenuEvent(self, ev) -> None:  # Qt override

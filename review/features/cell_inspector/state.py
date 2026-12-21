@@ -1,7 +1,7 @@
 """The inspector's state: the view it shows, never a selection of its own (the cell is ``review.core.focus_state.FocusState.cell``).
 
 Dataclass only. Not written to the dataset: a Saved Plot of an inspector carries these values in its own parameters
-(``controller.save_params``)."""
+(``inspector_view.CellInspectorCard.params``)."""
 
 from __future__ import annotations
 

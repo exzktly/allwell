@@ -6,24 +6,24 @@ inspector's Detail tab, replacing what the tab held with a *Back* to it.
 
 ``cell_inspector.render_saved(ctx, rec)`` is the per-feature render service Saved Plots consults before its card path
 (``saved_plots._render.render_saved_plot``): it reads the record's parameters, reads the cell, and draws
-:func:`~review.features.cell_inspector.renderer.draw_inspector` into an offscreen figure; no tab, no restore, no widget. A cell
-the segmentation no longer holds is a sentence, never a stale picture.
+:func:`~review.features.cell_inspector.renderer.export` (the very drawing the card's *Save to Saved Plots* filed); no tab, no
+restore, no widget. A cell the segmentation no longer holds is a sentence, never a stale picture.
+
+``cell_inspector.restore_saved(ctx, rec)`` is the per-feature restore service Saved Plots' *Restore* consults before its own
+(``saved_plots.controller.restore_saved_plot``): it opens the card on the record's cell at the record's channel and angle. A
+saved inspector carries no gating, no soloed wells and no view state, so the generic restore, which re-applies all three, would
+clear the user's gates for nothing; this one touches none of them.
 """
 
 from __future__ import annotations
 
-import io
-
 from review.core.focus_state import FocusedCell
 from review.features.cell_inspector import inspector_compute as ic
-from review.features.cell_inspector import collect, renderer, worker
+from review.features.cell_inspector import collect, inspector_view, renderer, worker
 from review.features.cell_inspector.inspector_view import CellInspectorCard
 
 KEY = "_cell_inspector_card"
-TAB = "Cell Inspector"
-#: The saved figure's size in inches and its resolution.
-SAVED_SIZE_IN = (3.6, 9.0)
-SAVED_DPI = 200
+TAB = inspector_view.TAB
 
 
 def can_inspect(ctx) -> bool:
@@ -33,48 +33,74 @@ def can_inspect(ctx) -> bool:
     return is_volume(ctx)
 
 
-def open_inspector(ctx, cell: FocusedCell) -> bool:
-    """Focus *cell* and show it on the Detail tab; ``False`` (nothing opened) for a dataset that is not a whole volume."""
-    from review.core import inspector_service
-    from review.core.cell_focus import set_focused_cell
-
-    if not can_inspect(ctx):
-        return False
-    set_focused_cell(ctx, cell)
+def _card(ctx) -> CellInspectorCard:
     card = ctx.widgets.get_or_none(KEY)
     if card is None:
         card = CellInspectorCard(ctx.window, ctx)
         card.hide()
         ctx.widgets.register(KEY, card)
+    return card
+
+
+def open_inspector(ctx, cell: FocusedCell, *, view: dict | None = None) -> bool:
+    """Focus *cell* and show it on the Detail tab; ``False`` (nothing opened) for a dataset that is not a whole volume. *view*
+    (``channel``, ``azim``, ``elev``, ``show_neighbours``: a saved record's) is applied to the card before the cell is read."""
+    from review.core import inspector_service
+    from review.core.cell_focus import set_focused_cell
+
+    if not can_inspect(ctx):
+        return False
+    card = _card(ctx)
+    if view:
+        card.apply_view(view)
     previous = inspector_service.inspector(ctx).tabWidget("detail") if ctx.widgets.has(inspector_service.KEY) else None
     replaced = previous if previous is not None and previous is not card else None
-    card.show_cell(cell, replaced=replaced)
+    card.set_replaced(replaced)
+    set_focused_cell(ctx, cell)                       # the card follows the focus (Q203): this is what shows the cell
+    if card.cell != cell:
+        card.show_cell(cell)                          # a focus already on *cell* emits nothing: ask for it here
     return inspector_service.show_detail(ctx, card, ic.title(cell.nucleus_id), fill=True)
+
+
+def _cell_of(rec) -> FocusedCell | None:
+    p = rec.params or {}
+    try:
+        return FocusedCell(well=str(p["well"]), fov=str(p["fov"]), tp=str(p["tp"]), nucleus_id=int(p["nucleus_id"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+NO_CELL = "the saved record does not name a cell"
+
+
+def restore_saved(ctx, rec) -> None:
+    """Saved Plots' *Restore* for a saved inspector: the card on the record's cell, channel and angle, with nothing else of
+    the app's state touched (no gates, no soloed wells, no tab's view state: the record has none). What cannot be shown is
+    said on the status line."""
+    cell = _cell_of(rec)
+    if cell is None:
+        ctx.notify.set_status(f"Could not restore “{rec.title}”: {NO_CELL}.")
+        return
+    if not open_inspector(ctx, cell, view=dict(rec.params or {})):
+        ctx.notify.set_status(f"Could not restore “{rec.title}”: {collect.NOT_VOLUME_REASON}.")
 
 
 def render_saved(ctx, rec) -> tuple[bytes, bytes, str]:
     """``(png, svg, reason)`` of saved inspector *rec*, drawn from the open dataset: ``reason`` is non-empty, and the pictures
     empty, when it cannot be."""
-    from matplotlib.figure import Figure
-
     p = rec.params or {}
-    try:
-        cell = FocusedCell(well=str(p["well"]), fov=str(p["fov"]), tp=str(p["tp"]), nucleus_id=int(p["nucleus_id"]))
-    except (KeyError, TypeError, ValueError):
-        return b"", b"", "the saved record does not name a cell"
+    cell = _cell_of(rec)
+    if cell is None:
+        return b"", b"", NO_CELL
     if not can_inspect(ctx):
-        return b"", b"", "the open dataset is not a whole volume"
+        return b"", b"", collect.NOT_VOLUME_REASON
     stage, channel = str(p.get("stage") or "raw"), str(p.get("channel") or "")
+    show_neighbours = bool(p.get("show_neighbours"))
     flat = collect.flat_for(ctx, cell, channel, lambda: None, wait=True)[0] if stage == "flatfield" else None
-    loaded = worker.load(ctx, cell, channel, stage=stage, with_track=False, flat=flat)
+    loaded = worker.load(ctx, cell, channel, stage=stage, with_track=False, flat=flat, neighbours=show_neighbours)
     if isinstance(loaded, str):
         return b"", b"", loaded
-    fig = Figure(figsize=SAVED_SIZE_IN, dpi=SAVED_DPI)
-    renderer.draw_inspector(fig, renderer.InspectorInputs(
+    png, svg = renderer.export(renderer.InspectorInputs(
         data=loaded.data, mesh=loaded.mesh, neighbours=loaded.neighbours, left_out=loaded.left_out,
-        show_neighbours=bool(p.get("show_neighbours")), azim=float(p.get("azim", -60.0)), elev=float(p.get("elev", 20.0)),
-        buttons_only=True))
-    png, svg = io.BytesIO(), io.BytesIO()
-    fig.savefig(png, format="png", dpi=SAVED_DPI, facecolor=fig.get_facecolor())
-    fig.savefig(svg, format="svg", facecolor=fig.get_facecolor())
-    return png.getvalue(), svg.getvalue(), ""
+        show_neighbours=show_neighbours, azim=float(p.get("azim", -60.0)), elev=float(p.get("elev", 20.0))))
+    return png, svg, ""

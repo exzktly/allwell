@@ -22,9 +22,15 @@ def _service(monkeypatch, cells, kind="usable", timepoints=("0", "1", "2", "3", 
 
 
 def test_a_timepoint_the_track_has_no_cell_at_is_a_step_with_no_nucleus_and_the_field_it_fell_in(monkeypatch):
-    frames = _service(monkeypatch, _cells([(1, "F002", "1", 14), (3, "F002", "3", 15), (4, "F003", "4", 16)]))()
+    frames, ends_early = _service(monkeypatch, _cells([(1, "F002", "1", 14), (3, "F002", "3", 15), (4, "F003", "4", 16)]))()
     # index 2 has no cell: a step of its own at that timepoint, in the field of the frame before it (rules out dropping it)
     assert frames == [("F002", "1", 14), ("F002", "2", None), ("F002", "3", 15), ("F003", "4", 16)]
+    assert ends_early is False                                  # its last frame is the movie's last timepoint: it has not ended
+
+
+def test_a_track_whose_last_frame_is_before_the_movie_s_last_timepoint_ends_early(monkeypatch):
+    frames, ends_early = _service(monkeypatch, _cells([(0, "F1", "0", 3), (1, "F1", "1", 3), (2, "F1", "2", 4)]))()
+    assert [f[1] for f in frames] == ["0", "1", "2"] and ends_early is True       # the movie runs to index 4
 
 
 def test_a_well_without_usable_tracks_and_a_track_that_is_not_there_have_no_frames(monkeypatch):

@@ -239,11 +239,17 @@ def test_the_neighbours_that_touch_it_are_drawn_only_when_asked_for(world):
     card = _open(world)
     ax = card._drawn["surface"]
     assert _count(ax) == 1                                              # the cell alone
+    assert card._loaded.neighbours == () and not card._loaded.with_neighbours     # and nobody meshed what is not drawn
     card.neighbours_box.setChecked(True)
+    _until(world, lambda: card._drawn is not None and card._loaded is not None and card._loaded.with_neighbours,
+           "the neighbours were read")
     ax = card._drawn["surface"]
     assert _count(ax) == 2                                              # cell 3 touches cell 1; cell 2 and 4 do not
     card.neighbours_box.setChecked(False)
     assert _count(card._drawn["surface"]) == 1
+    loaded = card._loaded
+    card.neighbours_box.setChecked(True)                                # meshed already: drawn again, not read again
+    assert card._loaded is loaded and _count(card._drawn["surface"]) == 2
 
 
 def test_a_cell_on_the_field_edge_says_so_and_one_inside_it_does_not(world):
@@ -315,11 +321,13 @@ def test_inspect_cell_replaces_the_scatter_popup_and_back_puts_it_back(world):
 FRAMES = (("F001", "0", 1), ("F001", "1", None), ("F001", "0", 2))      # cell 1, a timepoint with no cell, cell 2
 
 
-def _tracked(world, monkeypatch):
+def _tracked(world, monkeypatch, ends_early=True):
+    """Cell 1's track is :data:`FRAMES`; returns the card and the list of the cells whose track was read from the well."""
     from review.features.cell_inspector import worker
 
-    monkeypatch.setattr(worker, "track_of", lambda _ctx, cell: (FRAMES, 0 if cell.nucleus_id == 1 else 2))
-    return _open(world)
+    reads = []
+    monkeypatch.setattr(worker, "track_of", lambda _ctx, cell: reads.append(cell.nucleus_id) or (FRAMES, ends_early))
+    return _open(world), reads
 
 
 def test_an_untracked_dataset_has_no_track_row(world):
@@ -330,18 +338,50 @@ def test_an_untracked_dataset_has_no_track_row(world):
 def test_the_track_stepper_names_a_gap_and_steps_on_to_the_next_cell_and_says_where_the_track_ends(world, monkeypatch):
     from review.core.cell_focus import focused_cell
 
-    card = _tracked(world, monkeypatch)
+    card, reads = _tracked(world, monkeypatch)
     assert card._track_row.isVisibleTo(card)
-    assert card.track_label.text() == "t 0 of 3" and not card.prev_btn.isEnabled() and card.next_btn.isEnabled()
+    assert card.track_label.text() == "Frame 1 of 3" and not card.prev_btn.isEnabled() and card.next_btn.isEnabled()
     card.next_btn.click()
     assert "No cell at t 1." in _texts(card) and "Cell 1" in _texts(card)   # a named step: the picture stays, nothing is skipped
+    assert card.track_label.text() == "Frame 2 of 3"
     assert focused_cell(world.ctx).nucleus_id == 1
     assert card.prev_btn.isEnabled()
     card.next_btn.click()
     _until(world, lambda: "Cell 2" in _texts(card), "the track's next cell was drawn")
     assert focused_cell(world.ctx).nucleus_id == 2                           # the focus is the app's: the step moved it
     assert "Track ends at t 0." in _texts(card) and "No cell at t 1." not in _texts(card)
-    assert not card.next_btn.isEnabled()
+    assert card.track_label.text() == "Frame 3 of 3" and not card.next_btn.isEnabled()
+    assert reads == [1]                                                      # the track was read once, not again per step
+
+
+def test_a_track_that_runs_to_the_movie_s_end_does_not_say_it_ends(world, monkeypatch):
+    card, _reads = _tracked(world, monkeypatch, ends_early=False)
+    card.next_btn.click()
+    card.next_btn.click()
+    _until(world, lambda: "Cell 2" in _texts(card), "the track's last cell was drawn")
+    assert not any(t.startswith("Track ends") for t in _texts(card))
+
+
+def test_a_step_onto_a_cell_that_is_gone_keeps_the_stepper_so_the_user_can_step_back(world, monkeypatch):
+    card, _reads = _tracked(world, monkeypatch)
+    import tifffile
+
+    from review.data import image_discovery as D
+    from review.data import mask_source, volume_mask
+
+    labels = _labels()
+    labels[labels == 2] = 0                                                  # the track's last cell is deleted
+    tifffile.imwrite(world.mask_path, labels, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    volume_mask.clear_edited()
+    mask_source.clear_mask_source()
+    card.next_btn.click()
+    card.next_btn.click()
+    _until(world, lambda: "no longer in the segmentation" in card.message.text(), "the gone cell was named")
+    assert card._track_row.isVisibleTo(card) and card.prev_btn.isEnabled()
+    card.prev_btn.click()
+    card.prev_btn.click()
+    _until(world, lambda: "Cell 1" in _texts(card), "the step back drew the track's first cell")
 
 
 # ── Saved Plots, the headless report and the deck's repair ──────────────────────────────────────────────────────
@@ -429,30 +469,41 @@ def test_the_decks_repair_draws_the_vector_from_the_data_and_keeps_nothing_for_a
     assert len(kept) == 1
 
 
-def test_on_a_phone_the_card_declares_its_form_fits_the_width_and_never_scrolls_sideways(world):
+def test_on_a_phone_the_card_declares_its_form_and_the_sheet_scrolls_it_with_touch_sized_buttons(world, monkeypatch):
+    """The phone form (``_card_phone``): buttons-only turning, no scroll inside the card (the sheet's is the one scroll: an
+    inner one was a 107 px sliver of the sheet), and the one-glyph buttons at least the touch floor wide. The real shell is
+    measured by ``tests/test_cell_inspector_phone.py``."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
+    from core import phone_layout
+    from ui import theme
     from widgets import form_registry
 
     card = _open(world)
     apply = form_registry.custom_apply(card)
     assert apply is not None and form_registry.adapts_on_register(card)      # the card declares a phone form where it is built
     assert not card._buttons_only
+    monkeypatch.setattr(theme, "_TOUCH_UNIT", [1.1])                         # the phone shell's unit on a 432 px phone
+    floor = round(phone_layout.TOUCH_MIN_PT * 1.1)
     apply(True)                                                             # what the phone shell does with it
     assert card._buttons_only
     assert any(t == "Drawn from the measured mask. Turn it with the buttons." for t in _texts(card))
+    assert card.scroll.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+    assert card.scroll.minimumHeight() == card.canvas.minimumHeight() > 0     # as tall as the figure: the sheet scrolls it
+    for b in (card.left_btn, card.right_btn, card.prev_btn, card.next_btn):
+        assert b.minimumWidth() == floor, b.toolTip()
     card.setParent(None)
     card.resize(390, 700)                                                   # a phone's width in points, upright
     card.show()
     QApplication.processEvents()
     assert card.minimumSizeHint().width() <= 390                            # rules out a fixed width that cannot give way (§7.10 #3)
-    hbar = card.scroll.horizontalScrollBar()
-    assert card.scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff and not hbar.isVisible()
-    assert card.canvas.width() <= card.scroll.viewport().width()            # the figure takes the width it is given, no more
-    assert card.scroll.verticalScrollBar().maximum() > 0                    # and the height is read by scrolling down
+    assert card.minimumSizeHint().height() >= card.canvas.minimumHeight()   # the card asks the sheet for the whole figure
+    assert not card.scroll.horizontalScrollBar().isVisible()
     apply(False)
     assert not card._buttons_only
+    assert card.scroll.verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded and card.scroll.minimumHeight() == 0
+    assert all(b.minimumWidth() == 0 for b in card.glyph_buttons())
 
 
 # ── the three ways in ───────────────────────────────────────────────────────────────────────────────────────────

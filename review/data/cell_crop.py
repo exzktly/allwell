@@ -77,6 +77,37 @@ def normalise(crop: np.ndarray, window: tuple[float, float]) -> np.ndarray:
     return np.nan_to_num(np.clip((a - lo) / (hi - lo), 0.0, 1.0), nan=0.0)
 
 
+def window_sentence(rule: str, channel: str) -> str:
+    """The sentence a one-cell view prints for its brightness rule (*rule* from :func:`display_window`): the Scatter popup's
+    chip and the Cell Inspector's line say the same words."""
+    if rule == AUTO_WINDOW:
+        return "Brightness: automatic for this cell (1st–99th percentile)"
+    return f"Brightness: the shared {channel} window, as in the Cell Browser and Image Table"
+
+
+def grey_with_outline(crop: np.ndarray, window, outline_mask, ink: str) -> np.ndarray:
+    """*crop* in grey against *window* (``HxWx3`` ``uint8``), with *outline_mask*'s pixels in *ink*, a ``#rrggbb`` colour (the
+    theme's ``cell_outline``, passed in: this layer reads no theme). The Scatter cell popup's picture and the Cell Inspector's
+    XY plane are both drawn by it."""
+    disp = (normalise(crop, window) * 255.0).astype(np.uint8)
+    rgb = np.stack([disp, disp, disp], axis=-1)
+    if outline_mask is not None and np.shape(outline_mask) == rgb.shape[:2]:
+        digits = str(ink).lstrip("#")
+        rgb[np.asarray(outline_mask, dtype=bool)] = [int(digits[i:i + 2], 16) for i in (0, 2, 4)]
+    return rgb
+
+
+def popup_channels(ctx) -> list[str]:
+    """The channels a one-cell view offers: the quantified ones, then the nuclear stain. The one list the Scatter cell
+    popup, the Tracking film and the Cell Inspector offer."""
+    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
+    info = ctx.state.dataset.pipeline_info or {}
+    nuclear = str(info.get("nuclear_token") or "").strip()
+    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
+        chans.append(nuclear)
+    return chans
+
+
 def outline(mask_crop: np.ndarray, nucleus_id: int) -> np.ndarray:
     """The one-pixel boundary of label *nucleus_id* inside *mask_crop* (bool)."""
     m = np.asarray(mask_crop).astype(np.int32)
@@ -134,8 +165,9 @@ def _field_stack(ctx, cache: dict, well: str, fov, tp):
     return None if ref is None else edited_stack(ctx, ref, well, fov, tp)
 
 
-def _padded(sl_y: slice, sl_x: slice, shape: tuple[int, int]) -> tuple[int, int, int, int]:
-    """:func:`bbox_for`'s padded box of an object's bounding slices."""
+def padded_box(sl_y: slice, sl_x: slice, shape: tuple[int, int]) -> tuple[int, int, int, int]:
+    """``(r0, c0, r1, c1)``: an object's bounding slices widened by :data:`CELL_PAD_PX`, clipped to *shape* (``(height,
+    width)``). The one margin a cell's crop has, in the Cell Browser, the Scatter popup and the Cell Inspector."""
     return (max(0, sl_y.start - CELL_PAD_PX), max(0, sl_x.start - CELL_PAD_PX),
             min(shape[0], sl_y.stop + CELL_PAD_PX), min(shape[1], sl_x.stop + CELL_PAD_PX))
 
@@ -163,7 +195,7 @@ def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int
         here = pages[page_no][cell - 1] if cell - 1 < len(pages[page_no]) else None
         on_plane = here is not None
         sl_y, sl_x = (here if on_plane else footprint[cell - 1][1:])
-        box = _padded(sl_y, sl_x, shape)
+        box = padded_box(sl_y, sl_x, shape)
         crop = stack[page_no][box[0]:box[2], box[1]:box[3]].copy() if cell in want else None
         sites[cell] = VolumeSite(plane, box, crop, on_plane, shape)
     return shape, sites

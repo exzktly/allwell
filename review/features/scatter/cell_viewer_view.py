@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from review.data.cell_crop import AUTO_WINDOW, display_window, normalise
+from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
 from review.data.data_loading import get_rows
 from ui import theme
 from ui import buttons
@@ -101,26 +101,6 @@ def address_from_row(ctx, well: str, row_idx: int, nuclear_id: str) -> tuple[Cel
     fov = str(row.get("fov") if row.get("fov") is not None else "").strip()
     tp = str(row.get("timepoint") if row.get("timepoint") is not None else "").strip()
     return CellAddress(well=well, fov=fov, tp=tp, nucleus_id=nid), ""
-
-
-def popup_channels(ctx) -> list[str]:
-    """The channels offered: the quantified ones, then the nuclear stain."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    info = ctx.state.dataset.pipeline_info or {}
-    nuclear = str(info.get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
-
-
-def _grey_with_outline(crop: np.ndarray, window, outline_mask) -> np.ndarray:
-    """The crop in grey against *window*, with the cell's boundary in the outline ink."""
-    disp = (normalise(crop, window) * 255.0).astype(np.uint8)
-    rgb = np.stack([disp, disp, disp], axis=-1)
-    if outline_mask is not None and np.shape(outline_mask) == rgb.shape[:2]:
-        ink = theme.Colors.cell_outline.lstrip("#")
-        rgb[np.asarray(outline_mask, dtype=bool)] = [int(ink[i:i + 2], 16) for i in (0, 2, 4)]
-    return rgb
 
 
 def measured_chips(ctx, address, channels: list[str], cache: dict | None = None) -> dict[str, str]:
@@ -421,9 +401,7 @@ class ScatterCellViewer(QWidget):
         self._lut_slider.setExtent(*((float(finite.min()), float(finite.max())) if finite.size else (None, None)))
         self._lut_slider.setValues(*window)
         chip = self._chips.get(channel, "")
-        note = ("Brightness: automatic for this cell (1st–99th percentile)"
-                if rule == AUTO_WINDOW else
-                f"Brightness: the shared {channel} window, as in the Cell Browser and Image Table")
+        note = window_sentence(rule, channel)
         missing = [f"{c}: {why}" for c, why in crops.missing.items()]
         if missing:
             note += "\nNot shown — " + "; ".join(missing)
@@ -431,7 +409,7 @@ class ScatterCellViewer(QWidget):
         if crops.note:
             note = f"{crops.note}\n{note}"
         self._window_note.setText(f"{chip}\n{note}" if chip else note)
-        rgb = np.ascontiguousarray(_grey_with_outline(crop, window, crops.outline))
+        rgb = np.ascontiguousarray(grey_with_outline(crop, window, crops.outline, theme.Colors.cell_outline))
         h, w, _ = rgb.shape
         qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         size_w = max(self._img_label.width(), _IMG_LABEL_MIN_W)

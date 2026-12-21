@@ -211,9 +211,9 @@ def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot,
     y = slider.height() // 2
     from review.features.scatter import cell_viewer_view as V
     drawn = []
-    real = V._grey_with_outline
-    monkeypatch.setattr(V, "_grey_with_outline",
-                        lambda crop, window, outline: drawn.append(tuple(window)) or real(crop, window, outline))
+    real = V.grey_with_outline
+    monkeypatch.setattr(V, "grey_with_outline",
+                        lambda crop, window, outline, ink: drawn.append(tuple(window)) or real(crop, window, outline, ink))
     qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
     qtbot.mouseMove(slider, QPoint(round(left + 0.7 * (right - left)), y))
     dragged = slider.values()

@@ -324,3 +324,14 @@ def test_the_uneven_refusal_and_the_side_views_sentence_name_the_same_planes():
     assert sv.uneven_planes(kept).endswith("keeps planes 3, 5, 8.")
     assert "(planes 3, 5, 8)" in vc.uneven_refusal(kept)
     assert sv.uneven_plane_list((1, 3, 5)) == "" and sv.uneven_planes((1, 3, 5)) == ""
+
+
+def test_a_click_is_a_press_and_release_closer_than_the_drag_distance_on_both_axes():
+    """Wrong implementations: one axis only (a vertical drag selects), ``<=`` (a move of exactly the threshold selects), or any
+    fixed number in place of the platform's distance."""
+    assert vc.is_click((10, 10), (10, 10), 10)
+    assert vc.is_click((10, 10), (19, 1), 10)
+    assert not vc.is_click((10, 10), (20, 10), 10)
+    assert not vc.is_click((10, 10), (10, 20), 10)
+    assert not vc.is_click((10, 10), (10, 0), 10)
+    assert vc.is_click((10, 10), (13, 10), 4) and not vc.is_click((10, 10), (14, 10), 4)

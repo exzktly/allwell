@@ -9231,7 +9231,7 @@ whole box over every surface inside it), at 35% in *Image and masks*; the surfac
 Under the canvas a fixed line says the picture is a rendering, not a measurement; the last frame's time is shown from the canvas's
 draw events.
 
-**Selection is the app's one focused cell.** A click (press and release within 4 px; more is a drag) casts a ray from the eye
+**Selection is the app's one focused cell.** A click (press and release closer than the platform's drag distance, `QApplication.startDragDistance`, on both axes: `volume_compute.is_click`; more is a drag) casts a ray from the eye
 through the pixel into the label volume on the CPU (`volume_compute.first_label_along`, nearest the eye first) and calls
 `cell_focus.focus_cell`; the window recolours on `focused_cell_changed` (`MeshData.set_face_colors` and `mesh_data_changed`: a
 colour upload with no mesh rebuild, `theme.Colors.accent` for the

@@ -341,6 +341,13 @@ def flat_failed_line(reason: str) -> str:
     return f"The flat-field could not be built ({reason}): the planes are drawn uncorrected."
 
 
+def is_click(start, end, distance: int) -> bool:
+    """Whether a press at *start* and a release at *end* (``(x, y)`` in the canvas's pixels) is a click, which selects a cell, rather
+    than a drag, which turns the view: both moved less than *distance*, the platform's own drag threshold
+    (``QApplication.startDragDistance``), so the window reads a click the way every other widget on that computer does."""
+    return abs(end[0] - start[0]) < distance and abs(end[1] - start[1]) < distance
+
+
 def no_channel_line(channel: str) -> str:
     return f"{channel.upper()} has no stack of two or more planes in this field."
 

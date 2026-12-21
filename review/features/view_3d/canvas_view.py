@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 
 import numpy as np
+from PySide6.QtWidgets import QApplication
 import vispy
 from vispy import scene
 from vispy.color import Colormap
@@ -20,8 +21,6 @@ from review.features.view_3d import volume_compute as vc
 
 vispy.use("pyside6")
 
-#: A press and release closer than this many pixels is a click (select a cell); anything further is a drag (turn the view).
-CLICK_PX = 4
 #: How bright the image is drawn under the surfaces in *Image and masks*: a maximum projection hides the surfaces it is drawn
 #: over, so it is drawn faint there (R18's build measurement, §1.2).
 FAINT = 0.35
@@ -177,7 +176,7 @@ class VolumeCanvas:
         if start is None or event.button != 1:
             return
         x, y = event.pos[:2]
-        if abs(x - start[0]) >= CLICK_PX or abs(y - start[1]) >= CLICK_PX:
+        if not vc.is_click(start, (x, y), QApplication.startDragDistance()):
             return                                      # a drag turned the view
         self._on_pick(self.pick(x, y))
 

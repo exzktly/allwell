@@ -795,9 +795,11 @@ def test_a_field_the_service_leaves_to_the_card_is_the_stack_s_one_field_by_the_
     ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
     raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
     tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
-    block = w.ctx.state.dataset.pipeline_info["z"]
+    # a copy: the world's z block is the module constant VOLUME, which a range written into it would carry into later tests
+    block = dict(w.ctx.state.dataset.pipeline_info["z"])
     if range_index is not None:
         block["range_index"] = range_index
+    w.ctx.state.dataset.pipeline_info = {**w.ctx.state.dataset.pipeline_info, "z": block}
     D.invalidate_decode_cache()
     _sz, sy, sx = ndi.find_objects((_labels() == 1).astype(np.uint8))[0]
     r0, c0, r1, c1 = padded_box(sy, sx, (H5, W5))
@@ -836,9 +838,11 @@ def test_the_flat_field_stage_divides_by_the_runs_one_gaussian_field_of_the_stac
     ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
     raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
     tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
-    block = w.ctx.state.dataset.pipeline_info["z"]
+    # a copy: the world's z block is the module constant VOLUME, which a range written into it would carry into later tests
+    block = dict(w.ctx.state.dataset.pipeline_info["z"])
     if range_index is not None:
         block["range_index"] = range_index
+    w.ctx.state.dataset.pipeline_info = {**w.ctx.state.dataset.pipeline_info, "z": block}
     w.ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "gaussian"}
     w.ctx.state.review_image.image_source = "flatfield"
     D.invalidate_decode_cache()

@@ -1729,6 +1729,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q202 | R17b: Batch Export side views can write thousands of figures | Before a side-views export, say "This writes N figures." and ask to continue when N > 200 | R17b | user |
 | Q203 | R30: while the inspector card is open, does it follow the app's focused cell? | It follows the focus: focusing another cell anywhere shows that cell, and the Stage, brightness and channel list update with the page | R30 | user |
 | Q204 | R30: a saved inspector picture in the PowerPoint export | The deck places the picture as saved, like every other saved plot (no redraw at export, which would block the app); the README is corrected to say so. The headless report still redraws from the current mask | R30 | user |
+| Q205 | H19: a test file's parsed tree is never cached, so each of eleven fast-lane tests parses all of tests/ itself | Coordinator's decision overnight, pending the user's confirmation (ask after 17:00Z): memory over time. It costs about +40 to +60 s of worker time spread over the shards and saves about 800 MB of peak per worker, because the observed failure was a worker OOM-killed at 8.1 GB | H19 | coordinator, to confirm |
+| Q206 | R30: the tracking editor's existing panel "cell inspector" clashes with the new Cell Inspector | Coordinator's decision overnight, pending review and the user's confirmation (ask after 17:00Z): rename the tracking editor's panel to "Cell details" and keep "Cell Inspector" for the new feature | R30 | coordinator, to confirm |
 
 ## 8b. Questions held for the user
 

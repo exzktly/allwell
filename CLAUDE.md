@@ -518,6 +518,41 @@ bracket trick drops the immediate shell but not ancestors, so it is not a fix.
 Wait on a PID (`until ! kill -0 "$PID" 2>/dev/null`) or on an artifact the job
 writes, bound the loop, and kill by PID.
 
+**Never delete another run's temp directory, and give each run its own.** pytest
+keeps every run's scratch files in a numbered directory under
+`/tmp/pytest-of-<user>/pytest-<N>`, and every run in the container — yours, a
+subagent's, a reviewer's — draws from the same numbering. When the disk filled during
+one session, a worker cleared `pytest-15*` and `pytest-16*` on the belief that they
+were all its own. Two belonged to other runs that were still going, one of them a
+reviewer's 25-minute every-page run, which went on writing into deleted files: its
+result was worthless and nothing in it said so. Three rules follow:
+
+- **Each run has its own base temp, and `scripts/test.sh` gives it one:**
+  `${TMPDIR:-/tmp}/aw-bt/<lane>-<pid>`, named on stderr; at each start it removes
+  finished runs' directories beyond the newest three and never a live run's
+  (ARCHITECTURE.md §10.4). So go through `scripts/test.sh`, never a bare `python -m
+  pytest`, which draws from the shared pool again. A `--basetemp` you pass wins:
+  never pass two runs the same one, because pytest empties it when a run starts.
+- **Never delete anything under `/tmp/pytest-of-*`**, whatever the numbers look like.
+  When the disk is full (§ *Disk space* of the environment notes), delete only
+  directories under your own scratch directory, build artifacts you made, or stale
+  worktrees you created — and check with `/proc/*/cwd` and `/proc/*/fd` that no live
+  process holds a directory before removing it.
+- **A run whose temp directory vanished is not evidence.** If a run fails on a
+  missing temp file, or overlapped someone else's cleanup, re-run it before reporting
+  its result in either direction.
+
+**Test runs share a gate, so side-by-side runs cannot run the container out of memory.**
+Agents and a coordinator once ran lanes at the same time and the kernel killed
+workers of runs that had done nothing wrong, more than once in one night.
+`scripts/test.sh` now takes a slot before it starts pytest: two runs at a time
+container-wide, a heavy run (any lane, more than one worker, or `-m ""`) takes
+both, and no run starts while less than 4 GB is free; it says on stderr when it is
+waiting. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+So never start pytest except through `scripts/test.sh`, and never set
+`ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
+mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
+
 **Keep scratch output out of the repo.** `SLOW_REPORT_DIR` and friends put JUnit
 XML wherever you point them; a `git add -A` then sweeps it into the commit, and
 adding a `.gitignore` rule afterwards cannot undo that. Read `git status` before
@@ -1082,6 +1117,42 @@ reproduce a finding before fixing it — the same rule §7.3 #3 applies to
 alongside what was fixed. Writing "declined, the module has two importers" is
 worth more than a closed row, because the next reader can tell a finding that was
 answered from one that was waved away.
+
+## 6.2 Worker rounds that converge
+
+On the Z-stack tracker, rows took four to six implement-and-review rounds each: K9 six, R17a and R32 four or more.
+Almost none of the findings were defects an earlier review had missed. Most were created by the previous round's own
+fix (the code that announced a removed criterion overwrote itself when two were removed; the fix that outlined cells
+on other planes scanned the whole label volume on the UI thread; the rewrite of a plane check broke on a strided
+volume), or by a ruling that arrived after the build had started. Each round is a build of several minutes and a
+review of several more, run one after the other, so a row that bounces five times costs an hour and a half of wall
+time for work that one careful round could have done. Four habits make a row converge in one or two rounds:
+
+1. **A worker applies a done-checklist before it reports, not the reviewer after.** Write it into every
+   implementation and fix brief:
+   - every new branch of the code has a test, and the worker shows that test failing when the branch is mutated;
+   - the fixtures are ones where right and wrong answers differ (§7.8 #2) — for this codebase that means an uneven Z
+     cut, a strided volume, two or more of whatever the code loops over, nothing selected, a missing pixel size, a
+     group mode with a stale selection — never only the even, single, happy-path input;
+   - no volume-sized or every-well work runs on the UI thread;
+   - the guard family runs as a set, with the touched files and `ruff check .`;
+   - any new user-visible string is listed in the report, so the reviewer reads it (this user has pre-approved wording, so
+     no row waits on an approval; another user may not have).
+   Without the checklist a fix brief that says "fix findings 1 to 5" is read literally: the worker fixes exactly those
+   five and never asks what its new code can break, and the second-order defect becomes the next round's finding.
+2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not
+   try and the behaviours with no test that would fail if they broke — not to stop at the blocking ones. A review
+   that reports one blocking finding per pass turns one hour of reading into four rounds of building.
+3. **A row that has bounced twice gets its next fix round from Opus, not Sonnet** — and the reviewer who found the
+   defects, which already holds the code in context, is the cheapest Opus to give it to. A fresh reviewer then checks
+   that round.
+4. **Ask the user's rulings before the build starts.** Read the spec for every decision the user must make (a wording,
+   a behaviour where two readings are defensible, a scope question) and ask them together before the worker starts.
+   A ruling that arrives mid-build is a round spent building the wrong thing.
+
+Do not hold rows that depend on an unfinished row when the caps leave workers idle. Base the dependent row on the
+unfinished row's branch head and merge its later changes in; R17b, R30 and R31 sat waiting for R17a's acceptance with
+three worker slots empty before that was corrected.
 
 ## 7. Diagnosing a wrong number
 

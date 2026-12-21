@@ -8372,3 +8372,37 @@ def test_the_real_linker_marker_guard_fires_on_each_way_to_reach_the_helper(shap
 def test_the_real_linker_marker_guard_clears_a_marked_a_helper_only_and_an_unrelated_file(body):
     from tests._real_linker_marker import unmarked_tests
     assert unmarked_tests(ast.parse(body)) == []
+
+
+def test_a_cached_parse_of_a_file_under_tests_is_seen_as_resident(monkeypatch):
+    """The residency check in ``test_the_fast_lane_stays_fast`` must be able to fail: with ``parse_source`` caching a
+    file under ``tests/`` as it did before (the predicate made false), the tree is still alive after its caller drops it,
+    and with the real predicate it is freed."""
+    import gc
+    import weakref
+    from pathlib import Path
+
+    from tests import _repo_scan
+
+    target = Path(__file__)
+
+    def survives() -> bool:
+        tree = _repo_scan.parse_source(target)
+        alive = weakref.ref(tree)
+        del tree
+        gc.collect()
+        return alive() is not None
+
+    assert survives() is False
+    monkeypatch.setattr(_repo_scan, "_is_a_test_file", lambda path: False)
+    try:
+        assert survives() is True
+    finally:
+        # Both maps hold the tree strongly: _TREES by its text, _SHARED (the walk replay) by its id.
+        held = _repo_scan._TREES.pop(target.read_text(encoding="utf-8"), None)
+        if held is not None:
+            _repo_scan._SHARED.pop(id(held), None)
+            alive = weakref.ref(held)
+            del held
+            gc.collect()
+            assert alive() is None, "this test left its tree resident"

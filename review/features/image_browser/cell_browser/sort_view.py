@@ -103,13 +103,22 @@ def cell_browser_sort_refresh(ctx) -> None:
     alongside the criteria refresh on tab show / dataset load)."""
     opts = sort_field_options(ctx)
     for combo, _dir in (ctx.runtime.cell_browser.sort_rows or []):
-        cur = combo.currentData()
-        combo.blockSignals(True)
+        refill_combo(combo, opts)
+
+
+def refill_combo(combo, options) -> None:
+    """Give a criteria or sort row's *combo* the entries *options* (``[(field, label)]``), keeping its current field,
+    with signals blocked. ``criteria_view.refresh_rows`` has removed every row whose field is not offered, so the
+    field is found; a row is never re-targeted to the first entry."""
+    cur = combo.currentData()
+    combo.blockSignals(True)
+    try:
         combo.clear()
-        for col, label in opts:
+        for col, label in options:
             combo.addItem(label, userData=col)
         if cur:
             idx = combo.findData(cur)
             if idx >= 0:
                 combo.setCurrentIndex(idx)
+    finally:
         combo.blockSignals(False)

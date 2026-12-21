@@ -77,11 +77,21 @@ def _module_name(path: str) -> str:
 def _reaches(module: str, sources: Iterable[Path], exclude: Path):
     """``consumers_of`` plus string-resolved ``lazy`` / ``_import_attr`` reads."""
     sources = list(sources)
-    users = consumers_of(module, sources, exclude=[exclude])
+    # Each source is parsed once for both reads and the trees are dropped with this call; a file under tests/ is
+    # never kept by parse_source, so reading it twice through it would parse it twice.
+    trees: dict[Path, ast.Module] = {}
+
+    def tree_of(path):
+        path = Path(path)
+        if path not in trees:
+            trees[path] = parse_source(path)
+        return trees[path]
+
+    users = consumers_of(module, sources, exclude=[exclude], parse=tree_of)
     for path in sources:
         if Path(path).resolve() == exclude.resolve():
             continue
-        for _line, target, name in lazy_targets(parse_source(path)):
+        for _line, target, name in lazy_targets(tree_of(path)):
             if target == module:
                 shown = (rel(path) if Path(path).is_relative_to(REPO_ROOT)
                          else Path(path).as_posix())

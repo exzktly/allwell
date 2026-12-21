@@ -222,8 +222,15 @@ def test_bootstrap_dialog_streams_subprocess_stdout(qtbot, tmp_path, monkeypatch
     """Substitute the real bootstrap with a tiny shim that prints three
     lines and exits cleanly. The dialog should see the lines flow into
     its log pane and end with a Complete title."""
-    shim = tmp_path / "remote_bootstrap.py"
-    shim.write_text(
+    # The dialog asks ``services.remote_runner.repo_root`` where the bootstrap
+    # script lives, so the shim goes into a scratch tree that stands in for the
+    # repository root. It must never be written over the real
+    # ``services/remote_bootstrap.py``: under xdist another worker may load that
+    # file in the same moment, and ran this test's shim (whose first
+    # ``sys.stdout.flush()`` raised in ``test_say_survives_a_nulled_stdout``).
+    fake_root = tmp_path / "repo"
+    (fake_root / "services").mkdir(parents=True)
+    (fake_root / "services" / "remote_bootstrap.py").write_text(
         "import sys, time\n"
         "for i in range(3):\n"
         "    print(f'fake bootstrap line {i}')\n"
@@ -231,15 +238,10 @@ def test_bootstrap_dialog_streams_subprocess_stdout(qtbot, tmp_path, monkeypatch
         "sys.exit(0)\n",
         encoding="utf-8",
     )
-
-    # Point the dialog at our shim by symlinking services/remote_bootstrap.py
-    # to it for the duration of the test. (The dialog resolves the path
-    # relative to its own __file__.)
-    target = Path(__file__).resolve().parent.parent / "services" / "remote_bootstrap.py"
-    backup = target.with_suffix(".py.bak")
-    target.rename(backup)
+    monkeypatch.setattr("services.remote_runner.repo_root", lambda: fake_root)
+    real = Path(__file__).resolve().parent.parent / "services" / "remote_bootstrap.py"
+    real_before = real.read_bytes()
     try:
-        target.write_text(shim.read_text(), encoding="utf-8")
         dlg = BootstrapLogDialog(parent=None, alias="testhost")
         qtbot.addWidget(dlg)
         deadline = time.monotonic() + 10
@@ -251,6 +253,4 @@ def test_bootstrap_dialog_streams_subprocess_stdout(qtbot, tmp_path, monkeypatch
         assert "fake bootstrap line 2" in text
         assert "complete" in dlg._title_lbl.text().lower()
     finally:
-        if target.exists():
-            target.unlink()
-        backup.rename(target)
+        assert real.read_bytes() == real_before, "the test touched the real bootstrap script"

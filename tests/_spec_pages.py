@@ -798,6 +798,14 @@ NOT_OFFERED_BY_THE_WALK = {
                      "tests/test_zstack_spatial3d.py flips it through the real Spatial page and reads the numbers, the "
                      "figure's note and the summary it changes, and checks when it is hidden or disabled with its reason",
     },
+    # The Playground's Side views box and its mode are offered only when the shown frame is a stack; the walk's mini
+    # dataset is 2-D.
+    "review.features.image_browser.playground.controls": {
+        spec_id: "offered only on a frame that is a Z stack, which the walk's mini dataset has not; "
+                 "tests/test_zstack_playground_side_views.py ticks the box and chooses the mode through the real page "
+                 "and reads the strips they draw, and checks the box hidden on a 2-D frame"
+        for spec_id in ("side_views", "side_mode")
+    },
     "review.features.scatter.controls": {
         spec_id: "offered only under Observations: Nanowells on a dataset with a nanowell run, which the walk's mini "
                  "dataset has not; tests/test_scatter_nanowells_subset_baseline_and_click.py and "

@@ -29,3 +29,6 @@ if broken, second-order effects of the round's new code. One complete list per r
 ## Ratchets reviewers keep missing (add to every run set)
 tests/test_hand_built_inputs_only_move_down.py, tests/test_pixel_constants_only_move_down.py, tests/test_optional_returns_declared.py,
 tests/test_deferred_imports.py, tests/test_hardcoded_tokens.py, tests/test_manual_render.py. Run them on every review, every time.
+
+## Temp directories (rule after 2026-12-21)
+Every scripts/test.sh run passes `--basetemp=<your scratch dir>/bt-<n>` (a fresh n per run). Never delete anything under /tmp/pytest-of-root: those directories belong to other workers' running tests. If the disk fills, delete only directories under your own scratch dir.

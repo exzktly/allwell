@@ -43,7 +43,9 @@ Section 6 holds the specification of each row, under the same id.
 | LT16 | The card and the dialog fit a phone | LT15 | todo | |
 | LT17 | End to end through the real runner | LT12 | done | `tests/test_track_local_end_to_end.py`, on the real runner and pipeline with the stand-in linker: `test_a_local_run_from_the_runner_tracks_its_wells` (remove the append in `_run_pipeline_thread`, red) and `test_stop_during_tracking_leaves_no_step_running` (`_signal_run` signals nothing, red: the step was alive 15 s after Stop). `make_interpreter` gained `delay_s`. By hand, 2026-12-22, on Linux (4 CPUs, no GPU) with Trackastra 0.5.3 and Torch 2.4.1: the real Analyze form offscreen, settings in a temporary folder, the interpreter saved as the local Python; the background check said ready 3.7 s and, on a second start, 4.5 s after the form was shown, with the line *Ready on this computer. Linking can be slow without an NVIDIA graphics card, so time one well before a whole plate.*; *Track cells* ticked, classical segmentation, nuclear token DAPI, greedy linking. A two-field, five-timepoint rendered movie (3 discs a field): headline *Checking local tracking…* (3.6 s), then *Complete — 1 well(s) processed*, 11.2 s in all; both fields `tracked`, 3 tracks and 15 cells each; tracking took about 5 s (10:00:40 to 10:00:44 in the run log). A search of all 14 files of the output folder, the run log, `.gz` and `.zip` members included, found neither the environment's folder, its base installation's, nor `--track_python`. Seen on the way: Trackastra's own lines, tqdm bars included, go into the run log, and one of them names the weights folder. |
 | LT18 | The manual, ARCHITECTURE.md and the remaining wording | LT1–LT17 | todo | |
-| LT19 | Checked by hand on Windows and on an Apple Silicon Mac | LT18 | todo | needs those computers; no container can close it |
+| LT20 | Review findings in the services and the pipeline | LT17 | doing | |
+| LT21 | Review findings in the dialog, the card and the form | LT16, LT20 | todo | |
+| LT19 | Checked by hand on Windows and on an Apple Silicon Mac | LT18, LT20, LT21 | todo | needs those computers; no container can close it |
 
 **Order.** One worker takes the rows from top to bottom. With several workers,
 these groups share no file and may run side by side: {LT1 → LT2 → LT3}, LT4,
@@ -1290,6 +1292,95 @@ On each, once from source and once from a built app:
 6. Time one well of a real, dense movie and record it here.
 7. On the Mac, confirm the built app still passes its signature check after a
    tracked run, and that `tracking_code/` is where `step_code_dir()` looks.
+8. In the built Windows app, confirm the readiness check and a tracked run load
+   Torch from the tracking environment and no DLL from the app's own folder (LT20,
+   item 3); Process Explorer lists the DLLs of `python.exe`.
+9. On an Apple Silicon Mac, start the app's Python under Rosetta if one is at hand
+   and see whether a universal Python is wrongly refused as `wrong_arch`. This was
+   raised by the review from reading alone.
+
+### LT20. Review findings in the services and the pipeline
+
+An independent review of `625a758..762d070` found these. Reproduce each one first,
+then fix it with a test seen red without the fix. Each item gets its own sentence
+in the row's evidence, and an item that proves to be no defect is recorded as
+declined with what was measured.
+
+1. **A complete, read-only weights folder must work.** `--fetch_weights`
+   (`pipeline/tracking.py`, the lock taken around the fetch) fails with
+   `OSError [Errno 30] … .fetch.lock` where commit `625a758` printed both hashes and
+   exited 0; the remote bootstrap runs the same command. Look at what is present
+   first and take the lock only when a model has to be fetched, looking again once
+   it is held. A folder that is incomplete and cannot be written still fails, with
+   a sentence naming the folder. The printed lines of a complete folder stay byte
+   for byte what `625a758` printed.
+2. **The interpreter's path stays out of the queue's saved file.** A refusal's
+   message is stored in `job_queue.json`, and several facts in
+   `services/tracking_env.py` contain `{path}`. The refusal of a run says the same
+   fact without the path (*the chosen Python* in its place); the card and the
+   dialog keep the path, which is where it helps. Test every problem code whose
+   fact holds a path, through the queue's saved file.
+3. **A frozen Windows app must not lend its DLL folder.** PyInstaller's bootloader
+   calls `SetDllDirectoryW(<app folder>)` and child processes inherit it. Around
+   the start of the other Python, in both the check (`_stream`) and the step
+   (`_run_step`), call `kernel32.SetDllDirectoryW(None)` and put the app's folder
+   back afterwards, whatever happens, under one lock shared by all callers. One
+   helper in `util/foreign_python.py`, a no-op unless frozen and on Windows; tested
+   on a stand-in `kernel32`, for the order of the calls, a start that raises, and
+   two threads.
+4. **A run stopped during the check ends as stopped.** The runner logs `[stopped]`
+   but sends no `stopped` event, so the dashboard keeps *Checking local tracking…*.
+   Send the event the other stops send, here and in the same shape just above it,
+   for a stop while the input is being resolved.
+5. **The check ends with the app.** `pipeline/tracking_check.py` never watches its
+   launcher as the step does (`exit_with_launcher`), so an import that hangs stays
+   for good once the app has gone. Give the check the launcher's process id and the
+   same watch. Its output protocol does not change.
+6. **A truncated model is not ready.** `check_local_tracking` answers from the
+   files' existence. Compare each file with the size, or whatever the staged fetch
+   records, that says it is whole, without loading it or hashing it; a model that
+   does not match is not present, so the existing *Download and test* path repairs
+   it. If nothing recorded says how large a file should be, record it at the fetch,
+   and a folder without such a record is taken as it is today.
+7. **A run is refused before its input is worked on.** The runner's check comes
+   after input resolution, which can group a whole folder of loose TIFs into zips.
+   Move the check ahead of it if nothing it needs comes from that work; if something
+   does, leave the order and write down here what it is. A run that has nothing to
+   do must not become a refused one: check what happens today and keep it.
+8. **Waiting for another download is said.** A fetch that has to wait for the lock
+   prints one line saying that another download is going, then waits.
+
+Declined by the coordinator: checking once for several queued jobs. The Python can
+change between jobs, and four seconds a job is small beside a tracked run.
+
+### LT21. Review findings in the dialog, the card and the form
+
+The same rules as LT20.
+
+1. **Closing during a check keeps the path.** The path is saved when its check
+   answers, so *Close* during the check, or a *Close* that itself commits typed
+   text, loses it without a word. When the dialog ends while a path that passed
+   `static_problem` is still being checked, save it; `changed` is then true and the
+   form's own check says what is wrong with it. *Cancel* during a download changes
+   nothing about this.
+2. **A pasted path is noticed.** The field commits only on Enter or on leaving it,
+   so after a paste the dialog still says *Choose the Python in step 2.* When the
+   text has been still for 600 ms and names something that passes `static_problem`,
+   commit it. When it does not, commit nothing, so that no error appears while
+   somebody types, and let the status line read `Press Enter to check this Python.`
+   Enter and leaving the field behave as they do now. A commit of this kind must
+   not move the cursor or change the text under it.
+3. **The card follows what the dialog found.** When a check in the dialog finds that
+   the path already saved cannot be used, whatever the code and static problems
+   included, `changed` is true and the form checks again.
+4. **The card follows a refused run.** When the runner refuses a run because of the
+   local tracking check, the form checks this computer again, so that *Track cells*
+   does not say *Ready on this computer* beside a refusal that sends the person
+   there.
+5. **A build without the Tracking feature gives advice it can take.** A queued or
+   resumed tracked job there is refused with a sentence naming *Track cells*, which
+   that build does not have. It says `This build of All-Well cannot track cells on
+   this computer. Choose a remote host.` instead.
 
 ---
 

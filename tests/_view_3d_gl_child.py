@@ -169,9 +169,10 @@ def test_a_click_on_a_cell_focuses_the_one_nearest_the_eye_and_paints_it_the_acc
 
 
 def test_a_click_passes_through_a_cell_that_is_not_drawn(volume_world):
-    """Cell 2 is in no CSV row, so it is excluded and has no surface; it lies above and below cell 1 on one column, so whichever
-    way the camera looks it is the nearer. A click there selects cell 1, the one on the screen, and a click on a column where only
-    cell 2 is selects nothing."""
+    """Cell 2 is excluded (deleted by hand, as the Delete cell tool does: an inclusion override), so it has no surface; it lies
+    above and below cell 1 on one column, so whichever way the camera looks it is the nearer. A click there selects cell 1, the one
+    on the screen, and a click on a column where only cell 2 is selects nothing. (A cell with no CSV row is not excluded: the app
+    includes it, so the exclusion has to be stated.)"""
     import tifffile
 
     from review.data import image_discovery as D
@@ -183,8 +184,15 @@ def test_a_click_passes_through_a_cell_that_is_not_drawn(volume_world):
     labels[4, 15:25, 20:32] = 2
     labels[0:5, 2:8, 2:8] = 2                             # a column of cell 2 alone
     tifffile.imwrite(w.mask_path, labels, photometric="minisblack", metadata={"axes": "ZYX"})
+    csv = w.mask_path.parent / "A01.csv"
+    csv.write_text("well,fov,timepoint,timepoint_hours,channel,nucleus_id,area_px,gfp_mean_intensity\n"
+                   "A01,F001,0,0.0,gfp,1,120,25.0\nA01,F001,0,0.0,gfp,2,48,25.0\n")
     D.invalidate_decode_cache()
-    w.ctx.state.review_image.clear_caches()
+    w.ctx.state.repo.load_well("A01", csv)
+    ri = w.ctx.state.review_image
+    ri.clear_caches()
+    w.ctx.runtime.review.included_overrides = {("A01", "F001", "0", "2"): 0}
+    ri.override_version += 1
     w.refresh()
     win = _open(w)
     assert win.prepared.meshes.drawn == (1,)

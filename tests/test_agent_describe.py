@@ -186,3 +186,11 @@ def test_nanowell_choices_are_the_saved_ones(ctx):
     assert describe(ctx)["nanowells"] == {"saved_subsets": rows, "active_subset": rows[1], "baseline": "tp:24h"}
     st.subset = Subset((Condition("ring", "le", 3),)).validated()
     assert describe(ctx)["nanowells"]["active_subset"] == {"name": None, "conditions": "Ring (steps from the centre) ≤3"}
+
+
+def test_a_build_without_the_nanowells_page_does_not_say_there_are_no_subsets(ctx, monkeypatch):
+    ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "nanowell": {"scheme_version": 1}}
+    query = type(ctx.features).query
+    monkeypatch.setattr(type(ctx.features), "query", lambda self, key, *a, default=None: (
+        default if key.startswith("nanowell.") else query(self, key, *a, default=default)))
+    assert describe(ctx)["nanowells"] == {"saved_subsets": None, "active_subset": None, "baseline": None}

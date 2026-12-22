@@ -206,7 +206,8 @@ def _nanowells(ctx) -> dict | None:
         return None
     choices = ctx.features.query("nanowell.scope_choices", ctx, default=None)
     if choices is None:
-        return {"saved_subsets": [], "active_subset": None, "baseline": None}
+        # A build without the Nanowells page cannot read them, which is not the same as there being none.
+        return {"saved_subsets": None, "active_subset": None, "baseline": None}
     saved = [{"name": r["name"], "conditions": _conditions(r["text"])}
              for r in ctx.features.query("nanowell.saved_subsets", ctx, default=None) or []]
     key = choices["subset"]

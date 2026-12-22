@@ -29,7 +29,7 @@ written against `origin/main` before any code.
 | D2 | Resume, cancel, progress, disk check | `util/public_data.py` | D1 | Range, restart, cancel and low-disk tests, each mutated | open |
 | D3 | Synthetic renderer and answers | `datasets/demo_data/synthetic_compute.py` | — | `test_demo_synthetic.py` with a real pipeline run; profile mutation goes red | open |
 | D4 | Result checker | `check_compute.py`, `demo.json` schema | D3 | `test_demo_check.py`, including the not-run case | open |
-| D5 | Hand-off names its source | `datasets/tab.py:645`, `allwell.py:2082/~2160`, `test_only_wells_handoff.py` | — | Dashboard text test; mutation | open |
+| D5 | Hand-off names its source | `datasets/tab.py:645`, `allwell.py:2082/~2160`, `test_only_wells_handoff.py` | — | `tests/test_handoff_settings_source.py` (real `DatasetsTab` + `AnalyzeTab`, both sources, settings key by key, not-loaded case); six mutations each red: forwarding dropped in `datasets/tab.py`, dropped before `_announce_analyze_handoff`, source ignored, default wording changed, source overriding "NOT loaded", one settings key dropped | done |
 | D6 | CHO and tubhiswt prepare steps | `demo_data_compute.py` (`prepare_cho`, `stamp_scale`, `prepare_tubhiswt`) with injected converters | D1 | `test_demo_prepare_cho.py`; tubhiswt with a fake OME | open |
 | D7 | Presets measured on real data | `catalogue.py` presets and expected values; `test_demo_public.py` (public-data lane) | D6 | Measured counts recorded; CHO ±1 asserted; tubhiswt seeding decided | open |
 | D8 | The Sample Data page | `controller.py`, `worker.py`, `view.py`, `_Feature` line, `help_topics`, isolation-test roster | D2–D6 | `test_demo_handoff.py` (real constructor), `test_demo_page_buttons.py`, every-page phone fit | open |

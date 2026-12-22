@@ -2082,7 +2082,7 @@ class AllWellApp(QMainWindow):
     def _open_dataset_in_analyze(
         self, dataset_path: Path, pipeline_info: dict | None = None,
         *, incremental: bool = False, force_wells: list[str] | None = None,
-        only_wells: list[str] | None = None,
+        only_wells: list[str] | None = None, settings_source: str = "",
     ) -> None:
         """Point the Analyze pane at a dataset folder and switch to it.
 
@@ -2113,6 +2113,10 @@ class AllWellApp(QMainWindow):
         a section that is folded by default. A correct handoff therefore looked exactly like
         landing on an untouched Analyze tab. So the section is unfolded and the
         run dashboard states what was set up, naming the dataset.
+
+        *settings_source* says where *pipeline_info* came from when a caller made
+        it (a sample dataset's suggested settings) rather than reading the
+        dataset's sidecar; empty means the sidecar.
         """
         if self._analyze is None:
             return
@@ -2155,11 +2159,13 @@ class AllWellApp(QMainWindow):
         if callable(refresh):
             refresh()
         self._announce_analyze_handoff(
-            dataset_path, bool(pipeline_info), incremental, forced, only)
+            dataset_path, bool(pipeline_info), incremental, forced, only,
+            settings_source=settings_source)
 
     def _announce_analyze_handoff(
         self, dataset_path: Path, applied_settings: bool, incremental: bool,
         force_wells: list[str] | None = None, only_wells: list[str] | None = None,
+        *, settings_source: str = "",
     ) -> None:
         """State on the Analyze dashboard what the handoff just configured.
 
@@ -2169,8 +2175,10 @@ class AllWellApp(QMainWindow):
         form holding whatever was in it before.
         """
         bits = [f"Opened {dataset_path.name}"]
+        loaded = (f"settings filled from {settings_source}" if settings_source
+                  else "settings loaded from its pipeline_info.json")
         bits.append(
-            "settings loaded from its pipeline_info.json" if applied_settings
+            loaded if applied_settings
             else "settings NOT loaded — check the schema, channel tokens and "
                  "CSV prefix before running"
         )

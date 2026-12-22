@@ -152,7 +152,7 @@ def test_the_datasets_tab_forwards_the_subset(qtbot, tmp_path):
     calls: dict = {}
 
     def _open(path, info=None, *, incremental=False, force_wells=None,
-              only_wells=None):
+              only_wells=None, settings_source=""):
         calls["only"] = only_wells
 
     tab = DatasetsTab(on_open_in_analyze=_open)

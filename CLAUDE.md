@@ -608,10 +608,11 @@ each with its guard):
    holds plates and wells.
 
 ```
-── entry points (the four commands a person runs) ──
+── entry points (the commands a person runs or names) ──
 allwell.py              app entry + title-bar shell (Review / Analyze / Datasets)
 process_microscopy.py   pipeline orchestrator + CLI (Qt-free, self-sufficient)
 allwell_report.py       headless report: draw a dataset's saved plots, no window
+allwell_agent.py        headless worker for an AI agent: JSON lines on stdin / stdout
 all_well_launcher.py    the module PyInstaller boots (+ --run-pipeline / --run-zipper
                         / --run-bootstrap / --run-report dispatch)
 

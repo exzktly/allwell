@@ -7,7 +7,7 @@ with none saved is drawn without one (``CellGatingState.starting_cutoffs``).
 
 from __future__ import annotations
 
-from review.core.channel_state_controller import get_thresh_frac_on
+from review.core.channel_state_controller import on_cutoff_for_column
 from review.core.population_band import population_line, qc_params
 from review.domain.gating_state import CUT_SYMBOL, resolve_gate_key
 from review.domain.stats_compute import _thresh_on_col
@@ -27,7 +27,7 @@ _SWITCHES = (("exclude_flagged_fields", "Fields the run flagged are left out."),
 def on_cutoff_of(ctx, channel: str) -> float | None:
     """The ON cutoff saved for *channel*, or ``None`` when this dataset has none."""
     cg = ctx.state.cell_gating
-    return float(get_thresh_frac_on(ctx, channel)) if resolve_gate_key(cg, channel) in cg.thresh_frac_on else None
+    return float(on_cutoff_for_column(ctx, f"{channel}_mean_intensity", channel=channel)) if resolve_gate_key(cg, channel) in cg.thresh_frac_on else None
 
 
 def in_force(ctx, block: dict, channel: str) -> dict:

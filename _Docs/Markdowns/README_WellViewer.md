@@ -7541,7 +7541,7 @@ A nanowell dataset also opens in every other Review tab, which read it like this
     axis is a fold change, and — with a Subset — says that gate percentages are of the subset's nanowells; the
     subset itself is named at the figure's top left, as on this page's own figures. Its
     **Subset** and **Baseline** pickers are this page's own two settings: pick a saved subset (or *All
-    nanowells*) or the timepoint fold changes are measured from, and this page changes with it. Click a nanowell's
+    nanowells*, or the default) or the timepoint fold changes are measured from, and this page changes with it. Click a nanowell's
     point to open it here, selected, at that point's timepoint; hovering names it. Its
     Appearance tab works as on the cell scatter: **X log** / **Y log** (on by default for each nanowell, as for
     each cell, drawn as log(value + 1) so an empty nanowell's zero stays on the axis), the **Log base**, and the
@@ -7723,7 +7723,11 @@ the sentence names it.
   against it. Under a named timepoint, a well that was never imaged at it has no fold change (the figure counts its
   nanowells as excluded, "baseline timepoint not in this well") rather than one measured from another timepoint.
   The occupancy colors and *Starting cells* use the count at the same baseline.
-- **Subset** — which nanowells every view uses. The quick choices keep the nanowells that held a given number of
+- **Subset** — which nanowells every view uses. A dataset opens with **Default (ring ≤21, starting cells ≥6)**: the
+  nanowells within 21 lattice steps of the central one that held more than 5 cells at the Baseline. Add conditions to it
+  in the editor, or choose *All nanowells* to use every one; for clonality or single cells you must change it, because it
+  leaves out every nanowell that started with 1 to 5 cells. A dataset whose page settings were already saved keeps the
+  subset it had. The other quick choices keep the nanowells that held a given number of
   cells at the Baseline: *All nanowells*, *Starting cells ≥1 (occupied)*, *1 (single cell)*, *1–2* and *≥2*.
   *Custom subset…* or the **Conditions** row beside the list (it reads how many conditions the subset has) opens
   the subset editor as a page of the inspector — beside the figure at a desk, in the ⚙ Controls sheet on a phone —
@@ -10652,7 +10656,7 @@ drawn as Cell count because the channel has no site intensities carries no
 fraction responding, since its number was set for the other metric. A group's replicate sets are drawn as sets and its single wells on their
 own, as on the page. A well excluded on the Nanowells page with **Exclude** is still drawn when its group holds
 it: that exclusion is the page's own, so take the well out of the group to leave it out of the export. A well of
-the group with no nanowell table is named on the figure and gets its own row in the CSV; a group with none at all is skipped and
+the group with no nanowell table is named on the figure and gets its own row in the CSV, as does a well none of whose nanowells is in the Subset; a group with none at all is skipped and
 the run says so. Saved Plots records made by this mode restore the Nanowells page
 to the figure's view and metric.
 

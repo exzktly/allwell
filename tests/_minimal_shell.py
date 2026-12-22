@@ -104,6 +104,11 @@ def load_dataset(ctx, path: Path) -> None:
     ds.rebuild_timepoints()
     ds.rebuild_fovs()
     recalculate_threshold(ctx)
+    # The Nanowells page's saved settings, as the application's load reads them: its Subset has a default that a dataset
+    # saved with *All nanowells* does not take.
+    from review.persistence import nanowell
+
+    nanowell.load_from_data_dir(ctx)
 
 
 def build_page(qtbot, name: str, dataset: Path | None = None, *, size=(1400, 900)):

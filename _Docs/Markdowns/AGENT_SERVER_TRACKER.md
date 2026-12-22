@@ -15,11 +15,11 @@ as its code. Section 4 specifies each row under the same id.
 | Row | Item | Needs | State | Evidence / notes |
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
-| AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | todo | |
+| AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
 | AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | todo | |
-| AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | todo | |
-| AG4 | Draw the six plots, answering with what was drawn | AG0 | todo | |
-| AG5 | Compare groups with a named test | AG0 | todo | |
+| AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
+| AG4 | Draw the six plots, answering with what was drawn | AG0 | doing | |
+| AG5 | Compare groups with a named test | AG0 | doing | |
 | AG6 | Show a field's image with its cell outlines | AG0 | todo | |
 | AG7 | A dataset open in the app at the same time | AG1 | todo | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
@@ -28,6 +28,12 @@ as its code. Section 4 specifies each row under the same id.
 | AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | todo | ruling R7 |
+| AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
+| AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | doing | target workflow, step 1 |
+| AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG2, AG16 | todo | target workflow, step 2 |
+| AG18 | Read a plate map file into labels, sample variables and replicate groups | AG11 | todo | target workflow, step 4; the app has no plate map file reader |
+| AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |
+| AG20 | The target workflow end to end | AG10, AG14, AG16 to AG19 | todo | section 6 |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -60,7 +66,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R4 | May an agent overwrite existing results? | Yes, with the person's approval, which names what will be overwritten. **Raw input files are never overwritten, approved or not.** Ruled by the user. |
 | R5 | Where may an agent start runs? | On this computer, on a remote host and through Slurm. Ruled by the user. |
 | R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
-| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. **The assistant's reading, not ruled:** it is a default for the agent, not a change to the app's page; a subset the request names comes first, then one active on the dataset, then this. |
+| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. They are also the app's own default, on the Nanowells page and wherever its Subset is used (AG15). Ruled by the user. **The assistant's reading, not ruled:** a dataset whose page settings were already saved keeps them, so no figure already made changes; and the agent lifts the base rules only when the person asks for that outright, which the answer then says. |
 
 ## 4. Specification
 
@@ -180,18 +186,71 @@ dataset to detect; if not, add one that a crash cannot leave stale.
 
 Groups may be added, changed and removed. The answer gives the groups before and after, so a change can be put back.
 
+### AG18. The plate map file
+
+The user's plate maps are Excel workbooks or tab- or comma-delimited text files (stated by the user; no example seen
+yet). Both layouts are read: a plate grid (rows A to H, columns 1 to 12, one grid per variable, on one sheet or
+several) and a list with one row per well and a column per variable. The layout is recognised from the content, not
+from the file's extension.
+
+- The reader is Qt-free and knows nothing of agents, so the app can offer the same import later.
+- Excel needs a new dependency: no requirements file names `openpyxl` or another reader. Pin it against the app's
+  numpy and pandas, add it to the frozen build, and keep it out of `requirements-remote.txt`.
+- Reading changes nothing. The answer is what was understood: the layout, the variables, each well's values, the
+  replicate groups that would be made, and every cell, well name or sheet that was not used, with the reason. Groups are
+  made by a second request, once the person has seen it.
+- An empty cell is "not stated", never zero and never a group of its own. Wells in the map but not in the dataset, and
+  the reverse, are listed. Two different values for one well are refused, naming both.
+- Excel hazards each get a fixture: merged cells, formulas (the stored value is read), numbers stored as text, `A1`
+  beside `A01`, a title row above the grid, and a dose Excel turned into a date.
+
+### AG16. Convert CZI files
+
+Two steps, so the person approves what will be written before anything is. All of it reuses `datasets/czi_import`
+(`read_source`, `resolved_params`, `plan_conversion`, `destination_problem`, `apply.convert`) and none of it copies it.
+
+- **`plan_conversion`** (worker method): a folder or `.czi` file, a destination, and optional settings named as
+  `ConversionParams` names them. It writes nothing. It answers with the wells, fields, channels, timepoints and planes
+  found, the destination and what is already in it, what a run would write and roughly how large against the free disk,
+  every warning the converter page would show, and a `plan_id`. The id is a digest of the resolved settings, the
+  destination and each source file's path, size and modification time.
+- **`start_conversion`** takes the plan's inputs and its `plan_id`. It works the plan out again and refuses when the id
+  differs, naming what changed, so what runs is what was approved. The approval itself is asked by the MCP server.
+- **Questions, not guesses.** Wells the files do not name, a Z stack nobody chose a treatment for, and files that
+  disagree are returned under `needs_an_answer`, each with the setting that answers it. `start_conversion` refuses while
+  any is open.
+- **The raw files are never written.** A destination that is, or is inside, or holds a source file or its folder's own
+  images is judged by the resolved path (links followed) before `destination_problem` is asked. A destination beside the
+  sources, which the app allows, stays allowed. The test hashes every source file before and after.
+- **Jobs.** A conversion runs for minutes to hours, so it is a process of its own, not a call the worker blocks on. Build
+  the smallest shared thing AG10 can use too: start, status, stop, with the state on disk under the worker's state
+  folder, so a restarted worker still finds a running job. Status gives the state, wells done of total, the last log
+  lines, and at the end the app's own summary, with any shortfall as a field of its own and never only inside the text.
+  A process that died without a result is `died`, never `running` or `done`. Check a pid together with its start time,
+  since pids are reused. Stop asks the conversion to cancel through `is_cancelled` before anything harsher; what is left
+  resumes, as in the app.
+- A finished conversion answers with the folder to analyse and the channel tokens as the files name them. Linking that to
+  a run is AG10 and AG17.
+
 ### AG14. Nanowells
 
 The Nanowells page's figures and tests, answering as AG4 and AG5 do. The Subset and the Baseline in force are part of
-every answer, with how many nanowells were kept, were outside, and had no value (`subset_compute.apply`), and whether
-the subset was the request's, the dataset's or the default. The timepoint the starting count is read at is stated; a
+every answer, with how many nanowells were kept, were outside, and had no value (`subset_compute.apply`), and which
+rules are the base ones (R7), which came from the dataset's active subset and which from the request. The timepoint the starting count is read at is stated; a
 request that names none uses the earliest. Build the Subset from `Condition` objects and
 `validated()`, which raises: `subset_compute.restore` drops a condition it cannot read, so a misspelled key there keeps
 every nanowell without a word. The test's fixture has nanowells at rings 21 and 22 and at 5 and 6 cells.
 
+Added rules narrow the base ones. A `Subset` holds one flat list with one `match`, so an added subset that matches *any*
+cannot be appended to the base conditions: that would let a nanowell in at ring 30. Keep the nanowells inside the base
+subset and inside the added one, evaluated separately, and test it with an added *any* subset.
+
 ### AG8, AG9, AG12 and AG13
 
 Specified in outline by the row table; each gets its section here before it is built.
+
+AG8 also adds the CI job for `tests/test_agent_mcp_server.py`: Python 3.11, `requirements-agent.txt` with pytest, no Qt, run when
+`agent/**`, `requirements-agent.txt` or an agent test changes, and a variable that turns its skip into a failure.
 
 ## 5. How the rows are built
 
@@ -206,3 +265,19 @@ next unblocked row. Rounds follow CLAUDE.md §6.2: the done-checklist below is a
 4. The guard family passes as a set, then the branch's own fast-lane selection (`scripts/test.sh`, no arguments), and
    `ruff check .`.
 5. New user-visible strings are listed in the report.
+
+## 6. The target workflow
+
+What the user wants to be able to say to an agent, in the user's order. AG20 is done when one agent session does all of it.
+
+1. Given a set of CZI files, convert them (`datasets/czi_import`: `plan_conversion`, then `apply.convert`).
+2. Link the converted dataset to an analysis run (the job queue's chain, `services.job_queue.ChainLink`). Told that it is
+   a nanowell plate, fill in the settings: the phase channel to segment on, and the DAPI, Cy5 or GFP channels to measure.
+3. Run it through Slurm on the connection already set up, follow it, and fetch the results.
+4. Open the dataset, and read the plate map file named at the start into replicate groups.
+5. Run the nanowell exceedance test (Statistics, *Rare responders*) and draw the treatments as beeswarms.
+6. Save both to Saved Plots and write them out as a PDF report.
+
+Where it must stop and ask rather than guess: a plate format it was not told and cannot read, a channel whose role is
+unclear, a plate map cell it cannot read, which group is the control, and a timepoint whose array could not be
+addressed (the anchor is set by eye). The exceedance test gives a group p-value from 3 control and 2 treatment wells.

@@ -104,6 +104,18 @@ ALLOWED: dict[str, str] = {
     "review/runtime_app.py":
         "`teardown_review_pane` is the pane's own shutdown, called by the shell "
         "that built it.",
+    "review/core/headless_session.py":
+        "`allwell_agent.py` drives the Review pane with no event loop and no "
+        "person, and this is the pane's half of that: finishing what a load "
+        "started and resetting its view. It imports Review's background jobs "
+        "and persistence, so it cannot travel.",
+    "review/data/dataset_layout.py":
+        "`allwell_agent.py` asks which folder a load will open, to check the "
+        "load opened it. The layout rule is the Review loader's own.",
+    "review/features/registry.py":
+        "`allwell_agent.py` reads which `agent.*` services this build has "
+        "before the app exists, for the list its first line gives. The "
+        "registry is the sole assembly point for Review's features.",
 }
 
 

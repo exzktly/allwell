@@ -1,0 +1,119 @@
+"""A stand-in for ``allwell_agent.py`` that speaks ``agent.protocol`` and misbehaves on request.
+
+    python _fake_agent_worker.py <journal> <hello> [anything the server appends]
+
+It writes ``start <pid>`` and then each request line it reads to *journal*, so a test asserts on what really reached the
+worker. *hello* picks how it greets; after that a request picks its own fate: the ``channel`` of a request about the open
+dataset, or the last part of ``open_dataset``'s path. Values are chosen to be told apart: every answer carries the
+dataset that is open and a count of the requests this process has answered.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from agent import protocol  # noqa: E402
+from agent.protocol import FAILED, METHODS, PROTOCOL_VERSION, REFUSED  # noqa: E402
+
+
+def say(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+
+def note(journal: Path, text: str) -> int:
+    """Append a line; answer how many workers have started so far."""
+    with journal.open("a", encoding="utf-8") as fh:
+        fh.write(text.rstrip("\n") + "\n")
+    return sum(line.startswith("start ") for line in journal.read_text(encoding="utf-8").splitlines())
+
+
+def greet(how: str) -> None:
+    if how == "silent":
+        time.sleep(60)
+    elif how == "exit":
+        sys.exit(4)
+    elif how == "garbage":
+        say("Traceback (most recent call last):\n")
+    elif how == "other-protocol":
+        say(json.dumps({"hello": {"protocol": PROTOCOL_VERSION + 6, "app_version": "0", "methods": []}}) + "\n")
+    elif how == "no-hello":
+        say(json.dumps({"id": 1, "ok": True, "result": {}}) + "\n")
+    elif how == "few":
+        say(protocol.hello("9.8.7", ["open_dataset", "describe_dataset", "shutdown"]))
+    else:
+        say(protocol.hello("9.8.7", METHODS))
+
+
+def main() -> None:
+    journal, how = Path(sys.argv[1]), sys.argv[2]
+    starts = note(journal, f"start {os.getpid()}")
+    print("the fake worker's log line", file=sys.stderr, flush=True)
+    greet(how)
+    opened, answered = None, 0
+    for line in sys.stdin:
+        note(journal, line)
+        request = protocol.decode_request(line)
+        if request.method == "shutdown":
+            note(journal, "left politely")
+            return
+        fate = getattr(request.params, "channel", "")
+        if request.method == "open_dataset":
+            fate = Path(request.params.path).name
+            opened = None
+            if fate == "opens-once" and starts > 1:
+                fate = "refuse"
+            if fate == "opens-once-then-kills" and starts > 1:
+                fate = "die"
+        if fate == "hang":
+            time.sleep(60)
+        elif fate == "slow":
+            time.sleep(0.8)
+        elif fate == "die":
+            sys.exit(3)
+        elif fate in ("die-leaving-a-child", "die-leaving-a-quiet-child"):
+            # The first holds this process's standard output open after it; the second does not.
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                     stdout=subprocess.DEVNULL if "quiet" in fate else None)
+            note(journal, f"child {child.pid}")
+            os._exit(3)
+        elif fate == "half-a-line":
+            say('{"id": ')
+            sys.exit(5)
+        elif fate == "garbage":
+            say("QPainter::begin: Paint device returned engine == 0\n")
+            continue
+        elif fate == "wrong-id":
+            say(protocol.encode_result(request.id + 40, {"open": "somebody else's answer"}))
+            continue
+        elif fate == "neither":
+            say(json.dumps({"id": request.id, "ok": True}) + "\n")
+            continue
+        elif fate == "refuse":
+            say(protocol.encode_error(request.id, REFUSED, "Unknown channel 'refuse'.", ["gfp", "rfp"]))
+            continue
+        elif fate == "crash":
+            say(protocol.encode_error(request.id, FAILED, "KeyError: 'gfp'"))
+            continue
+        if request.method == "open_dataset":
+            opened = request.params.path
+        answered += 1
+        result = {"open": opened, "answered": answered, "undefined": None}
+        if request.method in ("draw_plot", "field_image") and fate != "no-picture":
+            result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
+        say(protocol.encode_result(request.id, result))
+        if fate == "then-exit":
+            sys.exit(6)
+        if fate == "then-garbage":
+            say("a stray line\n")
+
+
+if __name__ == "__main__":
+    main()

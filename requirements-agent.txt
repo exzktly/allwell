@@ -1,0 +1,12 @@
+# requirements-agent.txt
+# ----------------------
+# The MCP server's own environment (agent/mcp_server/), which an AI agent's client starts. Not All-Well's: `mcp` needs
+# typing-extensions 4.13 or later, and TensorFlow 2.13, which All-Well pins, needs one below 4.6. Python 3.11 or later.
+#
+#   python3.11 -m venv ~/allwell-agent && ~/allwell-agent/bin/pip install -r requirements-agent.txt
+#
+# At the repository root because every requirements file for an environment that runs All-Well's code is. The tests that
+# need `mcp` skip without it; ARCHITECTURE.md §6c says how to run them.
+mcp==2.4.0
+# Imported directly by agent/mcp_server/server.py, so not left to what mcp happens to bring.
+pydantic>=2.12,<3

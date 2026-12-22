@@ -176,6 +176,9 @@ class GatingWorker(QThread):
         #: frames may go ahead (``_gating_pass_writing``), even though the
         #: thread itself is still unwinding.
         self.ended = False
+        #: Why the pass failed, or ``""``. Kept beside the ``failed`` signal for a caller that asks once the pass is
+        #: over and may have connected too late to hear it (``allwell_agent.py``).
+        self.error = ""
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -189,6 +192,7 @@ class GatingWorker(QThread):
             self._run_inner()
         except Exception as exc:
             logger.exception("gating worker failed")
+            self.error = str(exc) or type(exc).__name__
             self.ended = True
             self.failed.emit(str(exc))
 

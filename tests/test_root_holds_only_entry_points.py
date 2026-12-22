@@ -82,6 +82,11 @@ ROOT_MODULES = {
         "launcher's `--run-report` dispatch. A root module rather than one in "
         "`review/` because it constructs the Review pane, which only the shell "
         "may do (`test_nothing_imports_reviewapp_at_runtime`)",
+    "allwell_agent.py":
+        "entry point — the headless worker an AI agent works through (`python "
+        "allwell_agent.py`), named by a person's MCP configuration. A root "
+        "module rather than one in `agent/` or `review/` because it constructs "
+        "the Review pane, which only the shell may do",
     "version.py":
         "repository metadata — the one version literal, parsed by path from "
         "outside Python by `scripts/preflight.sh` and the PyInstaller spec, so "

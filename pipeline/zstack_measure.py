@@ -175,10 +175,13 @@ def render_cells(timepoints: int, planes: int, side: int, cells: int, *, seed: i
 
 
 def _public_data() -> ModuleType:
-    """``util.public_data`` in a checkout, or the copy sent beside this file to a host."""
-    try:
+    """``util.public_data`` in a checkout, or the copy sent beside this file to a host.
+
+    Run as a script (no package), the copy beside this file is the one, even where a ``util`` package of some other
+    version is importable on the host (an All-Well checkout on ``PYTHONPATH``)."""
+    if __package__:
         from util import public_data
-    except ImportError:
+    else:
         import public_data
     return public_data
 

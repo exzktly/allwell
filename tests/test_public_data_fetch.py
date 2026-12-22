@@ -1,11 +1,14 @@
-"""``util.public_data.fetch``: resume, cancel, progress, the free-space check and the lock, against a fake host.
+"""``util.public_data``: resume, cancel, progress, the free-space check, the lock and removal, against a fake host.
 
-No network: ``opener`` is the seam. The archive served is 40 bytes read eight at a time, so every chunk boundary is
-one a test can stop at.
+No network: ``opener`` is the seam. The archive served is 40 bytes read and hashed eight at a time, so every chunk
+boundary is one a test can stop at.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
+import logging
+import os
 import http.client
 import threading
 import time
@@ -26,8 +29,8 @@ class Host:
     """A fake ``urlopen``: serves *body*, honouring Range unless told not to, and records every request."""
 
     def __init__(self, body=PAYLOAD, *, ranges=True, status=None, fail_after=None, fail_with=None,
-                 declared=None, stop_at=None):
-        self.body, self.ranges, self.status = body, ranges, status
+                 declared=None, stop_at=None, content_range=None):
+        self.body, self.ranges, self.status, self.content_range = body, ranges, status, content_range
         self.fail_after, self.fail_with = fail_after, fail_with or ConnectionResetError("reset by peer")
         self.declared, self.stop_at = declared, stop_at
         self.requests: list[str | None] = []
@@ -37,12 +40,16 @@ class Host:
         self.requests.append(asked)
         start = int(asked[len("bytes="):-1]) if asked and self.ranges else 0
         status = self.status or (206 if asked and self.ranges else 200)
-        return Response(self, self.body[start:self.stop_at], status)
+        response = Response(self, self.body[start:self.stop_at], status)
+        if status == 206:
+            response.headers["Content-Range"] = (self.content_range if self.content_range is not None
+                                                 else f"bytes {start}-{len(self.body) - 1}/{len(self.body)}")
+        return response
 
 
 class Response:
     def __init__(self, host, body, status):
-        self.host, self.body, self.status, self.sent = host, body, status, 0
+        self.host, self.body, self.status, self.sent, self.asked = host, body, status, 0, []
         self.headers = {} if host.declared == "none" else {"Content-Length": str(host.declared or len(body))}
 
     def __enter__(self):
@@ -52,6 +59,7 @@ class Response:
         return False
 
     def read(self, n):
+        self.asked.append(n)
         if self.host.fail_after is not None and self.sent >= self.host.fail_after:
             raise self.host.fail_with
         block = self.body[self.sent:self.sent + n]
@@ -64,6 +72,7 @@ def cache(tmp_path, monkeypatch):
     monkeypatch.setitem(ARCHIVES, "set", PublicArchive(
         "set", URL, "set.zip", len(PAYLOAD), hashlib.sha256(PAYLOAD).hexdigest()))
     monkeypatch.setattr(public_data, "CHUNK", 8)
+    monkeypatch.setattr(public_data, "NET_CHUNK", 8)
     monkeypatch.setattr(public_data, "LOCK_POLL_S", 0.01)
     return tmp_path
 
@@ -121,11 +130,34 @@ def test_a_body_that_is_short_and_says_nothing_longer_is_the_wrong_file(cache, d
     assert not part(cache).exists()
 
 
-def test_a_resumed_part_that_was_never_the_file_is_deleted(cache):
+def test_a_resumed_part_that_was_never_the_file_is_downloaded_once_more_from_the_start(cache):
     part(cache).write_bytes(b"x" * 16)
+    host = Host()
+    assert fetch(cache, host).read_bytes() == PAYLOAD
+    assert host.requests == ["bytes=16-", None] and not part(cache).exists()
+
+
+def test_a_complete_part_that_is_wrong_is_downloaded_from_the_start(cache):
+    part(cache).write_bytes(b"x" * 40)
+    host = Host()
+    assert fetch(cache, host).read_bytes() == PAYLOAD
+    assert host.requests == [None]
+
+
+def test_the_second_try_from_the_start_is_the_last(cache):
+    part(cache).write_bytes(PAYLOAD[:16])
+    host = Host(bytes(reversed(PAYLOAD)))
     with pytest.raises(public_data.PublicDataCorrupt, match="SHA-256"):
-        fetch(cache, Host())
-    assert not part(cache).exists() and not (cache / "set.zip").exists()
+        fetch(cache, host)
+    assert host.requests == ["bytes=16-", None] and not part(cache).exists()
+
+
+@pytest.mark.parametrize("content_range", ["bytes 0-39/40", ""])
+def test_a_range_that_does_not_start_where_the_part_ends_restarts_the_file(cache, content_range):
+    part(cache).write_bytes(PAYLOAD[:16])
+    host = Host(content_range=content_range)
+    assert fetch(cache, host).read_bytes() == PAYLOAD
+    assert host.requests == ["bytes=16-", None]
 
 
 def test_a_part_longer_than_the_archive_is_thrown_away_first(cache):
@@ -204,18 +236,68 @@ def test_a_cancel_while_the_held_part_is_being_read_is_heard(cache):
     assert host.requests == [] and len(seen) == 2
 
 
-def test_progress_counts_from_what_was_held_and_ends_at_the_total(cache):
+def test_progress_counts_through_what_was_held_and_ends_at_the_total(cache):
     part(cache).write_bytes(PAYLOAD[:16])
     seen = []
     fetch(cache, Host(), progress=lambda done, total: seen.append((done, total)))
-    assert seen == [(16, 40), (24, 40), (32, 40), (40, 40)]
+    assert seen == [(8, 40), (16, 40), (16, 40), (24, 40), (32, 40), (40, 40), (40, 40)]
 
 
 def test_progress_starts_over_when_the_host_restarts_the_file(cache):
     part(cache).write_bytes(PAYLOAD[:16])
     seen = []
     fetch(cache, Host(ranges=False), progress=lambda done, total: seen.append(done))
-    assert seen == [0, 8, 16, 24, 32, 40]
+    assert seen == [8, 16, 0, 8, 16, 24, 32, 40, 40]
+
+
+def test_a_stamped_archive_still_reports_that_it_is_complete(cache):
+    fetch(cache, Host())
+    seen = []
+    host = Host()
+    fetch(cache, host, progress=lambda done, total: seen.append((done, total)))
+    assert seen == [(40, 40)] and host.requests == []
+
+
+def test_a_complete_part_reports_its_hashing_then_the_total(cache):
+    part(cache).write_bytes(PAYLOAD)
+    seen = []
+    fetch(cache, Host(), progress=lambda done, total: seen.append(done))
+    assert seen == [8, 16, 24, 32, 40, 40]
+
+
+def test_an_unstamped_cached_file_is_hashed_with_progress_and_can_be_cancelled(cache):
+    (cache / "set.zip").write_bytes(PAYLOAD)
+    seen = []
+    assert fetch(cache, Host(), progress=lambda done, total: seen.append(done)).read_bytes() == PAYLOAD
+    assert seen == [8, 16, 24, 32, 40, 40]
+    (cache / "set.zip.verified").unlink()
+    asked = []
+    host = Host()
+    with pytest.raises(public_data.DownloadCancelled):
+        fetch(cache, host, cancelled=lambda: asked.append(1) or len(asked) == 3)
+    assert (cache / "set.zip").read_bytes() == PAYLOAD and host.requests == []
+
+
+def test_the_network_is_read_a_small_piece_at_a_time_through_read1(cache, monkeypatch):
+    monkeypatch.setattr(public_data, "NET_CHUNK", 4)
+    opened = []
+
+    class Read1(Response):
+        def read1(self, n):
+            return Response.read(self, n)
+
+        def read(self, n):
+            pytest.fail("read() was used where read1() exists")
+
+    def open_(request, timeout):
+        response = Host()(request, timeout)
+        response.__class__ = Read1
+        opened.append(response)
+        return response
+
+    seen = []
+    fetch(cache, open_, progress=lambda done, total: seen.append(done))
+    assert set(opened[0].asked) == {4} and seen == [0, *range(4, 41, 4), 40]
 
 
 # ── free space ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -280,3 +362,96 @@ def test_a_fetch_waiting_for_the_lock_can_be_cancelled(cache):
         with pytest.raises(public_data.DownloadCancelled):
             fetch(cache, Host(), cancelled=event)
         timer.join()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is the POSIX lock")
+@pytest.mark.parametrize("code", [errno.ENOSYS, errno.ENOLCK, errno.EOPNOTSUPP])
+def test_a_volume_that_cannot_lock_is_downloaded_to_without_the_lock(cache, monkeypatch, caplog, code):
+    import fcntl
+
+    def refuse(fd, op):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    got = []
+    worker = threading.Thread(target=lambda: got.append(fetch(cache, Host())), daemon=True)
+    with caplog.at_level(logging.WARNING, logger=public_data.__name__):
+        worker.start()
+        worker.join(5)
+    assert got == [cache / "set.zip"], "it waited for a lock the volume cannot give"
+    assert "cannot be locked" in caplog.text and "downloading without the lock" in caplog.text
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is the POSIX lock")
+def test_a_lock_another_process_holds_is_waited_for(cache, monkeypatch):
+    import fcntl
+
+    def held(fd, op):
+        raise BlockingIOError(errno.EWOULDBLOCK, "held")
+
+    monkeypatch.setattr(fcntl, "flock", held)
+    with (cache / "x.lock").open("ab") as handle:
+        assert public_data._try_lock(handle) is False
+
+
+# ── this machine's own failures ──────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_part_that_cannot_be_written_is_a_local_error_naming_it(cache):
+    part(cache).mkdir()
+    host = Host()
+    with pytest.raises(public_data.PublicDataLocalError) as caught:
+        fetch(cache, host)
+    assert str(caught.value).startswith(f"{part(cache)}: IsADirectoryError")
+    assert not isinstance(caught.value, public_data.PublicDataUnavailable)
+
+
+def test_a_write_that_fails_part_way_is_a_local_error(cache, monkeypatch):
+    real_open = type(part(cache)).open
+
+    class Full:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+        def write(self, block):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    def open_(self, mode="r", *a, **k):
+        handle = real_open(self, mode, *a, **k)
+        return Full(handle) if self.name.endswith(".part") and "w" in mode else handle
+
+    monkeypatch.setattr(type(part(cache)), "open", open_)
+    with pytest.raises(public_data.PublicDataLocalError, match="No space left on device"):
+        fetch(cache, Host())
+
+
+def test_a_folder_that_cannot_be_made_is_a_local_error(cache):
+    (cache / "file").write_text("")
+    with pytest.raises(public_data.PublicDataLocalError, match="file"):
+        public_data.fetch("set", dest_dir=cache / "file" / "sub", opener=Host())
+
+
+# ── removal ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_remove_deletes_the_archive_with_its_stamp_part_and_lock(cache):
+    fetch(cache, Host())
+    part(cache).write_bytes(b"x")
+    (cache / "other.zip").write_bytes(b"kept")
+    removed = public_data.remove("set", dest_dir=cache)
+    assert sorted(p.name for p in removed) == ["set.zip", "set.zip.lock", "set.zip.part", "set.zip.verified"]
+    assert sorted(p.name for p in cache.iterdir()) == ["other.zip"]
+    assert public_data.remove("set", dest_dir=cache) == []
+
+
+def test_remove_refuses_while_another_process_downloads(cache):
+    fetch(cache, Host())
+    with (cache / "set.zip.lock").open("ab") as lock:
+        assert public_data._try_lock(lock)
+        with pytest.raises(public_data.PublicDataLocalError, match="another process is downloading it"):
+            public_data.remove("set", dest_dir=cache)
+    assert (cache / "set.zip").exists() and (cache / "set.zip.verified").exists()

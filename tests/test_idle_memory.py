@@ -18,7 +18,7 @@ from PySide6.QtCore import Qt
 
 from review.core import idle_memory, load_controller
 from review.core.app_state import AppState
-from review.data import image_discovery
+from review.data import image_discovery, volume_mask
 
 
 def _filled_ctx():
@@ -34,6 +34,10 @@ def _filled_ctx():
     })
     image_discovery._DECODE_CACHE.invalidate()
     image_discovery._DECODE_CACHE.put(("f",), np.zeros(300))
+    # The edited label stacks are a process-wide cache too: start it from a known content, or a stack an earlier test in the same
+    # worker left there is counted as freed (CI's shard read 144,300 bytes more than this test put in)
+    volume_mask.clear_edited()
+    volume_mask._EDITED[("edited",)] = (np.zeros((2, 5, 5), np.int32), (0, 1))
     return _Ctx(state=state, runtime=SimpleNamespace(cell_gating=SimpleNamespace(worker=None)))
 
 
@@ -48,7 +52,8 @@ def test_a_release_empties_every_dataset_cache_and_counts_what_it_freed():
     ctx = _filled_ctx()
     rows = ctx.state.dataset.cache.held_bytes
     freed = idle_memory.release_idle_memory(ctx)
-    assert freed == rows + 500 * 8 + 300 * 8 + 10 * 10 * 4
+    assert freed == rows + 500 * 8 + 300 * 8 + 10 * 10 * 4 + 2 * 5 * 5 * 4
+    assert not volume_mask._EDITED
     assert len(ctx.state.dataset.cache) == 0
     assert ctx.state.dataset.cache.held_bytes == 0
     assert len(ctx.state.stats_cache.populations) == 0

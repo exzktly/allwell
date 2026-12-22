@@ -718,6 +718,7 @@ class TrackViewer(QWidget):
         if on != self._phone:
             self._arrange(on)
             self._sv.phone_changed()
+            self._update_open_button()        # *Open in 3-D view* is desk only, so it is offered or withdrawn at the switch
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         if obj is self._scroll.viewport() and event.type() == QEvent.Resize:

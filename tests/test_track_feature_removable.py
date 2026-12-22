@@ -298,11 +298,7 @@ def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file
 
 
 #: Modules outside the feature whose every importer in the app is inside it, each with the reason it stays.
-USED_ONLY_BY_THE_FEATURE_BUT_STAYS: set[str] = {
-    # It is in services/ for the runner, which stays in every build; until tracker row LT10 imports it from there, only
-    # the form's section does. LT10's import makes this entry fail the liveness check below: remove it then.
-    "services/tracking_env.py",
-}
+USED_ONLY_BY_THE_FEATURE_BUT_STAYS: set[str] = set()
 
 
 def _first_party_importers(sources) -> dict[str, set[str]]:

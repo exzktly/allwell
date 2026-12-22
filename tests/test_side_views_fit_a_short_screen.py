@@ -18,6 +18,7 @@ from tests._layout_checks import AXES_SHARE_MIN, figure_axes_squeezed
 from tests.test_side_views_page import _turn_on as _seg_on
 from tests.test_side_views_page import world as seg_world  # noqa: F401  (the fixture)
 from tests.test_zstack_playground_side_views import world as pg_world  # noqa: F401  (the fixture)
+from review.features.image_browser.playground._side_views import redraw as side_redraw
 
 #: The sideways phone's figure room: the width of its screen, and the height the page's other rows leave it (the tour measured 244).
 ROOM_W, ROOM_H = 936, 250
@@ -80,3 +81,42 @@ def test_a_tall_room_scrolls_nothing_and_the_figure_fills_it(seg_world, qtbot): 
     qtbot.wait(150)
     assert host.verticalScrollBar().maximum() == 0
     assert canvas.height() == host.viewport().height()
+
+
+def _phone_form(w, ctx_state, redraw):
+    ctx_state.side_phone = True       # the form a phone gives the figure: the XZ strip only, no YZ beside the image
+    redraw()
+
+
+def test_a_phone_held_upright_is_not_given_a_scroll_frame_it_does_not_need_playground(pg_world, qtbot):  # noqa: F811
+    """Held upright the figure is as wide as the phone, the XY image is limited by that width and not by the room's height, and
+    the room the page leaves it (274 px of 936) holds it: a floor taller than that room made a scroll frame under a third of the
+    window (the tour's *sliver*)."""
+    w = pg_world
+    w.tick()
+    _phone_form(w, w.ctx.state.playground, lambda: side_redraw(w.ctx))
+    host = w.canvas._scroll_host
+    host.setFixedSize(432, 274)
+    qtbot.wait(150)
+    side_redraw(w.ctx)
+    qtbot.wait(100)
+    assert w.canvas._side_inputs.phone
+    assert host.verticalScrollBar().maximum() == 0, (host.verticalScrollBar().maximum(), w.canvas.minimumHeight())
+    assert not figure_axes_squeezed(w.frame)
+
+
+def test_a_phone_held_upright_is_not_given_a_scroll_frame_it_does_not_need_segmentation(seg_world, qtbot):  # noqa: F811
+    w = seg_world
+    _seg_on(w)
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    w.ctx.state.review_image.side_phone = True
+    canvas = w.ctx.widgets.get("_review_image_side_canvas")
+    host = canvas._scroll_host
+    host.setFixedSize(432, 274)
+    qtbot.wait(150)
+    page.redraw(w.ctx)
+    qtbot.wait(100)
+    assert canvas._side_inputs.phone
+    assert host.verticalScrollBar().maximum() == 0, (host.verticalScrollBar().maximum(), canvas.minimumHeight())
+    assert not figure_axes_squeezed(w.window)

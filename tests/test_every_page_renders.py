@@ -197,7 +197,7 @@ def all_cases(request, tmp_path_factory) -> dict:
     root = tmp_path_factory.mktemp("page_render")
     cases = _selected_cases(request)
     # Asked here, once per dataset and before the pool, so the archive is fetched once rather than by every case at once
-    # (``tests._public_data.fetch_module`` is itself safe to call from several threads).
+    # (``util.public_data.fetch`` holds a lock, so it is itself safe to call from several threads).
     missing = {kind: public_data_missing(kind) for kind in dict.fromkeys(kind for kind, _screen in cases)}
     with ThreadPoolExecutor(max_workers=PARALLEL_CASES) as pool:
         futures = {case: pool.submit(_run_or_skip, case, root, missing[case[0]]) for case in cases}

@@ -123,13 +123,14 @@ def public_data_missing(kind: str) -> tuple[str, str] | None:
         return None
     import pytest
 
-    from tests._public_data import fetch_module, require
+    from tests._public_data import require
+    from util.public_data import PublicDataCorrupt
 
     try:
         require("cho")
     except pytest.skip.Exception as skipped:
         return "skip", str(skipped)
-    except (pytest.fail.Exception, fetch_module().PublicDataCorrupt) as failed:
+    except (pytest.fail.Exception, PublicDataCorrupt) as failed:
         return "fail", str(failed)
     return None
 

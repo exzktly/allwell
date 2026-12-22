@@ -9277,8 +9277,11 @@ plane it skips is named, never drawn as zero); and, under *Values from the run*,
 centroid in Z (*Centroid (Z)*: in µm where the run knew the plane spacing, otherwise as a plane number such as *plane 5.6*) and
 each channel's mean. Below them the card says which plane the XY cut is on (*XY cut on plane 3, the centre of the mask drawn.*):
 that plane is the viewer's choice, worked out from the mask on show, so after a correction it can differ from the run's centroid.
-Then comes the brightness the picture is drawn in, in the Scatter popup's words (*Brightness: the shared
-GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell*). **Show neighbours** draws the cells that touch
+If the cell has no pixel on that plane, the card adds that its outline is not drawn there. The *Planes* row gives the planes
+the cell spans out of the acquisition's planes (*9–11 of 12*), even when the dataset holds only some of them. Then comes the brightness
+the picture is drawn in (*Brightness: the shared GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell over its
+planes*: the automatic range is taken over every plane of the cell's crop, where the Scatter popup takes it over the centre plane
+alone, so the same cell can look brighter or darker in one than in the other). **Show neighbours** draws the cells that touch
 it as a faint wireframe (they are hidden while you drag, so the cell turns smoothly, and drawn again when you let go).
 **Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
 Stage divides every plane by the one field the side views use for that stack, built from the mean of the planes the run

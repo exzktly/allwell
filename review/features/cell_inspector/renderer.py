@@ -177,7 +177,7 @@ def _sentences(inp: InspectorInputs) -> list[str]:
     import textwrap
 
     data = inp.data
-    brightness = [window_sentence(data.window_rule, data.channel)] if data.window_rule else []
+    brightness = [window_sentence(data.window_rule, data.channel, over_planes=True)] if data.window_rule else []
     centre = [n for n in (ic.centre_note(data),) if n]
     missing = [] if data.row else [ic.NO_RUN_ROW]          # first, so it sits under the heading it explains
     said = missing + centre + brightness + ([ic.EDGE_NOTE] if data.at_edge else []) + list(inp.track_lines) + list(inp.extra)

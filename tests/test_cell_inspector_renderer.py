@@ -106,7 +106,10 @@ def test_the_brightness_rule_is_said_in_the_scatter_popups_words():
     auto = renderer.draw_inspector(Figure(figsize=(renderer.FIG_W_IN, 9.0)), _inputs(fx.cell(window_rule=AUTO_WINDOW)))
     assert window_sentence(SHARED_WINDOW, "GFP") in " ".join(shared["text"])        # long: it goes on over a second line
     assert len([t for t in shared["text"] if t.startswith("Brightness")]) == 1
-    assert window_sentence(AUTO_WINDOW, "GFP") in " ".join(auto["text"])
+    # the inspector windows the crop of every plane and the popup its centre plane, so the automatic rule says where it was taken
+    said = " ".join(auto["text"])
+    assert "Brightness: automatic for this cell over its planes (1st–99th percentile)" in said
+    assert window_sentence(AUTO_WINDOW, "GFP") == "Brightness: automatic for this cell (1st–99th percentile)"   # the popup's
 
 
 def test_the_xy_plane_is_the_scatter_popups_drawing_of_the_centre_plane():

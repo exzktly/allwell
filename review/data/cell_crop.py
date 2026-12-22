@@ -78,11 +78,14 @@ def normalise(crop: np.ndarray, window: tuple[float, float]) -> np.ndarray:
     return np.nan_to_num(np.clip((a - lo) / (hi - lo), 0.0, 1.0), nan=0.0)
 
 
-def window_sentence(rule: str, channel: str) -> str:
+def window_sentence(rule: str, channel: str, over_planes: bool = False) -> str:
     """The sentence a one-cell view prints for its brightness rule (*rule* from :func:`display_window`): the Scatter popup's
-    chip and the Cell Inspector's line say the same words."""
+    chip and the Cell Inspector's line share these words. The automatic window is taken over what the view windows: the
+    popup's one centre-plane crop, and the inspector's crop of every plane (*over_planes*), which it says, because the same
+    cell's centre plane is then drawn at another brightness than in the popup."""
     if rule == AUTO_WINDOW:
-        return "Brightness: automatic for this cell (1st–99th percentile)"
+        where = " over its planes" if over_planes else ""
+        return f"Brightness: automatic for this cell{where} (1st–99th percentile)"
     return f"Brightness: the shared {channel} window, as in the Cell Browser and Image Table"
 
 

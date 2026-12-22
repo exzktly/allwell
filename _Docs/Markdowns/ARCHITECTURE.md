@@ -19519,15 +19519,24 @@ its input.
   (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; the Stage's own stack where it holds the raw member's
   planes, else the raw one, so the strips show what the XY image shows; read and assembled, with the label stack, off the UI thread by
   `review_image/_side_views_page.py` through the page's `StackReader`, `ReviewImageState.side_reader`, whose `data` is the result held) over the region zoom leaves, centred on the crosshair; the
-  label volume (`volume_mask.label_stack`, the corrections applied) is cut alike in *Cut* mode and each included cell's cut is outlined
-  (focused cell: accent, 2 px). The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
+  label volume (`volume_mask.label_stack`, the corrections applied) is placed on the stack's pages by acquisition plane
+  (`volume_mask.placed_on_stack`: a run with a Z range or a stride wrote labels for the measured planes only, while the raw member holds
+  every plane, so each label page goes on the image page holding the same plane and the unmeasured pages carry no cell; the match is
+  `volume_mask.pages_of` over `volume_mask.stack_planes`, never a count of pages), cut alike in *Cut* mode, and each included cell's cut
+  is outlined (focused cell: accent, 2 px). Labels that cannot be placed (a plane the image does not hold, a label member of another
+  depth that records no planes, another XY size) are not drawn and `side_views.LABELS_UNPLACED` is said in the corner and on the
+  status line. The same placement serves the Tracking film's side views (`_film_side.read_window`) and the 3-D view (`read_stack`,
+  which hands it unplaceable labels as none), and its other direction, `volume_mask.stack_at_labels`, gives the Cell inspector the
+  image's pages at the cell's planes. Batch Export's side-views mode draws no labels. The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
   smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: 2.0 µm per plane` /
   `Z at true scale` printed in the corner, and `Z spacing unknown: planes drawn ×N` (one plane one pixel tall, stretched by the same rule)
   when the step or pixel size is not recorded. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
   `uneven_planes`, which uses `util.acquisition_record.effective_z_step` and `z_words.plane_list`) are drawn in the figure and on the
   status line. Where the Stage asks for the corrected image and the member holding the same planes as the raw one is not there (a
   projection, which forces Raw and remembers the choice in `stage_before_look`; a one-plane or strided run; no corrected file) the strips are the
-  raw planes and `side_views.RAW_STRIPS` is drawn in the corner (`SideInputs.note`) and appended to the status sentence; on the flat-field
+  raw planes and `side_views.RAW_STRIPS` is drawn in the corner (`SideInputs.note`) and appended to the status sentence, or
+  `RAW_STRIPS_MEASURED` when the run did keep a corrected stack, of fewer planes than the raw member (a Z range or a stride:
+  `_Fields.partial`; the 3-D view's line is `RAW_PLANES_MEASURED`); on the flat-field
   Stage the strips are divided plane by plane by the field the XY image uses (`collect.flatfield_for_strips`, sharing `flatfield_field_async`'s
   one build, `side_views.flatfielded` on the worker; the field's token is in the stack's key). A `gaussian` field is the one field
   the run divided the field by, for every Z handling (Q209, Q211). On a whole-volume run that is one field of the stack, not each
@@ -20053,8 +20062,10 @@ asks `heightForWidth` of the figure's own ratio. The crosshair is the window's c
 rounded centroid at `[side // 2, side // 2]`), so it follows the cell from frame to frame with nothing stored. **What is read:**
 `_film_side.read_window` through the section's `StackReader` (`SideViews.reader`, `keep=WINDOW_CACHE_MAX`), for the frame on show only, so
 a scrubber dragged across twenty frames starts two reads (the first and the last) and only the newest lands: the raw member's planes, or on Corrected the corrected
-member's when it holds the same page count (else the raw member and `RAW_STRIPS`), through `frame_load.field_stack`, and the label volume through
-`volume_mask.label_stack`; each plane is cut to the window and the whole stack dropped, so the reader's bounded cache holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
+member's when it holds the same page count (else the raw member and `RAW_STRIPS`, or `RAW_STRIPS_MEASURED` when the corrected
+member holds fewer planes: `Windowed.partial`), through `frame_load.field_stack`, and the label volume through
+`volume_mask.label_stack`, placed on the stack's pages by acquisition plane (`volume_mask.placed_on_stack`; `Windowed.labels_note` says
+`LABELS_UNPLACED` when it cannot be); each plane is cut to the window and the whole stack dropped, so the reader's bounded cache holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
 `mask_signature`; a failure is remembered by the reader and not retried on redraw; a read that lands after `forget_images` (a dataset load)
 is dropped by the reader's `generation`, and unticking the box clears the reader. The mode (`MODES`) and the layout are made from the crops on the GUI thread (a step costs one figure draw, 10–25 ms on the
 tracked-volume fixture, and one read when the frame is new; stepping back reads nothing). The YZ strip is left out when `xy_width` would give the XY

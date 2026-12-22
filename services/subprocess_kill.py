@@ -20,6 +20,9 @@ the app on Windows when launched from a terminal: both ``ssh`` spawns passed
 ``start_new_session`` for POSIX and nothing for Windows.
 ``tests/test_spawned_processes_lead_their_own_group.py`` holds the rule.
 
+:func:`child_kwargs` and :func:`kill_tree` are the pair for a console child whose whole tree is ended at once, with
+no escalation left running behind the caller: what ``services.tracking_env`` uses.
+
 The pgid is captured **up front** before SIGTERM is sent — without that,
 a 5-second escalation window could SIGKILL an unrelated process whose
 PID got recycled. (Real bug we saw in v5.0.0 testing on a busy host.)
@@ -33,6 +36,8 @@ import subprocess
 import threading
 
 from util.aw_safe import swallowed
+from util.bounded_run import run_bounded
+from util.foreign_python import no_window_kwargs
 
 
 def own_process_group_kwargs() -> dict:
@@ -46,6 +51,71 @@ def own_process_group_kwargs() -> dict:
     if os.name == "posix":
         return {"start_new_session": True}
     return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+
+
+def child_kwargs() -> dict:
+    """``Popen`` keyword arguments for a console child that is ended with :func:`kill_tree`: a group of its own, and
+    no window. On Windows both are ``creationflags``, so the two values are combined; merging the dicts loses one."""
+    group, window = own_process_group_kwargs(), no_window_kwargs()
+    both = {**group, **window}
+    if "creationflags" in group and "creationflags" in window:
+        both["creationflags"] = group["creationflags"] | window["creationflags"]
+    return both
+
+
+def kill_tree(proc: subprocess.Popen, *, grace_s: float = 5.0) -> None:
+    """End *proc* and everything it started, and return once it has been reaped. Blocks; never raises.
+
+    *proc* must have been started with :func:`child_kwargs`. On POSIX the group gets ``SIGTERM``, *proc* is waited for
+    up to *grace_s*, and then the group is always sent ``SIGKILL``, because a grandchild can outlive its parent. A
+    group that is this process's own is never signalled. On Windows ``taskkill`` ends the tree.
+    """
+    if os.name == "posix":
+        _kill_group(proc, grace_s)
+    else:
+        try:
+            run_bounded(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=10.0,
+                        **no_window_kwargs())
+        except Exception:
+            swallowed("taskkill could not end the process tree")
+        try:
+            proc.kill()
+        except Exception:
+            swallowed("the process could not be killed")
+    try:
+        proc.wait(timeout=grace_s)
+    except Exception:
+        swallowed("the killed process could not be waited for")
+
+
+def _kill_group(proc: subprocess.Popen, grace_s: float) -> None:
+    try:
+        pgid = os.getpgid(proc.pid)
+    except ProcessLookupError:
+        pgid = proc.pid          # reaped already; what it started is still in the group it led
+    except Exception:
+        swallowed("the process's group could not be read")
+        pgid = None
+    if pgid is not None and pgid == os.getpgrp():
+        pgid = None
+
+    def _signal(sig: int) -> None:
+        try:
+            if pgid is not None:
+                os.killpg(pgid, sig)
+            else:
+                proc.send_signal(sig)
+        except ProcessLookupError:
+            swallowed("nothing is left to signal")
+        except Exception:
+            swallowed("the process could not be signalled")
+
+    _signal(signal.SIGTERM)
+    try:
+        proc.wait(timeout=grace_s)
+    except Exception:
+        swallowed("the process did not leave within its grace period")
+    _signal(signal.SIGKILL)
 
 
 def signal_subprocess(proc: subprocess.Popen | None, *,

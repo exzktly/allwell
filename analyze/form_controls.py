@@ -177,7 +177,8 @@ def make_form_binder(page):
         "run": call("_run"), "pair_blanks": call("_open_background_map_editor"),
         "browse_scratch": call("_browse_scratch"),
         "browse_nanowell_registration": call("_browse_nanowell_registration"),
-        "nanowell_preview": call("_on_nanowell_preview")}))
+        "nanowell_preview": call("_on_nanowell_preview"),
+        "set_up_local_tracking": call("open_local_tracking_setup")}))
 
 
 PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "

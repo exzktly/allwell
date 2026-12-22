@@ -1859,7 +1859,7 @@ allwell/
 │   ├── tracking_section.py     ← the Track cells section: on/off, mode, model, drift correction, frame
 │   │                              interval; on a remote or on this computer once set up there,
 │   │                              unavailable for a nanowell run, its run problems and its restore
-│   ├── tracking_local.py       ← this computer's tracking Python (saved path) and a check's state
+│   ├── tracking_local.py       ← this computer's tracking Python (saved path), its check and the card's status line
 │   ├── tracking_controls.py    ← the section's boxes as control specs on the typed state
 │   ├── z_stack_section.py      ← the Z stack card (between Channels and Segmentation): Measure on, Plane,
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
@@ -20590,8 +20590,8 @@ when the registry has `Tracking`, so the image pages draw the original outlines 
 service exists); the shared rosters a page with a figure joins (they name its widgets by string and tolerate an unbuilt page); and
 the Analyze form, which reaches its **Track cells** section only through `analyze/tracking_hook.py`. `tracking_section_mixin()`
 returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracking` and the module imports, and otherwise
-`NoTrackingSection`, whose five methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
-`_apply_tracking_settings`, `_local_tracking_python`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
+`NoTrackingSection`, whose six methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
+`_apply_tracking_settings`, `_local_tracking_python`, `open_local_tracking_setup`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
 `--track` flag. The section is unavailable for a nanowell run. With a remote chosen it is enabled; on *Local* it follows what
 this computer can do, held in two transient fields of the form's state that no spec or preset carries: `track_local`
 (`unset`, `checking`, `ready`, `not_ready`, `unsupported`; `analyze.tracking_local.state_of` maps a check's
@@ -20600,7 +20600,20 @@ box is ticked outside nanowell mode, so a local run that cannot track is refused
 in order, nanowell mode, this computer's state, a problem of the chosen Linking or Model (`LocalTracking.problem_for`), *Fill
 in what's missing* and the frame interval. The interpreter's path is a setting of the computer
 (`analyze.tracking_local.saved_python` / `save_python`, key `tracking/local_python` of `core.app_settings`), read through the
-form's `_local_tracking_python`, and never enters the options. A fixed sentence says already-analysed wells are not tracked; a
+form's `_local_tracking_python`, and never enters the options.
+
+Under the *Track cells* box the card has a status line and a setup button (`analyze_track_local_setup`);
+`analyze.tracking_local.local_row` is the one function that decides what both show. The button calls
+`open_local_tracking_setup`, which imports `analyze.tracking_env_dialog.LocalTrackingDialog` when it is pressed and checks
+again when the dialog reports a change. The check (`services.tracking_env.check_local_tracking`, which loads Torch) never
+runs while the form is built: the first state is what `static_problem`, a `stat`, can say, and `checking` when that finds
+nothing wrong. `LocalTrackingCheck` runs it through `core.worker_bridge.run_off_thread` when the line is first shown with
+this computer as the target, when the target becomes this computer (from a remote or nanowell mode) with no result yet, and
+after the dialog closes; only the newest request's result is applied, a superseded or orphaned check is cancelled, and a
+re-check of the same path leaves the previous answer on screen until the new one arrives. Guards:
+`tests/test_tracking_local_card.py`.
+
+A fixed sentence says already-analysed wells are not tracked; a
 restored job or preset that carries tracking the form cannot run, a nanowell format or *Fill in what's missing* is a run problem
 that blocks the run (`analyze/run_problems.py`). Guards:
 `tests/test_track_feature_removable.py` (by profile and by deletion), `tests/test_track_form_removable.py`,
@@ -31674,7 +31687,7 @@ The map (each rule links to the test that holds it):
 |---|---|
 | Pipeline self-sufficiency — no `review`/`widgets`/Qt anywhere under `pipeline/` or `util/`, nor in `process_microscopy.py` / `pipeline/well_plate_zipper.py`, at any nesting (§6.2). Scoped by directory walk rather than a file list, so a new module in either package is covered from the moment it exists | `tests/test_architecture_contracts.py::test_pipeline_is_self_sufficient` |
 | Every repo-root module the pipeline imports is uploaded to the remote (§6.2) | `tests/test_remote_manifest.py` + `test_remote_runner.py::test_required_files_list_is_what_we_promised` |
-| Tracking is removable by profile and by deletion (§6.2m): nothing that stays in every build imports a path the `Tracking` entry of `profiles/full.toml` lists (a whole-tree scan naming importer and line, with the registry's lazy imports and the Analyze form's hook written down as the two sanctioned reaches), the app boots and loads a tracked dataset without it, and the Analyze form builds with `NoTrackingSection` offering the real section's four signatures | `tests/test_track_feature_removable.py`, `tests/test_track_form_removable.py` |
+| Tracking is removable by profile and by deletion (§6.2m): nothing that stays in every build imports a path the `Tracking` entry of `profiles/full.toml` lists (a whole-tree scan naming importer and line, with the registry's lazy imports and the Analyze form's hook written down as the two sanctioned reaches), the app boots and loads a tracked dataset without it, and the Analyze form builds with `NoTrackingSection` offering the real section's six signatures | `tests/test_track_feature_removable.py`, `tests/test_track_form_removable.py` |
 | Every roster a page with a figure, a state slice and a spec module joins carries the Tracking page with the exact entry, or a written exemption; the page's name, state slice and widget keys are read from the registry and its own builder, never from a second list | `tests/test_tracking_is_wired_everywhere.py` |
 | Corrections reach `<WELL>_edits.json` only through `append_ops` / `remove_ops`, called only by the controller's `apply_track_ops` and `withdraw_track_ops`, and `<WELL>_mask_corrections.json` likewise only through `review/persistence/mask_edits.py`, called only by `apply_mask_ops` and `withdraw_mask_ops` (§6.2m); each form of writing or locating that file in the guard's bite cases fires it, and every allowed use is rostered with a reason | `tests/test_tracking_edit_path.py`, `tests/test_tracking_edit_path_guard_bites.py` |
 | The Motile Tracker launcher resolves as a file in a frozen app (under `sys._MEIPASS`, not from `__file__`) and from source, and the `Tracking` entry of `profiles/full.toml` contains its folder | `tests/test_tracking_launcher_ships.py` |

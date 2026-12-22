@@ -2,7 +2,7 @@
 
 ``profiles/full.toml`` lists the section's files under Tracking, so a profile without it builds without them and a
 build may delete them. The form reaches the section only through ``analyze.tracking_hook``: the real mixin, or a
-stand-in that is nothing. Held here: the stand-in offers exactly the five methods the form calls, with the real
+stand-in that is nothing. Held here: the stand-in offers exactly the six methods the form calls, with the real
 section's signatures; nothing under ``analyze/`` but the hook imports the section's modules; the hook picks the
 stand-in for a profile without Tracking and for deleted files; and the real ``AnalyzeTab``, built that way in a
 fresh interpreter, opens, collects a run spec for a remote target and builds an argument list with no ``--track``
@@ -29,7 +29,7 @@ from tests._track_section import require_section
 
 #: The methods of the section the rest of the form calls.
 _INTERFACE = ("_build_tracking_section", "_tracking_option_values", "_tracking_validation_error",
-              "_apply_tracking_settings", "_local_tracking_python")
+              "_apply_tracking_settings", "_local_tracking_python", "open_local_tracking_setup")
 
 
 class _ReferenceSection:
@@ -40,6 +40,7 @@ class _ReferenceSection:
     def _tracking_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None: ...
     def _apply_tracking_settings(self, d: dict) -> None: ...
     def _local_tracking_python(self) -> str: ...
+    def open_local_tracking_setup(self) -> None: ...
 
 
 def _shape(cls, name):
@@ -70,6 +71,7 @@ def test_the_stand_in_does_nothing_and_says_so():
     assert stand_in._tracking_validation_error(check_input=True, for_run=False) is None
     assert stand_in._apply_tracking_settings({"track": "greedy"}) is None
     assert stand_in._local_tracking_python() == ""
+    assert stand_in.open_local_tracking_setup() is None
 
 
 #: The section's modules, which ship with the feature (``profiles/full.toml``).

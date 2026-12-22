@@ -394,7 +394,7 @@ A record, when there is one, is always used instead. Use **Test detection** firs
 in the wrong places, and the montage shows it. The record, archive and grid checks are not made when **Detect schema &
 channels at run time** is on, or for a queued job whose input folder does not exist yet; the pipeline itself
 still refuses such a well, naming the reason. An overlap shorter
-than a nanowell needs is logged once as a warning with the expected number of nanowells on a seam, and the
+than a nanowell needs is logged once as a warning with the largest number of nanowells that could sit on a seam, and the
 run goes on. Those nanowells are still counted: each is measured from an image blended from the tiles that cover
 it, and its row is flagged `fused` so you can keep or leave out the seam nanowells in Review (the **Subset**
 condition *On a tile seam*). A nanowell near the scan's outer edge, inside one tile but short of the margin, is

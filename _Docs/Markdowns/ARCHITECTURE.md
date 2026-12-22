@@ -14782,12 +14782,14 @@ the sample, and the well: "the median over 7 of the 9 tile(s) sampled (of 25 in 
 sentence `drift_sentence` builds is in the timepoint's notes (Details), and the run log says the largest of the well's
 timepoints once. A real stage's drift cannot be rendered; the measurement is checked on stacks shifted by a known amount.
 
-**What a Whole volume nanowell run costs** is one function, `nanowell_parallel.nanowell_volume_cost(record, opts, *, planes)`
-(Qt-free, reads no image), returning a `NanowellVolumeCost` of seconds and GPU bytes with the wells, tiles, planes, timepoints and
+**What a Whole volume nanowell run costs** is one function, `nanowell_parallel.nanowell_volume_cost(record, opts, *, planes, depth)`
+(Qt-free, reads no image; *planes* are the ones the form's Z range and stride keep of the files' *depth* pages, and the plan is
+`plan_volume` at that depth, so a record that holds no depth still names the measured planes and their spacing), returning a `NanowellVolumeCost` of seconds and GPU bytes with the wells, tiles, planes, timepoints and
 crops (or, under `--nanowell_segment_scope tile`, tiles) they were made of. The record's tiles are placed as the run places them
 (`tile_grid.place_from_record`), and the nanowells a run measures are the `total` of `tile_grid.seam_site_estimate` per
 placed (well, timepoint): the estimator lays the format's lattice over the tiles at eight offsets and asks `ownership_report`,
-the run's own code, which sites sit on a seam; those are measured too, each from a seam tile. Under the tile scope each seam tile is
+the run's own code, which sites sit on a seam, and keeps the largest count of the eight for each of its two numbers (the cost
+sentence and the Analyze overlap warning both say "up to"); those are measured too, each from a seam tile. Under the tile scope each seam tile is
 segmented whole like a placed tile, so the unit count is the placed tiles plus `nanowell_seams.seam_tile_estimate` (the blend
 sites of the same eight lattices, binned by `seam_bins`, the function `seam_tiles` bins with, **the largest of the eight
 counts**: the mean undercounts, a fixture well binning 0, 0, 0, 0, 3, 3, 6 and 7 seam tiles at its eight offsets), so the
@@ -26214,8 +26216,15 @@ per-field checkpoints, resume). The path, in order:
   (`ZSpec.pages(depth)`): a stride of 2 doubles the stored step, and an uneven selection (a converter's cut that kept
   planes unevenly, or a single plane) has no spacing, whatever step was typed. The anisotropy is that spacing over the pixel
   size, so a missing pixel size withholds a 3-D method as a missing Z step does. A 3-D method asked for (or defaulted) with no
-  anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step` or `no pixel size`), which the
-  `z` block records. The resolved method and the two scales are written back onto `args` so the settings digest sees
+  anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step`, `no pixel size`, or, when the
+  step is known but the measured planes cannot be named, `the stack depth could not be read` (`NO_DEPTH`: no depth given and none
+  in the record) or `the Z range does not fit the stack` (`NO_PLANES`)), which the `z` block records. **A nanowell run measures at
+  one pixel size.** Its areas, well-frame positions, crop windows and Cellpose diameter are read at the tiles' pixel size (the
+  record's, else `--nanowell_pixel_size_um` for a described grid), so `stated_scale` takes that size for a nanowell run
+  (`nanowell_pixel_size_um`), not `--pixel_size_um`; a typed `--pixel_size_um` that differs is a `fallbacks` entry (option
+  `pixel_size_um`, reason `NANOWELL_PIXEL_SIZE`) whose sentence names both sizes. Each tile then measures its volumes and builds
+  its 3-D segmenter at its own timepoint's size (`zstack_volume.at_pixel_size`, in `nanowell_run._volume_tile` and
+  `_production_segmenter`), so a cell's `area_um2 × z_extent_planes × z_um` is its `volume_um3` for a prism, whatever was typed. The resolved method and the two scales are written back onto `args` so the settings digest sees
   them; an entered Z step that differs from the record's by more than `SCALE_TOLERANCE` is logged against it. `BUILT_3D` lists
   the engines that have a true 3-D segmenter: the classical one (whose default method is therefore `3d`), the seeded
   watershed (default `3d` too) and the two Cellpose methods (below), and

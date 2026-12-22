@@ -33,7 +33,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG2, AG16 | todo | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | AG11 | todo | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |
-| AG20 | The target workflow end to end | AG10, AG14, AG16 to AG19 | todo | section 6 |
+| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -280,4 +280,35 @@ What the user wants to be able to say to an agent, in the user's order. AG20 is 
 
 Where it must stop and ask rather than guess: a plate format it was not told and cannot read, a channel whose role is
 unclear, a plate map cell it cannot read, which group is the control, and a timepoint whose array could not be
-addressed (the anchor is set by eye). The exceedance test gives a group p-value from 3 control and 2 treatment wells.
+addressed (the anchor is set by eye). The exceedance test gives a group p-value from
+3 control and 2 treatment wells but **no verdict**: a design that small must also pass the relabeling of whole wells,
+whose p cannot go below 0.1 there. The agent says so before the run, from the plate map, and again beside the result.
+
+### Direct test of the whole workflow (ruling: the user asked for it to be tested directly)
+
+AG20 is closed by running it, not by its parts passing. One session, through a real MCP client and the real worker, from
+the CZI files to the PDF, with nothing done by hand between the steps:
+
+- **The plate is synthetic and its answer is known.** Nanowell tiles with cells painted at recorded sites and counts,
+  written as one CZI per well, with a planted share of responders in the treated wells and none in the controls, and
+  enough wells of each for a verdict. Cells sit at positions that differ between nanowells: at the same place in each,
+  the rim correction takes them for the plate and removes them. Converted, measured and drawn numbers are compared with
+  what was painted, at every step.
+- **The run goes through the remote and Slurm code** to a stand-in host with stand-in `sbatch`, `squeue` and `scancel`,
+  which runs the real pipeline. A real cluster needs the user's own, once, before the row is called done.
+- **Once with real Cellpose**, by hand or in the slow lane, since the automated test uses a stand-in segmenter.
+- **The PDF is opened and read**: rendered to pictures and looked at, and its text checked for the verdict, n and groups.
+- The CZI files are hashed before and after.
+- It also runs with a language model choosing the calls, from the user's own wording of the request.
+
+**What a first pass by script found** (conversion, a local run, the page's own controls, the gallery's PDF; no agent,
+no Slurm, no plate map, a stand-in segmenter; 5 wells, 2 timepoints, 215 nanowells, about 2 minutes):
+
+- The chain works. 423 of 430 nanowell counts were exactly what was painted and the rest one short, from the stand-in
+  merging two cells. The exceedance test flagged 4 of 34 nanowells in each treated well and 0 of 102 in the controls,
+  which is what was planted; p = 0.0007, relabeling p = 0.1, verdict "cannot be decided with these wells".
+- Defects in the PDF, for AG19: the exceedance figure is taller than a page and is shrunk until its text cannot be read;
+  both plots are titled "Nanowells"; the caption says "Channel · metric: gfp · mean_intensity" under a figure of cell
+  counts; the settings line runs off the page.
+- The controller's setters accept a value the page does not have (`set_axis(ctx, "groups")`) and draw something else, so
+  AG14 checks every choice against the page's own list first.

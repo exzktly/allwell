@@ -1933,9 +1933,10 @@ allwell/
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
-│   ├── demo_data/              ← sample datasets: the catalogue and terms, the offline synthetic
+│   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
 │   │                              plate, the CHO and tubhiswt conversions, and the check of a
-│   │                              run against a sample's answer key (Qt-free; §6b)
+│   │                              run against a sample's answer key (Qt-free), and the page,
+│   │                              its controller and its download worker (§6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
 │   ├── job_queue/              ← the queue the ten tools (and Analyze) submit runs to;
@@ -22547,7 +22548,7 @@ page per feature. Features are declared in one local tuple (`_FEATURES`) — a
 `_Feature(name, icon, build, kind, group)` per entry — so adding a Datasets
 feature is a one-line change, without pulling in Review's well/selection-scoped
 `FeatureRegistry`/`ViewerContext` machinery. Each names the eyebrow it is listed
-under (`group`: Combine, Convert or Maintain), and the rail draws a caption
+under (`group`: Get started, Combine, Convert or Maintain), and the rail draws a caption
 (`RailNav.addCaption`) wherever the group changes. The rail's `currentChanged`
 drives `NamedPageStack.setCurrentByName`; the pages sit under no band, since a
 tool page carries its controls in cards and its actions in a foot row.
@@ -22618,7 +22619,8 @@ test suite's own generator, which does not ship. Its pipeline flags are written
 by hand until the catalogue's preset exists (tracker rows D7 and D8).
 
 `check_compute.check_result(dataset_root, output_dir=None)` compares a run's
-per-cell CSVs (default `<root>/results`, where the Analyze hand-off writes; the
+per-cell CSVs (default `<root>/results`; the Sample Data page passes the folder an
+Analyze run of the sample writes, the input planner's `<root>/out`; the
 CSV prefix is the one `pipeline_info.json` says the run used) with the key and
 returns a `CheckReport(state, message, details, found, expected)`. A nucleus is
 found when one detection, used once, lies within the key's radius of its centre;
@@ -22659,6 +22661,43 @@ timepoint of `in/acquisition.json`, and the plane spacing into those that hold
 stacks, making the record from the well archives when there is none: Zip Loose
 writes none, and CHO's pixel size is only in a TIFF tag, so without it a
 whole-volume run would seed in pixels. tubhiswt's files state no scale.
+
+**The Sample Data page** (`datasets/demo_data/controller.py`, `view.py`,
+`worker.py`, `card_compute.py`) is the first rail page, under *Get started*. It
+has no `kind`: it is not queueable, so its worker starts outside
+`_start_worker` (an exemption in `tests/test_queue_adopts_a_page_run.py`), and
+it is one `_Feature` line (`_build_demo_data`) to remove. `tab.py` passes it the
+two converters (`{"loose": convert_to_new_destination, "ome": convert,
+"ome_params": ConversionParams}`) and Analyze's `_local_tracking_problem`,
+duck-typed, so a sample whose preset ticks *Track cells* says before it runs
+that this computer cannot track (ruling S3); a missing converter shows that
+sample disabled with the reason. One card per catalogue entry
+(`view.SampleCard`): name and state chip, what it exercises, size with source
+and terms links, the terms and credit (shown, no tick), then one
+`OverflowRow` of actions — the main button, *Cancel* in its place while the
+sample's work runs, *Open in Review* once a run has results, *Delete* — and an
+inline delete confirmation in a second row. `card_compute.card_state` decides
+each card from the disk and the controller's memory, Qt-free and cheap enough
+for the UI thread: *working* (this sample's job runs), *ready* (`demo.json`
+exists; the prepare steps write it last), *failed* / *offline* (the last
+attempt's reason, kept for the session), *downloaded* (the archive is cached
+but not converted), or not downloaded / not made yet. One sample's work runs at
+a time; the other cards say so. `worker.SampleWorker` (a `QThread`) runs
+`util.public_data.fetch` into `<samples>/downloads` (`$ALLWELL_PUBLIC_DATA_DIR`
+when set) with progress and Qt's interruption flag as the cancel, then the
+prepare callable, and names how it ended: *offline* when the cause is a name
+that does not resolve or no route (read from the exception's cause, never its
+text), the host not answering, a damaged download, no space, the folder
+failing, the preparation refusing, or a cancel (a cancelled download keeps its
+`.part`). The samples live in `gui_state_dir()/"samples"/<id>`. The main
+button downloads and prepares, then hands over; once ready it hands over at
+once: `DatasetsTab._open_in_analyze(folder, preset, settings_source="the sample
+“<title>”")` with a copy of the entry's `preset`, or the folder alone (*Open in
+Analyze*) while the preset is `None`. Each time the page is shown it re-checks
+every ready sample's run off the UI thread (`core.worker_bridge.run_off_thread`)
+and shows the `CheckReport`'s message in its tone. *Delete* removes the
+sample's folder through `util.safe_delete.safe_rmtree` (inside the samples
+folder only) and the archive through `util.public_data.remove`.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own
@@ -27959,7 +27998,7 @@ column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a 
   a caution as an attention notice; a foot card with the primary *Run pipeline* and the reason it cannot run yet.
   Beside it, the *Run* card — status, progress, stages, the plate and a sentence-case legend — whose progress stays
   on the card while its log waits behind *Show log* until a run starts.
-- *Datasets* lists its tools under three eyebrows, *Combine*, *Convert* and *Maintain*, each tool naming its group.
+- *Datasets* lists its tools under four eyebrows, *Get started*, *Combine*, *Convert* and *Maintain*, each tool naming its group.
   A tool page is a form page no wider than `Metrics.tool_page_w`: a title, a line or two of help (the rest behind *More about this page*), cards, and a foot row
   with the reason, *Add to queue* and the primary action (`datasets/core/tool_page.py`), and no band. The Job Queue's
   empty state is a heading, two lines and one *Add job*; *Stop* is shown only while a job runs.

@@ -187,6 +187,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a4f06de74932216ed` | Slow-lane coverage survey |
 | `agent-a4f18b986777a7954` | C3 every-page tracked volume |
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
+| `agent-a4f59887295aab607` | Retry OME tubhiswt terms |
 | `agent-a4f666e1b60f1d03d` | Implement R13 (plots say measured on) |
 | `agent-a4f6ad94b1412be65` | V10 fix round 6 (Sonnet) |
 | `agent-a51370c6333d4dbbb` | D2 manual docs pass |

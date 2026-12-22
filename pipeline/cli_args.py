@@ -749,8 +749,9 @@ def build_parser() -> argparse.ArgumentParser:
                               "classical segmenter's seed spacing, and the micrometre lengths of the tracking step."))
 
     tracking = p.add_argument_group(
-        "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
-                    "step runs in its own interpreter (--track_python), which the remote launch supplies.")
+        "Tracking", "Link each well's cells across timepoints once the well is measured. The step runs in its own "
+                    "interpreter, --track_python, the Python of an environment that holds the tracking packages; a "
+                    "remote launch supplies it, and a run without one is measured and not tracked.")
     tracking.add_argument("--track", choices=("greedy", "greedy_nodiv", "ilp"), default=None,
                           help=("Track each finished well's cells through time, with Trackastra: greedy linking, "
                                 "greedy without divisions, or ilp (more accurate, slower, needs a solver). Absent: "

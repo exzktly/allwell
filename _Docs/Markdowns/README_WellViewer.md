@@ -2526,8 +2526,9 @@ so. **Linking** chooses *Greedy* (links each cell to its best match and allows d
 **Correct stage drift** estimates the shift of the whole field between timepoints from the masks and removes it before linking;
 **Frame interval (min)** is the minutes between timepoints, used only when neither the acquisition record's clock nor the
 hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
-Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output (the run log says
-how many wells that applies to before uploading).
+Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output. The run log says
+how many of the wells it leaves alone have no tracks (for a remote run, before anything is uploaded); a well an earlier run could
+not track, because the host was not ready for instance, counts among them.
 A **Whole volume** run (from the Z stack card) is tracked in 3-D. General 2D links 2-D images only, so a tracked whole volume is
 linked with the Cell Tracking Challenge model whichever **Model** is chosen, and the section says which under **Model**
 (`The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the Cell Tracking Challenge model.`, or

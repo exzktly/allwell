@@ -19429,6 +19429,8 @@ tracking install is its own bootstrap step (`install_tracking_deps` in `services
 markers, `TRACKING_IMPORTS` and a passing self-test written for the versions installed. The launch guard supplies the host's
 tracking interpreter as `--track_python`; an env that is not ready leaves the well measured and *not tracked*, its record's status `skipped`, with the reason
 *the tracking environment is not ready on this host (run Bootstrap)* (`tracking_launch.NOT_READY_REASON`).
+The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes the sidecar's
+`execution_options` with `track_python` blank, for a local run and a host's alike.
 
 **Wiring into a run.** `--track {greedy,greedy_nodiv,ilp}`, `--track_model`, `--track_no_drift`, `--track_interval_min` and
 `--track_python` are declared in `pipeline/cli_args.py`, and `tracking_options_from_args` validates them in the self-sufficient
@@ -19439,7 +19441,12 @@ interpreter path is also in `services/remote_run_id.py::_DIGEST_SKIP_VALUE`), be
 linked. (The run's address, `services/remote_run_id.py`, is a different digest and does hash `--track`, `--track_model`, `--track_no_drift`
 and `--track_interval_min`, skipping only `--track_python`.) That is also why ticking tracking does not re-run a finished well: the run log says, before anything is uploaded, how
 many already-analysed wells will not be tracked and that *Redo it* re-runs them
-(`services.remote_finished_wells.tracking_skip_note` and `untracked_finished_wells`). A resume that the app would make
+(`services.remote_finished_wells.tracking_skip_note` and `untracked_finished_wells`). The pipeline itself says the same, without
+the `[remote]` prefix, of the wells its pool skips as already complete (`process_well_zips` hands
+`_run_well_worker_pool` an `on_skipped` callback when the run tracks). Both ask `tracking_launch.wells_without_tracks`: a well
+has tracks when its record in `tracks/` parses as a JSON object, has no `not_tracked` key and has at least one field whose
+status is `tracked`, records being matched to wells by canonical label. So a well whose every field was too large to link, or
+that has no cells, is counted too, although redoing it would not help. A resume that the app would make
 incremental is run by whole wells instead when tracking is on (`analyze.run_spec._tracked_remote_resume_by_well`), and
 `services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. A third refusal of the same kind, `refuse_remote_mixed_incremental`, is asked before anything is staged whenever the run is incremental, whether the user chose it or `_recover_remote_outputs` made it so by downloading wells an earlier attempt finished: the host never sees `--incremental` and the client's split takes a well's finished groups whatever settings they were made under, so the rows the host computed would be merged beside rows measured the earlier way. It compares the local output's per-well records with the key `finished_here` uses (the host's extras, `--no_auto_threshold` either way) and ends the run with the sentence of `pipeline.settings_record.mixed_incremental_refusal`; it accepts the page-0 key (`remote_finished_wells._page0_key_either_way`) in exactly the cases the local refusal does — a Z handling is set and `settings_record.input_holds_no_stack` says the first image of the first well archive holds one plane, the question both sides ask — so a remote incremental run from page-0 output onto single pages proceeds and onto stacks is refused (`tests/test_zstack_remote.py` runs one scenario both ways); a run made incremental by recovery gets its own sentence, which says it is finishing one that stopped. The launch command is
 close to the length limit of an ssh command line, so a batched run's composed command is written to `<run directory>/launch.sh`
@@ -21192,13 +21199,15 @@ A well the request reaches part way through writes what it finished and prints
 `— done.` like any other — the Fetcher has to bring it home for the resume to add
 to — so `_process_groups_in_worker` first logs `Well <W> — SUSPENDED part way: N
 of M FOV-group(s) not reached`. Its record says so, so it gets no completion
-seal, and on a run launched with `--suspend_file` — the remote paths — its
-staging directory is kept (`pipeline.fov_checkpoint.release_staging`) rather
+seal, and on a run launched with `--suspend_file` — the remote paths — or with
+`--track` its staging directory is kept (`pipeline.fov_checkpoint.release_staging`) rather
 than removed with the well's other temporaries: the `.fov_*.done` checkpoints in
 it carry the finished groups into a resume that runs without `--incremental` in
 the same output directory — which is how a remote resume runs the pipeline —
-exactly as they carry them across a kill. A local resume is incremental and
-reads the finished groups from the CSV, so a local suspend still removes it. The run journal still files that well as
+exactly as they carry them across a kill. A tracked run cannot be incremental,
+so the resume of one on this computer goes well by well and reads the same
+checkpoints. An untracked local resume is incremental and reads the finished
+groups from the CSV, so an untracked local suspend still removes the directory. The run journal still files that well as
 `fetched`: its states record where a well's output got to, not whether the output
 is whole, which is the sidecar `run_report`'s `incomplete_wells` and the field
 quality block's `partial_wells`.

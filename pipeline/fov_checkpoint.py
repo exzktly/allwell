@@ -177,32 +177,34 @@ def prepare_staging_dir(tmp_images: Path, well_label: str) -> None:
         remove_directory(tmp_images)
 
 
-def release_staging(output_dir: Path, well_label: str, tmp_images: Path) -> None:
+def release_staging(output_dir: Path, well_label: str, tmp_images: Path, *, tracked: bool = False) -> None:
     """End-of-well cleanup of *tmp_images* — unless a suspend left the well part way.
 
     A well a suspend cuts short still writes its CSV and ``<well>_out.zip`` from
     the groups it finished, and then this directory went with them, its
-    ``.fov_*.done`` checkpoints included. Locally that was harmless — the resume
-    is ``--incremental`` and reads the finished groups from the CSV — but a
-    remote resume runs the pipeline without ``--incremental``, in the same
-    output directory (``remote_batch_resume.reattach_output_dir``), and the well
-    then had nothing to resume from and recomputed every group. Kept, the
-    checkpoints carry the finished groups across the suspend exactly as they
-    carry them across a kill. Only for a run suspended through a request file
-    (``--suspend_file``, which only the remote paths pass): a local resume is
-    incremental and never reads them, so there they would be disk held in the
-    scratch folder for nothing. A well whose record says it is whole *and* that
-    is sealed has nothing left to resume, so its staging goes as before. A well
-    that is whole but not sealed was cut off in its tracking step (a suspend
-    leaves it unsealed, ``pipeline.tracking_launch``): its checkpoints are kept
-    too, so the resume re-tracks it and does not segment it again.
+    ``.fov_*.done`` checkpoints included. Whether that loses anything depends on
+    how the resume reads the well. An untracked local resume is
+    ``--incremental`` and takes the finished groups from the CSV, so the
+    checkpoints would be disk held in the scratch folder for nothing. A remote
+    resume runs without ``--incremental``, in the same output directory
+    (``remote_batch_resume.reattach_output_dir``), and so does the resume of a
+    *tracked* run on this computer: a tracked run cannot be incremental, so it
+    goes well by well and the well is run again whole. Both read these
+    checkpoints, and without them every group is computed again. So they are kept
+    for a run suspended through a request file (``--suspend_file``, which only the
+    remote paths pass) and for a *tracked* run (``--track``). A well whose record
+    says it is whole *and* that is sealed has nothing left to resume, so its
+    staging goes as before. A well that is whole but not sealed was cut off in its
+    tracking step (a suspend leaves it unsealed, ``pipeline.tracking_launch``):
+    its checkpoints are kept too, so the resume re-tracks it and does not segment
+    it again.
     """
     from pipeline import suspend
     from pipeline.run_report import complete_seal_path, recorded_well_report, well_is_whole
 
     finished = (well_is_whole(recorded_well_report(output_dir, well_label))
                 and complete_seal_path(output_dir, well_label).is_file())
-    if (suspend.is_suspended() and os.environ.get(suspend.REQUEST_FILE_ENV)
+    if (suspend.is_suspended() and (os.environ.get(suspend.REQUEST_FILE_ENV) or tracked)
             and any(tmp_images.glob(".fov_*.done")) and not finished):
         log.info("Well %s — keeping its %d FOV checkpoint(s) for the resume.",
                  well_label, sum(1 for _ in tmp_images.glob(".fov_*.done")))

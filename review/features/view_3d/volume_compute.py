@@ -94,9 +94,12 @@ def voxel_scale(um_per_px, um_per_plane, stride: int, stretch: int) -> tuple[flo
 def scale_line(um_per_px, um_per_plane, stretch: int) -> str:
     """The line saying what Z is drawn at, in the side views' words (``review.domain.side_views``): ``Z at true scale · 2.0 µm
     per plane``, ``Z stretched ×4 · true: 2.0 µm per plane``, ``Z spacing unknown: planes drawn ×1`` when the plane spacing is not
-    recorded, or ``Pixel size unknown: planes drawn ×1`` when that is the one that is not (one plane drawn one pixel deep,
-    times the stretch, either way)."""
+    recorded, ``Pixel size unknown: planes drawn ×1`` when that is the one that is not, or ``Pixel size and Z spacing unknown:
+    planes drawn ×1`` when neither is (an unknown size draws one
+    plane one pixel deep, times the stretch)."""
     if not known(um_per_plane):
+        if not known(um_per_px):
+            return f"{BOTH_UNKNOWN}{stretch}"
         return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), False, None)))
     if not known(um_per_px):
         return f"{PIXEL_UNKNOWN}{stretch}"
@@ -290,6 +293,7 @@ NO_VOLUME_MASKS = "This run made no whole-volume masks, so only the image is dra
 UNREADABLE_MASKS = "This field's cell masks could not be read, so only the image is drawn."
 MISMATCHED_MASKS = "The cell masks do not match this stack's size, so only the image is drawn."
 PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
+BOTH_UNKNOWN = "Pixel size and Z spacing unknown: planes drawn ×"
 RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
 READING = "Reading the stack…"
 #: The window's line once another dataset is loaded: its field belonged to the dataset that was open, so it is let go.

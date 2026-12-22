@@ -116,3 +116,7 @@ def test_a_forced_limit_shrinks_xy_on_the_real_canvas(display):
 
 def test_five_opens_and_closes_then_quitting_with_it_open_exits_0(display):
     _run_child(display, "test_opening_and_closing_five_times_and_quitting_with_the_window_open_exits_cleanly")
+
+
+def test_the_real_camera_keeps_the_angle_through_a_new_read_and_resets_on_an_open(display):
+    _run_child(display, "test_the_angle_survives_a_new_read_of_the_field_and_an_open_resets_it")

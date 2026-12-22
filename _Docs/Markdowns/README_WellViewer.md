@@ -10127,23 +10127,26 @@ is the one saved for it, else the stack's own, and its colour is the one saved f
 channel's colour); a channel with no stack in the field says `MCHERRY has no stack of two or more planes in this field.`
 **Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
 surfaces show through it). **Z stretch** draws the planes further apart: *×1 (true scale)* (the default), ×2, ×4 or ×8.
-**Reset view** turns the field back to where it started; a new Z stretch keeps the angle you turned to.
+**Reset view** turns the field back to where it started. Only opening a field (pressing **3-D view** or **Open in 3-D view**) or
+**Reset view** does that: a new Z stretch, another channel and a change of the Segmentation page's **Stage** keep the angle you
+turned to. A change of Stage while the window is open reads the field again, so the picture and the two lines about raw and
+flat-fielded planes below follow it.
 
 **The lines under the picture** each appear only when they apply:
 
 - `A rendering, not a measurement: how big a cell looks here depends on brightness and on the drawn surface.` — always. The
   numbers are in the CSVs and on the plots; read sizes there, never off this picture.
 - `Z at true scale · 0.2 µm per plane`, or `Z stretched ×4 · true: 0.2 µm per plane`. A dataset that does not record its pixel
-  size or Z step is drawn with one plane per pixel and says `Z spacing unknown: planes drawn ×1`, or `Pixel size unknown: planes
-  drawn ×1` when it is the pixel size that is not recorded.
+  size or Z step is drawn with one plane per pixel and says `Z spacing unknown: planes drawn ×1`, `Pixel size unknown: planes
+  drawn ×1` when it is the pixel size that is not recorded, or `Pixel size and Z spacing unknown: planes drawn ×1` when neither is.
 - `The raw planes are drawn: this run kept no corrected stack.` — the Stage asks for the corrected image and the run saved no
   stack holding these planes, so the window draws the raw ones, as Side views do.
 - `The flat-field could not be built (<reason>): the planes are drawn uncorrected.` — on the flat-field Stage the planes are divided
   by the flat-field, as the image beside them is; where that could not be built they are drawn as read, and this says so.
 - `XY shown at 1/2: this computer draws at most 2,048 pixels a side.` — a field wider than the graphics can hold in one 3-D
   image is shrunk across (keeping each block's brightest pixel, so a small bright cell is not lost), never cut.
-- `Masks: 180 of 240 cells drawn (limit 500,000 faces).` — the surfaces of a crowded field are built nearest the selected cell
-  first (or nearest the middle of the field) until a budget of faces is reached; the cells left out are counted here, never dropped
+- `Masks: 180 of 240 cells drawn (limit 500,000 faces).` — the surfaces of a crowded field are built nearest the cell selected when the
+  picture appears first (or nearest the middle of the field) until a budget of faces is reached; the cells left out are counted here, never dropped
   silently. `3 cells are too small to draw at this size.` counts cells that leave no surface once shrunk.
 - `This run made no whole-volume masks, so only the image is drawn.` — a run that segmented a projection or one plane has no
   surfaces to draw. `This field's cell masks could not be read, so only the image is drawn.` and `The cell masks do not match this

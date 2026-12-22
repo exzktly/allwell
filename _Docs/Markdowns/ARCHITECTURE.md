@@ -9378,7 +9378,10 @@ list Scatter's cell viewer and the track viewer's film offer too); a change call
 shows, which stays put while the page moves on) and reads again. A channel with no stack of two or more planes in the field says so,
 and `View3dWindow.drop_target` lets the target go (`win.src = None`, the title naming the new channel) while keeping `win.frame`:
 a read, a flat-field waiter or a graphics verdict still under way for the old channel then finds no target and draws nothing over
-that line, and the next channel change still reads the window's field. A dataset load reaches the
+that line, and the next channel change still reads the window's field. **The window follows the page's Stage**: while it is
+shown, a timer (`window_view.FOLLOW_MS`, the cell inspector card's interval) compares `review_image.image_source` with the one
+the field was targeted at, and a change calls `controller.restage`, which reads the window's own field again in its own channel
+(keeping the channel-fallback note), so the picture, the raw-planes note and the flat-field line follow. A dataset load reaches the
 window through the descriptor's `on_dataset_loaded` hook (`registry._loaded_view_3d`, which imports the controller only while a
 window is open): `controller.on_dataset_loaded` drops the target (`View3dWindow.drop_dataset`) and says
 `The dataset changed: pick a cell to show it here.`, so a read, a prepare or a flat-field waiter still under way for the old field
@@ -9413,14 +9416,18 @@ computer that fails the check, therefore never loads vispy.
 `GL_MAX_3D_TEXTURE_SIZE` (the image by block maximum so a bright small cell survives, the labels by stride), and a stack deeper
 than the limit is refused rather than cut. Surfaces come from `skimage.measure.marching_cubes` at step 2 on each cell's padded
 box, built in `volume_compute.build_order` order (the focused cell first, then by distance from it or from the field's centre,
-ties by id) until `FACE_BUDGET = 500,000` faces; the cells left out and the cells too small to leave a surface are counted in the
+ties by id; the focused cell is the one focused when the picture is shown: the prepare is handed the focus as it stands then,
+and where it has moved by the time the prepare lands and the budget left cells out, `build_meshes` runs again on a worker over
+the shrunk labels) until `FACE_BUDGET = 500,000` faces; the cells left out and the cells too small to leave a surface are counted in the
 window's lines, never dropped silently. A field drawn with no surfaces says which of three things happened
 (`collect.Prepared.masks`, `volume_compute.WHY_*`): the run made no whole-volume masks, the label volume could not be read, or it is
 not this stack's shape. The image is kept in the stack's own dtype after the shrink (vispy scales it to float32 once itself), so the
 window holds no second full-size copy. Meshes are built in
 voxel index space and one `STTransform` applies the µm scale and the Z stretch (×1, ×2, ×4, ×8; ×1 is true scale), so a stretch
 change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (R17a's
-`side_views.SPACING_UNKNOWN`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
+`side_views.SPACING_UNKNOWN`, `volume_compute.PIXEL_UNKNOWN`, or `BOTH_UNKNOWN` when neither is recorded). The camera's angle
+belongs to the field: opening a field resets it, and a new read of the same one (a channel or Stage change) only refits the
+camera to the box (`VolumeCanvas.set_data(keep_angle=)`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
 whole box over every surface inside it), at 35% in *Image and masks*; the surfaces are lit by a headlight that follows the camera.
 Under the canvas a fixed line says the picture is a rendering, not a measurement; the last frame's time is shown from the canvas's
 draw events.
@@ -9450,7 +9457,7 @@ Segmentation builder with a recording canvas: the fallback, the stride, the incl
 elsewhere, the uneven refusal, a run with no volume masks, phone layout, closing), `test_view_3d_window_reads.py` (the same
 builder: the flat-field Stage's pixels, the wait for its build and its failure, the raw-planes note, the three reasons for no
 surfaces, the Channel combo and a channel passed in, the stale-target drops, the entry button's one-plane state, a cell opened in a
-second field), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
+second field), `test_view_3d_follow.py` (the Stage followed, the angle kept, the focus at show time), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
 triggers match, and each trigger matches a file), `test_cell_browser_rings_the_focused_cell.py`,
 `test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, and the GL lane (§10.4) on a real context.
 
@@ -29622,7 +29629,7 @@ you're in before you type the command.
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).
-  - **GL** (`GL_FILES`, one file, six tests): the 3-D view (§5.10a) on a real OpenGL
+  - **GL** (`GL_FILES`, one file, seven tests): the 3-D view (§5.10a) on a real OpenGL
     context, which the offscreen platform does not offer. `tests/test_view_3d_gl.py`
     starts an Xvfb (`Xvfb -displayfd`, stopped by pid) and runs each body of
     `tests/_view_3d_gl_child.py` in a child pytest with `QT_QPA_PLATFORM=xcb` on its

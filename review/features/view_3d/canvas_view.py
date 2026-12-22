@@ -67,8 +67,9 @@ class VolumeCanvas:
 
     # ── data ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    def set_data(self, prepared, *, tint, scale, focused: int | None, show: str) -> None:
-        """Upload one field: the shrunk image, its surfaces (if any) and the scale, then fit the camera to it."""
+    def set_data(self, prepared, *, tint, scale, focused: int | None, show: str, keep_angle: bool = False) -> None:
+        """Upload one field: the shrunk image, its surfaces (if any) and the scale, then fit the camera to it, at the default angle
+        or, with *keep_angle* (the field already on show, read again), at the angle the user turned to."""
         self.clear()
         self._tint = tuple(float(t) / 255.0 for t in tint[:3])
         self._volume = scene.visuals.Volume(prepared.image, parent=self._view.scene, method="mip", clim=prepared.clim,
@@ -90,7 +91,10 @@ class VolumeCanvas:
         self._labels = prepared.labels
         self.set_scale(scale)
         self.set_show(show)
-        self.reset_view()
+        if keep_angle:
+            self.fit_view()
+        else:
+            self.reset_view()
 
     def clear(self) -> None:
         """Drop every array and visual (closing the window, or before the next field)."""

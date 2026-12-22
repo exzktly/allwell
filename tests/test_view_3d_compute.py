@@ -191,7 +191,8 @@ def test_the_scale_is_micrometres_with_the_stride_and_stretch():
     (None, 2.0, "Pixel size unknown: planes drawn ×"),      # the plane spacing is recorded; it is the pixel size that is not
     (0.0, 2.0, "Pixel size unknown: planes drawn ×"),
     (0.65, None, "Z spacing unknown: planes drawn ×"),
-    (None, None, "Z spacing unknown: planes drawn ×"),
+    (None, None, "Pixel size and Z spacing unknown: planes drawn ×"),
+    (0.0, 0.0, "Pixel size and Z spacing unknown: planes drawn ×"),
 ])
 def test_an_unknown_size_is_drawn_one_plane_per_pixel_and_the_line_names_the_one_that_is_unknown(um_px, um_plane, said):
     assert vc.voxel_scale(um_px, um_plane, 2, 1) == (2.0, 2.0, 1.0)
@@ -202,7 +203,7 @@ def test_an_unknown_size_is_drawn_one_plane_per_pixel_and_the_line_names_the_one
 def test_the_scale_line_reuses_the_side_views_words():
     from review.domain import side_views as sv
 
-    assert vc.scale_line(None, None, 1).startswith(sv.SPACING_UNKNOWN)
+    assert vc.scale_line(0.65, None, 1).startswith(sv.SPACING_UNKNOWN)
     assert vc.scale_line(1.0, 1.0, 1).startswith(sv.TRUE_SCALE)
 
 

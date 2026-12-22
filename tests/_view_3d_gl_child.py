@@ -177,6 +177,23 @@ def test_a_context_limit_below_the_field_shrinks_xy_and_says_so(volume_world):
     assert _lit(win.canvas.render()) > 0.002
 
 
+def test_the_angle_survives_a_new_read_of_the_field_and_an_open_resets_it(volume_world):
+    from review.features.image_browser.review_image.renderer import set_review_image_source
+
+    w = volume_world
+    win = _open(w)
+    camera = win.canvas._view.camera
+    assert (camera.azimuth, camera.elevation) == (30.0, 30.0)
+    camera.azimuth, camera.elevation = 100.0, 10.0
+    first = win.prepared
+    set_review_image_source(w.ctx, "raw")                 # the window follows the Stage: the same field, read again
+    _until(w, lambda: win.prepared is not None and win.prepared is not first, "the field was read again", timeout=30000)
+    assert (camera.azimuth, camera.elevation) == (100.0, 10.0)
+    w.ctx.widgets.get(BUTTON).click()                     # opening the field resets the view
+    _until(w, lambda: win.prepared is not None and camera.azimuth == 30.0, "the field was opened again", timeout=30000)
+    assert (camera.azimuth, camera.elevation) == (30.0, 30.0)
+
+
 def test_opening_and_closing_five_times_and_quitting_with_the_window_open_exits_cleanly(volume_world):
     w = volume_world
     for _ in range(5):

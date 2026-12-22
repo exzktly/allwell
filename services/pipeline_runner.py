@@ -2149,7 +2149,7 @@ class PipelineRunner:
             self._enqueue(("line", "[stopped] Cancelled before pipeline launch.\n"))
             return False
         if problem is not None:
-            self._enqueue_error(tracking_env.refusal(problem) + "\n")
+            self._enqueue_error(tracking_env.refusal(problem, self._local_track_python) + "\n")
             return False
         self._enqueue(("stage", "check_done"))
         return True

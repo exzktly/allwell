@@ -343,9 +343,10 @@ _SHARED_PREFIXES = ("/usr", "/usr/local", "/opt", "/opt/homebrew", "/opt/local",
                     r"C:\Windows", r"C:\Program Files", r"C:\Program Files (x86)")
 
 
-def environment_hider(python: str, *prefixes: str) -> Callable[[str], str]:
+def environment_hider(python: str, *prefixes: str, app_run: bool | None = None) -> Callable[[str], str]:
     """What to run over text about the step before it is logged or recorded: in an app run, the folders of *python*'s
-    environment become :data:`ENVIRONMENT_STANDIN`; any other run's text is returned as it is.
+    environment become :data:`ENVIRONMENT_STANDIN`; any other run's text is returned as it is. *app_run* overrides
+    the question for a caller that is the app itself, which is no child of it.
 
     The interpreter's path is a setting of this computer and stays out of the dataset, and a traceback names files
     under it. The folder is taken from the path as given (symbolic links are not resolved, because a virtual
@@ -358,7 +359,7 @@ def environment_hider(python: str, *prefixes: str) -> Callable[[str], str]:
     def unchanged(text: str) -> str:
         return text
 
-    if not _is_app_run():
+    if not (_is_app_run() if app_run is None else app_run):
         return unchanged
     paths = ntpath if _IS_WINDOWS else posixpath
     separators = "/\\" if _IS_WINDOWS else "/"

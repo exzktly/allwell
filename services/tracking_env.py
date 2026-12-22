@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pipeline.tracking_check import PACKAGES
-from pipeline.tracking_launch import CODE_DIR, step_code_dir, step_environ
+from pipeline.tracking_launch import CODE_DIR, environment_hider, step_code_dir, step_environ
 from services.remote_bootstrap import TRACKING_VERSION_PINS
 from services.subprocess_kill import child_kwargs, kill_tree
 from services.subprocess_text import TEXT_UTF8
@@ -92,6 +92,10 @@ _FACTS = {
     "test_timeout": "The test did not finish within {minutes} minutes.",
     "cancelled": "Cancelled.",
 }
+
+#: What a refusal says in place of the interpreter's path, and the fact whose sentence would not read with it.
+_CHOSEN_PYTHON = "the chosen Python"
+_NO_PYTHON_IN_CHOSEN_FOLDER = "There is no Python in the chosen folder."
 
 #: The self-test's names for its cases, as a person reads them.
 _SELFTEST_MODE_NAMES = {"greedy": "Greedy", "ilp": "Optimised (ILP)", "volume": "whole volume"}
@@ -164,12 +168,34 @@ def fact(problem: Problem) -> str:
     return _FACTS[problem.code].format(**{name: _one_line(value) for name, value in problem.values.items()})
 
 
-def refusal(problem: Problem) -> str:
-    """The sentence a tracked run is refused with. The fact comes first: a headline shows only the first sentence."""
+def refusal(problem: Problem, python: str = "") -> str:
+    """The sentence a tracked run is refused with. The fact comes first: a headline shows only the first sentence.
+
+    A refusal is kept in the job queue's file, and the interpreter's path is a setting of this computer, so it says
+    *the chosen Python* where :func:`fact` names the path, and takes it (*python*, or the problem's own path) out of
+    what the child said, with the folder of its environment.
+    """
     if problem.code == "unsupported":
         return f"Cell tracking cannot start: {fact(problem)} Choose a remote host, or untick Track cells."
-    return (f"Cell tracking cannot start: {fact(problem)} Open Track cells on the Analyze form to fix it, choose a "
-            "remote host, or untick Track cells.")
+    return (f"Cell tracking cannot start: {_fact_without_path(problem, python)} Open Track cells on the Analyze form "
+            "to fix it, choose a remote host, or untick Track cells.")
+
+
+def _fact_without_path(problem: Problem, python: str) -> str:
+    """:func:`fact`, with the interpreter's path nowhere in it."""
+    if problem.code == "no_python_in_folder":
+        return _NO_PYTHON_IN_CHOSEN_FOLDER
+    python = python or problem.values.get("path", "")
+    hide = environment_hider(python, app_run=True)
+
+    def said(value: str) -> str:
+        # Before :func:`fact` cuts the value to length, which could leave half a path.
+        return hide(value.replace(python, _CHOSEN_PYTHON) if python else value)
+
+    values = {name: _CHOSEN_PYTHON if name == "path" else said(value) for name, value in problem.values.items()}
+    sentence = fact(Problem(problem.code, values))
+    # Only the stand-in may open the sentence and need a capital: a package's name keeps its own letters.
+    return "The" + sentence[3:] if sentence.startswith(_CHOSEN_PYTHON) else sentence
 
 
 # ── This computer ────────────────────────────────────────────────────────────

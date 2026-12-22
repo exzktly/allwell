@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from agent.protocol import DrawPlot, Refused, need
 from domain.tp_match import tp_close
+from util.timepoint import hours_label
 
 #: The resolutions worth sending: below the first nothing reads, above the second one figure is tens of megabytes.
 DPI_RANGE = (30, 300)
@@ -120,6 +121,6 @@ def check_names(params: DrawPlot, offered: Offered) -> list[float]:
         if hit is None:
             need(asked, offered.timepoints, "timepoint")
         if hit in chosen:
-            raise Refused(f"timepoints_h names {asked:g} h more than once.")
+            raise Refused(f"timepoints_h names {hours_label(asked)} more than once.")
         chosen.append(hit)
     return sorted(chosen)

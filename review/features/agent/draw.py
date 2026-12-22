@@ -21,6 +21,7 @@ from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
+from util.timepoint import hours_label
 
 from ._draw_filters import in_force
 from ._draw_params import KINDS, Offered, check_names, check_shape
@@ -208,7 +209,7 @@ def _compare(plan: _Plan, shown: Shown) -> None:
 
 
 def _hours(tps: list[float]) -> str:
-    return ", ".join(f"{t:g} h" for t in tps) or "none"
+    return ", ".join(hours_label(t) for t in tps) or "none"
 
 
 #: What a row's measurement is, in any kind; a figure on which none of them was computed shows nothing.

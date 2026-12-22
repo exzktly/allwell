@@ -78,8 +78,10 @@ def main() -> None:
             time.sleep(0.8)
         elif fate == "die":
             sys.exit(3)
-        elif fate == "die-leaving-a-child":
-            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])      # inherits standard output
+        elif fate in ("die-leaving-a-child", "die-leaving-a-quiet-child"):
+            # The first holds this process's standard output open after it; the second does not.
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                     stdout=subprocess.DEVNULL if "quiet" in fate else None)
             note(journal, f"child {child.pid}")
             os._exit(3)
         elif fate == "half-a-line":

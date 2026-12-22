@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from agent.mcp_server import supervisor
 from agent.mcp_server.supervisor import DEFAULT_LIMIT_S, LIMITS_S, Supervisor, WorkerError, needs_dataset
 from agent.protocol import METHODS, Refused
 from tests._agent_processes import alive, gone
@@ -35,6 +36,10 @@ class Rig:
 
     async def open(self, path: str):
         return await self.worker.call("open_dataset", {"path": path})
+
+    async def worker_exit(self) -> None:
+        while self.worker._proc.returncode is None:
+            await asyncio.sleep(0.02)
 
     @property
     def pids(self) -> list[int]:
@@ -144,9 +149,10 @@ def test_a_broken_answer_is_reported_and_the_next_request_starts_over(tmp_path, 
                              ("draw_plot", "gfp")]
 
 
-def test_what_a_dead_worker_started_is_ended_with_it(tmp_path):
+@pytest.mark.parametrize("fate", ["die-leaving-a-child", "die-leaving-a-quiet-child"])
+def test_what_a_dead_worker_started_is_ended_with_it(tmp_path, fate):
     async def scenario(rig):
-        await rig.draw("die-leaving-a-child")
+        await rig.draw(fate)
 
     rig = run(tmp_path, scenario)
     (child,) = [int(line.split()[1]) for line in rig.lines if line.startswith("child ")]
@@ -180,8 +186,7 @@ def test_a_worker_that_misbehaves_between_requests(tmp_path, fate, words):
         await rig.open("/data/plate-b")
         assert (await rig.draw(fate)).error is None
         if words:
-            while rig.worker._proc.returncode is None:
-                await asyncio.sleep(0.02)
+            await rig.worker_exit()
             after = await rig.draw("gfp")
             assert words in after.notices[0]
         else:
@@ -253,6 +258,21 @@ def test_a_call_cancelled_while_it_waits_is_never_sent(tmp_path):
     assert run(tmp_path, scenario).asked == [("draw_plot", "slow"), ("draw_plot", "gfp"), ("shutdown", "")]
 
 
+def test_a_notice_whose_caller_gave_up_goes_to_the_next(tmp_path):
+    async def scenario(rig):
+        await rig.draw("die")
+        given_up = asyncio.create_task(rig.draw("slow"))
+        while rig.asked[-1] != ("draw_plot", "slow"):       # the restart has happened, and its notice is waiting
+            await asyncio.sleep(0.02)
+        given_up.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await given_up
+        told = (await rig.draw("gfp")).notices
+        assert told == ["All-Well was started again, because it stopped (exit code 3) during draw_plot."]
+
+    run(tmp_path, scenario)
+
+
 @pytest.mark.parametrize("path, notice", [
     ("/data/slow", "The cancelled open_dataset call finished: /data/slow is the open dataset."),
     ("/data/late/die", "The cancelled open_dataset call failed, so no dataset is open."),
@@ -309,6 +329,18 @@ def test_the_dataset_comes_back_only_for_a_request_about_it(tmp_path):
     run(tmp_path, scenario)
 
 
+def test_a_second_loss_before_the_dataset_is_back_does_not_forget_it(tmp_path):
+    async def scenario(rig):
+        await rig.open("/data/plate-b")
+        await rig.draw("die")
+        await rig.worker.call("validate_dataset", {"path": "/data/other"})
+        rig.worker.kill()
+        await rig.worker_exit()
+        assert (await rig.worker.call("describe_dataset", {})).result["open"] == "/data/plate-b"
+
+    assert len(run(tmp_path, scenario).pids) == 3
+
+
 def test_opening_another_dataset_after_a_restart_does_not_reopen_the_last_one(tmp_path):
     async def scenario(rig):
         await rig.open("/data/plate-b")
@@ -344,7 +376,10 @@ def test_an_idle_worker_is_asked_to_leave(tmp_path):
     assert run(tmp_path, scenario).lines[-1] == "left politely"
 
 
-def test_closing_during_a_request_ends_the_worker_at_once(tmp_path):
+def test_closing_during_a_request_ends_the_worker_at_once(tmp_path, monkeypatch):
+    # Longer than the test allows, so that waiting for a busy worker to leave politely shows.
+    monkeypatch.setattr(supervisor, "CLOSE_GRACE_S", 15.0)
+
     async def scenario(rig):
         waiting = asyncio.create_task(rig.draw("hang"))
         queued = asyncio.create_task(rig.draw("gfp"))
@@ -356,6 +391,4 @@ def test_closing_during_a_request_ends_the_worker_at_once(tmp_path):
             await waiting
         assert str((await queued).error) == "The server is closing."
 
-    rig = run(tmp_path, scenario)
-    assert len(rig.pids) == 1, "a queued call started a worker while the server was closing"
-    assert rig.asked == [("draw_plot", "hang")], "asked a busy worker to leave, which it cannot read"
+    assert len(run(tmp_path, scenario).pids) == 1, "a queued call started a worker while the server was closing"

@@ -871,6 +871,19 @@ def forget_absent_wells(ctx) -> None:
     ctx.runtime.view_state.absent_solo = set()
 
 
+def default_replicate_unit(ctx) -> None:
+    """Count wells as the replicates, which is what a dataset that saved no choice of its own opens with.
+
+    Unlike the rest of the view this is no preference to carry from one dataset to the next: it decides n, the error bars
+    and every p-value, and a plate opened after one that counted fields would quietly count fields too. A saved view that
+    states the choice restores it right after (:func:`restore`).
+    """
+    ctx.state.plot.use_fov_replicates = False
+    with swallow("showing the default replicate unit on the Statistics controls"):
+        from review.core.plot_toggles import refresh_fov_btn_state
+        refresh_fov_btn_state(ctx)
+
+
 def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
@@ -880,6 +893,7 @@ def load_from_data_dir(ctx) -> None:
     # that cannot be migrated, a section that is not a dict. Each of those
     # left the previous plate's absent wells in place to be re-saved here.
     forget_absent_wells(ctx)
+    default_replicate_unit(ctx)
     state = _doc.get_section(ctx, "view_state")
     if not isinstance(state, dict):
         return

@@ -1,0 +1,176 @@
+"""The MCP server's halves that need no ``mcp``: its flags, the folders it allows, the manual, and what it may import."""
+
+from __future__ import annotations
+
+import ast
+import os
+import subprocess
+import sys
+
+import pytest
+
+from agent.mcp_server import manual
+from agent.mcp_server.__main__ import read_config
+from agent.mcp_server.paths import Allowed
+from agent.mcp_server.supervisor import worker_command
+from agent.protocol import Refused
+from tests._repo_scan import REPO_ROOT, parse_source
+
+SERVER = REPO_ROOT / "agent" / "mcp_server"
+
+
+# ── the allowed folders ─────────────────────────────────────────────────────
+
+@pytest.fixture
+def plates(tmp_path):
+    """Two allowed folders, one that is not, and links between them."""
+    for name in ("one/plate", "two/plate", "one-more/plate", "outside/plate"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "one" / "leaves").symlink_to(tmp_path / "outside" / "plate")
+    (tmp_path / "one" / "crosses").symlink_to(tmp_path / "two" / "plate")
+    (tmp_path / "outside" / "enters").symlink_to(tmp_path / "one" / "plate")
+    (tmp_path / "one" / "loop").symlink_to(tmp_path / "one" / "loop")
+    return tmp_path
+
+
+def allowed_of(root) -> Allowed:
+    return Allowed([str(root / "one"), str(root / "two")])
+
+
+@pytest.mark.parametrize("given, means", [
+    ("one", "one"), ("one/plate", "one/plate"), ("two/plate", "two/plate"), ("one/../two/plate", "two/plate"),
+    ("one/crosses", "two/plate"), ("outside/enters", "one/plate"),
+])
+def test_a_path_inside_is_resolved_before_it_is_passed_on(plates, given, means):
+    assert allowed_of(plates).check(f"{plates}/{given}") == str((plates / means).resolve())
+
+
+@pytest.mark.parametrize("given", ["outside/plate", "one/leaves", "one/../outside/plate", "one-more/plate", "",
+                                   "outside/never-existed"])
+def test_a_path_outside_is_refused_naming_the_allowed_folders(plates, given):
+    """``one-more`` starts with the name of an allowed folder and is not in it. What does not exist outside is refused
+    in the same words as what does, so the answer tells nothing about the rest of the disk."""
+    with pytest.raises(Refused) as caught:
+        allowed_of(plates).check(f"{plates}/{given}")
+    assert str(caught.value).startswith(
+        f"{plates}/{given} is outside the folders this server may use: {plates.resolve()}/one, {plates.resolve()}/two.")
+
+
+@pytest.mark.parametrize("given, said", [
+    ("one/never-existed", "does not exist"), ("one/loop", "not a usable path"), ("one/a\0b", "not a usable path"),
+])
+def test_a_path_that_cannot_be_opened_is_refused(plates, given, said):
+    with pytest.raises(Refused, match=said):
+        allowed_of(plates).check(f"{plates}/{given}")
+
+
+def test_a_relative_path_is_refused_even_from_inside(plates, monkeypatch):
+    monkeypatch.chdir(plates / "one")
+    with pytest.raises(Refused, match="'plate' is not an absolute path"):
+        allowed_of(plates).check("plate")
+
+
+# ── the flags ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("allow, said", [
+    ([], "--allow"), (["--allow", ""], "'' is not an absolute path"), (["--allow", "plates"], "not an absolute path"),
+    (["--allow", "/no/such/folder"], "/no/such/folder is not a folder that exists"),
+])
+def test_without_a_usable_allowed_folder_the_server_does_not_start(allow, said, capsys):
+    with pytest.raises(SystemExit) as caught:
+        read_config(["--app-python", sys.executable, *allow])
+    assert caught.value.code == 2
+    out = capsys.readouterr()
+    assert said in out.err and out.out == ""
+
+
+def test_the_flags_are_read(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    # A virtual environment's python is a link; following it would leave the environment.
+    python = tmp_path / "python"
+    python.symlink_to(sys.executable)
+    config = read_config(["--app-python", str(python), "--allow", str(tmp_path / "a"), "--allow", str(tmp_path / "b"),
+                          "--log-dir", str(tmp_path / "new" / "logs")])
+    assert config.app_python == str(python)
+    assert config.allowed.folders == [(tmp_path / "a").resolve(), (tmp_path / "b").resolve()]
+    assert config.log_path == (tmp_path / "new" / "logs").resolve() / "worker.log" and config.log_path.is_file()
+    assert worker_command(config.app_python) == [str(python), str(REPO_ROOT / "allwell_agent.py")]
+
+
+def test_a_python_that_cannot_be_run_is_refused(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        read_config(["--app-python", str(tmp_path / "python"), "--allow", str(tmp_path)])
+    assert "is not a program that can be run" in capsys.readouterr().err
+
+
+def test_a_log_folder_that_cannot_be_made_is_refused(tmp_path, capsys):
+    (tmp_path / "file").write_text("")
+    with pytest.raises(SystemExit):
+        read_config(["--app-python", sys.executable, "--allow", str(tmp_path), "--log-dir", str(tmp_path / "file" / "x")])
+    assert "--log-dir" in capsys.readouterr().err
+
+
+# ── the manual ──────────────────────────────────────────────────────────────
+
+def test_the_manual_is_cut_at_its_headings():
+    parts = manual.sections("before\n# All-Well\nintro\n## Bar Plots\nbars\n```\n# a comment\n```\nmore\n"
+                            "### Bar Plots\nagain\n")
+    assert [(p.slug, p.level, p.text) for p in parts] == [
+        ("all-well", 1, "# All-Well\nintro\n"),
+        ("bar-plots", 2, "## Bar Plots\nbars\n```\n# a comment\n```\nmore\n"),
+        ("bar-plots-2", 3, "### Bar Plots\nagain\n")]
+    assert "\n  - Bar Plots: allwell://manual/bar-plots\n    - Bar Plots: allwell://manual/bar-plots-2\n" in (
+        manual.contents(parts))
+    assert manual.section(parts, "bar-plots-2") == "### Bar Plots\nagain\n"
+    with pytest.raises(Refused, match="no section 'nope'"):
+        manual.section(parts, "nope")
+
+
+def test_the_real_manual_is_offered_whole_and_in_pieces():
+    text = manual.MANUAL.read_text(encoding="utf-8")
+    parts = manual.sections(text)
+    assert "".join("".join(p.text.split()) for p in parts) == "".join(text.split()), "text was lost in the cutting"
+    assert len({p.slug for p in parts}) == len(parts) > 100
+    assert len(manual.contents(parts)) < 30_000
+
+
+# ── what the server may import ──────────────────────────────────────────────
+
+def _imports(path) -> set[str]:
+    out = set()
+    for node in ast.walk(parse_source(path)):
+        if isinstance(node, ast.Import):
+            out |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            assert not node.level, f"{path.name}: write imports in full"
+            out |= {f"{node.module}.{a.name}" for a in node.names}
+    return out
+
+
+def test_the_server_imports_only_what_its_environment_has():
+    """Anything else of All-Well's needs packages that cannot be installed beside ``mcp``."""
+    files = sorted(SERVER.glob("*.py"))
+    assert len(files) >= 6
+    for path in files:
+        third_party = {"mcp", "pydantic"} if path.name == "server.py" else set()
+        for name in _imports(path):
+            top = name.split(".")[0]
+            ours = name.startswith(("agent.protocol", "agent.mcp_server"))
+            assert ours or top in sys.stdlib_module_names | third_party, f"{path.name} imports {name}"
+
+
+def test_the_flags_are_answered_in_an_environment_with_nothing_installed():
+    """``-I -S`` hides every installed package, so an import added at the top of a module shows here."""
+    code = (f"import sys; sys.path.insert(0, {str(REPO_ROOT)!r}); from agent.mcp_server.__main__ import main; "
+            "main(['--help'])")
+    ran = subprocess.run([sys.executable, "-I", "-S", "-c", code], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "COLUMNS": "200"})
+    assert ran.returncode == 0, ran.stderr
+    assert "--app-python" in ran.stdout and "--allow" in ran.stdout
+
+
+def test_the_environment_the_server_needs_is_pinned():
+    lines = [line for line in (REPO_ROOT / "requirements-agent.txt").read_text().splitlines()
+             if line and not line.startswith("#")]
+    assert lines[0].startswith("mcp==") and lines[1].startswith("pydantic")

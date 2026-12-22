@@ -17,9 +17,9 @@ as its code. Section 4 specifies each row under the same id.
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
 | AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | todo | |
-| AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | todo | |
-| AG4 | Draw the six plots, answering with what was drawn | AG0 | todo | |
-| AG5 | Compare groups with a named test | AG0 | todo | |
+| AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
+| AG4 | Draw the six plots, answering with what was drawn | AG0 | doing | |
+| AG5 | Compare groups with a named test | AG0 | doing | |
 | AG6 | Show a field's image with its cell outlines | AG0 | todo | |
 | AG7 | A dataset open in the app at the same time | AG1 | todo | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
@@ -248,6 +248,9 @@ subset and inside the added one, evaluated separately, and test it with an added
 ### AG8, AG9, AG12 and AG13
 
 Specified in outline by the row table; each gets its section here before it is built.
+
+AG8 also adds the CI job for `tests/test_agent_mcp_server.py`: Python 3.11, `requirements-agent.txt` with pytest, no Qt, run when
+`agent/**`, `requirements-agent.txt` or an agent test changes, and a variable that turns its skip into a failure.
 
 ## 5. How the rows are built
 

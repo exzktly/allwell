@@ -1,0 +1,113 @@
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-5aa9d6f8b-20261221T195157Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+.....................................                                    [100%]
+37 passed in 22.57s
+== N2_renderer_no_row: exit 1
+E       assert 0 == 1
+E        +  where 0 = <built-in method count of str object at 0x7fc34c0c0030>("The run's table has no row for this cell")
+E        +    where <built-in method count of str object at 0x7fc34c0c0030> = 'Cell 3 A01 · field F001 · t 0 1 1 3 3 5 5 1 1 3 3 5 5 Z stretched ×2\ntrue: 2.0 µm per plane\nx 20 · y 20\nplane 2\nS...ut on plane 2, the centre of the mask drawn. Brightness: the shared gfp window, as in the Cell Browser and Image Table'.count
+E        +      where 'Cell 3 A01 · field F001 · t 0 1 1 3 3 5 5 1 1 3 3 5 5 Z stretched ×2\ntrue: 2.0 µm per plane\nx 20 · y 20\nplane 2\nS...ut on plane 2, the centre of the mask drawn. Brightness: the shared gfp window, as in the Cell Browser and Image Table' = <built-in method join of str object at 0xa38768>(['Cell 3', 'A01 · field F001 · t 0', '1', '1', '3', '3', ...])
+E        +        where <built-in method join of str object at 0xa38768> = ' '.join
+tests/test_cell_inspector_app.py:1432: AssertionError
+E       AssertionError: assert 'has no row for this cell' in ''
+E        +  where '' = <function test_the_renderer_says_a_missing_row_only_when_the_row_is_missing.<locals>.said at 0x7fc3a9fcf100>({})
+tests/test_cell_inspector_app.py:1449: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_cell_the_run_s_table_has_no_row_for_says_so_on_the_figure_and_the_card
+FAILED tests/test_cell_inspector_app.py::test_the_renderer_says_a_missing_row_only_when_the_row_is_missing
+== N1_card_no_row: exit 1
+E       assert ("The run's table has no row for this cell (added by a correction since the run, or not in the table), so no values are shown." in '')
+E        +  where "The run's table has no row for this cell (added by a correction since the run, or not in the table), so no values are shown." = <module 'review.features.cell_inspector.inspector_compute' from '/tmp/claude-0/s/965629431244/scratchpad/r30rev6/mut/review/features/cell_inspector/inspector_compute.py'>.NO_RUN_ROW
+E        +  and   '' = <built-in method text of PySide6.QtWidgets.QLabel object at 0x7f0b0872da00>()
+E        +    where <built-in method text of PySide6.QtWidgets.QLabel object at 0x7f0b0872da00> = <PySide6.QtWidgets.QLabel(0x21152c60) at 0x7f0b0872da00>.text
+E        +      where <PySide6.QtWidgets.QLabel(0x21152c60) at 0x7f0b0872da00> = <review.features.cell_inspector.inspector_view.CellInspectorCard(0x2032ff10) at 0x7f0b05a18480>.message
+tests/test_cell_inspector_app.py:1433: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_cell_the_run_s_table_has_no_row_for_says_so_on_the_figure_and_the_card
+== P1_no_visibility: exit 1
+E       assert ([2] == []
+E         
+E         Left contains one more item: 2
+E         Use -v to get more diff)
+tests/test_cell_inspector_app.py:1494: AssertionError
+E       AssertionError: assert (2 == 1)
+E        +  where 2 = CellInspectorState(channel='gfp', azim=-60.0, elev=20.0, show_neighbours=False, track_index=None, request=2).request
+E        +    where CellInspectorState(channel='gfp', azim=-60.0, elev=20.0, show_neighbours=False, track_index=None, request=2) = <review.features.cell_inspector.inspector_view.CellInspectorCard(0x3e90b190) at 0x7f5b7a35a040>.st
+tests/test_cell_inspector_app.py:1511: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_scatter_pick_keeps_the_scatter_popup_on_the_detail_tab_and_reads_nothing
+FAILED tests/test_cell_inspector_app.py::test_a_focus_while_the_card_is_hidden_is_read_when_it_is_shown_again
+== P3_no_read_on_show: exit 1
+E       AssertionError: never happened: the focus that arrived while hidden
+E       assert (not True)
+tests/test_cell_inspector_app.py:85: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_focus_while_the_card_is_hidden_is_read_when_it_is_shown_again
+== P4_stale_pending: exit 1
+E       AssertionError: assert (2 == 1)
+E        +  where 2 = CellInspectorState(channel='gfp', azim=-60.0, elev=20.0, show_neighbours=False, track_index=None, request=2).request
+E        +    where CellInspectorState(channel='gfp', azim=-60.0, elev=20.0, show_neighbours=False, track_index=None, request=2) = <review.features.cell_inspector.inspector_view.CellInspectorCard(0x3bf34d50) at 0x7fd9b7b49440>.st
+tests/test_cell_inspector_app.py:1527: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_newer_focus_replaces_one_still_waiting_and_inspect_on_the_shown_cell_reads_no_other
+== D_dataset_no_drop: exit 1
+E       AssertionError: assert (Loaded(data=CellData(well='A01', fov='F001', tp='0', nucleus_id=2, channel='gfp', intensity=array([[[ 0.,  0.,  0., .....left_out=0, track=None, track_index=None, ends_early=False, with_neighbours=False, stage='corrected', lut=(0.0, 100.0)) is None)
+E        +  where Loaded(data=CellData(well='A01', fov='F001', tp='0', nucleus_id=2, channel='gfp', intensity=array([[[ 0.,  0.,  0., .....left_out=0, track=None, track_index=None, ends_early=False, with_neighbours=False, stage='corrected', lut=(0.0, 100.0)) = <review.features.cell_inspector.inspector_view.CellInspectorCard(0x3acd3620) at 0x7f52f9d29640>._loaded
+tests/test_cell_inspector_app.py:1474: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_new_dataset_during_a_read_drops_the_read
+== I_empty_png: exit 1
+E       AssertionError: assert (b'', b'', '') == (b'', b'', 't...red no image')
+E         
+E         At index 2 diff: '' != 'the figure rendered no image'
+E         Use -v to get more diff
+tests/test_saved_plots_render_service.py:25: AssertionError
+E       AssertionError: assert (b'', b'SVG', '') == (b'', b'', 't...red no image')
+E         
+E         At index 1 diff: b'SVG' != b''
+E         Use -v to get more diff
+tests/test_saved_plots_render_service.py:25: AssertionError
+FAILED tests/test_saved_plots_render_service.py::test_a_service_is_trusted_for_its_picture_only_when_it_drew_one[answer2---the figure rendered no image]
+FAILED tests/test_saved_plots_render_service.py::test_a_service_is_trusted_for_its_picture_only_when_it_drew_one[answer3---the figure rendered no image]
+2 failed, 4 passed in 0.25s
+== H1_held_guess: exit 1
+E       AssertionError: assert ('' == 'The Scatter ... it is drawn.'
+E         
+E         - The Scatter Plot is waiting for the data to load; the cell is ringed once it is drawn.)
+tests/test_scatter_show_cell_through_the_real_page.py:83: AssertionError
+FAILED tests/test_scatter_show_cell_through_the_real_page.py::test_show_cell_while_the_plots_are_held_says_it_waits_and_does_not_redraw
+1 failed, 2 passed in 6.09s
+== S1_no_redraw: exit 1
+E       AssertionError: assert 'This cell is...not selected.' == ''
+E         
+E         + This cell is not plotted in Scatter: it is filtered out, or its well is not selected.
+tests/test_scatter_show_cell_through_the_real_page.py:52: AssertionError
+FAILED tests/test_scatter_show_cell_through_the_real_page.py::test_show_cell_rings_exactly_the_asked_cell_on_the_page_s_own_redraw
+1 failed, 2 passed in 5.13s
+== C1_save_always: exit 1
+E       assert (not True)
+E        +  where True = <built-in method isEnabled of PySide6.QtWidgets.QPushButton object at 0x7fd34fddc6c0>()
+E        +    where <built-in method isEnabled of PySide6.QtWidgets.QPushButton object at 0x7fd34fddc6c0> = <PySide6.QtWidgets.QPushButton(0x16f15c80) at 0x7fd34fddc6c0>.isEnabled
+E        +      where <PySide6.QtWidgets.QPushButton(0x16f15c80) at 0x7fd34fddc6c0> = <review.features.cell_inspector.inspector_view.CellInspectorCard(0x1609f840) at 0x7fd34fd40980>.save_btn
+tests/test_cell_inspector_app.py:1538: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_save_and_scatter_are_offered_only_with_something_to_act_on_and_say_why_not
+== C2_scatter_always: exit 1
+E       assert (not True)
+E        +  where True = <built-in method isEnabled of PySide6.QtWidgets.QPushButton object at 0x7f9d6033e680>()
+E        +    where <built-in method isEnabled of PySide6.QtWidgets.QPushButton object at 0x7f9d6033e680> = <PySide6.QtWidgets.QPushButton(0x7d12c40) at 0x7f9d6033e680>.isEnabled
+E        +      where <PySide6.QtWidgets.QPushButton(0x7d12c40) at 0x7f9d6033e680> = <review.features.cell_inspector.inspector_view.CellInspectorCard(0x56b47e0) at 0x7f9d641d6d00>.scatter_btn
+tests/test_cell_inspector_app.py:1539: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_save_and_scatter_are_offered_only_with_something_to_act_on_and_say_why_not
+== F1_scatter_hides_flat: exit 1
+E       AssertionError: assert ('' == 'Shown withou...not be built.'
+E         
+E         - Shown without the flat field: it could not be built.)
+tests/test_cell_inspector_app.py:1565: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_show_in_scatter_keeps_the_flat_field_shortfall_on_the_card
+== G1_gap_kept: exit 1
+E       AssertionError: assert 'No cell at t 1.' not in ['Cell 1', 'A01 · field F001 · t 0', '1', '1', '3', '3', ...]
+E        +  where ['Cell 1', 'A01 · field F001 · t 0', '1', '1', '3', '3', ...] = _texts(<review.features.cell_inspector.inspector_view.CellInspectorCard(0x36494d90) at 0x7f42005c4680>)
+tests/test_cell_inspector_app.py:1574: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_a_stage_reload_after_a_gap_step_clears_the_gap_line
+== T1_tp_text: exit 1
+E       assert [False, False, False] == [True, False, False]
+E         
+E         At index 0 diff: False != True
+E         Use -v to get more diff
+tests/test_cell_inspector_app.py:1011: AssertionError
+FAILED tests/test_cell_inspector_app.py::test_cell_row_mask_compares_the_field_and_the_timepoint_normalised

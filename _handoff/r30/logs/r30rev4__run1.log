@@ -1,0 +1,47 @@
+gate.sh: waiting for 1 slot(s) of 4 (free memory 9683 MB)
+gate.sh: 1 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-e8475cbc5-20261221T080935Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+........................................................................ [ 20%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 35%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 50%]
+........................................................................ [ 56%]
+........................................................................ [ 61%]
+........................................................................ [ 66%]
+........................................................................ [ 71%]
+........................................................................ [ 76%]
+........................................................................ [ 81%]
+........................................................................ [ 86%]
+........................................................................ [ 91%]
+......................................................F................. [ 96%]
+..............................................                           [100%]
+=================================== FAILURES ===================================
+_ test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes():
+        named = {name for name, tree in _surviving_test_sources() if _Reaches(name, tree).found}
+>       assert sorted(named - set(TESTS_THAT_NAME_THE_FEATURE)) == [], (
+            "these tests and helpers stay when the feature is deleted and name it; make them cope with its absence "
+            "and add them to TESTS_THAT_NAME_THE_FEATURE with how")
+E       AssertionError: these tests and helpers stay when the feature is deleted and name it; make them cope with its absence and add them to TESTS_THAT_NAME_THE_FEATURE with how
+E       assert ['tests/test_..._bar_rule.py'] == []
+E         
+E         Left contains one more item: 'tests/test_scale_bar_rule.py'
+E         Use -v to get more diff
+
+tests/test_track_feature_removable.py:500: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_track_feature_removable.py::test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes
+1 failed, 1413 passed in 154.20s (0:02:34)

@@ -1,0 +1,14 @@
+gate.sh: waiting for 2 slot(s) of 4 (free memory 7969 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6578 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 6236 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 5826 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 5680 MB)
+gate.sh: 2 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-e8475cbc5-20261221T090609Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+..................                                                       [100%]
+18 passed in 254.22s (0:04:14)

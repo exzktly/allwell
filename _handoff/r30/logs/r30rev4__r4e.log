@@ -1,0 +1,184 @@
+All checks passed!
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-287aafa54-20261221T130726Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (7265 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6770 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6602 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (7088 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6952 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6825 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6705 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6730 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6511 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6375 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6753 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6721 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (6706 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (9797 MB free)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (9259 MB free)
+scripts/test.sh: test slots taken (1 of 4)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r30
+configfile: pyproject.toml
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [229 items]
+
+.....................................F.................................. [ 31%]
+........................................................................ [ 62%]
+........................................................................ [ 94%]
+.............                                                            [100%]
+=================================== FAILURES ===================================
+_ test_the_flat_field_stage_divides_by_the_runs_one_gaussian_field_of_the_stack_shared_with_the_page[every plane] _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+st = <pipeline.zstack.StackSource object at 0x7f8dba1a73d0>
+z_spec = ZSpec(handling='volume', plane_index=None, range_index=(3, 9), step_every=1, kept=None)
+label = 'A01_GFP_F001_0.tif'
+
+    def considered_pages(st, z_spec, label) -> tuple:
+        """``(spec, held, depth, planes, pages)`` of an opened stack *st* under *z_spec*: the spec with the member's own record
+        of the acquisition planes its pages hold (the one that describes it), those planes (:meth:`ZSpec.held`), the member's
+        depth, the acquisition indices the spec considers, and the page of each. A plane or range the member does not hold is
+        refused as :class:`PlaneRequestError` naming *label*. The one place a run turns a ``ZSpec`` and a member into pages,
+        shared by the 2-D reduction (:func:`load_2d_reduced`) and the whole-volume load (``pipeline.zstack_volume``)."""
+        depth = st.depth
+        try:
+            own = st.plane_indices
+        except ValueError as exc:
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+        spec = z_spec if own is None else z_spec.with_kept(own)
+        held = spec.held(depth)
+        handling = getattr(z_spec, "handling", None)
+        try:
+            if depth == 1:
+                if handling == "plane":
+                    spec.planes(1)
+                planes = [held[0]]
+            else:
+>               planes = spec.planes(depth)
+                         ^^^^^^^^^^^^^^^^^^
+
+pipeline/io.py:261: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ZSpec(handling='volume', plane_index=None, range_index=(3, 9), step_every=1, kept=None)
+depth = 5
+
+    def planes(self, depth: int) -> list[int]:
+        """The acquisition indices this spec considers in a member of ``depth`` pages, in order.
+    
+        A range or a plane index the member does not hold is refused with plane *numbers*,
+        never clipped: clipping measures a different set from the one asked for. On a member that kept only some
+        planes (``kept``), the stride counts the *kept* planes of the range, and a plane or a range end that was not
+        kept is refused naming the planes that were.
+        """
+        held = self.held(depth)
+        if self.plane_index is not None and self.plane_index not in held:
+            raise ValueError(self._not_held(self.plane_index, held, depth))
+        if self.range_index is None:
+            chosen = list(held[::self.step_every])
+        else:
+            first, last = self.range_index
+            for end in (last, first):
+                if end not in held:
+>                   raise ValueError(self._not_held(end, held, depth))
+E                   ValueError: Plane 10 is not in this stack (5 planes).
+
+pipeline/zstack.py:237: ValueError
+
+The above exception was the direct cause of the following exception:
+
+world = <tests.test_zstack_segmentation._World object at 0x7f8db86160d0>
+range_index = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8db8bd8d50>
+
+    @pytest.mark.parametrize("range_index", [None, [1, 3]], ids=["every plane", "planes 2 to 4"])
+    def test_the_flat_field_stage_divides_by_the_runs_one_gaussian_field_of_the_stack_shared_with_the_page(world, range_index, monkeypatch):
+        """Q209 through the real ``flatfield_for_strips``: every plane is divided by the one Gaussian field the run built from the mean
+        of the planes it considered, the field the page builds and caches for that stack (one build for the page and the card), and
+        the headless report draws with the same field. Each plane's background is a gradient of its own strength, so each plane's
+        own estimate, the shown plane's and the mean of every page (when the run considered a range) all give other numbers."""
+        import tifffile
+    
+        import pipeline.flatfield as ffc
+        from review.data import image_discovery as D
+        from review.data.cell_crop import padded_box
+        from review.features.cell_inspector import controller, renderer
+        from review.features.image_browser.review_image import collect as ri_collect
+        from scipy import ndimage as ndi
+        from tests.test_side_views_page import _run_gaussian_field
+    
+        w = world
+        ramp = np.linspace(-1.0, 1.0, W5, dtype=np.float32)
+        raw = np.stack([np.tile(300 + 50 * (k + 1) ** 2 * ramp, (H5, 1)) for k in range(5)]).astype(np.uint16)
+        tifffile.imwrite(w.raw_path, raw, photometric="minisblack", metadata={"axes": "ZYX"})
+        block = w.ctx.state.dataset.pipeline_info["z"]
+        if range_index is not None:
+            block["range_index"] = range_index
+        w.ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "gaussian"}
+        w.ctx.state.review_image.image_source = "flatfield"
+        D.invalidate_decode_cache()
+>       field = _run_gaussian_field(w.raw_path, block)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_cell_inspector_app.py:845: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_side_views_page.py:794: in _run_gaussian_field
+    nir, _stacks, _acq, _ceilings = load_volume(path, [], [], None, ZSpec.from_block(block))
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pipeline/zstack_volume.py:680: in load_volume
+    name, nir, depth, planes, nuclear_ceiling, sat, pages = read(nuclear_path)
+                                                            ^^^^^^^^^^^^^^^^^^
+pipeline/zstack_volume.py:676: in read
+    stack, depth, planes, pages = considered_stack(st, z_spec, member_label(source))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pipeline/io.py:275: in considered_stack
+    _, _, depth, planes, pages = considered_pages(st, z_spec, label)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+st = <pipeline.zstack.StackSource object at 0x7f8dba1a73d0>
+z_spec = ZSpec(handling='volume', plane_index=None, range_index=(3, 9), step_every=1, kept=None)
+label = 'A01_GFP_F001_0.tif'
+
+    def considered_pages(st, z_spec, label) -> tuple:
+        """``(spec, held, depth, planes, pages)`` of an opened stack *st* under *z_spec*: the spec with the member's own record
+        of the acquisition planes its pages hold (the one that describes it), those planes (:meth:`ZSpec.held`), the member's
+        depth, the acquisition indices the spec considers, and the page of each. A plane or range the member does not hold is
+        refused as :class:`PlaneRequestError` naming *label*. The one place a run turns a ``ZSpec`` and a member into pages,
+        shared by the 2-D reduction (:func:`load_2d_reduced`) and the whole-volume load (``pipeline.zstack_volume``)."""
+        depth = st.depth
+        try:
+            own = st.plane_indices
+        except ValueError as exc:
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+        spec = z_spec if own is None else z_spec.with_kept(own)
+        held = spec.held(depth)
+        handling = getattr(z_spec, "handling", None)
+        try:
+            if depth == 1:
+                if handling == "plane":
+                    spec.planes(1)
+                planes = [held[0]]
+            else:
+                planes = spec.planes(depth)
+        except ValueError as exc:
+>           raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+E           pipeline.io.PlaneRequestError: A01_GFP_F001_0.tif: Plane 10 is not in this stack (5 planes).
+
+pipeline/io.py:263: PlaneRequestError
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+QtWarningMsg: This plugin does not support propagateSizeHints()
+--------- generated xml file: /tmp/allwell-test-reports/files-last.xml ---------
+=========================== short test summary info ============================
+FAILED tests/test_cell_inspector_app.py::test_the_flat_field_stage_divides_by_the_runs_one_gaussian_field_of_the_stack_shared_with_the_page[every plane]
+=================== 1 failed, 228 passed in 64.64s (0:01:04) ===================
+EXIT 1

@@ -1,0 +1,13 @@
+diff --git a/tests/test_cell_inspector_compute.py b/tests/test_cell_inspector_compute.py
+index 1067b1694..a6a0feaa0 100644
+--- a/tests/test_cell_inspector_compute.py
++++ b/tests/test_cell_inspector_compute.py
+@@ -89,7 +89,7 @@ def test_an_unknown_scale_draws_unit_voxels_and_says_so():
+     out = renderer.draw_inspector(fig, renderer.InspectorInputs(data=d, mesh=mesh, neighbours=(), left_out=0))
+     plan = out["triplet"]["layout"]["plan"]
+     assert not plan.known and plan.factor != 1                               # a fixture where "×1" (the old caption) is the wrong number
+-    assert any(t.get_text().count(f"Z spacing unknown: planes drawn ×{plan.factor}") for t in fig.findobj(__import__("matplotlib").text.Text))
++    assert any(t.get_text().count(f"Pixel size unknown: planes drawn ×{plan.factor}") for t in fig.findobj(__import__("matplotlib").text.Text))
+ 
+ 
+ def test_the_mesh_is_reduced_to_the_face_budget_and_stays_closed():

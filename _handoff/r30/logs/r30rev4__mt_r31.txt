@@ -1,0 +1,26 @@
+2959cd5a6ec7b473f05f367bcb052841c26e70bb
+100644 f0b27d2423b9facc6571e59b794c17ef33199b1e 1	_Docs/Markdowns/Z_STACK_TRACKER.md
+100644 d86ad34bb552247ab716ead6b00fde09255b28ba 2	_Docs/Markdowns/Z_STACK_TRACKER.md
+100644 5ef7690f526ce5b70849afcccea26946aca9c746 3	_Docs/Markdowns/Z_STACK_TRACKER.md
+100644 24568d8d5ae1feea2b0cf7a64192470b98b27903 1	review/data/cell_crop.py
+100644 96d1a2ae360fa57cbbba81ced7caf7f9aa08c6cf 2	review/data/cell_crop.py
+100644 727de490d566a06cb885ab74acd1d34cd97fc46b 3	review/data/cell_crop.py
+100644 ffd247261c03ebd566c429f2ef729e5327fd8904 1	review/features/image_browser/review_image/collect.py
+100644 406bfaa9305b15d647dba9aa6e6606c1c65cfabd 2	review/features/image_browser/review_image/collect.py
+100644 e36e232346d9a2e86092acf1c9edc9a256c568b2 3	review/features/image_browser/review_image/collect.py
+
+Auto-merging _Docs/Markdowns/ARCHITECTURE.md
+Auto-merging _Docs/Markdowns/README_WellViewer.md
+Auto-merging _Docs/Markdowns/Z_STACK_TRACKER.md
+CONFLICT (content): Merge conflict in _Docs/Markdowns/Z_STACK_TRACKER.md
+Auto-merging review/data/cell_crop.py
+CONFLICT (content): Merge conflict in review/data/cell_crop.py
+Auto-merging review/features/image_browser/cell_browser/controller.py
+Auto-merging review/features/image_browser/cell_browser/controls.py
+Auto-merging review/features/image_browser/cell_browser/tab_view.py
+Auto-merging review/features/image_browser/review_image/collect.py
+CONFLICT (content): Merge conflict in review/features/image_browser/review_image/collect.py
+Auto-merging review/features/registry.py
+Auto-merging tests/_spec_pages.py
+Auto-merging tests/test_cell_browser_controls_are_specs.py
+Auto-merging tests/test_track_feature_removable.py

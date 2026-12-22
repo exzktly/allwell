@@ -326,7 +326,7 @@ class OverflowRow(QWidget):
         # A gap only between a kept item and the ⋯: a row that may empty keeps none, and with the gap its ⋯ took 16 px
         # more of the phone's bottom strip than it draws, squeezing the slots beside it.
         gap = self._gap if kept else 0
-        line = least + gap + self.more.sizeHint().width()
+        line = least + gap + self._span(self.more)
         if own:
             line = max(line, own[0].widget.minimumSizeHint().width())
         return QSize(line + m.left() + m.right(), self.sizeHint().height())
@@ -365,7 +365,7 @@ class OverflowRow(QWidget):
         if lead is not None and not lead.isHidden():
             kept = [it for it in wanted if it.keep] or wanted[:1]
             above = self.isVisible() and self._lead_width() + self._gap + self._natural(kept) \
-                + self._gap + self.more.sizeHint().width() > width
+                + self._gap + self._span(self.more) > width
             self._place_leading(above)
             self._hold_leading_height(width if above else None)
             if not above:
@@ -373,7 +373,7 @@ class OverflowRow(QWidget):
         below = next((it for it in wanted if it.widget is self._below), None)
         if below is not None:
             kept = [it for it in wanted if it.keep]
-            self._place_below(self.isVisible() and self._natural(kept) + self._gap + self.more.sizeHint().width()
+            self._place_below(self.isVisible() and self._natural(kept) + self._gap + self._span(self.more)
                               > width)
             if self._below_now:
                 wanted = [it for it in wanted if it is not below]
@@ -385,7 +385,7 @@ class OverflowRow(QWidget):
         # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
         # shows every item until it is, and decides then.
         if self.isVisible() and self._natural(shown, short_now) > width:
-            more = self.more.sizeHint().width() + self._gap
+            more = self._span(self.more) + self._gap
             free = [it for it in wanted if not it.keep and not it.hold]
             order = [it for it in free if it.overflow_first] + [it for it in reversed(free) if not it.overflow_first]
             held = [it for it in reversed(wanted) if it.hold]

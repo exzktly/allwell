@@ -618,3 +618,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [01:14] R18 final review REJECT on N1 only (side-view tile ring hidden under pictures). USER ruling Q214: fix it, then open the PR (no further full review). Reviewer ae17b50f fixing in r18rev7, push to zstack/r18.
 [01:20] Slowfix done (86a9ad5ca, c7c72017e). PR #1420 opened, subscribed. Slow lane dispatched on the branch.
 [01:30] PR #1420 slow-lane run: stacks-phone-upright regression (Playground side-views scroll host 274px sliver). Sent back to slowfix worker a65a4aef.
+[01:40] USER asked why container fonts differ. Built claude/ci-fonts-locally 1b1f4db4c: scripts/test.sh uses DejaVu (CI fonts) unless -m or ALLWELL_SITE_FONTS=1. Whole fast lane running in DejaVu (b4ce6x6jc) to find UI tests that only passed in Inter. PR after it.

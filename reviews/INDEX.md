@@ -293,6 +293,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a7c882e067e9c5e1e` | Re-review R23 round 2 |
 | `agent-a7ccd4ae5ccbd6ea6` | Review Z-stack row K5 r2 |
 | `agent-a7ceec4611bcba1d5` | Stage3 pixel-constants guard fix |
+| `agent-a7d29344b8b69a4df` | Fix slow-lane findings on main |
 | `agent-a7d69a87f433028f4` | P22 classical 3-D investigation (Sonnet) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
 | `agent-a7e898366f5dfa12c` | Re-review E5 round 2 |

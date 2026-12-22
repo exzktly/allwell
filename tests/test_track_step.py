@@ -8,10 +8,14 @@ sidecar with an image suffix, a ``__MACOSX/`` member, a directory entry, a secon
 from __future__ import annotations
 
 import io
+import json
 import socket
 import sys
 import tempfile
+import threading
+import time
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -1148,7 +1152,8 @@ def test_a_truncated_model_is_fetched_again(weights, stand_in):
     put_model(weights, "general_2d", b"truncated")  # all three files are there, so weights_path accepts it
     assert trk.weights_path("general_2d") == weights / "general_2d"
     result = trk.fetch_weights(["general_2d"])
-    assert calls == [("general_2d", "cpu", str(weights)), ("general_2d", "cpu", str(staging_of(weights)))]
+    # looked at, looked at again under the lock, then fetched
+    assert calls == [("general_2d", "cpu", str(weights))] * 2 + [("general_2d", "cpu", str(staging_of(weights)))]
     assert (weights / "general_2d" / "model.pt").read_bytes() == b"weights of general_2d"
     assert result == {"general_2d": _expected_hash(model_files("general_2d"))}
 
@@ -1217,7 +1222,7 @@ def test_one_fetch_at_a_time_holds_the_root_s_lock(weights, stand_in, monkeypatc
     seen = []
 
     class Lock:
-        def __init__(self, path):
+        def __init__(self, path, *, on_wait=None):
             seen.append(("path", path))
 
         def __enter__(self):
@@ -3014,3 +3019,167 @@ def test_carried_rows_are_declined_when_the_stored_links_disagree_with_the_entry
     assert trk._carried_rows(stored, record, "2") is None  # one stored row, five in the entry
     assert trk._carried_rows(stored, record, "3") is None  # none stored for it
     assert trk._carried_rows(None, record, "1") is None
+
+
+# ---- a weights folder that is complete needs no writing, and a truncated file is not a model --------------------------
+
+def _refuse_writes(monkeypatch, root):
+    """Make *root* read as a read-only mount: every write under it raises ``EROFS`` (the tests run as root, so a
+    ``chmod`` would refuse nothing)."""
+    import builtins
+    import errno
+
+    from pipeline import file_lock
+
+    def raising(path):
+        raise OSError(errno.EROFS, "Read-only file system", str(path))
+
+    def guarded_open(path, mode="r", *args, **kwargs):
+        if str(path).startswith(str(root)) and any(c in mode for c in "wax+"):
+            raising(path)
+        return builtins.open(path, mode, *args, **kwargs)
+
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *args, **kwargs):
+        if str(self).startswith(str(root)) and not self.is_dir():
+            raising(self)
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(file_lock, "open", guarded_open, raising=False)
+    monkeypatch.setattr(trk, "write_json_atomic", lambda path, data: raising(path))
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+
+
+def test_a_complete_weights_folder_that_cannot_be_written_is_fetched_from(weights, stand_in, monkeypatch, capsys):
+    put_model(weights, "general_2d")
+    put_model(weights, "ctc")
+    before = sorted(str(p) for p in weights.rglob("*"))
+    _refuse_writes(monkeypatch, weights)
+    assert trk.main(["--fetch_weights"]) == 0
+    assert capsys.readouterr().out == (
+        f"weights folder: {weights}\n"
+        f"general_2d: {_expected_hash(model_files('general_2d'))}\n"
+        f"ctc: {_expected_hash(model_files('ctc'))}\n")
+    assert sorted(str(p) for p in weights.rglob("*")) == before
+
+
+@pytest.mark.parametrize("present", [(), ("general_2d",)])
+def test_an_incomplete_folder_that_cannot_be_written_says_so_with_its_name(weights, stand_in, monkeypatch, capsys,
+                                                                           present):
+    for name in present:
+        put_model(weights, name)
+    weights.mkdir(parents=True, exist_ok=True)
+    _refuse_writes(monkeypatch, weights)
+    assert trk.main(["--fetch_weights"]) == 1
+    assert capsys.readouterr().err == (f"TrackingUnavailable: the models cannot be downloaded into {weights}, which "
+                                       "cannot be written (Read-only file system)\n")
+
+
+def test_an_error_that_is_not_about_the_weights_folder_keeps_its_own_words(weights, stand_in):
+    _calls, state = stand_in
+    state["fail"] = PermissionError(13, "Permission denied", "/elsewhere/cache")
+    with pytest.raises(PermissionError, match="elsewhere"):
+        trk.fetch_weights()
+
+
+def test_a_second_fetch_says_that_it_waits_and_then_fetches(weights, stand_in, capsys):
+    fcntl = pytest.importorskip("fcntl")
+    weights.mkdir(parents=True, exist_ok=True)
+    held = open(weights / ".fetch.lock", "a")
+    fcntl.flock(held, fcntl.LOCK_EX)
+    done: list = []
+    waiter = threading.Thread(target=lambda: done.append(trk.fetch_weights(["general_2d"])))
+    waiter.start()
+    try:
+        deadline = time.monotonic() + 10.0
+        said = ""
+        while "waiting" not in said and time.monotonic() < deadline:
+            time.sleep(0.05)
+            said += capsys.readouterr().out
+        assert said == "Another download is going: waiting for it to finish.\n"
+        assert waiter.is_alive() and not (weights / "general_2d").exists()
+    finally:
+        fcntl.flock(held, fcntl.LOCK_UN)
+        held.close()
+        waiter.join(10.0)
+    assert done and (weights / "general_2d" / "model.pt").is_file()
+
+
+def test_a_fetch_that_waits_looks_again_before_it_downloads(weights, stand_in, monkeypatch):
+    from pipeline import file_lock
+
+    calls, _state = stand_in
+    real = file_lock.exclusive_file_lock
+
+    class AnotherDownloadedIt(real):
+        def __enter__(self):
+            put_model(weights, "general_2d", b"theirs")
+            return super().__enter__()
+
+    monkeypatch.setattr(file_lock, "exclusive_file_lock", AnotherDownloadedIt)
+    trk.fetch_weights(["general_2d"])
+    assert calls == [("general_2d", "cpu", str(weights))]
+    assert (weights / "general_2d" / "model.pt").read_bytes() == b"theirs"
+
+
+def test_a_free_lock_says_nothing(weights, stand_in, capsys):
+    trk.fetch_weights()
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("cut", ["model.pt", "config.yaml"])
+def test_a_file_cut_short_after_the_fetch_makes_the_model_missing_until_it_is_fetched_again(weights, stand_in, cut):
+    calls, _state = stand_in
+    trk.fetch_weights(["general_2d"])
+    whole = trk.weights_hash("general_2d")
+    record = json.loads((weights / "general_2d" / trk.SIZES_NAME).read_text())
+    assert record == {name: len(data) for name, data in model_files("general_2d")}
+    path = weights / "general_2d" / cut
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.weights_path("general_2d")
+    assert str(err.value) == ("weights for general_2d are not on this host: run Bootstrap (the folder "
+                              f"{weights / 'general_2d'} holds a {cut} that is not whole; delete it)")
+    calls.clear()
+    trk.fetch_weights(["general_2d"])
+    assert calls == [("general_2d", "cpu", str(staging_of(weights)))]
+    assert trk.weights_hash("general_2d") == whole
+
+
+def test_a_folder_with_no_record_is_taken_as_it_is_and_gets_one_when_it_loads(weights, stand_in):
+    put_model(weights, "general_2d", b"w")
+    put(weights, "general_2d/model.pt", b"")          # short, but nothing says how long it should be
+    assert trk.weights_path("general_2d") == weights / "general_2d"
+    trk.fetch_weights(["general_2d"])
+    assert json.loads((weights / "general_2d" / trk.SIZES_NAME).read_text())["model.pt"] == 0
+
+
+@pytest.mark.parametrize("text", ["not json", "[1, 2]", ""])
+def test_a_record_that_cannot_be_read_leaves_the_folder_as_it_was(weights, text):
+    put_model(weights, "general_2d")
+    put(weights, f"general_2d/{trk.SIZES_NAME}", text.encode())
+    assert trk.weights_path("general_2d") == weights / "general_2d"
+
+
+def test_the_record_is_no_part_of_the_hash(weights, stand_in):
+    put_model(weights, "general_2d")
+    before = trk.weights_hash("general_2d")
+    trk.fetch_weights(["general_2d"])
+    assert (weights / "general_2d" / trk.SIZES_NAME).is_file()
+    assert trk.weights_hash("general_2d") == before
+
+
+def test_a_model_fetched_before_another_failed_has_its_record(weights, stand_in):
+    _calls, state = stand_in
+    real = sys.modules["trackastra.model"].Trackastra.from_pretrained
+
+    def second_fails(name, device="cuda", download_dir=None):
+        if name == "ctc":
+            raise OSError("no network")
+        real(name, device=device, download_dir=download_dir)
+
+    sys.modules["trackastra.model"].Trackastra.from_pretrained = second_fails
+    with pytest.raises(OSError, match="no network"):
+        trk.fetch_weights()
+    assert (weights / "general_2d" / trk.SIZES_NAME).is_file()

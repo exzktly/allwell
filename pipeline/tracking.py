@@ -25,7 +25,8 @@ The weights half: Trackastra's model weights live in one folder per host, the we
 sub-folder named after it. :func:`weights_path` only looks, so a compute node with no weights fails before it opens
 a socket; :func:`fetch_weights` is the one function that may download, and Bootstrap runs it on the login node. It
 loads each complete model once, and fetches into a staging folder beside the models, so a download that is cut short
-never leaves a model's folder that reads as complete.
+never leaves a model's folder that reads as complete. It records each file's size beside the model, and a file of
+another size makes the model one that is not there.
 
 The command half: :func:`track_field` links one field, :func:`track_well` does a well (skipping each field whose
 recorded tracks are still what this run would make, :func:`pipeline.track_tables.field_is_current`) and writes its
@@ -38,9 +39,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import importlib.metadata
 import io
+import json
 import logging
 import os
 import socket
@@ -1354,6 +1357,16 @@ def weights_root() -> Path:
 #: would fail at the first tracked well.
 REQUIRED_WEIGHT_FILES: tuple[str, ...] = ("config.yaml", "model.pt", "train_config.yaml")
 
+#: What :func:`fetch_weights` leaves in a model's folder: the size of each weight file it saw whole. A dot file, so it
+#: is not itself a weight and not part of :func:`weights_hash`.
+SIZES_NAME = ".allwell_sizes.json"
+
+#: What :func:`fetch_weights` prints when another fetch holds the weights root's lock.
+WAITING_LINE = "Another download is going: waiting for it to finish."
+
+#: The ``errno`` values with which a folder refuses to be written.
+_UNWRITABLE = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
+
 
 def _weight_files(folder: Path) -> list[tuple[str, Path]]:
     """Each regular file under *folder* at any depth, as ``(POSIX relative path, path)`` in ascending path order.
@@ -1389,12 +1402,40 @@ def _folder_fault(folder: Path) -> str | None:
     present = folder.is_dir() and bool(_weight_files(folder))
     lacking = [n for n in REQUIRED_WEIGHT_FILES if not (folder / n).is_file()]
     if present and not lacking:
-        return None
+        cut = _cut_file(folder)
+        return None if cut is None else f" (the folder {folder} holds a {cut} that is not whole; delete it)"
     if present:
         return f" (the folder {folder} lacks {', '.join(lacking)}; delete it)"
     if folder.is_dir():
         return f" (the folder {folder} holds no weights; delete it)"
     return ""
+
+
+def _cut_file(folder: Path) -> str | None:
+    """The first file of *folder*'s record of sizes (:data:`SIZES_NAME`) that is missing or of another size, else
+    ``None``. A folder with no record, or one that cannot be read as a record, is taken as it is. Nothing is loaded or
+    hashed."""
+    record = folder / SIZES_NAME
+    if not record.is_file():
+        return None
+    try:
+        recorded = json.loads(record.read_text(encoding="utf-8"))
+        for relative, size in recorded.items():
+            path = folder / relative
+            if not path.is_file() or path.stat().st_size != size:
+                return relative
+    except (OSError, ValueError, AttributeError):
+        swallowed(f"the record of sizes {record} could not be read")
+    return None
+
+
+def _record_sizes(folder: Path) -> None:
+    """Note in *folder* how large each of its weight files is, once. A folder that cannot be written keeps none."""
+    record = folder / SIZES_NAME
+    if record.exists():
+        return
+    with swallow(f"the sizes of the weights in {folder} could not be recorded"):
+        write_json_atomic(record, {relative: path.stat().st_size for relative, path in _weight_files(folder)})
 
 
 def weights_path(model: str) -> Path:
@@ -1453,47 +1494,74 @@ def _clear_staging(staging: Path) -> None:
 def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
     """Download each missing or unloadable model into the weights root and return ``{model: weights_hash(model)}``.
 
-    The only function that downloads. A model whose folder is complete is loaded once and kept if that works. Any
-    other is downloaded into a staging folder beside the models, with the temporary directory moved there too, so
-    Trackastra's final move is a rename on one disk; only a staged model that loaded and is complete replaces the
-    old folder. A download that is cut short therefore leaves no model folder behind that reads as complete.
-    ``download_dir`` is never a model's own folder: Trackastra puts a model in ``<download_dir>/<model name>``.
-    One fetch runs at a time per weights root. Raises :class:`TrackingUnavailable` when a downloaded model is
-    missing or incomplete, and whatever Trackastra raises when it cannot fetch or load it.
+    The only function that downloads. A model whose folder is complete is loaded once and kept if that works, and
+    when every model is, nothing is locked or written but the record of sizes (:data:`SIZES_NAME`), so a weights root
+    that cannot be written is enough. Any other model is downloaded, under the root's lock and after looking at it
+    again, into a staging folder beside the models, with the temporary directory moved there too, so Trackastra's
+    final move is a rename on one disk; only a staged model that loaded and is complete replaces the old folder. A
+    download that is cut short therefore leaves no model folder behind that reads as complete. ``download_dir`` is
+    never a model's own folder: Trackastra puts a model in ``<download_dir>/<model name>``. One download runs at a
+    time per weights root, and a second says that it is waiting. Raises :class:`TrackingUnavailable` when a
+    downloaded model is missing or incomplete or the root cannot be written, and whatever Trackastra raises when it
+    cannot fetch or load it.
     """
     from trackastra.model import Trackastra
 
+    root = weights_root()
+    wanted = [name for name in models if not _loads(Trackastra.from_pretrained, name, root)]
+    if wanted:
+        try:
+            _download(Trackastra.from_pretrained, wanted, root)
+        except OSError as err:
+            if err.errno not in _UNWRITABLE or not str(err.filename or "").startswith(str(root)):
+                raise
+            raise TrackingUnavailable(f"the models cannot be downloaded into {root}, which cannot be written "
+                                      f"({err.strerror})") from err
+    for name in models:
+        _record_sizes(root / name)
+    return {name: weights_hash(name) for name in models}
+
+
+def _loads(load: Callable[..., object], name: str, root: Path, *, level: int = logging.DEBUG) -> bool:
+    """Whether the model *name* is in *root*, complete, and *load* reads it."""
+    folder = root / name
+    if _folder_fault(folder) is not None:
+        return False
+    try:
+        load(name, device="cpu", download_dir=str(root))
+    except Exception:  # a truncated file raises whatever Torch's reader raises
+        swallowed(f"the {name} model in {folder} could not be loaded; downloading it again", level=level)
+        return False
+    return True
+
+
+def _download(load: Callable[..., object], models: Sequence[str], root: Path) -> None:
+    """Fetch *models* into *root* through a staging folder, one process at a time (see :func:`fetch_weights`)."""
     from pipeline.file_lock import exclusive_file_lock
 
-    root = weights_root()
     root.mkdir(parents=True, exist_ok=True)
     staging = root / f".incoming-{socket.gethostname()}"
-    with exclusive_file_lock(root / ".fetch.lock"):
+    with exclusive_file_lock(root / ".fetch.lock", on_wait=lambda: print(WAITING_LINE, flush=True)):
         _clear_staging(staging)
         try:
             for name in models:
                 folder = root / name
-                if _folder_fault(folder) is None:
-                    try:
-                        Trackastra.from_pretrained(name, device="cpu", download_dir=str(root))
-                        continue
-                    except Exception:  # a truncated file raises whatever Torch's reader raises
-                        swallowed(f"the {name} model in {folder} could not be loaded; downloading it again",
-                                  level=logging.WARNING)
+                if _loads(load, name, root, level=logging.WARNING):
+                    continue          # another download brought it while this one waited
                 staging.mkdir(exist_ok=True)
                 previous, tempfile.tempdir = tempfile.tempdir, str(staging)
                 try:
-                    Trackastra.from_pretrained(name, device="cpu", download_dir=str(staging))
+                    load(name, device="cpu", download_dir=str(staging))
                 finally:
                     tempfile.tempdir = previous
                 if _folder_fault(staging / name) is not None:
                     raise TrackingUnavailable(_weights_missing(name))
+                _record_sizes(staging / name)
                 _remove(folder, inside=root)
                 os.replace(staging / name, folder)
         finally:
             with swallow(f"the download folder {staging} could not be removed", level=logging.WARNING):
                 _clear_staging(staging)
-        return {name: weights_hash(name) for name in models}
 
 
 #: The linking modes Trackastra's ``model.track`` offers, as the step passes them through.

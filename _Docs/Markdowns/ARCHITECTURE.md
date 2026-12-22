@@ -9410,10 +9410,15 @@ computer that fails the check, therefore never loads vispy.
 
 **The limits, each stated in the window.** All the work sized by the volume runs on a worker (`collect.prepare`, through
 `run_off_thread`); the GUI thread only uploads. XY is shrunk by `xy_stride = ceil(max(Y, X) / limit)` against the context's own
-`GL_MAX_3D_TEXTURE_SIZE` (the image by block maximum so a bright small cell survives, the labels by stride), and a stack deeper
-than the limit is refused rather than cut. Surfaces come from `skimage.measure.marching_cubes` at step 2 on each cell's padded
-box, built in `volume_compute.build_order` order (the focused cell first, then by distance from it or from the field's centre,
-ties by id) until `FACE_BUDGET = 500,000` faces; the cells left out and the cells too small to leave a surface are counted in the
+`GL_MAX_3D_TEXTURE_SIZE` (the image by block maximum so a bright small cell survives, the labels by the pixel at each block's
+centre, `volume_compute.shrink_labels`, so a surface sits where the block it outlines is drawn), and a stack deeper than the limit
+is refused rather than cut. Surfaces come from `skimage.measure.marching_cubes` on each cell's padded box sampled at every second
+pixel in X and Y and every plane in Z (`volume_compute.MESH_STEP`, `_cell_mesh`): stepping Z as well would move a surface by up
+to a plane, drawing a one-plane cell three planes deep and a one-plane cell like a two-plane one, so a surface spans exactly
+half a plane past the planes its cell is on (`tests/test_view_3d_compute.py::test_a_surface_sits_half_a_plane_outside_the_planes_its_cell_is_on`).
+They are built in `volume_compute.build_order` order (the focused cell first, then by distance from it or from the field's centre,
+measured in micrometres through `order_spacing` so a plane counts as deep as it is, ties by id) until `FACE_BUDGET = 500,000`
+faces; the cells left out and the cells too small to leave a surface are counted in the
 window's lines, never dropped silently. A field drawn with no surfaces says which of three things happened
 (`collect.Prepared.masks`, `volume_compute.WHY_*`): the run made no whole-volume masks, the label volume could not be read, or it is
 not this stack's shape. The image is kept in the stack's own dtype after the shrink (vispy scales it to float32 once itself), so the
@@ -9426,7 +9431,9 @@ Under the canvas a fixed line says the picture is a rendering, not a measurement
 draw events.
 
 **Selection is the app's one focused cell.** A click (press and release closer than the platform's drag distance, `QApplication.startDragDistance`, on both axes: `volume_compute.is_click`; more is a drag) casts a ray from the eye
-through the pixel into the label volume on the CPU (`volume_compute.first_label_along`, nearest the eye first) and calls
+through the pixel into the label volume on the CPU (`volume_compute.first_label_along`, nearest the eye first, among the cells
+whose surfaces are drawn only: `canvas_view.pick` passes `Meshes.drawn`, so a cell gating excluded or the face budget left out,
+which is not on the screen, is clicked through rather than selected) and calls
 `cell_focus.focus_cell`; the window recolours on `focused_cell_changed` (`MeshData.set_face_colors` and `mesh_data_changed`: a
 colour upload with no mesh rebuild, `theme.Colors.accent` for the
 focused cell and `theme.Colors.cell_outline` for the rest — `theme.get_color` has no legacy entry for either and answers black).
@@ -29633,7 +29640,8 @@ you're in before you type the command.
     without importing vispy; through the real Segmentation builder the frame is not
     blank, the surfaces are in the outline red at full brightness, *Image and masks*
     hides none of *Masks*' surface pixels, and a forced limit shrinks XY; a real mouse
-    click selects the cell nearest the eye and recolours it; five opens and closes and a
+    click selects the cell nearest the eye and recolours it, and passes through a cell
+    that is not drawn; five opens and closes and a
     quit with the window open exit 0. The child file is no `test_*.py` (the fast lane
     never collects it) and the parent imports it so the import graph reaches the lane.
     It needs `tests/requirements-gl.txt` (the test stack plus the app's vispy and

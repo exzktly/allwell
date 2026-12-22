@@ -10106,7 +10106,8 @@ exact correction and segmentation code).
 **What it shows.** One field of a dataset of stacks, in a window you can turn with the mouse: the stack of the channel the
 Segmentation page shows, drawn as a brightest-value projection in the channel's colour, and each included cell as a shaded surface
 in the red the outlines use. The selected cell's surface is drawn in the theme's accent colour (blue in the default theme). Drag to turn, scroll to zoom, and click a cell to select it:
-the click selects the cell nearest you along the line under the pointer, and the selection is the same one every page follows
+the click selects the drawn cell nearest you along the line under the pointer (a cell with no surface here, excluded or left
+out by the face budget, is clicked through), and the selection is the same one every page follows
 (the status bar's chip, Segmentation's outline, the Scatter plot's ring, the Cell Browser's ringed tile). Selecting a cell
 elsewhere draws its surface here in the accent colour when it is in this field; when it is in another field the window stays on its own field and says
 `The selected cell is in another field (B02 · field F003 · t 12).`
@@ -10116,14 +10117,17 @@ frame (which first switches Segmentation to the cell's field, then opens the win
 channel has no stack in the field the window opens in Segmentation's channel and says so, e.g. `CY5 has no stack of two or more
 planes in this field, so GFP is drawn.`). There is one
 window: pressing either again shows the new field in it. The window does not block the rest of the app. A
-dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
+dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. Where the field on Segmentation has no
+stack to draw (no image in its channel there), pressing **3-D view** opens nothing and the status bar says
+`This field could not be opened in the 3-D view.` On a phone there is none; the Controls
 sheet says `3-D view needs a desk-sized window. Side views and the cell inspector show this field in depth on a phone.` (a build without the cell inspector names only Side views), and switching an open window
 to phone layout closes it. Loading another dataset while it is open lets its field go and says
 `The dataset changed: pick a cell to show it here.`; press **3-D view** again to open a field of the new dataset.
 
 **The controls.** **Channel** chooses the image channel drawn (it opens on the Segmentation page's, or the track viewer's, and a
 change reads that channel's stack for the window's own field, even after Segmentation has moved to another; its brightness range
-is the one saved for it, else the stack's own, and its colour is the one saved for that channel, else white, never the Segmentation
+is the one saved for it, else the stack's own (Segmentation's own channel is drawn in the range the image beside it uses, or the
+stack's own while no image is drawn there), and its colour is the one saved for that channel, else white, never the Segmentation
 channel's colour); a channel with no stack in the field says `MCHERRY has no stack of two or more planes in this field.`
 **Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
 surfaces show through it). **Z stretch** draws the planes further apart: *×1 (true scale)* (the default), ×2, ×4 or ×8.

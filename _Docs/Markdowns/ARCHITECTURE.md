@@ -5080,8 +5080,8 @@ never written. The picture is taken again from the card at the `dpi` asked for, 
 
 2. **Hold** (`_draw_state.held_view`). Every state slice and runtime value a plot reads is copied and put back in place
    however the draw ends, with the page's own view-state block for what only its widgets hold. Nothing of the dataset is
-   written meanwhile. The group-statistics cache is dropped on both sides, because it is keyed by group and the next
-   request may give the same name to other wells. `runtime.reads` is absent for the length of the draw, so Distribution
+   written meanwhile. The group-statistics memo is left alone: its keys carry the wells, gates and cutoffs, so a name
+   that means other wells in the next request finds nothing of this one's. `runtime.reads` is absent for the length of the draw, so Distribution
    reads its wells before it returns rather than drawing "Reading … from disk".
 3. **Make neutral** (`make_neutral`). Fold change, Group by, time rescale, nanowells as observations, the error-bar
    choice, axis limits and the rest of a saved view come off the figure, and those that were on are named in

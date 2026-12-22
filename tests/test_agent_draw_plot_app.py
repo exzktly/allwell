@@ -279,9 +279,21 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
         assert _ink(answer["png"]) > 0.02, answer["drawn"]["kind"]
 
     # The same request again, after five others and one whose "zeta" is another well: the same answer.
-    other = ask("Bar Plots", "gfp", groups=[Group("zeta", ["B02"])], timepoints_h=[24.0], replicate_unit="well")
-    assert other["drawn"]["values"][0]["value"] == pytest.approx(statistics.fmean(g for g, _m in _cells("B02", 24.0)))
+    other = ask("Bar Plots", groups=[Group("zeta", ["B02"])], timepoints_h=[24.0], replicate_unit="well")
+    assert other["drawn"]["values"][0]["value"] == pytest.approx(statistics.fmean(m for _g, m in _cells("B02", 24.0) if m > CUTOFF))
+    assert other["drawn"]["groups"] == [{"name": "zeta", "wells": ["B02"]}]
     assert ask("Bar Plots", replicate_unit="well", **both) == first
+    # The saved axis limits (500 to 501, where nothing is) were not on the figure: without them it is the same picture.
+    limits, ctx.state.export_prefs.axis_prefs = ctx.state.export_prefs.axis_prefs, {}
+    assert ask("Bar Plots", replicate_unit="well", **both)["png"] == first["png"]
+    ctx.state.export_prefs.axis_prefs = limits
+
+    # One well a square and wells as replicates: no square has a spread, and none is said to be 0.
+    ones = ask("Heat Map", timepoints_h=[24.0], replicate_unit="well")["drawn"]["values"]
+    assert [(row["n"], row["spread"]) for row in ones] == [(_expected([w], 24.0)[2], None) for w in WELLS]
+    ones = ask("Response Curves", variable="Dose", groups=GROUPS[1:], timepoints_h=[24.0], replicate_unit="well")
+    assert [(row["n"], row["spread"]) for row in ones["drawn"]["values"]] == [(1, None)]
+    _what_a_hold_holds(ctx, before, files, gated)
 
     _refusals(ctx, ask, monkeypatch, before)
     _what_the_app_would_plot(ctx, ask)
@@ -302,6 +314,25 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     assert ctx.state.cell_gating.starting_cutoffs is True
 
 
+def _what_a_hold_holds(ctx, before, files, folder):
+    """Nothing is written and nothing is read behind the draw, even when the body raises."""
+    from review.features.agent._draw_state import held_view
+
+    ctx.runtime.reads = reads = object() if ctx.runtime.reads is None else ctx.runtime.reads
+    with pytest.raises(ZeroDivisionError), held_view(ctx, "Distribution"):
+        assert ctx.runtime.reads is None
+        ctx.state.selection.selections = []
+        ctx.persistence.save("plot_groups")
+        ctx.persistence.save("view_state")
+        1 / 0  # noqa: B018
+    assert ctx.runtime.reads is reads
+    if before["reads"]:
+        ctx.runtime.reads = None
+    _let_saves_run_out()
+    assert _files(folder) == files
+    _assert_same(ctx, before)
+
+
 def _refusals(ctx, ask, monkeypatch, before):
     """Every refusal that needs the app, with its words, and the state after each."""
     group = [Group("zeta", ["B01"])]
@@ -315,7 +346,7 @@ def _refusals(ctx, ask, monkeypatch, before):
         ("Distribution draws one timepoint, so timepoints_h must name one. Available: 0, 24, 48.", "Distribution",
          {"groups": group}),
         # A02 has no cells at 48 h, so nothing is on the figure, and the app says why in its own words.
-        ("Bar Plots has nothing on it.", "Bar Plots", {"groups": [Group("a", ["A02"])], "timepoints_h": [48.0]}),
+        ("Bar Plots has nothing on it. No well has a mean intensity to draw.", "Bar Plots", {"groups": [Group("a", ["A02"])], "timepoints_h": [48.0]}),
         ("Response Curves has nothing on it. No group has a Dose value", "Response Curves",
          {"variable": "Dose", "groups": [Group("a", ["A01"])], "timepoints_h": [24.0]}),
     ):
@@ -373,3 +404,9 @@ def _what_the_app_would_plot(ctx, ask):
     ctx.state.selection.selected_wells = {"B02", "A01"}
     drawn = ask("Bar Plots", "gfp", timepoints_h=[48.0])["drawn"]
     assert drawn["groups"] == [{"name": "A01", "wells": ["A01"]}, {"name": "B02", "wells": ["B02"]}]
+    # Nothing left to plot, after figures that wrote on their axes: still the tab's sentence, not theirs.
+    ctx.state.selection.selected_wells = {"H12"}
+    with pytest.raises(Refused) as refused:
+        ask("Bar Plots", "gfp", timepoints_h=[48.0])
+    assert str(refused.value).endswith("The dataset has no group or selected well; name groups.")
+    assert str(refused.value).startswith("No wells selected")

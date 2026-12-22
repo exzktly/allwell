@@ -19,7 +19,7 @@ from agent.protocol import DrawPlot, Refused, jsonable
 from domain.selections_format import make_selection
 from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
-from review.core.selection_controller import invalidate_stats_cache
+from review.core.selection_controller import note_group_visibility_changed
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
 
@@ -95,7 +95,7 @@ def _groups(ctx, params: DrawPlot) -> list[tuple[str, list[str]]]:
         # The app draws one member per lit well when there is no group.
         shown = [(w, [w]) for w in sorted(ctx.state.selection.selected_wells) if w in ctx.state.dataset.well_paths]
     if not shown:
-        raise Refused(f"{_nothing_shown(ctx, params.kind)} The dataset has no group or selected well; name groups.")
+        raise Refused(f"{_placeholder(ctx, params.kind) or 'Nothing is selected.'} The dataset has no group or selected well; name groups.")
     return shown
 
 
@@ -115,7 +115,7 @@ def _describe(ctx, plan: _Plan) -> None:
     # The figure's footers count over the selected wells, so they are the wells drawn.
     sel.selected_wells = {w for _name, wells in plan.groups for w in wells}
     ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
-    invalidate_stats_cache(ctx)
+    note_group_visibility_changed(ctx)
     if params.kind == "Bar Plots":
         _bar_timepoints(ctx)
     elif params.kind == "Distribution":
@@ -203,7 +203,7 @@ def _compare(plan: _Plan, shown: Shown) -> None:
         pairs.append(("groups", *([(name, sorted(wells)) for name, wells in gs] for gs in (plan.groups, shown.groups))))
     for what, asked, got in pairs:
         if asked != got:
-            raise Refused(f"The app drew another {what}: asked for {asked!r}, drew {got!r}.")
+            raise Refused(f"The app drew {'other' if what == 'groups' else 'another'} {what}: asked for {asked!r}, drew {got!r}.")
     tps = shown.timepoints
     if len(tps) != len(plan.timepoints) or not all(map(tp_close, tps, plan.timepoints)):
         raise Refused(f"The app drew other timepoints: asked for {_hours(plan.timepoints)}, drew {_hours(tps)}.")
@@ -230,18 +230,28 @@ def _card(ctx, kind: str):
     return (ctx.runtime.saved_plots.cards_by_tab or {}).get(kind)
 
 
-def _nothing_shown(ctx, kind: str) -> str:
-    """The app's own sentence for this plot with nothing on it: its placeholder's, else what its axes say."""
+def _placeholder(ctx, kind: str) -> str:
+    """What the tab says in place of its plot when it has nothing to plot, or ``""`` when it has something."""
     card = _card(ctx, kind)
     for stack in getattr(ctx.window, "_plot_empty_stacks", None) or []:
         if card is not None and stack.isAncestorOf(card):
             reason = stack._empty_reason(ctx) if callable(stack._empty_reason) else None
             if reason is not None:
                 return f"{reason.title} {reason.hint}".strip()
+    return ""
+
+
+def _nothing_shown(ctx, kind: str) -> str:
+    """The app's own sentence for the figure just drawn with nothing on it: its placeholder's, else what its axes say
+    in the middle of a panel, which is where the app says why one is empty."""
+    if said := _placeholder(ctx, kind):
+        return said
+    card = _card(ctx, kind)
     if card is not None:
         for ax in card.figure.axes:
             for text in ax.texts:
-                if text.get_text().strip():
+                centred = text.get_position() == (0.5, 0.5) and text.get_transform() == ax.transAxes
+                if centred and text.get_text().strip():
                     return " ".join(text.get_text().split())
     return "No cells were measured for what was asked."
 

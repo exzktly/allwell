@@ -59,7 +59,7 @@ def _dataset_files(ctx) -> list:
 @contextmanager
 def held_view(ctx, kind: str) -> Iterator[None]:
     """Everything the plot *kind* reads as it is now, put back on exit; nothing of the dataset is written meanwhile."""
-    from review.core.selection_controller import invalidate_stats_cache
+    from review.core.selection_controller import note_group_visibility_changed
     from review.core.tab_controller import current_centre_tab
 
     slices = _slices(ctx)
@@ -74,7 +74,6 @@ def held_view(ctx, kind: str) -> Iterator[None]:
             # plot reads its wells before it returns rather than showing "Reading … from disk".
             background_read.cancel(ctx, "distribution")
             ctx.runtime.reads = None
-            invalidate_stats_cache(ctx)
             yield
         finally:
             ctx.runtime.reads = reads
@@ -87,8 +86,9 @@ def held_view(ctx, kind: str) -> Iterator[None]:
                     setattr(slices[name], attr, value)
             for (ns, name), value in runtime.items():
                 setattr(getattr(ctx.runtime, ns), name, value)
-            # Group statistics are memoised by group, and the names just used may mean other wells next time.
-            invalidate_stats_cache(ctx)
+            # The groups are the ones they were, so what follows them (the per-field toggle, member lists) reads again.
+            # The statistics memo is keyed by wells, gates and cutoffs, so it needs nothing.
+            note_group_visibility_changed(ctx)
             with swallow("agent plot: go back to the tab that was open"):
                 notebook = getattr(ctx.window, "_notebook", None)
                 if notebook is not None and tab:

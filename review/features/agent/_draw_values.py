@@ -223,7 +223,7 @@ def heat_map(ctx) -> Shown:
         value = number(array[r][c])
         n = reps.with_a_mean(wells, tp)
         rows.append({"wells": list(wells), "row": r, "column": c, "timepoint_h": tp, "n": n, "value": value,
-                     "spread": number(spread[r][c]) if n > 1 else None})
+                     "spread": number(spread[r][c])})
     return Shown(channel=_channel_of(reps.col), timepoints=[tp], groups=None, replicate_unit=_unit(ctx),
                  values=rows, value_is=_mean_is(ctx).replace("the group's", "the square's"),
                  extra={"layout": layout.name})
@@ -239,7 +239,7 @@ def response(ctx) -> Shown:
             # ``p.n`` counts wells whatever the replicate unit is, so it is not the n of the spread.
             n = reps.with_a_mean(dict(members)[p.member], curve.timepoint)
             rows.append({"group": p.member, "timepoint_h": curve.timepoint, "x": number(p.x), "x_label": p.label,
-                         "n": n, "value": number(p.y), "spread": number(p.err) if n > 1 else None})
+                         "n": n, "value": number(p.y), "spread": number(p.err)})
     left_out = {m for m, _why in data.omitted} | set(data.non_numeric)
     # A group that has an x and nothing measured at a timepoint has no point on the curve; it gets a row saying so.
     there = {(row["group"], row["timepoint_h"]) for row in rows}

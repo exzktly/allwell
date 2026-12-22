@@ -94,6 +94,32 @@ def test_each_page_is_told_its_timepoints_in_its_own_spelling():
     assert block["x_variable_id"] == "dose-id"
 
 
+def test_a_figure_that_is_not_the_one_asked_for_is_refused_naming_both():
+    def shown(**over):
+        return _draw_values.Shown(**{"channel": "gfp", "timepoints": [24.0], "groups": [("a", ["A01", "B02"])],
+                                     "replicate_unit": "well", "values": [], "value_is": "", **over})
+    asked = _ask("Bar Plots", groups=[Group("a", ["B02", "A01"])], replicate_unit="well")
+    plan = draw._Plan(asked, [24.0], [("a", ["B02", "A01"])])
+    draw._compare(plan, shown())
+    for over, message in (
+        ({"channel": "dapi"}, "The app drew another channel: asked for 'gfp', drew 'dapi'."),
+        ({"replicate_unit": "field"}, "The app drew another replicate_unit: asked for 'well', drew 'field'."),
+        ({"groups": [("a", ["A01"])]},
+         "The app drew other groups: asked for [('a', ['A01', 'B02'])], drew [('a', ['A01'])]."),
+        ({"timepoints": [24.0, 48.0]}, "The app drew other timepoints: asked for 24 h, drew 24 h, 48 h."),
+        ({"timepoints": []}, "The app drew other timepoints: asked for 24 h, drew none."),
+        ({"timepoints": [48.0]}, "The app drew other timepoints: asked for 24 h, drew 48 h."),
+    ):
+        with pytest.raises(Refused) as refused:
+            draw._compare(plan, shown(**over))
+        assert str(refused.value) == message
+    for kind, key, value in (("Scatter Plot", "channel_y", "gfp"), ("Response Curves", "variable", "Dose")):
+        plan = draw._Plan(_ask(kind), [24.0], [("a", ["A01", "B02"])])
+        draw._compare(plan, shown(**{key: value}))
+        with pytest.raises(Refused, match=f"The app drew another {key}: asked for '{value}', drew 'x'."):
+            draw._compare(plan, shown(**{key: "x"}))
+
+
 def test_a_distribution_row_is_null_without_cells_and_exact_when_sampled():
     assert _draw_values._spread_of_cells([np.nan], None) == {
         "n_cells": 0, "median": None, "q1": None, "q3": None, "min": None, "max": None}
@@ -164,6 +190,20 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
         "Debris is left out: a cell has area at least 20, circularity at most 0.9.", "Cells out of focus are left out.",
         "The saved cell set 'odd ones' is left out.", "Only cells inside the crop region count.",
         "Fields excluded by hand are left out."]
+
+
+def test_nothing_in_review_puts_its_own_folder_on_the_import_path():
+    """``review/features`` there makes ``import agent`` find ``review/features/agent``, in a process that has loaded a
+    dataset and not yet imported the protocol."""
+    import ast
+
+    from tests._repo_scan import REPO_ROOT, parse_source
+
+    # Only an insert reaches the app: tracking's launcher takes a folder off the path, in a process of its own.
+    at = [f"{path.relative_to(REPO_ROOT)}:{node.lineno}" for path in sorted((REPO_ROOT / "review").rglob("*.py"))
+          for node in ast.walk(parse_source(path))
+          if isinstance(node, ast.Call) and ast.unparse(node.func).lstrip("_") in ("sys.path.insert", "sys.path.append")]
+    assert at == []
 
 
 def test_the_kinds_are_the_protocol_s_and_each_has_a_reader():

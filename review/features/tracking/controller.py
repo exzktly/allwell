@@ -101,8 +101,8 @@ def tracking_empty_reason(ctx) -> EmptyReason | None:
     tracked = track_store.record_wells(Path(data_dir))
     if not tracked:
         return EmptyReason("This dataset has no tracks",
-                           "Tracks are made by a remote run with Track cells ticked on the Analyze form. "
-                           "Nanowell runs are not tracked.")
+                           "Tracks are made by a run with Track cells ticked on the Analyze form, on this computer "
+                           "or on a remote host. Nanowell runs are not tracked.")
     if st.data is None:
         return EmptyReason("Reading tracks…", busy=True)
     wells = collect.page_wells(ctx)

@@ -297,12 +297,14 @@ class AnalyzeProgressMixin:
         return ""
 
     def _partial_note(self) -> str:
-        """``"; 3 partial (marked ! on the plate)"`` for a run's completion
-        headline, or ``""``. A run whose wells all said "— done." can still
-        have left some of them short; the headline is the one line a user reads
-        to decide whether the plate is finished, so it says so."""
+        """``"; 3 partial or unfinished (marked ! on the plate); 2 measured, not tracked"`` for a run's completion
+        headline; each part appears only when its count is not zero. A run whose wells all said "— done." can still
+        have left some of them short or without tracks; the headline is the one line a user reads to decide whether
+        the plate is finished, so it says so."""
         n = self._dashboard.partial_count()
-        return f"; {n} partial or unfinished (marked ! on the plate)" if n else ""
+        note = f"; {n} partial or unfinished (marked ! on the plate)" if n else ""
+        untracked = self._dashboard.untracked_count()
+        return note + (f"; {untracked} measured, not tracked" if untracked else "")
 
     def _journal_well_stage(self, well: str, stage: str) -> None:
         """Record a terminal well stage in the output directory's run journal.

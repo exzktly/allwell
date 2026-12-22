@@ -403,6 +403,11 @@ class FlowLayout(QLayout):
             # widget whose sizeHint under-reports its painted width — the cause
             # of the Composite/Crop overlap).
             size = item.sizeHint().expandedTo(item.minimumSize())
+            # An item that asks for more than a whole line is given the line, never less than its minimum: placed at its
+            # preferred width it would run past the row's edge and be cut off there (a caption beside a pop-up that can
+            # each give way, as the Tracking film's *Side views show* pair, in a phone's Controls sheet).
+            if size.width() > effective.width():
+                size.setWidth(max(item.minimumSize().width(), effective.width()))
             next_x = x + size.width() + space_x
             if (broken or next_x - space_x > effective.right()) and line_height > 0:
                 # Wrap: flush the finished line centred, then start a new one.

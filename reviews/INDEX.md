@@ -71,6 +71,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a1dd87332df9d5905` | N12 Opus review |
 | `agent-a1e2b76bbc4803da4` | K8 Opus review |
 | `agent-a1e713a71dfa0fa51` | G5 round 2 redesign |
+| `agent-a1f0e9e0b5b078a67` | Fix two layouts that fail in DejaVu |
 | `agent-a1fbcadc0b21c2e6b` | Review R15b round 2 |
 | `agent-a200fbcbeedc9912e` | Implement I11c (Subset Z page) |
 | `agent-a2073507002d31683` | Re-review H9f round 3 |

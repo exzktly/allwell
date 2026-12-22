@@ -60,7 +60,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R4 | May an agent overwrite existing results? | Yes, with the person's approval, which names what will be overwritten. **Raw input files are never overwritten, approved or not.** Ruled by the user. |
 | R5 | Where may an agent start runs? | On this computer, on a remote host and through Slurm. Ruled by the user. |
 | R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
-| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. **The assistant's reading, not ruled:** it is a default for the agent, not a change to the app's page; a subset the request names comes first, then one active on the dataset, then this. |
+| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. **The assistant's reading, not ruled:** they bind what the agent draws and tests and do not change the app's page, and they are lifted only when the person asks for that outright, which the answer then says. |
 
 ## 4. Specification
 
@@ -183,11 +183,15 @@ Groups may be added, changed and removed. The answer gives the groups before and
 ### AG14. Nanowells
 
 The Nanowells page's figures and tests, answering as AG4 and AG5 do. The Subset and the Baseline in force are part of
-every answer, with how many nanowells were kept, were outside, and had no value (`subset_compute.apply`), and whether
-the subset was the request's, the dataset's or the default. The timepoint the starting count is read at is stated; a
+every answer, with how many nanowells were kept, were outside, and had no value (`subset_compute.apply`), and which
+rules are the base ones (R7), which came from the dataset's active subset and which from the request. The timepoint the starting count is read at is stated; a
 request that names none uses the earliest. Build the Subset from `Condition` objects and
 `validated()`, which raises: `subset_compute.restore` drops a condition it cannot read, so a misspelled key there keeps
 every nanowell without a word. The test's fixture has nanowells at rings 21 and 22 and at 5 and 6 cells.
+
+Added rules narrow the base ones. A `Subset` holds one flat list with one `match`, so an added subset that matches *any*
+cannot be appended to the base conditions: that would let a nanowell in at ring 30. Keep the nanowells inside the base
+subset and inside the added one, evaluated separately, and test it with an added *any* subset.
 
 ### AG8, AG9, AG12 and AG13
 

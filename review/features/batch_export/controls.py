@@ -222,7 +222,7 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
     ControlSpec(id="fmt", kind=k.CHOICE, label="Format", place=k.card("Output"), bind="batch.fmt",
                 options=tuple(Option(f, f) for f in FORMATS), disabled=_fmt_disabled, registry="_fmt_cb"),
     ControlSpec(id="profile", kind=k.CHOICE, label="Style preset", place=k.card("Output"), bind="batch.profile",
-                options=_profile_options, registry="_profile_combo"),
+                options=_profile_options, disabled=_locked, registry="_profile_combo"),
     ControlSpec(id="cell_rows", kind=k.CHECKBOX, label="Raw per-cell CSV", place=k.card("Output"),
                 bind="batch.cell_rows", disabled=_cell_rows_disabled, registry="_cell_rows_cb",
                 tooltip="Beside each group's figure, write every cell row the figure was "

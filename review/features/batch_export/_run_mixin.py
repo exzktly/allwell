@@ -20,6 +20,7 @@ What the worker is allowed to call lives in ``_run.RunControl``; nothing here is
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import tempfile
@@ -132,6 +133,9 @@ class BatchRunMixin:
         self._run_out_dir = out_dir
         self._run_dataset = self._ctx.state.dataset.data_dir
         self._run_staging = None
+        # The style every figure of the run is drawn with, read once here: the Style preset is locked for the run, but
+        # the source plot's Properties are not, and a figure drawn after an edit there would differ from the ones before.
+        self._run_style = copy.deepcopy(self._batch_style())
         # Locked at once, before any worker exists: the Write to row, Export, and Cancel's own enabling follow it.
         self._set_destination_row_enabled(False)
         self._prog_bar.setVisible(True)
@@ -151,6 +155,12 @@ class BatchRunMixin:
         runtime.active_run = run
         runtime.stop_run = self._stop_run_and_wait
         run.start()
+
+    def _figure_style(self) -> dict:
+        """The style a figure is drawn with: the run's, read once when it started (``_run_style``), and the panel's own
+        live one (:meth:`_batch_style`) for a figure drawn outside a run."""
+        held = getattr(self, "_run_style", None)
+        return held if held is not None else self._batch_style()
 
     def _run_stores(self):
         """Entered on the worker around the whole run: statistics stores the run alone sees.
@@ -298,6 +308,7 @@ class BatchRunMixin:
             run_notes = list(self._run_notes or [])
             self._run_notes = None
             self._run_dests = None
+            self._run_style = None
             self._run_ctl = None
             self._export_run = None
             runtime = self._ctx.runtime.batch_export

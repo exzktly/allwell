@@ -55,6 +55,7 @@ from review.features.image_browser.image_table.grid_layout import (
     _find_ratio_for_channel,
 )
 from ui import theme
+from widgets.rc_lock import rc_overrides
 
 
 # The PowerPoint writer, bound the way every other cross-feature call here is:
@@ -560,7 +561,10 @@ def image_table_export(ctx) -> None:
         kw = dict(save_kwargs, format=fmt)
         if fmt == "png":
             kw["dpi"] = dpi
-        fig.savefig(out, **kw)
+        # Under the process-wide rc lock, with no overrides of its own: an SVG or PDF writer reads rcParams
+        # (``svg.fonttype``) that a Batch Export saving on its worker holds overridden for the length of its own save.
+        with rc_overrides():
+            fig.savefig(out, **kw)
         # Both clauses, in the Generate line's own words. A PNG on disk
         # outlives the status line, so what the artifact is short of has to be
         # said at the moment of saving — the file is missing however many

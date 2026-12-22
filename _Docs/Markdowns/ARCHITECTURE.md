@@ -5953,7 +5953,20 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   run reports, filing the gallery records — the Saved Plots store is shared
   state its own page reads — and putting the controls back). `gui` waits for the
   window but only until the run is cancelled, so a dataset load that is joining
-  the worker cannot deadlock against it. A mode with reads to make before it
+  the worker cannot deadlock against it. A cancel can find the call queued,
+  running or ended, and `_run._GuiCall` decides which under one lock, so what
+  the call made is undone exactly once: a queued call never runs; a running one
+  is given up by the worker and, when it ends, the GUI thread hands what it
+  returned to the call's `undo` (for `_begin_run`, the run's discard of the
+  staging folder it just made); an ended one hands its result to the worker
+  (`_CancelledDuringCall`), whose run discards it. So a cancel during
+  `_begin_run` leaves no `.batch_export_tmp_*` folder in the output folder.
+  A call carries the worker's thread-scoped state (below) unless it is made
+  with `adopt=False`, which `_begin_run` and Side views' question are: either
+  can open a dialog, whose nested event loop runs the window's handlers, and
+  those must see the window's statistics stores rather than the run's — an
+  invalidation there would otherwise clear the run's private cache and leave the
+  window's holding a stale answer. A mode with reads to make before it
   can run at all (Nanowells' tables, Side views' field listing) does them in a
   `prepare_fn` on the worker, which may return a `_run.Refusal` (shown as the
   dialog the mode always showed) or `ABORT`; passing `out_dir=None` to
@@ -6005,6 +6018,15 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   `_take_snapshot` holds the whole-volume flag and the pixel and plane spacing,
   beside the channel, display range and tint `_run_batch` reads once; each
   field's own planes are read per field, from the dataset the run started on.
+  The controls the window leaves live are read once the same way: the figure
+  style (`_run_mixin._figure_style` returns `_run_style`, a deep copy of
+  `_batch_style()` taken by `_run_batch_jobs`, so an edit to the source plot's
+  Properties mid-run reaches none of the run's figures; the **Style preset**
+  itself is locked for the run with the Write to row), the export groups
+  (`_groups_for_export` returns deep copies, replicate sets included, since the
+  group editors and Home edit those in place), and the Nanowells page's
+  distribution style, beeswarm spacing and Cell Gating size classes (in the
+  run's `_run_settings`).
 * **The shared state a figure's draw swaps is the worker's alone.** The plot
   collectors the export reuses read `selection.selections`,
   `selection.selected_wells`, `channel.active_val_col` and the Scatter page's
@@ -6037,7 +6059,13 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   to the clipboard would otherwise put back one another's format overrides.
   Every save enters its context through `widgets/rc_lock.rc_overrides`, under
   one re-entrant lock; `tests/test_rc_context_is_locked.py` holds that no other
-  site enters `rc_context` (with its cases in `test_guards_bite.py`).
+  site enters `rc_context` (with its cases in `test_guards_bite.py`). A save
+  with no overrides of its own still takes the lock when its format may be a
+  vector one (an SVG, EPS or PDF writer reads the font-type rcParams the
+  export holds overridden): the image table's Export…, the cell inspector's
+  picture and the Saved Plots report's pages write inside `rc_overrides()`,
+  and the same test file holds that every `savefig` whose `format=` is not a
+  raster literal is inside the lock.
 * **The bridge goes with the run.** `ExportRun` and its `_Bridge` refer to each
   other; once the run has reported, `_deliver` breaks the cycle and
   `deleteLater`s the bridge, so the QObject is freed on the GUI thread rather
@@ -6136,7 +6164,7 @@ would otherwise leave the rest sharing an axis that is not on the figure.
 
 **The limits ride in the preferences; the scale is pinned on the axes.** Every
 batch figure passes through `apply_export_style_prefs` on its way to disk with
-the panel's `_batch_style()`: the source plot's Properties style
+the panel's `_batch_style()` (as the run read it at its start, `_figure_style`): the source plot's Properties style
 (`plot_style.plot_style_of(ctx, _mode_key())`, less its on-screen limits and
 log scales) with the panel's **Style Preset** laid over it. The preset lives on
 the panel (`_profile_overrides`) and is never written into any plot's settings,
@@ -6345,7 +6373,7 @@ count and reused by the export) and a field of one plane is a CSV row with `ONE_
 (the all-or-nothing of every mode). `_has_saved_plots` is `False`: no deck and no gallery, since a gallery record restores a Plotting page
 and this figure has none. Before anything is written the run's prepare step counts the figures on the worker (`figure_count`: every field of every
 group's wells, in the image channel) and, above `CONFIRM_ABOVE` (200; exactly 200 does not ask), asks `This writes N figures. Continue?` with
-the app's `QMessageBox.question` on the GUI thread (`_ask_to_go_on`, through `RunControl.gui`); No ends the press before the output folder is chosen or made. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
+the app's `QMessageBox.question` on the GUI thread (`_ask_to_go_on`, through `RunControl.gui(…, adopt=False)`); No ends the press before the output folder is chosen or made. The mode is in `_modes.MODES` for a build with the Segmentation page, and `tab_view._sync_side_views_tab` hides its
 tab (`QTabBar.setTabVisible`, because tabs are addressed by position) unless the dataset has stacks (`has_stacks`, through the cached `dataset_dims.dataset_offers_z_bar`), on every `_show_batch_mode`; a saved view
 naming the mode on a dataset without stacks falls back to Line Graphs, and a run that is started anyway says `NO_STACKS`. The module reaches
 the page's side only through `review.core` and `review.data`.

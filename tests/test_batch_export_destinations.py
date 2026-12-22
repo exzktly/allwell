@@ -818,6 +818,11 @@ class _RunStub(BatchRunMixin):
     def _save_export_groups_now(self):
         pass
 
+    def _batch_style(self):
+        # The runner reads the style once at the start (``_run_style``); these tests are about destinations, and the
+        # stub's context has no plot style to read. The style snapshot is ``test_batch_export_run_reads_its_settings_once``.
+        return {}
+
 
 def _qapp():
     from PySide6.QtWidgets import QApplication

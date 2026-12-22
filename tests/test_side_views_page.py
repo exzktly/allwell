@@ -186,11 +186,22 @@ def test_the_stretch_is_printed_and_is_what_the_strip_is_drawn_with(world):
     assert [t.get_text() for t in _drawn(w)["xz"].get_yticklabels()] == ["1", "3", "5"]
 
 
+def test_a_dataset_with_neither_size_recorded_names_both(world):
+    """The strips and the 3-D view name what is missing by one rule (``side_views.unknown_scale_head``). Wrong implementation: the
+    page leaves the pixel size out of what it hands the figure, which then says only the Z spacing is unknown, or says both are
+    when the pixel size is recorded (the test above)."""
+    w = world
+    w.ctx.state.dataset.acquisition_record = _record(None, pixel=None)
+    w.ctx.state.dataset.pipeline_info.get("z", {}).pop("pixel_size_um", None)
+    _turn_on(w)
+    assert re.search(r"^Pixel size and Z spacing unknown: planes drawn ×\d+$", _text(w), re.M), _text(w)
+
+
 def test_a_dataset_with_no_recorded_z_step_says_so_and_does_not_stretch(world):
     w = world
     w.ctx.state.dataset.acquisition_record = _record(None)
     _turn_on(w)
-    match = re.search(r"Z spacing unknown: planes drawn ×(\d+)", _text(w))
+    match = re.search(r"^Z spacing unknown: planes drawn ×(\d+)", _text(w), re.M)        # the pixel size is recorded
     assert match, _text(w)
     assert "stretched" not in _text(w) and "true scale" not in _text(w) and "µm" not in _text(w)
     # One plane is one image pixel tall, stretched by the same 96 px rule: the printed factor is the picture's.

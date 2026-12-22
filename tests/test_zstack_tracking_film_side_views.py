@@ -154,6 +154,18 @@ def test_a_run_without_a_stated_scale_says_so_and_does_not_draw_true_scale(qtbot
     assert any(line.startswith(sv.BOTH_UNKNOWN) for line in viewer._sv.drawn["text"]), viewer._sv.drawn["text"]
 
 
+def test_a_run_with_a_pixel_size_and_no_z_step_says_only_the_spacing_is_unknown(qtbot, tmp_path, monkeypatch):
+    """Wrong implementation: the film leaves the pixel size out of what it hands the figure, which then says both are unknown."""
+    from review.data import dataset_dims
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    monkeypatch.setattr(dataset_dims, "dataset_scale", lambda _ctx: (0.75, None))
+    _on(qtbot, viewer)
+    assert viewer._sv.inputs.um_per_px == 0.75
+    assert any(line.startswith(sv.SPACING_UNKNOWN) for line in viewer._sv.drawn["text"]), viewer._sv.drawn["text"]
+
+
 def test_the_strips_of_a_projected_frame_have_no_plane_line(qtbot, tmp_path):
     ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)

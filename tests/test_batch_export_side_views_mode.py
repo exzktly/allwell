@@ -197,6 +197,19 @@ def test_a_run_without_a_recorded_scale_says_so_in_the_file_and_the_figure(qtbot
     assert all("true: 1.0 µm per plane" in text for text in drawn.texts)
 
 
+def test_a_run_with_a_pixel_size_and_no_z_step_notes_only_the_spacing(qtbot, tmp_path, drawn, monkeypatch):
+    """Wrong implementation: the export leaves the pixel size out of what it hands the figure and the note, which then say both
+    sizes are unknown."""
+    from review.data import dataset_dims
+
+    panel, _ctx, out = _open(qtbot, tmp_path)
+    monkeypatch.setattr(dataset_dims, "dataset_scale", lambda _ctx: (0.75, None))
+    panel._run_batch()
+    rows = _rows(out)
+    assert rows and all(r["note"].startswith("Z spacing unknown: planes drawn ×") for r in rows), [r["note"] for r in rows]
+    assert all(text[0].startswith("Z spacing unknown: planes drawn ×") for text in drawn.texts)
+
+
 def test_the_destinations_are_files_only(qtbot, tmp_path):
     panel, _ctx, _out = _open(qtbot, tmp_path)
     assert panel._has_saved_plots() is False and panel._to_deck_cb is None and panel._to_gallery_cb is None

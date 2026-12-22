@@ -86,8 +86,8 @@ def held_view(ctx, kind: str) -> Iterator[None]:
                     setattr(slices[name], attr, value)
             for (ns, name), value in runtime.items():
                 setattr(getattr(ctx.runtime, ns), name, value)
-            # The groups are the ones they were, so what follows them (the per-field toggle, member lists) reads again.
-            # The statistics memo is keyed by wells, gates and cutoffs, so it needs nothing.
+            # The draw told the Statistics controls its own replicate unit, so they are told the restored one. The
+            # statistics memo is keyed by wells, gates and cutoffs, so it needs nothing.
             note_group_visibility_changed(ctx)
             with swallow("agent plot: go back to the tab that was open"):
                 notebook = getattr(ctx.window, "_notebook", None)

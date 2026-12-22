@@ -97,6 +97,8 @@ def _check_rows(drawn, tps, unit="well", **kw):
         mean, sem, n, frac, on = _expected(wells[row["group"]], row["timepoint_h"], unit, **kw)
         for key, want in (("value", mean), ("spread", sem), ("n", n), ("fraction_on", frac), ("cells_on", on)):
             _close(row[key], want)
+        if unit == "well" and len(wells[row["group"]]) == 1:
+            assert (row["fraction_on_spread"], row["cells_on_spread"]) == (None, None)
 
 
 def _live(ctx):
@@ -182,7 +184,7 @@ def _leave_a_busy_view(ctx):
     plot.focus_timepoint = 48.0
     ctx.state.scatter.ch_x = "DAPI"
     ctx.state.response.channel, ctx.state.response.x_variable_id = "DAPI", "other"
-    ctx.state.export_prefs.axis_prefs = {"_bar_fig": {"y_min": 500.0, "y_max": 501.0}}
+    ctx.state.export_prefs.axis_prefs = {"bar": {"y_lim_min": "500", "y_lim_max": "501"}}
 
 
 @pytest.fixture
@@ -209,7 +211,10 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     before, files = _live(ctx), _files(gated)
 
     both = {"groups": GROUPS, "timepoints_h": [24.0, 48.0]}
+    told: list[bool] = []
+    ctx.runtime.fov.observers.append(told.append)
     first = ask("Bar Plots", replicate_unit="well", **both)
+    assert told[-1] is True, "the replicate control was left showing the request's unit"
     drawn = first["drawn"]
     assert (drawn["channel"], drawn["timepoints_h"], drawn["replicate_unit"]) == ("mcherry", [24.0, 48.0], "well")
     assert [(g["name"], sorted(g["wells"])) for g in drawn["groups"]] == [("zeta", ["B01", "B02"]), ("alpha", ["A02"])]

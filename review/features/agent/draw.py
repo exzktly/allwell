@@ -19,7 +19,6 @@ from agent.protocol import DrawPlot, Refused, jsonable
 from domain.selections_format import make_selection
 from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
-from review.core.selection_controller import note_group_visibility_changed
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
 
@@ -115,7 +114,6 @@ def _describe(ctx, plan: _Plan) -> None:
     # The figure's footers count over the selected wells, so they are the wells drawn.
     sel.selected_wells = {w for _name, wells in plan.groups for w in wells}
     ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
-    note_group_visibility_changed(ctx)
     if params.kind == "Bar Plots":
         _bar_timepoints(ctx)
     elif params.kind == "Distribution":

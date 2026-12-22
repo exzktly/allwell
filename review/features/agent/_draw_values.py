@@ -106,18 +106,17 @@ class _Replicates:
         """One value row; *item* is what the renderer drew there, or ``None`` when it drew nothing."""
         reps = self.at(wells, tp)
         n = sum(1 for r in reps if math.isfinite(r.mean))
-        n_all = sum(1 for r in reps if math.isfinite(r.frac))
         row = {"group": group, "timepoint_h": tp, "n": n, "n_cells": sum(r.n_total for r in reps),
                "value": None, "spread": None, "fraction_on": None, "fraction_on_spread": None,
                "cells_on": None, "cells_on_spread": None}
         if item is None:
             return row
         if item.has_mean:
-            row.update(value=number(item.mean), spread=number(item.spread) if n > 1 else None)
+            row.update(value=number(item.mean), spread=number(item.spread))
         if item.has_frac and self.has_cut:
             on, on_spread = _cells_on(item, self.ctx.state.plot.use_fov_replicates)
-            row.update(fraction_on=number(item.frac), fraction_on_spread=number(item.frac_spread) if n_all > 1 else None,
-                       cells_on=number(on), cells_on_spread=number(on_spread) if n_all > 1 else None)
+            row.update(fraction_on=number(item.frac), fraction_on_spread=number(item.frac_spread),
+                       cells_on=number(on), cells_on_spread=number(on_spread))
         return row
 
 

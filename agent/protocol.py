@@ -1,0 +1,264 @@
+"""The contract between the MCP server and the All-Well worker.
+
+One JSON object per line, UTF-8, over the worker's standard input and output. The worker first writes one :func:`hello`
+line, then exactly one reply per request, in order::
+
+    {"id": 7, "method": "draw_plot", "params": {...}}
+    {"id": 7, "ok": true, "result": {...}}
+    {"id": 7, "ok": false, "error": {"kind": "refused", "message": "...", "available": ["gfp"]}}
+
+Both sides import this module and they run in different environments, so it uses the standard library only and Python
+3.10 syntax. Params are checked here, strictly: an unknown key, a missing one or a wrong type is refused by name rather
+than ignored, because a setting that was silently dropped comes back as a plausible picture of something else.
+
+Names that only a dataset can settle (a well, a channel, a timepoint) are checked by the worker with :func:`need`, which
+lists what is available so the agent can correct itself.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+import types
+import typing
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+PROTOCOL_VERSION = 1
+
+#: The caller can fix it: a name that does not exist, too few replicates, a folder that is no dataset.
+REFUSED = "refused"
+#: All-Well raised. The message names the exception; the traceback is in the worker's log.
+FAILED = "failed"
+
+#: The plot tabs an agent can draw, by the names the app shows.
+PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"]
+ReplicateUnit = Literal["well", "field"]
+Statistic = Literal["mean", "median", "fraction_on"]
+
+
+class Refused(Exception):
+    """A request that cannot be answered as asked, for a reason the caller can act on."""
+
+    def __init__(self, message: str, available: list | None = None) -> None:
+        super().__init__(message)
+        self.available = available
+
+
+def need(value, allowed, what: str) -> None:
+    """Refuse *value* unless it is one of *allowed*, saying what is."""
+    allowed = list(allowed)
+    if value not in allowed:
+        raise Refused(f"Unknown {what} {value!r}. Available: {', '.join(map(str, allowed)) or 'none'}.", allowed)
+
+
+@dataclass(frozen=True)
+class Group:
+    """Wells drawn or tested together under one name."""
+
+    name: str
+    wells: list[str]
+
+
+@dataclass(frozen=True)
+class OpenDataset:
+    path: str
+
+
+@dataclass(frozen=True)
+class DescribeDataset:
+    pass
+
+
+@dataclass(frozen=True)
+class ValidateDataset:
+    path: str
+
+
+@dataclass(frozen=True)
+class RunErrors:
+    path: str
+    limit: int = 20
+
+
+@dataclass(frozen=True)
+class InspectInput:
+    path: str
+
+
+@dataclass(frozen=True)
+class DrawPlot:
+    """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
+
+    ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
+    dataset's own setting, which the answer states.
+    """
+
+    kind: PlotKind
+    channel: str
+    groups: list[Group] = field(default_factory=list)
+    timepoints_h: list[float] = field(default_factory=list)
+    replicate_unit: ReplicateUnit | None = None
+    channel_y: str | None = None
+    variable: str | None = None
+    dpi: int = 80
+
+
+@dataclass(frozen=True)
+class CompareGroups:
+    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose."""
+
+    groups: list[Group]
+    channel: str
+    timepoint_h: float
+    test: str
+    replicate_unit: ReplicateUnit
+    statistic: Statistic = "mean"
+
+
+@dataclass(frozen=True)
+class FieldImage:
+    well: str
+    fov: str
+    timepoint_h: float
+    channel: str
+    outlines: bool = True
+    max_px: int = 800
+
+
+@dataclass(frozen=True)
+class Shutdown:
+    pass
+
+
+#: Every method and the params it takes. A worker answers a subset and says which in :func:`hello`.
+METHODS: dict[str, type] = {
+    "open_dataset": OpenDataset,
+    "describe_dataset": DescribeDataset,
+    "validate_dataset": ValidateDataset,
+    "run_errors": RunErrors,
+    "inspect_input": InspectInput,
+    "draw_plot": DrawPlot,
+    "compare_groups": CompareGroups,
+    "field_image": FieldImage,
+    "shutdown": Shutdown,
+}
+
+
+@dataclass(frozen=True)
+class Request:
+    id: int
+    method: str
+    params: Any
+
+
+def _name(hint) -> str:
+    return getattr(hint, "__name__", None) or str(hint).replace("typing.", "")
+
+
+def _read(value, hint, where: str) -> Any:
+    """*value* as *hint*, or :class:`Refused` naming *where* it went wrong."""
+    origin, args = typing.get_origin(hint), typing.get_args(hint)
+    if origin is Literal:
+        need(value, args, where)
+        return value
+    if origin in (typing.Union, types.UnionType):
+        if value is None and type(None) in args:
+            return None
+        (inner,) = [a for a in args if a is not type(None)]
+        return _read(value, inner, where)
+    if origin is list:
+        if not isinstance(value, list):
+            raise Refused(f"{where} must be a list.")
+        return [_read(v, args[0], f"{where}[{i}]") for i, v in enumerate(value)]
+    if dataclasses.is_dataclass(hint):
+        return read_params(hint, value, where)
+    if hint is float and isinstance(value, int) and not isinstance(value, bool):
+        value = float(value)
+    # bool is an int to isinstance, so True would otherwise pass as a count.
+    if not isinstance(value, hint) or (isinstance(value, bool) and hint is not bool):
+        raise Refused(f"{where} must be {_name(hint)}, not {type(value).__name__}.")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise Refused(f"{where} must be a finite number.")
+    return value
+
+
+def read_params(cls: type, data, where: str = "params"):
+    """Build *cls* from *data*, refusing unknown keys, missing keys and wrong types by name."""
+    if not isinstance(data, dict):
+        raise Refused(f"{where} must be an object.")
+    hints = typing.get_type_hints(cls)
+    fields = {f.name: f for f in dataclasses.fields(cls)}
+    for key in data:
+        need(key, fields, f"key in {where}")
+    missing = [n for n, f in fields.items() if n not in data
+               and f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING]
+    if missing:
+        raise Refused(f"{where} needs {', '.join(missing)}.")
+    return cls(**{k: _read(v, hints[k], f"{where}.{k}") for k, v in data.items()})
+
+
+def encode_request(id: int, method: str, params) -> str:
+    """One request line. *params* is the method's dataclass, or a dict of its keys."""
+    body = dataclasses.asdict(params) if dataclasses.is_dataclass(params) else dict(params)
+    return json.dumps({"id": id, "method": method, "params": body}) + "\n"
+
+
+def request_id(line: str) -> int:
+    """The id in *line*, or -1: a refusal of an unreadable request still needs one."""
+    try:
+        got = json.loads(line).get("id")
+    except (ValueError, AttributeError):
+        return -1
+    return got if isinstance(got, int) and not isinstance(got, bool) else -1
+
+
+def decode_request(line: str) -> Request:
+    try:
+        data = json.loads(line)
+    except ValueError as exc:
+        raise Refused(f"The request is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise Refused("The request must be an object.")
+    need(data.get("method"), METHODS, "method")
+    return Request(request_id(line), data["method"], read_params(METHODS[data["method"]], data.get("params") or {}))
+
+
+def jsonable(value) -> Any:
+    """*value* in JSON's own types. A number that is not finite becomes ``None``: undefined, never zero."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = dataclasses.asdict(value)
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted(jsonable(v) for v in value)
+    if hasattr(value, "tolist"):          # a numpy scalar or array, without importing numpy
+        return jsonable(value.tolist())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise TypeError(f"{type(value).__name__} has no JSON form here")
+
+
+def _line(body: dict) -> str:
+    return json.dumps(body, allow_nan=False) + "\n"
+
+
+def encode_result(id: int, result) -> str:
+    return _line({"id": id, "ok": True, "result": jsonable(result)})
+
+
+def encode_error(id: int, kind: str, message: str, available: list | None = None) -> str:
+    error: dict = {"kind": kind, "message": message}
+    if available is not None:
+        error["available"] = jsonable(available)
+    return _line({"id": id, "ok": False, "error": error})
+
+
+def hello(app_version: str, methods) -> str:
+    """The worker's first line: what it speaks and which methods this build answers."""
+    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods)}})

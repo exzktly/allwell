@@ -1821,6 +1821,9 @@ allwell/
 ├── CLAUDE.md                    ← the operational layer on top of this document
 │
 │  ── packages ──
+├── agent/                       ← All-Well for an AI agent. protocol.py: the line-by-line JSON contract between
+│                                  the MCP server and the headless worker, standard library only because the two
+│                                  run in different environments; every param is checked, an unknown key refused
 ├── analyze/                     ← Analyze pane: the form, the run controls, the live log.
 │   │                              Every module but `remote_dialog`, `well_scope` and `slurm_job_view` is a mixin of the one
 │   │                              `AnalyzeTab`; the split answers the line budgets in

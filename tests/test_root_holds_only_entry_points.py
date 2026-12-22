@@ -98,6 +98,7 @@ ROOT_MODULES = {
 #: A package is a directory holding application code. The rest are here because
 #: something outside Python reads them at a fixed path.
 ROOT_DIRS = {
+    "agent": "package — All-Well for an AI agent: the wire contract, the worker's requests, the MCP server",
     "analyze": "package — the Analyze pane",
     "core": "package — cross-cutting app infrastructure no pane owns",
     "domain": "package — Qt-free models and pure logic more than one pane needs",

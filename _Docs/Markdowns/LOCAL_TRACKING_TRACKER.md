@@ -126,8 +126,8 @@ reproduced as they are; items 7, 8 and 10 were read in the source.
 
 ## 3. Settled decisions
 
-Do not reopen these while implementing. Section 8 lists the ones the user may
-still change, with the default this document is written for.
+Do not reopen these while implementing. Section 8 lists the ones the user was
+asked about and confirmed.
 
 1. **The interpreter's path is a setting of the computer.** It lives in
    `core.app_settings.app_settings()` under `tracking/local_python`. It never
@@ -1303,11 +1303,12 @@ On each, once from source and once from a built app:
 - An interrupted download across two disks. A truncated `model.pt` made by hand
   was confirmed to be accepted as complete and to fail when loaded.
 
-## 8. Decisions the user may still change
+## 8. Decisions the user has made
 
-The rows are written for the default. Ask before building something else.
+The user was asked these four questions and confirmed each answer, which is what
+the rows are written for.
 
-| Question | Default |
+| Question | Answer |
 |---|---|
 | Local tracking is not ready when Run is pressed | Refuse the run and say why. The alternative measures the wells without tracks, which then need *Redo it*. |
 | A button that downloads the models and tests them | Included. The user still installs the environment by hand. |

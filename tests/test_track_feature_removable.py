@@ -299,9 +299,6 @@ def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file
 
 #: Modules outside the feature whose every importer in the app is inside it, each with the reason it stays.
 USED_ONLY_BY_THE_FEATURE_BUT_STAYS = {
-    # The pipeline's tracking step. The page imports it for the bundle, but the pipeline runs it as
-    # ``python -m pipeline.tracking`` (pipeline/tracking_launch.py), an argv no import scan sees, in every build.
-    "pipeline/tracking.py",
     # The clean environment another Python is started with. It is in the remote upload manifest, which a build keeps
     # whole, and the tracking step's launcher in pipeline/, which stays in every build, is to start the step with it;
     # once that import exists the liveness check below fails and this entry goes.

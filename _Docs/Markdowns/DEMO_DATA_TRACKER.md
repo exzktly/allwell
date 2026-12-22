@@ -445,3 +445,19 @@ Diagnostic:
 Mock-up: `/tmp/claude-0/s/965629431244/scratchpad/demo_ui_mock.html` (desk and phone at 390 px, colours from
 `ui/theme.py`).
 
+
+## D0 findings (fetched 2026-12-22)
+
+**Cell Tracking Challenge, Fluo-N3DH-CHO** (https://celltrackingchallenge.net/datasets/, https://celltrackingchallenge.net/3d-datasets/).
+No named licence; a list of conditions of use. Quoted: "All 2D+t and 3D+t datasets are available for download to anyone."
+"Please include a reference to this Nature Methods paper and optionally to its predecessor" (https://doi.org/10.1038/s41592-023-01879-y;
+predecessor https://doi.org/10.1038/nmeth.4473). "acknowledge the data source (the Cell Tracking Challenge) in any publication".
+"Any CTC-related use of our datasets ... does not require explicit consent". "Any public non-CTC-related, scientific use of our
+datasets requires explicit permission from the challenge organizers." "Any commercial use of our datasets requires explicit
+permission from the challenge organizers and the data providers". "Cloning of our datasets or their parts, including reference
+annotations, is strictly forbidden." Data provider: "Dr. J. Essers. Dept. of Cell Biology, Erasmus Medical Center, Rotterdam, The
+Netherlands". (The page's Erasmus link points to an unrelated domain; do not reproduce it.)
+Consequence: the app may point a user at the original download, but a diagnostic use is neither CTC-related nor clearly covered;
+offering it in the app needs the user's ruling (S7, pending), and the app must never cache or bundle the data elsewhere.
+
+**OME tubhiswt-4D**: not verified — both OME pages returned HTTP 503 on 2026-12-22. Retry before D6.

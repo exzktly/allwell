@@ -28,6 +28,12 @@ as its code. Section 4 specifies each row under the same id.
 | AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | todo | ruling R7 |
+| AG15 | The nanowell default built into the app, not only the agent | – | doing | ruling R7 |
+| AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | todo | target workflow, step 1 |
+| AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG2, AG16 | todo | target workflow, step 2 |
+| AG18 | Read a plate map file into labels, sample variables and replicate groups | AG11 | todo | target workflow, step 4; the app has no plate map file reader |
+| AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |
+| AG20 | The target workflow end to end | AG10, AG14, AG16 to AG19 | todo | section 6 |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -60,7 +66,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R4 | May an agent overwrite existing results? | Yes, with the person's approval, which names what will be overwritten. **Raw input files are never overwritten, approved or not.** Ruled by the user. |
 | R5 | Where may an agent start runs? | On this computer, on a remote host and through Slurm. Ruled by the user. |
 | R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
-| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. **The assistant's reading, not ruled:** they bind what the agent draws and tests and do not change the app's page, and they are lifted only when the person asks for that outright, which the answer then says. |
+| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. They are also the app's own default, on the Nanowells page and wherever its Subset is used (AG15). Ruled by the user. **The assistant's reading, not ruled:** a dataset whose page settings were already saved keeps them, so no figure already made changes; and the agent lifts the base rules only when the person asks for that outright, which the answer then says. |
 
 ## 4. Specification
 
@@ -210,3 +216,19 @@ next unblocked row. Rounds follow CLAUDE.md §6.2: the done-checklist below is a
 4. The guard family passes as a set, then the branch's own fast-lane selection (`scripts/test.sh`, no arguments), and
    `ruff check .`.
 5. New user-visible strings are listed in the report.
+
+## 6. The target workflow
+
+What the user wants to be able to say to an agent, in the user's order. AG20 is done when one agent session does all of it.
+
+1. Given a set of CZI files, convert them (`datasets/czi_import`: `plan_conversion`, then `apply.convert`).
+2. Link the converted dataset to an analysis run (the job queue's chain, `services.job_queue.ChainLink`). Told that it is
+   a nanowell plate, fill in the settings: the phase channel to segment on, and the DAPI, Cy5 or GFP channels to measure.
+3. Run it through Slurm on the connection already set up, follow it, and fetch the results.
+4. Open the dataset, and read the plate map file named at the start into replicate groups.
+5. Run the nanowell exceedance test (Statistics, *Rare responders*) and draw the treatments as beeswarms.
+6. Save both to Saved Plots and write them out as a PDF report.
+
+Where it must stop and ask rather than guess: a plate format it was not told and cannot read, a channel whose role is
+unclear, a plate map cell it cannot read, which group is the control, and a timepoint whose array could not be
+addressed (the anchor is set by eye). The exceedance test gives a group p-value from 3 control and 2 treatment wells.

@@ -424,6 +424,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
 | `agent-aadc43395f0ed960c` | G2 r2 Opus review |
+| `agent-aade66284025f0c5e` | Demo D8 Sample Data page |
 | `agent-aae19fbc4e3f006a6` | Fix D2 round 2 (manual), retry |
 | `agent-aae31c9c893069f8f` | G2 round 4 Opus re-review |
 | `agent-aae6b06bd4938409a` | G5 round 2 Opus review |
@@ -484,6 +485,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac1723e72b38b141d` | Implement I10c (converter Z readouts) |
 | `agent-ac1a4363378ff7352` | Re-review I14 round 2 |
 | `agent-ac1bab3a7592a17a0` | Fix V8 round 3 |
+| `agent-ac1cbb760a3cfbace` | Review D6+D0 prepare/catalogue |
 | `agent-ac208910be4af73e4` | Fix H9g round 2 |
 | `agent-ac21caad1698dd2a4` | Demo D1+D2 fetcher in util |
 | `agent-ac25ae8067d703af8` | Audit e2e coverage matrix |
@@ -636,6 +638,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
 | `agent-af6a19f89e43f33e8` | P22 edge-pipeline measurement (Sonnet) |
 | `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
+| `agent-af78eb946d6188719` | Demo D7 presets measured |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
 | `agent-afa7e790294c7d26a` | Implement R20 (seg sideways fit) |
 | `agent-afb40447fc65446db` | Re-review H13+R19+R21 round 2 |

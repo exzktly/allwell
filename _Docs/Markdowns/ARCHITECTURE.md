@@ -26972,7 +26972,8 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 `python -m agent.mcp_server --app-python <All-Well's python> --allow <folder> [--allow …] [--log-dir <folder>]`, run from
 the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
-own environment. Every tool is read-only.
+own environment. Every tool is read-only: no file of a dataset is changed, though loading one adds the `.aw_parquet`
+cache the app adds.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that

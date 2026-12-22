@@ -90,6 +90,7 @@ def test_one_read_only_tool_per_method_with_the_protocols_own_params():
                 assert shown[key]["default"] == default, f"{name}.{key}"
         assert tool.parameters["additionalProperties"] is False
         assert tool.annotations.read_only_hint is True and tool.annotations.destructive_hint is False
+        assert "\n " not in tool.description, f"{name}'s description carries its source indentation"
         assert len(tool.description) > 80 and tool.output_schema["type"] == "object"
 
 

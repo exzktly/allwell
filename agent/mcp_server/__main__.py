@@ -27,7 +27,7 @@ def read_config(argv: list[str] | None = None) -> Config:
     parser = argparse.ArgumentParser(
         prog="python -m agent.mcp_server",
         description="All-Well's MCP server. An AI agent's client starts it and speaks to it over standard input and "
-                    "output. It reads datasets in the allowed folders and changes nothing in them.")
+                    "output. It reads datasets in the allowed folders and changes none of their files.")
     parser.add_argument("--app-python", required=True, metavar="PYTHON",
                         help="the Python All-Well itself runs in, which is not the one running this server")
     parser.add_argument("--allow", action="append", required=True, metavar="FOLDER",

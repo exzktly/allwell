@@ -10,6 +10,7 @@ relies on and allow the rest, so a field a worker adds reaches the model without
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable
 from typing import Annotated, Any
@@ -27,7 +28,7 @@ from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements All-Well made from them. These tools read an analysed dataset and change nothing in it.
+per-cell measurements All-Well made from them. These tools read an analysed dataset and change none of its files.
 
 Call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
 elsewhere. One dataset is open at a time.
@@ -107,7 +108,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     tools: dict[str, Tool] = {}
 
     def tool(fn: Callable) -> Callable:
-        made = Tool.from_function(fn, annotations=READ_ONLY)
+        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=READ_ONLY)
 
         # The SDK drops an argument it does not know, and the call then succeeds with the default: a plausible picture
         # of something that was not asked for.
@@ -127,7 +128,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         channels, metrics, timepoints in hours, saved groups and sample variables, and the gates and cutoffs in force.
         Other tools accept only names from these lists, spelled as they are here. It also says which replicate unit the
         dataset uses and whether the plate was recorded as completely measured. Opening another dataset replaces this
-        one. Loading a large plate can take minutes. Nothing in the dataset is changed.
+        one. Loading a large plate can take minutes. None of the dataset's files is changed; All-Well may add a cache
+        folder of its own, .aw_parquet, so that the next load is quicker.
         """
         return said(await ask("open_dataset", path=path))
 

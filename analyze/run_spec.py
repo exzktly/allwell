@@ -29,6 +29,7 @@ from analyze.domain.job_edit import AnalyzeJobEditMixin
 from analyze.run_problems import AnalyzeRunProblemsMixin, RunProblem
 from analyze.domain.well_list import incremental_is_moot, only_wells_note, skip_wells_note
 from core.safe import swallowed
+from services import tracking_env
 from services.pipeline_service import find_pipeline_script
 from services.run_detect import (
     DetectionError,
@@ -77,6 +78,8 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         so a queue dispatch that raced a manual run wiped that run's readout on
         its way out, and `start_from_queue` never reached its `jobFinished`.
         """
+        # Taken here, ahead of every refusal, so that a refused start leaves no callback for a later run.
+        on_checked, self._on_run_checked = self._on_run_checked, None
         if pipeline is None:
             pipeline = find_pipeline_script()
         if pipeline is None:
@@ -126,8 +129,11 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             remote = spec.resolve_remote()
         except RunSpecError as exc:
             return str(exc)
+        refused = self._local_tracking_refusal(spec, remote)
+        if refused is not None:
+            return refused
         spec, resume_note = _nanowell_remote_resume_by_well(spec, remote)
-        spec, tracked_note = _tracked_remote_resume_by_well(spec, remote)
+        spec, tracked_note = _tracked_resume_by_well(spec, remote)
         # From here every line the pane shows belongs to this run, and goes to its log file too.
         self._run_log.begin()
         for note in (resume_note, tracked_note):
@@ -173,10 +179,23 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             # the queue still held the job — the same plate running twice,
             # concurrently, into one output directory.
             queued=bool(getattr(self, "_starting_from_queue", False)),
+            # The interpreter that links cells on this computer; the runner checks it before anything is written.
+            local_track_python=self._local_tracking_python() if remote is None else "",
+            on_checked=on_checked,
         )
         self._run_log.runner_started()
         self.runStarted.emit(spec.to_json())
         return None
+
+    def _local_tracking_refusal(self, spec: RunSpec, remote) -> str | None:
+        """Why a tracked run on this computer cannot start, as far as a ``stat`` can say; else ``None``.
+
+        This is the UI thread, so the Python is not run here: the runner's worker thread does that check.
+        """
+        if remote is not None or not str(spec.opts.get("track") or "").strip():
+            return None
+        problem = tracking_env.static_problem(self._local_tracking_python())
+        return None if problem is None else tracking_env.refusal(problem)
 
     # ── job queue (QueueableController hooks) ───────────────────────────────
     def set_queue_sink(self, sink) -> None:
@@ -484,6 +503,10 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
     #: live form's call.
     _starting_from_queue = False
 
+    #: What the next :meth:`start_run` hands the runner as ``on_checked``: set by a resume, which drops its offer only
+    #: once the run is certain to go ahead. ``start_run`` takes and clears it, whatever it then does.
+    _on_run_checked = None
+
     def start_from_queue(self, spec: dict) -> None:
         """Build a RunSpec from the persisted JSON and launch it exactly as
         start_run() would from the live form. A remote that no longer
@@ -591,33 +614,33 @@ def _earlier_run_still_alive(spec: RunSpec) -> str | None:
             "race it for the same files.")
 
 
-TRACKED_RESUME_NOTE = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every "
-                       "well finished here under these settings is skipped, and every other well is sent whole, "
-                       "analysed again in full and tracked.\n")
+def tracked_resume_note(remote: bool) -> str:
+    """The log line of a resumed tracked run, which goes by whole wells: on a remote host, or on this computer."""
+    sent = "is sent whole, " if remote else "is "
+    return ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well finished "
+            f"here under these settings is skipped, and every other well {sent}analysed again in full and tracked.\n")
 
 
-def _tracked_remote_resume_by_well(spec, remote) -> tuple:
-    """``(spec, note)``: a tracked remote run that is incremental, made a run by whole wells instead.
+def _tracked_resume_by_well(spec, remote) -> tuple:
+    """``(spec, note)``: a tracked run that is incremental, made a run by whole wells instead.
 
-    ``--track`` beside ``--incremental`` is refused by the pipeline's parser on this computer, but on a remote host
-    nothing refuses it: ``RemoteRunner._build_remote_argv`` strips ``--incremental`` before the host sees the
-    command, so the parser's refusal never fires there. The runner refuses the pair
-    (``services.remote_run_state.refuse_remote_tracked_incremental``) and this is what keeps the app's own resumes
-    from meeting that refusal. ``resume_aware_spec`` and ``_resume_suspended`` do not turn a tracked spec
-    incremental themselves any more; this stays as the backstop for any other route, such as a job queued before
-    tracking was ticked. The incremental is dropped, as
-    :func:`_nanowell_remote_resume_by_well` drops it for a nanowell run, and the remote run then skips every well
-    finished here under these settings (they keep the tracks they were fetched with) and sends every other whole, to
-    be analysed again in full and tracked. The ``track`` key is read directly rather than through the tracking
-    form's field rules, which ship with the removable Tracking feature. A run on this computer is left alone: the
-    form offers tracking on a remote only, and refuses an Incremental the user ticked beside it.
+    ``--track`` beside ``--incremental`` is refused by the pipeline's parser on this computer. On a remote host nothing
+    refuses it: ``RemoteRunner._build_remote_argv`` strips ``--incremental`` before the host sees the command, so the
+    runner refuses the pair itself (``services.remote_run_state.refuse_remote_tracked_incremental``). This is what keeps
+    the app's own resumes from meeting either refusal. ``resume_aware_spec`` and ``_resume_suspended`` do not turn a
+    tracked spec incremental themselves; this stays as the backstop for any other route, such as a job queued before
+    tracking was ticked. The incremental is dropped, as :func:`_nanowell_remote_resume_by_well` drops it for a
+    nanowell run, and the run then skips every well finished here under these settings (they keep the tracks they
+    have) and analyses every other whole, again in full and tracked. The ``track`` key is read directly rather than
+    through the tracking form's field rules, which ship with the removable Tracking feature. An Incremental the user
+    ticked beside tracking is refused by the form before this.
     """
     import dataclasses
 
     opts = spec.opts or {}
-    if remote is None or not str(opts.get("track") or "").strip() or not opts.get("incremental"):
+    if not str(opts.get("track") or "").strip() or not opts.get("incremental"):
         return spec, ""
-    return dataclasses.replace(spec, opts={**opts, "incremental": False}), TRACKED_RESUME_NOTE
+    return dataclasses.replace(spec, opts={**opts, "incremental": False}), tracked_resume_note(remote is not None)
 
 
 def _nanowell_remote_resume_by_well(spec, remote) -> tuple:

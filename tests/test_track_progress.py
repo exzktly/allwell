@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import sys
 
 import pytest
 
@@ -143,6 +144,8 @@ def test_reset_forgets_the_field_in_progress(qapp):
 def _run_with(tab, monkeypatch, tmp_path, **opts):
     started: list[dict] = []
     monkeypatch.setattr(tab._runner, "start", lambda _pipeline, o, **_kw: started.append(dict(o)))
+    # A tracked run on this computer is refused without a Python to link with; any file passes that first look.
+    monkeypatch.setattr(tab, "_local_tracking_python", lambda: sys.executable)
     raw = tmp_path / "plate"
     raw.mkdir(exist_ok=True)
     (raw / "Exp1_DAPI_A01_f01_t01.tif").write_bytes(b"")

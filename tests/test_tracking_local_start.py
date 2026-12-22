@@ -1,0 +1,275 @@
+"""Starting, queueing and resuming a tracked run on this computer, from the real ``AnalyzeTab``.
+
+A start is refused at once on what a ``stat`` of the chosen Python can say. A resume keeps its offer until the runner's
+worker thread has checked that Python, so a refusal from there leaves the offer. Where the runner itself matters it is
+the real one, with ``spawn_pipeline`` replaced and the stand-in interpreters of ``tests/_track_env_stub.py``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from analyze import tracking_local  # noqa: E402
+from services import pipeline_runner as pr  # noqa: E402
+from services import run_journal  # noqa: E402
+from services.suspend_record import SuspendedRun, load_all, save  # noqa: E402
+from tests import _track_env_stub as stub  # noqa: E402
+from tests._analyze_tab import tab  # noqa: E402,F401 — a fixture, used by name
+from tests._remotes import add_remote  # noqa: E402
+
+NOT_SET_UP = ("Cell tracking cannot start: Local tracking has not been set up on this computer. Open Track cells on "
+              "the Analyze form to fix it, choose a remote host, or untick Track cells.")
+LOCAL_NOTE = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well finished "
+              "here under these settings is skipped, and every other well is analysed again in full and tracked.\n")
+
+
+@pytest.fixture(autouse=True)
+def _leaves_nothing_running(tmp_path):
+    yield
+    stub.end_all(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _its_own_records(tmp_path, monkeypatch):
+    """The suspend records and the run journal's index of this test alone."""
+    import services.suspend_record
+
+    monkeypatch.setattr(services.suspend_record, "record_path", lambda: tmp_path / "suspended_runs.json")
+    monkeypatch.setattr(run_journal, "index_path", lambda: tmp_path / "run_index.json")
+
+
+@pytest.fixture
+def plate(tmp_path):
+    folder = tmp_path / "plate" / "in"
+    folder.mkdir(parents=True)
+    (folder / "A01.zip").write_bytes(b"")
+    return tmp_path / "plate"
+
+
+@pytest.fixture
+def form(tab, plate):  # noqa: F811
+    """The form on *plate* with *Track cells* ticked, to run on this computer."""
+    tab._input_edit.setText(str(plate / "in"))
+    tab._form_state.track_on = True
+    tab._form_binder.refresh()
+    return tab
+
+
+@pytest.fixture
+def sent(form, monkeypatch) -> list:
+    """What the runner was started with, as ``(options, keywords)``; the runner itself does nothing."""
+    calls: list = []
+    monkeypatch.setattr(form, "_set_running_ui_state", lambda **_k: None)
+    monkeypatch.setattr(form._runner, "start", lambda _pipeline, opts, **kw: calls.append((dict(opts), kw)))
+    return calls
+
+
+def _logged(tab, monkeypatch) -> list:
+    lines: list = []
+    monkeypatch.setattr(tab, "_log_line", lambda text, tag="INFO": lines.append(text))
+    return lines
+
+
+def _with(tab, **opts):
+    spec = tab._collect_run_spec()
+    return dataclasses.replace(spec, opts={**spec.opts, **opts})
+
+
+def _a_python(tmp_path) -> str:
+    """A file that exists, saved as this computer's tracking Python."""
+    path = tmp_path / "track env" / "python"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("")
+    tracking_local.save_python(str(path))
+    return str(path)
+
+
+# ── refused at once ──────────────────────────────────────────────────────────
+
+def test_a_queued_job_with_nothing_set_up_is_refused_at_once(form, sent, monkeypatch):
+    spec = form.collect_spec()
+    assert spec["opts"]["track"] == "greedy"
+    reset: list = []
+    monkeypatch.setattr(form, "_set_running_ui_state", lambda **k: reset.append(k))
+    monkeypatch.setattr(form._run_log, "begin", lambda: reset.append("log"))
+    finished: list = []
+    form.jobFinished.connect(lambda *a: finished.append(a))
+
+    form.start_from_queue(spec)
+
+    assert finished == [(False, NOT_SET_UP, "")]
+    assert sent == [] and reset == []
+
+
+def test_a_saved_python_that_is_gone_is_refused_at_once(form, sent, tmp_path):
+    path = str(tmp_path / "no such env" / "python")
+    tracking_local.save_python(path)
+    assert form.start_run(form._collect_run_spec()) == (
+        f"Cell tracking cannot start: There is no file at {path}. Open Track cells on the Analyze form to fix it, "
+        "choose a remote host, or untick Track cells.")
+    assert sent == []
+
+
+def test_an_untracked_run_on_this_computer_needs_no_python(form, sent):
+    assert form.start_run(_with(form, track="")) is None
+    assert len(sent) == 1 and sent[0][0]["track"] == ""
+
+
+def test_a_remote_run_is_neither_refused_nor_given_this_computer_s_python(form, sent, tmp_path, monkeypatch):
+    import services.remote_config as remote_config
+
+    add_remote(form, "bench-box")
+    form._remote_cb.setCurrentIndex(form._remote_cb.findData("bench-box"))
+    monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
+    assert form.start_run(form._collect_run_spec()) is None, "refused for want of a local Python"
+    _a_python(tmp_path)
+    assert form.start_run(form._collect_run_spec()) is None
+    assert [kw["local_track_python"] for _opts, kw in sent] == ["", ""]
+
+
+# ── a queued job with both boxes ─────────────────────────────────────────────
+
+def test_a_local_job_queued_with_both_runs_by_whole_wells(form, sent, tmp_path, monkeypatch):
+    path = _a_python(tmp_path)
+    logged = _logged(form, monkeypatch)
+
+    assert form.start_run(_with(form, incremental=True)) is None
+
+    opts, kw = sent[0]
+    assert opts["incremental"] is False and opts["track"] == "greedy"
+    assert kw["local_track_python"] == path and kw["on_checked"] is None
+    assert logged.count(LOCAL_NOTE) == 1
+
+
+def test_an_unfinished_run_behind_a_local_tracked_input_is_logged_with_the_local_note(form, monkeypatch):
+    logged = _logged(form, monkeypatch)
+    monkeypatch.setattr(type(form), "_input_has_unfinished_work", lambda self, raw: "an unfinished run")
+    monkeypatch.setattr(type(form), "_unfinished_output_dirs", lambda self, raw: [])
+
+    out = form.resume_aware_spec(form._collect_run_spec())
+
+    assert not out.opts.get("incremental")
+    assert logged == ["[resume] This input has an unfinished run behind it. " + LOCAL_NOTE[len("[resume] "):]]
+
+
+# ── resuming ─────────────────────────────────────────────────────────────────
+
+class _Proc:
+    """A pipeline that ran, said nothing and failed, so its journal entry stays unfinished."""
+
+    pid = 1
+    returncode = 1
+    stdout: tuple = ()
+
+    def wait(self, timeout=None):
+        return 1
+
+    def poll(self):
+        return 1
+
+
+def _suspended(tab, plate) -> None:
+    save(SuspendedRun(spec=tab.collect_spec(), input_dir=str(plate / "in"), output_dir=str(plate / "out"),
+                      suspended_at=time.time()))
+    tab.refresh_resume_banner()
+    assert not tab._resume_banner.isHidden()
+
+
+def _resume_to_the_end(tab, monkeypatch) -> list:
+    """Resume through the real runner; return, for each pipeline it started, ``(arguments, suspend records left, the
+    unfinished journal entries as (folder, dismissed))`` read while that pipeline was going."""
+    spawned: list = []
+
+    def _spawn(args):
+        entries = [(e["output_dir"], bool(e.get("dismissed"))) for e in run_journal.unfinished_runs()]
+        spawned.append((list(args), load_all(), entries))
+        return _Proc()
+
+    monkeypatch.setattr(pr, "spawn_pipeline", _spawn)
+    tab._resume_suspended()
+    assert tab._runner._thread is not None, "the run was not started"
+    tab._runner._thread.join(30)
+    assert not tab._runner._thread.is_alive()
+    tab._poll_log()
+    assert not tab._running
+    return spawned
+
+
+def test_a_refused_resume_is_still_offered(form, plate, tmp_path, monkeypatch):
+    tracking_local.save_python(stub.checked(tmp_path / "track env", missing=["torch"]))
+    _suspended(form, plate)
+
+    assert _resume_to_the_end(form, monkeypatch) == []
+
+    assert form._run_error.startswith("Cell tracking cannot start: torch is not installed")
+    assert [r.output_dir for r in load_all()] == [str(plate / "out")]
+    offer = form._resumable()
+    assert offer is not None and not offer.from_journal and offer.output_dir == str(plate / "out")
+    assert not form._resume_banner.isHidden(), "the offer did not come back on screen"
+
+
+def test_a_started_resume_is_no_longer_offered(form, plate, tmp_path, monkeypatch):
+    python = stub.checked(tmp_path / "track env")
+    tracking_local.save_python(python)
+    _suspended(form, plate)
+
+    spawned = _resume_to_the_end(form, monkeypatch)
+
+    assert len(spawned) == 1
+    args, suspended, entries = spawned[0]
+    assert args[-2:] == ["--track_python", python]
+    assert suspended == [] and load_all() == [], "the suspended run is still on offer"
+    # The resumed run's own journal entry: an app killed now must still offer it, so it is not dismissed.
+    assert entries == [(str(plate / "out"), False)]
+    assert form._resumable().from_journal        # it failed, so it is offered in its turn
+
+
+def test_a_resume_refused_at_once_keeps_its_offer(form, plate, sent, monkeypatch):
+    import analyze.suspend
+
+    said: list = []
+    monkeypatch.setattr(analyze.suspend.QMessageBox, "critical", lambda _p, title, text: said.append((title, text)))
+    _suspended(form, plate)
+
+    form._resume_suspended()
+
+    assert said == [("Could not resume", NOT_SET_UP)] and sent == []
+    assert len(load_all()) == 1 and form._on_run_checked is None
+
+
+def test_the_local_resume_headline_says_how_it_goes(form, plate, sent, tmp_path, monkeypatch):
+    _a_python(tmp_path)
+    _suspended(form, plate)
+    logged = _logged(form, monkeypatch)
+
+    form._resume_suspended()
+
+    headline = [line for line in logged if line.startswith("\n[Resuming] ")]
+    assert len(headline) == 1 and headline[0].endswith(LOCAL_NOTE[len("[resume] "):].strip() + "\n"), headline
+    assert callable(sent[0][1]["on_checked"])
+    assert len(load_all()) == 1, "forgotten before the runner said the run was going ahead"
+
+
+@pytest.mark.parametrize("why", ["no tracking python", "busy", "input gone"])
+def test_a_refused_start_leaves_no_callback_for_the_next_run(form, sent, tmp_path, monkeypatch, why):
+    spec = form._collect_run_spec()
+    called: list = []
+    form._on_run_checked = lambda: called.append(True)
+    with monkeypatch.context() as patch:
+        if why != "no tracking python":
+            _a_python(tmp_path)
+        if why == "busy":
+            patch.setattr(type(form._runner), "is_busy", property(lambda self: True))
+        if why == "input gone":
+            spec = _with(form, raw="")
+        assert form.start_run(spec) is not None
+    _a_python(tmp_path)
+
+    assert form.start_run(form._collect_run_spec()) is None
+
+    assert sent[-1][1]["on_checked"] is None and called == []

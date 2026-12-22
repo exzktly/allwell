@@ -9433,8 +9433,10 @@ A cell focused in another field leaves the window on its field and adds a line n
 the focused cell's tile through the same event (`image_browser/cell_browser/controller.ring_focused`, a `focused` property styled in
 `ui/component_qss.py`), so selection runs both ways. It rings every kind of tile *Tiles show* draws (the Centre plane thumbnail
 `_CellThumb`, and the Planes strip and Side view tiles `StripTileWidget` / `SideTileWidget`), and each is ringed as it lands as well
-as on a focus change. The Segmentation page's button and phone-form callback name the context weakly (`core.weak_slot.weak_ctx_slot`),
-so a closed window's context is freed (`tests/test_a_closed_shell_is_freed.py`).
+as on a focus change. A Side view tile's pictures fill it from edge to edge and would cover the style sheet's border, so it
+paints the ring again over them (`tiles_view.paint_focus_ring`, as wide as the sheet's ring: both read `theme.Metrics.focus_ring`); `tests/test_cell_browser_rings_the_focused_cell.py`
+reads the ring off every kind of tile's pixels. The Segmentation page's button and phone-form callback name the context weakly (`core.weak_slot.weak_ctx_slot`),
+so a closed window's context is freed, with the 3-D view's window open or not (`tests/test_a_closed_shell_is_freed.py`).
 
 **Phone layout.** None: `view_3d.can_open` is false in phone layout, the tool-row button is hidden and the Controls sheet carries
 the phone note in its place; a switch to phone layout closes an open window (`form_registry`). On macOS the window's full-screen

@@ -34,6 +34,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | doing | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |
 | AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |
+| AG21 | Defects of the app's own figures that an agent's report would carry | none | todo | a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

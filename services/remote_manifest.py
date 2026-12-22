@@ -138,6 +138,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # runner calls before reading a dataset; listed because the manifest
     # mirrors every ``util/`` file.
     "util/zip_append.py",
+    # Whether the process a journal names is still running; ``util.zip_append``
+    # imports it.
+    "util/process_identity.py",
     # The dataset's append-only provenance log. Written client-side only — a
     # remote run's events are appended locally by the Analyze runner — so the
     # worker never imports it; listed because the manifest mirrors every

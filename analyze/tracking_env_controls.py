@@ -19,6 +19,8 @@ class LocalTrackingState:
 
     #: The committed text of the path field, normalised.
     path: str = ""
+    #: The field's text has been still for a moment, differs from *path* and names no file: Enter would check it.
+    unchecked: bool = False
     #: A check of the path is running; *result* is what the last one said.
     checking: bool = False
     result: LocalTracking | None = None

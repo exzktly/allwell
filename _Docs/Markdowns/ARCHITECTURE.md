@@ -19483,18 +19483,26 @@ Under the *Track cells* box the card has a status line and a setup button (`anal
 again when the dialog reports a change. The check (`services.tracking_env.check_local_tracking`, which loads Torch) never
 runs while the form is built: the first state is what `static_problem`, a `stat`, can say, and `checking` when that finds
 nothing wrong. `LocalTrackingCheck` runs it through `core.worker_bridge.run_off_thread` when the line is first shown with
-this computer as the target, when the target becomes this computer (from a remote or nanowell mode) with no result yet, and
-after the dialog closes; only the newest request's result is applied, a superseded or orphaned check is cancelled, and a
+this computer as the target, when the target becomes this computer (from a remote or nanowell mode) with no result yet,
+after the dialog closes, and after a tracked run on this computer is refused, when the answer on screen is dropped first
+(`_recheck_local_tracking`). A refusal at once comes through `_refuse_local_tracking`; one from the runner is recognised by
+the run's phase, not by its words: it ended while still in the local tracking check and was not stopped by the person
+(`AnalyzeProgressMixin._refused_by_the_tracking_check`, asked in `_on_run_settled`). Only the newest request's result is applied, a superseded or orphaned check is cancelled, and a
 re-check of the same path leaves the previous answer on screen until the new one arrives. Guards:
 `tests/test_tracking_local_card.py`.
 
 The *Local tracking* dialog (`analyze/tracking_env_dialog.py`, parented to the form, controls in
-`tracking_env_controls.py`) shows the three install commands and takes the environment's Python. A committed path goes
+`tracking_env_controls.py`) shows the three install commands and takes the environment's Python. Typed or pasted text that has been still
+for 600 ms and passes `static_problem` is committed without moving the cursor or rewriting the field; other text is left,
+and the status line says to press Enter. A committed path goes
 through `normalise_python` and `static_problem` and is then checked by a `LocalTrackingCheck` of the dialog's own, which
 `done()` and the dialog's deletion drop, ending the check's child processes. The path is saved only when the answer says it
 is a Python this computer could track with (`NOT_SAVED` lists the codes that are not), so a bad path never replaces a saved
-one; an empty field forgets it. `HINTS` says what to do about each problem code. `changed` is true when the saved path
-differs, a download ran, or the check answered something other than the form last heard.
+one; an empty field forgets it. A window that ends before the check has answered saves the path (it passed `static_problem`),
+and the form's own check says what is wrong with it; after `done()` nothing is committed, since the field still reports
+losing the focus as the window hides. `HINTS` says what to do about each problem code. `changed` is true when the saved path
+differs, a download ran, a check found that the saved Python cannot be used, or one answered something other than the form
+last heard.
 
 *Download and test* runs `services.tracking_env.download_and_test` through `core.worker_bridge.run_off_thread`; its stages
 and output lines come back as the bridge's `stage` reports (`stage:<name>`, `line:<text>`), and the elapsed time in the
@@ -20662,9 +20670,12 @@ when the registry has `Tracking`, so the image pages draw the original outlines 
 service exists); the shared rosters a page with a figure joins (they name its widgets by string and tolerate an unbuilt page); and
 the Analyze form, which reaches its **Track cells** section only through `analyze/tracking_hook.py`. `tracking_section_mixin()`
 returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracking` and the module imports, and otherwise
-`NoTrackingSection`, whose six methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
-`_apply_tracking_settings`, `_local_tracking_python`, `open_local_tracking_setup`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
-`--track` flag. What the real section does is under *This computer's state on the Analyze form* and the paragraphs after it.
+`NoTrackingSection`, whose eight methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
+`_apply_tracking_settings`, `_local_tracking_python`, `open_local_tracking_setup`, `_recheck_local_tracking`,
+`_refuse_local_tracking`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
+`--track` flag. A queued or resumed job that asks to track on this computer is refused there by `_refuse_local_tracking`
+with a sentence that names no card the build lacks (`tracking_hook.NOT_IN_BUILD`). What the
+real section does is under *This computer's state on the Analyze form* and the paragraphs after it.
 
 A fixed sentence says already-analysed wells are not tracked; a
 restored job or preset that carries tracking the form cannot run, a nanowell format or *Fill in what's missing* is a run problem

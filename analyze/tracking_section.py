@@ -1,7 +1,7 @@
 """The Analyze form's **Track cells** section: its widgets, its run options, its problems and its restore.
 
 The section ships with the Tracking feature; the form reaches it only through ``analyze.tracking_hook``, which offers
-:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same six methods. Tracking runs on a remote host or on this
+:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same eight methods. Tracking runs on a remote host or on this
 computer; what this computer can do is ``analyze.tracking_local``. The control specs are in
 ``analyze.tracking_controls``; the argument list the options become is
 ``services.pipeline_service._emit_tracking_flags``. The widgets land on the ``AnalyzeTab`` as ``self._track_*``.
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 from analyze import tracking_controls as tc
 from analyze import tracking_local
 from analyze.domain.fields import positive_number
-from services.tracking_env import LocalTracking, fact, static_problem
+from services.tracking_env import LocalTracking, Problem, fact, refusal, static_problem
 from ui.text_roles import HELP, set_role
 from util.track_models import volume_model_note
 from widgets.breaking_label import BreakingLabel
@@ -166,6 +166,19 @@ class AnalyzeTrackingSectionMixin:
             state.track_local, state.track_local_result = "checking", None
             self._form_binder.refresh()
         self._local_check.start(path)
+
+    def _recheck_local_tracking(self) -> None:
+        """A tracked run was refused for what this computer cannot do, so the answer on screen is not to be trusted:
+        drop it and ask again."""
+        state = self._form_state
+        state.track_local, state.track_local_result = "checking", None
+        self._check_local_tracking()
+
+    def _refuse_local_tracking(self, problem: Problem) -> str:
+        """The sentence a tracked run on this computer is refused with, as far as a ``stat`` can say; the card is
+        brought up to date with it."""
+        self._recheck_local_tracking()
+        return refusal(problem)
 
     def _show_local_tracking(self, result: LocalTracking) -> None:
         state = self._form_state

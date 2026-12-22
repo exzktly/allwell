@@ -772,6 +772,9 @@ class AnalyzeSuspendMixin:
             # one. Re-read it here rather than waiting for the input field
             # to change, which after a run it never does.
             self.resync_preflight()
+            # "Ready on this computer" beside a refusal that sends the person to the card would be a contradiction.
+            if self._refused_by_the_tracking_check():
+                self._recheck_local_tracking()
         except Exception:
             swallowed()
 

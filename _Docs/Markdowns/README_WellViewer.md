@@ -807,7 +807,8 @@ window has three steps.
 2. **Choose its Python.** The last command prints a path. Paste it into **Python**, or choose the file, or paste the
    `allwell-tracking` folder. All-Well checks it (*Checking this Python…*) and, if it is a Python it could track with, remembers
    it as a setting of this computer. It is never written into a dataset, a saved job or a preset. A path that does not work does
-   not replace one that did, and clearing the field forgets the saved one.
+   not replace one that did, and clearing the field forgets the saved one. If you close the window while a path is still being
+   checked, the path is kept and the line under **Track cells** says whether it works.
 3. **Download the models and test.** Press **Download and test**. It downloads two linking models (about 140 MB) into
    `~/.allwell-models/trackastra/` and links a small made-up example, showing its progress; **Cancel** stops it. A download
    that was interrupted is fetched again the next time, and so is a model that cannot be loaded. Nothing is downloaded or

@@ -354,6 +354,252 @@ def test_changed_says_when_the_form_should_look_again(qtbot, tmp_path, make, che
     assert dialog.changed is True
 
 
+# ── closing during a check keeps the path ────────────────────────────────────
+
+def _type(qtbot, dialog, text: str) -> None:
+    """Type *text* over the path field and leave it uncommitted."""
+    edit = dialog._path_edit
+    edit.setFocus()
+    edit.selectAll()
+    qtbot.keyClicks(edit, text)
+
+
+def _paste(qtbot, dialog, text: str) -> None:
+    edit = dialog._path_edit
+    QApplication.clipboard().setText(text)
+    edit.setFocus()
+    edit.selectAll()
+    qtbot.keyClick(edit, Qt.Key_V, Qt.ControlModifier)
+
+
+@pytest.mark.parametrize("close", ["button", "esc", "window"])
+def test_closing_during_the_check_keeps_the_path(qtbot, tmp_path, make, check, close):
+    path = _python(tmp_path)
+    dialog = make()
+    _enter(qtbot, dialog, path)
+    assert tracking_local.saved_python() == ""                      # not before the check answers
+    if close == "button":
+        qtbot.mouseClick(dialog._close_btn, Qt.LeftButton)
+    elif close == "esc":
+        qtbot.keyClick(dialog, Qt.Key_Escape)
+    else:
+        dialog.close()
+    assert tracking_local.saved_python() == path
+    assert dialog.changed is True
+
+
+def test_a_close_that_commits_the_typed_text_keeps_it(qtbot, tmp_path, make, check):
+    path = _python(tmp_path)
+    dialog = make()
+    _type(qtbot, dialog, path)
+    assert check.calls == []
+    qtbot.mouseClick(dialog._close_btn, Qt.LeftButton)
+    _pump(qtbot)
+    assert not dialog.isVisible()
+    assert tracking_local.saved_python() == path and dialog.changed is True
+
+
+def test_closing_keeps_nothing_that_is_no_file_or_was_already_answered(qtbot, tmp_path, make, check):
+    good, other = _python(tmp_path), _python(tmp_path, "other")
+    tracking_local.save_python(good)
+    dialog = make()
+    _answer(qtbot, check, 0, _ready(good))
+    _enter(qtbot, dialog, str(tmp_path / "gone" / "python"))       # no check: a stat says it is missing
+    dialog.close()
+    assert tracking_local.saved_python() == good
+
+    dialog = make()
+    _answer(qtbot, check, 1, _ready(good))
+    _enter(qtbot, dialog, other)
+    _answer(qtbot, check, 2, LocalTracking(other, Problem("not_python", {"path": other})))
+    dialog.close()                                                 # answered: a bad path is not saved
+    assert tracking_local.saved_python() == good
+
+
+def test_cancel_during_a_download_leaves_the_saved_path(qtbot, tmp_path, make, check, setup):
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check)
+    saved = tracking_local.saved_python()
+    _press_test(qtbot, dialog, setup)
+    tracking_local.save_python("")                                 # anything written now would be seen
+    qtbot.mouseClick(dialog._close_btn, Qt.LeftButton)
+    assert saved and tracking_local.saved_python() == ""
+
+
+# ── a pasted path ────────────────────────────────────────────────────────────
+
+def test_a_pasted_path_is_checked_after_a_moment(qtbot, tmp_path, make, check):
+    path = _python(tmp_path)
+    dialog = make()
+    _paste(qtbot, dialog, f'"{path}"')
+    qtbot.wait(300)
+    assert check.calls == []
+    qtbot.waitUntil(lambda: len(check.calls) == 1, timeout=1500)
+    assert check.calls[0]["path"] == path and _status(dialog) == "Checking this Python…"
+    edit = dialog._path_edit
+    assert edit.text() == f'"{path}"' and edit.cursorPosition() == len(path) + 2
+    _answer(qtbot, check, 0, _ready(path))
+    assert _status(dialog) == "Local tracking is ready." and tracking_local.saved_python() == path
+    assert edit.text() == f'"{path}"'
+
+
+def test_the_commit_of_a_pause_leaves_the_text_and_the_cursor(qtbot, tmp_path, make, check):
+    path = _python(tmp_path)
+    folder = tmp_path / "env"
+    (folder / "bin").mkdir(parents=True)
+    (folder / "bin" / "python").write_text("")
+    dialog = make()
+    _paste(qtbot, dialog, str(folder))
+    dialog._path_edit.setCursorPosition(3)
+    qtbot.waitUntil(lambda: len(check.calls) == 1, timeout=1500)
+    assert check.calls[0]["path"] == str(folder / "bin" / "python") != path
+    assert (dialog._path_edit.text(), dialog._path_edit.cursorPosition()) == (str(folder), 3)
+
+
+@pytest.mark.parametrize("text", ["/no/such/python", "half typed"])
+def test_text_that_names_no_file_waits_for_enter(qtbot, tmp_path, make, check, text):
+    dialog = make()
+    _type(qtbot, dialog, text)
+    qtbot.wait(900)
+    assert _status(dialog) == "Press Enter to check this Python."
+    assert check.calls == [] and dialog._state.path == ""
+    qtbot.keyClick(dialog._path_edit, Qt.Key_Return)
+    _pump(qtbot)
+    assert _status(dialog).startswith("There is no file at ")
+
+
+def test_emptying_the_field_takes_the_press_enter_line_away(qtbot, tmp_path, make, check):
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    dialog = make()
+    _answer(qtbot, check, 0, _ready(path))
+    _type(qtbot, dialog, "half typed")
+    qtbot.wait(900)
+    dialog._path_edit.selectAll()
+    qtbot.keyClick(dialog._path_edit, Qt.Key_Delete)
+    qtbot.wait(900)
+    assert _status(dialog) == "Local tracking is ready."          # Enter would forget it, leaving keeps it
+
+
+def test_typing_on_keeps_the_check_until_a_new_path_replaces_it(qtbot, tmp_path, make, check):
+    first, second = _python(tmp_path, "a"), _python(tmp_path, "a2")
+    dialog = make()
+    _paste(qtbot, dialog, first)
+    qtbot.waitUntil(lambda: len(check.calls) == 1, timeout=1500)
+    qtbot.keyClicks(dialog._path_edit, "xx")
+    qtbot.wait(900)
+    assert not check.calls[0]["cancel"].is_set() and len(check.calls) == 1
+    assert _status(dialog) == "Press Enter to check this Python."
+    _paste(qtbot, dialog, second)
+    qtbot.waitUntil(lambda: len(check.calls) == 2, timeout=1500)
+    assert check.calls[0]["cancel"].is_set() and check.calls[1]["path"] == second
+    assert _status(dialog) == "Checking this Python…"
+
+
+def test_text_that_is_already_committed_is_not_checked_again(qtbot, tmp_path, make, check):
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    dialog = make()
+    _answer(qtbot, check, 0, LocalTracking(path, Problem("package_missing", {"package": "torch"})))
+    _paste(qtbot, dialog, path)
+    qtbot.wait(900)
+    assert len(check.calls) == 1 and _status(dialog).startswith("torch is not installed")
+
+
+@pytest.mark.parametrize("end", ["enter", "leave"])
+def test_enter_or_leaving_after_a_paste_starts_no_second_check(qtbot, tmp_path, make, check, end):
+    path = _python(tmp_path)
+    dialog = make()
+    _paste(qtbot, dialog, path)
+    if end == "enter":                                             # before the moment is up
+        qtbot.keyClick(dialog._path_edit, Qt.Key_Return)
+    else:
+        dialog._commands.setFocus()
+    _pump(qtbot)
+    qtbot.wait(900)
+    assert len(check.calls) == 1
+    _paste(qtbot, dialog, path)
+    qtbot.wait(900)                                                # the pause first, then Enter
+    qtbot.keyClick(dialog._path_edit, Qt.Key_Return)
+    dialog._commands.setFocus()
+    _pump(qtbot)
+    assert len(check.calls) == 1
+
+
+def test_enter_takes_the_pending_text_and_stops_the_pause(qtbot, make, check):
+    dialog = make()
+    _type(qtbot, dialog, "half typed")
+    qtbot.keyClick(dialog._path_edit, Qt.Key_Return)
+    _pump(qtbot)
+    qtbot.wait(900)
+    assert _status(dialog).startswith("There is no file at ")       # no "Press Enter" over it
+
+
+@pytest.mark.parametrize("close", ["done", "esc", "button", "window"])
+def test_nothing_is_committed_after_the_window_has_ended(qtbot, tmp_path, make, check, close):
+    path = _python(tmp_path)
+    dialog = make()
+    _paste(qtbot, dialog, path)
+    if close == "done":
+        dialog.done(0)
+    elif close == "esc":
+        qtbot.keyClick(dialog, Qt.Key_Escape)
+    elif close == "window":
+        dialog.close()
+    else:
+        qtbot.mouseClick(dialog._close_btn, Qt.LeftButton)         # commits the text itself, then ends
+    assert not dialog._pause_timer.isActive()
+    qtbot.wait(900)
+    if close == "button":
+        assert len(check.calls) == 1 and check.calls[0]["cancel"].is_set()
+    else:
+        assert check.calls == []
+
+
+def test_a_press_during_the_pause_starts_no_download_and_no_second_check(qtbot, tmp_path, make, check, setup):
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check)
+    other = _python(tmp_path, "other")
+    _paste(qtbot, dialog, other)
+    qtbot.mouseClick(dialog._test_btn, Qt.LeftButton)
+    _pump(qtbot)
+    qtbot.wait(900)
+    assert [c["path"] for c in check.calls[1:]] == [other]
+    assert not setup.calls and _status(dialog) == "Checking this Python…"
+
+
+# ── what the form hears ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("code", sorted(tracking_env_dialog.NOT_SAVED - {"cancelled"}))
+def test_a_saved_python_that_cannot_be_used_makes_the_form_look(qtbot, tmp_path, make, check, tab, code):
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    tab._form_state.track_local_result = _ready(path)
+    dialog = make(tab)
+    values = {"path": path, "reason": "boom", "seconds": "120", "found": "3.9"}
+    _answer(qtbot, check, 0, LocalTracking(path, Problem(code, values)))
+    assert dialog.changed is True and tracking_local.saved_python() == path
+
+
+def test_a_saved_python_that_is_gone_makes_the_form_look(qtbot, tmp_path, make, check, tab):
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    tab._form_state.track_local_result = _ready(path)
+    os.remove(path)
+    dialog = make(tab)
+    assert check.calls == [] and dialog.changed is True
+
+
+def test_a_bad_path_that_is_not_the_saved_one_changes_nothing(qtbot, tmp_path, make, check, tab):
+    path, other = _python(tmp_path), _python(tmp_path, "other")
+    tracking_local.save_python(path)
+    tab._form_state.track_local_result = _ready(path)
+    dialog = make(tab)
+    _answer(qtbot, check, 0, _ready(path))
+    _enter(qtbot, dialog, other)
+    _answer(qtbot, check, 1, LocalTracking(other, Problem("not_python", {"path": other})))
+    _enter(qtbot, dialog, str(tmp_path / "gone" / "python"))
+    assert dialog.changed is False
+
+
 @pytest.mark.parametrize("close", ["done", "esc", "button", "window", "delete"])
 def test_every_way_of_closing_ends_the_check(qtbot, tmp_path, make, check, close):
     tracking_local.save_python(_python(tmp_path))

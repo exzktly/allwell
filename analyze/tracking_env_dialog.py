@@ -79,6 +79,7 @@ def file_filter() -> str:
 
 
 NO_PATH = "Choose the Python in step 2."
+PRESS_ENTER = "Press Enter to check this Python."
 CHECKING = "Checking this Python…"
 HAS_SOFTWARE = "This Python has the tracking software. Press Download and test."
 READY = "Local tracking is ready."
@@ -109,6 +110,8 @@ NOT_SAVED = frozenset({"missing_file", "no_python_in_folder", "not_python", "cou
 #: Lines of the download's and the test's output that are kept, and the fewest the box has room for.
 _LOG_LINES = 500
 _LOG_SHOWN = 6
+#: How long the typed or pasted text must be still before a path in it is taken.
+_PAUSE_MS = 600
 #: How long a scroll waits for the window and its cards to take their new sizes.
 _SETTLE_MS = 50
 
@@ -122,6 +125,8 @@ def status_text(state: tec.LocalTrackingState, seconds: int = 0) -> tuple[str, s
     if state.stage:
         text = tec.STAGES[state.stage]
         return (text if state.stage == "check" else f"{text} {seconds // 60}:{seconds % 60:02d}"), None
+    if state.unchecked:
+        return PRESS_ENTER, None
     if state.failure is not None:
         return _problem_text(state.failure), text_roles.FAILURE
     if state.checking:
@@ -215,6 +220,10 @@ class LocalTrackingDialog(QDialog):
         self._form_result_at_open = getattr(form, "track_local_result", None)
         self._checked: LocalTracking | None = None
         self._tested = False
+        #: A check here found that the saved Python cannot be used, so the form should look too.
+        self._saved_unusable = False
+        #: The window has ended: the field, which can still report that it lost the focus, commits nothing now.
+        self._closed = False
         self._form = weakref.ref(parent) if parent is not None else None
         #: The event of every download and test this window started, set when it closes or is deleted.
         self._cancels: list[threading.Event] = []
@@ -243,6 +252,10 @@ class LocalTrackingDialog(QDialog):
         self._copied_timer.setSingleShot(True)
         self._copied_timer.setInterval(2000)
         self._copied_timer.timeout.connect(self._forget_copied)
+        self._pause_timer = QTimer(self)
+        self._pause_timer.setSingleShot(True)
+        self._pause_timer.setInterval(_PAUSE_MS)
+        self._pause_timer.timeout.connect(self._on_text_still)
 
         layout = dialog_chrome.frame(self, "Local tracking")
         # What is between the title and the foot scrolls: three cards and a log are taller than a small screen.
@@ -268,6 +281,8 @@ class LocalTrackingDialog(QDialog):
         layout.addWidget(foot)
         self._path_edit.setFocus()             # where the printed path is pasted
         self._path_edit.returnPressed.connect(self._on_return)
+        # Typing and pasting, not what the window writes there itself.
+        self._path_edit.textEdited.connect(lambda _text: self._pause_timer.start())
         self._binder.after_refresh(self._sync)
 
         #: The path the field was last committed with.
@@ -332,8 +347,11 @@ class LocalTrackingDialog(QDialog):
     def _commit(self, text: str, *, force: bool = False) -> None:
         """Take *text* as the chosen Python: check it, and save it once the check says it is one. The path already
         committed is left alone: the field also says it has finished each time the focus leaves it."""
+        if self._closed:
+            return
         path, problem = normalise_python(text)
         state = self._state
+        state.unchecked = False
         if not force and path == self._committed:
             state.path = path
             self._binder.refresh()
@@ -346,6 +364,7 @@ class LocalTrackingDialog(QDialog):
             tracking_local.save_python("")
         elif problem or (problem := static_problem(path)):
             state.result = LocalTracking(path, problem)
+            self._heard(state.result)
         else:
             state.checking = True
             self._check.start(path)
@@ -358,6 +377,17 @@ class LocalTrackingDialog(QDialog):
         if path == self._committed and self._blocked():
             self._commit(path, force=True)
 
+    def _on_text_still(self) -> None:
+        """The text has not changed for a moment, as after a paste: take it if it names a file. Text that does not is
+        probably half typed, so no error is shown for it. Nothing here writes to the field, which keeps the text and the
+        cursor as they are."""
+        path, problem = normalise_python(self._path_edit.text())
+        if path and path != self._committed and problem is None and static_problem(path) is None:
+            self._commit(path)
+            return
+        self._state.unchecked = bool(path) and path != self._committed
+        self._binder.refresh()
+
     def _on_path_committed(self) -> None:
         self._commit(self._state.path)
 
@@ -367,7 +397,12 @@ class LocalTrackingDialog(QDialog):
         if result.problem is None or result.problem.code not in NOT_SAVED:
             tracking_local.save_python(result.path)
             self._checked = result
+        self._heard(result)
         self._binder.refresh()
+
+    def _heard(self, result: LocalTracking) -> None:
+        if result.problem is not None and result.path == tracking_local.saved_python():
+            self._saved_unusable = True
 
     def _on_browse(self) -> None:
         folder = os.path.dirname(self._state.path)
@@ -519,9 +554,9 @@ class LocalTrackingDialog(QDialog):
     # ── the window ────────────────────────────────────────────────────────
     @property
     def changed(self) -> bool:
-        """Whether the form should check this computer again: the saved path differs, a download ran, or a check here
-        answered something else than the form last heard."""
-        if self._tested or tracking_local.saved_python() != self._saved_at_open:
+        """Whether the form should check this computer again: the saved path differs, a download ran, a check here found
+        that the saved Python cannot be used, or one answered something else than the form last heard."""
+        if self._tested or self._saved_unusable or tracking_local.saved_python() != self._saved_at_open:
             return True
         return self._checked is not None and self._checked != self._form_result_at_open
 
@@ -538,7 +573,13 @@ class LocalTrackingDialog(QDialog):
 
     def done(self, code: int) -> None:  # Qt override
         """However the window ends (Cancel, Close, Esc, its own close), a check or a download still going is told to
-        end. Nothing waits for it here, which would freeze the window."""
+        end. Nothing waits for it here, which would freeze the window. A path whose check had not answered is saved:
+        the form's own check says what is wrong with it."""
+        state = self._state
+        if not self._closed and state.checking and static_problem(state.path) is None:
+            tracking_local.save_python(state.path)
+        self._closed = True
+        self._pause_timer.stop()
         for event in self._cancels:
             event.set()
         self._check.drop()

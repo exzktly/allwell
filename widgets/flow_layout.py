@@ -408,6 +408,10 @@ class FlowLayout(QLayout):
             # each give way, as the Tracking film's *Side views show* pair, in a phone's Controls sheet).
             if size.width() > effective.width():
                 size.setWidth(max(item.minimumSize().width(), effective.width()))
+                # A narrower item whose height depends on its width (word-wrapped text) needs that width's height, or
+                # its last lines are cut off at the bottom of a line placed at its one-line height.
+                if item.hasHeightForWidth():
+                    size.setHeight(max(size.height(), item.heightForWidth(size.width())))
             next_x = x + size.width() + space_x
             if (broken or next_x - space_x > effective.right()) and line_height > 0:
                 # Wrap: flush the finished line centred, then start a new one.

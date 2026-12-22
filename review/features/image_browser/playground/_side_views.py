@@ -27,7 +27,8 @@ yet"), so no field it shows has a label volume; when it can, ``review.data.volum
 
 **A loose file** has no run, so its scale is whatever the file states. Its planes are read through the decode door (``frame_load.field_stack`` of a reference to its path) and its
 Z step from the same file (``StackSource.z_step_um``, what ``write_stack`` records). It states no pixel size, so its strips print
-``Z spacing unknown`` and are never drawn at a scale nobody stated, followed by the recorded step when there is one.
+``Pixel size and Z spacing unknown`` (or the pixel-size head the shared rule picks when the file records a Z step) and are never
+drawn at a scale nobody stated, followed by the recorded step when there is one.
 
 The crosshair is a click on the image; zoom narrows the shown region around it, and a drag on the image moves the region (pan), as
 it moves the image without side views; the pointer's pixel value is shown over the image as it is without them. The Z bar's plane is

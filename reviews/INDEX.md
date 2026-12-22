@@ -78,6 +78,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a20a08b93bcce1d36` | Re-review V1d round 2 |
 | `agent-a214a796136054a8f` | Re-review V10 round 6 (Opus) |
 | `agent-a2187a78bb87671d0` | R32 round 2 Opus review |
+| `agent-a21d24e8edb05856e` | UI expert: demo dataset UX |
 | `agent-a21f6ad4ccfea7bee` | Re-review Z-stack row V10 (Opus) |
 | `agent-a2217856427addc6f` | Review I12b (Merge Plates Z) |
 | `agent-a2229bed697602dba` | Re-review E1 at c2e73fc |
@@ -122,6 +123,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a351b7fe3c151fa7a` | Fix H9b round 2 |
 | `agent-a3541e5d21b0eca47` | Re-review V6 round 3 (Opus) |
 | `agent-a35d344d76e5d0c5e` | Implement I14 (OME layout) |
+| `agent-a35f1d4685be7f134` | Fetch dataset licence terms |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
 | `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
 | `agent-a36ddb589c9f08bb0` | Fix V2 round 2 |
@@ -326,6 +328,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a8a7aba25f425ba93` | Implement H9b (TIFF header) |
 | `agent-a8a96320821c60e47` | Review slow-lane fixes (Opus) |
 | `agent-a8cd4d64f268d2475` | Implement R2 (Z view state) |
+| `agent-a8cfb72e30fddb732` | Demo D3+D4 synthetic + checker |
 | `agent-a8d816dd3424bee47` | Review I3 (CZI keeps planes) |
 | `agent-a8dfab685fb0f40ff` | Implement P8 (edge best focus flagged) |
 | `agent-a8e329ff829f28da8` | M7: Motile Tracker 3-D round trip |
@@ -462,6 +465,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-abdad9f9c22794c7c` | Implement Z-stack row K1 |
 | `agent-abe64c6a791022e65` | Implement I10a (Z-plane picker) |
 | `agent-abedaa882ca09c020` | Implement I3a (resume keeps shortfall) |
+| `agent-abedc50adb5ad2364` | Demo D5 handoff source |
 | `agent-abee25ed67d0e0ca9` | R26 Cell Browser investigation |
 | `agent-abef8476387251595` | Fix P15 after review |
 | `agent-abeff53ebdb431d2c` | Implement Z-stack row V9 |
@@ -476,6 +480,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac1a4363378ff7352` | Re-review I14 round 2 |
 | `agent-ac1bab3a7592a17a0` | Fix V8 round 3 |
 | `agent-ac208910be4af73e4` | Fix H9g round 2 |
+| `agent-ac21caad1698dd2a4` | Demo D1+D2 fetcher in util |
 | `agent-ac25ae8067d703af8` | Audit e2e coverage matrix |
 | `agent-ac2e210b99fe46b01` | Implement I6 (converter Z forms) |
 | `agent-ac348f9220af3a4e1` | Implement S6 (best-focus score) |
@@ -542,6 +547,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad98dbbf9867a5c64` | Implement V1b (plane linking) |
 | `agent-ad999a1041b93e7c9` | Implement R7 (cell crops read planes) |
 | `agent-ada33d842e7508cfc` | Spec rows R + N9, G3 |
+| `agent-ada40ad868acaaf2d` | Architect: demo dataset design |
 | `agent-ada7be3addfad56a1` | Implement D2 stage-1 (manual) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
 | `agent-adbab4110a3c7a2c9` | Review V4 (volume outputs as stacks) |

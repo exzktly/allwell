@@ -636,3 +636,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [10:05] R18 follow-ups fix round done f1d45162e (fast lane 15,155/0, GL 7, every-page tracked-volume duo 12, film duo #12 fixed). Fresh Opus re-check started (r18fu_review2.md).
 [10:26] R18 follow-ups re-check ACCEPT; I fixed FlowLayout heightForWidth + 2 unit tests + docstring (b6fe58c6c, 1,274 passed). PR #1424 opened, subscribed.
 [10:38] PR #1424 CI 8/8 green, clean. Slow lane after merge (user rule).
+[17:42] USER: demo/test dataset downloader in the app. Tracker with UI expert + architect agents, then implement. Branch claude/demo-datasets, worktree .claude/worktrees/demo.

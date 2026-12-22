@@ -22603,21 +22603,34 @@ folder that holds no dataset yet (it refuses one that does, and removes what it
 wrote when it fails part way): four wells of two fields at two timepoints, four
 nuclei per field, DAPI and GFP stacks of five planes, its acquisition record,
 and the key. Each nucleus's GFP is a flat disc of `g * (1, 3, 7, 4, 2)` over the
-planes, so under a maximum projection its mean is exactly `7 g`, for a run with
-background, flat-field and top-hat correction off.
-`tests/test_demo_synthetic.py` runs the pipeline on it and holds the renderer
-pixel for pixel against the test suite's own generator, which does not ship.
+planes, so under a maximum projection its mean is exactly `7 g`. The key's
+`requires` lists the run settings that answer depends on, each measured to move
+the means: *Measure on* (`z_handling: max`), *Planes* (`z_range_index` unset),
+*Use every nth plane* (`z_step_every` unset) and *Flat-field correction*
+(`flatfield: none`). Every background method and both top-hat switches were
+measured to leave the means exact, so they are not listed.
+`tests/test_demo_synthetic.py` runs the pipeline on it, shows each required
+setting changes the answer, and holds the renderer pixel for pixel against the
+test suite's own generator, which does not ship. Its pipeline flags are written
+by hand until the catalogue's preset exists (tracker rows D7 and D8).
 
 `check_compute.check_result(dataset_root, output_dir=None)` compares a run's
-per-cell CSVs (default `<root>/out`; the CSV prefix is the one
-`pipeline_info.json` says the run used) with the key and returns a
-`CheckReport(state, message, details, found, expected)`. A nucleus is found when
-one detection, used once, lies within the key's radius of its centre; extra
-detections and means that differ fail the check. The states are `passed`,
-`failed`, `partial` (no `run_check` block, a run stopped early, failed fields, a
-well with no readable CSV), `not_run` and `not_checked` (no answer key, a key
-that cannot be read, or a measured channel the run did not write). Only
-`passed` is a pass, and `partial` is decided before any verdict.
+per-cell CSVs (default `<root>/results`, where the Analyze hand-off writes; the
+CSV prefix is the one `pipeline_info.json` says the run used) with the key and
+returns a `CheckReport(state, message, details, found, expected)`. A nucleus is
+found when one detection, used once, lies within the key's radius of its centre;
+extra detections and means that differ fail the check. A well the run processed
+to its end and found no cells in (recorded `missing`, every group in
+`no_cells`) counts as missed, not as unfinished. The states are `passed`,
+`failed`, `partial` (no run record, no `run_check` block or one the run skipped
+with `--no_run_check`, a completeness record that cannot be read, a run stopped
+early, failed fields, a well that did not finish, a well with no readable CSV),
+`not_run` and `not_checked` (no answer key, a key that cannot be read, a run
+whose `requires` settings differ, results whose recorded input folder is another
+folder on this computer, or a measured channel the run did not write). An input
+folder that does not exist on this computer, such as a remote worker's staging
+path, is not taken as another dataset. Only `passed` is a pass; `partial` is
+decided before any verdict, and the settings and source before a failure.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own

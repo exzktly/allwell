@@ -10,8 +10,11 @@ fields at two timepoints, four nuclei per field, so **16 cells per well**.
   nucleus's mean GFP is therefore exactly ``7 g``, whatever its mask's edge.  ``g = 4001 + 7 i`` for nucleus ``i``
   of the plate, so every nucleus has its own value.
 
-The expected values hold for a run that leaves the measured intensity raw: maximum projection, no background,
-flat-field or top-hat correction.  The test suite has a generator of its own
+The expected values hold for a run that measures the maximum projection of every plane with no flat-field
+correction.  Those are the settings the answer key's ``requires`` lists (:data:`REQUIRES`): each was measured to
+change the GFP means (a mean or best-focus projection, a Z range or a plane step that leaves out the peak plane,
+a Gaussian or BaSiC flat-field), while every background method and the top-hat switches were measured to leave
+them exact, because the GFP disc is flat and wider than any mask.  The test suite has a generator of its own
 (``tests/fixtures/zstack_plate.py``), which does not ship and imports no app code; this is a second renderer for a
 different purpose, and ``tests/test_demo_synthetic.py`` holds the two pixel for pixel.
 """
@@ -48,6 +51,14 @@ DAPI_BG, DAPI_PEAK, GFP_BG = 80.0, 3000.0, 10
 #: How far, in image pixels, a detection may lie from where its nucleus was drawn.
 MATCH_RADIUS = 3
 MEAN_RTOL = 1e-6
+#: The run settings the answers hold for, as ``execution_options`` records them; a run with another value is not
+#: checked.  ``None`` is the option left unset: every plane is considered.  Each label is the Analyze form's own.
+REQUIRES = (
+    {"option": "z_handling", "value": "max", "label": "Measure on"},
+    {"option": "z_range_index", "value": None, "label": "Planes"},
+    {"option": "z_step_every", "value": None, "label": "Use every nth plane"},
+    {"option": "flatfield", "value": "none", "label": "Flat-field correction"},
+)
 
 
 def nucleus_centres() -> tuple[tuple[int, int], ...]:
@@ -160,4 +171,4 @@ def expected_answers() -> dict:
                           for (y, x), g in zip(nucleus_centres(), nucleus_values(wi, field, tp))]}
               for wi, well in enumerate(WELLS) for field in range(FIELDS) for tp in range(TIMEPOINTS)]
     return {"csv_prefix": "measurements", "match_radius_px": MATCH_RADIUS, "mean_channel": MEASURED_CHANNEL,
-            "mean_rtol": MEAN_RTOL, "fields": fields}
+            "mean_rtol": MEAN_RTOL, "requires": [dict(need) for need in REQUIRES], "fields": fields}

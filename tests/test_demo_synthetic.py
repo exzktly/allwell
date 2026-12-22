@@ -12,24 +12,35 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import numpy as np
 import tifffile
 
 from datasets.demo_data import check_compute, synthetic_compute as syn
+from pipeline.zstack import write_stack
 from tests.fixtures import zstack_plate
 from util import acquisition_record
 
 ROOT = Path(__file__).resolve().parent.parent
-#: What a sample's preset asks for, so the measured intensity is the raw one.
+#: What a sample's preset asks for, so the measured intensity is the raw one.  Written by hand until the catalogue's
+#: preset exists; rows D7/D8 of the tracker replace it with the preset's argv through the real run-spec path.
 FLAGS = ("--nuclear_token", "DAPI", "--fluor_tokens", "GFP", "--filename_schema",
          "experiment:channel:well:fov:timepoint", "--filename_sep", "_", "--segmentation_method",
          "classical_threshold", "--z_handling", "max", "--background", "none", "--flatfield", "none",
          "--no_tophat_fluor", "--no_tophat_nir", "--workers", "2")
 
 
-def _run(dataset: Path) -> None:
+def _run(dataset: Path, *changes: str, out: str = "results") -> Path:
+    """Run the pipeline on *dataset* with :data:`FLAGS`, each ``--name value`` pair in *changes* replacing its own."""
+    flags = list(FLAGS)
+    for name, value in zip(changes[::2], changes[1::2]):
+        if name in flags:
+            flags[flags.index(name) + 1] = value
+        else:
+            flags += [name, value]
     done = subprocess.run([sys.executable, str(ROOT / "process_microscopy.py"), "--input_dir", str(dataset / "in"),
-                           "--output_dir", str(dataset / "out"), *FLAGS], capture_output=True, text=True, timeout=240)
+                           "--output_dir", str(dataset / out), *flags], capture_output=True, text=True, timeout=240)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    return dataset / out
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +56,7 @@ def test_a_real_run_finds_every_nucleus_with_its_mean(ran):
     the checker or the renderer's own answers."""
     means = []
     for well in ("A01", "A02", "B01", "B02"):
-        rows = pd.read_csv(ran / "out" / f"measurements_{well}.csv.gz")
+        rows = pd.read_csv(ran / "results" / f"measurements_{well}.csv.gz")
         assert len(rows) == 16, well
         assert sorted(rows.groupby(["fov", "timepoint"]).size()) == [4, 4, 4, 4], well
         means += list(rows["gfp_mean_intensity"])
@@ -135,3 +146,64 @@ def test_a_failed_render_leaves_nothing_of_its_own(tmp_path, monkeypatch, alread
         assert sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*")) == ["in", "notes.txt"]
     else:
         assert not dest.exists()
+
+
+def test_a_well_where_nothing_is_found_is_a_miss_not_an_unfinished_run(tmp_path):
+    """B02's DAPI is blank, so the run finishes and finds no cell there; the pipeline records the well as
+    ``missing`` with every group in ``no_cells``, and the check must call that a miss, not an unfinished run."""
+    dataset = tmp_path / "blank"
+    syn.render_synthetic_plate(dataset)
+    archive = dataset / "in" / "B02.zip"
+    with zipfile.ZipFile(archive) as zf:
+        members = {name: zf.read(name) for name in zf.namelist()}
+    blank = io.BytesIO()
+    write_stack(blank, np.full((syn.DEPTH, syn.SIZE, syn.SIZE), 80, np.uint16), z_step_um=syn.Z_STEP_UM)
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
+        for name, data in members.items():
+            zf.writestr(name, blank.getvalue() if "_DAPI_" in name else data)
+    out = _run(dataset)
+    record = json.loads((out / "pipeline_info.json").read_text())["run_check"]["wells"]["B02"]
+    assert (record["health"], record["no_cells"], record["missing_count"]) == ("missing", 4, 0)
+    report = check_compute.check_result(dataset)
+    assert (report.state, report.message) == ("failed", "Diagnostic failed: 48 of 64 nuclei found. "
+                                                         "Missed in B02 (fields 0, 1).")
+
+
+@pytest.fixture(scope="module")
+def unkeyed_requirements(ran):
+    """The sample's key with its ``requires`` taken away, beside the same input."""
+    root = ran.parent / "bare"
+    root.mkdir()
+    (root / "in").symlink_to(ran / "in")
+    key = json.loads((ran / "demo.json").read_text())
+    key["expected"].pop("requires")
+    (root / "demo.json").write_text(json.dumps(key))
+    return root
+
+
+@pytest.mark.parametrize("change, label", [
+    (("--z_handling", "mean"), "Measure on"),
+    (("--z_handling", "best_focus"), "Measure on"),
+    (("--z_range_index", "0:1"), "Planes"),
+    (("--z_step_every", "3"), "Use every nth plane"),
+    (("--flatfield", "gaussian"), "Flat-field correction"),
+])
+def test_each_required_setting_changes_the_answer_and_is_named(ran, unkeyed_requirements, change, label):
+    """Measured, not assumed: without ``requires`` the run fails the check, so the setting really moves the means;
+    with it, the run is not checked and the setting is named."""
+    out = _run(ran, *change, out=f"results-{change[0][2:]}-{change[1].replace(':', '_')}")
+    assert check_compute.check_result(unkeyed_requirements, out).state == "failed"
+    report = check_compute.check_result(ran, out)
+    assert (report.state, report.message) == (
+        "not_checked", f"Ran, but not checked: the run's settings differ from the sample's ({label}).")
+
+
+@pytest.mark.parametrize("change", [("--background", "fft_bandpass"), ("--background", "robust_mesh")])
+def test_a_setting_the_answers_do_not_depend_on_still_passes(ran, change):
+    out = _run(ran, *change, out=f"results-{change[1]}")
+    assert check_compute.check_result(ran, out).passed
+
+
+def test_the_key_requires_exactly_the_measured_settings():
+    assert [(n["option"], n["value"]) for n in syn.expected_answers()["requires"]] == [
+        ("z_handling", "max"), ("z_range_index", None), ("z_step_every", None), ("flatfield", "none")]

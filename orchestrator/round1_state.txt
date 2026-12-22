@@ -634,3 +634,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [07:13] L6-L9 done 588f58b15 (branch fast lane 7,316/0, GL 7 passed). Merged with L10-L11 -> f1a53c52f pushed to claude/r18-followups; app test 1 passed, touched 190 passed. Opus review aa879565 started (report r18fu_review.md).
 [08:26] R18 follow-ups review REJECT (1 blocking: L8 two-channel Stage untested; +11 nonblocking incl #12 film duo test failing on main). Q213 fix round given to reviewer aa879565 (fix #1-4,8-12).
 [10:05] R18 follow-ups fix round done f1d45162e (fast lane 15,155/0, GL 7, every-page tracked-volume duo 12, film duo #12 fixed). Fresh Opus re-check started (r18fu_review2.md).
+[10:26] R18 follow-ups re-check ACCEPT; I fixed FlowLayout heightForWidth + 2 unit tests + docstring (b6fe58c6c, 1,274 passed). PR #1424 opened, subscribed.
+[10:38] PR #1424 CI 8/8 green, clean. Slow lane after merge (user rule).

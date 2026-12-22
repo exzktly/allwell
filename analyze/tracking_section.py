@@ -1,7 +1,7 @@
 """The Analyze form's **Track cells** section: its widgets, its run options, its problems and its restore.
 
 The section ships with the Tracking feature; the form reaches it only through ``analyze.tracking_hook``, which offers
-:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same five methods. Tracking runs on a remote host or on this
+:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same six methods. Tracking runs on a remote host or on this
 computer; what this computer can do is ``analyze.tracking_local``. The control specs are in
 ``analyze.tracking_controls``; the argument list the options become is
 ``services.pipeline_service._emit_tracking_flags``. The widgets land on the ``AnalyzeTab`` as ``self._track_*``.
@@ -9,12 +9,18 @@ computer; what this computer can do is ``analyze.tracking_local``. The control s
 
 from __future__ import annotations
 
+import weakref
+from collections.abc import Callable
+
+import shiboken6
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import tracking_controls as tc
 from analyze import tracking_local
 from analyze.domain.fields import positive_number
-from services.tracking_env import fact
+from services.tracking_env import LocalTracking, fact, static_problem
+from ui.text_roles import HELP, set_role
 from util.track_models import volume_model_note
 
 SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
@@ -36,6 +42,20 @@ INCREMENTAL_PROBLEM = ("A run that fills in what is missing is not tracked. Choo
 INTERVAL_PROBLEM = "Frame interval (min) must be a number greater than 0, or blank."
 
 
+class _StatusLabel(QLabel):
+    """The status line, which says when it is first shown: the check of this computer waits until somebody looks."""
+
+    def __init__(self, parent: QWidget, on_first_show: Callable[[], None]) -> None:
+        super().__init__("", parent)
+        self._on_first_show: Callable[[], None] | None = on_first_show
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().showEvent(event)
+        callback, self._on_first_show = self._on_first_show, None
+        if callback is not None:
+            callback()
+
+
 class AnalyzeTrackingSectionMixin:
     """The Track cells section's builder and rules. Binds to the ``AnalyzeTab``."""
 
@@ -47,6 +67,7 @@ class AnalyzeTrackingSectionMixin:
         # The check boxes label themselves, so they sit in the section as the other sections place theirs
         # (analyze/advanced_section.py), not in a labelled row, which would print the label twice.
         self._track_on_cb = self._spec_control(sec, tc.TRACK_ON)
+        self._build_local_tracking_row(sec)
         row = self._row(sec, "Linking", tooltip=tc.LINKING.tooltip)
         self._track_mode_combo = self._spec_control(row, tc.LINKING)
         row.layout().addStretch(1)
@@ -68,6 +89,100 @@ class AnalyzeTrackingSectionMixin:
         note.setProperty("textRole", "help")
         note.setWordWrap(True)
         sec.layout().addWidget(note)
+
+    def _build_local_tracking_row(self, sec: QWidget) -> None:
+        """The status line and setup button under the check box. The first state is what a ``stat`` can say: nothing is
+        run here, because the Analyze page is built at every start and the check loads Torch."""
+        path = tracking_local.saved_python()
+        problem = static_problem(path)
+        if problem is None:
+            self._form_state.track_local, self._form_state.track_local_result = "checking", None
+        else:
+            result = LocalTracking(path, problem)
+            self._form_state.track_local_result = result
+            self._form_state.track_local = tracking_local.state_of(result)
+        # Weakly: the check and the label must not keep a deleted page's wrapper alive.
+        ref = weakref.ref(self)
+
+        def deliver(result: LocalTracking) -> None:
+            page = ref()
+            if page is not None and shiboken6.isValid(page):
+                page._show_local_tracking(result)
+
+        def first_shown() -> None:
+            page = ref()
+            if page is not None:
+                page._request_local_tracking_check()
+
+        self._local_check = tracking_local.LocalTrackingCheck(deliver)
+        self.destroyed.connect(self._local_check.drop)
+        self._track_was_local = self._tracking_is_local()
+        self._track_local_status = _StatusLabel(sec, first_shown)
+        self._track_local_status.setProperty("textRole", HELP)
+        self._track_local_status.setWordWrap(True)
+        sec.layout().addWidget(self._track_local_status)
+        self._track_local_btn = self._spec_control(None, tc.LOCAL_SETUP)
+        sec.layout().addWidget(self._track_local_btn, 0, Qt.AlignLeft)
+        self._after_form_refresh(AnalyzeTrackingSectionMixin._sync_local_tracking_row)
+
+    def _tracking_is_local(self) -> bool:
+        """Whether this computer is what a tracked run from this form would use."""
+        return self._form_state.remote_name is None and not self._form_state.nanowell_on
+
+    def _sync_local_tracking_row(self) -> None:
+        """Write the status line. It runs inside a binder refresh, so it starts no other: a check it wants (a switch to
+        Local with no answer yet) is asked for after the event loop turns."""
+        row = tracking_local.local_row(self._form_state)
+        label = self._track_local_status
+        label.setText(row.line)
+        label.setToolTip(row.tip)
+        set_role(label, HELP, tone=row.tone)
+        label.setVisible(bool(row.line))
+        was_local, self._track_was_local = self._track_was_local, self._tracking_is_local()
+        if self._track_was_local and not was_local and self._form_state.track_local_result is None:
+            self._request_local_tracking_check()
+
+    def _request_local_tracking_check(self) -> None:
+        """Check this computer after the event loop turns, if it is still wanted then."""
+        QTimer.singleShot(0, self, self._check_local_tracking_if_wanted)
+
+    def _check_local_tracking_if_wanted(self) -> None:
+        if self._tracking_is_local() and not self._local_check.running:
+            self._check_local_tracking()
+
+    def _check_local_tracking(self) -> None:
+        """Ask the saved Python whether it can track. What a ``stat`` rules out is said at once, with no process. An
+        answer already on screen for the same path stays there while it is asked again."""
+        path = tracking_local.saved_python()
+        problem = static_problem(path)
+        if problem is not None:
+            self._local_check.drop()
+            self._show_local_tracking(LocalTracking(path, problem))
+            return
+        state = self._form_state
+        shown = state.track_local_result
+        if not (state.track_local in ("ready", "not_ready") and shown is not None and shown.path == path):
+            state.track_local, state.track_local_result = "checking", None
+            self._form_binder.refresh()
+        self._local_check.start(path)
+
+    def _show_local_tracking(self, result: LocalTracking) -> None:
+        state = self._form_state
+        # Both before the refresh: a ``not_ready`` state is read together with its result.
+        state.track_local_result = result
+        state.track_local = tracking_local.state_of(result)
+        self._form_binder.refresh()
+
+    def open_local_tracking_setup(self) -> None:
+        """Open the *Local tracking* dialog and check again when it changed the path or a test result."""
+        from analyze.tracking_env_dialog import LocalTrackingDialog
+
+        dialog = LocalTrackingDialog(self)
+        dialog.exec()
+        changed = dialog.changed
+        dialog.deleteLater()
+        if changed:
+            self._check_local_tracking()
 
     def _sync_track_volume_note(self) -> None:
         """Show :func:`util.track_models.volume_model_note` for the chosen model while a tracked run would measure a Whole

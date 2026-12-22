@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import options, row_check, row_choice, row_text
+from analyze.tracking_local import BUTTON_TIP, SETUP_BUTTON, local_row
 from util.track_models import MODEL_LABELS, MODELS
 from ui import theme
 from ui.controls import spec as k
@@ -89,4 +90,11 @@ INTERVAL = replace(row_text(
             "time; blank leaves it to them, and without any, durations are in frames."),
     max_width=theme.Metrics.form_column_w)
 
-SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL)
+#: Under the status line: opens the *Local tracking* dialog. Offered on *Local* wherever this computer could be set up.
+LOCAL_SETUP = ControlSpec(
+    id="analyze_track_local_setup", kind=k.ACTION, button=k.QUIET, place=_TRACK,
+    label=lambda store: local_row(store.form).button or SETUP_BUTTON,
+    visible=lambda store: bool(local_row(store.form).button), tooltip=BUTTON_TIP,
+    on_press=lambda store: store.press("set_up_local_tracking"))
+
+SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL, LOCAL_SETUP)

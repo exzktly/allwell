@@ -60,17 +60,22 @@ export MPLBACKEND="${MPLBACKEND:-Agg}"
 # installs Inter and prefers it (slow-lane.yml), and the phone snapshot baseline was recorded in it.
 own_markers=""
 for arg in "$@"; do [[ "$arg" == -m* ]] && own_markers=1; done
-if [[ -f /etc/fonts/conf.d/56-prefer-inter.conf && -z "${ALLWELL_SITE_FONTS:-}" && -z "$own_markers" ]]; then
-    ci_fonts="${TMPDIR:-/tmp}/allwell-ci-fonts"
+# The copy is built in a directory of its own and renamed into place whole, so two runs starting together never read
+# each other's half-written conf.d; it is keyed on the site's conf.d listing, so a changed container gets a fresh copy.
+if [[ -f /etc/fonts/conf.d/56-prefer-inter.conf && -f /etc/fonts/fonts.conf && -z "${ALLWELL_SITE_FONTS:-}" \
+      && -z "$own_markers" ]]; then
+    fonts_key="$(ls /etc/fonts/conf.d | cksum | cut -d' ' -f1)"
+    ci_fonts="${TMPDIR:-/tmp}/allwell-ci-fonts-$fonts_key"
     if [[ ! -f "$ci_fonts/fonts.conf" ]]; then
-        mkdir -p "$ci_fonts/conf.d" "$ci_fonts/mpl"
+        building="$(mktemp -d "${TMPDIR:-/tmp}/allwell-ci-fonts-build.XXXXXX")"
+        mkdir -p "$building/conf.d" "$building/mpl"
         for f in /etc/fonts/conf.d/*.conf; do
-            case "$(basename "$f")" in 56-prefer-inter.conf|51-local.conf) ;; *) cp "$f" "$ci_fonts/conf.d/" ;; esac
+            case "$(basename "$f")" in 56-prefer-inter.conf|51-local.conf) ;; *) cp "$f" "$building/conf.d/" ;; esac
         done
         sed "s#<include ignore_missing=\"yes\">conf.d</include>#<include ignore_missing=\"yes\">$ci_fonts/conf.d</include>#" \
-            /etc/fonts/fonts.conf > "$ci_fonts/fonts.conf.tmp"
-        : > "$ci_fonts/mpl/matplotlibrc"
-        mv "$ci_fonts/fonts.conf.tmp" "$ci_fonts/fonts.conf"
+            /etc/fonts/fonts.conf > "$building/fonts.conf"
+        : > "$building/mpl/matplotlibrc"
+        mv -T "$building" "$ci_fonts" 2>/dev/null || rm -rf "$building"     # another run got there first: use its copy
     fi
     export FONTCONFIG_FILE="${FONTCONFIG_FILE:-$ci_fonts/fonts.conf}"
     if [[ -z "${MATPLOTLIBRC:-}" || "${MATPLOTLIBRC%/}" == /etc/matplotlib ]]; then

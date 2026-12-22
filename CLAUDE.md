@@ -358,7 +358,7 @@ deliberately running a full-app file, which is `scripts/test.sh <that file> -m "
 CI's runner and a user's machine have neither, and draw in DejaVu Sans, which is wider and taller. A layout test that
 measured text therefore passed here and failed in CI, again and again. So `scripts/test.sh`, where that rule exists,
 points `FONTCONFIG_FILE` at a copy of the container's fontconfig without the Inter rule (and without `51-local.conf`)
-and `MATPLOTLIBRC` at an empty matplotlibrc, under `${TMPDIR:-/tmp}/allwell-ci-fonts`, and says so on stderr.
+and `MATPLOTLIBRC` at an empty matplotlibrc, under `${TMPDIR:-/tmp}/allwell-ci-fonts-<key>` (keyed on the site's `conf.d` listing and built in a directory of its own, then renamed into place, so runs starting together never read a half-built copy), and says so on stderr.
 A run that passes `-m` (the full-app and slow-lane files) keeps Inter, because the slow-lane workflow installs and
 prefers Inter and the phone snapshot baseline was recorded in it. `ALLWELL_SITE_FONTS=1` keeps the container's Inter
 for any run; a `FONTCONFIG_FILE` or a `MATPLOTLIBRC` of your own is kept.

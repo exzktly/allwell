@@ -22,8 +22,10 @@ from review.domain import side_views as sv
 #: 478 ms a frame and 7.6 million 3.7 GB of memory in the measurement that set it (R18's build measurement, §1.2).
 FACE_BUDGET = 500_000
 
-#: ``marching_cubes``' step: every second voxel. Four times fewer faces than step 1 for a surface that reads the same at the
-#: window's size (484,922 faces against 2,172,028 for the same 967 cells).
+#: The surfaces' XY step: every second pixel in X and Y, every plane in Z. Z is never stepped over, because a stack is a handful
+#: of planes and a step of two there moves a surface by up to a plane (a one-plane cell drawn three planes deep, a one-plane and a
+#: two-plane cell drawn the same). XY at every second pixel is four times fewer faces on a cell's top and bottom and half on its
+#: sides than step 1, for a surface that reads the same at the window's size.
 MESH_STEP = 2
 
 #: The Z stretch choices (Q173: true scale first, and the default).
@@ -66,12 +68,21 @@ def shrink_image(stack: np.ndarray, stride: int) -> np.ndarray:
     return arr.reshape(z, h // stride, stride, w // stride, stride).max(axis=(2, 4))
 
 
+def _block_centres(n: int, stride: int) -> np.ndarray:
+    """The pixel at the centre of each *stride*-wide block of an axis *n* pixels long, the edge's part block's last pixel when it
+    is shorter than half a block: one index per block, so ``ceil(n / stride)`` of them."""
+    return np.minimum(np.arange(0, n, stride) + stride // 2, n - 1)
+
+
 def shrink_labels(labels: np.ndarray, stride: int) -> np.ndarray:
-    """*labels* (``ZYX``) shrunk in X and Y by *stride* by taking every *stride*-th pixel: an id is never averaged with its
-    neighbour, which would invent a cell (the mean of 1 and 3 is 2). The shape matches :func:`shrink_image`'s."""
+    """*labels* (``ZYX``) shrunk in X and Y by *stride* by taking the pixel at the centre of each block :func:`shrink_image`
+    takes the maximum of: an id is never averaged with its neighbour, which would invent a cell (the mean of 1 and 3 is 2), and
+    a block's sample sits where the block is drawn, so the surfaces are not shifted half a block from the image. The shape
+    matches :func:`shrink_image`'s."""
     if stride <= 1:
         return labels
-    return labels[:, ::stride, ::stride]
+    _z, h, w = labels.shape
+    return labels[:, _block_centres(h, stride)][:, :, _block_centres(w, stride)]
 
 
 # ── scale ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -101,7 +112,7 @@ def scale_line(um_per_px, um_per_plane, stretch: int) -> str:
     if not known(um_per_px):
         return f"{PIXEL_UNKNOWN}{stretch}"
     if stretch <= 1:
-        return f"{sv.TRUE_SCALE} · {float(um_per_plane):.1f} µm per plane"
+        return f"{sv.TRUE_SCALE} · {sv.um_text(um_per_plane)} µm per plane"
     return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane))))
 
 
@@ -146,25 +157,35 @@ class Meshes:
 
 def _cell_mesh(box: np.ndarray, step: int) -> tuple[np.ndarray, np.ndarray] | None:
     """``(verts, faces)`` of one cell's surface inside its padded boolean *box* (``ZYX``), ``verts`` in the box's own ``ZYX``
-    voxel indices; ``None`` when the cell has no surface at *step*."""
+    voxel indices; ``None`` when the cell has no surface at *step*.
+
+    *step* thins X and Y only: the box is sampled at every *step*-th pixel in X and Y (and padded again, so a sample that lands
+    on the cell's last row still closes the surface), meshed at every voxel, and the vertices' X and Y scaled back. Z keeps every
+    plane, so a surface sits between the planes the cell is on and the one beside it, wherever the cell starts."""
     from skimage.measure import marching_cubes
 
-    if min(box.shape) < 2:
+    step = max(1, int(step))
+    grid = box
+    if step > 1:
+        grid = np.pad(box[:, ::step, ::step], ((0, 0), (1, 1), (1, 1)), mode="constant", constant_values=False)
+    if min(grid.shape) < 2:
         return None
     try:
-        verts, faces, _normals, _values = marching_cubes(box.astype(np.float32), level=0.5, step_size=step,
-                                                         allow_degenerate=False)
+        verts, faces, _normals, _values = marching_cubes(grid.astype(np.float32), level=0.5, allow_degenerate=False)
     except (ValueError, RuntimeError):
         return None                                     # no surface at this step: the cell is smaller than one step
     if len(faces) == 0:
         return None
+    if step > 1:
+        verts[:, 1:] = (verts[:, 1:] - 1.0) * step      # the re-padding off, then the sampled grid's indices into the box's
     return verts, faces
 
 
-def build_order(labels: np.ndarray, ids, focused: int | None) -> tuple[list[int], dict]:
+def build_order(labels: np.ndarray, ids, focused: int | None, spacing=(1.0, 1.0, 1.0)) -> tuple[list[int], dict]:
     """The cells of *ids* that are in *labels*, in the order their surfaces are built: the *focused* cell first, then by
-    distance from it (from the field's centre when no cell is focused, or it is not among them); ties by id. Returns the order
-    and each cell's bounding box (``ndi.find_objects``)."""
+    distance from it (from the field's centre when no cell is focused, or it is not among them); ties by id. Distance is
+    measured with each axis's voxel size *spacing* ``(z, y, x)`` (:func:`order_spacing`), so a cell one plane away is as far as
+    that plane is, not as far as one pixel. Returns the order and each cell's bounding box (``ndi.find_objects``)."""
     from scipy import ndimage as ndi
 
     wanted = sorted({int(i) for i in ids if int(i) > 0})
@@ -173,26 +194,35 @@ def build_order(labels: np.ndarray, ids, focused: int | None) -> tuple[list[int]
     found = ndi.find_objects(labels, max_label=max(wanted))
     boxes = {nid: found[nid - 1] for nid in wanted if nid - 1 < len(found) and found[nid - 1] is not None}
 
-    def centre(box) -> np.ndarray:
-        return np.array([(s.start + s.stop - 1) / 2.0 for s in box])
+    size = np.asarray(spacing, float)
 
-    origin = centre(boxes[focused]) if focused in boxes else (np.array(labels.shape, float) - 1) / 2.0
+    def centre(box) -> np.ndarray:
+        return np.array([(s.start + s.stop - 1) / 2.0 for s in box]) * size
+
+    origin = centre(boxes[focused]) if focused in boxes else (np.array(labels.shape, float) - 1) / 2.0 * size
     order = sorted(boxes, key=lambda nid: (nid != focused, float(np.linalg.norm(centre(boxes[nid]) - origin)), nid))
     return order, boxes
 
 
+def order_spacing(um_per_px, um_per_plane, stride: int) -> tuple[float, float, float]:
+    """The ``(z, y, x)`` voxel size of the shrunk volume at true scale (:func:`voxel_scale` with no stretch, reversed), the units
+    :func:`build_order` measures distance in."""
+    x, y, z = voxel_scale(um_per_px, um_per_plane, stride, 1)
+    return z, y, x
+
+
 def build_meshes(labels: np.ndarray, ids, *, focused: int | None = None, budget: int = FACE_BUDGET, step: int = MESH_STEP,
-                 mesher=None) -> Meshes:
+                 mesher=None, spacing=(1.0, 1.0, 1.0)) -> Meshes:
     """The surfaces of the cells *ids* of the label volume *labels* (``ZYX``, already shrunk), within *budget* faces.
 
     Built one cell at a time in :func:`build_order`'s order, each from its bounding box padded by one voxel, and the building
     **stops** at the first cell that would take the total over the budget, so no more than the budget is ever held (the cell
     that did not fit is the only one built and dropped). Every cell not drawn is counted, and a cell with no surface is counted
     apart from those the budget left out. A cell asked for that is not in *labels* at all is counted as too small: nothing of
-    it is left once shrunk. *mesher* is :func:`_cell_mesh` (replaceable to count its calls)."""
+    it is left once shrunk. *mesher* is :func:`_cell_mesh` (replaceable to count its calls); *spacing* is :func:`build_order`'s."""
     mesher = mesher or _cell_mesh
     asked = sorted({int(i) for i in ids if int(i) > 0})
-    order, boxes = build_order(labels, asked, focused)
+    order, boxes = build_order(labels, asked, focused, spacing)
     absent = [nid for nid in asked if nid not in boxes]
     verts_all, faces_all, labels_all = [], [], []
     drawn, too_small = [], list(absent)
@@ -243,10 +273,13 @@ def face_colours(face_label: np.ndarray, focused: int | None, cell_rgba, focus_r
 
 # ── picking ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def first_label_along(labels: np.ndarray, start, end, step: float = 0.5) -> int | None:
+def first_label_along(labels: np.ndarray, start, end, step: float = 0.5, allowed=None) -> int | None:
     """The first cell a ray from *start* towards *end* (both ``(x, y, z)`` voxel indices of *labels*, which is ``ZYX``) passes
     through: the one **nearest the eye**, not the one with most voxels on the ray. A ray that starts inside a cell is that
-    cell's; one that meets no cell is ``None``. Cast on the CPU through the label volume, so picking needs no second render."""
+    cell's; one that meets no cell is ``None``. Cast on the CPU through the label volume, so picking needs no second render.
+
+    *allowed* is the cells that can be picked (the window passes the ones it drew, :attr:`Meshes.drawn`); any other id on the ray
+    is passed through as if it were background, since nothing of it is on the screen to click. ``None`` allows every cell."""
     p0 = np.asarray(start, float)[::-1]                 # → ZYX
     p1 = np.asarray(end, float)[::-1]
     d = p1 - p0
@@ -273,7 +306,7 @@ def first_label_along(labels: np.ndarray, start, end, step: float = 0.5) -> int 
         if np.any(idx < 0) or np.any(idx >= shape):
             continue
         nid = int(labels[idx[0], idx[1], idx[2]])
-        if nid > 0:
+        if nid > 0 and (allowed is None or nid in allowed):
             return nid
     return None
 
@@ -291,6 +324,7 @@ UNREADABLE_MASKS = "This field's cell masks could not be read, so only the image
 MISMATCHED_MASKS = "The cell masks do not match this stack's size, so only the image is drawn."
 PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
 RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
+RAW_PLANES_MEASURED = "The raw planes are drawn: this run's corrected stack holds only the planes it measured."
 READING = "Reading the stack…"
 #: The window's line once another dataset is loaded: its field belonged to the dataset that was open, so it is let go.
 DATASET_CHANGED = "The dataset changed: pick a cell to show it here."

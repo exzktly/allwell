@@ -62,7 +62,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     from pipeline.zstack import plane_number
     from review.data import frame_load, volume_mask
     from review.data.cell_crop import display_window, padded_box, popup_channels, volume_site
-    from review.data.dataset_dims import dataset_scale
+    from review.data.dataset_dims import dataset_scale, source_planes
     from review.data.image_repository import ImageRepository
     from review.domain import side_views as sv
 
@@ -102,7 +102,9 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     stack = frame_load.field_stack(stack_ref)
     if stack is None:
         return sv.UNREADABLE
-    if stack.shape != labels.shape:
+    # A run with a Z range or a stride measured fewer planes than the raw member holds: its pages at the cell's planes.
+    stack = volume_mask.stack_at_labels(ctx, found, ref, stack, stack_ref)
+    if stack is None:
         return sv.MISMATCH
     if stage == "flatfield" and flat is not None:
         field, failed = _flat_field(ctx, stack, planes, flat)
@@ -112,13 +114,15 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     lab = labels[:, r0:r1, c0:c1]
     window, rule = display_window(crop, ctx.state.image_view.get_lut(channel) if lut is PAGE_WINDOW else lut)
     um_per_px, um_per_plane = dataset_scale(ctx)
+    kept, total = source_planes(ctx)
     row = row_of(ctx, cell)
     rows_have = set(row)
     means = tuple((c, f"{c.lower()}_mean_intensity") for c in popup_channels(ctx) if f"{c.lower()}_mean_intensity" in rows_have)
     return CellData(
         well=cell.well, fov=cell.fov, tp=cell.tp, nucleus_id=nid, channel=channel, intensity=crop, mask=lab == nid,
         others=np.where(lab == nid, 0, lab).astype(np.int32), plane_numbers=tuple(plane_number(i) for i in planes),
-        centre_page=planes.index(site.plane), depth=depth, um_per_px=um_per_px, um_per_plane=um_per_plane, row=row,
+        centre_page=planes.index(site.plane), depth=depth,
+        total_planes=depth if kept is None else total, um_per_px=um_per_px, um_per_plane=um_per_plane, row=row,
         mean_columns=means, at_edge=at_edge, note=note, window=window, window_rule=rule)
 
 

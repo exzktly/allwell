@@ -678,6 +678,11 @@ class ZFrame:
     #: The raw member of the shown field (the planes the bar steps through), for a plane the run did not measure, whose corrected
     #: image does not exist; ``None`` with no raw member here.
     raw_ref: object = None
+    #: The frame this was resolved for, ``(well, fov_raw, tp_raw, channel)`` with the channel lower-cased; ``None`` for the plain
+    #: frame of a dataset of 2-D images. A refresh that returns before the Z bar is synced (a field with no image in the page's
+    #: channel) leaves the last frame's ``ZFrame`` in place, so what reads it checks it is the shown frame's
+    #: (``_side_views_page._fields``).
+    field: tuple | None = None
 
 
 def _has_stacks(ctx) -> bool:
@@ -740,7 +745,8 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     unmeasured = (not placeholder and depth > 0 and view.kind == "plane"
                   and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well,
                                             numbers=numbers))
-    return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total, raw_ref)
+    return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total, raw_ref,
+                  (str(well), str(fov_raw), str(tp_raw), chan))
 
 
 def sync_z_bar(ctx, zf: ZFrame) -> None:

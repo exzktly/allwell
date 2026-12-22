@@ -10,7 +10,8 @@ stack (90 MB a channel) is dropped as soon as the window has been cut from it, s
 the corrected member's when it holds the same planes (a run that wrote a corrected stack); where it does not, the raw member is read
 and the figure says so (:data:`review.domain.side_views.RAW_STRIPS`): a strip that looked corrected and was not would be a
 silent substitution. The label volume is the effective one (``review.data.volume_mask.label_stack``: the pipeline's labels with the
-saved mask corrections laid over every plane), cut to the same window, so the strips outline the tracked cell where it lies in Z. The cached window is keyed on the
+saved mask corrections laid over every plane), placed on the stack's pages by acquisition plane (``volume_mask.placed_on_stack``: a
+run with a Z range or a stride measured fewer planes than the raw member holds) and cut to the same window, so the strips outline the tracked cell where it lies in Z. The cached window is keyed on the
 field, the cell, the channel, the source, the window side and the mask edits' signature: any one of them changes the picture.
 """
 
@@ -29,11 +30,22 @@ from review.features.tracking import film_compute
 @dataclass(frozen=True)
 class Windowed:
     """The planes around one frame's cell: ``stack`` is ``ZYX`` (``Z x side x side``), ``labels`` the same shape or ``None`` (no label
-    volume for the field), and ``raw_note`` whether the strips are the raw planes while the Source asks for the corrected image."""
+    volume for the field, or one whose planes could not be placed on the stack's, which ``labels_note`` then says), ``raw_note``
+    whether the strips are the raw planes while the Source asks for the corrected image, and ``partial`` whether the run did keep a
+    corrected stack but of the planes it measured only (a Z range or a stride)."""
 
     stack: np.ndarray
     labels: np.ndarray | None
     raw_note: bool
+    labels_note: str = ""
+    partial: bool = False
+
+    @property
+    def note(self) -> str:
+        """What the figure says beside the strips: the raw-planes note and the outlines' note, each when it applies."""
+        from review.domain import side_views as sv
+
+        return sv.notes(sv.raw_strips_note(self.raw_note, self.partial), self.labels_note)
 
 
 def window_key(ctx, well: str, frame, channel: str, source: str, side: int) -> tuple:
@@ -60,19 +72,21 @@ def read_window(ctx, cache: dict, well: str, frame, channel: str, source: str, s
     raw = _ref(ctx, cache, well, chan_lower, frame, tophat=False)
     if raw is None:
         return None
-    ref, raw_note = raw, False
+    ref, raw_note, partial = raw, False, False
     if source == "Corrected":
         corrected = _ref(ctx, cache, well, chan_lower, frame, tophat=True)
-        if corrected is not None and ImageRepository.page_count(corrected) == ImageRepository.page_count(raw):
+        pages = ImageRepository.page_count(corrected) if corrected is not None else 0
+        if corrected is not None and pages == ImageRepository.page_count(raw):
             ref = corrected
         else:
-            raw_note = True
+            raw_note, partial = True, 1 < pages
     stack = frame_load.field_stack(ref)
     if stack is None:
         return None
     labels = None
     mask = frame_load.mask_ref(cache, well, frame.timepoint, frame.fov)
     found = volume_mask.label_stack(ctx, mask, well, frame.fov, frame.timepoint) if mask is not None else None
-    if found is not None and found[0].shape == stack.shape:
-        labels = _cut(found[0], frame.centre_rc, side)
-    return Windowed(_cut(stack, frame.centre_rc, side), labels, raw_note)
+    placed, labels_note = volume_mask.placed_on_stack(ctx, found, mask, stack, ref)
+    if placed is not None:
+        labels = _cut(placed, frame.centre_rc, side)
+    return Windowed(_cut(stack, frame.centre_rc, side), labels, raw_note, labels_note, partial)

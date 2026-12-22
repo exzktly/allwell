@@ -134,6 +134,11 @@ class _Rows:
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
         if caption:
             item, row = self.viewer._pair(caption, self.parent)
+            # The caption wraps rather than holding the row: *Side views show* beside its choice was 340 px in DejaVu Sans, 6 px
+            # wider than the unfolded Duo's sheet leaves the Detail tab, so the tab scrolled sideways
+            # (tests/test_tracking_film_side_views_fit_a_phone.py)
+            for label in item.findChildren(QLabel):
+                label.setWordWrap(True)
         else:
             from PySide6.QtWidgets import QHBoxLayout
 
@@ -304,7 +309,7 @@ class SideViews:
             rgb=rgb, cuts=cuts, depth=depth, plane=None if plane is None else max(0, min(depth - 1, int(plane))),
             plane_numbers=z.numbers, aspect=aspect, um_per_plane=um_plane, lut=tuple(window_lut), tint=_WHITE,
             included=None, focused=int(frame.nucleus_id), phone=phone,
-            note=sv.RAW_STRIPS if window is not None and window.raw_note else "", message=message)
+            note=window.note if window is not None else "", message=message)
         px_w = int(round(width * dpr))
         px_h = fig.fitted_height(px_w, region, depth, aspect, um_plane, phone, 100.0 * dpr, z.numbers)
         self.inputs, self.shown_frame = inp, frame

@@ -107,9 +107,14 @@ def _keyed(frame: pd.DataFrame) -> pd.DataFrame:
                         index=frame.index)
 
 
-def well_left_out(well: str, cells: pd.DataFrame, included) -> tuple[pd.DataFrame, int, int]:
+def well_left_out(well: str, cells: pd.DataFrame, included,
+                  volume_column: str | None = None) -> tuple[pd.DataFrame, int, int]:
     """``(sites, cells, excluded)`` for one well: its per-cell rows *cells* (a whole CSV may hold other wells'
     rows too) and *included*, the analysis's inclusion of each row (``df_included_mask``).
+
+    *volume_column* is the column the dataset's volumes are read in (``NanowellData.volume_column``); a well whose file
+    holds its volumes in another unit gets no kept-cell volume, as the page gives it none (``collect._brightness_in_one_unit``),
+    rather than voxels on a µm³ axis. ``None`` takes the file's own column.
 
     Only cells with a nanowell address are counted: a cell outside every nanowell is in no nanowell's count."""
     if cells is None or not len(cells) or not {"timepoint", "nw_q", "nw_r"} <= set(cells.columns):
@@ -125,7 +130,8 @@ def well_left_out(well: str, cells: pd.DataFrame, included) -> tuple[pd.DataFram
     if not out:
         return _empty_sites(), total, 0
     intensity = [c for c in cells.columns if str(c).endswith(MEAN_SUFFIX)]
-    volume_column = volume_column_of(cells.columns)
+    own = volume_column_of(cells.columns)
+    volume_column = own if volume_column is None or own == volume_column else ""
     if volume_column:                                         # a whole-volume run's cell volume: gated like brightness
         intensity.append(volume_column)
     sub = cells.loc[rows, intensity].apply(pd.to_numeric, errors="coerce")
@@ -194,10 +200,11 @@ def left_out_positions(well: str, cells: pd.DataFrame, included) -> pd.DataFrame
     return frame.dropna(subset=POSITION).reset_index(drop=True)
 
 
-def tally(per_well, unread=(), fields=frozenset(), sizes=None) -> GateTally:
+def tally(per_well, unread=(), fields=frozenset(), sizes=None, volume_column: str | None = None) -> GateTally:
     """One :class:`GateTally` from *per_well*, an iterable of ``(well, cells, included)``, where *included* leaves
     out :data:`FIELD_LAYERS`; *fields* is :func:`excluded_fields`'s answer; *sizes* the size-class rule to count each
-    nanowell's kept cells by (``size_class_compute``), ``None`` for none."""
+    nanowell's kept cells by (``size_class_compute``), ``None`` for none; *volume_column* the dataset's volume column
+    (:func:`well_left_out`)."""
     found, positions, classes, classed, cells, excluded = [], [], [], set(), 0, 0
     for well, frame, included in per_well:
         counted = size_class_compute.well_counts(well, frame, included, sizes)
@@ -205,7 +212,7 @@ def tally(per_well, unread=(), fields=frozenset(), sizes=None) -> GateTally:
             classed.add(str(well))
             if len(counted):
                 classes.append(counted)
-        sites, n, out = well_left_out(well, frame, included)
+        sites, n, out = well_left_out(well, frame, included, volume_column)
         cells, excluded = cells + n, excluded + out
         if len(sites):
             found.append(sites)

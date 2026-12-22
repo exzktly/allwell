@@ -144,12 +144,12 @@ def test_the_button_swaps_the_image_for_the_figure_and_the_strips_are_the_cut_th
     yz = _strip(drawn["yz"])
     assert yz.shape[:2] == (H5, 5)
     assert yz[20, 3, 0] == _grey(40) and yz[2, 3, 0] == _grey(3)
-    assert w.status.startswith("Side views cut through x 25, y 20. Click the image to move the cut; , and . change the plane.")
+    assert w.status.startswith("Side views cut through x 26, y 21. Click the image to move the cut; , and . change the plane.")
     # A click elsewhere moves the cut: a page that ignored it would still show the disc at x = 25.
     _click_image(w, 25, 5)                                   # above the disc
     xz = _strip(_drawn(w)["xz"])
     assert [int(xz[k, 25, 0]) for k in range(5)] == [_grey(k) for k in range(5)]
-    assert w.status.startswith("Side views cut through x 25, y 5.")
+    assert w.status.startswith("Side views cut through x 26, y 6.")
 
 
 def test_max_mode_shows_the_brightest_value_over_the_region_whatever_the_crosshair_is_on(world):
@@ -719,30 +719,92 @@ def test_a_projection_draws_the_raw_planes_and_says_so(world):
     assert RAW in _drawn(w)["text"] and RAW in w.status
 
 
-def test_a_strided_volume_whose_corrected_stack_holds_fewer_planes_draws_the_raw_planes_and_says_so(qtbot, tmp_path):
+RAW_MEASURED = "Strips show the raw planes: this run's corrected stack holds only the planes it measured."
+UNPLACED = "No cell outlines: the label stack's planes could not be matched to this stack's."
+
+
+def _strided_world(qtbot, tmp_path, *, label_planes=(0, 2, 4), tagged=True):
+    """A whole-volume run with a stride of 2 over five planes: the raw member holds every plane, the corrected stack and the labels
+    only the measured planes 1, 3 and 5 (indices 0, 2, 4), each member recording them as the pipeline writes them."""
     import tifffile
 
+    from pipeline.zstack import write_stack
     from review.data import image_discovery as D
 
     block = dict(VOLUME, plane_indices=[0, 2, 4])
+    tmp_path.mkdir(parents=True, exist_ok=True)
     w = _World(qtbot, tmp_path, block=block, depth=5)
-    try:
-        corrected = np.zeros((3, H5, W5), np.uint16)
-        corrected[:, DISC5[0], DISC5[1]] = 99
-        tifffile.imwrite(w.tophat_path, corrected, photometric="minisblack", metadata={"axes": "ZYX"})
-        labels = np.zeros((3, H5, W5), np.uint16)
-        labels[:, DISC5[0], DISC5[1]] = 1
+    corrected = np.zeros((3, H5, W5), np.uint16)
+    corrected[:, DISC5[0], DISC5[1]] = 99
+    write_stack(w.tophat_path, corrected, z_step_um=0.4, plane_indices=[0, 2, 4])
+    labels = np.zeros((len(label_planes), H5, W5), np.uint16)
+    labels[:, DISC5[0], DISC5[1]] = 1
+    if tagged:
+        write_stack(w.mask_path, labels, z_step_um=0.4, plane_indices=list(label_planes))
+    else:
         tifffile.imwrite(w.mask_path, labels, photometric="minisblack", metadata={"axes": "ZYX"})
-        D.invalidate_decode_cache()
-        w.ctx.state.dataset.acquisition_record = _record(0.2)
-        w.refresh()
+    D.invalidate_decode_cache()
+    w.ctx.state.dataset.acquisition_record = _record(0.2)
+    w.refresh()
+    return w
+
+
+def _outlined_planes(ax) -> set[int]:
+    """The strip rows (planes, 0-based) the outlines drawn in an XZ strip pass through: every contour vertex's row, rounded."""
+    rows: set[int] = set()
+    for coll in ax.collections:
+        for path in coll.get_paths():
+            rows |= {int(round(float(y))) for y in path.vertices[:, 1]}
+    return rows
+
+
+def test_a_strided_volume_whose_corrected_stack_holds_fewer_planes_draws_the_raw_planes_and_says_so(qtbot, tmp_path):
+    """The run kept a corrected stack, of the three planes it measured: the strips are the five raw planes, and the note says the
+    corrected stack holds the measured planes only (not that there is none). The labels of the three measured planes are placed on
+    the raw stack's pages 0, 2 and 4 and the cell is outlined there and only there. Wrong implementations: outlines dropped because
+    the label stack is three pages against five (what the page did), or the three label pages laid on raw pages 0, 1 and 2."""
+    from ui import theme
+
+    from review.data import image_discovery as D
+
+    w = _strided_world(qtbot, tmp_path)
+    try:
         _turn_on(w)
         _click_image(w, 25, 20)
         assert [int(_strip(_drawn(w)["xz"])[k, 25, 0]) for k in range(5)] == [_grey(10 * (k + 1)) for k in range(5)]
-        assert RAW in _drawn(w)["text"] and RAW in w.status
+        assert RAW_MEASURED in _text(w) and RAW_MEASURED in w.status and RAW not in w.status
+        labels = _held(w)[2]
+        assert labels.shape == (5, H5, W5)
+        assert [bool(labels[k][DISC5[0], DISC5[1]].all()) for k in range(5)] == [True, False, True, False, True]
+        assert not labels[[1, 3]].any(), "a plane the run did not measure carries no cell"
+        xz = _drawn(w)["xz"]
+        assert _outlines(xz) == {theme.Colors.cell_outline.lower(): 1}
+        # Each measured plane's outline is a box around its row, so its vertices reach the row above or below by half a pixel: the
+        # rows reached are 0 to 4, but the islands are three, one per measured plane, and plane 1 and 3 hold no vertex at their centre.
+        paths = [p for coll in xz.collections for p in coll.get_paths()]
+        islands = sum(len(p.to_polygons()) for p in paths)
+        assert islands == 3, islands
+        assert UNPLACED not in w.status
     finally:
         _join_reads(w)
         D.invalidate_decode_cache()
+
+
+def test_a_label_stack_whose_planes_are_not_the_stack_s_says_so_and_outlines_nothing(qtbot, tmp_path):
+    """Labels recording planes 0, 2 and 6 (a plane the five-plane stack does not hold), and labels of three pages that record no
+    planes at all: neither can be placed, so no outline is drawn and the figure and the status line say why."""
+    from review.data import image_discovery as D
+
+    for kwargs in ({"label_planes": (0, 2, 6)}, {"tagged": False}):
+        w = _strided_world(qtbot, tmp_path / str(len(kwargs)) / ("t" if kwargs.get("tagged", True) else "u"), **kwargs)
+        try:
+            _turn_on(w)
+            _click_image(w, 25, 20)
+            assert _held(w)[2] is None and _outlines(_drawn(w)["xz"]) == {}
+            assert UNPLACED in _text(w) and UNPLACED in w.status, kwargs
+        finally:
+            _join_reads(w)
+            D.invalidate_decode_cache()
 
 
 def test_a_corrected_stack_that_holds_the_planes_needs_no_note(volume_world):

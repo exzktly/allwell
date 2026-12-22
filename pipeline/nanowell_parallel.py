@@ -423,8 +423,9 @@ def _placed_plans(record: dict):
             yield plan, size, pixel
 
 
-def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVolumeCost | None:
-    """What segmenting *record*'s nanowells in a Whole volume run of *planes* planes costs under the form's *opts*, or ``None``
+def nanowell_volume_cost(record: dict, opts: dict, *, planes: int, depth: int) -> NanowellVolumeCost | None:
+    """What segmenting *record*'s nanowells in a Whole volume run of *planes* planes (the ones the form's Z range and stride
+    keep of the files' *depth* pages) costs under the form's *opts*, or ``None``
     when the record does not place its tiles or says too little (no pixel size, no format). Reads no image.
 
     The nanowells a run measures are every site of the array the tiles cover, those on a seam included (each is
@@ -434,7 +435,8 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     ``--nanowell_segment_scope tile`` it segments each whole tile instead, and the tile is the unit: every placed tile, and every seam tile the run blends
     for the sites on a seam (:func:`pipeline.nanowell_seams.seam_tile_estimate`). Plane stitching (no Z step to
     work an anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of
-    plane. The method and anisotropy are the run's own (``plan_volume``)."""
+    plane. The method and anisotropy are the run's own (``plan_volume`` at the files' *depth*, so a record that holds no depth
+    still names the planes measured and their spacing)."""
     from pipeline.nanowell_run import plate_pitch_diameter
     from pipeline.nanowell_measure import crop_side_px
     from pipeline.nanowell_seams import seam_surround_um, seam_tile_estimate
@@ -454,7 +456,7 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVo
     plans = list(_placed_plans(record))
     if not plans or planes < 1:
         return None
-    plan = plan_volume(volume_args(opts), record, depth=None)
+    plan = plan_volume(volume_args(opts), record, depth=depth)
     native = plan.volume_method == "3d" and plan.scale.anisotropy is not None
     resize = str(opts.get("nanowell_resize") or "cell").strip() != "none"
     units = tiles = seam_total = 0

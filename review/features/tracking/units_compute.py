@@ -53,11 +53,17 @@ class Units:
     notes: tuple[str, ...]
     um_per_plane_index: float | None = None   # a volume run's micrometres between two original plane indices, when stated
     z_notes: tuple[str, ...] = ()             # the part of ``notes`` about a volume run, which the page's status line shows
+    # whether the tracking record itself states both scales (``track_store.record_scales``): the derived µm columns are 3-D only
+    # then. The page's ``um_per_px`` can be the acquisition record's fallback, which the run's columns were never derived with
+    scales_recorded: bool = True
 
     @property
     def distances_3d(self) -> bool:
-        """Whether the page's lengths are three-dimensional: the run stated both scales and the page is in micrometres."""
-        return self.um_per_plane_index is not None and self.um_per_px is not None
+        """Whether the page's lengths are three-dimensional: the tracking record stated both scales (so its µm columns are 3-D)
+        and the page is in micrometres. A pixel size the page fell back to from the acquisition record does not make them so:
+        the path and speed columns are then the XY ones, and the record's own reason (``distances_3d_reason``)
+        is what the page says."""
+        return self.scales_recorded and self.um_per_plane_index is not None and self.um_per_px is not None
 
 
 def _positive(value) -> float | None:
@@ -109,14 +115,15 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
 def make_units(
     pixel: float | None, pixel_why: str, interval: Interval | None, *, volume: bool = False,
     um_per_plane_index: float | None = None, distances_3d_reason: str | None = None,
-    drift_axes: Sequence[str] | None = None,
+    drift_axes: Sequence[str] | None = None, scales_recorded: bool = True,
 ) -> Units:
     """The units from a pixel size (``pixel_size_um``'s answer) and a frame interval (``frame_interval``'s).
 
     For a whole-volume run (*volume*), *um_per_plane_index* and *distances_3d_reason* are the tracking record's own (``None``
     each when it states none) and *drift_axes* the axes the run corrected drift in (``None``: it corrected none). The reason is
     said as the record wrote it; the drift sentence is said when Z is not among the axes. A 2-D run says neither, whatever it is
-    given."""
+    given. *scales_recorded* is whether the tracking record states both of its scales (``track_store.record_scales``); without
+    them its lengths are not 3-D whatever pixel size the page found (:attr:`Units.distances_3d`)."""
     notes: list[str] = []
     if pixel is None and pixel_why and pixel_why != NO_RECORD:
         notes.append(f"Lengths are in pixels: {pixel_why}.")
@@ -137,6 +144,7 @@ def make_units(
         notes=tuple(notes),
         um_per_plane_index=um_per_plane_index if volume else None,
         z_notes=tuple(z_notes),
+        scales_recorded=bool(scales_recorded),
     )
 
 

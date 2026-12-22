@@ -32,7 +32,7 @@ def _pitch_and_diameter(plate_format: str, opts: dict | None = None) -> tuple[fl
 
 def seam_site_estimate(plan, plate_format: str, margin_um: float | None, *, phases: int = 8,
                        opts: dict | None = None) -> tuple[int, int]:
-    """``(sites on the seams, sites in all)``, expected, for the format's lattice laid over the tiles of *plan*
+    """``(sites on the seams, sites in all)``, at most, for the format's lattice laid over the tiles of *plan*
     (:func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's own ownership code); *margin_um* ``None`` is a tenth
     of the diameter."""
     from pipeline.tile_grid import seam_site_estimate as estimate
@@ -144,7 +144,7 @@ def _volume_warnings(record: dict, opts: dict, depth: int) -> list[str]:
     from pipeline.zstack_volume import measured_pages, volume_args
 
     planes = len(measured_pages(volume_args(opts), record, depth) or ())
-    cost = nanowell_volume_cost(record, opts, planes=planes) if planes else None
+    cost = nanowell_volume_cost(record, opts, planes=planes, depth=depth) if planes else None
     return [] if cost is None else [nanowell_volume_sentence(cost)]
 
 
@@ -257,6 +257,6 @@ def _overlap_warnings(record, opts, place_from_record, tiles_from_record, ok) ->
         seams, total = seam_site_estimate(plan, plate_format, margin, opts=opts)
         out.append(f"{well} at {tp}: the tiles overlap by {min(short):.0f} µm, less than the {needed:.0f} µm a "
                    f"{diameter:.0f} µm nanowell needs to lie inside one tile with its margin: an array filling the tiles "
-                   f"would have about {seams} of its {total} nanowells on a seam, each counted from a crop blended from "
+                   f"would have up to {seams} of its {total} nanowells on a seam, each counted from a crop blended from "
                    f"the tiles covering it and flagged as fused (fewer if the array is smaller than the tiles).")
     return _listed("Overlap", out) if out else []

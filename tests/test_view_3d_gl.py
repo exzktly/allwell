@@ -110,6 +110,10 @@ def test_a_real_click_focuses_the_front_cell_and_recolours_it(display):
     _run_child(display, "test_a_click_on_a_cell_focuses_the_one_nearest_the_eye_and_paints_it_the_accent")
 
 
+def test_a_real_click_passes_through_a_cell_that_is_not_drawn(display):
+    _run_child(display, "test_a_click_passes_through_a_cell_that_is_not_drawn")
+
+
 def test_a_forced_limit_shrinks_xy_on_the_real_canvas(display):
     _run_child(display, "test_a_context_limit_below_the_field_shrinks_xy_and_says_so")
 

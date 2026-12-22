@@ -149,19 +149,29 @@ def test_a_cut_file_s_plane_gap_scales_the_aspect():
 def test_the_status_line_names_the_cut_or_the_region():
     stack = _address_stack()
     cut = sv.side_cuts(stack, 5, 2, sv.whole(W, H), sv.CUT)
-    assert sv.status_line(cut) == "Side views cut through x 5, y 2. Click the image to move the cut; , and . change the plane."
+    # the cut is 0-based column 5, row 2; it is printed counting from 1, as Max mode prints its ranges
+    assert sv.status_line(cut) == "Side views cut through x 6, y 3. Click the image to move the cut; , and . change the plane."
     big = sv.SideCuts(cut.xz, cut.yz, None, None, sv.Region(900, 1500, 400, 1000), 1204, 688, sv.MAX)
     # Inclusive ranges counted from 1 (columns 900 to 1,499 are x 901–1,500), and no click sentence: a click does not cut here.
     assert sv.status_line(big) == "Side views show the brightest value over x 901–1,500, y 401–1,000."
     assert sv.status_line(sv.SideCuts(cut.xz, cut.yz, None, None, sv.whole(48, 40), 1, 1, sv.MAX)) == (
         "Side views show the brightest value over x 1–48, y 1–40.")
     assert sv.status_line(sv.SideCuts(cut.xz, cut.yz, None, None, sv.whole(2048, 2048), 1204, 688, sv.CUT)).startswith(
-        "Side views cut through x 1,204, y 688.")
+        "Side views cut through x 1,205, y 689.")
+
+
+def test_the_spacing_is_printed_to_three_significant_figures_and_never_as_zero():
+    # one decimal printed a 0.25 µm step as 0.2 and a 0.04 µm step as 0.0, a spacing that reads as none
+    lines = lambda um: sv.stretch_lines(sv.StretchPlan(1.0, 1, True, um))[1]
+    assert [lines(um) for um in (0.25, 0.15, 0.04, 2.0, 3.08)] == [
+        "true: 0.25 µm per plane", "true: 0.15 µm per plane", "true: 0.04 µm per plane", "true: 2.0 µm per plane",
+        "true: 3.08 µm per plane"]
 
 
 def test_the_readout_has_the_position_and_the_plane():
-    assert sv.readout(1204, 688, 6) == ["x 1,204 · y 688", "plane 6"]
-    assert sv.readout(1204, 688, None) == ["x 1,204 · y 688"]
+    assert sv.readout(1204, 688, 6) == ["x 1,205 · y 689", "plane 6"]               # 0-based indices, printed from 1
+    assert sv.readout(1204, 688, None) == ["x 1,205 · y 689"]
+    assert sv.readout(0, 0, None) == ["x 1 · y 1"]
 
 
 def test_an_unevenly_cut_dataset_is_refused_in_the_apps_plane_list_words_and_an_even_one_is_not():

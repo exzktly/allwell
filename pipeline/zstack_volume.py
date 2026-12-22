@@ -171,6 +171,14 @@ NO_GPU_MEMORY = "No GPU memory could be read; the number of wells in parallel is
 
 NO_Z_STEP = "no Z step"
 NO_PIXEL_SIZE = "no pixel size"
+#: The reason a 3-D method fell back when the Z step is known but the planes the run measures are not: the stack's depth could
+#: not be read (no probe of the plate and a record that holds no depth), so the spacing between the measured planes is unknown.
+NO_DEPTH = "the stack depth could not be read"
+#: The reason when the depth is known but the run's Z range does not fit inside it, so no measured planes can be named.
+NO_PLANES = "the Z range does not fit the stack"
+#: The ``fallbacks`` reason when a nanowell run was given ``--pixel_size_um`` and measures at another pixel size: the one its
+#: tiles are placed with (the acquisition record's, else ``--nanowell_pixel_size_um``), which its areas and positions use too.
+NANOWELL_PIXEL_SIZE = "a nanowell run measures at the pixel size its tiles are placed with"
 
 
 @dataclass(frozen=True)
@@ -254,7 +262,8 @@ def stated_scale(args, record) -> StatedScale:
     """The Z step and pixel size the run states. The Z step is the acquisition *record*'s whenever it states one and
     ``--z_step_um`` only when it states none (:func:`util.acquisition_record.um_per_plane_index`, the one rule for it); a
     different one entered comes with the sentence that says so (:func:`util.acquisition_record.entered_z_step_note`). The
-    pixel size is ``--pixel_size_um`` when given, else the record's ``x`` (:func:`util.acquisition_record.recorded_pixel_size_um`)."""
+    pixel size is ``--pixel_size_um`` when given, else the record's ``x`` (:func:`util.acquisition_record.recorded_pixel_size_um`),
+    except in a nanowell run, which measures at :func:`nanowell_pixel_size_um` whatever ``--pixel_size_um`` says."""
     from pipeline.zstack_record import z_step_of
     from util.acquisition_record import (
         entered_z_step_note, pixel_size_um_in_force, recorded_pixel_size_um, um_per_plane_index,
@@ -263,10 +272,39 @@ def stated_scale(args, record) -> StatedScale:
     recorded = z_step_of(record)
     entered = getattr(args, "z_step_um", None)
     states_a_step = recorded is not None or um_per_plane_index(record) is not None
-    pixel = getattr(args, "pixel_size_um", None)
-    return StatedScale(recorded if states_a_step else entered,
-                       pixel_size_um_in_force(pixel, recorded_pixel_size_um(record)),
-                       entered_z_step_note(record, entered))
+    pixel = (nanowell_pixel_size_um(args, record) if is_nanowell(args)
+             else pixel_size_um_in_force(getattr(args, "pixel_size_um", None), recorded_pixel_size_um(record)))
+    return StatedScale(recorded if states_a_step else entered, pixel, entered_z_step_note(record, entered))
+
+
+def is_nanowell(args) -> bool:
+    """Whether *args* are a nanowell run's (``--nanowell_format`` given)."""
+    return bool(getattr(args, "nanowell_format", None))
+
+
+def nanowell_pixel_size_um(args, record) -> float | None:
+    """The XY pixel size a nanowell run places its tiles with and measures its cells at: the acquisition *record*'s ``x``
+    (:func:`util.acquisition_record.recorded_pixel_size_um`), else ``--nanowell_pixel_size_um`` (the described grid's, for a
+    dataset whose record states none), ``None`` when neither does. ``--pixel_size_um`` plays no part: the run's areas, positions
+    and crop windows are all read at this size (``pipeline.nanowell_task``), so its volumes and the 3-D anisotropy are too."""
+    from util.acquisition_record import pixel_size_um_in_force, recorded_pixel_size_um
+
+    recorded = recorded_pixel_size_um(record)
+    return recorded if recorded is not None else pixel_size_um_in_force(getattr(args, "nanowell_pixel_size_um", None), None)
+
+
+def at_pixel_size(plan: VolumePlan, pixel_size_um: float | None) -> VolumePlan:
+    """*plan* with its XY scale set to *pixel_size_um*, the size one tile of a nanowell run is measured at (its timepoint's
+    record entry, or the described grid's), so a cell's area, its volume and the segmenter's anisotropy are read at **one**
+    pixel size. *plan* as it is when its scale states no pixel size (its volumes are then in voxels, and the columns say so
+    for every row alike) or when *pixel_size_um* is not given or already the plan's."""
+    from dataclasses import replace
+
+    scale = plan.scale
+    if scale.x_um is None or not pixel_size_um or float(pixel_size_um) == scale.x_um:
+        return plan
+    px = float(pixel_size_um)
+    return replace(plan, scale=VolumeScale(scale.z_um, px, px))
 
 
 def kept_spacing(kept) -> tuple[float | None, str | None]:
@@ -320,7 +358,16 @@ def volume_args(opts: dict, *, segmentation_method: str | None = None, z_volume_
         z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"),
         segmentation_method=str(segmentation_method or opts.get("segmentation_method") or "cellpose"),
         z_volume_method=(z_volume_method or opts.get("z_volume_method")) or None, z_step_um=opts.get("z_step_um"),
-        pixel_size_um=opts.get("pixel_size_um"))
+        pixel_size_um=opts.get("pixel_size_um"), nanowell_format=opts.get("nanowell_format") or None,
+        nanowell_pixel_size_um=_number(opts.get("nanowell_pixel_size_um")))
+
+
+def _number(value) -> float | None:
+    """*value* (a form's text or a number) as a float, ``None`` when it is blank or not a number."""
+    try:
+        return float(str(value).strip()) if value is not None and str(value).strip() else None
+    except ValueError:
+        return None
 
 
 def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
@@ -329,7 +376,10 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
     *depth* is the plate's depth in pages (the probe of its first well); the record's own held depth stands in when it is
     not given. The method is ``--z_volume_method`` or else the engine's default. A ``3d`` method (asked for or default) with
     no anisotropy to work from falls back to ``linked`` and says so in ``fallbacks``: the reason is the Z step when it is
-    missing or cannot be one number, else the pixel size. The smFISH filter is chosen the same way, ``--smfish_filter_z`` or
+    missing or cannot be one number, the depth (:data:`NO_DEPTH`) or the Z range (:data:`NO_PLANES`) when the step is known but
+    the measured planes cannot be named, else the pixel size. A nanowell run's pixel size is :func:`nanowell_pixel_size_um`;
+    a ``--pixel_size_um`` it does not use is a ``fallbacks`` entry too (option ``pixel_size_um``, reason
+    :data:`NANOWELL_PIXEL_SIZE`), so the run's log and its ``z`` block say which size it measured at. The smFISH filter is chosen the same way, ``--smfish_filter_z`` or
     else ``3d``, falling back to ``per_plane`` with the same reason; a run with no ``--smfish_tokens`` has no spot filter,
     so ``smfish_filter_z`` is ``None`` and nothing is substituted.
     """
@@ -340,13 +390,16 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
     indices = measured_indices(args, record, depth)
     per_index = um_per_plane_index(record, getattr(args, "z_step_um", None))
     # the spacing between the measured planes is the micrometres per original index times their gap in original indices
-    z_um, z_reason = (None, NO_Z_STEP) if indices is None else effective_z_step(per_index, indices)
+    z_um, z_reason = (None, _unnamed_planes(record, depth)) if indices is None else effective_z_step(per_index, indices)
     x_um = stated.pixel_size_um
     scale = VolumeScale(z_um, x_um, x_um)
     method = getattr(args, "z_volume_method", None) or DEFAULT_VOLUME_METHOD.get(
         engine, "3d" if "cellpose" in engine else "linked")
     reason = NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if per_index is None else z_reason
     fallbacks: list[dict] = []
+    typed = getattr(args, "pixel_size_um", None)
+    if is_nanowell(args) and isinstance(typed, (int, float)) and typed > 0 and x_um is not None and float(typed) != x_um:
+        fallbacks.append({"option": "pixel_size_um", "asked": float(typed), "used": x_um, "reason": NANOWELL_PIXEL_SIZE})
     if method == "3d" and scale.anisotropy is None:
         fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
         method = "linked"
@@ -358,6 +411,14 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
             smfish = "per_plane"
     return VolumePlan(method, smfish, scale, tuple(fallbacks),
                       stated.z_step_um if per_index is not None else None, z_index_um=per_index)
+
+
+def _unnamed_planes(record, depth: int | None) -> str:
+    """Why :func:`measured_indices` named no planes: :data:`NO_DEPTH` when no depth was given and *record* holds none, else
+    :data:`NO_PLANES` (the Z range was refused against the depth)."""
+    from util.acquisition_record import dataset_z
+
+    return NO_PLANES if (depth if depth is not None else dataset_z(record)["kept_depth"]) else NO_DEPTH
 
 
 def measured_planes(z_spec, depth: int) -> int:
@@ -511,7 +572,10 @@ def fallback_sentence(fallback: dict, engine) -> str:
     The 3-D method that needed the Z step and did not have it is told in the words of what the engine then does: a Cellpose
     engine segments each plane and stitches the planes into 3-D cells, any other links the planes' cells. Every other
     fallback keeps the plain ``option: asked, used (reason)`` form. The machine-readable record (``fallbacks`` itself) is
-    unchanged."""
+    unchanged. A nanowell run's unused ``--pixel_size_um`` says the size it measured at instead."""
+    if fallback["option"] == "pixel_size_um":
+        return (f"The nanowell run measures at its tiles' pixel size, {float(fallback['used']):g} µm, not the "
+                f"{float(fallback['asked']):g} µm entered as the pixel size: its areas, volumes and 3-D segmentation all use the one size.")
     if fallback["option"] == "volume_method" and fallback["reason"] == NO_Z_STEP:
         if "cellpose" in str(engine or ""):
             return "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."

@@ -1424,15 +1424,17 @@ class _VolumeTile:
 def _volume_tile(owner, volume: VolumeInputs, settings: NanowellSettings, px: float, fit_sites) -> _VolumeTile:
     """The tile *owner* as the volume segmenter is given it: the stack as imaged (the rim is not divided out: its template
     is the locating plane's alone), each plane levelled and masked as ``settings.segment_scale`` says and all scaled by the
-    locating plane's range (:func:`pipeline.nanowell_measure.segmenter_scale_stack`)."""
+    locating plane's range (:func:`pipeline.nanowell_measure.segmenter_scale_stack`). The tile's volumes are measured at *px*,
+    the pixel size its areas and positions are (:func:`pipeline.zstack_volume.at_pixel_size`)."""
     from pipeline import nanowell_measure as nm
+    from pipeline.zstack_volume import at_pixel_size
 
     stack, planes = volume.phase(owner), volume.planes(owner)
     if stack is None or planes is None:
         raise ValueError(f"Tile {owner} has no phase stack to measure in a Whole volume run.")
     indices, locating = planes
     seen, lowhigh = nm.segmenter_scale_stack(stack, locating, px, fit_sites, settings.segment_scale)
-    plan = settings.volume_plan
+    plan = at_pixel_size(settings.volume_plan, px)        # the volume at the pixel size the cell's area is measured at
     return _VolumeTile(seen, lowhigh, seen[locating],
                        nm.VolumeMeasure(plan.scale, tuple(indices), plan.z_index_um, locating))
 
@@ -1798,14 +1800,15 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
 
 def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeInputs | None):
     """The segmenter a run counts with when none is handed in: Cellpose's label-free path on a plane, its 3-D counterpart
-    (``nanowell_measure.cellpose_volume_segmenter``) on a volume."""
+    (``nanowell_measure.cellpose_volume_segmenter``) on a volume, its anisotropy worked from *px*, the tile's pixel size."""
     from pipeline import nanowell_measure as nm
+    from pipeline.zstack_volume import at_pixel_size
 
     if volume is None:
         return nm.cellpose_segmenter(settings.segmenter_diameter_px(px), **settings.segmenter_options())
     if settings.volume_plan is None:
         raise ValueError("A Whole volume run's nanowell settings carry no volume plan, so there is no scale to segment at.")
-    return nm.cellpose_volume_segmenter(settings.segmenter_diameter_px(px), settings.volume_plan,
+    return nm.cellpose_volume_segmenter(settings.segmenter_diameter_px(px), at_pixel_size(settings.volume_plan, px),
                                         **settings.segmenter_options())
 
 

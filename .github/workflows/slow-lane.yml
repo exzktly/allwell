@@ -260,7 +260,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/allwell-zstack-data
-          key: allwell-zstack-data-${{ hashFiles('scripts/fetch_public_data.py') }}
+          key: allwell-zstack-data-${{ hashFiles('util/public_archives.py') }}
       - name: Run the real-linker tests
         env:
           QT_QPA_PLATFORM: offscreen

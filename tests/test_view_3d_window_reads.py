@@ -799,3 +799,20 @@ def test_a_flat_field_waiter_of_the_old_dataset_starts_no_read(volume_world, mon
     assert reads == []
     assert canvas.data is None
     assert vc.DATASET_CHANGED in win.lines() and vc.FLAT_BUILDING not in win.lines()
+
+
+def test_a_strided_run_draws_its_cells_and_says_its_corrected_stack_holds_only_the_measured_planes(qtbot, tmp_path):
+    """A stride of 2 over five planes: the labels of the three measured planes are placed on the raw stack's pages (so the cell has
+    a surface, where the window used to call the masks mismatched), and the raw-planes line says the corrected stack holds the
+    measured planes only, not that the run kept none."""
+    from tests.test_side_views_page import _join_reads, _strided_world
+
+    w = _strided_world(qtbot, tmp_path)
+    try:
+        canvas = _open_with_canvas(w, _passing())
+        lines = _window(w).lines()
+        assert vc.RAW_PLANES_MEASURED in lines and vc.RAW_PLANES not in lines
+        assert canvas.data.masks == "" and canvas.data.meshes is not None
+        assert canvas.data.labels.shape[0] == 5 and not canvas.data.labels[[1, 3]].any()
+    finally:
+        _join_reads(w)

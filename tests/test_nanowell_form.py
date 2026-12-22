@@ -184,7 +184,7 @@ def test_a_short_overlap_is_a_warning_with_the_seam_count_and_not_a_refusal(tmp_
             "nanowell_margin_um": ""}
     problems, warnings = nanowell_input_report(str(root), opts)
     assert problems == []
-    assert len(warnings) == 1 and "less than the 120 µm" in warnings[0] and "about 9 of its 12" in warnings[0] and "on a seam" in warnings[0]
+    assert len(warnings) == 1 and "less than the 120 µm" in warnings[0] and "up to 33 of its 1307 nanowells on a seam" in warnings[0]
     sparse, _ = _plate(tmp_path / "ok", overlap=0.1)
     assert nanowell_input_report(str(sparse), opts) == ([], [])
 

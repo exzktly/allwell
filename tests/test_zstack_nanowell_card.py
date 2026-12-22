@@ -54,7 +54,8 @@ OPTS = {"nanowell_format": "custom", "nanowell_pitch_um": "172", "nanowell_diame
 
 def _sites_the_run_measures(record: dict, well="A01", timepoint="0h", pitch=172.0, diameter=98.75) -> tuple[int, int]:
     """``(nanowells of the lattice over one placed (well, timepoint) that sit on no seam, all of its nanowells)``, worked from the run's own
-    ``ownership_report`` at the 8 offsets of the lattice the estimate uses (written out here, not read from it)."""
+    ``ownership_report`` at the 8 offsets of the lattice the estimate uses (written out here, not read from it), each the largest over
+    the offsets, as the estimate states "up to"."""
     import math
 
     import numpy as np
@@ -75,8 +76,8 @@ def _sites_the_run_measures(record: dict, well="A01", timepoint="0h", pitch=172.
             points += [(x, y) for x in xs]
         fused = len(ownership_report(plan, np.array(points), diameter, diameter / 10).fused_indices)
         owned.append((len(points), fused))
-    total = round(np.mean([t for t, _f in owned]))
-    return total - round(np.mean([f for _t, f in owned])), total
+    total = max(t for t, _f in owned)
+    return total - max(f for _t, f in owned), total
 
 
 def _seam_tiles_the_run_blends(record: dict, well="A01", timepoint="0h", pitch=172.0, diameter=98.75, by_phase=False):
@@ -123,7 +124,7 @@ def test_the_fixture_has_seam_sites_and_the_cost_counts_them():
 
 @pytest.mark.parametrize("planes", [5, 11])
 def test_the_volume_cost_follows_the_network_tiles_not_a_per_plane_figure(planes):
-    cost = nanowell_volume_cost(_record(planes), OPTS, planes=planes)
+    cost = nanowell_volume_cost(_record(planes), OPTS, planes=planes, depth=planes)
     crops = 2 * PER_PLAN                                              # two wells, one timepoint
     assert cost.crops == crops
     assert cost.seconds == pytest.approx(crops * M8_TILES[planes] * SECONDS_A_TILE)
@@ -133,14 +134,14 @@ def test_the_volume_cost_follows_the_network_tiles_not_a_per_plane_figure(planes
 
 
 def test_five_planes_and_eleven_cost_differently_and_not_in_proportion():
-    five = nanowell_volume_cost(_record(5), OPTS, planes=5)
-    eleven = nanowell_volume_cost(_record(11), OPTS, planes=11)
+    five = nanowell_volume_cost(_record(5), OPTS, planes=5, depth=5)
+    eleven = nanowell_volume_cost(_record(11), OPTS, planes=11, depth=11)
     assert eleven.seconds > five.seconds                                  # a cost that ignores the planes would be equal
     assert eleven.seconds / five.seconds == pytest.approx(353 / 335)      # and one per plane would be 11 / 5
 
 
 def test_every_timepoint_is_segmented():
-    cost = nanowell_volume_cost(_record(11, timepoints=("0h", "1h", "2h")), OPTS, planes=11)
+    cost = nanowell_volume_cost(_record(11, timepoints=("0h", "1h", "2h")), OPTS, planes=11, depth=11)
     assert cost.timepoints == 3 and cost.crops == 3 * 2 * PER_PLAN
     assert cost.seconds == pytest.approx(3 * 2 * PER_PLAN * 353 * SECONDS_A_TILE)
 
@@ -153,7 +154,7 @@ def test_a_whole_tile_scope_costs_every_tile_and_every_seam_tile():
 
     seam_tiles = _seam_tiles_the_run_blends(_record(11))
     assert seam_tiles > 0, "the fixture's lattice has blend sites, or this test measures nothing"
-    cost = nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11)
+    cost = nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11, depth=11)
     along = ceil(1.2 * 700 / 256)
     tiles = 33 * along * along + 700 * 1 * along + 700 * 1 * along
     assert (cost.scope, cost.crops, cost.gpu_bytes) == ("tile", 2 * (4 + seam_tiles), GPU_BYTES_FIELD)
@@ -162,7 +163,7 @@ def test_a_whole_tile_scope_costs_every_tile_and_every_seam_tile():
 
 
 def test_without_a_z_step_the_planes_are_stitched_and_cost_by_the_megapixel():
-    cost = nanowell_volume_cost(_record(11, step=None), OPTS, planes=11)
+    cost = nanowell_volume_cost(_record(11, step=None), OPTS, planes=11, depth=11)
     assert (cost.native_3d, cost.gpu_bytes) == (False, 2_000_000_000)
     assert cost.seconds == pytest.approx(2 * PER_PLAN * 2.55 * 11 * 160 * 160 / 1e6)
 
@@ -170,12 +171,12 @@ def test_without_a_z_step_the_planes_are_stitched_and_cost_by_the_megapixel():
 def test_a_record_that_does_not_say_enough_costs_nothing():
     record = _record(11)
     del record["timepoints"]["0h"]["tile_size_px"]
-    assert nanowell_volume_cost(record, OPTS, planes=11) is None
-    assert nanowell_volume_cost(_record(11), {**OPTS, "nanowell_format": ""}, planes=11) is None
+    assert nanowell_volume_cost(record, OPTS, planes=11, depth=11) is None
+    assert nanowell_volume_cost(_record(11), {**OPTS, "nanowell_format": ""}, planes=11, depth=11) is None
     unplaced = _record(11)
     for tile in unplaced["tiles"]:
         tile["mosaic_xy_px"] = None
-    assert nanowell_volume_cost(unplaced, OPTS, planes=11) is None
+    assert nanowell_volume_cost(unplaced, OPTS, planes=11, depth=11) is None
 
 
 def _sentence(cost: NanowellVolumeCost) -> str:
@@ -185,7 +186,7 @@ def _sentence(cost: NanowellVolumeCost) -> str:
 
 
 def test_the_sentence_states_the_time_the_nanowells_the_tiles_the_planes_and_the_gpu_memory():
-    cost = nanowell_volume_cost(_record(11), OPTS, planes=11)
+    cost = nanowell_volume_cost(_record(11), OPTS, planes=11, depth=11)
     crops = 2 * PER_PLAN
     assert cost.seconds == pytest.approx(crops * 353 * SECONDS_A_TILE)
     minutes = round(crops * 353 * SECONDS_A_TILE / 60)
@@ -194,7 +195,7 @@ def test_the_sentence_states_the_time_the_nanowells_the_tiles_the_planes_and_the
 
 
 def test_the_sentence_names_the_timepoints_when_there_are_several():
-    cost = nanowell_volume_cost(_record(11, timepoints=("0h", "1h")), OPTS, planes=11)
+    cost = nanowell_volume_cost(_record(11, timepoints=("0h", "1h")), OPTS, planes=11, depth=11)
     assert f"for up to {4 * PER_PLAN:,} nanowells in 2 wells over 2 timepoints (4 tiles" in _sentence(cost)
 
 
@@ -221,13 +222,13 @@ def test_the_seam_surround_is_one_function_the_run_and_the_cost_both_call(monkey
 
     assert seams.seam_surround_um(98.75, 172.0, 0.75) == template_half(98.75 / 2 / 0.75) * 0.75 + 0.5 * 172.0
     tile = {**OPTS, "nanowell_segment_scope": "tile"}
-    honest = nanowell_volume_cost(_record(11), tile, planes=11).seam_tiles
+    honest = nanowell_volume_cost(_record(11), tile, planes=11, depth=11).seam_tiles
     monkeypatch.setattr(seams, "seam_surround_um", lambda diameter, pitch, px: 0.0)
-    assert nanowell_volume_cost(_record(11), tile, planes=11).seam_tiles != honest
+    assert nanowell_volume_cost(_record(11), tile, planes=11, depth=11).seam_tiles != honest
 
 
 def test_a_whole_tile_scope_is_worded_without_crops():
-    sentence = _sentence(nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11))
+    sentence = _sentence(nanowell_volume_cost(_record(11), {**OPTS, "nanowell_segment_scope": "tile"}, planes=11, depth=11))
     seam_tiles = _seam_tiles_the_run_blends(_record(11))
     assert (f"for up to {2 * (4 + seam_tiles)} tiles ({2 * 4} placed and up to {2 * seam_tiles} seam tiles) in 2 wells "
             "(4 tiles a well \u00d7 11 planes), segmentation of each whole tile on one GPU") in sentence
@@ -518,3 +519,31 @@ def test_a_non_square_seam_tile_is_counted_on_its_square_and_its_copy():
     assert figure(1, (1536, 2048)) == 0
 
 
+
+
+def test_a_record_that_holds_no_depth_is_costed_at_the_files_depth():
+    """The record states the Z step but not the depth: the form passes the files' depth, so the planes measured (every one, or
+    every second) are named, the spacing is known and native 3-D is costed, never a fall back to stitching for want of a depth."""
+    record = _record(11)
+    record["timepoints"]["0h"]["z_planes"] = None
+    assert nanowell_volume_cost(record, OPTS, planes=11, depth=11).native_3d
+    strided = nanowell_volume_cost(record, {**OPTS, "z_step_every": 2}, planes=6, depth=11)
+    assert strided.native_3d and strided.planes == 6
+
+
+def test_the_seam_site_estimate_is_the_worst_lattice_offset_not_the_mean():
+    """The two counts are each the largest over the eight offsets, as the "up to" the cost sentence says; the fixture's offsets
+    disagree, so a mean (or any one offset) is a different number."""
+    import numpy as np
+
+    from pipeline.tile_grid import lattice_phases, ownership_report, place_from_record, seam_site_estimate, tiles_from_record
+
+    pitch, diameter = 172.0, 98.75
+    tiles, size, pixel, overlap = tiles_from_record(_record(11), "A01", "0h")
+    plan = place_from_record(tiles, tile_size_px=size, pixel_size_um=pixel, declared_overlap_percent=overlap)
+    rects = [p.rectangle() for p in plan.placements]
+    phases = list(lattice_phases(rects, pitch, diameter, 8))
+    fused = [len(ownership_report(plan, points, diameter, diameter / 10).fused_indices) for points in phases]
+    totals = [len(points) for points in phases]
+    assert len(set(fused)) > 1 and max(fused) != round(float(np.mean(fused))), "the offsets must disagree to tell max from mean"
+    assert seam_site_estimate(plan, pitch, diameter, diameter / 10) == (max(fused), max(totals))

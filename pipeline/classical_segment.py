@@ -399,8 +399,8 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
 
     A plane that holds no signal is never labelled. The smoothing spreads a plane's neighbours onto it along Z (0.6 um is 0.6 of a plane
     at 1 um steps) and Li's threshold can lie below that blur, so a background plane between two nuclei became foreground (109 voxels
-    between two cylinders on planes 0-1 and 3-4, where the unsmoothed volume has none). A plane is kept only when a voxel of the
-    unsmoothed volume reaches the threshold the same method finds on the unsmoothed volume (``_foreground`` of the raw volume). The
+    between two cylinders on planes 0-1 and 3-4, where the unsmoothed volume has none). A plane is kept only when the plane smoothed in
+    XY alone reaches the threshold the volume's mask was cut at (:func:`_planes_with_signal`). The
     smoothing, the method and the seeds are unchanged and the CHO stacks' numbers do not move. The limit: it judges a whole plane, so
     a dim object's halo on a plane another object occupies is still labelled (``tests/test_zstack_classical3d.py``).
     """
@@ -410,13 +410,31 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
     if vol.ndim != 3:
         raise ValueError(f"segment_classical_3d takes a ZYX volume, got shape {vol.shape}")
     sigma = tuple(_px(um).sigma for um in (scale.z_um, scale.y_um, scale.x_um))
-    mask = _foreground(ndi.gaussian_filter(vol, sigma, mode="nearest"), foreground, scale)     # smoothed in micrometres, like the 2-D path's
-    mask &= _foreground(vol, foreground, scale).any(axis=(1, 2))[:, None, None]
+    smoothed = ndi.gaussian_filter(vol, sigma, mode="nearest")      # smoothed in micrometres, like the 2-D path's
+    mask = _foreground(smoothed, foreground, scale)
+    mask &= _planes_with_signal(vol, smoothed, mask, sigma)[:, None, None]
     if not np.any(mask):
         return np.zeros(vol.shape, dtype=np.int32)
     distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um), return_indices=False)
     seeding = classical_seeding_3d(scale, foreground, seeds, nucleus_um)
     return _watershed_from_seeds(distance, _seed_markers(distance, mask, scale, seeding), mask)
+
+
+def _planes_with_signal(vol: np.ndarray, smoothed: np.ndarray, mask: np.ndarray, sigma: tuple) -> np.ndarray:
+    """Which planes of *vol* hold foreground of their own: a bool per plane, True where the plane smoothed in XY only (the XY
+    part of *sigma*, nothing spread onto it from its neighbours along Z) reaches the threshold the volume's *mask* was cut at
+    (the dimmest smoothed voxel *mask* kept, so the method, and Li's or Otsu's choice, are the mask's own).
+
+    Both halves matter, and the rule this replaces had neither. It judged a plane by **any one raw voxel** against a threshold
+    worked out **again on the raw volume**: camera noise at a tenth of the signal put three noise voxels of a background plane
+    over it, so the plane was kept and two nuclei grew into it; and a raw threshold lies far above the smoothed one where nuclei
+    fade with depth (38.4 against 19.2 on nuclei of 100 over planes 0-2 and 30 over planes 3-5, background 7), so the dim half
+    of every nucleus was deleted. Smoothing in XY removes single-voxel noise; the mask's own threshold keeps a faded plane."""
+    if not np.any(mask):
+        return np.zeros(vol.shape[0], dtype=bool)
+    threshold = float(smoothed[mask].min())
+    planar = ndi.gaussian_filter(vol, (0.0, *sigma[1:]), mode="nearest")
+    return (planar >= threshold).any(axis=(1, 2))
 
 
 def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:

@@ -142,6 +142,28 @@ def test_planes_row_reads_the_span_only_when_the_run_agrees_with_the_mask():
     assert dict(ic.measurement_rows(d2, ic.area_per_plane(d2.mask, d2.plane_numbers, d2.um_per_px)))["Planes"] == "6 of 7"
 
 
+
+def test_planes_row_counts_acquisition_numbers_against_the_acquired_total_on_a_cut_dataset():
+    # 7 pages holding acquisition planes 6–12 of a 12-plane stack (a Subset cut): the span is in acquisition numbers, so its
+    # total is the acquired count, never the 7 stored pages ("9–11 of 7" before the fix)
+    d = fx.cell(planes=(3, 4, 5, 6), row={"z_extent_planes": 3}, total_planes=12)
+    d = dataclasses.replace(d, plane_numbers=tuple(range(6, 13)), mask=d.mask.copy())
+    d.mask[6] = False
+    areas = ic.area_per_plane(d.mask, d.plane_numbers, d.um_per_px)
+    assert dict(ic.measurement_rows(d, areas))["Planes"] == "9–11 of 12"
+    unknown = dataclasses.replace(d, total_planes=None)                       # a cut whose acquired count is not recorded
+    assert dict(ic.measurement_rows(unknown, areas))["Planes"] == "9–11"
+
+
+
+def test_the_centre_note_says_when_the_cut_plane_holds_no_pixel_of_the_cell():
+    # the fixture's cell is on pages 1, 2, 3 and 5; a cut centred on page 4, which it skips, draws an empty outline
+    d = dataclasses.replace(fx.cell(), centre_page=4)
+    assert ic.centre_note(d) == ("XY cut on plane 5, the centre of the mask drawn. "
+                                 "This cell has no pixels on its centre plane; outline not drawn.")
+    assert ic.centre_note(fx.cell()) == "XY cut on plane 3, the centre of the mask drawn."
+
+
 def test_titles_and_hints():
     assert ic.title(1482) == "Cell 1,482"
     assert ic.subtitle("C04", "3", "12") == "C04 · field 3 · t 12"

@@ -274,10 +274,13 @@ def _read(ctx, win, src, read, flat) -> None:
             include = ctx.features.service("image_browser.included_ids")
             included = include(ctx, src, ids) if include is not None else tuple(int(i) for i in ids if int(i) > 0)
         limit = max_3d(ctx)
+        from review.data.dataset_dims import dataset_scale
+
         focused = win.focused_here()                    # the cell focused now, not when the read started
+        um = dataset_scale(ctx)
 
         def build():
-            return prepare(stack, labels, included, max_3d=limit, focused=focused, lut=src.lut, volume=src.volume)
+            return prepare(stack, labels, included, max_3d=limit, focused=focused, lut=src.lut, volume=src.volume, um=um)
 
         _run(st, build, lambda result=None: prepared_landed(result, included, focused))
 

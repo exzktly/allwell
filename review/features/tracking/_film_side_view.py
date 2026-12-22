@@ -25,7 +25,7 @@ import numpy as np
 import shiboken6
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from review.domain import side_views as sv
 from review.features.tracking import _film_side, film_compute
@@ -33,14 +33,13 @@ from ui import theme
 from ui.controls import spec as k
 from ui.controls.build import fit_to_row
 from ui.controls.spec import ControlSpec, Option
-from widgets.elided_label import ElidedLabel
 from widgets.flow_layout import FlowLayout
 
 _logger = logging.getLogger("review")
 
-#: The fewest characters *Side views show*'s pop-up is sized for, fewer than the usual eight (``ui.controls.build.ROW_COMBO_CHARS``):
-#: the caption beside it is a long one and the unfolded Duo's sheet is 374 px. Where the pair is still wider than its line (DejaVu
-#: Sans is wider than Inter) the caption gives way with an ellipsis (``_Rows.add_row``), and the line holds it (``FlowLayout``).
+#: The fewest characters *Side views show*'s pop-up is sized for. The caption beside it is a long one and the unfolded Duo's sheet is
+#: 374 px, so the usual eight (``ui.controls.build.ROW_COMBO_CHARS``) left the pair 4 px too wide; the choice takes the rest of the row
+#: whenever the row has it.
 MODE_COMBO_CHARS = 5
 
 #: How many frames' windows are kept (each about 2 MB at the film's window): the frames either side of the one on show, and some more.
@@ -127,19 +126,25 @@ SPECS: tuple[ControlSpec, ...] = (
 
 class _Rows:
     """The viewer's side-view row as a host ``render_rows`` fills: each row an item of one flow (a caption and its control kept
-    on one line, as the viewer's other pairs are, the caption cut short with an ellipsis where the line is narrower than both)."""
+    on one line, as the viewer's other pairs are)."""
 
     def __init__(self, viewer, parent: QWidget, flow: FlowLayout) -> None:
         self.viewer, self.parent, self.flow = viewer, parent, flow
 
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
-        item = QWidget(self.parent)
-        row = QHBoxLayout(item)
-        row.setContentsMargins(0, 0, 0, 0)
         if caption:
-            # A caption that gives way with an ellipsis (its whole text then its tooltip), as an inspector row's does: the
-            # pair then fits a line narrower than caption and pop-up together (the unfolded Duo's sheet in DejaVu Sans).
-            row.addWidget(ElidedLabel(caption, item))
+            item, row = self.viewer._pair(caption, self.parent)
+            # The caption wraps rather than holding the row: *Side views show* beside its choice was 340 px in DejaVu Sans, 6 px
+            # wider than the unfolded Duo's sheet leaves the Detail tab, so the tab scrolled sideways
+            # (tests/test_tracking_film_side_views_fit_a_phone.py)
+            for label in item.findChildren(QLabel):
+                label.setWordWrap(True)
+        else:
+            from PySide6.QtWidgets import QHBoxLayout
+
+            item = QWidget(self.parent)
+            row = QHBoxLayout(item)
+            row.setContentsMargins(0, 0, 0, 0)
         for widget in widgets:
             row.addWidget(widget)
         self.flow.addWidget(item)
@@ -304,7 +309,7 @@ class SideViews:
             rgb=rgb, cuts=cuts, depth=depth, plane=None if plane is None else max(0, min(depth - 1, int(plane))),
             plane_numbers=z.numbers, aspect=aspect, um_per_plane=um_plane, um_per_px=um_px, lut=tuple(window_lut), tint=_WHITE,
             included=None, focused=int(frame.nucleus_id), phone=phone,
-            note=sv.RAW_STRIPS if window is not None and window.raw_note else "", message=message)
+            note=window.note if window is not None else "", message=message)
         px_w = int(round(width * dpr))
         px_h = fig.fitted_height(px_w, region, depth, aspect, um_plane, phone, 100.0 * dpr, z.numbers)
         self.inputs, self.shown_frame = inp, frame

@@ -170,7 +170,7 @@ def test_ticking_swaps_the_image_for_the_figure_and_the_strips_are_the_cut_throu
     assert np.array_equal(yz, w.expected_strip(stack[:, :, 10].T))
     # The bright voxel is on row 2: a cut at row 30 must not show it, a strip made of the shown plane repeated would not differ per plane.
     assert xz[:, 2, 0].max() < 255 and len({int(xz[k, 25, 0]) for k in range(DEPTH)}) == DEPTH
-    assert w.status().splitlines()[1].startswith("Side views cut through x 10, y 30.")
+    assert w.status().splitlines()[1].startswith("Side views cut through x 11, y 31.")
 
 
 def test_max_mode_is_chosen_in_the_combo_and_shows_the_brightest_value_over_the_region(world):

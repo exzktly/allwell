@@ -135,6 +135,36 @@ def test_rc_context_guard_clears_the_locked_one(tmp_path, monkeypatch):
                      "test_no_save_enters_rc_context_except_through_the_lock", [good]) is None
 
 
+VECTOR_SAVE_VIOLATIONS = {
+    # The image table's Export…: the format comes from the file name the user chose.
+    "format_from_a_variable": "def save(fig, out, fmt):\n    fig.savefig(out, format=fmt)\n",
+    # The cell inspector's picture: an SVG literal, written beside a locked-looking PNG.
+    "svg_literal": "def save(fig, buf):\n    fig.savefig(buf, format='png')\n    fig.savefig(buf, format='svg')\n",
+    # The Saved Plots report: a PdfPages page, no format at all.
+    "pdfpages": "def page(pdf, fig):\n    pdf.savefig(fig)\n",
+    # A lock taken around something else, the save beside it rather than inside.
+    "beside_the_lock": ("from widgets.rc_lock import rc_overrides\n\ndef save(fig, out):\n"
+                        "    with rc_overrides():\n        pass\n    fig.savefig(out, format='svg')\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(VECTOR_SAVE_VIOLATIONS))
+def test_vector_save_guard_catches_an_unlocked_save(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_save.py", VECTOR_SAVE_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_rc_context_is_locked",
+                    "test_every_save_that_may_write_a_vector_format_holds_the_lock", [bad])
+    assert exc is not None and "bad_save.py" in str(exc), f"the {shape} save went uncaught"
+
+
+def test_vector_save_guard_clears_a_locked_save_and_a_png(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_save.py",
+                  "from widgets.rc_lock import rc_overrides as locked_rc\n\ndef save(fig, out, fmt):\n"
+                  "    fig.savefig(out, format='png', dpi=300)\n"
+                  "    with locked_rc({'svg.fonttype': 'none'}):\n        fig.savefig(out, format=fmt)\n")
+    assert _run_scan(monkeypatch, "tests.test_rc_context_is_locked",
+                     "test_every_save_that_may_write_a_vector_format_holds_the_lock", [good]) is None
+
+
 # ── colours and pixel sizes ─────────────────────────────────────────────────
 
 def test_colour_guard_catches_an_inline_hex(tmp_path, monkeypatch):

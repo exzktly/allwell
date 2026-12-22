@@ -654,3 +654,30 @@ def test_the_empty_cell_table_of_a_volume_run_has_the_volume_columns(tmp_path):
     header = path.read_text().splitlines()[0].split(",")
     assert header == nt.cell_columns(["GFP"], columns) and set(columns) <= set(header)
     assert nt.VOLUME_CELL_COLUMNS[-1] in columns
+
+
+def test_a_prism_cell_s_volume_is_its_area_times_its_planes_at_one_pixel_size():
+    """The plan states 1.0 µm pixels (as a typed ``--pixel_size_um`` would) while the record places the tiles at its own 4.3 µm:
+    every cell is a prism through the three planes, so its volume is its footprint's area times its planes times the Z step, and
+    a run that measured the area at 4.3 µm and the volume at 1.0 µm would be 18.5 times short."""
+    from tests._nanowell_run_fixture import PX, build_well
+
+    assert PX != SCALE.x_um, "the fixture must state two sizes for the test to tell them apart"
+    rendered, record = build_well(rows=1, cols=1, tile=(900, 900), cells=6)
+    prisms = {tile: np.stack([image] * 3) for tile, image in rendered.images.items()}     # every plane the same: prisms
+    plan = VolumePlan("3d", None, SCALE, z_index_um=1.0)
+    out, _ = _volume_run(rendered, record, nr.NanowellSettings("100um", volume_plan=plan), threshold_volume_segmenter(0.5),
+                         stacks=prisms)
+    cells = out.cells
+    assert len(cells["volume_um3"]) >= 2 and set(cells["z_extent_planes"]) == {3}
+    for area, planes, volume in zip(cells["area_um2"], cells["z_extent_planes"], cells["volume_um3"]):
+        assert volume == pytest.approx(area * planes * SCALE.z_um)
+
+
+def test_the_production_volume_segmenter_works_its_anisotropy_from_the_tile_s_pixel_size(monkeypatch):
+    calls = []
+    monkeypatch.setattr(nm, "cellpose_volume_segmenter", lambda diameter, plan, **options: calls.append(plan) or "segmenter")
+    plan = VolumePlan("3d", None, VolumeScale(z_um=2.0, y_um=0.65, x_um=0.65), z_index_um=1.0)
+    settings = nr.NanowellSettings("100um", volume_plan=plan)
+    assert nr._production_segmenter(settings, 0.5, volume=object()) == "segmenter"
+    assert calls[0].scale == VolumeScale(2.0, 0.5, 0.5) and calls[0].scale.anisotropy == 4.0

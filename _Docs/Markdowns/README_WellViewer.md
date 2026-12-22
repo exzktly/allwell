@@ -394,7 +394,7 @@ A record, when there is one, is always used instead. Use **Test detection** firs
 in the wrong places, and the montage shows it. The record, archive and grid checks are not made when **Detect schema &
 channels at run time** is on, or for a queued job whose input folder does not exist yet; the pipeline itself
 still refuses such a well, naming the reason. An overlap shorter
-than a nanowell needs is logged once as a warning with the expected number of nanowells on a seam, and the
+than a nanowell needs is logged once as a warning with the largest number of nanowells that could sit on a seam, and the
 run goes on. Those nanowells are still counted: each is measured from an image blended from the tiles that cover
 it, and its row is flagged `fused` so you can keep or leave out the seam nanowells in Review (the **Subset**
 condition *On a tile seam*). A nanowell near the scan's outer edge, inside one tile but short of the margin, is
@@ -1365,7 +1365,11 @@ on:
     Z step always wins: a typed Z step is used only when the record states none, and a typed step that differs from the record's is
     reported as `Z step 3 µm entered; the acquisition record says 2 µm, which is used.` The cell table, the 3-D segmentation and
     the track tables all convert planes to micrometres with that one step. A value that is not a positive number is refused
-    before the run starts, and a typed value is sent to the run beside the choice.
+    before the run starts, and a typed value is sent to the run beside the choice. A **nanowell** run measures at the pixel size
+    its tiles are placed with (the acquisition record's, or the grid's **Pixel size (µm)** for a dataset without one), so a cell's
+    area and its volume use one size; a different **Pixel size (µm)** typed here is not used, and the run says so: `The nanowell
+    run measures at its tiles' pixel size, 0.5 µm, not the 0.65 µm entered as the pixel size: its areas, volumes and 3-D
+    segmentation all use the one size.`
   - **Volume segmentation**, only with the classical segmenter, the StarDist-seeded watershed or a Cellpose method: **3-D
     watershed** or **Each plane, linked**, and for Cellpose **Native 3-D** (the default) or **Each plane, stitched**. Native 3-D
     is much slower than stitching each plane, needs a lot of memory, and was less accurate where it was measured: on an NVIDIA L4
@@ -4836,7 +4840,8 @@ nobody recorded.
   wells that way. A folder located before the rule was recorded shows no such row.
 - **Volume segmentation**: shown only when a whole-volume run could not do what it was asked, and says what it did
   instead, in the words of its log, for example *The 3-D watershed needs the Z step, so each plane was segmented and
-  the planes linked into 3-D cells.*
+  the planes linked into 3-D cells.*, or *volume_method: 3d asked, linked used (the stack depth could not be read).* when the Z step
+  was known but not how many planes the files hold. A nanowell run that was given a pixel size it did not use says so here too.
 
 A plate of single-plane images has no Z block, so its rows read *not recorded*.
 
@@ -8903,7 +8908,9 @@ scale, stretched only where a strip would be thinner than 96 pixels, with the fa
 crosshair is the cell, so it follows the cell from frame to frame, and the plane line is the Z bar's plane; the cell is outlined in the
 strips where it lies in Z. **Side views show** chooses *Cut through the crosshair* or *Max over the shown region* (the window). The
 strips are cut from the planes of the Source you chose (the raw planes, or the corrected stack where the run kept one that holds the
-same planes; otherwise the raw planes, and the corner says `Strips show the raw planes: this run kept no corrected stack.`). Only the
+same planes; otherwise the raw planes, and the corner says `Strips show the raw planes: this run kept no corrected stack.`, or
+`Strips show the raw planes: this run's corrected stack holds only the planes it measured.` when the run measured a Z range or every
+n-th plane). Only the
 frame on show reads its planes, off the main window (`Reading the stack…` meanwhile); a frame whose planes cannot be read says
 `This field's stack could not be read.`; stepping back to a frame already read reads nothing. In a panel too narrow to give the frame its
 usual width beside a YZ strip the YZ strip is left out (the box's tooltip says `YZ needs a wider panel.`), and on a phone only the XZ
@@ -9238,7 +9245,11 @@ by that same field, so the strips and the image agree); on any other run the fie
 projection, the best-focus plane or the chosen plane. It is built in the background the first time a field is shown
 (about a second for 11 planes of 2,048 × 2,048), and the strips say `Reading the stack…` until it is ready. Where the strips cannot be the Stage's — a projection, a run that kept one corrected plane or a strided
 set of planes, any Stage with no corrected stack — they show the raw planes and the corner and the status line say `Strips show the raw
-planes: this run kept no corrected stack.` Every included cell the cut passes through is outlined, on whichever plane it lies. In *Max* mode the status line says which region the brightest value
+planes: this run kept no corrected stack.` (or, for a run that measured a Z range or every n-th plane and kept a corrected stack of
+those planes, `Strips show the raw planes: this run's corrected stack holds only the planes it measured.`). Every included cell the cut
+passes through is outlined, on whichever plane it lies; on a run that measured a Z range or every n-th plane the cells are outlined on
+the planes it measured and the planes between them carry no outline. Where the cells' planes cannot be matched to the stack's the
+strips are drawn with no outlines and say `No cell outlines: the label stack's planes could not be matched to this stack's.` In *Max* mode the status line says which region the brightest value
 is over, counting pixels from 1 (`x 1–48`). While the stack is read the figure and the status line say `Reading the stack…`; a stack
 that will not decode says `This field's stack could not be read.` (and is not tried again until you change field), one that is not the
 image's size says `The stack does not match the image shown.`, and a dataset cut to planes that are not evenly spaced shows no strips and
@@ -9267,8 +9278,11 @@ plane it skips is named, never drawn as zero); and, under *Values from the run*,
 centroid in Z (*Centroid (Z)*: in µm where the run knew the plane spacing, otherwise as a plane number such as *plane 5.6*) and
 each channel's mean. Below them the card says which plane the XY cut is on (*XY cut on plane 3, the centre of the mask drawn.*):
 that plane is the viewer's choice, worked out from the mask on show, so after a correction it can differ from the run's centroid.
-Then comes the brightness the picture is drawn in, in the Scatter popup's words (*Brightness: the shared
-GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell*). **Show neighbours** draws the cells that touch
+If the cell has no pixel on that plane, the card adds that its outline is not drawn there. The *Planes* row gives the planes
+the cell spans out of the acquisition's planes (*9–11 of 12*), even when the dataset holds only some of them. Then comes the brightness
+the picture is drawn in (*Brightness: the shared GFP window, as in the Cell Browser and Image Table*, or *automatic for this cell over its
+planes*: the automatic range is taken over every plane of the cell's crop, where the Scatter popup takes it over the centre plane
+alone, so the same cell can look brighter or darker in one than in the other). **Show neighbours** draws the cells that touch
 it as a faint wireframe (they are hidden while you drag, so the cell turns smoothly, and drawn again when you let go).
 **Channel** picks the image the strips show; the Stage you chose on the page is followed where the run kept it (the flat-field
 Stage divides every plane by the one field the side views use for that stack, built from the mean of the planes the run
@@ -10107,7 +10121,8 @@ exact correction and segmentation code).
 **What it shows.** One field of a dataset of stacks, in a window you can turn with the mouse: the stack of the channel the
 Segmentation page shows, drawn as a brightest-value projection in the channel's colour, and each included cell as a shaded surface
 in the red the outlines use. The selected cell's surface is drawn in the theme's accent colour (blue in the default theme). Drag to turn, scroll to zoom, and click a cell to select it:
-the click selects the cell nearest you along the line under the pointer, and the selection is the same one every page follows
+the click selects the drawn cell nearest you along the line under the pointer (a cell with no surface here, excluded or left
+out by the face budget, is clicked through), and the selection is the same one every page follows
 (the status bar's chip, Segmentation's outline, the Scatter plot's ring, the Cell Browser's ringed tile). Selecting a cell
 elsewhere draws its surface here in the accent colour when it is in this field; when it is in another field the window stays on its own field and says
 `The selected cell is in another field (B02 · field F003 · t 12).`
@@ -10117,14 +10132,17 @@ frame (which first switches Segmentation to the cell's field, then opens the win
 channel has no stack in the field the window opens in Segmentation's channel and says so, e.g. `CY5 has no stack of two or more
 planes in this field, so GFP is drawn.`). There is one
 window: pressing either again shows the new field in it. The window does not block the rest of the app. A
-dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. On a phone there is none; the Controls
+dataset of 2-D images has no 3-D view button, and a field of one plane shows it disabled. Where the field on Segmentation has no
+stack to draw (no image in its channel there), pressing **3-D view** opens nothing and the status bar says
+`This field could not be opened in the 3-D view.` On a phone there is none; the Controls
 sheet says `3-D view needs a desk-sized window. Side views and the cell inspector show this field in depth on a phone.` (a build without the cell inspector names only Side views), and switching an open window
 to phone layout closes it. Loading another dataset while it is open lets its field go and says
 `The dataset changed: pick a cell to show it here.`; press **3-D view** again to open a field of the new dataset.
 
 **The controls.** **Channel** chooses the image channel drawn (it opens on the Segmentation page's, or the track viewer's, and a
 change reads that channel's stack for the window's own field, even after Segmentation has moved to another; its brightness range
-is the one saved for it, else the stack's own, and its colour is the one saved for that channel, else white, never the Segmentation
+is the one saved for it, else the stack's own (Segmentation's own channel is drawn in the range the image beside it uses, or the
+stack's own while no image is drawn there), and its colour is the one saved for that channel, else white, never the Segmentation
 channel's colour); a channel with no stack in the field says `MCHERRY has no stack of two or more planes in this field.`
 **Show** chooses *Image*, *Masks* or *Image and masks* (the default; the image is drawn fainter there so the
 surfaces show through it). **Z stretch** draws the planes further apart: *×1 (true scale)* (the default), ×2, ×4 or ×8.
@@ -10141,7 +10159,9 @@ flat-fielded planes below follow it.
   size or Z step is drawn with one plane per pixel and says `Z spacing unknown: planes drawn ×1`, `Pixel size unknown: planes
   drawn ×1` when it is the pixel size that is not recorded, or `Pixel size and Z spacing unknown: planes drawn ×1` when neither is.
 - `The raw planes are drawn: this run kept no corrected stack.` — the Stage asks for the corrected image and the run saved no
-  stack holding these planes, so the window draws the raw ones, as Side views do.
+  stack holding these planes, so the window draws the raw ones, as Side views do. A run that measured a Z range or every n-th plane
+  kept a corrected stack of those planes only, and says `The raw planes are drawn: this run's corrected stack holds only the planes
+  it measured.`; its cells are drawn on the planes it measured.
 - `The flat-field could not be built (<reason>): the planes are drawn uncorrected.` — on the flat-field Stage the planes are divided
   by the flat-field, as the image beside them is; where that could not be built they are drawn as read, and this says so.
 - `XY shown at 1/2: this computer draws at most 2,048 pixels a side.` — a field wider than the graphics can hold in one 3-D

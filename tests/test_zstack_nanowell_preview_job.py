@@ -123,11 +123,20 @@ def test_compute_resolves_the_runs_volume_plan_from_the_forms_z_step(monkeypatch
     monkeypatch.setattr(preview, "preview_timepoint", lambda *a, **k: seen.append((a[3], k)) or "result")
     base = {"well": "A01", "timepoint": "0h", "schema": "experiment_channel_well_fov_timepoint", "sep": "_",
             "phase_token": "PHASE"}
-    job_mod.compute({**base, **_volume_job(tmp_path, z_step_um=2.0, pixel_size_um=0.5)})
+    # No record: the tiles are placed from the described grid, at its 0.5 µm, and that is the size the volume is measured at.
+    grid = {"pattern": {"grid": [1, 1], "scan": "top-left-row", "overlap_percent": 10.0, "pixel_size_um": 0.5}}
+    job_mod.compute({**base, **_volume_job(tmp_path, z_step_um=2.0), **grid})
     settings, kwargs = seen[-1]
     assert settings.volume_plan.volume_method == "3d"
     assert (settings.volume_plan.scale.z_um, settings.volume_plan.scale.x_um) == (2.0, 0.5)
     assert kwargs["plan_notes"] == []
+    # A typed pixel size the tiles are not placed at is not used, and the preview says so as the run does.
+    job_mod.compute({**base, **_volume_job(tmp_path, z_step_um=2.0, pixel_size_um=0.65), **grid})
+    settings, kwargs = seen[-1]
+    assert settings.volume_plan.scale.x_um == 0.5
+    assert kwargs["plan_notes"] == [
+        "The nanowell run measures at its tiles' pixel size, 0.5 µm, not the 0.65 µm entered as the pixel size: its areas, "
+        "volumes and 3-D segmentation all use the one size."]
     job_mod.compute({**base, **_volume_job(tmp_path)})                       # nothing typed, no record: no Z step
     settings, kwargs = seen[-1]
     assert settings.volume_plan.volume_method == "linked"                    # the run's fallback

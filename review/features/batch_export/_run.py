@@ -22,7 +22,9 @@ the worker, which has no event loop and so drops the call silently (CLAUDE.md §
 asked between jobs, after every figure is written (``BatchExportPanel._save_figure``, so a mode whose one job draws
 a hundred figures stops after the one in hand) and between the wells of a per-cell file. The run
 then discards its staging folder, which is all that a run that is not committed ever wrote, so a cancelled export
-leaves **no file** in the output folder — the same all-or-nothing rule a failed one follows.
+leaves **no file** in the output folder — the same all-or-nothing rule a failed one follows. A cancel that finds the
+worker waiting on a GUI call undoes what that call made exactly once, whether it was still queued, running or just
+ended (:class:`_GuiCall`), so a cancel during ``begin`` leaves no staging folder behind either.
 
 **A dataset load or the window closing cancels and waits** (:meth:`ExportRun.cancel_and_wait`, reached through
 ``ctx.runtime.batch_export.stop_run``): the worker has stopped, and the run has reported, before the load replaces a
@@ -31,7 +33,9 @@ byte of state, so nothing is written for a dataset that is no longer open.
 The shared state a figure's draw swaps (``review.core.thread_scoped``) is visible to the worker alone, so the window
 the user is still using never sees an export's group in place of their own selections; and the run's ``scope`` (the
 panel gives it the statistics stores of its own, ``review.core.stats_cache_state``) is entered on the worker around the
-whole run, so nothing the worker computes is stored where the window reads.
+whole run, so nothing the worker computes is stored where the window reads. A GUI call carries the worker's thread-scoped state with it unless
+it is made with ``adopt=False`` — ``begin`` and a question to the user are, because a dialog's nested event loop runs
+the window's own handlers, which must see the window's stores.
 """
 
 from __future__ import annotations
@@ -139,30 +143,82 @@ class _Bridge(QObject):
 
 
 class _GuiCall:
-    """One call the worker asked the GUI thread to make, and the answer on its way back."""
+    """One call the worker asked the GUI thread to make, and the answer on its way back.
 
-    __slots__ = ("fn", "layers", "done", "result", "error", "abandoned")
+    A cancel can reach the worker before the GUI thread has started the call, while it is running, or after it has
+    ended, and what the call made is undone in each case exactly once. ``started``, ``orphaned`` and ``done`` are
+    decided under one lock, so the two threads agree which case it is:
 
-    def __init__(self, fn: Callable, layers) -> None:
+    * not started — the worker abandons it, and it never runs;
+    * running — the worker stops waiting (a GUI thread inside the call may itself be waiting for the worker: a dialog's
+      event loop in which a dataset load joins the run) and marks it orphaned, and the GUI thread hands what the call
+      returned to ``undo`` when it ends. ``begin`` creates the staging folder, and without this a cancel during it
+      left that folder in the output folder of a run that said nothing was kept;
+    * ended — the worker takes the result itself (:class:`_CancelledDuringCall`) and undoes it with the run.
+    """
+
+    __slots__ = ("fn", "layers", "undo", "done", "result", "error", "abandoned", "started", "orphaned", "lock")
+
+    def __init__(self, fn: Callable, layers, undo: Callable | None = None) -> None:
         self.fn = fn
+        #: The worker's thread-scoped layers to show the call, or ``None`` for a call made as the window's own.
         self.layers = layers
+        #: ``(result) -> None``, run on the GUI thread when the call ends after the worker stopped waiting for it.
+        self.undo = undo
         self.done = threading.Event()
         self.result = None
         self.error: BaseException | None = None
-        #: The worker stopped waiting (it was cancelled), so the call must not run.
+        #: The worker stopped waiting (it was cancelled) before the call started, so the call must not run.
         self.abandoned = False
+        self.started = False
+        #: The worker stopped waiting while the call ran: what it returns is the GUI thread's to undo.
+        self.orphaned = False
+        self.lock = threading.Lock()
+
+    def give_up(self) -> object | None:
+        """On the worker, once cancelled: stop waiting. Returns what the call returned when it had already ended (the
+        worker's to undo), else ``None`` (it never runs, or the GUI thread undoes it when it ends)."""
+        with self.lock:
+            if not self.started:
+                self.abandoned = True
+                return None
+            if self.done.is_set():
+                return self.result if self.error is None else None
+            self.orphaned = True
+            return None
 
     def run(self) -> None:
-        if self.abandoned:
-            return
+        with self.lock:
+            if self.abandoned:
+                return
+            self.started = True
         try:
-            # What the worker was drawing — its group and column — is what the call must see, not the user's.
-            with thread_scoped.adopted(self.layers):
+            if self.layers is None:
                 self.result = self.fn()
+            else:
+                # What the worker was drawing — its group and column — is what the call must see, not the user's.
+                with thread_scoped.adopted(self.layers):
+                    self.result = self.fn()
         except BaseException as exc:  # noqa: BLE001 - handed back to the worker, which re-raises it
             self.error = exc
         finally:
-            self.done.set()
+            with self.lock:
+                self.done.set()
+                orphaned = self.orphaned
+            if orphaned and self.undo is not None and self.error is None and self.result is not None:
+                try:
+                    self.undo(self.result)
+                except Exception:
+                    _logger.exception("Batch export: could not undo what a cancelled run's window call made")
+
+
+class _CancelledDuringCall(ExportCancelled):
+    """The cancel, seen while the worker waited on a GUI call; ``result`` is what that call returned if it had already
+    ended (the staging folder a ``begin`` made), for the run to undo, else ``None``."""
+
+    def __init__(self, result) -> None:
+        super().__init__()
+        self.result = result
 
 
 class RunControl:
@@ -212,13 +268,20 @@ class RunControl:
         """Say what the run is doing, without moving the bar."""
         self._run._emit(None, None, text)
 
-    def gui(self, fn: Callable):
+    def gui(self, fn: Callable, *, adopt: bool = True):
         """Run *fn* on the GUI thread and return what it returns, raising what it raised.
 
         Waits for the window, but only until the run is cancelled: a worker blocked on a GUI thread that is itself
-        waiting for the worker (a dataset load joining it) would otherwise never come back.
+        waiting for the worker (a dataset load joining it) would otherwise never come back. A call that has already
+        started when the cancel comes is waited for, and the cancel is raised once it has ended.
+
+        *adopt* shows the call the worker's thread-scoped state (its group, its column and the run's own statistics
+        stores) — what a read made on the worker's behalf must see. Pass ``False`` for a call that only asks the user
+        or reads widgets: one that opens a dialog runs a nested event loop, and every window handler that runs inside
+        it would otherwise see the run's stores in place of the window's (an edit's invalidation would clear the run's
+        cache and leave the window's stale).
         """
-        return self._run._call_gui(fn)
+        return self._run._call_gui(fn, adopt=adopt)
 
 
 class ExportRun:
@@ -331,15 +394,14 @@ class ExportRun:
             return
         self._bridge.progress.emit(-1 if value is None else int(value), -1 if maximum is None else int(maximum), text)
 
-    def _call_gui(self, fn: Callable):
+    def _call_gui(self, fn: Callable, *, adopt: bool = True, undo: Callable | None = None):
         if self._inline or threading.current_thread() is threading.main_thread():
             return fn()
-        call = _GuiCall(fn, thread_scoped.snapshot())
+        call = _GuiCall(fn, thread_scoped.snapshot() if adopt else None, undo)
         self._bridge.gui_call.emit(call)
         while not call.done.wait(_POLL_S):
             if self._cancel.is_set():
-                call.abandoned = True
-                raise ExportCancelled()
+                raise _CancelledDuringCall(call.give_up())
         if call.error is not None:
             raise call.error
         return call.result
@@ -378,7 +440,15 @@ class ExportRun:
                     out.refusal = refusal
                     return out
             ctl.checkpoint()
-            staging = self._call_gui(self._begin)
+            try:
+                # Not adopted: ``begin`` reads widgets and may show a dialog (the folder could not be made), and the
+                # run's statistics stores must not be what the window sees while that dialog's event loop runs.
+                staging = self._call_gui(self._begin, adopt=False, undo=self._safely_discard)
+            except _CancelledDuringCall as stop:
+                # Cancelled as ``begin`` ended: the staging folder it made is the discard's below. (Cancelled while it
+                # ran, the GUI thread discards it when it ends: ``undo``.)
+                staging = stop.result if isinstance(stop.result, Path) else None
+                raise
             if staging is None:
                 out.aborted = True
                 return out

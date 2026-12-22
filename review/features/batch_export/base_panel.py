@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from review.data.metric_labels import spread_label
 
+import copy
 import csv
 import re
 
@@ -447,6 +448,9 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         #: The destinations this run is writing to, or ``None`` between runs.
         #: See :meth:`_destinations` for why it is a snapshot.
         self._run_dests: frozenset | None = None
+        #: The style this run's figures are drawn with, read once when it starts (:meth:`_figure_style`), or ``None``
+        #: between runs.
+        self._run_style: dict | None = None
         #: The run in flight (``_run.ExportRun``) and the handle its worker reaches progress, cancel and the GUI thread
         #: through, or ``None`` between runs. See ``_run_mixin``.
         self._export_run = None
@@ -2548,7 +2552,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         # ``_aw_force_*log`` before the shared ``x_log``, and it reads limits
         # only from what it is handed. See ``_panels``.
         pin_scales(self._axes_pairs(fig, spec), spec, x_keys=self._X_PANELS)
-        prefs = spec.prefs_overlay(self._batch_style(),
+        prefs = spec.prefs_overlay(self._figure_style(),
                                    spec.drawn_keys(), x_keys=self._X_PANELS)
 
         spool = self._spool
@@ -2755,9 +2759,11 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         return out
 
     def _groups_for_export(self) -> list[BarGroup]:
-        if self._use_sidebar_groups:
-            return self._groups_from_rep_sets()
-        return list(self._groups)
+        """The export groups, as **copies**: a run's jobs are these, and the group editors (and the replicate sets
+        behind sidebar groups) are edited in place while the run draws on its worker. Shared, a well taken out of a
+        group mid-run left that group's later figures without it — or, taken out of the group in hand, with no data."""
+        groups = self._groups_from_rep_sets() if self._use_sidebar_groups else self._groups
+        return copy.deepcopy(list(groups))
 
     def _run_batch(self) -> None:
         if self._run_is_refused():

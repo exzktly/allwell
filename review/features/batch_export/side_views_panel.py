@@ -34,9 +34,12 @@ or not at all. A run in which every group was skipped (every field holds one pla
 is written on its own into the output folder, so the fields it skipped are still listed.
 
 **The run's cost.** One field is a decode of every plane, a percentile over the stack and a figure: a second or more at 11 x 2048².
-The run stays on the GUI thread, as every Batch Export mode does, and lets the window repaint and says which field it is drawing after
-every field (not only between groups), so a group of a hundred fields is not a frozen window. The fields of each well are listed once
-per run: the count that decides whether to ask first (:meth:`figure_count`) keeps its listing for the run to use.
+The run is on Batch Export's worker thread (``_run.ExportRun``), as every mode's is, so the window stays live while it draws. The
+prepare step lists every well's fields on the worker (:meth:`figure_count`, which keeps each listing for the run to use) and, above
+:data:`CONFIRM_ABOVE` figures, asks whether to go on through ``ctl.gui`` — the one dialog, on the GUI thread, made without the run's
+thread-scoped state. The progress bar then counts figures (``ctl.use_units``), and before every field ``ctl.tick`` names the field
+and moves the bar, which is also where a cancel lands: the listing stops between wells, and a run stops before the next field, after
+the one in hand is written (``BatchExportPanel._save_figure``'s checkpoint).
 
 Image Browser is a removable feature and this module is imported by Batch Export, so everything it takes from the page's side comes
 through ``review.core`` and ``review.data``, never from ``review.features.image_browser``.
@@ -170,7 +173,9 @@ class SideViewsBatchExportPanel(BatchExportPanel):
             """On the worker: list every well (the count needs each one's fields), ask first when it is a lot, and
             make the progress bar count figures."""
             n = self.figure_count(groups, channel, ctl)
-            if n > CONFIRM_ABOVE and not ctl.gui(lambda: self._ask_to_go_on(n)):
+            # Not adopted: the question runs a nested event loop, and the window's handlers inside it must see the
+            # window's statistics stores, not the run's (``RunControl.gui``).
+            if n > CONFIRM_ABOVE and not ctl.gui(lambda: self._ask_to_go_on(n), adopt=False):
                 return ABORT
             ctl.use_units(n)
             return None

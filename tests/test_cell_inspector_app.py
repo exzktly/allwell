@@ -1575,3 +1575,19 @@ def test_a_stage_reload_after_a_gap_step_clears_the_gap_line(world, monkeypatch)
     _until(world, lambda: card._drawn is not None and card.message.isHidden(), "cell 1 read again")
     assert "No cell at t 1." not in _texts(card)
     assert card.track_label.text() == "Frame 1 of 3"                         # the stepper is back on the cell on show
+
+
+def test_a_strided_run_s_cell_is_read_on_the_raw_planes_it_was_measured_on(world):
+    """A run with a stride of 2 wrote labels for the planes it measured (acquisition indices 0, 2 and 4) beside a raw member of all
+    five: the Raw Stage reads the raw member's pages at those planes, whose discs hold 10, 30 and 50. Wrong implementations: the
+    figure refused as "does not match" because three pages are not five (what the inspector did), or the raw pages 0, 1 and 2."""
+    from pipeline.zstack import write_stack
+    from review.data import image_discovery as D
+    from review.features.cell_inspector.collect import read_cell
+
+    write_stack(world.mask_path, _labels()[[0, 2, 4]], z_step_um=4.0, plane_indices=[0, 2, 4])
+    D.invalidate_decode_cache()
+    data = read_cell(world.ctx, CELL, "gfp", stage="raw", lut=None)
+    assert not isinstance(data, str), data
+    assert data.plane_numbers == (1, 3, 5) and data.intensity.shape[0] == 3
+    assert [float(data.intensity[k][data.mask[k]].max()) for k in (1, 2)] == [30.0, 50.0]

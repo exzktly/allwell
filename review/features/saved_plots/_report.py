@@ -15,6 +15,7 @@ from pathlib import Path
 from collections.abc import Callable, Iterable
 
 from ui import theme
+from widgets.rc_lock import rc_overrides
 
 # Letter page in inches.
 _PAGE_W, _PAGE_H = 8.5, 11.0
@@ -34,7 +35,8 @@ def _cover_page(pdf, *, dataset_name: str, count: int) -> None:
     sub.append("Generated " + datetime.now().strftime("%Y-%m-%d %H:%M"))
     fig.text(0.5, 0.55, "\n".join(sub), ha="center", va="top", fontsize=theme.ReportType.subtitle,
              color=theme.CPub.text, linespacing=1.6)
-    pdf.savefig(fig)
+    with rc_overrides():
+        pdf.savefig(fig)
 
 
 class _Flow:
@@ -108,7 +110,8 @@ class _Flow:
 
     def close(self) -> None:
         if self.fig is not None:
-            self.pdf.savefig(self.fig)
+            with rc_overrides():
+                self.pdf.savefig(self.fig)
             self.fig = None
 
 
@@ -209,7 +212,8 @@ def _plot_page(pdf, rec, *, image_path: Path | None, summary: str,
                  ha="left", va="top", fontsize=theme.PlotType.small, family="monospace",
                  color=theme.CPub.text, linespacing=1.4)
 
-    pdf.savefig(fig)
+    with rc_overrides():
+        pdf.savefig(fig)
 
 
 def build_saved_plots_report(

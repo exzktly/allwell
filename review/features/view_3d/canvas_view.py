@@ -50,6 +50,7 @@ class VolumeCanvas:
         self._volume = None
         self._mesh = None
         self._labels = None
+        self._drawn = frozenset()
         self._face_label = None
         self._press = None
         self._t0 = None
@@ -89,6 +90,7 @@ class VolumeCanvas:
             self._mesh.attach(self._shading)
             self._follow_light()
         self._labels = prepared.labels
+        self._drawn = frozenset(meshes.drawn) if meshes is not None else frozenset()
         self.set_scale(scale)
         self.set_show(show)
         if keep_angle:
@@ -103,6 +105,7 @@ class VolumeCanvas:
                 visual.parent = None
         self._volume = self._mesh = self._shading = None
         self._labels = self._face_label = None
+        self._drawn = frozenset()
 
     def _follow_light(self, _event=None) -> None:
         if self._shading is not None:
@@ -186,13 +189,15 @@ class VolumeCanvas:
 
     def pick(self, x: float, y: float) -> int | None:
         """The cell under canvas pixel (*x*, *y*): a ray from the eye through it, cast through the label volume on the CPU
-        (``volume_compute.first_label_along``), nearest the eye first. ``None`` with no label volume, or when it meets no cell."""
+        (``volume_compute.first_label_along``), nearest the eye first, through the cells whose surfaces are drawn only: a cell
+        gating left out or the face budget had no room for is not on the screen, so a click passes through it. ``None`` with no
+        label volume, or when it meets no drawn cell."""
         if self._labels is None or self._volume is None:
             return None
         tr = self._volume.get_transform(map_from="canvas", map_to="visual")
         near = tr.map([x, y, -1.0, 1.0])
         far = tr.map([x, y, 1.0, 1.0])
-        return vc.first_label_along(self._labels, near[:3] / near[3], far[:3] / far[3])
+        return vc.first_label_along(self._labels, near[:3] / near[3], far[:3] / far[3], allowed=self._drawn)
 
     def project(self, point) -> tuple[float, float]:
         """Canvas pixel of voxel *point* ``(x, y, z)`` (for the GL lane's synthesised click)."""

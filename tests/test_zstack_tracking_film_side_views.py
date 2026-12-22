@@ -131,6 +131,57 @@ def test_the_cell_is_outlined_in_the_strips_where_it_lies_in_z(qtbot, tmp_path):
     assert [int(v) for v in column] == [frame.nucleus_id if abs(p - z) <= Z_HALF else 0 for p in range(len(CUT))]
 
 
+def test_a_strided_run_s_labels_are_placed_on_the_planes_it_measured(qtbot, tmp_path, monkeypatch):
+    """A whole-volume run with a stride of 2 measured pages 0, 2 and 4 of the five-page member (acquisition planes 1, 5 and 9): its
+    label stack is three pages. ``read_window`` places them on the window's pages 0, 2 and 4 and leaves 1 and 3 empty. Wrong
+    implementations: labels dropped because three pages are not five (what the film did), or laid on pages 0, 1 and 2. Labels
+    naming a plane the member does not hold are not placed, and the window says so."""
+    from review.data import volume_mask
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    frame = _on_show(viewer)
+    channel, side = viewer._channel_name(), viewer._side
+    whole = _film_side.read_window(ctx, {}, "A01", frame, channel, "Raw", side)
+    assert whole.labels is not None and whole.labels[[1, 3]].any(), "the cell must lie on an unmeasured page for the test to see it"
+    real = volume_mask.label_stack
+    measured = [0, 2, 4]
+    claimed = {"planes": tuple(CUT[k] for k in measured)}
+
+    def strided(*args):
+        labels, _planes = real(*args)
+        return labels[measured], claimed["planes"]
+
+    monkeypatch.setattr(volume_mask, "label_stack", strided)
+    window = _film_side.read_window(ctx, {}, "A01", frame, channel, "Raw", side)
+    assert window.stack.shape == whole.stack.shape and window.labels.shape == whole.labels.shape
+    assert np.array_equal(window.labels[measured], whole.labels[measured])
+    assert not window.labels[[1, 3]].any(), "a plane the run did not measure carries no cell"
+    assert window.labels_note == "" and window.note == ""
+    claimed["planes"] = (CUT[0], CUT[2], CUT[4] + 2)                                  # a plane the member does not hold
+    refused = _film_side.read_window(ctx, {}, "A01", frame, channel, "Raw", side)
+    assert refused.labels is None and refused.labels_note == sv.LABELS_UNPLACED and sv.LABELS_UNPLACED in refused.note
+
+
+def test_a_corrected_stack_of_the_measured_planes_only_is_said_as_such(qtbot, tmp_path, monkeypatch):
+    """The run kept a corrected stack of three planes beside a five-page raw member (a stride): the strips are the raw planes, and
+    the note says the corrected stack holds the measured planes only, not that the run kept none."""
+    from review.data.image_repository import ImageRepository
+
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    frame = _on_show(viewer)
+    corrected = object()
+    real_ref, real_count = _film_side._ref, ImageRepository.page_count
+    monkeypatch.setattr(_film_side, "_ref", lambda *a, tophat, **kw: corrected if tophat else real_ref(*a, tophat=tophat, **kw))
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda ref: 3 if ref is corrected else real_count(ref)))
+    window = _film_side.read_window(ctx, {}, "A01", frame, viewer._channel_name(), "Corrected", viewer._side)
+    assert window.raw_note and window.partial and window.stack.shape[0] == len(CUT)
+    assert window.note == sv.RAW_STRIPS_MEASURED
+
+
 def test_an_uneven_cut_draws_no_strips_and_says_why_without_reading(qtbot, tmp_path, monkeypatch):
     ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=UNEVEN)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)

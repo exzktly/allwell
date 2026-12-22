@@ -538,7 +538,7 @@ def gate_tally(ctx, data, on_well=None, *, scatter_gates: bool = True,
             per_well.append((well, frame, df_included_mask(frame, except_layers=skipped).to_numpy()))
     if on_well is not None:
         on_well(total, total)
-    return cg.tally(per_well, unread, fields, sizes)
+    return cg.tally(per_well, unread, fields, sizes, volume_column=str(getattr(data, "volume_column", "") or "") or None)
 
 
 def _excluded_fields(ctx, data) -> frozenset:

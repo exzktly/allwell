@@ -62,6 +62,10 @@ class CellData:
     note: str = ""                         # said under the picture (e.g. the strips are raw planes)
     window: tuple[float, float] = (0.0, 1.0)
     window_rule: str = ""                  # ``cell_crop.SHARED_WINDOW`` / ``AUTO_WINDOW``
+    # the acquired stack's plane count, the total ``plane_numbers`` count against: ``depth`` when the files hold every plane,
+    # the acquisition record's ``z_planes`` when they hold a cut (``dataset_dims.source_planes``), ``None`` when that is not
+    # recorded. Not ``depth`` for a cut: "planes 9–11 of 7" printed acquisition numbers against the stored page count
+    total_planes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -243,7 +247,8 @@ def measurement_rows(data: CellData, areas: PlaneAreas) -> list[tuple[str, str]]
     if extent is not None:
         # the span is read from the run's own label volume: it is shown only when it agrees with the run's count
         if span is not None and not areas.skipped and span[1] - span[0] + 1 == int(extent):
-            rows.append(("Planes", f"{span[0]}–{span[1]} of {data.depth}"))
+            of = f" of {data.total_planes}" if data.total_planes else ""
+            rows.append(("Planes", f"{span[0]}–{span[1]}{of}"))
         else:
             rows.append(("Planes", f"{int(extent)} of {data.depth}"))
     centroid = centroid_row(row)
@@ -271,10 +276,18 @@ def centroid_row(row: dict) -> tuple[str, str] | None:
 
 def centre_note(data: CellData) -> str:
     """Where the XY cut is, said apart from the run's values because the viewer chose it: ``XY cut on plane 5, the centre of
-    the mask drawn.``; ``""`` when the page is not one of the stack's."""
-    if 0 <= data.centre_page < len(data.plane_numbers):
-        return CENTRE_NOTE.format(plane=data.plane_numbers[data.centre_page])
-    return ""
+    the mask drawn.``; ``""`` when the page is not one of the stack's. The centre is the rounded mean plane of the cell's voxels,
+    which can be a plane the cell skips: the XY outline is then empty, and the note says so in the words the Cell Browser and
+    the Scatter popup use (``cell_crop.NO_CENTRE_PIXELS_NOTE``), rather than leaving an empty cut to read as a missing cell."""
+    from review.data.cell_crop import NO_CENTRE_PIXELS_NOTE
+
+    if not 0 <= data.centre_page < len(data.plane_numbers):
+        return ""
+    note = CENTRE_NOTE.format(plane=data.plane_numbers[data.centre_page])
+    mask = np.asarray(data.mask)
+    if mask.ndim == 3 and data.centre_page < mask.shape[0] and not mask[data.centre_page].any():
+        note = f"{note} {NO_CENTRE_PIXELS_NOTE}"
+    return note
 
 
 CENTROID = "Centroid (Z)"

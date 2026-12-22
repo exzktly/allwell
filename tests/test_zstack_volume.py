@@ -107,6 +107,60 @@ def test_missing_z_step_falls_back_and_records_it(monkeypatch):
     assert plan_volume(_args(z_volume_method="3d", z_step_um=0.4, pixel_size_um=0.5), None, depth=11).volume_method == "3d"
 
 
+def test_a_known_z_step_with_no_depth_falls_back_naming_the_depth_not_the_step(monkeypatch):
+    """The step is stated (0.5 µm) but neither a depth nor a record that holds one is: the measured planes cannot be named, so the
+    fallback says the depth, never "no Z step". A Z range the depth cannot hold says the range."""
+    monkeypatch.setattr(zstack_volume, "BUILT_3D", frozenset({"classical_threshold"}))
+    no_depth = _record(step=0.5, planes=None)
+    plan = plan_volume(_args(z_volume_method="3d"), no_depth, depth=None)
+    assert plan.fallbacks == ({"option": "volume_method", "asked": "3d", "used": "linked",
+                               "reason": "the stack depth could not be read"},)
+    assert zstack_volume.fallback_sentence(plan.fallbacks[0], "classical_threshold") == (
+        "volume_method: 3d asked, linked used (the stack depth could not be read).")
+    assert plan_volume(_args(z_volume_method="3d"), no_depth, depth=5).fallbacks == ()
+    refused = plan_volume(_args(z_volume_method="3d", z_range_index="20:30"), _record(step=0.5), depth=11)
+    assert refused.fallbacks[0]["reason"] == "the Z range does not fit the stack"
+
+
+def _nanowell_args(**kw) -> SimpleNamespace:
+    return _args(**{"segmentation_method": "cellpose", "nanowell_format": "100um", "nanowell_pixel_size_um": None, **kw})
+
+
+def test_a_nanowell_volume_run_takes_the_pixel_size_its_tiles_are_placed_with():
+    """A described grid with no record (``--nanowell_pixel_size_um`` 0.325, a typed Z step) has a pixel size: 3-D, not a fall back
+    for "no pixel size". With a record, the record's 0.5 is the size, and a typed ``--pixel_size_um`` 0.65 is not used but said."""
+    loose = plan_volume(_nanowell_args(z_step_um=1.0, nanowell_pixel_size_um=0.325, z_volume_method="3d"), None, depth=5)
+    assert (loose.volume_method, loose.fallbacks, loose.scale) == ("3d", (), VolumeScale(1.0, 0.325, 0.325))
+    plan = plan_volume(_nanowell_args(pixel_size_um=0.65, nanowell_pixel_size_um=0.325), _record(step=1.0, pixel=0.5), depth=11)
+    assert plan.scale == VolumeScale(1.0, 0.5, 0.5)
+    assert plan.fallbacks == ({"option": "pixel_size_um", "asked": 0.65, "used": 0.5,
+                               "reason": zstack_volume.NANOWELL_PIXEL_SIZE},)
+    assert zstack_volume.fallback_sentence(plan.fallbacks[0], "cellpose") == (
+        "The nanowell run measures at its tiles' pixel size, 0.5 µm, not the 0.65 µm entered as the pixel size: its areas, "
+        "volumes and 3-D segmentation all use the one size.")
+    same = plan_volume(_nanowell_args(pixel_size_um=0.5), _record(step=1.0, pixel=0.5), depth=11)
+    assert same.fallbacks == (), "a typed size equal to the one used is not a disagreement"
+    # Any other run keeps the typed size, as before.
+    assert plan_volume(_args(pixel_size_um=0.65), _record(step=1.0, pixel=0.5), depth=11).scale.x_um == 0.65
+
+
+def test_resolving_a_nanowell_plan_writes_the_size_it_measures_at_onto_the_arguments(tmp_path):
+    write_record(tmp_path, _record(step=1.0, pixel=0.5))      # the record lives in the dataset's own `in` folder
+    args = _nanowell_args(pixel_size_um=0.65)
+    plan, sentences = zstack_volume.resolve_volume_plan_with_notes(args, tmp_path / "in")
+    assert args.pixel_size_um == 0.5 == plan.scale.x_um
+    assert any("not the 0.65 µm entered" in sentence for sentence in sentences)
+
+
+def test_at_pixel_size_sets_the_xy_scale_and_the_anisotropy_it_gives():
+    plan = zstack_volume.VolumePlan("3d", None, VolumeScale(2.0, 0.65, 0.65), z_index_um=1.0)
+    moved = zstack_volume.at_pixel_size(plan, 0.5)
+    assert moved.scale == VolumeScale(2.0, 0.5, 0.5) and moved.scale.anisotropy == 4.0 and moved.z_index_um == 1.0
+    assert zstack_volume.at_pixel_size(plan, 0.65) is plan and zstack_volume.at_pixel_size(plan, None) is plan
+    unscaled = zstack_volume.VolumePlan("linked", None, VolumeScale(2.0, None, None))
+    assert zstack_volume.at_pixel_size(unscaled, 0.5) is unscaled, "a run measuring in voxels names its columns so for every row"
+
+
 def test_an_engine_with_no_3d_path_is_planned_as_linked_and_says_nothing():
     for engine in ("stardist_nuclei",):
         plan = plan_volume(_args(segmentation_method=engine), None, depth=11)

@@ -100,7 +100,11 @@ class FrameBar(QWidget):
         self.jump_row.setObjectName(JUMP_ROW_NAME)
         # Its ⋯ is held at the control height like the jumps: inline on the frame bar's one row (inspector folded) a taller
         # ⋯ would make the row taller and take its height from the pictures.
-        fit_square(self.jump_row.more)
+        # It is held at the control height only, never at a square's width: in DejaVu Sans the three jumps and a 26 px ⋯ are
+        # 269 px, 5 px more than the 264 px the 280 px inspector footer's line has, and the layout then squeezed *Orphans* below
+        # its own text. The ⋯'s own 21 px is what the row measures and what it is given.
+        self.jump_row.more.setProperty("editorSquare", True)
+        fit_control(self.jump_row.more)
         self._store = MappingStore({"auto_advance": False})
         self._binder = Binder(self._store)
         self.auto_switch, adapter = build_control(AUTO_ADVANCE, self.jump_row, store=self._store)

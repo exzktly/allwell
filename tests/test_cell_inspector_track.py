@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 
 # The tracking feature is removable (``tests/test_track_feature_removable.py``): without it this file has nothing to test.
-collect = pytest.importorskip("review.features.tracking.collect")
-controller = pytest.importorskip("review.features.tracking.controller")
+collect = pytest.importorskip("review.features.tracking.collect", reason="the Tracking feature is not in this build")
+controller = pytest.importorskip("review.features.tracking.controller", reason="the Tracking feature is not in this build")
 
 
 def _cells(rows):

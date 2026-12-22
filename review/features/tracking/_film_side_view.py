@@ -31,10 +31,16 @@ from review.domain import side_views as sv
 from review.features.tracking import _film_side, film_compute
 from ui import theme
 from ui.controls import spec as k
+from ui.controls.build import fit_to_row
 from ui.controls.spec import ControlSpec, Option
 from widgets.flow_layout import FlowLayout
 
 _logger = logging.getLogger("review")
+
+#: The fewest characters *Side views show*'s pop-up is sized for. The caption beside it is a long one and the unfolded Duo's sheet is
+#: 374 px, so the usual eight (``ui.controls.build.ROW_COMBO_CHARS``) left the pair 4 px too wide; the choice takes the rest of the row
+#: whenever the row has it.
+MODE_COMBO_CHARS = 5
 
 #: How many frames' windows are kept (each about 2 MB at the film's window): the frames either side of the one on show, and some more.
 WINDOW_CACHE_MAX = 16
@@ -174,6 +180,10 @@ class SideViews:
         bound = render_rows(_Rows(viewer, row_host, flow), SPECS, self.binder, registry=viewer.ctx.widgets)
         self.box = bound["film_side_views"].widget
         self.combo = bound["film_side_mode"].widget
+        # The choice gives way to its row (shortened with an ellipsis) rather than holding the row, and so the Detail tab of a
+        # phone's Controls sheet, as wide as *Max over the shown region* and its caption together (518 px in a 374 px sheet).
+        fit_to_row(self.combo)
+        self.combo.setMinimumContentsLength(MODE_COMBO_CHARS)
         lay.addWidget(row_host)
         self.note = QLabel(sv.PHONE_NOTE, section)
         self.note.setWordWrap(True)

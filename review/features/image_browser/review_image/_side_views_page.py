@@ -33,6 +33,7 @@ from review.features.image_browser.review_image.collect import (
 )
 from review.domain.z_view import ZRead  # noqa: F401  (the stack is read page by page through the decode door)
 from ui import buttons
+from widgets.canvas import set_hosted_visible
 
 _logger = logging.getLogger("review")
 
@@ -70,7 +71,7 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
 
     from review.domain.side_views import MODES
     from widgets import form_registry
-    from widgets.canvas import make_canvas
+    from widgets.canvas import make_canvas, scroll_host
     from ui.controls.build import render_band
     from widgets.labeled_combo import unlabelled
 
@@ -100,8 +101,7 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
 
     fig = Figure()
     canvas = make_canvas(fig, parent)
-    canvas.hide()
-    inner_layout.insertWidget(inner_layout.indexOf(image_canvas), canvas, 1)
+    inner_layout.insertWidget(inner_layout.indexOf(image_canvas), scroll_host(canvas, parent), 1)
     reg.register(CANVAS_KEY, canvas)
 
     reg.register(ITEM_KEYS[0], mode_item)
@@ -186,7 +186,7 @@ def set_shown(ctx, on: bool) -> None:
             item.setVisible(on)
     canvas = reg.get_or_none(CANVAS_KEY)
     if canvas is not None and shiboken6.isValid(canvas):
-        canvas.setVisible(on)
+        set_hosted_visible(canvas, on)
     image = ctx.runtime.review_image.canvas
     if image is not None and shiboken6.isValid(image):
         image.setVisible(not on)
@@ -465,6 +465,7 @@ def _follow(ctx, sel, labels, mask2d) -> None:
 def redraw(ctx) -> dict | None:
     """Draw the side-views figure from the page's current image and state, and say it on the status line. Returns what the
     figure drew (``review.core.side_views_figure.draw_side_views``), ``None`` when side views are off or there is nothing to draw."""
+    from review.core.side_views_canvas import hold_readable
     from review.core.side_views_figure import draw_side_views
 
     ri = ctx.state.review_image
@@ -476,6 +477,7 @@ def redraw(ctx) -> dict | None:
     if made is None:
         return None
     inp, region = made
+    hold_readable(canvas, inp, region)
     fig = canvas.figure
     drawn = draw_side_views(fig, inp, region)
     canvas.draw_idle()

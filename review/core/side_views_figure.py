@@ -147,6 +147,25 @@ def fitted_height(width_px: float, region: sv.Region, depth: int, aspect: float 
     return int(math.ceil(top + height + _PAD))
 
 
+#: The figure is held at the least height a figure this share as wide would need (:func:`readable_height`). A figure is laid out
+#: from the room it is given, and one a screen leaves too little height is drawn at that height: an XY image a ninth of its width.
+#: Half the width is where the image with its YZ strip beside it (the desk form) is still about a third of the figure.
+READABLE_XY_SHARE = 0.5
+
+#: The same for a phone's form (the XZ strip under the image, no YZ): the image has the figure's whole width, so a third of it is as
+#: readable, and a phone held upright, whose room is as short as a screen's third, is not given a floor taller than that room.
+READABLE_XY_SHARE_PHONE = 0.35
+
+
+def readable_height(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
+                    phone: bool, dpi: float, plane_numbers=None) -> int:
+    """The least height, in pixels, of a figure *width_px* wide: :func:`fitted_height` of a figure :data:`READABLE_XY_SHARE`
+    (:data:`READABLE_XY_SHARE_PHONE` in a phone's form) as wide. A surface that can scroll holds its figure to this, so a short
+    screen scrolls to the strips rather than squeezing the image."""
+    share = READABLE_XY_SHARE_PHONE if phone else READABLE_XY_SHARE
+    return fitted_height(width_px * share, region, depth, aspect, um_per_plane, phone, dpi, plane_numbers)
+
+
 def xy_width(width_px: float, region: sv.Region, depth: int, aspect: float | None, um_per_plane: float | None,
              phone: bool, dpi: float, plane_numbers=None) -> float:
     """The width, in pixels, the XY image is drawn at in a figure *width_px* wide (at the height :func:`fitted_height` gives)."""

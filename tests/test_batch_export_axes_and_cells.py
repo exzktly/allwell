@@ -599,6 +599,7 @@ class _SaveStub:
     _on_gui_thread = BatchExportPanel._on_gui_thread
     _run_ctl = None          # no run in flight: the capture is read directly
     _batch_style = BatchExportPanel._batch_style
+    _figure_style = BatchExportPanel._figure_style
     _PANELS = (Panel("plot", "Plot"),)
     _X_PANELS = None
 

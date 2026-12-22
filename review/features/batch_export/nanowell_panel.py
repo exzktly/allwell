@@ -21,6 +21,7 @@ control, so the panel offers no fold-change or spread controls.
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 from pathlib import Path
@@ -349,7 +350,11 @@ class NanowellBatchExportPanel(BatchExportPanel):
                 "baseline_moving": nw.baseline_moving if nw.baseline_moving >= 2 else 0,
                 "fmt": self._out.fmt, "channel": self._ctx.state.channel.active_channel,
                 "thresholds": self._thresholds()[0], "subset": (subset := self._subset()),
-                "subset_label": self._subset_name(subset)}
+                "subset_label": self._subset_name(subset),
+                # The page's settings a figure is drawn with, read here with the rest so that an edit made on the page
+                # (or in Cell Gating) while the run draws reaches none of its figures.
+                "sizes": copy.deepcopy(_size_rule(self._ctx)), "drawing": _distribution_style_of(self._ctx),
+                "swarm_spacing": _swarm_spacing_of(self._ctx)}
 
     def _read(self, baseline: str, wells) -> tuple | Refusal:
         """``(data, metrics, gate_note)`` for the open dataset's *wells* at *baseline*, or the :class:`Refusal` saying why
@@ -469,7 +474,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
         safe = unique_export_stem("nanowell_" + re.sub(r"[^A-Za-z0-9_\-]", "_", grp.name), used_stems)
         view, fmt = settings["view"], settings["fmt"]
         wells = [w for members in groups.values() for w in members]
-        tables, labels = [], _metric_labels(_size_rule(self._ctx), _volume_of(data))   # the loaded data names the unit
+        tables, labels = [], _metric_labels(settings["sizes"], _volume_of(data))   # the loaded data names the unit
         for metric in settings["metrics"]:
             drawn, channel, note = _resolve_metric(view, metric, settings["channel"], data.channels, dataset_is_volume(self._ctx))
             note = " ".join(filter(None, [note, settings.get("gate_note", "")]))
@@ -489,7 +494,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
                         _render_message(fig, f"{well} has no timepoint {shown}: it was not imaged then, so there "
                                              "is no map to draw.", gid="nw-array-missing")
                     else:
-                        drawing = _distribution_style_of(self._ctx)
+                        drawing = settings["drawing"]
                         _draw_view(fig, view, metrics, data, groups=groups, metric=drawn, channel=channel,
                                    axis=settings["axis"], timepoint=self._timepoint_for(data, wells, settings),
                                    control="", baseline=settings["baseline"], cohort=settings["cohort"],
@@ -499,9 +504,9 @@ class NanowellBatchExportPanel(BatchExportPanel):
                                    note=note, tableless=tableless, responding_above=cut,
                                    subset=settings["subset"], subset_label=settings.get("subset_label", ""),
                                    names=_well_names(self._ctx, wells),
-                                   swarm_spacing=_swarm_spacing_of(self._ctx), sizes=_size_rule(self._ctx),
+                                   swarm_spacing=settings["swarm_spacing"], sizes=settings["sizes"],
                                    dist_style=drawing.style, violin_smooth=drawing.smooth,
-                                   hist_bins=drawing.bins, hist_log=_y_axis_is_log(self._batch_style(), 1))
+                                   hist_bins=drawing.bins, hist_log=_y_axis_is_log(self._figure_style(), 1))
                     self._figure_view = {"view": view, "metric": drawn, "axis": settings["axis"],
                                          "baseline": settings["baseline"], "cohort": settings["cohort"],
                                          "moving": settings["moving"],

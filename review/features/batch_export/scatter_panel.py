@@ -591,7 +591,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         density_on, x_log, y_log = opts.density, opts.xlog, opts.ylog
         color_by_tp, show_gates = opts.color_tp, opts.gates
         separate = opts.layout == "separate"
-        prefs = self._batch_style()
+        prefs = self._figure_style()
         marker_size = float(prefs.get("marker_size", 5.0) or 5.0)
         ink = theme.Colors.text_secondary
 

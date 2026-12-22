@@ -725,7 +725,7 @@ class BarBatchExportPanel(BatchExportPanel):
         from review.core.plot_style import y_axis_is_log
 
         idx = fig.axes.index(ax_mean) + 1 if ax_mean in fig.axes else 1
-        return y_axis_is_log(self._batch_style(), idx)
+        return y_axis_is_log(self._figure_style(), idx)
 
     def _display_choice(self) -> tuple[str, float, int]:
         """The mean panel's display as the panel's controls set it: ``(mode, violin bandwidth, histogram bins)``, the

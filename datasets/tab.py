@@ -644,7 +644,7 @@ class DatasetsTab(QWidget):
     def _open_in_analyze(
         self, dataset_root: str, pipeline_info: dict | None = None,
         *, incremental: bool = False, force_wells: list[str] | None = None,
-        only_wells: list[str] | None = None,
+        only_wells: list[str] | None = None, settings_source: str = "",
     ) -> None:
         """Hand a folder to the Analyze pane.
 
@@ -655,12 +655,15 @@ class DatasetsTab(QWidget):
         partial run's missing FOV-groups rather than skipping wells that
         already have output. *only_wells* limits that run to the wells that
         need it; ``None`` hands over no subset, and the field is cleared.
+        *settings_source* names where *pipeline_info* came from when it is not
+        the dataset's own ``pipeline_info.json`` (``the sample “CHO nuclei”``),
+        so the arrival message does not claim it did.
         """
         if self._on_open_in_analyze is not None and dataset_root:
             self._on_open_in_analyze(
                 Path(dataset_root), pipeline_info or {}, incremental=incremental,
                 force_wells=list(force_wells or []),
-                only_wells=list(only_wells or []))
+                only_wells=list(only_wells or []), settings_source=settings_source)
 
     def shutdown(self) -> None:
         """Stop any running feature workers (called on app close)."""

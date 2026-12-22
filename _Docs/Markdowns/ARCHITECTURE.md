@@ -23511,6 +23511,14 @@ handed over — a remote nanowell *Re-run wells*, handed over with Incremental
 off because such a run refuses it, would get it back from a completion run's
 sidecar (`tests/test_only_wells_handoff.py`).
 
+**A handoff says where its settings came from.** The dashboard's arrival message names the dataset's
+`pipeline_info.json` as the source of the settings it applied. A caller that made the settings itself passes
+`settings_source` (`DatasetsTab._open_in_analyze` → `AllWellApp._open_dataset_in_analyze` →
+`_announce_analyze_handoff`), a phrase such as `the sample “CHO nuclei”`, and the message reads "settings filled
+from …" instead. With no settings applied it says they were not loaded, whatever source was named
+(`tests/test_handoff_settings_source.py`). The Z volume method and scale of an applied setting reach the form
+only when the input folder's scan answers (`_z_reapply_restore`), so a reader of the form waits for it.
+
 **A remote run needs telling twice.** The flag on the remote command line is not
 enough on its own, because the client decides what to upload before the remote
 sees anything. `remote_staging._plan_staging` computes the done-set from the

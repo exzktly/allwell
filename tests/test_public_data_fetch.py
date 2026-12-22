@@ -249,11 +249,18 @@ def test_a_volume_that_cannot_be_asked_is_not_refused(cache, monkeypatch):
 
 # ── two downloads at once ────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_a_second_fetch_waits_for_the_first_and_takes_its_archive(cache):
+def test_a_second_fetch_waits_for_the_first_and_takes_its_archive(cache, monkeypatch):
+    monkeypatch.setattr(public_data, "_sha256_of", lambda path: pytest.fail("the first one's archive was hashed again"))
     lock = (cache / "set.zip.lock").open("ab")
     assert public_data._try_lock(lock)
     host, got = Host(), []
-    worker = threading.Thread(target=lambda: got.append(fetch(cache, host)), daemon=True)
+    def ask():
+        try:
+            got.append(fetch(cache, host))
+        except pytest.fail.Exception as failed:
+            got.append(str(failed))
+
+    worker = threading.Thread(target=ask, daemon=True)
     worker.start()
     time.sleep(0.2)
     assert not got and host.requests == [], "it did not wait for the lock"

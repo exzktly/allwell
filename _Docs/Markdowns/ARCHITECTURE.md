@@ -16097,6 +16097,14 @@ timepoint, `owner`, `fused`, `identity`, the `ROW_FLAGS` and `gate`) is read *at
 canonical form and the one place a condition is refused (an unknown field, an op the field cannot take, a range
 upside down, a fractional bound on a whole-number field, a tile condition with no tile).
 
+**The default** (`subset_compute.DEFAULT`): `ring` ≤ 21 and `n0` ≥ 6, the count read at the page's Baseline. It is
+`NanowellState.subset`'s own default, so everything that reads the page's Subset starts from it: the page, the Scatter
+Plot's nanowells, Batch Export. Only an empty block takes it (`state._subset_from`), which is a dataset with nothing
+saved, or Reset view; a block saved with no conditions, or before the page had a Subset, drew every nanowell and still
+does, so the default never changes a figure already made. The Subset menus list it by `DEFAULT_LABEL`; a condition added
+to it in the editor makes a custom subset. `tests/test_nanowell_default_subset.py` holds each of these. The tests' small
+plates are written with *All nanowells* saved (`test_nanowell_review_data._dataset`), since the default would empty them.
+
 **Saved subsets** (`subset_compute.clean_name` / `with_saved` / `renamed` / `saved_name_of` / `saved_from_config`,
 `NanowellState.saved_subsets`). A dataset keeps up to `MAX_SAVED` subsets by name — `name -> Subset`, in the order
 saved, each name trimmed and at most `MAX_NAME` characters — in the page's block of its
@@ -19133,7 +19141,7 @@ sets the page's scope, too.** Beside its X / Y metric pickers, each page of the 
 a **Baseline** picker under Observations: Nanowells (`scatter/_observations._scope_names`, shown and hidden with
 the metric pickers by `sync_controls`). They are the Nanowells page's two settings, not copies:
 `_populate_scope` fills them from the `nanowell.scope_choices` service (`nanowell/_plot_links.scope_choices`: every
-nanowell, each saved subset, and the page's Subset named "(not saved)" when it was built there and never saved; the
+nanowell, the default, each saved subset, and the page's Subset named "(not saved)" when it was built there and never saved; the
 two baseline rules and each timepoint of the drawn rows in time order), and a choice calls
 `nanowell.set_subset_by_name` (`set_subset` / `apply_saved_subset`) or `nanowell.set_baseline`
 (`set_page_baseline`), then redraws. **A click names a nanowell.** The per-nanowell page's interaction points are

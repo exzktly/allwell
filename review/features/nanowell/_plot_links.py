@@ -20,6 +20,8 @@ from review.features.nanowell.series_compute import BASELINES, baseline_at, base
 
 #: The Subset choice that keeps every nanowell.
 ALL_NANOWELLS = ""
+#: The Subset choice for the one a dataset opens with (``subset_compute.DEFAULT``).
+DEFAULT_NANOWELLS = "\x00default"
 #: The Subset choice standing for a Subset built on the page and not saved under a name.
 UNSAVED = "\x00unsaved"
 #: How each baseline rule is named in a menu (the page's own Baseline control's words).
@@ -29,19 +31,22 @@ _RULE_TEXT = {"earliest": "Earliest", "first_measurable": "First measurable"}
 def scope_choices(ctx, timepoints=()) -> dict | None:
     """The page's Subset and Baseline as a plot offers them, or ``None`` when no dataset is open.
 
-    ``subsets`` is ``[(key, text)]``: every nanowell, each saved subset by name, and — when the page's Subset is one
+    ``subsets`` is ``[(key, text)]``: every nanowell, the default, each saved subset by name, and — when the page's Subset is one
     built there and not saved — that one, named as its figures name it, so the menu always shows what is drawn.
     ``subset`` is the key of the page's Subset. ``baselines`` is ``[(code, text)]``: the two rules, then each of
     *timepoints* (the plot's, in time order); ``baseline`` is the page's."""
     st = ctx.state.feature_slice("nanowell")
     if st is None:
         return None
-    subsets = [(ALL_NANOWELLS, "All nanowells")] + [(name, name) for name in st.saved_subsets]
+    subsets = [(ALL_NANOWELLS, "All nanowells"), (DEFAULT_NANOWELLS, ss.DEFAULT_LABEL)]
+    subsets += [(name, name) for name in st.saved_subsets]
     saved = ss.saved_name_of(st.saved_subsets, st.subset)
     if not st.subset.is_active():
         current = ALL_NANOWELLS
     elif saved:
         current = saved
+    elif st.subset == ss.DEFAULT:
+        current = DEFAULT_NANOWELLS
     else:
         current = UNSAVED
         subsets.append((UNSAVED, f"{st.subset.label()} (not saved)"))
@@ -61,12 +66,15 @@ def subset_label(ctx) -> str:
 
 
 def set_subset_by_name(ctx, key: str) -> bool:
-    """Make the page's Subset every nanowell (:data:`ALL_NANOWELLS`) or the subset saved as *key*; whether it is.
+    """Make the page's Subset every nanowell (:data:`ALL_NANOWELLS`) the default
+    (:data:`DEFAULT_NANOWELLS`) or the subset saved as *key*; whether it is.
     :data:`UNSAVED` changes nothing: it is the page's Subset already."""
     if key == UNSAVED:
         return True
     if key == ALL_NANOWELLS:
         return nwc.set_subset(ctx, ss.Subset())
+    if key == DEFAULT_NANOWELLS:
+        return nwc.set_subset(ctx, ss.DEFAULT)
     return nwc.apply_saved_subset(ctx, key)
 
 

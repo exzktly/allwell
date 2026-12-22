@@ -205,7 +205,7 @@ def test_reset_view_keeps_the_saved_subsets_and_resets_the_page(stub):  # noqa: 
     nw.saved_subsets = {"Singles": SINGLES, "Ring": RING}
     nw.subset = RING
     reset_scopes.reset_view(ctx)
-    assert nw.subset == ss.Subset() and nw.saved_subsets == {"Singles": SINGLES, "Ring": RING}
+    assert nw.subset == ss.DEFAULT and nw.saved_subsets == {"Singles": SINGLES, "Ring": RING}
 
 
 def test_one_subset_has_one_name():

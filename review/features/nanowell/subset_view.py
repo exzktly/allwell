@@ -105,8 +105,14 @@ def _select(combo, value) -> None:
             return
 
 
+#: The Subset list's entry for ``subset_compute.DEFAULT``.
+DEFAULT_KEY = "default"
+
+
 def preset_of(subset: ss.Subset) -> str:
-    """The combo entry *subset* is: a Starting cells preset, *any* for no subset, or custom."""
+    """The combo entry *subset* is: the default, a Starting cells preset, *any* for no subset, or custom."""
+    if subset == ss.DEFAULT:
+        return DEFAULT_KEY
     if not subset.is_active():
         return "any"
     if subset.is_starting_only():

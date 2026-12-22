@@ -496,6 +496,14 @@ class Subset:
                    block.get("match", "all")).validated()
 
 
+#: The Subset a dataset opens with until its page's settings are saved: the nanowells within 21 lattice steps of the
+#: central one that started with more than 5 cells (counts are whole, so ≥ 6), counted at the page's Baseline. The
+#: user's rule for which nanowells an analysis starts from; further conditions are added to it in the editor.
+DEFAULT = Subset((Condition("ring", "le", 21), Condition(START, "ge", 6))).validated()
+#: What the Subset menus call it.
+DEFAULT_LABEL = "Default (ring ≤21, starting cells ≥6)"
+
+
 def restore(block) -> Subset:
     """:meth:`Subset.from_config`, or no subset when the block is not one."""
     try:

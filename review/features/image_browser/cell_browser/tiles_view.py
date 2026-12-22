@@ -114,8 +114,16 @@ class _Tile(QWidget):
         return self._caption.sizeHint().height() if self._caption.isVisible() else 0
 
 
+#: What changes the font a strip tile's header wraps in: the style sheet reaching it (the ``help`` text role), the style being
+#: switched, and the font being set (touch scaling).
+_HEADER_RESIZING_EVENTS = (QEvent.Polish, QEvent.StyleChange, QEvent.FontChange)
+
+
 class StripTileWidget(_Tile):
     """The *Planes strip* tile of one cell (this module's docstring)."""
+
+    #: True while :meth:`fit_width` runs from the header's own event, which the fit itself (``setFixedWidth``) must not re-enter.
+    _fitting = False
 
     def __init__(self, ctx, desc, tile: StripTile, identity: str = "", parent=None) -> None:
         super().__init__(ctx, desc, identity, parent)
@@ -127,6 +135,9 @@ class StripTileWidget(_Tile):
         self._header = QLabel(tile.header, self)
         self._header.setProperty("textRole", "help")
         self._header.setWordWrap(True)
+        # The header's font arrives with its style sheet, and a phone's touch scaling changes it again, both after this tile
+        # has sized itself on the font it had then: the height its wrapped text needs is asked again whenever either happens.
+        self._header.installEventFilter(self)
         self._pixmaps = [rgb_to_pixmap(sq.rgb).scaled(self._square, self._square, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                          for sq in tile.squares]
         self._rects: list[QRect] = []
@@ -215,6 +226,15 @@ class StripTileWidget(_Tile):
     def _label(cls, painter: QPainter, rect: QRect, text: str, ink: str, centred: bool) -> None:
         """*text* in *ink* on a dark chip inside *rect* (so a number reads over any picture)."""
         paint_chip(painter, cls.chip_rect(painter.font(), rect, text, centred), text, ink)
+
+    def eventFilter(self, obj, ev) -> bool:  # Qt override
+        if obj is self._header and ev.type() in _HEADER_RESIZING_EVENTS and not self._fitting:
+            self._fitting = True
+            try:
+                self.fit_width(self.width() or self.natural_width())
+            finally:
+                self._fitting = False
+        return super().eventFilter(obj, ev)
 
     def event(self, ev) -> bool:  # Qt override
         if ev.type() == QEvent.ToolTip:

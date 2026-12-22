@@ -57,6 +57,18 @@ def paint_chip(painter: QPainter, chip: QRect, text: str, ink: str) -> None:
     painter.drawText(chip, Qt.AlignCenter, text)
 
 
+def paint_focus_ring(painter: QPainter, rect: QRect) -> None:
+    """Paint the focused cell's ring inside *rect*, in the theme's accent and as wide as the style sheet's ring
+    (``theme.Metrics.focus_ring``), over whatever was painted there. For a tile whose pictures fill it edge to edge (the *Side view*
+    tile), where the style sheet's border is drawn first and then covered."""
+    ink = QColor(theme.Colors.accent)
+    w = theme.Metrics.focus_ring
+    painter.fillRect(QRect(rect.left(), rect.top(), rect.width(), w), ink)
+    painter.fillRect(QRect(rect.left(), rect.bottom() - w + 1, rect.width(), w), ink)
+    painter.fillRect(QRect(rect.left(), rect.top(), w, rect.height()), ink)
+    painter.fillRect(QRect(rect.right() - w + 1, rect.top(), w, rect.height()), ink)
+
+
 class _Tile(QWidget):
     """A tile that focuses its cell when pressed, with an optional caption (the spot count) under its picture."""
 
@@ -76,6 +88,11 @@ class _Tile(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setCursor(Qt.PointingHandCursor)
         self.setObjectName("CellThumb")
+
+    @property
+    def desc(self):
+        """The cell the tile shows (what the controller rings when it is the app's focused cell)."""
+        return self._desc
 
     def set_caption(self, text: str) -> None:
         self._caption.setText(text)
@@ -274,6 +291,8 @@ class SideTileWidget(_Tile):
         fm = QFontMetrics(painter.font())
         chip = QRect(self.width() - fm.horizontalAdvance(text) - 6, top + 1, fm.horizontalAdvance(text) + 4, fm.height())
         paint_chip(painter, chip, text, theme.Colors.text_primary)
+        if self.property("focused"):
+            paint_focus_ring(painter, self.rect())
         painter.end()
 
 

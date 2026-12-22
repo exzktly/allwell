@@ -43,6 +43,7 @@ def test_thin_profile_matches_this_branch():
     assert reg.get("Statistics") is not None
     assert reg.get("Home") is not None
     assert reg.get("Segmentation") is not None
+    assert reg.get("3-D View") is not None       # Q172: every build that has the Segmentation page
     # The features thin still leaves out, so that adding one is a deliberate
     # edit here rather than a silent widening of the subset.
     for dropped in ("Multivariate", "Spatial", "Nanowells", "Tracking", "smFISH", "Review CSV",

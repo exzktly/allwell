@@ -125,6 +125,7 @@ elif (( QUICK == 0 )); then
     gated_lane "nanowell feature lane" --nanowell-features nanowell-features
     gated_lane "remote lane" --remote remote
     gated_lane "public data lane" --public-data public-data
+    gated_lane "GL lane" --gl gl
 else
     step "fast lane"
     echo "   skipped (--quick)"

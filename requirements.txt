@@ -238,6 +238,33 @@ pyarrow==22.0.0
 # measured in tracker Q6.
 duckdb==1.1.3
 
+# ── The 3-D view (Review-side only) ──────────────────────────────────────────
+# review/features/view_3d draws one field's stack as a maximum projection and its
+# cells as surfaces, in a window the user turns. vispy is the drawing library
+# (with its PySide6 QOpenGLWidget backend); PyOpenGL is REQUIRED although vispy
+# does not declare it: vispy reaches glTexImage3D, which every 3-D image needs,
+# only through PyOpenGL (``_check_pyopengl_3D``, vispy/gloo/glir.py), and raises
+# "PyOpenGL is required for 3D texture support" without it.
+#
+# OPTIONAL at runtime: the app never imports either in its own process. The
+# graphics check (a child process) imports them, and when they are absent the
+# window says "this build does not include the 3-D drawing packages" and points
+# at the side views, so a partial environment loses the 3-D view and nothing
+# else. NOT in requirements-remote.txt — Review-side only.
+#
+# Their cost, measured on Linux x86-64 with PyInstaller 6.1: +31.8 MB for vispy,
+# PyOpenGL, freetype-py and the QtOpenGL / QtOpenGLWidgets / QtTest bindings
+# the spec now bundles, of which 5.6 MB is kiwisolver, which matplotlib already
+# ships — so about +26 MB to the app. macOS and Windows are NOT measured (the
+# Mac checklist's M2 and the Windows items record them). vispy 0.17.0's
+# Requires-Dist is freetype-py, hsluv, kiwisolver, numpy (unpinned) and
+# packaging, so it does not move numpy 1.24.4; verified by installing both into
+# a venv holding the app's pins and reading numpy's version afterwards.
+# PyOpenGL 3.1.x was not tested; do not switch to it untested (its package
+# layout differs, and the spec's collect of GL.dat is written for 4.0).
+vispy==0.17.0
+PyOpenGL==4.0.0
+
 # ── macOS native clipboard (Copy SVG) ────────────────────────────────────────
 # Qt's QMimeData cannot register a payload under a raw macOS UTI, so Copy SVG
 # would only ever paste raster into Illustrator. pyobjc lets us write

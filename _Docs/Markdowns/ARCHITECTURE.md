@@ -2683,6 +2683,12 @@ review/
 │   │                 frame_scope_view.py, delete_scope_view.py,
 │   │                 crop_scope_view.py
 │   ├── smfish/       controller.py, worker.py, tab_view.py, zbar_view.py
+│   ├── view_3d/      controller.py, window_view.py, canvas_view.py, collect.py,
+│   │                 volume_compute.py, probe_compute.py, _gl_probe.py, state.py
+│   │                 ← the 3-D view: a window of its own (no page), reached through
+│   │                   registry services; canvas_view.py is the app's only vispy
+│   │                   importer, _gl_probe.py the graphics check run as a child
+│   │                   process (§5.10a)
 │   ├── home/         tab_view.py, controller.py, collect.py, plate_panel.py,
 │   │   │             state.py   ← the page Review opens on, and a notebook
 │   │   │             (Overview is the report those five modules build; the
@@ -6619,7 +6625,11 @@ everything core used to hard-code:
   returning `False` and the refresh simply never happening. So
   `tests/test_feature_services_partition.py` relates the two sides in both
   directions: every key called from the tree must be declared, and every
-  declared service must be called. The first half catches the typo; the second
+  declared service must be called. A key counts as called when it is passed
+  to the registry's `call`, `query` or `service` (the lookup that hands back
+  the callable, for a caller that builds its control only when the feature is
+  in the build); the registry must be named as `ctx.features` or
+  `app._features` at the call, not through a local alias. The first half catches the typo; the second
   catches the service left behind by a rewritten call site, which would
   otherwise sit there looking like live wiring.
 
@@ -6729,7 +6739,7 @@ The one-line-removable property above is the mechanism a **profile** drives at
 scale: the full app is the single source of truth, and any thin subset is a
 *profile* of it, not a fork. A profile is a small TOML manifest under `profiles/`
 naming the top-level features (and an optional per-parent sub-tab allowlist) to
-keep; `review/core/profile.py` loads it (stdlib-only — safe to import from
+keep; `core/profile.py` loads it (stdlib-only — safe to import from
 the pipeline side too). It applies at three levels, all sharing the one
 `Profile.includes` predicate so they never disagree:
 
@@ -6753,7 +6763,10 @@ the pipeline side too). It applies at three levels, all sharing the one
   graph, so the spec *also* skips that package's `collect_all` (which is what
   keeps its `.so`/`.dylib` payload out). A StarDist-only `thin` binary thus drops
   `torch`/`torchvision`/`cellpose` (Cellpose) and `sklearn`/`umap`/`pynndescent`
-  (Multivariate). The pure decision math is `scripts/profile_build.py`, which
+  (Multivariate). The 3-D view's `vispy` and `PyOpenGL` are catalogued the same way
+  (`deps = ["vispy", "OpenGL", "freetype", "hsluv"]`), but both shipped profiles keep
+  the feature, so every shipped build carries them; only a hand-written profile that
+  leaves out `3-D View` drops them. The pure decision math is `scripts/profile_build.py`, which
   also owns `bundle_name(version, profile)` — the unit-tested helper that names
   the output `AllWell-{version}` for the full app or `AllWell-{version}-{profile}`
   for a subset (e.g. `AllWell-<version>-thin`), so a full build and a thin build are
@@ -6774,7 +6787,9 @@ StarDist-only build can omit that file entirely. Guarded by
 (the strip plan), and `test_profile_build.py` (binary dep-gating).
 
 **The two shipped profiles.** `thin` is the distribution subset: Plotting,
-Statistics, Home and the Image Browser narrowed to Segmentation + Image Table.
+Statistics, Home, the 3-D view and the Image Browser narrowed to Segmentation + Image
+Table (the 3-D view is in every build by decision: the window decides at run time,
+from its graphics check, whether the computer can draw it).
 Statistics is in it because the group comparisons are what most users open the
 plots to argue about — a build with the bar chart and without the test behind it
 answers half the question. `plotting_only` is Plotting alone, and exists as the
@@ -9319,6 +9334,125 @@ test_not_installed_is_single_tab`.)
   hides the toggle button (and its right-pane dropdown, if open) outside
   Review and shows it again on returning — previously it just sat in the
   Analyze/Datasets top bar with nothing for it to act on.
+
+### 5.10a The 3-D view (a window of its own, one-line removable)
+
+**What.** One field of a dataset of stacks drawn in a window the user can turn: the field's stack (the channel the Segmentation
+page shows, at its preview timepoint) as a maximum-intensity `Volume`, and each included cell of a whole-volume run's label stack
+as a shaded surface in one `Mesh`, under a turntable camera. It is a non-modal `QDialog` (`window_view.View3dWindow`, one per
+session, re-targeted rather than duplicated), not a page: its `FeatureDescriptor("3-D View")` in `features/registry.py` has no
+group and no builder, only a `StateSpec("view_3d")` (`state.View3dState`: the cached graphics verdict, the Show and Z-stretch
+choices, the open window, the off-thread bridges in flight, each forgotten when it has delivered) and three services, `view_3d.open`, `view_3d.can_open` and
+`view_3d.phone_note`. Its two entry points ask for those services and are built only when the service exists, so deleting the
+descriptor (or the package, `tests/test_feature_removal.py`) removes the buttons with it: **3-D view** on the Segmentation page's
+tool row (`review_image/_view_3d_entry.py`, offered only for a dataset of stacks at the desk, disabled for a one-plane field), and
+**Open in 3-D view** under the track viewer's frame (`tracking/viewer_view.open_in_3d`, which first switches Segmentation to the
+cell's field through `image_browser.show_cell`, because the window reads Segmentation's field, and then calls `view_3d.open` with
+the film's channel; its tooltip says that Segmentation is switched). A film channel with no stack in the field opens the page's
+channel, and the window's `channel_note` line names both (`volume_compute.channel_fallback_line`), rather than refusing with a status
+line that cannot say why. The feature is in every build, `thin`
+included (the user's ruling): whether a computer can draw it is decided at run time by the graphics check, never by the build.
+
+**It reads nothing new.** The Image Browser exposes R17a's side-views reader as services — `image_browser.stack_source(ctx,
+channel=None, frame=None)` (a `StackSource`: well, field, timepoint, the stack and mask refs, whether the run is whole-volume, the
+channel, its LUT and tint, the focused cell). The page's channel on the field the page shows is read as the page reads it (its Z
+bar's frame, LUT and tint). Any other channel, or any other *frame* `(well, fov, tp)`, takes its refs from
+`ImageRepository.images_for_well` resolved by the same Stage rule as the page (`_fields_for_channel`), its LUT from that channel's
+saved range or `(0, 0)`, which `collect.prepare` reads as the data's own, and its tint from that channel's saved colour
+(`ImageViewState.get_tint`) or white, never the page channel's, `image_browser.flat_plan` (the flat-field the Stage divides out for the source's own channel, `(token, field, estimate, pending)`,
+and the reason a build failed, both from the strips' own `flatfield_for_strips`), `image_browser.read_stack(ctx, src, flat)`
+(`_side_views_page._assemble`: `frame_load.field_stack`, divided by the flat-field on the flat-field Stage, and
+`volume_mask.label_stack`) and `image_browser.included_ids` (the side views' included-cell rule). So on the flat-field Stage the
+window draws the pixels the XY image shows. The controller asks for the plan on the GUI thread before it starts the read and, while
+the field is still being built (once per field, shared with the page's own preview; the window starts no second build), waits as
+the build's waiter `("view_3d", id(win))` — `collect.flatfield_field_async` calls every waiter once when the build lands, after a
+dataset swap too, and the window then asks again if it still shows that field — saying `Building the flat-field…` meanwhile; nothing polls. A build that
+failed is said under the picture and the planes are drawn as read. The raw-planes note (the Stage asks for the corrected image and the
+run kept no stack holding these planes) is `StackSource.raw_note`, the strips' own rule. µm per pixel and per plane come
+from `dataset_dims.dataset_scale`, which already gives µm between *stored* planes, so an evenly cut stack needs no correction;
+an unevenly cut one is refused before any read with `volume_compute.uneven_refusal`, which shares the side views' rule and plane
+list (`side_views.uneven_plane_list`; the K9 rule: no single spacing exists). The window's **Channel** combo lists the
+quantified channels and the nuclear stain (`controller.channels`, which is `review.domain.channel_roles.image_channels`, the one
+list Scatter's cell viewer and the track viewer's film offer too); a change calls `controller.set_channel`, which asks
+`stack_source` for that channel **at the window's own frame** (`win.frame`, the well, field and timepoint of the field the window
+shows, which stays put while the page moves on) and reads again. A channel with no stack of two or more planes in the field says so,
+and `View3dWindow.drop_target` lets the target go (`win.src = None`, the title naming the new channel) while keeping `win.frame`:
+a read, a flat-field waiter or a graphics verdict still under way for the old channel then finds no target and draws nothing over
+that line, and the next channel change still reads the window's field. A dataset load reaches the
+window through the descriptor's `on_dataset_loaded` hook (`registry._loaded_view_3d`, which imports the controller only while a
+window is open): `controller.on_dataset_loaded` drops the target (`View3dWindow.drop_dataset`) and says
+`The dataset changed: pick a cell to show it here.`, so a read, a prepare or a flat-field waiter still under way for the old field
+finds the target gone and does nothing, and a click cannot select a cell of the old dataset in the new one.
+The window's three choices (*Channel*, *Show*, *Z stretch*) are control specs (`view_3d/controls.py`, `DIALOG_BODY`), rendered
+into its controls row by `render_rows` and kept by the window's own `Binder` on a small store (`window_view._Store`): `show`
+and `stretch` live on `View3dState`, the chosen channel and the list offered on the window. `tests/_spec_pages.py` walks them.
+
+**The graphics check, and why it is a child process.** vispy below OpenGL 2.1 segfaults, and under the offscreen platform it
+raises at context creation; either inside the app's process would take the app down or leave a half-built canvas. So the first
+open of a session runs `_gl_probe.py` in a subprocess (`controller.run_probe`: `[sys.executable, _gl_probe.py]` from source,
+`[exe, "--run-gl-probe"]` frozen, dispatched by `all_well_launcher.py`), off the GUI thread through
+`core.worker_bridge.run_off_thread`, with a 20 s timeout, through `util.bounded_run.run_bounded` (so the timeout holds on Windows
+too) and decoding its output as UTF-8 (`services.subprocess_text.TEXT_UTF8`). The probe imports nothing first-party; it creates a `QOpenGLContext` on
+a `QOffscreenSurface`, reads the version through Qt, and only for desktop GL ≥ 2.1 imports PyOpenGL (for
+`GL_MAX_3D_TEXTURE_SIZE`) and vispy, and draws a 64 × 64 canvas holding a `Volume`, a shaded `Mesh` and a `Text`. It prints one
+line, `ALLWELL_GL_PROBE {json}`, and `probe_compute.parse_probe` maps the exit status and report to a `GlVerdict` with one reason
+and one sentence (no context, too old, ES only, no 3-D texture limit, the test drawing failed, no packages in the build, the check
+crashed with its exit code or signal, timed out). The verdict is cached for the session and logged once at INFO
+(`3-D view: graphics check: …`); **Check again** re-runs it. A failing verdict shows the fallback page: the sentence, a pointer to
+Side views (and to the Cell Inspector only in a build that has one), and **Copy details** (the raw report). A software renderer
+(llvmpipe, softpipe, the Apple and Microsoft software renderers, SwiftShader, GDI Generic) passes with a line saying turning may be slow.
+
+**vispy is imported in one module, and only after the check passes.** `canvas_view.py` is the only module of the app that imports
+vispy, and `window_view._ensure_canvas` imports it inside a function, only once the verdict is passing;
+`tests/test_vispy_is_imported_in_one_place.py` holds both halves (no other module imports vispy at any nesting, and nothing
+imports `canvas_view` at module scope), with bite cases in `tests/test_guards_bite.py`. A build without the packages, or a
+computer that fails the check, therefore never loads vispy.
+
+**The limits, each stated in the window.** All the work sized by the volume runs on a worker (`collect.prepare`, through
+`run_off_thread`); the GUI thread only uploads. XY is shrunk by `xy_stride = ceil(max(Y, X) / limit)` against the context's own
+`GL_MAX_3D_TEXTURE_SIZE` (the image by block maximum so a bright small cell survives, the labels by stride), and a stack deeper
+than the limit is refused rather than cut. Surfaces come from `skimage.measure.marching_cubes` at step 2 on each cell's padded
+box, built in `volume_compute.build_order` order (the focused cell first, then by distance from it or from the field's centre,
+ties by id) until `FACE_BUDGET = 500,000` faces; the cells left out and the cells too small to leave a surface are counted in the
+window's lines, never dropped silently. A field drawn with no surfaces says which of three things happened
+(`collect.Prepared.masks`, `volume_compute.WHY_*`): the run made no whole-volume masks, the label volume could not be read, or it is
+not this stack's shape. The image is kept in the stack's own dtype after the shrink (vispy scales it to float32 once itself), so the
+window holds no second full-size copy. Meshes are built in
+voxel index space and one `STTransform` applies the µm scale and the Z stretch (×1, ×2, ×4, ×8; ×1 is true scale), so a stretch
+change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (R17a's
+`side_views.SPACING_UNKNOWN`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
+whole box over every surface inside it), at 35% in *Image and masks*; the surfaces are lit by a headlight that follows the camera.
+Under the canvas a fixed line says the picture is a rendering, not a measurement; the last frame's time is shown from the canvas's
+draw events.
+
+**Selection is the app's one focused cell.** A click (press and release closer than the platform's drag distance, `QApplication.startDragDistance`, on both axes: `volume_compute.is_click`; more is a drag) casts a ray from the eye
+through the pixel into the label volume on the CPU (`volume_compute.first_label_along`, nearest the eye first) and calls
+`cell_focus.focus_cell`; the window recolours on `focused_cell_changed` (`MeshData.set_face_colors` and `mesh_data_changed`: a
+colour upload with no mesh rebuild, `theme.Colors.accent` for the
+focused cell and `theme.Colors.cell_outline` for the rest — `theme.get_color` has no legacy entry for either and answers black).
+A cell focused in another field leaves the window on its field and adds a line naming where the cell is. The Cell Browser rings
+the focused cell's tile through the same event (`image_browser/cell_browser/controller.ring_focused`, a `focused` property styled in
+`ui/component_qss.py`), so selection runs both ways. It rings every kind of tile *Tiles show* draws (the Centre plane thumbnail
+`_CellThumb`, and the Planes strip and Side view tiles `StripTileWidget` / `SideTileWidget`), and each is ringed as it lands as well
+as on a focus change. A Side view tile's pictures fill it from edge to edge and would cover the style sheet's border, so it
+paints the ring again over them (`tiles_view.paint_focus_ring`, as wide as the sheet's ring: both read `theme.Metrics.focus_ring`); `tests/test_cell_browser_rings_the_focused_cell.py`
+reads the ring off every kind of tile's pixels. The Segmentation page's button and phone-form callback name the context weakly (`core.weak_slot.weak_ctx_slot`),
+so a closed window's context is freed, with the 3-D view's window open or not (`tests/test_a_closed_shell_is_freed.py`).
+
+**Phone layout.** None: `view_3d.can_open` is false in phone layout, the tool-row button is hidden and the Controls sheet carries
+the phone note in its place; a switch to phone layout closes an open window (`form_registry`). On macOS the window's full-screen
+button is switched off (vispy #2724 reports a crash there).
+
+**Tests.** `test_view_3d_compute.py` (the limits, the build order, the budget, picking, the uneven refusal, every line),
+`test_view_3d_probe.py` (every verdict from a synthetic report, the real probe under offscreen answering *no context*, the frozen
+argv and the launcher branch, a timeout, a crash by signal and by exit code), `test_view_3d_window.py` (through the real
+Segmentation builder with a recording canvas: the fallback, the stride, the included cells, the stretch, a click, a focus
+elsewhere, the uneven refusal, a run with no volume masks, phone layout, closing), `test_view_3d_window_reads.py` (the same
+builder: the flat-field Stage's pixels, the wait for its build and its failure, the raw-planes note, the three reasons for no
+surfaces, the Channel combo and a channel passed in, the stale-target drops, the entry button's one-plane state, a cell opened in a
+second field), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
+triggers match, and each trigger matches a file), `test_cell_browser_rings_the_focused_cell.py`,
+`test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, and the GL lane (§10.4) on a real context.
 
 ### 5.11 The Spatial feature
 
@@ -29399,6 +29533,16 @@ the wiring cover the same set.
   builds a binary containing only that profile's features, with excluded
   features' source and unique heavy deps dropped from the bundle and the profile
   baked as `active_profile.txt` (§5.3 *Build profiles*). Unset = the full app.
+- **The 3-D view in the bundle (§5.10a).** `requirements.txt` pins `vispy` and `PyOpenGL`, and the spec ships them in every
+  build that keeps the `3-D View` feature (both shipped profiles do): the `QtOpenGL`, `QtOpenGLWidgets` and `QtTest` modules are
+  no longer in `_qt_excludes` (vispy's PySide6 backend needs the first two and imports the third), and an
+  `if _dep_included("vispy", "OpenGL")` block adds the hidden imports `vispy.app.backends._pyside6` / `_qt` (vispy picks its
+  backend by name, which no import graph sees) and the data files of both packages (vispy's GLSL shaders and fonts, PyOpenGL's
+  `GL.dat`). The block stops the build with `SystemExit` naming the missing package when either is absent from the build
+  environment: a bundle built without them would show every user the *this build does not include the 3-D drawing packages*
+  sentence, which reads as a computer that cannot draw. The frozen graphics check runs as `AllWell --run-gl-probe`
+  (`all_well_launcher.py`), so it needs no Python of its own. Nothing here has been built on macOS or Windows yet; the user's
+  checklist (README *Checking the 3-D view in a build*, M1–M8 and W1–W4) is what does that.
 - **Pipeline-only run:** `python process_microscopy.py --input_dir … --output_dir …`.
   No GUI deps required.
 
@@ -29478,12 +29622,34 @@ you're in before you type the command.
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).
+  - **GL** (`GL_FILES`, one file, six tests): the 3-D view (§5.10a) on a real OpenGL
+    context, which the offscreen platform does not offer. `tests/test_view_3d_gl.py`
+    starts an Xvfb (`Xvfb -displayfd`, stopped by pid) and runs each body of
+    `tests/_view_3d_gl_child.py` in a child pytest with `QT_QPA_PLATFORM=xcb` on its
+    display, because a GL context and the window's teardown are what is tested: a crash
+    at exit must fail a test rather than end a worker, and `MESA_GL_VERSION_OVERRIDE=1.4`
+    must reach the context from its start. The bodies: the graphics check passes on
+    Mesa's llvmpipe with a 3-D texture limit of at least 2,048 and refuses OpenGL 1.4
+    without importing vispy; through the real Segmentation builder the frame is not
+    blank, the surfaces are in the outline red at full brightness, *Image and masks*
+    hides none of *Masks*' surface pixels, and a forced limit shrinks XY; a real mouse
+    click selects the cell nearest the eye and recolours it; five opens and closes and a
+    quit with the window open exit 0. The child file is no `test_*.py` (the fast lane
+    never collects it) and the parent imports it so the import graph reaches the lane.
+    It needs `tests/requirements-gl.txt` (the test stack plus the app's vispy and
+    PyOpenGL pins) and Xvfb; without them each test skips with the reason, and
+    `ALLWELL_GL_REQUIRED=1`, which CI's `pytest (GL)` job sets, makes that a failure.
+    Marked `gl_lane`; **`scripts/test.sh --gl`**; about 40 s locally.
 
   `GATES` in the same module names one gate per lane — `nanowell-e2e`,
-  `nanowell-features`, `remote` and `public-data` — each with its roster and the harness paths
+  `nanowell-features`, `remote`, `public-data` and `gl` — each with its roster and the harness paths
   that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`,
   `.github/workflows/ci.yml`; the public-data gate adds
-  `scripts/fetch_public_data.py`, which holds its manifest). `scripts/lane_needed.py <gate> [--base REF]`
+  `scripts/fetch_public_data.py`, which holds its manifest; the GL gate adds
+  `tests/requirements-gl.txt` and the two reaches no import graph follows, the
+  `review/features/view_3d/` modules (the canvas is imported inside a function) and the
+  Segmentation page's side-views reader and 3-D entry, reached through registry services
+  looked up by name). `scripts/lane_needed.py <gate> [--base REF]`
   answers which of the lane's test files a change reaches — `--files` prints
   them one per line, or `ALL`, for `scripts/test.sh` to run — and every trigger
   but the harness is computed rather than listed:
@@ -31195,6 +31361,14 @@ its C++ object is deleted — e.g. the Split View focus filter (§5.10) defers i
 pane switch with `QTimer.singleShot(0, …)` precisely to avoid reparenting during
 `MouseButtonPress` delivery.
 
+**A graphics driver cannot crash the app through the 3-D view's check.** Creating the first OpenGL context, and vispy's first
+draw, are where a driver below OpenGL 2.1 (or a broken one) segfaults; the 3-D view does both first in a child process
+(`review/features/view_3d/_gl_probe.py`, §5.10a), so such a crash ends the child, and the window shows *the graphics check
+stopped (signal 11)* with **Copy details** holding the child's stderr. The app's own process imports vispy only after that check
+passed. What remains possible is a driver that passes the check and then fails on a bigger texture or another shader in the
+app's process; the probe's test drawing (a `Volume`, a shaded `Mesh` and a `Text`) narrows that, and the boot log's faulthandler
+stack is then the evidence to ask for.
+
 ---
 
 ## 13. The `Markdowns/` library
@@ -31635,6 +31809,15 @@ PyInstaller hooks. Make sure `_Docs/_Installation/hooks/` (notably
 
 **The built bundle is > 900 MB.** — Normal. TensorFlow + Numba + LLVMLite +
 SciPy + Matplotlib account for the bulk.
+
+**The build stops with `The 3-D view needs vispy … installed to build`.** — The build environment lacks `vispy` or
+`PyOpenGL`; `pip install -r requirements.txt` puts in the pinned versions. On macOS, vispy's open issue #2300 reports PyInstaller
+failing on `GLESv2.framework` or `user32.framework` (vispy's `ctypes.util.find_library` lookups); nothing in this repository
+has been built on a Mac with vispy yet, so record which exclusion fixes it on the tracker row (README *Checking the 3-D view in
+a build*, M2).
+
+**The 3-D view says *no OpenGL context could be created* on a remote desktop or in a virtual machine.** — Expected where there
+is no OpenGL at all; Side views show the field in depth without it. **Copy details** gives the check's report.
 
 ### Runtime / data
 

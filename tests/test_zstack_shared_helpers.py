@@ -2046,6 +2046,10 @@ FIRST_IMAGE_WALK_EXEMPT = {
     "datasets/validate/validate_compute.py::_member_depths": (
         "counts every stack member of a container (not the first image) under Validate's probe budget, to judge each image "
         "against the record's depth"),
+    "review/features/image_browser/review_image/_side_views_page.py::_fields_for_channel": (
+        "counts the planes of the one member the shown frame resolves to in another channel (the 3-D view's Channel choice), "
+        "the question the Z bar asks of the page's own channel in renderer's ZFrame; the first-image probe answers for a "
+        "different member (the plate's first image) and would give the wrong depth for a ragged plate"),
     "review/data/dataset_dims.py::_first_image_depth": (
         "the fallback of the probe itself: a dataset with no input archive has no run to agree with, so the first image "
         "Review's repository offers for the first well is counted"),

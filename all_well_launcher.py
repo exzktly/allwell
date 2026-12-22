@@ -238,6 +238,16 @@ def _dispatch() -> None:
         ensure_std_streams()
         from services.nanowell_preview_job import main as preview_main
         sys.exit(preview_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--run-gl-probe":
+        # The 3-D view's graphics check (``python review/features/view_3d/_gl_probe.py``
+        # from source). It runs in a process of its own because an OpenGL
+        # driver that is too old crashes the process that draws, and the app's
+        # own window must survive that; in a frozen bundle the child is this
+        # binary with the sentinel. It prints one marked line and exits 0.
+        from util.frozen_io import ensure_std_streams
+        ensure_std_streams()
+        from review.features.view_3d._gl_probe import main as gl_probe_main
+        sys.exit(gl_probe_main())
     if len(sys.argv) > 1 and sys.argv[1] == "--run-identity":
         # The nanowell identity audit (``python -m pipeline.nanowell_identity
         # <output folder>`` from source). The Identity view names it as the

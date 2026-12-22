@@ -183,3 +183,13 @@ paths = ["pipeline/cellpose.py"]
 # `deps` (import names) are added to the binary's `excludes` and their collect is
 # skipped, so a StarDist-only build drops torch/torchvision/cellpose.
 deps = ["cellpose", "torch", "torchvision"]
+
+[[feature]]
+# The 3-D view window (a service-only feature: no rail entry). Shipped in every
+# build that has the Segmentation page; a profile that leaves it out drops the
+# package and these packages from the binary. kiwisolver is not here: vispy
+# needs it, and so does matplotlib, which every build ships.
+name = "3-D View"
+paths = ["review/features/view_3d"]
+tests = ["tests/test_view_3d_*.py"]
+deps = ["vispy", "OpenGL", "freetype", "hsluv"]

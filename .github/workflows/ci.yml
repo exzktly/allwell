@@ -388,3 +388,59 @@ jobs:
         run: |
           scripts/test.sh --public-data --junitxml=.pytest-report.xml || true
           python scripts/junit_gate.py .pytest-report.xml
+
+  gl:
+    # The 3-D view drawn with real OpenGL (tests/_lanes.py GL_FILES): Mesa's software renderer (llvmpipe) on an Xvfb
+    # display each test starts for its own child process, because the suite's offscreen platform has no OpenGL
+    # context. It installs Xvfb and the GL test stack (tests/requirements-gl.txt) only when its gate says the change
+    # reaches it. ALLWELL_GL_REQUIRED turns a missing Xvfb, vispy or PyOpenGL into a failure: a lane that skipped
+    # silently here would read as run and not be. Its gate, cap and whole-lane rules are the remote job's.
+    name: pytest (GL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Can this change reach the GL tests?
+        id: gl
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          else
+            status=0
+            python scripts/lane_needed.py gl --base "origin/${{ github.base_ref }}" || status=$?
+            if [[ "$status" == "3" ]]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$status" == "0" ]]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
+            else
+              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+              echo "::warning::scripts/lane_needed.py gl failed (exit $status): running the whole lane"
+            fi
+          fi
+      - name: Install Qt system libraries and Xvfb
+        if: steps.gl.outputs.run == 'true'
+        run: |
+          # Xvfb, the xcb platform plugin's libraries and Mesa's software GL driver (llvmpipe) come through the same
+          # mirrors as the Qt libraries: a bare apt-get here read the runner's own sources, which are the ones that go down.
+          scripts/install_qt_system_libs.sh xvfb libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libgl1-mesa-dri
+      - name: Install Python dependencies
+        if: steps.gl.outputs.run == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/requirements-gl.txt
+      - name: Run GL lane
+        if: steps.gl.outputs.run == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ALLWELL_GL_REQUIRED: "1"
+        run: |
+          scripts/test.sh --gl --junitxml=.pytest-gl.xml || true
+          python scripts/junit_gate.py .pytest-gl.xml

@@ -154,6 +154,10 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
 
     grid_host, grid = build_gallery(_refit)
     scroll.setWidget(grid_host)
+    # The focused cell's tile is ringed, wherever the cell was selected (a plot, Segmentation, the 3-D view).
+    from core.weak_slot import connect_for_window_life
+
+    connect_for_window_life(ctx, ctx.bus.focused_cell_changed, lambda *_a: ctl.ring_focused(ctx))
     from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 
     def _nothing_generated(c) -> EmptyReason | None:

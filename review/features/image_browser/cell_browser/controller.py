@@ -50,6 +50,11 @@ class _CellThumb(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setCursor(Qt.PointingHandCursor)
         self.setObjectName("CellThumb")
+        self.setProperty("focused", is_focused(ctx, desc))
+
+    @property
+    def desc(self):
+        return self._desc
 
     def mousePressEvent(self, ev) -> None:  # Qt override
         if ev.button() == Qt.LeftButton:            # a right-click is the tile's menu (contextMenuEvent), not a visit
@@ -84,6 +89,7 @@ def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "", tile=No
         thumb = (StripTileWidget(ctx, desc, tile, identity) if isinstance(tile, StripTile)
                  else SideTileWidget(ctx, desc, tile, THUMB_PX, identity))
         thumb.on_click = lambda: on_cell_clicked(ctx, desc)
+        thumb.setProperty("focused", is_focused(ctx, desc))     # ringed as it lands, as a Centre plane tile is
         spot = getattr(desc, "spot_count", None)
         if spot is not None:
             thumb.set_caption(spot_caption(spot))
@@ -486,6 +492,43 @@ def _set_apply_busy(ctx, busy: bool) -> None:
         gen_btn.setText("Loading…" if busy else "Generate")
     if busy:
         _set_status(ctx, "Loading cells…")
+
+
+def is_focused(ctx, desc) -> bool:
+    """Whether *desc* is the app's focused cell (``review/core/cell_focus.py``), however it was focused: a tile here, a plot,
+    the Segmentation page or the 3-D view."""
+    from review.core.cell_focus import focused_cell, same_frame
+
+    cell = focused_cell(ctx)
+    if cell is None:
+        return False
+    try:
+        nid = int(float(desc.nucleus_id))
+    except (TypeError, ValueError):
+        return False
+    return nid == cell.nucleus_id and same_frame(cell, desc.well, desc.fov, desc.tp_token)
+
+
+def ring_focused(ctx) -> int:
+    """Ring the focused cell's tile (and un-ring the one that was): the ``focused`` property the theme's ``#CellThumb`` rule
+    draws an accent border for. Called on ``focused_cell_changed``, so a cell selected anywhere is marked here, which makes the
+    Cell Browser two-way with the plots and the 3-D view. Returns how many tiles are ringed."""
+    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    if grid is None or not shiboken6.isValid(grid):
+        return 0
+    host = grid.parentWidget()
+    ringed = 0
+    # Every kind of tile *Tiles show* can draw: the Centre plane thumbnail and the Planes strip / Side view tiles.
+    kinds = (_CellThumb, StripTileWidget, SideTileWidget)
+    thumbs = [thumb for kind in kinds for thumb in host.findChildren(kind)] if host is not None else []
+    for thumb in thumbs:
+        on = is_focused(ctx, thumb.desc)
+        ringed += int(on)
+        if bool(thumb.property("focused")) != on:
+            thumb.setProperty("focused", on)
+            thumb.style().unpolish(thumb)
+            thumb.style().polish(thumb)
+    return ringed
 
 
 def on_cell_clicked(ctx, desc) -> None:

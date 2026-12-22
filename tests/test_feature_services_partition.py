@@ -1,6 +1,6 @@
 """Every feature-service key core calls is one some feature declares.
 
-The service lookup (``ctx.features.call`` / ``.query``) is how ``core/`` reaches
+The service lookup (``ctx.features.call`` / ``.query`` / ``.service``) is how ``core/`` reaches
 a named feature without importing it — the mechanism behind the roadmap's
 terminal condition 3. It buys the decoupling by addressing the feature through a
 **string**, and a string key has a failure mode an import does not: a typo, a
@@ -61,7 +61,10 @@ def _keys_in_tree(tree: ast.AST) -> set[str]:
                 if isinstance(val, ast.Constant) and isinstance(val.value, str):
                     keys.add(val.value)
             continue
-        if not (isinstance(fn, ast.Attribute) and fn.attr in ("call", "query")):
+        # ``service`` hands back the callable itself, for a caller that tests whether the feature is in the build before it
+        # builds a control and then calls the service (``ctx.features.service("view_3d.open")``): it addresses the key as
+        # surely as ``call`` does, and a typo in it is the same silent no-op.
+        if not (isinstance(fn, ast.Attribute) and fn.attr in ("call", "query", "service")):
             continue
         # The receiver has to be the feature registry, or every ``.call`` in the
         # app matches — a predicate applied outside its domain.
@@ -83,7 +86,7 @@ def _keys_in_tree(tree: ast.AST) -> set[str]:
 
 
 def _called_keys() -> dict[str, list[str]]:
-    """Every literal key passed to ``.call(...)`` / ``.query(...)``, by file."""
+    """Every literal key passed to ``.call(...)`` / ``.query(...)`` / ``.service(...)``, by file."""
     found: dict[str, list[str]] = {}
     for path in python_sources():
         try:
@@ -174,12 +177,16 @@ def _keys_in(source: str) -> set[str]:
     ('ctx.features.call("a.b", ctx)', {"a.b"}),
     ('ctx.features.query("a.b", ctx, default=0.0)', {"a.b"}),
     ('self._features.call("a.b", ctx)', {"a.b"}),
+    # The lookup that hands back the callable (a presence check, then a call through the name it returns).
+    ('opener = ctx.features.service("a.b")', {"a.b"}),
+    ('if self.ctx.features.service("a.b") is not None: pass', {"a.b"}),
     # The conditional key: both branches are real call sites, and reading only
     # the first would let a typo in the second through unseen.
     ('ctx.features.call("a.b" if flag else "c.d", ctx)', {"a.b", "c.d"}),
     # Not the registry: any object in the app may have a .call().
     ('worker.call("a.b")', set()),
     ('ctx.bus.call("a.b")', set()),
+    ('worker.service("a.b")', set()),
     # No key to check.
     ('ctx.features.call()', set()),
     ('ctx.features.call(key_var, ctx)', set()),

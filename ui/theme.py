@@ -684,6 +684,9 @@ class Metrics:
     # everywhere; the token exists so the number is stated once rather than
     # written out at each of the dozen frames and QSS pins that use it.
     hairline     = 1
+    # The ring round the focused cell's Cell Browser tile: the style sheet's ``#CellThumb[focused="true"]`` border, and the
+    # ring a Side view tile paints again over its pictures (``cell_browser/tiles_view.paint_focus_ring``), so the two agree.
+    focus_ring   = 2
 
     # Control geometry shared across panes. Each is one *role*, not a size on a
     # scale: two roles that happen to share a number today stay separate tokens

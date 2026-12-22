@@ -55,6 +55,11 @@ PANE_ENTRY_POINTS = {
 #: root package that reaches back down into a pane is worse than the misplacement
 #: it was meant to fix.
 ALLOWED: dict[str, str] = {
+    "review/features/view_3d/_gl_probe.py":
+        "The 3-D view's graphics check, run as a child process. A frozen app has no Python to run it with, so "
+        "`all_well_launcher.py` dispatches `--run-gl-probe` to it, importing it only on that flag. It imports nothing "
+        "first-party and is part of the feature: deleting `review/features/view_3d/` deletes it with the only caller "
+        "that passes the flag, which a root package would not.",
     "review/core/tab_controller.py":
         "The title bar asks `current_centre_tab` which Review leaf is showing, "
         "to pick the help topic for it — a question only Review can answer "

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QLabel
 from core.safe import swallow
 from review.core.side_views_load import weakly
 from review.domain import side_views as sv
+from review.features.image_browser.review_image import _view_3d_entry
 from review.features.image_browser.review_image.collect import (
     flatfield_for_strips,
     review_build_include_map,
@@ -105,6 +106,8 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
     reg.register(CANVAS_KEY, canvas)
 
     reg.register(ITEM_KEYS[0], mode_item)
+    # The 3-D view's button sits beside this one (the field in depth, in a window of its own), in a build that has it.
+    _view_3d_entry.build(ctx, tools_row=tools_row, band=band, parent=parent)
 
     def toggled(on: bool) -> None:
         ri.side_views = bool(on)
@@ -217,6 +220,7 @@ def sync(ctx, zf) -> None:
 
     ri = ctx.state.review_image
     ri.side_zf = zf
+    _view_3d_entry.sync(ctx, zf)
     btn = ctx.widgets.get_or_none(BUTTON_KEY)
     if btn is None or not shiboken6.isValid(btn):
         return
@@ -240,8 +244,9 @@ def sync(ctx, zf) -> None:
 @dataclass(frozen=True)
 class _Fields:
     """What the strips are cut from: the shown frame (``well``, ``fov``, ``tp``), the stack member (``stack_ref``) and the label
-    member (``mask_ref``), whether the stack is the raw member (``raw``), and whether that is a shortfall against the Stage the user
-    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes)."""
+    member (``mask_ref``), whether the stack is the raw member (``raw``), whether that is a shortfall against the Stage the user
+    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes), and the image
+    channel the stack is of (``channel``, the page's, or the 3-D view's own choice)."""
 
     well: str
     fov: str
@@ -250,6 +255,7 @@ class _Fields:
     mask_ref: object
     raw: bool
     raw_note: bool
+    channel: str = ""
 
 
 def _fields(ctx) -> _Fields | None:
@@ -259,8 +265,6 @@ def _fields(ctx) -> _Fields | None:
     same planes as the raw member (a run that wrote a corrected stack), else the raw member. Where that is the raw member while
     the Stage the user chose is the corrected image (a projection, a one-plane or strided run, a run that kept no corrected stack)
     the strips say so (:data:`~review.domain.side_views.RAW_STRIPS`)."""
-    from review.data.image_repository import ImageRepository
-
     ri = ctx.state.review_image
     zf = ri.side_zf
     shown = _HOOKS["shown_field"](ctx)
@@ -268,21 +272,56 @@ def _fields(ctx) -> _Fields | None:
         return None
     well, fov, tp = shown
     fluor_ref, mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)
-    stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == zf.depth
-    stack_ref = fluor_ref if stage else zf.raw_ref
-    raw = getattr(stack_ref, "full_path_str", None) == getattr(zf.raw_ref, "full_path_str", None)
+    return _fields_from(ctx, well, fov, tp, zf.raw_ref, fluor_ref, mask_ref, zf.depth, str(ctx.state.channel.active_image_channel or ""))
+
+
+def _fields_from(ctx, well: str, fov: str, tp: str, raw_ref, fluor_ref, mask_ref, depth: int, channel: str) -> _Fields:
+    """The :class:`_Fields` of a frame whose raw member (*raw_ref*, of *depth* planes), Stage member (*fluor_ref*) and label member
+    are resolved: the strips and the 3-D view read the Stage's own stack where it holds the same planes as the raw member."""
+    from review.data.image_repository import ImageRepository
+
+    ri = ctx.state.review_image
+    stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == depth
+    stack_ref = fluor_ref if stage else raw_ref
+    raw = getattr(stack_ref, "full_path_str", None) == getattr(raw_ref, "full_path_str", None)
     chosen = ri.stage_before_look or ri.image_source        # a projection or plane forces Raw, remembering what was chosen
-    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected")
+    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected", channel)
 
 
-def _flat_plan(ctx, f: _Fields) -> tuple:
+def _fields_for_channel(ctx, well: str, fov: str, tp: str, channel: str) -> _Fields | None:
+    """:func:`_fields` for another image channel of the same frame (the 3-D view's own *Channel* choice): the channel's images are
+    listed as the page lists them (``ImageRepository.images_for_well``), then resolved by the same Stage rule as
+    ``review_resolve_image_refs``. ``None`` when the channel has no member of two or more planes for the frame."""
+    from review.core.ui_helpers import norm_timepoint
+    from review.data.image_repository import ImageRepository
+    from review.data.image_resolver import resolve_ref_by_fov_tp
+
+    state = ctx.state
+    fluor, _overlay, mask, tophat = state.images.images_for_well(well, str(channel).strip().lower())
+
+    def find(refs):
+        return resolve_ref_by_fov_tp(refs, fov_raw=fov, tp_raw=tp, norm_timepoint=lambda t: norm_timepoint(ctx, t))
+
+    raw_ref = find(fluor)
+    depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
+    if raw_ref is None or depth <= 1:
+        return None
+    primary, fallback = (fluor, tophat) if state.review_image.image_source in ("raw", "flatfield") else (tophat, fluor)
+    fluor_ref = find(primary) or find(fallback)
+    return _fields_from(ctx, well, fov, tp, raw_ref, fluor_ref, find(mask), depth, str(channel))
+
+
+def _flat_plan(ctx, f: _Fields, on_ready=None, owner=None) -> tuple:
     """``(token, field, estimate, pending)`` of the flat-field the strips divide out: only on the flat-field Stage, and only of
-    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``."""
-
+    the raw member (what the XY image divides). Anything else is ``(None, None, False, False)``. While the field is being built,
+    *on_ready* is registered as *owner*'s waiter (``collect.flatfield_field_async``) and runs when the build lands; by default
+    that is the page's own redraw, as ``"page.strips"``."""
     if ctx.state.review_image.image_source != "flatfield" or not f.raw:
         return None, None, False, False
-    channel = str(ctx.state.channel.active_image_channel or "")
-    return flatfield_for_strips(ctx, channel, f.tp, f.well, lambda: _on_flat_ready(ctx), "page.strips", stack_ref=f.stack_ref,
+    channel = f.channel or str(ctx.state.channel.active_image_channel or "")
+    if on_ready is None:
+        on_ready, owner = (lambda: _on_flat_ready(ctx)), "page.strips"
+    return flatfield_for_strips(ctx, channel, f.tp, f.well, on_ready, owner, stack_ref=f.stack_ref,
                                 measured=_measured_read(ctx, f, channel))
 
 
@@ -297,6 +336,16 @@ def _measured_read(ctx, f: _Fields, channel: str) -> ZRead | None | bool:
     if is_volume(ctx):
         return None
     return read_for_field(ctx, ZView.MEASURED, f.well, base_channel(channel.upper()).strip().lower(), f.tp, f.fov)
+
+
+def _flat_failure(ctx, flat: tuple) -> str:
+    """Why the flat-field of *flat* (a :func:`_flat_plan`) could not be built, ``""`` when it was, or none was asked for. A failed
+    build is cached as ``(None, reason)`` under the token's key, and the planes are then drawn as read."""
+    token, field, estimate, pending = flat
+    if not token or token[0] != "field" or field is not None or estimate or pending:
+        return ""
+    entry = ctx.state.review_image.flatfield_field_cache.get(token[1])
+    return str(entry[1] or "") if entry else ""
 
 
 def _on_flat_ready(ctx) -> None:
@@ -363,6 +412,96 @@ def _data(ctx, f: _Fields) -> tuple | str | None:
             _redraw_page(ctx)
 
     return reader(ctx).get(key, lambda: _assemble(ctx, f, volume, flat), landed)
+
+
+@dataclass(frozen=True)
+class StackSource:
+    """What another viewer needs to read the shown field's whole stack the way the strips do (the ``image_browser.stack_source``
+    service, which the 3-D view calls): the frame, the stack and label members, whether the run made whole-volume masks
+    (``volume``), the page's channel, its brightness window (``lut``) and tint, and the focused cell when it is in this field."""
+
+    well: str
+    fov: str
+    tp: str
+    stack_ref: object
+    mask_ref: object
+    volume: bool
+    channel: str
+    lut: tuple
+    tint: tuple
+    focused: int | None
+    fields: _Fields
+
+    @property
+    def raw_note(self) -> bool:
+        """Whether the stack is the raw member while the Stage the user chose is the corrected image (the strips' RAW_STRIPS note)."""
+        return self.fields.raw_note
+
+
+#: What :func:`_assemble` is given when no flat-field is divided out.
+NO_FLAT = (None, None, False, False)
+
+
+def stack_source(ctx, channel: str | None = None, frame: tuple | None = None) -> StackSource | None:
+    """A field as a :class:`StackSource`: the one the Segmentation page shows, or *frame* ``(well, fov, tp)`` (the 3-D view's own
+    field, which stays put while the page moves on), in the page's channel or *channel*. ``None`` when that channel has no stack
+    of two or more planes for the frame. Runs on the GUI thread and decodes nothing.
+
+    The page's channel on the page's own frame is read as the page reads it (its Z bar's frame, its brightness window, its tint).
+    Any other channel or frame is resolved by the page's listing rule (:func:`_fields_for_channel`) and drawn in that channel's
+    own saved brightness window (else ``(0, 0)``, which the 3-D view reads as the data's own range) and its own saved colour
+    (``ImageViewState.get_tint``, else white): never the page channel's colour, which would paint mCherry in GFP's green."""
+    from review.core.cell_focus import focused_nucleus_in
+    from review.data import volume_mask
+
+    active = str(ctx.state.channel.active_image_channel or "")
+    chan = str(channel) if channel else active
+    shown = _HOOKS["shown_field"](ctx)
+    at = tuple(str(part) for part in frame) if frame is not None else (tuple(str(p) for p in shown) if shown else None)
+    page = chan.strip().lower() == active.strip().lower() and shown is not None and at == tuple(str(p) for p in shown)
+    if page:
+        f = _fields(ctx)
+    else:
+        f = _fields_for_channel(ctx, *at, chan) if at is not None else None
+    if f is None:
+        return None
+    ri = ctx.state.review_image
+    view = ctx.state.image_view
+    if page:
+        arr = ri.last_fluor_arr
+        lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
+        tint = tuple(ri.tint_color)
+        focused = _HOOKS["focused_nucleus"](ctx)
+    else:
+        saved = view.get_lut(chan)
+        lut = saved if saved is not None and saved[1] > saved[0] else (0.0, 0.0)
+        tint = tuple(view.get_tint(chan) or (255, 255, 255))
+        focused = focused_nucleus_in(ctx, f.well, f.fov, f.tp)
+    return StackSource(f.well, f.fov, f.tp, f.stack_ref, f.mask_ref, volume_mask.is_volume(ctx) and f.mask_ref is not None,
+                       active if page else chan, tuple(lut), tint, focused, f)
+
+
+def flat_plan(ctx, src: StackSource, on_ready=None, owner=None) -> tuple:
+    """The ``image_browser.flat_plan`` service, GUI thread: ``(flat, failure)`` for *src* — *flat* is what :func:`read_stack` divides
+    out (``(token, field, estimate, pending)``, :data:`NO_FLAT` off the flat-field Stage), *failure* the reason a flat-field
+    build failed (``""`` when it did not). While ``flat[3]`` (pending) is true the field is being built: *on_ready* is then
+    registered under *owner* and called once when the build lands (``collect.flatfield_field_async``), and the caller asks
+    again."""
+    flat = _flat_plan(ctx, src.fields, on_ready, owner)
+    return flat, _flat_failure(ctx, flat)
+
+
+def read_stack(ctx, src: StackSource, flat: tuple = NO_FLAT) -> tuple | None:
+    """Worker thread: ``(stack, labels, ids)`` of *src*, read exactly as the strips read theirs (:func:`_assemble`), with *flat*
+    (:func:`flat_plan`'s) divided out on the flat-field Stage so the 3-D view draws the pixels the XY image shows."""
+    return _assemble(ctx, src.fields, src.volume, flat)
+
+
+def included_ids(ctx, src: StackSource, ids) -> frozenset:
+    """GUI thread: which of the label volume's *ids* are included cells, by the verdicts the page's overlay and the strips use
+    (``review_build_include_map``)."""
+    found = review_build_include_map(ctx, ids, src.well, src.fov, src.tp)
+    return frozenset(int(nid) for nid, inc in found.items() if inc)
 
 
 def wait_for_reads(ctx, timeout_s: float = 10.0) -> None:
@@ -432,7 +571,6 @@ def _volume_included(ctx, f: _Fields, ids) -> frozenset:
     (``review_build_include_map``, one derivation for the overlay and the readout) are asked of every id of the volume (found on the
     worker, so no pass over its voxels is made here), once per
     field and edit."""
-
     ri = ctx.state.review_image
     held = ri.side_reader.data if ri.side_reader is not None else None
     key = (held[0] if held is not None else None, ri.override_version)

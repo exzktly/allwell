@@ -45,6 +45,9 @@ scripts/test.sh --nanowell-features            # the other nanowell tests (gated
 scripts/test.sh --remote                       # the remote / HPC tests (gated)
 scripts/test.sh --public-data                  # the Z-stack work's tests on the two public datasets (gated; downloads
                                                # ~217 MB into ~/.cache/allwell-zstack-data once)
+scripts/test.sh --gl                           # the 3-D view on real OpenGL (Mesa llvmpipe under Xvfb): needs
+                                               # tests/requirements-gl.txt and Xvfb; skips without them, except
+                                               # under ALLWELL_GL_REQUIRED=1, which CI sets
 python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
@@ -90,7 +93,7 @@ the container**:
   Pure-logic, guardrail, and per-feature tests. CI invokes this same script, so
   local and CI runs cannot drift in flags or config — don't hand-roll a `pytest`
   command.
-- **Gated lanes** — four rosters in `tests/_lanes.py`, each its own lane, each
+- **Gated lanes** — five rosters in `tests/_lanes.py`, each its own lane, each
   run only when the change can reach it:
   - **Nanowell end-to-end** (~410 tests, `--nanowell`): the files that render
     synthetic tiles and run the real detection (`NANOWELL_E2E_FILES`, each with
@@ -108,6 +111,13 @@ the container**:
     and never committed. A fetch the network refuses **skips** the test with the
     reason; `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets, makes it a failure.
     ARCHITECTURE.md §10.9.
+
+  - **GL** (~6 tests, `--gl`, roster `GL_FILES`): the 3-D view window on a real
+    OpenGL context, Mesa's llvmpipe on an Xvfb display per child pytest. Its
+    triggers in `tests/_lanes.py::GATES["gl"]` name the `view_3d` package and
+    `_side_views_page.py` outright, because the registry reaches them by string
+    and the import graph cannot see that
+    (`tests/test_gl_lane_triggers_cover_the_3d_view.py` holds it).
 
   Each lane has its own gate, and on a branch it runs **only the test files the
   change can reach** — `scripts/test.sh --nanowell` / `--nanowell-features` /
@@ -236,6 +246,7 @@ one that is wedged:
 | Nanowell lane, local, 4 CPUs | 10 min 22 s (409 tests, ~2,400 s of work) |
 | Nanowell features lane, local, 4 CPUs | 4 min 02 s (1,966 tests) |
 | Remote lane, local, 4 CPUs | 2 min 09 s (1,785 tests) |
+| GL lane, local | 36–40 s (6 passed, 2 skipped; each test a child pytest on its own Xvfb display) |
 | Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`), as is the fast lane's; the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
 | Fast lane, 2 workers (what CI's runner gets) | ~4.1 min |
 | Fast lane, local, under contention from other work in the same container | roughly 2–3× that |

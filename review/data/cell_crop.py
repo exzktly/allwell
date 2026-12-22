@@ -20,6 +20,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from review.domain.channel_roles import image_channels
 from review.domain.z_view import ZView
 
 #: The two places this rule is stated to the user, so a caption cannot drift
@@ -99,13 +100,8 @@ def grey_with_outline(crop: np.ndarray, window, outline_mask, ink: str) -> np.nd
 
 def popup_channels(ctx) -> list[str]:
     """The channels a one-cell view offers: the quantified ones, then the nuclear stain. The one list the Scatter cell
-    popup, the Tracking film and the Cell Inspector offer."""
-    chans = [str(c) for c in sorted(ctx.state.channel.fluor_channels or ())]
-    info = ctx.state.dataset.pipeline_info or {}
-    nuclear = str(info.get("nuclear_token") or "").strip()
-    if nuclear and nuclear.lower() not in {c.lower() for c in chans}:
-        chans.append(nuclear)
-    return chans
+    popup, the Tracking film, the Cell Inspector and the 3-D view offer (``review.domain.channel_roles.image_channels``)."""
+    return image_channels(ctx.state.channel.fluor_channels, ctx.state.dataset.pipeline_info)
 
 
 def outline(mask_crop: np.ndarray, nucleus_id: int) -> np.ndarray:

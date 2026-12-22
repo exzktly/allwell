@@ -148,6 +148,8 @@ class _ImportBlocker:
     # No rail entry: Segmentation, the Cell Browser and the Scatter popup reach it by service only, so a build without it
     # boots, loads and draws them with no Inspect cell anywhere.
     ("cell_inspector", "Cell Inspector"),
+    # The 3-D view: a window with no rail entry, reached only through its services.
+    ("view_3d", "3-D View"),
     # Home's removable sub-tabs. The container package stays; only the
     # sub-package goes, so these also prove Home reaches its tab bodies through
     # the registry rather than by importing them. QC Triage's exclusions are an

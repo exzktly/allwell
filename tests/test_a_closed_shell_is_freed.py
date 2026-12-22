@@ -152,3 +152,24 @@ def test_a_window_the_shell_leaks_is_still_caught(qapp, mini_dataset):
         for widget in kept:
             widget.deleteLater()
         _flush(qapp)
+
+
+def test_a_closed_shell_with_the_3d_view_window_open_is_collected(qapp, mini_dataset):
+    """The 3-D view's window hangs from the shell's window and connects to the app's focus signal and ``widgets.form_registry``;
+    none of those may keep the closed shell alive while the window is still open when it closes."""
+    from review.features.preview.panel_view import build_review_image_panel
+    from review.features.view_3d import controller
+    from review.features.view_3d.window_view import View3dWindow
+
+    def build(ctx, frame):
+        build_review_image_panel(ctx, frame)
+        win = View3dWindow(ctx.window, ctx, on_check=controller.check, on_pick=controller.picked,
+                           on_channel=controller.set_channel, passing=False)
+        ctx.state.view_3d.window = win
+        win.destroyed.connect(lambda *_a, closed=win: controller._forget(ctx, closed))
+        win.set_channels(controller.channels(ctx), "")
+        win.show()
+
+    left, ref = _leftovers(qapp, mini_dataset, builder=build)
+    assert ref() is None, "a closed shell with the 3-D view's window open is still alive"
+    assert left == [], f"top-level widgets outlived the shell: {left}"

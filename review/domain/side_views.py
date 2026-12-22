@@ -285,10 +285,11 @@ UNREADABLE = "This field's stack could not be read."
 MISMATCH = "The stack does not match the image shown."
 
 
-def uneven_planes(kept) -> str:
-    """``Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.`` for a dataset cut to planes *kept* (0-based
-    acquisition indices) that are not evenly spaced, ``""`` when one spacing describes them (or none was cut). The evenness is
-    ``util.acquisition_record.effective_z_step``'s, the rule a whole-volume run's Z step uses."""
+def uneven_plane_list(kept) -> str:
+    """The planes a person reads (``planes 3, 5, 8``) of a dataset cut to planes *kept* (0-based acquisition indices) that are not evenly
+    spaced, ``""`` when one spacing describes them (or none was cut). The evenness is ``util.acquisition_record.effective_z_step``'s,
+    the rule a whole-volume run's Z step uses. The one place the rule is applied for every viewer that cuts a stack: the side views'
+    sentence below and the 3-D view's refusal both name what this returns."""
     from pipeline.zstack import plane_number
     from util.acquisition_record import effective_z_step
     from util.z_words import plane_list
@@ -296,7 +297,14 @@ def uneven_planes(kept) -> str:
     if not kept or len(kept) < 2:
         return ""
     step, _reason = effective_z_step(1.0, kept)
-    return "" if step is not None else f"Side views need evenly spaced planes; this dataset keeps {plane_list(plane_number(i) for i in kept)}."
+    return "" if step is not None else plane_list(plane_number(i) for i in kept)
+
+
+def uneven_planes(kept) -> str:
+    """``Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.`` for a dataset cut to planes *kept* that are not evenly
+    spaced, ``""`` when one spacing describes them (or none was cut)."""
+    planes = uneven_plane_list(kept)
+    return f"Side views need evenly spaced planes; this dataset keeps {planes}." if planes else ""
 
 
 def plane_readout(plane_number: int) -> str:

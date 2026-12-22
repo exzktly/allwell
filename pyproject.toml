@@ -31,6 +31,7 @@ markers = [
     "nanowell_feature: nanowell test outside the end-to-end roster; own lane (scripts/test.sh --nanowell-features), gated — see tests/_lanes.py",
     "remote_lane: remote / HPC test; own lane (scripts/test.sh --remote), gated — see tests/_lanes.py",
     "public_data: test that reads the public datasets of the Z-stack work; own lane (scripts/test.sh --public-data), gated — see tests/_lanes.py",
+    "gl_lane: the 3-D view drawn with real OpenGL on Xvfb; own lane (scripts/test.sh --gl), gated — see tests/_lanes.py",
     "real_linker: test that links with the real Trackastra; the slow lane's real-linker job selects it (-m real_linker) and fails it on a skip — see tests/_track_real.py",
     "ui_lane: GUI layout / appearance test; part of the local fast lane, left out of CI (scripts/test.sh --no-ui) — see tests/_lanes.py",
     "wells: the dataset a fixture builds — {well_token: path}; unmarked tests get a default plate",

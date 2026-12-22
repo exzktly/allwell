@@ -716,6 +716,25 @@ def _dialog(make):
     return build
 
 
+def _view_3d_window(qtbot, tmp_path):
+    """The 3-D view's window, built on a minimal shell's real state with its view page showing and two channels offered. No
+    canvas is built (no graphics check has passed), and a channel change is recorded rather than read: the walk measures the
+    controls, and ``tests/test_view_3d_window_reads.py`` drives what each one reads through the real Segmentation page."""
+    from types import SimpleNamespace
+
+    from review.features.view_3d.window_view import VIEW, View3dWindow
+    from tests._minimal_shell import minimal_shell
+
+    ctx, _shell = minimal_shell(qtbot)
+    win = View3dWindow(None, ctx, on_check=lambda _ctx: None, on_pick=lambda _ctx, _nid: None,
+                       on_channel=lambda _ctx, _name: None)
+    qtbot.addWidget(win)
+    win.set_channels(["gfp", "mcherry"], "gfp")
+    win.pages.setCurrentIndex(VIEW)
+    win.show()
+    return SimpleNamespace(window=win, binder=win.binder)
+
+
 class _Fit:
     """One analysis the Copy dialog offers, as ``review.core.recipe`` describes it."""
 
@@ -1036,6 +1055,7 @@ SPEC_PAGES = {
                                              lambda ctx: ctx.widgets.get("_saved_cells_page")._binder),
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
+    "review.features.view_3d.controls": (_view_3d_window, _as_shown, lambda c: c.binder),
 }
 
 
@@ -1053,4 +1073,5 @@ def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables
 
 
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.view_3d.", SPEC_PAGES, WALK_EXEMPT)
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.cell_inspector.", SPEC_PAGES, WALK_EXEMPT)

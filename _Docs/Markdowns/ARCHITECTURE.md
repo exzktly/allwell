@@ -1933,6 +1933,8 @@ allwell/
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
+│   ├── demo_data/              ← sample datasets: the offline synthetic plate and the check of a
+│   │                              run against a sample's answer key (Qt-free; §6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
 │   ├── job_queue/              ← the queue the ten tools (and Analyze) submit runs to;
@@ -22593,6 +22595,42 @@ deletable:
 | `datasets/core/timepoint_picker.py` | `TokenPicker` (the shared picker) and `TimepointPicker` — the three converters' *Timepoints* picker: a `MultiSelectButton` of the source's own timepoint tokens whose `subset()` is `()` with everything ticked, `None` with nothing, and otherwise the ticked tokens; a restored token the source lacks stays listed as missing (§6.2c). |
 | `datasets/core/raw_dataset.py` | Qt-free reading of a *raw* dataset, shared by Concatenate and Subset (`in/` present, `out/` missing or holding only OS debris such as `.DS_Store`, judged by `datasets.core.member_names.is_os_junk_member`): `is_raw_dataset`, `raw_paths`, `unusable_reason` (each page's source-field hint, naming the asking tool in its closing sentence, and Concatenate `open_pair`'s first refusal: why a folder is neither an analysed nor a raw dataset — not there, loose images never converted, no `in/`, or an `out/` with files but no `pipeline_info.json` — each naming what to do), and Concatenate's `raw_info`, which infers the filename schema from the archives' member names (`util/schema_infer`) and returns a sidecar-shaped dict **only when the inference is confident and has a timepoint slot** — a guessed schema would shift the wrong filename field. `check_raw_compatible` compares separator and schema fields (`RAW_COMPAT_KEYS`) where analysed datasets compare the full sidecar. |
 | `datasets/core/nanowell_rim.py` | `step_against_roster` / `MIN_CRESCENT` / `site_address` — read a lattice step off a nanowell timepoint's rim from its sites table: the one way a step shows in tables that have rows only at the roster's addresses. Not proof (a bubble or glare over one side reads the same), so Validate's relabel moves only a timepoint the run flagged by it and Concatenate's link sets a timepoint aside for Analyze on it (§6.2i, §6b). Qt-free. |
+
+**Sample datasets** (`datasets/demo_data/`, Qt-free). A sample is a dataset
+folder with a `demo.json` answer key at its root.
+`synthetic_compute.render_synthetic_plate(dest)` draws the offline plate into a
+folder that holds no dataset yet (it refuses one that does, and removes what it
+wrote when it fails part way): four wells of two fields at two timepoints, four
+nuclei per field, DAPI and GFP stacks of five planes, its acquisition record,
+and the key. Each nucleus's GFP is a flat disc of `g * (1, 3, 7, 4, 2)` over the
+planes, so under a maximum projection its mean is exactly `7 g`. The key's
+`requires` lists the run settings that answer depends on, each measured to move
+the means: *Measure on* (`z_handling: max`), *Planes* (`z_range_index` unset),
+*Use every nth plane* (`z_step_every` unset) and *Flat-field correction*
+(`flatfield: none`). Every background method and both top-hat switches were
+measured to leave the means exact, so they are not listed.
+`tests/test_demo_synthetic.py` runs the pipeline on it, shows each required
+setting changes the answer, and holds the renderer pixel for pixel against the
+test suite's own generator, which does not ship. Its pipeline flags are written
+by hand until the catalogue's preset exists (tracker rows D7 and D8).
+
+`check_compute.check_result(dataset_root, output_dir=None)` compares a run's
+per-cell CSVs (default `<root>/results`, where the Analyze hand-off writes; the
+CSV prefix is the one `pipeline_info.json` says the run used) with the key and
+returns a `CheckReport(state, message, details, found, expected)`. A nucleus is
+found when one detection, used once, lies within the key's radius of its centre;
+extra detections and means that differ fail the check. A well the run processed
+to its end and found no cells in (recorded `missing`, every group in
+`no_cells`) counts as missed, not as unfinished. The states are `passed`,
+`failed`, `partial` (no run record, no `run_check` block or one the run skipped
+with `--no_run_check`, a completeness record that cannot be read, a run stopped
+early, failed fields, a well that did not finish, a well with no readable CSV),
+`not_run` and `not_checked` (no answer key, a key that cannot be read, a run
+whose `requires` settings differ, results whose recorded input folder is another
+folder on this computer, or a measured channel the run did not write). An input
+folder that does not exist on this computer, such as a remote worker's staging
+path, is not taken as another dataset. Only `passed` is a pass; `partial` is
+decided before any verdict, and the settings and source before a failure.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own

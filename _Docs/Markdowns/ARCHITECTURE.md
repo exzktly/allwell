@@ -1861,7 +1861,7 @@ allwell/
 │   │                              unavailable for a nanowell run, its run problems and its restore
 │   ├── tracking_local.py       ← this computer's tracking Python (saved path), its check and the card's status line
 │   ├── tracking_controls.py    ← the section's boxes as control specs on the typed state
-│   ├── tracking_env_dialog.py  ← the Local tracking dialog: install commands, choosing the Python, its check
+│   ├── tracking_env_dialog.py  ← the Local tracking dialog: install commands, choosing the Python, download and test
 │   ├── tracking_env_controls.py ← the dialog's controls as specs on its own state
 │   ├── z_stack_section.py      ← the Z stack card (between Channels and Segmentation): Measure on, Plane,
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
@@ -20622,7 +20622,18 @@ through `normalise_python` and `static_problem` and is then checked by a `LocalT
 `done()` and the dialog's deletion drop, ending the check's child processes. The path is saved only when the answer says it
 is a Python this computer could track with (`NOT_SAVED` lists the codes that are not), so a bad path never replaces a saved
 one; an empty field forgets it. `HINTS` says what to do about each problem code. `changed` is true when the saved path
-differs, or the check answered something other than the form last heard. Guards: `tests/test_tracking_env_dialog.py`.
+differs, a download ran, or the check answered something other than the form last heard.
+
+*Download and test* runs `services.tracking_env.download_and_test` through `core.worker_bridge.run_off_thread`; its stages
+and output lines come back as the bridge's `stage` reports (`stage:<name>`, `line:<text>`), and the elapsed time in the
+status line counts from each stage's start. Meanwhile the path and *Browse…* are locked and *Close* reads *Cancel*. Cancel,
+Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
+ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
+a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
+off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
+The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
+allows. The two text boxes take the fixed-pitch face from the theme's `QPlainTextEdit#MonoBox` rule. Guards:
+`tests/test_tracking_env_dialog.py`.
 
 A fixed sentence says already-analysed wells are not tracked; a
 restored job or preset that carries tracking the form cannot run, a nanowell format or *Fill in what's missing* is a run problem

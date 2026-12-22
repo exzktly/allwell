@@ -6,6 +6,8 @@ One test runs the real check against a stand-in Python that sleeps, to see that 
 from __future__ import annotations
 
 import os
+import queue
+import threading
 import time
 from pathlib import Path
 
@@ -17,20 +19,22 @@ from tests.test_tracking_local_card import _Check, _pump, _ready, check  # noqa:
 pytest.importorskip("PySide6")
 
 import shiboken6  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QRect, Qt  # noqa: E402
+from PySide6.QtGui import QScreen  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget  # noqa: E402
 
 from analyze import tracking_env_dialog, tracking_local  # noqa: E402
 from analyze.tracking_env_dialog import HINTS, LocalTrackingDialog  # noqa: E402
 from services import tracking_env  # noqa: E402
-from services.tracking_env import LocalTracking, Problem  # noqa: E402
+from services.tracking_env import LocalTracking, Problem, SetupResult  # noqa: E402
+from ui import theme  # noqa: E402
 
 _NEEDS_POSIX = pytest.mark.skipif(os.name == "nt", reason="symbolic links and shell stand-ins")
 
 
 def _python(tmp_path, name="my env") -> str:
     path = tmp_path / name / "python"
-    path.parent.mkdir()
+    path.parent.mkdir(parents=True)
     path.write_text("")
     return str(path)
 
@@ -253,6 +257,17 @@ def test_the_same_path_is_checked_again_only_when_it_could_not_be_used(qtbot, tm
     assert (len(check.calls), dialog._path_edit.text()) == (2, path)
 
 
+def test_leaving_the_field_does_not_check_again(qtbot, tmp_path, make, check):
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    dialog = make()
+    _answer(qtbot, check, 0, LocalTracking(path, Problem("package_missing", {"package": "torch"})))
+    assert dialog.focusWidget() is dialog._path_edit
+    qtbot.mouseClick(dialog._copy_btn, Qt.LeftButton)        # the focus leaves a path that could not be used
+    _pump(qtbot)
+    assert len(check.calls) == 1
+
+
 def test_enter_in_the_path_does_not_start_the_download(qtbot, tmp_path, monkeypatch, make, check):
     pressed = []
     monkeypatch.setattr(LocalTrackingDialog, "_on_test", lambda self: pressed.append(True))
@@ -378,3 +393,413 @@ def test_closing_the_dialog_ends_the_check_s_process(qtbot, tmp_path, make):
         time.sleep(0.05)
     os.kill(sleeping, 9)
     pytest.fail("the check's process outlived the dialog")
+
+
+# ── Download and test ────────────────────────────────────────────────────────
+
+class _Setup:
+    """``download_and_test``'s stand-in: it does what the test tells it to, on the worker thread."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def __call__(self, path, *, on_stage, on_line, cancel, **_timeouts):
+        call = {"path": path, "cancel": cancel, "do": queue.Queue(), "thread": threading.current_thread()}
+        self.calls.append(call)
+        while True:
+            kind, value = call["do"].get(timeout=30)
+            if kind == "stage":
+                on_stage(value)
+            elif kind == "line":
+                on_line(value)
+            elif kind == "raise":
+                raise value
+            else:
+                return value
+
+    def tell(self, kind: str, value, index: int = -1) -> None:
+        self.calls[index]["do"].put((kind, value))
+
+    def end(self, value, index: int = -1, *, kind: str = "return") -> None:
+        self.tell(kind, value, index)
+        self.calls[index]["thread"].join(10)
+        assert not self.calls[index]["thread"].is_alive()
+
+    def close(self) -> None:
+        for call in self.calls:
+            if call["thread"].is_alive():
+                call["do"].put(("return", SetupResult(Problem("cancelled"))))
+                call["thread"].join(10)
+            assert not call["thread"].is_alive()
+
+
+@pytest.fixture
+def setup(monkeypatch):
+    stand_in = _Setup()
+    monkeypatch.setattr(tracking_env, "download_and_test", stand_in)
+    yield stand_in
+    stand_in.close()
+
+
+def _weights_missing(qtbot, tmp_path, make, check, parent=None):
+    """A dialog whose Python has the software and no models, and that path."""
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    dialog = make(parent)
+    _answer(qtbot, check, len(check.calls) - 1, LocalTracking(path, Problem("weights_missing")))
+    return dialog, path
+
+
+def _press_test(qtbot, dialog, setup) -> None:
+    before = len(setup.calls)
+    assert dialog._test_btn.isEnabled()
+    qtbot.mouseClick(dialog._test_btn, Qt.LeftButton)
+    qtbot.waitUntil(lambda: len(setup.calls) == before + 1)
+
+
+def _said(qtbot, dialog, text: str) -> None:
+    qtbot.waitUntil(lambda: _status(dialog) == text, timeout=3000)
+
+
+def _controls(dialog) -> tuple:
+    """``(path on, browse on, primary on, primary's label, the other button's label, the foot's reason)``."""
+    return (dialog._path_edit.isEnabled(), dialog._browse_btn.isEnabled(), dialog._test_btn.isEnabled(),
+            dialog._test_btn.text(), dialog._close_btn.text(), dialog._foot.reason())
+
+
+_RUNNING = (False, False, False, "Testing…", "Cancel", "")
+
+
+def test_download_and_test_shows_each_stage(qtbot, tmp_path, make, check, setup):
+    dialog, path = _weights_missing(qtbot, tmp_path, make, check)
+    seen = [_status(dialog)]
+    write = dialog._status_lbl.setText
+    dialog._status_lbl.setText = lambda text: (seen.append(text) if not seen or seen[-1] != text else None,
+                                               write(text))
+    assert not dialog._log.isVisible()
+    _press_test(qtbot, dialog, setup)
+    assert [c["path"] for c in setup.calls] == [path]
+    assert _controls(dialog) == _RUNNING
+    assert dialog._path_edit.toolTip().endswith("Downloading the models…")
+    _said(qtbot, dialog, "Downloading the models… 0:00")
+    setup.tell("line", "model.pt: 40%")
+    qtbot.waitUntil(dialog._log.isVisible)
+    setup.tell("stage", "test")
+    _said(qtbot, dialog, "Testing… 0:00")
+    setup.tell("line", "self-test greedy: ok")
+    setup.tell("stage", "check")
+    _said(qtbot, dialog, "Checking this Python…")
+    assert dialog.changed
+    setup.end(SetupResult(status=_ready(path)))
+    _said(qtbot, dialog, "Local tracking is ready.")
+    assert seen[1:] == ["Downloading the models… 0:00", "Testing… 0:00", "Checking this Python…",
+                    "Local tracking is ready."]
+    assert dialog._log.toPlainText() == "model.pt: 40%\nself-test greedy: ok"
+    assert _controls(dialog) == (True, True, True, "Download and test", "Close", "")
+    assert len(check.calls) == 1                    # a success brings its own check
+    _press_test(qtbot, dialog, setup)               # pressed again: the last log is not kept
+    assert dialog._log.toPlainText() == "" and not dialog._log.isVisible()
+
+
+def test_the_elapsed_time_counts_by_the_clock(qtbot, tmp_path, make, check, setup, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(tracking_env_dialog.time, "monotonic", lambda: now[0])
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    now[0] += 75
+    qtbot.waitUntil(lambda: _status(dialog) == "Downloading the models… 1:15", timeout=2500)
+    setup.tell("stage", "test")
+    _said(qtbot, dialog, "Testing… 0:00")           # each stage counts from its own start
+
+
+@pytest.mark.parametrize("close", ["cancel", "esc", "window", "delete"])
+def test_cancel_esc_and_close_all_stop_it(qtbot, tmp_path, make, check, setup, close):
+    dialog, path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    if close == "cancel":
+        qtbot.mouseClick(dialog._close_btn, Qt.LeftButton)
+    elif close == "esc":
+        qtbot.keyClick(dialog, Qt.Key_Escape)
+    elif close == "window":
+        dialog.close()
+    else:
+        dialog.hide()
+        dialog.deleteLater()
+        QApplication.sendPostedEvents(None, 52)
+    assert setup.calls[0]["cancel"].is_set()
+    setup.tell("line", "a late line")               # whatever it still says is dropped
+    setup.end(SetupResult(status=_ready(path)))
+    _pump(qtbot)
+    if close != "delete":
+        assert not dialog.isVisible()
+        assert (dialog._log.toPlainText(), dialog._state.result.problem.code) == ("", "weights_missing")
+    assert len(check.calls) == 1
+
+
+def test_closing_does_not_wait_for_the_child(qtbot, tmp_path, make, check, setup):
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    started = time.monotonic()
+    dialog.done(0)
+    assert time.monotonic() - started < 2.0
+    assert setup.calls[0]["thread"].is_alive()
+
+
+@pytest.mark.parametrize("end, kind, stage, text", [
+    (SetupResult(Problem("selftest_failed", {"mode": "Optimised (ILP)", "reason": "no solver"})), "return", "test",
+     "The test did not pass (Optimised (ILP): no solver). Press Download and test to try again."),
+    (SetupResult(Problem("download_failed", {"reason": "no route to host"})), "return", "download",
+     "The models could not be downloaded: no route to host. Check the internet connection, then try again."),
+    (SetupResult(Problem("test_timeout", {"minutes": "10"})), "return", "test",
+     "The test did not finish within 10 minutes. Press Download and test to try again."),
+    (RuntimeError("broken pipe"), "raise", "download",
+     "The models could not be downloaded: broken pipe. Check the internet connection, then try again."),
+    (RuntimeError("broken pipe"), "raise", "test",
+     "The test did not pass (the test itself: broken pipe). Press Download and test to try again."),
+])
+def test_a_failure_is_said_and_the_python_checked_again(qtbot, tmp_path, make, check, setup, end, kind, stage, text):
+    dialog, path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    if stage == "test":
+        setup.tell("stage", "test")
+        _said(qtbot, dialog, "Testing… 0:00")
+    setup.end(end, kind=kind)
+    qtbot.waitUntil(lambda: len(check.calls) == 2)
+    _said(qtbot, dialog, text)
+    assert dialog._status_lbl.property("textTone") == "failure"
+    assert _controls(dialog) == (True, True, False, "Download and test", "Close", "This Python is being checked")
+    _answer(qtbot, check, 1, _ready(path, self_test="missing"))
+    assert _status(dialog) == text                  # the failure stays said
+    assert dialog._test_btn.isEnabled()
+    _enter(qtbot, dialog, str(tmp_path / "gone"))   # another path: the old failure is not about it
+    assert _status(dialog).startswith("There is no file at ")
+
+
+def test_a_check_that_raises_after_the_test_is_only_checked_again(qtbot, tmp_path, make, check, setup):
+    dialog, path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    setup.tell("stage", "check")
+    _said(qtbot, dialog, "Checking this Python…")
+    setup.end(RuntimeError("x"), kind="raise")
+    qtbot.waitUntil(lambda: len(check.calls) == 2)
+    _answer(qtbot, check, 1, _ready(path))
+    assert _status(dialog) == "Local tracking is ready."
+
+
+def test_a_failed_test_names_the_linking_and_leaves_tracking_available(qtbot, tmp_path, check, setup, monkeypatch, tab):
+    """Through the form's own button: the tested versions stay available, and a success leaves the box unticked."""
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    tab._show_local_tracking(_ready(path, self_test="missing"))
+    opened = []
+
+    def drive(dialog):
+        dialog.show()
+        opened.append(dialog)
+        _answer(qtbot, check, 0, _ready(path, self_test="missing"))
+        _press_test(qtbot, dialog, setup)
+        setup.end(SetupResult(Problem("selftest_failed", {"mode": "Greedy", "reason": "nan"})))
+        qtbot.waitUntil(lambda: len(check.calls) == 2)
+        assert dialog._state.result.ok and tab._form_state.track_local == "ready"     # not turned off by the failure
+        _answer(qtbot, check, 1, _ready(path, self_test="missing"))
+        assert _status(dialog) == "The test did not pass (Greedy: nan). Press Download and test to try again."
+        dialog.done(0)
+        return 0
+
+    monkeypatch.setattr(LocalTrackingDialog, "exec", drive)
+    tab.open_local_tracking_setup()
+    qtbot.waitUntil(lambda: len(check.calls) == 3)       # the form looks again: a download ran
+    _answer(qtbot, check, 2, _ready(path, self_test="missing"))
+    assert len(opened) == 1
+    assert tab._form_state.track_local == "ready"
+    assert tab._track_on_cb.isEnabled() and not tab._track_on_cb.isChecked()
+
+
+def test_after_a_success_the_form_offers_the_box_unticked(qtbot, tmp_path, check, setup, monkeypatch, tab):
+    path = _python(tmp_path)
+    tracking_local.save_python(path)
+    tab._show_local_tracking(LocalTracking(path, Problem("weights_missing")))
+    assert not tab._track_on_cb.isEnabled()
+
+    def drive(dialog):
+        dialog.show()
+        _answer(qtbot, check, 0, LocalTracking(path, Problem("weights_missing")))
+        _press_test(qtbot, dialog, setup)
+        setup.end(SetupResult(status=_ready(path)))
+        qtbot.waitUntil(lambda: _status(dialog) == "Local tracking is ready.")
+        dialog.done(0)
+        return 0
+
+    monkeypatch.setattr(LocalTrackingDialog, "exec", drive)
+    tab.open_local_tracking_setup()
+    qtbot.waitUntil(lambda: len(check.calls) == 2)
+    _answer(qtbot, check, 1, _ready(path))
+    assert tab._track_on_cb.isEnabled() and not tab._track_on_cb.isChecked()
+
+
+@pytest.mark.parametrize("problem, path, checking, running, reason", [
+    (None, True, False, True, "A run is going on this computer"),
+    (None, False, False, False, "Choose the Python in step 2 first"),
+    (None, True, True, False, "This Python is being checked"),
+    ("package_missing", True, False, False, "Run the commands in step 1 first"),
+    ("import_failed", True, False, False, "Run the commands in step 1 first"),
+    ("wrong_version", True, False, False, "Run the commands in step 1 first"),
+    *[(code, True, False, False, "Choose another Python in step 2") for code in
+      ("missing_file", "no_python_in_folder", "not_python", "could_not_start", "timeout", "check_failed",
+       "wrong_arch")],
+    ("weights_missing", True, False, False, ""),
+    ("package_version", True, False, False, ""),
+    (None, True, False, False, ""),
+    # the first that holds is the one said
+    ("package_missing", False, True, True, "A run is going on this computer"),
+    ("package_missing", False, True, False, "Choose the Python in step 2 first"),
+    ("package_missing", True, True, False, "This Python is being checked"),
+])
+def test_each_reason_the_button_is_off(make, problem, path, checking, running, reason):
+    parent = QWidget()
+    parent._running = running
+    dialog = make(parent)
+    state = dialog._state
+    dialog._committed = state.path = "/some/python" if path else ""
+    state.checking = checking
+    values = {"path": "p", "reason": "r", "seconds": "1", "found": "3.8", "package": "torch", "wanted": "3.10"}
+    state.result = LocalTracking("/some/python", Problem(problem, values) if problem else None)
+    dialog._tick()
+    assert (dialog._test_btn.isEnabled(), dialog._foot.reason()) == (not reason, reason)
+    if reason:
+        assert dialog._test_btn.toolTip() == reason
+    parent.deleteLater()
+
+
+def test_a_run_on_this_computer_holds_the_button_and_a_remote_one_does_not(qtbot, tmp_path, make, check, setup, tab):
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check, tab)
+    assert dialog._test_btn.isEnabled()
+    tab._running = True                             # a queued run starts while the dialog is open
+    qtbot.waitUntil(lambda: not dialog._test_btn.isEnabled(), timeout=2500)
+    assert dialog._foot.reason() == "A run is going on this computer"
+    tab._run_remote = True
+    qtbot.waitUntil(dialog._test_btn.isEnabled, timeout=2500)
+    tab._run_remote = False
+    dialog._test_btn.click()                        # pressed before the clock has looked again
+    assert setup.calls == [] and not dialog._test_btn.isEnabled()
+    tab._running = False
+
+
+# ── Layout ───────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def themed(qapp):
+    before = qapp.styleSheet()
+    qapp.setStyleSheet(theme.qss())
+    yield
+    qapp.setStyleSheet(before)
+
+
+def test_the_commands_are_monospaced_and_the_box_holds_exactly_them(qtbot, themed, make):
+    dialog = make()
+    box = dialog._commands
+    from PySide6.QtGui import QFontInfo
+
+    assert QFontInfo(box.font()).fixedPitch() and QFontInfo(dialog._log.font()).fixedPitch()
+    assert box.verticalScrollBar().maximum() == 0                    # nothing cut off
+    _pump(qtbot)
+    box.moveCursor(box.textCursor().MoveOperation.End)
+    last = box.cursorRect(box.textCursor())
+    assert 0 <= box.viewport().height() - last.bottom() <= box.fontMetrics().lineSpacing()   # and no room to spare
+    wide = box.height()
+    dialog.resize(360, 752)
+    _pump(qtbot)
+    assert box.height() > wide and box.verticalScrollBar().maximum() == 0       # wraps to more lines, all shown
+
+
+def test_the_path_field_has_the_focus_when_the_window_opens(make):
+    dialog = make()
+    assert dialog.focusWidget() is dialog._path_edit
+
+
+def test_the_end_of_a_long_log_stays_in_view(qtbot, tmp_path, themed, make, check, setup):
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    for i in range(40):
+        setup.tell("line", f"line {i}")
+    qtbot.waitUntil(lambda: dialog._log.toPlainText().endswith("line 39"))
+    dialog._log.verticalScrollBar().setValue(0)
+    lines = dialog._log.viewport().height() / dialog._log.fontMetrics().lineSpacing()
+    assert lines >= 5
+    setup.end(SetupResult(Problem("selftest_failed", {"mode": "Greedy", "reason": "a long reason " * 12})))
+    bar = dialog._log.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0 and bar.value() == bar.maximum(), timeout=2000)
+
+
+def _overlaps(dialog) -> list:
+    """Pairs of the cards' children that draw over each other."""
+    from widgets.card import Card
+
+    found = []
+    for card in dialog.findChildren(Card):
+        inside = [w for w in card.body().parentWidget().children() if isinstance(w, QWidget) and w.isVisible()]
+        found += [(a, b) for i, a in enumerate(inside) for b in inside[i + 1:] if a.geometry().intersects(b.geometry())]
+        found += [(card, w) for w in inside if w.height() < w.minimumSizeHint().height()]
+    return found
+
+
+def test_a_window_too_short_for_everything_scrolls_and_squeezes_nothing(qtbot, tmp_path, themed, make, check, setup,
+                                                                        monkeypatch):
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda _self: QRect(0, 0, 800, 452))       # a small screen
+    dialog, _path = _weights_missing(qtbot, tmp_path, make, check)
+    _press_test(qtbot, dialog, setup)
+    setup.tell("line", "a line")
+    setup.tell("stage", "test")
+    _said(qtbot, dialog, "Testing… 0:00")
+    _pump(qtbot)
+    assert dialog.height() == 452 - 2 * theme.Spacing.xl            # no taller than the screen has room for
+    assert _overlaps(dialog) == []
+    bar = dialog._scroll.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(0)
+    setup.tell("stage", "check")                                   # progress is brought into view
+    qtbot.waitUntil(lambda: bar.value() > 0, timeout=2000)
+    status = dialog._status_lbl
+    top = status.mapTo(dialog._scroll.viewport(), status.rect().topLeft()).y()
+    assert 0 <= top and top + status.height() <= dialog._scroll.viewport().height()
+    foot = dialog._test_btn.mapTo(dialog, dialog._test_btn.rect().bottomRight())
+    assert dialog.rect().contains(foot) and dialog._scroll.horizontalScrollBar().maximum() == 0
+
+
+def test_the_window_grows_to_show_its_cards_when_there_is_room(qtbot, themed, make):
+    dialog = make()
+    dialog.resize(640, 300)
+    dialog._fit()
+    qtbot.waitUntil(lambda: dialog._scroll.verticalScrollBar().maximum() == 0, timeout=2000)
+    assert dialog.height() <= dialog.screen().availableGeometry().height() - 2 * theme.Spacing.xl
+
+
+def test_the_cards_narrow_to_a_narrow_window(qtbot, themed, make):
+    dialog = make()
+    dialog.resize(340, 700)
+    _pump(qtbot)
+    content, viewport = dialog._scroll.widget(), dialog._scroll.viewport()
+    assert content.minimumSizeHint().width() <= viewport.width()       # nothing cut off at the right
+    assert content.width() == viewport.width()
+
+
+def _in_view(dialog, widget) -> bool:
+    top = widget.mapTo(dialog._scroll.viewport(), widget.rect().topLeft()).y()
+    return 0 <= top and top + widget.height() <= dialog._scroll.viewport().height()
+
+
+def test_how_it_ended_is_in_view_after_a_failure(qtbot, tmp_path, themed, make, check, setup, monkeypatch):
+    """A short screen: the failure's sentence is the one kept in view, and on a tall one the log's end is too."""
+    screen = {"h": 752}
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda _self: QRect(0, 0, 800, screen["h"]))
+    for height in (752, 300):
+        screen["h"] = height
+        dialog, _path = _weights_missing(qtbot, tmp_path / str(height), make, check)
+        _press_test(qtbot, dialog, setup)
+        for i in range(20):
+            setup.tell("line", f"line {i}")
+        setup.end(SetupResult(Problem("selftest_failed", {"mode": "Greedy", "reason": "a long reason " * 12})))
+        qtbot.wait(300)
+        assert _in_view(dialog, dialog._status_lbl), height
+        assert _in_view(dialog, dialog._log) == (height == 752), height
+        dialog.done(0)

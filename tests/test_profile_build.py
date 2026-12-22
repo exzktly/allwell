@@ -374,8 +374,10 @@ def test_a_build_without_tracking_keeps_no_reference_to_the_tracking_section():
     manual = Path(__file__).resolve().parents[1] / "_Docs" / "Markdowns" / "README_WellViewer.md"
     text = manual.read_text(encoding="utf-8")
     assert "#### Tracking cells over time (remote runs)" in text            # the full manual has it
+    assert "#### Tracking cells over time (this computer)" in text
     out = trim_readme_for_profile(text, {"Plotting", "Home"})
     for gone in ("Cell tracking", "Track cells", "Tracking cells over time", "Motile Tracker", "Correct tracks"):
         assert gone not in out, gone
     kept = trim_readme_for_profile(text, {"Plotting", "Home", "Tracking"})
     assert kept.count("#### Tracking cells over time (remote runs)") == 1
+    assert kept.count("#### Tracking cells over time (this computer)") == 1

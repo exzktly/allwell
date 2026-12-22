@@ -146,9 +146,11 @@ README_SECTION_FEATURES = {
 }
 
 #: ``#### <title>`` sub-headings that belong to a feature but sit under another
-#: feature's ``###`` section (the Install steps for a remote host's tracking
-#: environment), dropped whole when the feature is not in the build.
+#: feature's ``###`` section (the Install steps for a tracking environment, on
+#: this computer and on a remote host), dropped whole when the feature is not in
+#: the build.
 README_H4_FEATURES = {
+    "Tracking cells over time (this computer)": "Tracking",
     "Tracking cells over time (remote runs)": "Tracking",
 }
 

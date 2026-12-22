@@ -2426,14 +2426,19 @@ installed now. After a successful install the bootstrap runs `python -m
 pipeline.tracking --fetch_weights` (Trackastra's pretrained models into
 `~/.allwell-models/trackastra/`; the tracking step itself never downloads) and
 then `--self_test`, and a failure of either is likewise a warning.
-The tracking step never falls back to the `allwell` env, which cannot hold Trackastra: an env that is not ready leaves a
-well measured and *not tracked*, its record's status `skipped`, with the reason *the tracking environment is not ready on this
-host (run Bootstrap)*, and §6.2m describes how the pipeline launches the step in the env's interpreter. Readiness for tracking is
-`aw_track_env_ready`, defined in `services/remote_conda.py::TRACK_ENV_SHELL_HELPERS` and deliberately **not** part of
-`CONDA_ENV_SHELL_HELPERS`: that constant is inlined into every run's command by `_conda_env_guard`, where the command-line limit
-leaves no room for a helper most runs never call, so `_conda_env_guard(selector, track=True)` appends it to the guard of a run
-that tracks only, and that guard supplies `--track_python` (§6.6). It calls `aw_cellpose_env_ready` and `aw_env_ready`, which the
-shared helpers define.
+The tracking step never falls back to the `allwell` env, which cannot hold Trackastra: a host whose environment is not
+ready leaves a well measured and *not tracked* (§6.2m). `aw_track_env_ready` is defined in
+`services/remote_conda.py::TRACK_ENV_SHELL_HELPERS` and deliberately **not** part of `CONDA_ENV_SHELL_HELPERS`: that constant
+is inlined into every run's command by `_conda_env_guard`, where the command-line limit leaves no room for a helper most runs
+never call, so `_conda_env_guard(selector, track=True)` appends it to the guard of a run that tracks only, and that guard
+supplies `--track_python` (§6.6). It calls `aw_cellpose_env_ready` and `aw_env_ready`, which the shared helpers define.
+
+**Tracking on the computer that runs the app** needs a second interpreter for the same reason: the app's own environment
+holds TensorFlow. The person builds it once per computer, by hand, as a conda environment `allwell-tracking` (Python 3.10)
+from `requirements-remote-tracking.txt`, whose relative `-c` line needs `requirements-remote-cellpose.txt` beside it.
+`services.tracking_env.install_commands` gives the three commands, with `python -s -m pip` so that packages in the
+person's own site folder are not counted as installed, the last printing the interpreter's path. Bootstrap's markers play
+no part here: `services.tracking_env` asks the interpreter itself (§6.2m).
 
 Neither BTrack nor LapTrack is a dependency of any file. The BaSiC flat-field is a pure-numpy
 reimplementation (`pipeline.flatfield`), with no `jax`. `read_pipeline_info`
@@ -19338,11 +19343,12 @@ import and checks every one of those surfaces, and the inverse with it present.
 ### 6.2m Cell tracking
 
 Tracking links each cell of a measured well to the cell it came from one timepoint earlier, so a person can follow single
-cells, see divisions and read motility. It is a **remote-host feature**: the linker (Trackastra, with the open-source SCIP
-solver behind its `ilp` mode) needs a modern Torch that the `allwell` env cannot hold beside TensorFlow, so the step runs on a
-host, in the `allwell-cellpose` env, as an add-on to a well whose measurements are already complete. A local run, a nanowell
-run and a *Fill in what's missing* run are not tracked (below). The feature is removable in one line (*Tracking is removable*,
-below), and everything on the pipeline and remote side stays in every build.
+cells, see divisions and read motility. The linker (Trackastra, with the open-source SCIP solver behind its `ilp` mode)
+needs a modern Torch that cannot be installed beside TensorFlow, so the step runs in a **second interpreter**, as an add-on to
+a well whose measurements are already complete: on a remote host the `allwell-cellpose` env's, on this computer that of an
+environment the person installs (§3, *Feature-stack dependencies*). A nanowell run and a *Fill in what's missing* run are not
+tracked (below), and an Intel Mac, for which Torch is not built, cannot track. The feature is removable in one line
+(*Tracking is removable*, below), and everything on the pipeline and remote side stays in every build.
 
 Review can also **correct** what the step produced, with two kinds of operation that never touch the run's own files. *Track
 corrections* (`cut`, `link`, `delete`) change which cell is whose daughter. *Mask corrections* (`add`, `redraw`, `delete`, `merge`,
@@ -19359,6 +19365,7 @@ a cell whose track is broken is drawn in a colour that says so.
 |---|---|
 | `pipeline/tracking.py` | The step, run as `python -m pipeline.tracking --in_zip … --out_zip … --tracks_dir … --well … --mode … --model …`, once per well. At module scope it imports the standard library, numpy, pandas, `pipeline.track_tables` and a few first-party helpers (`pipeline.incremental_keys` and `util`'s `image_exts`, `json_write`, `safe_delete`, `schema`, `timepoint` and `zip_write`); `tifffile`, `skimage`, `torch`, `trackastra`, `networkx` and `geff` are imported inside the functions that use them, so most of it imports and tests without any of them. It never imports `process_microscopy` (it runs in another process in another env; the one helper it needs, the nuclear-filename classifier, is `util.schema.is_nuclear_filename`). Per field of view: read the label stack from `<WELL>_out.zip` and the raw nuclear frames from `in/<WELL>.zip` (`read_field_stacks`, refusing a 2-D field whose arrays alone would not fit in memory; `field_memory_bytes` counts the planes of the deepest raw member when a Z handling is set). A **whole-volume** field above `stack_limit_bytes()` (`ALLWELL_TRACK_MAX_STACK_GB`, at most half the available memory) is **streamed** rather than skipped: `track_well` makes a `FieldScratch` per field, which makes a folder under `pipeline.nanowell_tiles.local_temp_dir` (`/scratch` on a node that mounts it, then `$SLURM_TMPDIR`, `$TMPDIR`, the system's temporary directory) only when first asked for an array, `_read_volume_field` fills two `np.memmap` files (labels, images) one frame at a time (`FieldStacks.streamed`), `correct_stacks` writes the drift-corrected pair to two more, and `scratch.close()` removes the folder in a `finally` on the same statement as the field's `except` clauses. The field is read and linked inside `_track_one_field`, so no memmap is a local of `track_well`: none is still mapped when the folder is removed (Windows cannot delete a mapped file; on POSIX the disk of an unlinked file returns only when the last map goes). Each file is also unlinked as soon as it is mapped, except on Windows, so a step ended by SIGTERM still returns the disk, but it can leave an empty `allwell_track_*` folder. The disk is asked for only what is about to be written (`FieldScratch.require`: one pair when reading, a second when the run corrects drift). What is then resident is one window handed to the linker: `plan_tiles(budget=WindowBudget(…))` makes the grid fine enough that its largest window, times the run's longest stretch of frames (`split_at_gaps`, never the field's frame count), times the depth, times `LINK_BYTES_PER_VOXEL` (4 + `TRACKASTRA_BYTES_PER_VOXEL` = 12: the label crop, Trackastra's `zeros_like` of it and its `float32` image copy) fits the limit less `resident_bytes` (the drift masks, `(T + Z) × Y × X` bytes; counted from the shape, so a field whose masks alone reach the limit is skipped before any mask is built or drift estimated), and `_link_runs` slices the windows from the files. **That figure is a floor**: it does not count `cell_centroids`' per-frame transient (about 69 bytes per foreground voxel), Trackastra's own passes over the window, or the interpreter and Torch (a re-run of the step on the CHO volumes held 1.4 GB of host memory with both included). A field whose smallest tiles still do not fit, or whose scratch disk is too small or absent, is `skipped` with the sentence in its record; the launcher reads the record after the step and logs one `Well <well>: field <fov> not tracked (<reason>)` for each skipped or failed field (`tracking_launch.UNTRACKED_FIELD_LINE`, worded so that `services.remote_batch_ledger` and `pipeline_runner._PARTIAL_MARKERS` do not read it as a partial well; `ProgressTracker` keeps it under a full queue and changes nothing on the plate), and the run's closing summary lists them from the records of every well in the output folder, a field an earlier `--incremental` run left untracked included (`tracking_launch.untracked_field_lines`), in a block beside the PARTIAL block, never in it: the well is not partial and the exit code is unchanged; Review shows that sentence where a well has no tracked field (`collect.WellStatus.untracked` names the skipped or failed fields of a well that has some, read by `tracking_launch.untracked_fields`, and the Tracking page's notice says them), split at every timepoint the well has and the field lacks (`split_at_gaps`: a track never jumps a missing frame), correct whole-field stage drift (`estimate_drift`: phase correlation of the binary masks against the masks 1, 2, 4, 8, 16 and 32 frames earlier, solved together by reweighted least squares to 3 decimals; the stacks the linker reads are shifted by whole pixels only, so labels are never interpolated), tile a dense field (`plan_tiles`, `tile_labels`, `stitch`: a field whose busiest frame holds more than `TILE_MAX_CELLS` cells is cut into overlapping windows, each linked on its own, and a link is kept from the tile whose core owns the earlier cell; tiles are cut in XY only (`labels[..., row0:row1, col0:col1]`, and the same crop of the images in `_link_runs`), so a volume tile keeps its full depth and a cell centred outside the window is cleared on every plane; the overlap is three median diameters of the cells' XY footprints (`area`), never a sphere from the voxel count, since the Z step is not the pixel size and the margin has to cover motion in XY; a cell left with two parents keeps the heavier link and the count is recorded), link (`link_stack`, the one function that imports Trackastra and Torch; `MODES` are `greedy`, `greedy_nodiv` and `ilp`, `MODELS` are `general_2d` and `ctc`), and map graph nodes back to cells (`graph_to_edges` by each node's time and label, never by node id; `edges_to_links` gives every cell the masks hold a row, linked or not, because Trackastra leaves an unlinked cell out of its graph). `track_field` does one field, `track_well` a well (skipping each field whose recorded tracks are still current, `track_tables.field_is_current`), and `write_export` writes the exchange archive. **A stack input is read as the run reduced it.** The launcher passes the run's `--z_handling`, `--z_plane_index`, `--z_range_index`, `--z_step_every` and `--phase_token` (`tracking_launch._step_argv`, from the `z` and `phase_token` keys of `cli_args.tracking_options_from_args`, which `process_microscopy.main` calls after `z_options_from_args`; `volume` is also accepted: see the whole-volume reading below), and `_read_raw_plane` sends a raw nuclear member through `pipeline.io.load_2d_reduced` with the run's `ZSpec`, so the linker is handed the frame the measurements were made on. Under `max`, `plane`, `best_focus` and a phase channel's own plane the frame is cast back to the member's dtype (every value is a value of one integer plane), so a plate projected at import and tracked with no handling gets the same arrays; `mean` stays `float32`. Best focus is chosen again on the same member with the same function over the same planes the run used, so the two agree without the step reading the field-quality record. With no handling the step reads plane 0 as before. A plane or range the member does not have skips the field with its own sentence (member and depth). `FieldStacks` carries `plane_indices` (one per frame: the 0-based plane the frame is, `None` for a projection or a 2-D member) and `z_planes` (the deepest raw member). **A whole-volume run is read as stacks.** Under `--z_handling volume` `read_field_stacks` hands `_read_volume_field` the field: every label member must be a stack of the same depth and page size (a single-plane label, a frame of another depth or another shape skips the field naming both), `_label_plane_indices` names the acquisition index of each label plane (the label member's own `plane_indices` record, else the planes the `ZSpec` considers in the raw member), and the raw planes are the pages that hold those indices (`considered_pages` once per raw member, then `ZSpec.page_of` for each index, the one rule for acquisition index to page, so a raw member that kept only some planes is read at the right pages, never at `stack[index]`). A count that differs from the label depth, or an index the raw member lacks, skips the field with both numbers named. The memory check runs on headers before any pixel and multiplies the per-pixel figure by the depth (`field_memory_bytes(..., depth=Z)`). `FieldStacks.labels` and `.images` are then `(T, Z, Y, X)` (`is_volume`), `z_plane_indices` holds the acquisition index of each `Z` position, `z_planes` is the deepest raw member's depth, as in every handling (the label stack's depth is the length of `z_plane_indices`), and `plane_indices` is all `None`. **A volume is registered and measured in XY only.** `cell_centroids` takes `(T, Y, X)` or `(T, Z, Y, X)`; for a volume its table adds `z` (the voxel mean of the **acquisition** index of each plane, `pipeline.zstack_cells.acquisition_position` given `FieldStacks.z_plane_indices`, so a track's z and the per-cell CSV's `centroid_z_index` are the same number for the same cell, also on an uneven cut) and `volume_vox`, with `row` and `col` the voxel means and `area` the object's XY footprint (the number of `(y, x)` positions any plane holds it at), all taken from `pipeline.zstack_cells` (`cell_centroids_3d`, `cell_footprints`), the one place those are computed. The footprint is counted per id, never from the maximum of the ids down Z, which gives a cell it overlaps in XY at another depth none of the pixels the other hides; `overlap_px` and the tiling read `area` unchanged in both shapes. `track_field` gives `estimate_drift` the projected masks (`pipeline.zstack_cells.footprint_union` of each frame), a `(T, Y, X)` boolean stack (`_drift_masks`; `estimate_drift` itself still refuses a 4-D array), and `correct_stacks` shifts the last two axes of every plane of a frame together, so Z is never corrected, and counts `n_cells_shifted_out` in objects, not voxels. Every record says so: `parameters["drift_axes"]` is `["y", "x"]` (`track_tables.DRIFT_AXES`), read directly from the record by whoever needs it (it is not a reuse key: every run writes the same value). **A volume is linked with a model that takes one.** `link_stack` accepts `(T, Z, Y, X)` only with a model in `VOLUME_MODELS` (`ctc`) and raises `TrackingRefused` (`The General 2D model links 2-D images only and cannot link a whole volume.`) for any other, before the weights are read. Trackastra 0.5.3 marks `ctc` `"dimensionality": [2, 3]` and `general_2d` `[2]` in its `pretrained.json`, and `general_2d` raises `ValueError: Expected 2D data, got 3D data` on a volume; on `Fluo-N3DH-CHO` `ctc` linked the volumes, 111 nodes and 100 links in 0.64 s on a GPU. The linking modes (`greedy`, `greedy_nodiv`, `ilp`) work on the graph of scored candidate edges and have no dimension, so each takes a volume. `track_well` under `--z_handling volume` links with `model_for_volume(model)` whatever model was asked for, says why on standard error, which the run log carries (`volume_model_note`: `A whole volume is linked in 3-D with the Cell Tracking Challenge model.`, or, when the asked model is 2-D only, `The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the Cell Tracking Challenge model.`), and writes the model that linked in the record, so the reuse key sees `ctc` for both asks. The model names and `VOLUME_MODELS` live in `util/track_models.py` (stdlib only, in the remote manifest; `pipeline.tracking` re-exports them), so that `pipeline.tracking_launch.tracking_block_from_options` names in `pipeline_info.json` the model that links a volume run (`model_for_volume`), not the one asked for, without importing pandas. A volume is linked in voxel coordinates with no Z-step scaling, because Trackastra 0.5.3's `track()` takes no scale argument. `field_memory_bytes` multiplies by the depth; the figure is derived from the allocations Trackastra 0.5.3 makes, scaled by the voxel count, and is a floor: the one measurement of host memory on 4-D input, a re-run on the CHO volumes, held 1.4 GB with the interpreter and Torch included (GPU memory 0.7 GB). `z_provenance` spells the request for the record and the reuse key, and `z_spec_from_record` reads it back, so the Motile Tracker bundle (`bundle_compute.write_bundle`) sends the frames the step linked and not page 0. Model weights are read from one folder per host (`weights_path`, `WEIGHTS_DIR`, `~/.allwell-models/trackastra`); only `fetch_weights` may download, and Bootstrap runs it on the login node, so a compute node with no weights fails with a sentence instead of waiting on a socket. `fetch_weights` holds `<root>/.fetch.lock`, loads each complete model once, and fetches any that is missing or does not load into `<root>/.incoming-<hostname>` (with `tempfile.tempdir` moved there, so Trackastra's final move is a rename); only a staged model that loaded and passes the same folder rule replaces the old one, so a cut-short download never reads as downloaded. The "run Bootstrap" and "this host" of the step's messages come from `util.track_models.setup_hint` and `place_name`, which in a run the app started on this computer (`ALLWELL_PARENT_PID` set) name the Analyze form and this computer. `--fetch_weights` and `--self_test` end with their launcher (`exit_with_launcher`). Where `memory_available()` reads nothing (not Linux), `stack_limit_bytes` asks psutil. `--self_test` (`self_test`, `write_selftest_marker`) links a synthetic stack in `greedy` and `ilp`, and `selftest_frames_3d` (two `(5, 128, 128)` frames of six balls on planes 1 to 3, moved and relabelled) as the `volume` case with `ctc`, and leaves the marker the readiness helper reads; a host whose marker has no `"volume": "ok"` is not ready for a tracked whole-volume run (`aw_track_env_ready "$prefix" volume`, asked when `services.remote_conda.tracking_need` says the argv tracks with `--z_handling volume`, and answering `the tracking self-test has no 3-D case; run Bootstrap`). Standard output carries only the two progress lines (`PROGRESS_FIELD`, `PROGRESS_DONE`); whatever Trackastra prints is moved to standard error around the call into it. Exit codes: 0 a record was written, 3 a record was written in which every field is `skipped`, 1 any other exception, 2 argparse's own (an unknown or missing flag, or no arguments), 4 `ORPHAN_EXIT_CODE` (the launcher that started it is gone). |
 | `pipeline/track_tables.py` | The one place that knows what is in a well's tracking files. It holds the column rosters (`LINK_KEY_COLUMNS`, `LINK_STORED_COLUMNS`, `LINK_DERIVED_COLUMNS`, `TRACK_COLUMNS`), `derive_track_columns` (every derived column from the stored link and corrected position, so the step that writes the file and Review, which re-derives after a correction, cannot drift apart), `track_table` (the per-track table), the writers and readers (`write_well_tracks`, `read_links`, `read_table`, `read_record`, `build_record`, the path functions `links_path` / `tracks_path` / `record_path` / `exchange_path` / `edits_path`), the node-id codec (`node_id`, `decode_node_id`, `check_ids_fit`) and the key (`field_digests`, `labels_match`, `field_is_current`). It is a module of `pipeline/`, not of `review/`, because the step, Review and the Datasets tools all read these files and only `pipeline/` sits below all three. `process_microscopy` does not import it, so a run that does not track never loads pandas for it. |
+| `services/tracking_env.py` | Whether the interpreter chosen for this computer can track, the sentences for what is wrong, the install commands, and *Download and test*. Its row is in the `services/` table. |
 | `pipeline/tracking_check.py` | `python -m pipeline.tracking_check`, run in the Python being asked about. It imports `numpy`, `pandas`, `tifffile`, `torch`, `trackastra.model` and `motile` and prints one JSON object as its last line, exiting 0 whatever it found: `format` 1, `python`, `versions` (`""` when unknown), `missing` (the import could not find that package itself), `broken` (any other failure, one line), `weights` (`{model: present}` by `tracking.weights_path`, which only looks: a truncated file counts as present; `{}` when `pipeline.tracking` cannot be imported) and `self_test` (`passed`, `missing`, or `outdated` when the marker's versions differ from the installed ones). Only the standard library at module scope, so a Python with none of the packages still answers. |
 | `pipeline/tracking_launch.py` | Starts the step for one finished well and says what became of it. It imports neither Torch, Trackastra, pandas nor `pipeline.track_tables`, and imports `subprocess` (and `util.foreign_python`, which imports it) only once a well is to be tracked. `step_code_dir` and `step_environ` say where the step runs and with what environment; `not_ready_reason` words the reason for this kind of run. `track_finished_well` returns a status and never raises: `off`, `tracked`, `skipped`, `failed` or `suspended`. It also owns the `tracking` block of `pipeline_info.json` (`tracking_block`, `tracking_block_from_options`, `set_tracking_block`, `carry_tracking_block`, `carry_tracking_block_into`, `read_tracking_block`) and `write_not_tracked_record`. |
 | `pipeline/file_lock.py` | `exclusive_file_lock`, a `flock` (on Windows, where `fcntl` is missing, `msvcrt.locking` on the file's first byte) between the worker processes of one node, with an optional `give_up` callable that stops a wait when a suspend is requested and a `held` flag the body must read. A filesystem that cannot lock (`ENOLCK`, `ENOSYS`, `EOPNOTSUPP`, `EINVAL`) reports the lock held and logs one warning per process, because the lock only orders work and is no reason to stop it; under `msvcrt`, any error other than `EACCES` and `EDEADLK` (the lock is taken: try again) is treated the same way. `fcntl` and `msvcrt` are imported inside `__enter__`. Two callers: `tracking_launch` (one tracking step at a time per node) and `nanowell_tiles` (one archive copy at a time). |
@@ -19440,21 +19447,65 @@ suspend is different: `_run_step` polls `suspend.is_suspended()` once a second, 
 `kill`), removes the well's tracking files and returns `suspended`, and `process_well_zip_task` returns without sealing, so a
 resumed run processes the well again. `<WELL>_edits.json` is never removed by the launcher: it is the user's.
 
-**The env rule.** The step needs an env that holds Trackastra, and there is no fallback env: `allwell` cannot hold it. The
-tracking install is its own bootstrap step (`install_tracking_deps` in `services/remote_bootstrap.py`, with its own
-`pip_tracking` markers and `requirements-remote-tracking.txt`, constrained by the Cellpose file), and readiness is its own helper,
-`aw_track_env_ready` in `services/remote_conda.py` (§3, *Feature-stack dependencies*): a ready Cellpose env, the tracking
-markers, `TRACKING_IMPORTS` and a passing self-test written for the versions installed. The launch guard supplies the host's
-tracking interpreter as `--track_python`; an env that is not ready leaves the well measured and *not tracked*, its record's status `skipped`, with the reason
-*the tracking environment is not ready on this host (run Bootstrap)* (`tracking_launch.not_ready_reason`; an app run's is
-*cell tracking is not ready on this computer*). In an app run both the launcher and the step replace the
-tracking environment's folders with `<tracking environment>` (`tracking_launch.environment_hider`), because a traceback
-names files under them: the launcher does so in the step's logged lines, a failed record's reason and an exception's
-text, from the interpreter's path; the step does so in the reason of a field it skipped or failed and in the tracebacks
-it prints, from its own `sys.executable` (unresolved), `sys.prefix` and `sys.base_prefix`, the last being where a virtual
-environment's standard library lives. A host's or the command line's run is left as written.
-The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes the sidecar's
-`execution_options` with `track_python` blank, for a local run and a host's alike.
+**Which interpreter.** There is no fallback env: `allwell` cannot hold Trackastra. On a host the tracking install is its own
+bootstrap step (`install_tracking_deps` in `services/remote_bootstrap.py`), readiness is `aw_track_env_ready` (§3,
+*Feature-stack dependencies*) and the launch guard supplies `--track_python`; on this computer the runner supplies it, from
+the saved setting (*The check before a local tracked run*, below). A host env that is not ready leaves the well measured and
+*not tracked*, its record's status `skipped`, with the reason *the tracking environment is not ready on this host (run
+Bootstrap)* (`tracking_launch.not_ready_reason`; an app run's is *cell tracking is not ready on this computer*). In an app
+run both the launcher and the step replace the tracking environment's folders with `<tracking environment>`
+(`tracking_launch.environment_hider`), because a traceback names files under them: the launcher does so in the step's logged
+lines, a failed record's reason and an exception's text, from the interpreter's path; the step does so in the reason of a
+field it skipped or failed and in the tracebacks it prints, from its own `sys.executable` (unresolved), `sys.prefix` and
+`sys.base_prefix`, the last being where a virtual environment's standard library lives. A host's or the command line's run
+is left as written. The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes
+the sidecar's `execution_options` with `track_python` blank, for a local run and a host's alike.
+
+**This computer's state on the Analyze form.** The section is unavailable for a nanowell run. With a remote chosen it is
+enabled; on *Local* it follows what this computer can do, held in two transient fields of the form's state that no spec or
+preset carries: `track_local` (`unset`, `checking`, `ready`, `not_ready`, `unsupported`; `analyze.tracking_local.state_of`
+maps a check's `LocalTracking` to one) and `track_local_result`. A ticked box is always enabled. The run options carry
+`track` whenever the box is ticked outside nanowell mode, so a local run that cannot track is refused, never run untracked:
+the run problems are, in order, nanowell mode, this computer's state, a problem of the chosen Linking or Model
+(`LocalTracking.problem_for`), *Fill in what's missing* and the frame interval. The interpreter's path is a setting of the
+computer (`analyze.tracking_local.saved_python` / `save_python`, key `tracking/local_python` of `core.app_settings`), read
+through the form's `_local_tracking_python`, and never enters the options.
+
+Under the *Track cells* box the card has a status line and a setup button (`analyze_track_local_setup`);
+`analyze.tracking_local.local_row` is the one function that decides what both show. The button calls
+`open_local_tracking_setup`, which imports `analyze.tracking_env_dialog.LocalTrackingDialog` when it is pressed and checks
+again when the dialog reports a change. The check (`services.tracking_env.check_local_tracking`, which loads Torch) never
+runs while the form is built: the first state is what `static_problem`, a `stat`, can say, and `checking` when that finds
+nothing wrong. `LocalTrackingCheck` runs it through `core.worker_bridge.run_off_thread` when the line is first shown with
+this computer as the target, when the target becomes this computer (from a remote or nanowell mode) with no result yet, and
+after the dialog closes; only the newest request's result is applied, a superseded or orphaned check is cancelled, and a
+re-check of the same path leaves the previous answer on screen until the new one arrives. Guards:
+`tests/test_tracking_local_card.py`.
+
+The *Local tracking* dialog (`analyze/tracking_env_dialog.py`, parented to the form, controls in
+`tracking_env_controls.py`) shows the three install commands and takes the environment's Python. A committed path goes
+through `normalise_python` and `static_problem` and is then checked by a `LocalTrackingCheck` of the dialog's own, which
+`done()` and the dialog's deletion drop, ending the check's child processes. The path is saved only when the answer says it
+is a Python this computer could track with (`NOT_SAVED` lists the codes that are not), so a bad path never replaces a saved
+one; an empty field forgets it. `HINTS` says what to do about each problem code. `changed` is true when the saved path
+differs, a download ran, or the check answered something other than the form last heard.
+
+*Download and test* runs `services.tracking_env.download_and_test` through `core.worker_bridge.run_off_thread`; its stages
+and output lines come back as the bridge's `stage` reports (`stage:<name>`, `line:<text>`), and the elapsed time in the
+status line counts from each stage's start. Meanwhile the path and *Browse…* are locked and *Close* reads *Cancel*. Cancel,
+Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
+ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
+a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
+off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
+The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
+allows. The two text boxes take the fixed-pitch face from the theme's `#MonoBox` rule. The commands box (`_CommandBox`,
+a `QTextEdit`) parts the three commands with a paragraph margin, so what is selected and copied stays the three lines,
+as plain text. In phone layout the whole window scrolls (`ui/phone_window.py`), so the area around the cards, a
+`widgets.page_scroll_area.PageScrollArea` registered with `widgets.form_registry`, stops scrolling and takes its
+content's height; the dialog brings a download into view through `scroller()`, whichever area that is. The status line
+here and on the card is a `widgets.breaking_label.BreakingLabel`, which lets a path wrap after `/`, `\` and `_` by
+drawing zero-width spaces that `text()` and copying leave out. Guards: `tests/test_tracking_env_dialog.py`,
+`tests/test_tracking_local_phone.py`, `tests/test_breaking_label.py`.
 
 **The check before a local tracked run.** `PipelineRunner.start` takes `local_track_python` and `on_checked`. When there is no
 remote and the options' `track` is not blank, `_check_local_tracking` runs on the worker thread after the argument list is built and
@@ -20594,7 +20645,7 @@ compute), `review/data/track_store.py`, `review/data/track_join.py`, `review/dat
 named `tests/test_track_*.py`). It has no `deps`, since Motile Tracker runs in its own env. Everything else stays in every build
 because it is Qt-free, runs from the upload manifest, or keeps a tracked dataset whole: `pipeline/tracking.py`,
 `tracking_launch.py`, `track_tables.py`, `file_lock.py`, the `--track*` flags, `services/remote_fetch_tracks.py`, the form's
-`track*` state fields, `_emit_tracking_flags` and the Datasets tools' handling; none of them imports a path of the removable list.
+`track*` state fields, `_emit_tracking_flags`, `services/tracking_env.py` and the Datasets tools' handling; none of them imports a path of the removable list.
 `review/data/mask_source.py` stays in every build, because every image page calls it and it finds no source and returns the array
 it was given. The rest of the app meets the feature in six places, each of which must find nothing and carry on: the page's
 descriptor (a profile drops it and the package is never imported); the track join and the mask-edit projector (both registered
@@ -20606,51 +20657,7 @@ the Analyze form, which reaches its **Track cells** section only through `analyz
 returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracking` and the module imports, and otherwise
 `NoTrackingSection`, whose six methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
 `_apply_tracking_settings`, `_local_tracking_python`, `open_local_tracking_setup`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
-`--track` flag. The section is unavailable for a nanowell run. With a remote chosen it is enabled; on *Local* it follows what
-this computer can do, held in two transient fields of the form's state that no spec or preset carries: `track_local`
-(`unset`, `checking`, `ready`, `not_ready`, `unsupported`; `analyze.tracking_local.state_of` maps a check's
-`LocalTracking` to one) and `track_local_result`. A ticked box is always enabled. The run options carry `track` whenever the
-box is ticked outside nanowell mode, so a local run that cannot track is refused, never run untracked: the run problems are,
-in order, nanowell mode, this computer's state, a problem of the chosen Linking or Model (`LocalTracking.problem_for`), *Fill
-in what's missing* and the frame interval. The interpreter's path is a setting of the computer
-(`analyze.tracking_local.saved_python` / `save_python`, key `tracking/local_python` of `core.app_settings`), read through the
-form's `_local_tracking_python`, and never enters the options.
-
-Under the *Track cells* box the card has a status line and a setup button (`analyze_track_local_setup`);
-`analyze.tracking_local.local_row` is the one function that decides what both show. The button calls
-`open_local_tracking_setup`, which imports `analyze.tracking_env_dialog.LocalTrackingDialog` when it is pressed and checks
-again when the dialog reports a change. The check (`services.tracking_env.check_local_tracking`, which loads Torch) never
-runs while the form is built: the first state is what `static_problem`, a `stat`, can say, and `checking` when that finds
-nothing wrong. `LocalTrackingCheck` runs it through `core.worker_bridge.run_off_thread` when the line is first shown with
-this computer as the target, when the target becomes this computer (from a remote or nanowell mode) with no result yet, and
-after the dialog closes; only the newest request's result is applied, a superseded or orphaned check is cancelled, and a
-re-check of the same path leaves the previous answer on screen until the new one arrives. Guards:
-`tests/test_tracking_local_card.py`.
-
-The *Local tracking* dialog (`analyze/tracking_env_dialog.py`, parented to the form, controls in
-`tracking_env_controls.py`) shows the three install commands and takes the environment's Python. A committed path goes
-through `normalise_python` and `static_problem` and is then checked by a `LocalTrackingCheck` of the dialog's own, which
-`done()` and the dialog's deletion drop, ending the check's child processes. The path is saved only when the answer says it
-is a Python this computer could track with (`NOT_SAVED` lists the codes that are not), so a bad path never replaces a saved
-one; an empty field forgets it. `HINTS` says what to do about each problem code. `changed` is true when the saved path
-differs, a download ran, or the check answered something other than the form last heard.
-
-*Download and test* runs `services.tracking_env.download_and_test` through `core.worker_bridge.run_off_thread`; its stages
-and output lines come back as the bridge's `stage` reports (`stage:<name>`, `line:<text>`), and the elapsed time in the
-status line counts from each stage's start. Meanwhile the path and *Browse…* are locked and *Close* reads *Cancel*. Cancel,
-Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
-ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
-a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
-off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
-The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
-allows. The two text boxes take the fixed-pitch face from the theme's `#MonoBox` rule. The commands box (`_CommandBox`,
-a `QTextEdit`) parts the three commands with a paragraph margin, so what is selected and copied stays the three lines,
-as plain text. In phone layout the whole window scrolls (`ui/phone_window.py`), so the area around the cards, a
-`widgets.page_scroll_area.PageScrollArea` registered with `widgets.form_registry`, stops scrolling and takes its
-content's height; the dialog brings a download into view through `scroller()`, whichever area that is. The status line
-here and on the card is a `widgets.breaking_label.BreakingLabel`, which lets a path wrap after `/`, `\` and `_` by
-drawing zero-width spaces that `text()` and copying leave out. Guards: `tests/test_tracking_env_dialog.py`,
-`tests/test_tracking_local_phone.py`, `tests/test_breaking_label.py`.
+`--track` flag. What the real section does is under *This computer's state on the Analyze form* and the paragraphs after it.
 
 A fixed sentence says already-analysed wells are not tracked; a
 restored job or preset that carries tracking the form cannot run, a nanowell format or *Fill in what's missing* is a run problem
@@ -29603,6 +29610,9 @@ the wiring cover the same set.
 ### 10.3 Build / packaging
 
 - **Source run:** `python allwell.py [--data_dir …]`.
+- **What a bundle carries for local tracking:** no tracking software. `all_well.spec` ships the three
+  `requirements-remote*.txt` files at its root (the dialog's install command names the tracking one there) and `pipeline/`
+  and `util/` a second time under `tracking_code/`, the only All-Well code the tracking interpreter sees (§6.2m).
 - **macOS .app:** `_Docs/_Installation/build_all_well.sh` (mamba env +
   PyInstaller), spec at `_Docs/_Installation/all_well.spec`.
 - **Windows .exe:** `scripts\build_executable.ps1 [-Clean]` — the PowerShell

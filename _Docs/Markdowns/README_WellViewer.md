@@ -774,12 +774,71 @@ record. Each tool checks the tables before it writes anything,
 and refuses tables it cannot carry whole (a well with a grid record and no sites table, an unreadable record, one
 well under two spellings). *Validate* checks the tables against the grid record and the archives.
 
+#### Tracking cells over time (this computer)
+
+All-Well can track cells on the computer it runs on, or on a remote host. Tracking needs software that cannot share
+All-Well's own Python (its requirements and TensorFlow's cannot be installed together), so the app bundle does not include
+it: you install it once per computer, in a Python environment of its own, and every dataset you track there uses it. You
+need none of this to open and read a tracked dataset.
+
+Two computers differ from the rest:
+
+- **An Intel Mac cannot track.** The box is greyed; choose a remote host under **Run on**.
+- **A Mac with Apple Silicon tracks on the CPU.** The tracking step does not use the Mac's graphics chip.
+
+Elsewhere the step uses an NVIDIA graphics card when the installed software can use it, and the CPU otherwise. Linking can
+be slow on a CPU and has not been timed on a dense movie, so track one well before you start a whole plate.
+
+To set it up, open **Track cells** on the Analyze form, with **Run on** set to Local, and press **Set up local tracking…**
+under the box (the button reads **Local tracking settings…** or **Fix local tracking…** afterwards). The **Local tracking**
+window has three steps.
+
+1. **Install the tracking software.** Install Miniforge (conda-forge.org/download) if you do not have it, open the Miniforge
+   Prompt (Windows, from the Start menu) or Terminal (macOS and Linux), and paste the three commands the window shows
+   (**Copy commands** copies them). The download is large. The window fills in where All-Well's
+   `requirements-remote-tracking.txt` is; the commands are of this form:
+
+   ```sh
+   conda create -n allwell-tracking python=3.10.14 -c conda-forge -y
+   conda run -n allwell-tracking --no-capture-output python -s -m pip install -r <path>/requirements-remote-tracking.txt
+   conda run -n allwell-tracking python -c "import sys; print(sys.executable)"
+   ```
+
+2. **Choose its Python.** The last command prints a path. Paste it into **Python**, or choose the file, or paste the
+   `allwell-tracking` folder. All-Well checks it (*Checking this Python…*) and, if it is a Python it could track with, remembers
+   it as a setting of this computer. It is never written into a dataset, a saved job or a preset. A path that does not work does
+   not replace one that did, and clearing the field forgets the saved one.
+3. **Download the models and test.** Press **Download and test**. It downloads two linking models (about 140 MB) into
+   `~/.allwell-models/trackastra/` and links a small made-up example, showing its progress; **Cancel** stops it. A download
+   that was interrupted is fetched again the next time, and so is a model that cannot be loaded. Nothing is downloaded or
+   installed unless you press the button. The button is off while a run is going on this computer. A failed test says why;
+   *The test did not pass* means that linking mode did not work.
+
+The check All-Well makes of the Python imports the software and looks at which model files exist; it does not load them.
+**Download and test** does. If the installed versions are not the ones tracking was tested with, tracking stays unavailable
+until the test has passed with them; on the tested versions an untested environment can be used, and the form says so.
+
+The Analyze form says where this computer stands, on the line under **Track cells**:
+
+| The line reads | Meaning |
+|---|---|
+| *Not set up on this computer. …* | No Python has been chosen. The box is greyed: *Local tracking is not set up*. |
+| *Checking local tracking…* | The chosen Python is being asked. |
+| *Ready on this computer. …* | Ready and tested. |
+| *Ready on this computer, but not tested since it was installed. …* | Ready; press **Download and test** in the settings when you can. |
+| a sentence saying what is wrong | Not working. The box is greyed (*Local tracking is not working*); press **Fix local tracking…**. With the box ticked, the same place names a chosen **Linking** or **Model** that this computer cannot use. |
+| *Tracking cannot run on an Intel Mac. …* | Choose a remote host under **Run on**. |
+
+A ticked box can always be unticked, and switching **Run on** never changes your tracking choices. If the box is ticked and
+this computer cannot track when you press **Run pipeline**, the run is refused before anything is written, with a message that
+starts *Cell tracking cannot start:* and says why; the plate is never measured untracked instead. A local tracked run checks the
+Python again as it starts (the headline reads *Checking local tracking…*).
+
 #### Tracking cells over time (remote runs)
 
-Tracking runs only on a remote host, and the app bundle leaves the tracking software out on purpose (a local run's
-TensorFlow cannot hold its requirements), so there is nothing to install on the computer that runs All-Well in order to
-track cells or to read tracks. What a host needs is installed by **Bootstrap…** (the **Manage…** button beside **Run on**,
-select the host, **Bootstrap…**), the button that installs the pipeline. After the Cellpose environment is in place, Bootstrap:
+What a remote host needs is installed by **Bootstrap…** (the **Manage…** button beside **Run on**, select the host,
+**Bootstrap…**), the button that installs the pipeline; there is nothing to install on your own computer for it. After the
+Cellpose environment is in place, Bootstrap:
 
 1. installs the tracking packages (`requirements-remote-tracking.txt`) into the host's `allwell-cellpose` environment, as a step
    of its own: if it fails, the log says so and names the log file on the host, the Cellpose environment stays complete and
@@ -2517,18 +2576,26 @@ waiting for a granted node another run is using.
 
 The **Track cells** section of Analyze belongs to the Tracking feature, so a build made from a profile without it shows no such
 section. Tick **Track cells** to link each cell to the same cell at the next timepoint after a well is analysed. Tracking runs
-on a remote host and not for nanowell arrays, so the box is greyed, with its reason, while **Run on** is Local or **Plate type**
-is **Nanowell array**; once ticked, the box stays available so that it can always be unticked, and a run with it ticked on a
-form that cannot track (Local, nanowell, or **Fill in what's missing**) is stopped before it starts with a message that says
-so. **Linking** chooses *Greedy* (links each cell to its best match and allows divisions; the default), *Greedy, no divisions*
+on this computer, once it has been set up (see *Tracking cells over time (this computer)* under Install), or on a remote host
+chosen under **Run on**. It does not run for nanowell arrays, so with **Plate type** set to **Nanowell array** the box is greyed
+(*Nanowell runs are not tracked*). With **Run on** set to Local, the line and button under the box say whether this computer is
+ready, and the box is greyed with the reason while it is not set up or not working; once ticked, the box stays available so that
+it can always be unticked. A run with it ticked on a form that cannot track, or with **Fill in what's missing**, is stopped
+before it starts with a message that says so.
+
+**Linking** chooses *Greedy* (links each cell to its best match and allows divisions; the default), *Greedy, no divisions*
 (never splits a track) or *Optimised (ILP)* (solves the whole well at once, which is slower); **Model** chooses *General 2D* or
 *Cell Tracking Challenge*, the pretrained model that scores how likely two cells in neighbouring timepoints are the same cell;
 **Correct stage drift** estimates the shift of the whole field between timepoints from the masks and removes it before linking;
 **Frame interval (min)** is the minutes between timepoints, used only when neither the acquisition record's clock nor the
 hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
-Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output. The run log says
-how many of the wells it leaves alone have no tracks (for a remote run, before anything is uploaded); a well an earlier run could
-not track, because the host was not ready for instance, counts among them.
+Wells already analysed are not tracked by a later run; to track them, choose **Redo it** under **If a well already has
+output**, or name them under **Force these wells**. The run log says how many wells it leaves alone have no tracks (for a
+remote run, before anything is uploaded):
+`Tracking: N well(s) are already analysed and will not be tracked. …`. A well an earlier run could not track, because the
+computer or host was not ready for instance, counts among them. When a run measures wells without tracking them, its closing
+headline ends with `; N measured, not tracked`.
+
 A **Whole volume** run (from the Z stack card) is tracked in 3-D. General 2D links 2-D images only, so a tracked whole volume is
 linked with the Cell Tracking Challenge model whichever **Model** is chosen, and the section says which under **Model**
 (`The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the Cell Tracking Challenge model.`, or
@@ -2538,9 +2605,16 @@ because Trackastra takes none. A remote host set up before this was possible nee
 more before it can track a whole volume (its self-test then also links a 3-D case; until it has, the run says `the tracking self-test
 has no 3-D case; run Bootstrap` and measures the wells without tracking them).
 
-The host must have been bootstrapped for tracking; a host whose tracking environment is not ready leaves each well measured
-and marked skipped. See *Cell tracking* under Review mode for what is written and how to read it, and *Tracking cells over
-time (remote runs)* under Install for the host.
+On this computer the tracking step runs one well at a time, after that well is measured. A run that was stopped or suspended
+before it finished is resumed well by well: every well finished under these settings is skipped, and every other well is
+analysed again in full and tracked. On macOS and Linux, a **Suspend** that arrives while a well is being tracked keeps that
+well's segmentation, and resuming tracks it from that. (On Windows a local Suspend is a hard stop; see *Run / Suspend /
+Stop / Log*.) The run log can name the folder the models are stored in and the scratch folder. The tracking environment's own
+folder is not written into the dataset: where an error message would name it, it reads `<tracking environment>`.
+
+A remote host must have been bootstrapped for tracking; a host whose tracking environment is not ready leaves each well
+measured and marked skipped. See *Cell tracking* under Review mode for what is written and how to read it, and *Tracking
+cells over time (remote runs)* under Install for the host.
 
 ### Keeping a node between runs
 
@@ -3203,7 +3277,10 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   *[Suspended]* with how many wells finished, and the results stay on the
   Analyze pane rather than opening in Review — a suspended plate is not a
   finished one. Pressing Suspend again while it winds down changes nothing;
-  use Stop to give up on the fields in flight. Closing All-Well during the
+  use Stop to give up on the fields in flight. On Windows, Suspend on a run on
+  this computer cannot wind it down: it is a hard stop, like Stop, and the fields
+  in progress are lost. (A remote run is suspended as described here whichever
+  computer All-Well runs on.) Closing All-Well during the
   wind-down leaves it to finish. If All-Well closes or crashes while a local run is going,
   the run notices and suspends itself; starting that plate again right
   after a restart tells you to wait until it has wound down, rather than
@@ -3429,7 +3506,7 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 │                              end, and which of those held no cells
 ├── .aw_settings/, .aw_complete/  ← the settings each well was made under, and
 │                              a seal on each well whose output is whole
-├── tracks/                 ← cell tracks, when a remote run tracked the cells:
+├── tracks/                 ← cell tracks, when the run tracked the cells:
 │                              <well>_links / _tracks / _exchange / _record, and your
 │                              corrections in <well>_edits.json (links) and
 │                              <well>_mask_corrections.json (cell outlines)
@@ -8674,28 +8751,27 @@ It acts on the wells selected on the plate, or on the active groups in replicate
 **Lineage**, **Divisions**, **Motility** and **Table**. A dataset with no tracks opens as an ordinary dataset, and the page
 says why it has nothing to show.
 
-Tracking is made on a remote host and only read here: Review needs no tracking software, so a tracked dataset opens on any
-computer. The page is absent from a build made from a profile without the Tracking feature; such a build still opens the
+Tracking is made by the run, on this computer or on a remote host, and only read here: Review needs no tracking software, so
+a tracked dataset opens on any computer. The page is absent from a build made from a profile without the Tracking feature; such a build still opens the
 dataset, and the Datasets tools still look after its track files (see *The Datasets tools and tracks*, below).
 
-#### What tracking is, and what the host needs
+#### What tracking is, and what it needs
 
 After a well has been segmented and measured, a tracking step links every cell to the same cell in the next timepoint of
 the same field. It follows the well's segmentation masks and raw nuclear frames, so it works whether the plate was
-segmented with StarDist or with Cellpose. It runs on the **remote host**, in the host's `allwell-cellpose` environment
-whichever segmenter the plate used, as a separate process started when each well finishes, one well at a time on a node.
-It does not run in a local run, and it does not run for nanowell arrays: the **Track cells** box is greyed, with its
-reason, while **Run on** is Local or **Plate type** is **Nanowell array**.
+segmented with StarDist or with Cellpose. It runs as a separate process started when each well finishes, one well at a time:
+on this computer in the tracking environment you set up (see *Tracking cells over time (this computer)* under Install), or on a
+remote host in the host's `allwell-cellpose` environment whichever segmenter the plate used. It does not run for nanowell
+arrays.
 
-The host must have been bootstrapped (the **Manage…** button beside **Run on**, then **Bootstrap…**; see *Tracking cells
-over time (remote runs)* under Install). Bootstrap installs the tracking packages into the `allwell-cellpose` environment, fetches the
-linking model's weights onto the host's own disk (a run never downloads them) and runs a short self-test. A host whose
-tracking environment is not ready still analyses the plate: each well is measured and marked as skipped, with the reason
-in its record, and the run log says so. Only wells the run itself processes are tracked, and a well in which no cell was found has no tracking record at all. A well that already has
+A computer or host that is not ready for tracking is handled differently. A local run is refused before anything is written. A
+remote run still analyses the plate: each well is measured and marked as skipped, with the reason in its record, and the run
+log says so (see *Tracking cells over time (remote runs)* under Install for what Bootstrap installs there). Only wells the run
+itself processes are tracked, and a well in which no cell was found has no tracking record at all. A well that already has
 output is skipped by the run and so is never tracked; to track it, choose **Redo it** under **If a well already has
-output**, or name it under **Force these wells**. The run log says, before uploading, how many such wells there are. A
+output**, or name it under **Force these wells**. The run log says how many such wells there are. A
 tracked run cannot add to a well part-way, so a resume of one goes well by well: every well finished under these settings
-is kept, and every other well is sent whole.
+is kept, and every other well is analysed again in full.
 
 A field with a missing timepoint is tracked on both sides of the gap and its tracks are split at it. Each field is tracked
 on its own, so a track never crosses from one field to another. A well that fails or is skipped is recorded as such, in its
@@ -8735,8 +8811,8 @@ empty-well background), and any nanowell run, cannot be re-measured and says why
 
 #### The tracking files
 
-Each tracked well adds up to five files to `<output_dir>/tracks/`, named for the well. They are fetched from the host with
-the well, and a well whose tracking files did not all arrive is not counted as done and is fetched again.
+Each tracked well adds up to five files to `<output_dir>/tracks/`, named for the well. A remote run fetches them from the
+host with the well, and a well whose tracking files did not all arrive is not counted as done and is fetched again.
 
 - `<WELL>_links.csv.gz` — one row per cell: which cell it came from in the previous timepoint, its drift-corrected
   position, and the track numbers derived from the links.

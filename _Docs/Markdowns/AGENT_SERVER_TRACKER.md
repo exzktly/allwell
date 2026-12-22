@@ -24,9 +24,10 @@ as its code. Section 4 specifies each row under the same id.
 | AG7 | A dataset open in the app at the same time | AG1 | todo | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
-| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG2, AG8 | todo | needs rulings R4, R5 |
-| AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | needs ruling R6 |
+| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG2, AG8 | todo | rulings R4, R5 |
+| AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
+| AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | todo | ruling R7 |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -55,10 +56,11 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 |---|---|---|
 | R1 | Where does it run? | The user's own computer, over stdio. No network listener. Accepted by the user with the go-ahead. |
 | R2 | What may the first version change? | Nothing. Every tool is read-only until AG10 and AG11. Accepted with the go-ahead. |
-| R3 | Which gates and cutoffs apply to an agent's plot or test? | The dataset's saved ones, as when it is opened in the app, and the answer states them. **Default taken by the assistant; the user has not ruled.** |
-| R4 | May an agent overwrite existing results, even with approval? | Open. Ask before AG10. |
-| R5 | May an agent start remote or Slurm runs? | Open. Ask before AG10. |
-| R6 | May an agent edit the person's own groups, or only add its own beside them? | Open. Ask before AG11. |
+| R3 | Which gates and cutoffs apply to an agent's plot or test? | Each dataset's own saved ones, stated in the answer. They are particular to a dataset: none is carried from one to another, and a dataset with none saved is drawn with none, which the answer says. The exception is R7. Ruled by the user. |
+| R4 | May an agent overwrite existing results? | Yes, with the person's approval, which names what will be overwritten. **Raw input files are never overwritten, approved or not.** Ruled by the user. |
+| R5 | Where may an agent start runs? | On this computer, on a remote host and through Slurm. Ruled by the user. |
+| R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
+| R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. **The assistant's reading, not ruled:** it is a default for the agent, not a change to the app's page; a subset the request names comes first, then one active on the dataset, then this. |
 
 ## 4. Specification
 
@@ -164,7 +166,28 @@ Reads are safe; say in `open_dataset`'s answer when the dataset is also open in 
 AG11 depends on the same detection to refuse a write. Establish first whether the app leaves any trace of an open
 dataset to detect; if not, add one that a crash cannot leave stale.
 
-### AG8 to AG13
+### AG10. Runs, as the rulings bind it
+
+- Raw input is protected in code, not by the wording of a prompt: an output folder that is, holds or lies inside the
+  input is refused before approval is asked for, and no method reaches a tool that rewrites its source in place. A test
+  hashes the input before and after a run, an overwriting one included.
+- The approval names the input, the output, where it runs (this computer, or the host and queue), and which wells'
+  existing results will be replaced. A run that would replace results asks even when an earlier run was approved.
+- A remote or Slurm run goes through `services.pipeline_runner` and the hosts the person has already set up. The agent
+  chooses among them by name and never adds one or handles a key.
+
+### AG11. Saving, as the ruling binds it
+
+Groups may be added, changed and removed. The answer gives the groups before and after, so a change can be put back.
+
+### AG14. Nanowells
+
+The Nanowells page's figures and tests, answering as AG4 and AG5 do. The Subset and the Baseline in force are part of
+every answer, with how many nanowells were kept, were outside, and had no value (`subset_compute.apply`), and whether
+the subset was the request's, the dataset's or the default. The timepoint the starting count is read at is stated; a
+request that names none uses the earliest. The test's fixture has nanowells at rings 21 and 22 and at 5 and 6 cells.
+
+### AG8, AG9, AG12 and AG13
 
 Specified in outline by the row table; each gets its section here before it is built.
 

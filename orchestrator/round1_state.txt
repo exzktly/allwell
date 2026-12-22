@@ -622,3 +622,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [02:03] Slowfix a216610a5 pushed (upright sliver: phone share 0.35; film test measures delta, both fonts). 84 every-page cases passed. #1420 body updated. Pre-existing: test_tracking_fits_a_phone fails in DejaVu (UI roster).
 [02:05] R18 DONE: b6535be3c (tracker done row, CLAUDE.md GL lines). PR #1421 opened to main, label minor, subscribed; slow lane dispatched on zstack/r18.
 [02:11] ci-fonts whole fast lane in DejaVu at 1b1f4db4c: 22,040 passed, 2 failed (test_tracking_fits_a_phone[duo] Detail tab sideways; test_tracking_editor_strip_fits_a_desk 'Orphans · 1' clipped). Sonnet a1f0e9e0 fixing on claude/ci-fonts-locally. Backup loop restarted bt5z0ygml.
+[02:41] ci-fonts fixes b94877d79 (OverflowRow counts ⋯ at layout width; jump-row ⋯ natural width; phone label 'In Segmentation'). Whole fast lane (DejaVu) re-running before PR.

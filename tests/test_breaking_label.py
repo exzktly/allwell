@@ -35,7 +35,7 @@ def test_a_break_point_is_drawn_and_never_handed_back(label):
 
 
 def _select_all(qtbot, label) -> None:
-    qtbot.mousePress(label, Qt.LeftButton, pos=QPoint(0, 8))
+    qtbot.mouseClick(label, Qt.LeftButton, pos=QPoint(0, 8))
     label.setSelection(0, len(_DRAWN))
     assert label.selectedText() == _DRAWN
 

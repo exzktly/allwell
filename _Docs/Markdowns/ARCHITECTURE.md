@@ -19425,6 +19425,8 @@ tracking install is its own bootstrap step (`install_tracking_deps` in `services
 markers, `TRACKING_IMPORTS` and a passing self-test written for the versions installed. The launch guard supplies the host's
 tracking interpreter as `--track_python`; an env that is not ready leaves the well measured and *not tracked*, its record's status `skipped`, with the reason
 *the tracking environment is not ready on this host (run Bootstrap)* (`tracking_launch.NOT_READY_REASON`).
+The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes the sidecar's
+`execution_options` with `track_python` blank, for a local run and a host's alike.
 
 **Wiring into a run.** `--track {greedy,greedy_nodiv,ilp}`, `--track_model`, `--track_no_drift`, `--track_interval_min` and
 `--track_python` are declared in `pipeline/cli_args.py`, and `tracking_options_from_args` validates them in the self-sufficient

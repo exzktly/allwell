@@ -2579,7 +2579,7 @@ def main() -> None:
             phase_token=args.phase_token or "",
             phase_output=args.phase_output,
             tophat_dtype=args.tophat_dtype,
-            execution_options=vars(args),
+            execution_options={**vars(args), "track_python": ""},     # a path on this computer, not a setting
             tracking=tracking_block_from_options(tracking),
             classical_seeding=seeding_record,
             background_radius=getattr(args, "background_radius", None),

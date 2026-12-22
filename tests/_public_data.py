@@ -28,7 +28,8 @@ def require(name: str) -> Path:
 
     A network that refuses skips the test with the host and the error, or fails it when
     ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` (CI sets it: a lane that skips silently there reads as run and is not).
-    A cached or downloaded file whose size or hash is wrong always fails, and is deleted.
+    A cached or downloaded file whose size or hash is wrong always fails, and is deleted. So does a failure of the
+    cache folder itself (full, read-only, a file held open): that is this machine, not the network.
     """
     try:
         return public_data.fetch(name)
@@ -37,6 +38,8 @@ def require(name: str) -> Path:
         skip_or_fail(message, REQUIRED_VAR)
     except public_data.PublicDataCorrupt as exc:
         pytest.fail(f"{name} is corrupt: {exc}")
+    except (public_data.PublicDataLocalError, public_data.PublicDataNoSpace) as exc:
+        pytest.fail(f"{name} could not be written to the cache: {type(exc).__name__}: {exc}")
 
 
 def scratch_dir(prefix: str) -> Path:

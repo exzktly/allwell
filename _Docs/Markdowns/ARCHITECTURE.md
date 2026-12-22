@@ -31296,28 +31296,46 @@ download link of each.
   returned without being hashed. Any other cached file is hashed, stamped when right and deleted when wrong.
 - **Resume, cancel, progress, space.** A download streams into `<file>.part`. An interruption (a network error, or
   a body shorter than its declared `Content-Length`) or a cancel keeps it; the next call hashes what is there and
-  asks for the rest with `Range`. A 206 appends; a 200 restarts from nothing; a 416 discards the part.
-  `cancelled` (a callable or an event) is looked at between 1 MiB chunks, raising `DownloadCancelled`;
-  `progress(done, total)` is called after each. Before the request, the volume must have the bytes still to come
-  plus a tenth of the archive's size, else `PublicDataNoSpace`. A lock on `<file>.lock` (`flock`, `msvcrt` on
-  Windows) keeps two processes off one part; the second waits, then finds the first's archive. The part is
-  renamed into place only when size and hash both match, so a partial or wrong file is never returned.
+  asks for the rest with `Range`. A 206 whose `Content-Range` starts where the part ends appends; a 206 that starts
+  anywhere else, or does not say, restarts the file without `Range`, as a 200 does; a 416 discards the part. A
+  download that resumed a part and is then the wrong size or hash is deleted and fetched once more from the start,
+  because the part it continued may have been the damaged half; a second wrong download raises. The network is read
+  through `read1` at most `NET_CHUNK` (64 KiB) at a time, and files are hashed `CHUNK` (1 MiB) at a time.
+  `cancelled` (a callable or an event) is looked at before each of those reads, while a held part or an unstamped
+  cached file is hashed, and while another process's lock is waited for, raising `DownloadCancelled`; it cannot
+  interrupt one blocked read, which the `timeout` bounds. `progress(done, total)` is called as a held part or an
+  unstamped file is hashed, as bytes arrive, and with `(total, total)` on every success, a stamped cache hit
+  included; a host that restarts the file starts the count again from 0. Before the request, the volume must have
+  the bytes still to come plus a tenth of the archive's size, else `PublicDataNoSpace`. A lock on `<file>.lock`
+  (`flock`, `msvcrt` on Windows) keeps two processes off one part; the second waits, then finds the first's archive.
+  Only the errors a held lock gives (`EWOULDBLOCK`, `EAGAIN`, `EACCES`, `EDEADLOCK`) mean "wait": a volume that
+  cannot lock at all (Lustre without `flock`, NFS mounted `nolock`, some network shares) is downloaded to without
+  the lock, with a logged warning, rather than waited on for ever. The part is renamed into place only when size
+  and hash both match, so a partial or wrong file is never returned. `remove(name, dest_dir=None)` deletes an
+  archive with its `.verified`, `.part` and `.lock` files and returns the paths it removed; it refuses with
+  `PublicDataLocalError` while another process holds the lock.
 - **Errors, kept apart.** `PublicDataUnavailable` is the network's doing and names the host and the error.
-  `PublicDataCorrupt` is the bytes' (size or SHA-256 differ): it names both values and the file is deleted. A test
-  never treats one as the other.
+  `PublicDataCorrupt` is the bytes' (size or SHA-256 differ): it names both values and the file is deleted.
+  `PublicDataLocalError` is this machine's folder (it cannot be made, a file cannot be written, deleted or
+  renamed, the disk filled while writing) and names the path. A test never treats one as another.
 - **Users.** `scripts/fetch_public_data.py` is the command line over the two modules. `pipeline/zstack_measure.py`
   calls `fetch("cho", dest_dir=…)` on a remote host, where `services/zstack_measure.py` writes both modules beside
-  the script (`SCRIPT_COMPANIONS`) and they are imported by their bare names.
+  the script (`SCRIPT_COMPANIONS`) and they are imported by their bare names: a module with no package (the script,
+  and `public_data` imported beside it) imports its sibling, never `util.…`, so a `util` package of another version
+  on the host's `PYTHONPATH` cannot answer for it.
 - **The helper** is `tests/_public_data.py`. `require(name)` returns the verified path; when the fetch is
   unavailable it skips the test with the reason, or fails it when `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets so
-  that a lane which could not download reads as failed and not as run. A corrupt file always fails.
+  that a lane which could not download reads as failed and not as run. A corrupt file always fails, and so does a
+  failure of the cache folder itself (`PublicDataLocalError`, `PublicDataNoSpace`), which is the machine's, not the
+  network's.
   `extract(zip_path, members, dest)` extracts only the named members, never the archive. Only the files in
   `PUBLIC_DATA_FILES` call `require` (`tests/test_zstack_public_fetch.py` holds that).
 - **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
   runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
   the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 217 MB once
-  per change to the records, and a pull request that reaches no public-data test starts no download.
+  per change to the records, and a pull request that reaches no public-data test starts no download. Filling in a
+  record's `licence`, `attribution` or `terms_url` changes that file too, so it costs one such download.
 - **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,
   dimensions, dtype, compression, OME sizes) by reading it with `zipfile` and `tifffile` directly.
 - **`tests/test_zstack_public_cho.py`** makes the CHO stacks an All-Well dataset (one well `A01`, the two sequences

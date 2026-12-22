@@ -158,8 +158,14 @@ def test_the_copy_leaves_a_folder_the_script_can_fetch_from(tmp_path):
     from tests._repo_scan import REPO_ROOT
     for rel in (*zm.SCRIPT_COMPANIONS, zm.SCRIPT_FILE):
         assert (folder / rel.split("/")[1]).read_bytes() == (REPO_ROOT / rel).read_bytes()
+    # A util package of another version importable on the host (an All-Well checkout on PYTHONPATH) must not win.
+    shadow = tmp_path / "shadow" / "util"
+    shadow.mkdir(parents=True)
+    (shadow / "__init__.py").write_text("")
+    for module in ("public_data", "public_archives"):
+        (shadow / f"{module}.py").write_text(f"raise RuntimeError('the host copy of {module} was imported')\n")
     probe = (
-        "import sys, urllib.request; sys.path.insert(0, sys.argv[1])\n"
+        "import sys, urllib.request; sys.path[:0] = [sys.argv[1], sys.argv[2]]\n"
         "def refuse(*a, **k):\n"
         "    raise OSError('refused by the probe')\n"
         "urllib.request.urlopen = refuse\n"
@@ -169,7 +175,7 @@ def test_the_copy_leaves_a_folder_the_script_can_fetch_from(tmp_path):
         "except Exception as exc:\n"
         "    print(type(exc).__module__, type(exc).__name__, exc)\n"
     )
-    done = subprocess.run([sys.executable, "-E", "-c", probe, str(folder)], cwd=folder, capture_output=True,
+    done = subprocess.run([sys.executable, "-E", "-c", probe, str(folder), str(shadow.parent)], cwd=folder, capture_output=True,
                           text=True, check=True, timeout=120)
     assert "public_data PublicDataUnavailable" in done.stdout and "refused by the probe" in done.stdout, done.stdout
 

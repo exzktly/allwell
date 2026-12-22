@@ -16,6 +16,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.domain.observation import NANOWELLS  # noqa: E402
+from review.features.nanowell._plot_links import DEFAULT_NANOWELLS  # noqa: E402
 from tests.test_scatter_draws_nanowell_observations import _footer, _points, scatter_ctx  # noqa: E402,F401
 
 
@@ -62,7 +63,7 @@ def test_the_subset_picker_lists_the_page_s_subsets_and_choosing_one_sets_the_pa
     # On the band's Axes page (#1375), which the inspector shows when the row is pressed: shown on
     # that page, not hidden by ``sync_controls``.
     assert not combo.parentWidget().isHidden()
-    assert _items(combo) == [("", "All nanowells"), ("Two+", "Two+")]
+    assert _items(combo) == [("", "All nanowells"), (DEFAULT_NANOWELLS, ss.DEFAULT_LABEL), ("Two+", "Two+")]
     assert combo.currentData() == ""
     _choose(combo, "Two+")
     assert _page(ctx).subset == ss.Subset((ss.Condition("n0", "ge", 2),)).validated()

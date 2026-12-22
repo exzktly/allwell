@@ -129,4 +129,7 @@ def build_nanowell_dataset(root: Path, *, counts: dict | None = None) -> Path:
                              "tile_size_px": {"x": TILE_PX, "y": TILE_PX}} for tp in TIMEPOINTS},
     }
     (out / "pipeline_info.json").write_text(json.dumps(info))
+    # Saved with *All nanowells* chosen: the Subset a new dataset opens with keeps the nanowells that started with 6
+    # cells or more, and these hold fewer.
+    (out / "persistence.json").write_text(json.dumps({"nanowell": {"subset": {"match": "all", "conditions": []}}}))
     return root

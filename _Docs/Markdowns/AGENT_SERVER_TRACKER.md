@@ -28,7 +28,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | todo | ruling R7 |
-| AG15 | The nanowell default built into the app, not only the agent | – | doing | ruling R7 |
+| AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | todo | target workflow, step 1 |
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG2, AG16 | todo | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | AG11 | todo | target workflow, step 4; the app has no plate map file reader |

@@ -256,6 +256,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6cf0f6652fb9411a` | Specs: R rows (Review) |
 | `agent-a6cf8226b6d49f7d0` | Re-review H9e round 2 |
 | `agent-a6d5a18fb21a97d03` | Fix P20 round 2 |
+| `agent-a6d8ef05026cf155b` | Opus re-check R18 follow-up fixes |
 | `agent-a6da213b3053ca164` | Implement H9g |
 | `agent-a6e5e69779235d04c` | Review I13a (Validate Z) |
 | `agent-a6eb778aabd9734a2` | Re-review V10 round 5 (Opus) |

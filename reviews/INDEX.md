@@ -270,6 +270,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a71919f4c275a4cf8` | Review Z-stack row K1 |
 | `agent-a71aa13ee893fb6b2` | Specs: E, T, D rows |
 | `agent-a72c67d300ce25cf4` | Implement Z-stack row K4 |
+| `agent-a73f30ac73b42462b` | R18 follow-ups L10–L11 |
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a754de6d76aa114ed` | C12 3-D background plane |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |

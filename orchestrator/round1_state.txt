@@ -629,3 +629,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [05:36] #1421 MERGED (R18 on main).
 [05:52] #1422 MERGED. All PRs merged; nothing in flight.
 [06:20] USER: begin R18 follow-ups L6-L11. Branch claude/r18-followups; Sonnet afbc2fa5 (brief r18fu_brief.md); decisions L6 keep angle, L7 order at show time, L8 follow Stage, L9 both unknown, L10 re-read on layout switch, L11 slow-lane app test. Backup loop restarted.
+[06:30] Worker split per user's worker-count question: Sonnet afbc2fa5 = L6-L9 (claude/r18-followups); Sonnet a73f30ac = L10-L11 (claude/r18-followups-b). 2 of 3 Sonnet slots; Opus review after.

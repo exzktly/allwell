@@ -50,6 +50,7 @@ def _fmt_secs(secs: float) -> str:
 _PHASE_PREPARE = "prepare"
 _PHASE_GROUP = "group"
 _PHASE_GROUPED = "grouped"
+_PHASE_CHECK_TRACKING = "check_tracking"
 _PHASE_UPLOAD = "upload"
 _PHASE_QUEUED = "queued"
 _PHASE_LAUNCH = "launch"
@@ -68,6 +69,13 @@ _STAGE_PHASES = {
     "upload": _PHASE_UPLOAD,
     "process": _PHASE_PROCESS,
     "finalize": _PHASE_FINALIZE,
+}
+
+#: The two stage events around a local tracked run's check of its tracking environment. They are not rail stages,
+#: so they set only the phase: the check, then back to the launch that the grouping phase was waiting for.
+_TRACKING_CHECK_PHASES = {
+    "check_tracking": _PHASE_CHECK_TRACKING,
+    "check_done": _PHASE_GROUPED,
 }
 
 
@@ -228,6 +236,13 @@ class AnalyzeProgressMixin:
         self._run_phase = phase
         self._render_headline()
 
+    def _refused_by_the_tracking_check(self) -> bool:
+        """Whether the run that has just ended got no further than the local tracking check and was not stopped by
+        the person: the runner announced the check and never that it passed. Read from the phase, not from the words of
+        the refusal."""
+        return (getattr(self, "_run_phase", None) == _PHASE_CHECK_TRACKING and not self._run_ok
+                and not self._runner.was_stopped)
+
     def _set_compute_phase(self) -> None:
         """Processing, or the finalize that follows the last well.
 
@@ -270,6 +285,8 @@ class AnalyzeProgressMixin:
         if phase == _PHASE_GROUP:
             return _counted("Reading", int(getattr(self, "_zipper_done", 0)),
                             self._dashboard.overall_maximum())
+        if phase == _PHASE_CHECK_TRACKING:
+            return "Checking local tracking…"
         if phase == _PHASE_GROUPED:
             # Staging rewrites every archive before the first byte is sent, and
             # on a large plate that is minutes — so the remote wording names the
@@ -297,12 +314,14 @@ class AnalyzeProgressMixin:
         return ""
 
     def _partial_note(self) -> str:
-        """``"; 3 partial (marked ! on the plate)"`` for a run's completion
-        headline, or ``""``. A run whose wells all said "— done." can still
-        have left some of them short; the headline is the one line a user reads
-        to decide whether the plate is finished, so it says so."""
+        """``"; 3 partial or unfinished (marked ! on the plate); 2 measured, not tracked"`` for a run's completion
+        headline; each part appears only when its count is not zero. A run whose wells all said "— done." can still
+        have left some of them short or without tracks; the headline is the one line a user reads to decide whether
+        the plate is finished, so it says so."""
         n = self._dashboard.partial_count()
-        return f"; {n} partial or unfinished (marked ! on the plate)" if n else ""
+        note = f"; {n} partial or unfinished (marked ! on the plate)" if n else ""
+        untracked = self._dashboard.untracked_count()
+        return note + (f"; {untracked} measured, not tracked" if untracked else "")
 
     def _journal_well_stage(self, well: str, stage: str) -> None:
         """Record a terminal well stage in the output directory's run journal.
@@ -582,8 +601,9 @@ class AnalyzeProgressMixin:
         remote run Ready and Download span the whole plate while the stages
         between them only ever see the wells the upload split sent.
 
-        All four live here rather than in the tab's polling loop because they
-        write the headline, and every writer of that label is in this module.
+        All of them, and the runner's own ``stage`` events around the local
+        tracking check, live here rather than in the tab's polling loop because
+        they write the headline, and every writer of that label is in this module.
         """
         if kind == "zipper_start":
             n = payload or 96
@@ -616,6 +636,10 @@ class AnalyzeProgressMixin:
         elif kind == "stage_total":
             stage, total = payload  # type: ignore[misc]
             self._dashboard.set_stage_total(str(stage), int(total))
+        elif kind == "stage":
+            # The runner's own, around the local tracking check: every other ``stage`` event is parsed out of the
+            # pipeline's lines and goes straight to ``_apply_progress_event``.
+            self._apply_progress_event(kind, payload)
 
     #: Events that only ever arrive once the pipeline is actually computing.
     #: Any one of them means a remote transfer, if there was one, is over — so
@@ -703,6 +727,9 @@ class AnalyzeProgressMixin:
             )
         elif kind == "stage":
             name = str(payload)
+            if name in _TRACKING_CHECK_PHASES:
+                self._set_run_phase(_TRACKING_CHECK_PHASES[name])
+                return
             self._dashboard.set_active_stage(name)
             phase = _STAGE_PHASES.get(name)
             if phase == _PHASE_PROCESS:

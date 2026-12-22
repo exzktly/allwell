@@ -37,7 +37,9 @@ cfg = json.loads(Path("@CFG@").read_text())
 args = sys.argv[1:]
 if cfg.get("report"):
     Path(cfg["report"]).write_text(json.dumps(
-        {"argv": args, "cwd": os.getcwd(), "pythonpath": os.environ.get("PYTHONPATH")}))
+        {"argv": args, "cwd": os.getcwd(), "pythonpath": os.environ.get("PYTHONPATH"), "env": dict(os.environ)}))
+if cfg.get("quiet"):
+    sys.exit(cfg.get("exit", 0))
 well = args[args.index("--well") + 1]
 tracks = Path(args[args.index("--tracks_dir") + 1])
 from pipeline.tracking import PROGRESS_DONE, PROGRESS_FIELD
@@ -76,7 +78,9 @@ sys.exit(cfg.get("exit", 0))
 
 
 def make_stub(tmp_path: Path, **config) -> Path:
-    """An executable stand-in for the step: ``options["python"]`` points at it, and it ignores ``-m pipeline.tracking``."""
+    """An executable stand-in for the step: ``options["python"]`` points at it, and it ignores ``-m pipeline.tracking``.
+
+    With ``quiet=True`` it prints and writes nothing and ends with its ``exit`` code."""
     (tmp_path / "stub_config.json").write_text(json.dumps(config))
     stub = tmp_path / "stub_step"
     stub.write_text(_STUB.replace("@PY@", sys.executable).replace("@CFG@", str(tmp_path / "stub_config.json")))

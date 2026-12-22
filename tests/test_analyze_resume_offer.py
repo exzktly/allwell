@@ -310,7 +310,9 @@ def test_resuming_stops_the_offer_repeating(tab, tmp_path, qtbot, monkeypatch):
     plate = _plate(tmp_path, "PlateA")
     _journal(plate, outcome="error")
     _point_at(tab, plate)
-    monkeypatch.setattr(type(tab), "start_run", lambda self, spec, **kw: None)
+    # The runner drops the offer once the run is certain to go ahead (``_on_run_checked``); this start says so at once
+    # (``None`` is "the run started").
+    monkeypatch.setattr(type(tab), "start_run", lambda self, spec, **kw: self._on_run_checked())
 
     resume_btn = next(b for b in tab._resume_banner.findChildren(type(tab._run_btn))
                       if b.text() == "Resume")

@@ -14,7 +14,7 @@ imported:
   the argument list has no ``--track`` flag: the run is the run it was before tracking existed. The ``track*``
   fields of the form's state stay in every build and are simply unused there.
 
-These four methods are the whole interface the rest of the form calls; ``tests/test_track_form_removable.py`` holds
+These eight methods are the whole interface the rest of the form calls; ``tests/test_track_form_removable.py`` holds
 the stand-in to the real section's signatures and builds the form with it.
 """
 
@@ -23,6 +23,10 @@ from __future__ import annotations
 import logging
 
 log = logging.getLogger(__name__)
+
+#: What a build without the feature says to a queued or resumed job that asks to track on this computer: the sentence
+#: of the real section names *Track cells*, which this build does not have.
+NOT_IN_BUILD = "This build of All-Well cannot track cells on this computer. Choose a remote host."
 
 #: The feature's name in the registry and the profiles.
 FEATURE = "Tracking"
@@ -42,6 +46,18 @@ class NoTrackingSection:
 
     def _tracking_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
         return None
+
+    def _local_tracking_python(self) -> str:
+        return ""
+
+    def open_local_tracking_setup(self) -> None:
+        return None
+
+    def _recheck_local_tracking(self) -> None:
+        return None
+
+    def _refuse_local_tracking(self, problem) -> str:
+        return NOT_IN_BUILD
 
     def _apply_tracking_settings(self, d: dict) -> None:
         return None

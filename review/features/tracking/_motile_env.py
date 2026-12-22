@@ -1,8 +1,8 @@
 """Where Motile Tracker is, whether it works, and the environment its process is started with (tracker rows L9, L5).
 
 Qt-free. The launcher itself, ``_motile_launcher.py``, is run by path with Motile Tracker's own Python and is never
-imported by the app; this module says where it is on disk, checks the interpreter that will run it, and builds the
-environment that interpreter is given.
+imported by the app; this module says where it is on disk and checks the interpreter that will run it. The environment
+that interpreter is given is :func:`util.foreign_python.child_environment`, re-exported here for this feature's callers.
 
 :func:`check_motile_python` starts a subprocess and may take up to its timeout: it is called off the GUI thread
 (``core.worker_bridge.run_off_thread``), never from a slot.
@@ -11,14 +11,13 @@ environment that interpreter is given.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from util.bounded_run import run_bounded
+from util.foreign_python import child_environment
 
 #: The Motile Tracker version the round trip was checked with; another version is allowed, with a warning.
 VERIFIED_MOTILE_TRACKER = "5.0.1"
@@ -95,44 +94,6 @@ def check_motile_python(path: str, *, timeout_s: float = 60.0) -> MotileCheck:
         return MotileCheck(True, f"Motile Tracker {version} found.", versions)
     return MotileCheck(True, f"Motile Tracker {version} found. The round trip was checked with "
                              f"{VERIFIED_MOTILE_TRACKER}; if a session fails, install that version.", versions)
-
-
-# --- The child's environment ----------------------------------------------------------------------------------
-
-#: Variables that would point a foreign Python or its Qt at All-Well's own files.
-_DROPPED = frozenset({
-    "PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "PYTHONNOUSERSITE", "_MEIPASS2",
-    "MPLCONFIGDIR", "MPLBACKEND",           # the app sets the first in startup/mpl_bootstrap.py
-    "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "DYLD_FALLBACK_LIBRARY_PATH",
-    "TCL_LIBRARY", "TK_LIBRARY",
-})
-#: ``QT_QPA_PLATFORM`` is one of the ``QT_`` names: the test suite sets it to ``offscreen``, on which napari cannot start.
-_DROPPED_PREFIXES = ("QT_", "QML", "PYSIDE", "_PYI", "ALLWELL_")
-
-
-def _under(entry: str, root: str) -> bool:
-    entry, root = os.path.normpath(entry), os.path.normpath(root)
-    return entry == root or entry.startswith(root.rstrip(os.sep) + os.sep)
-
-
-def child_environment(environ: Mapping[str, str] = os.environ,
-                      meipass: str | None = getattr(sys, "_MEIPASS", None)) -> dict[str, str]:
-    """A copy of *environ* fit for another Python: nothing that points it at All-Well's own interpreter or Qt.
-
-    Which variables a frozen build actually sets was not measured; the list is every variable that would. With
-    *meipass* set (a frozen app), ``LD_LIBRARY_PATH`` is restored from ``LD_LIBRARY_PATH_ORIG`` (removed when that
-    does not exist) and each ``PATH`` entry that is *meipass* or under it is removed. ``PYTHONUNBUFFERED=1`` is added.
-    """
-    env = {k: v for k, v in environ.items() if k not in _DROPPED and not k.startswith(_DROPPED_PREFIXES)}
-    if meipass:
-        if "LD_LIBRARY_PATH_ORIG" in environ:
-            env["LD_LIBRARY_PATH"] = environ["LD_LIBRARY_PATH_ORIG"]
-        else:
-            env.pop("LD_LIBRARY_PATH", None)
-        if "PATH" in env:
-            env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not _under(p, meipass))
-    env["PYTHONUNBUFFERED"] = "1"
-    return env
 
 
 def launcher_path() -> Path:

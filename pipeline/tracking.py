@@ -23,7 +23,10 @@ turns the graph it returns into an edge table (by each node's ``time`` and ``lab
 
 The weights half: Trackastra's model weights live in one folder per host, the weights root, each model in the
 sub-folder named after it. :func:`weights_path` only looks, so a compute node with no weights fails before it opens
-a socket; :func:`fetch_weights` is the one function that may download, and Bootstrap runs it on the login node.
+a socket; :func:`fetch_weights` is the one function that may download, and Bootstrap runs it on the login node. It
+loads each complete model once, and fetches into a staging folder beside the models, so a download that is cut short
+never leaves a model's folder that reads as complete. It records each file's size beside the model, and a file of
+another size makes the model one that is not there.
 
 The command half: :func:`track_field` links one field, :func:`track_well` does a well (skipping each field whose
 recorded tracks are still what this run would make, :func:`pipeline.track_tables.field_is_current`) and writes its
@@ -36,11 +39,14 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import importlib.metadata
 import io
+import json
 import logging
 import os
+import socket
 import sys
 import tempfile
 import traceback
@@ -56,6 +62,8 @@ import pandas as pd
 
 from pipeline import track_tables as tt
 from pipeline.incremental_keys import fov_tp_from_name
+from pipeline.launcher_watch import exit_with_launcher
+from util.aw_safe import swallow, swallowed
 from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.safe_delete import safe_rmtree
@@ -69,7 +77,7 @@ WEIGHTS_DIR = "~/.allwell-models/trackastra"
 #: The variable that moves the weights root, for a host whose home folder is not where the weights should sit.
 WEIGHTS_ENV = "ALLWELL_TRACK_WEIGHTS"
 from util.track_models import (  # noqa: F401  (re-exported: the models' names are this module's too)
-    MODEL_LABELS, MODELS, VOLUME_MODEL, VOLUME_MODELS, model_for_volume, volume_model_note,
+    MODEL_LABELS, MODELS, VOLUME_MODEL, VOLUME_MODELS, model_for_volume, place_name, setup_hint, volume_model_note,
 )
 
 
@@ -538,11 +546,25 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
     return need
 
 
+def _psutil_available() -> int | None:
+    """Available memory as psutil reads it (Trackastra requires psutil, so a tracking environment has it); ``None``
+    without psutil. For Windows and macOS, where ``memory_available()`` reads nothing."""
+    try:
+        import psutil
+    except ImportError:
+        swallowed("psutil is not installed")
+        return None
+    with swallow("psutil could not read the memory"):
+        return int(psutil.virtual_memory().available)
+    return None
+
+
 def stack_limit_bytes() -> int:
     """The most a field's stacks may need: the smaller of the setting and half the memory still available.
 
     The setting is ``ALLWELL_TRACK_MAX_STACK_GB`` (default 8). Half of ``memory_available()`` joins it where
-    that can be read, so "would not fit the node's memory" and a fixed ceiling are one rule.
+    that can be read (where it cannot, psutil's figure where psutil is installed), so "would not fit the node's
+    memory" and a fixed ceiling are one rule.
     """
     text = os.environ.get("ALLWELL_TRACK_MAX_STACK_GB", "8")
     try:
@@ -552,6 +574,8 @@ def stack_limit_bytes() -> int:
     from pipeline import nanowell_parallel
 
     available = nanowell_parallel.memory_available()
+    if available is None:
+        available = _psutil_available()
     if available is not None:
         limit = min(limit, available / 2)
     return int(limit)
@@ -1334,6 +1358,16 @@ def weights_root() -> Path:
 #: would fail at the first tracked well.
 REQUIRED_WEIGHT_FILES: tuple[str, ...] = ("config.yaml", "model.pt", "train_config.yaml")
 
+#: What :func:`fetch_weights` leaves in a model's folder: the size of each weight file it saw whole. A dot file, so it
+#: is not itself a weight and not part of :func:`weights_hash`.
+SIZES_NAME = ".allwell_sizes.json"
+
+#: What :func:`fetch_weights` prints when another fetch holds the weights root's lock.
+WAITING_LINE = "Another download is going: waiting for it to finish."
+
+#: The ``errno`` values with which a folder refuses to be written.
+_UNWRITABLE = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
+
 
 def _weight_files(folder: Path) -> list[tuple[str, Path]]:
     """Each regular file under *folder* at any depth, as ``(POSIX relative path, path)`` in ascending path order.
@@ -1358,28 +1392,69 @@ def _weight_files(folder: Path) -> list[tuple[str, Path]]:
     return sorted(found, key=lambda pair: pair[0])
 
 
+def _weights_missing(model: str) -> str:
+    """The sentence for a model that is not there, naming where it was looked for and how to set it up."""
+    return f"weights for {model} are not on {place_name()}: {setup_hint()}"
+
+
+def _folder_fault(folder: Path) -> str | None:
+    """``None`` when *folder* is a complete model folder (each of :data:`REQUIRED_WEIGHT_FILES` a regular file
+    directly inside it), else what to add to :func:`_weights_missing`: empty for a folder that is not there."""
+    present = folder.is_dir() and bool(_weight_files(folder))
+    lacking = [n for n in REQUIRED_WEIGHT_FILES if not (folder / n).is_file()]
+    if present and not lacking:
+        cut = _cut_file(folder)
+        return None if cut is None else f" (the folder {folder} holds a {cut} that is not whole; delete it)"
+    if present:
+        return f" (the folder {folder} lacks {', '.join(lacking)}; delete it)"
+    if folder.is_dir():
+        return f" (the folder {folder} holds no weights; delete it)"
+    return ""
+
+
+def _cut_file(folder: Path) -> str | None:
+    """The first file of *folder*'s record of sizes (:data:`SIZES_NAME`) that is missing or of another size, else
+    ``None``. A folder with no record, or one that cannot be read as a record, is taken as it is. Nothing is loaded or
+    hashed."""
+    record = folder / SIZES_NAME
+    if not record.is_file():
+        return None
+    try:
+        recorded = json.loads(record.read_text(encoding="utf-8"))
+        for relative, size in recorded.items():
+            path = folder / relative
+            if not path.is_file() or path.stat().st_size != size:
+                return relative
+    except (OSError, ValueError, AttributeError):
+        swallowed(f"the record of sizes {record} could not be read")
+    return None
+
+
+def _record_sizes(folder: Path) -> None:
+    """Note in *folder* how large each of its weight files is, once. A folder that cannot be written keeps none."""
+    record = folder / SIZES_NAME
+    if record.exists():
+        return
+    with swallow(f"the sizes of the weights in {folder} could not be recorded"):
+        write_json_atomic(record, {relative: path.stat().st_size for relative, path in _weight_files(folder)})
+
+
 def weights_path(model: str) -> Path:
     """The folder of *model*'s weights, which must hold each of :data:`REQUIRED_WEIGHT_FILES` as a regular file
     directly inside it (see :func:`_weight_files` for what else counts as a weight).
 
     Raises ``ValueError`` for a model not in :data:`MODELS` and :class:`TrackingUnavailable` for a missing,
     empty or incomplete folder; for the last two the message names the folder (and the files it lacks), which
-    :func:`fetch_weights` removes before it downloads (Trackastra skips its download when the folder exists, so an
-    empty or half-filled one would never be completed). Creates nothing and imports nothing heavy.
+    :func:`fetch_weights` replaces (Trackastra skips its download when the folder exists, so an empty or
+    half-filled one would never be completed). Creates nothing and imports nothing heavy.
     """
     if model not in MODELS:
         raise ValueError(f"unknown tracking model {model!r}; the models are {', '.join(MODELS)}")
     folder = weights_root() / model
-    present = folder.is_dir() and bool(_weight_files(folder))
-    lacking = [n for n in REQUIRED_WEIGHT_FILES if not (folder / n).is_file()]
-    if present and not lacking:
+    fault = _folder_fault(folder)
+    if fault is None:
         return folder
-    said = f"weights for {model} are not on this host: run Bootstrap"
-    if present:
-        said += f" (the folder {folder} lacks {', '.join(lacking)}; delete it)"
-    elif folder.is_dir():
-        said += f" (the folder {folder} holds no weights; delete it)"
-    raise TrackingUnavailable(said)
+    raise TrackingUnavailable(_weights_missing(model) + fault)
 
 
 def weights_hash(model: str) -> str:
@@ -1398,31 +1473,96 @@ def weights_hash(model: str) -> str:
     return digest.hexdigest()[:20]
 
 
-def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
-    """Download each missing model's weights into the weights root and return ``{model: weights_hash(model)}``.
+def _remove(path: Path, *, inside: Path) -> None:
+    """Remove the file, link or folder at *path*, which may be absent. A link is removed, never followed."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.exists():
+        safe_rmtree(path, inside=inside)
 
-    The only function that downloads. ``download_dir`` is the root in every call, never a model's own folder:
-    Trackastra puts a model in ``<download_dir>/<model name>``. A model whose folder is already complete is not
-    downloaded again; a folder with no weights in it is removed first, because Trackastra would skip the download
-    for an existing folder and leave it empty for ever. Raises :class:`TrackingUnavailable` when a model's folder
-    is still missing or empty afterwards.
+
+def _clear_staging(staging: Path) -> None:
+    """Remove the download staging folder and what an interrupted fetch left in it. Its entries are removed with
+    the staging folder as their root, so a weights root that is the home folder does not make this refuse."""
+    if staging.is_dir() and not staging.is_symlink():
+        for child in staging.iterdir():
+            _remove(child, inside=staging)
+        staging.rmdir()
+    else:
+        _remove(staging, inside=staging.parent)
+
+
+def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
+    """Download each missing or unloadable model into the weights root and return ``{model: weights_hash(model)}``.
+
+    The only function that downloads. A model whose folder is complete is loaded once and kept if that works, and
+    when every model is, nothing is locked or written but the record of sizes (:data:`SIZES_NAME`), so a weights root
+    that cannot be written is enough. Any other model is downloaded, under the root's lock and after looking at it
+    again, into a staging folder beside the models, with the temporary directory moved there too, so Trackastra's
+    final move is a rename on one disk; only a staged model that loaded and is complete replaces the old folder. A
+    download that is cut short therefore leaves no model folder behind that reads as complete. ``download_dir`` is
+    never a model's own folder: Trackastra puts a model in ``<download_dir>/<model name>``. One download runs at a
+    time per weights root, and a second says that it is waiting. Raises :class:`TrackingUnavailable` when a
+    downloaded model is missing or incomplete or the root cannot be written, and whatever Trackastra raises when it
+    cannot fetch or load it.
     """
     from trackastra.model import Trackastra
 
     root = weights_root()
-    root.mkdir(parents=True, exist_ok=True)
-    for name in models:
+    wanted = [name for name in models if not _loads(Trackastra.from_pretrained, name, root)]
+    if wanted:
         try:
-            weights_path(name)
-            continue
-        except TrackingUnavailable:
-            folder = root / name
-            if folder.is_symlink():
-                folder.unlink()
-            elif folder.exists():
-                safe_rmtree(folder, inside=root)
-        Trackastra.from_pretrained(name, device="cpu", download_dir=str(root))
+            _download(Trackastra.from_pretrained, wanted, root)
+        except OSError as err:
+            if err.errno not in _UNWRITABLE or not str(err.filename or "").startswith(str(root)):
+                raise
+            raise TrackingUnavailable(f"the models cannot be downloaded into {root}, which cannot be written "
+                                      f"({err.strerror})") from err
+    for name in models:
+        _record_sizes(root / name)
     return {name: weights_hash(name) for name in models}
+
+
+def _loads(load: Callable[..., object], name: str, root: Path, *, level: int = logging.DEBUG) -> bool:
+    """Whether the model *name* is in *root*, complete, and *load* reads it."""
+    folder = root / name
+    if _folder_fault(folder) is not None:
+        return False
+    try:
+        load(name, device="cpu", download_dir=str(root))
+    except Exception:  # a truncated file raises whatever Torch's reader raises
+        swallowed(f"the {name} model in {folder} could not be loaded; downloading it again", level=level)
+        return False
+    return True
+
+
+def _download(load: Callable[..., object], models: Sequence[str], root: Path) -> None:
+    """Fetch *models* into *root* through a staging folder, one process at a time (see :func:`fetch_weights`)."""
+    from pipeline.file_lock import exclusive_file_lock
+
+    root.mkdir(parents=True, exist_ok=True)
+    staging = root / f".incoming-{socket.gethostname()}"
+    with exclusive_file_lock(root / ".fetch.lock", on_wait=lambda: print(WAITING_LINE, flush=True)):
+        _clear_staging(staging)
+        try:
+            for name in models:
+                folder = root / name
+                if _loads(load, name, root, level=logging.WARNING):
+                    continue          # another download brought it while this one waited
+                staging.mkdir(exist_ok=True)
+                previous, tempfile.tempdir = tempfile.tempdir, str(staging)
+                try:
+                    load(name, device="cpu", download_dir=str(staging))
+                finally:
+                    tempfile.tempdir = previous
+                if _folder_fault(staging / name) is not None:
+                    raise TrackingUnavailable(_weights_missing(name))
+                _record_sizes(staging / name)
+                _remove(folder, inside=root)
+                os.replace(staging / name, folder)
+        finally:
+            with swallow(f"the download folder {staging} could not be removed", level=logging.WARNING):
+                _clear_staging(staging)
 
 
 #: The linking modes Trackastra's ``model.track`` offers, as the step passes them through.
@@ -1514,11 +1654,11 @@ def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str,
     try:
         import torch
     except ImportError as err:
-        raise TrackingUnavailable("the tracking environment cannot import torch: run Bootstrap") from err
+        raise TrackingUnavailable(f"the tracking environment cannot import torch: {setup_hint()}") from err
     try:
         from trackastra.model import Trackastra
     except ImportError as err:
-        raise TrackingUnavailable("the tracking environment cannot import trackastra: run Bootstrap") from err
+        raise TrackingUnavailable(f"the tracking environment cannot import trackastra: {setup_hint()}") from err
     if mode == "ilp":
         # model.track imports trackastra.tracking.ilp only for this mode, and that imports motile (and through it
         # ilpy and the SCIP solver); without this the failure would escape as a bare ModuleNotFoundError.
@@ -1526,7 +1666,7 @@ def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str,
             import motile  # noqa: F401
         except ImportError as err:
             raise TrackingUnavailable(
-                "the tracking environment cannot import motile (needed for mode ilp): run Bootstrap"
+                f"the tracking environment cannot import motile (needed for mode ilp): {setup_hint()}"
             ) from err
     if device == "cuda" and not torch.cuda.is_available():
         # Trackastra falls back to the CPU by itself; the cache key and the record would then say cuda.
@@ -2144,6 +2284,18 @@ def _track_one_field(
     return track_field(stacks, well_timepoints, scratch=scratch, **track_kwargs)
 
 
+def _environment_hider() -> Callable[[str], str]:
+    """In an app run, what replaces this Python's folders in text that goes into a record or the log.
+
+    A field's reason is part of the dataset and the interpreter's path is a setting of this computer (the launcher's
+    :func:`pipeline.tracking_launch.environment_hider` does the same for what it records). ``sys.executable`` is not
+    resolved, so a virtual environment is found under its own folder.
+    """
+    from pipeline.tracking_launch import environment_hider
+
+    return environment_hider(sys.executable, sys.prefix, sys.base_prefix)
+
+
 def track_well(
     *,
     in_zip: Path,
@@ -2205,12 +2357,14 @@ def track_well(
         tile_max_cells=tile_max_cells, z=z, scales=scales,
     )
 
+    hide = _environment_hider()
+
+    def untracked(fov: str, status: str, reason: str) -> dict:
+        return tt.untracked_field(status, hide(reason), timepoints=listed[fov], labels_digest=digests.get(fov))
+
     def all_skipped(reason: str, weights: str | None) -> dict:
         """The well ends with no tracks: every field ``skipped`` for *reason*, and no tables on disk."""
-        entries = {
-            fov: tt.untracked_field("skipped", reason, timepoints=listed[fov], labels_digest=digests.get(fov))
-            for fov in fovs
-        }
+        entries = {fov: untracked(fov, "skipped", reason) for fov in fovs}
         record = _well_record(weights=weights, fields=entries, **shared)
         empty = tt._empty_derived()
         tt.write_well_tracks(
@@ -2269,14 +2423,12 @@ def track_well(
             return all_skipped(str(err), weights)
         except FieldSkipped as err:
             # kept as the field's reason, which the launcher puts in the run log and Review shows
-            entries[fov] = tt.untracked_field("skipped", str(err), timepoints=listed[fov], labels_digest=digest)
+            entries[fov] = untracked(fov, "skipped", str(err))
         except tt.TrackingRefused as err:
-            entries[fov] = tt.untracked_field("failed", str(err), timepoints=listed[fov], labels_digest=digest)
+            entries[fov] = untracked(fov, "failed", str(err))
         except Exception as err:  # one field's fault is its own record entry, with the traceback kept in the log
-            traceback.print_exc(file=sys.stderr)
-            entries[fov] = tt.untracked_field(
-                "failed", f"{type(err).__name__}: {err}", timepoints=listed[fov], labels_digest=digest
-            )
+            print(hide(traceback.format_exc()), end="", file=sys.stderr)
+            entries[fov] = untracked(fov, "failed", f"{type(err).__name__}: {err}")
         else:
             entries[fov] = {**entry, "labels_digest": digest}
             pieces.append(rows)
@@ -2554,37 +2706,6 @@ def _run_self_test() -> int:
     return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
 
 
-def exit_with_launcher(poll_s: float = 1.0) -> bool:
-    """End this process when the process that launched it is gone; ``False`` when it was not launched by one.
-
-    ``pipeline.tracking_launch`` sets :data:`pipeline.tracking_launch.PARENT_PID_ENV` to its own pid. A launcher
-    killed outright cannot stop its step, and a step left running would write files over those of a resumed run, so
-    a daemon thread watches for the parent to change (POSIX re-parents an orphan) and ends the process with
-    ``os._exit``: nothing is left to report to, and what it was writing is staging that the next launch removes.
-    """
-    import threading
-    import time
-
-    from pipeline.tracking_launch import PARENT_PID_ENV
-
-    raw = os.environ.get(PARENT_PID_ENV, "")
-    if not raw.isdigit() or not hasattr(os, "getppid"):
-        return False
-    parent = int(raw)
-
-    def _watch() -> None:
-        while os.getppid() == parent:
-            time.sleep(poll_s)
-        os._exit(ORPHAN_EXIT_CODE)
-
-    threading.Thread(target=_watch, name="aw-exit-with-launcher", daemon=True).start()
-    return True
-
-
-#: The exit status of a step that ended because its launcher had.
-ORPHAN_EXIT_CODE = 4
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command; the return value is the exit code.
 
@@ -2596,6 +2717,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     given_argv = sys.argv[1:] if argv is None else list(argv)
     args = parser.parse_args(given_argv)
     if args.fetch_weights:
+        exit_with_launcher()
         try:
             hashes = fetch_weights()
         except Exception as err:  # the command's contract: any failure is said, with exit 1
@@ -2606,6 +2728,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"{model}: {digest}")
         return 0
     if args.self_test:
+        exit_with_launcher()
         return _run_self_test()
     if not given_argv:
         parser.print_usage(sys.stderr)
@@ -2629,8 +2752,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             pixel_size_um=args.pixel_size_um,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
-        traceback.print_exc(file=sys.stderr)
-        print(f"{type(err).__name__}: {err}", file=sys.stderr)
+        hide = _environment_hider()
+        print(hide(traceback.format_exc()), end="", file=sys.stderr)
+        print(hide(f"{type(err).__name__}: {err}"), file=sys.stderr)
         return 1
     statuses = [entry["status"] for entry in record["fields"].values()]
     print(PROGRESS_DONE.format(well=args.well, k=statuses.count("tracked"), n=len(statuses)), flush=True)

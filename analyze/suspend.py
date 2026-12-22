@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from ui.page_chrome import ActionRow
 from ui import text_roles, theme
 from services import run_journal
-from analyze.run_spec import TRACKED_RESUME_NOTE
+from analyze.run_spec import tracked_resume_note
 from services.run_spec import RunSpec, RunSpecError
 from services.suspend_record import (
     SuspendedRun,
@@ -772,6 +772,9 @@ class AnalyzeSuspendMixin:
             # one. Re-read it here rather than waiting for the input field
             # to change, which after a run it never does.
             self.resync_preflight()
+            # "Ready on this computer" beside a refusal that sends the person to the card would be a contradiction.
+            if self._refused_by_the_tracking_check():
+                self._recheck_local_tracking()
         except Exception:
             swallowed()
 
@@ -894,9 +897,9 @@ class AnalyzeSuspendMixin:
                         "INFO")
                     return spec
             if str(spec.opts.get("track") or "").strip():
-                # Not made incremental: a tracked run goes by whole wells (`run_spec.TRACKED_RESUME_NOTE`).
-                self._log_line(f"[resume] This input has {cause} behind it. " + TRACKED_RESUME_NOTE[len("[resume] "):],
-                               "INFO")
+                # Not made incremental: a tracked run goes by whole wells (`run_spec.tracked_resume_note`).
+                note = tracked_resume_note(spec.remote_name is not None)
+                self._log_line(f"[resume] This input has {cause} behind it. " + note[len("[resume] "):], "INFO")
                 return spec
             opts = dict(spec.opts)
             opts["incremental"] = True
@@ -932,7 +935,7 @@ class AnalyzeSuspendMixin:
                 return
             spec = RunSpec.from_json(offer.spec)
             tracked = bool(str(spec.opts.get("track") or "").strip())
-            if not tracked:       # a tracked run goes by whole wells and is never incremental (`TRACKED_RESUME_NOTE`)
+            if not tracked:       # a tracked run goes by whole wells and is never incremental (`tracked_resume_note`)
                 opts = dict(spec.opts)
                 opts["incremental"] = True
                 # Every other field as recorded — see `resume_aware_spec`.
@@ -943,6 +946,10 @@ class AnalyzeSuspendMixin:
             # form as it was, or their edits are gone and the next Run uses settings they never chose.
             before = self._form_snapshot()
             problems = self._show_resumed_settings(spec)
+            # The offer is dropped only once the run is certain to go ahead: a start can still be refused after
+            # `start_run` returns, by the runner's own thread (local tracking that does not work). The runner calls
+            # this there, and it touches only files.
+            self._on_run_checked = lambda: self._forget_resumable(offer)
             error = self.start_run(spec)
             if error is not None:
                 self._restore_form(before)
@@ -950,16 +957,14 @@ class AnalyzeSuspendMixin:
                 return
             for problem in problems:
                 self._log_line(f"[warn] {problem}\n", "WARNING")
-            # Only once the run is actually going: a record cleared on a resume
-            # that then failed to start would strand the half-finished output.
-            self._forget_resumable(offer)
             self.refresh_resume_banner()
             # The headline already carries `_INCREMENTAL_NOTE`; the sentence
             # that used to follow it here said the same thing in different
             # words, which on a log line reads as two separate claims.
             headline = offer.headline
             if tracked:           # the headline says it continues the missing groups, which a tracked run does not
-                headline = headline.replace(_INCREMENTAL_NOTE, TRACKED_RESUME_NOTE[len("[resume] "):].strip())
+                note = tracked_resume_note(spec.remote_name is not None)
+                headline = headline.replace(_INCREMENTAL_NOTE, note[len("[resume] "):].strip())
             self._log_line(f"\n[Resuming] {headline}\n", "INFO")
         except RunSpecError as exc:
             QMessageBox.critical(self, "Could not resume", str(exc))

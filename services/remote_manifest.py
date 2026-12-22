@@ -55,6 +55,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # Every captured subprocess with a timeout goes through it (the pipeline's nvidia-smi and Slurm probes among
     # them), so that a timeout returns at the timeout on Windows too.
     "util/bounded_run.py",
+    # The environment and process flags another Python is started with: the app gives Motile Tracker's Python and the
+    # tracking step's on this computer the same clean copy.
+    "util/foreign_python.py",
     # Versioned acquisition metadata is stdlib-only and shared by input readers.
     "util/acquisition_record.py",
     # The words of a plane count, a plane list and a stride, which the converters' run logs and the record's sentences share.
@@ -197,6 +200,10 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/tracking.py",
     # Starts that step for each finished well, from the pipeline itself: process_microscopy imports it.
     "pipeline/tracking_launch.py",
+    # The check of a Python chosen for tracking, run there as `python -m pipeline.tracking_check`.
+    "pipeline/tracking_check.py",
+    # What both of those start to end with the process that launched them.
+    "pipeline/launcher_watch.py",
     # The lock between a node's worker processes: tracking_launch runs the step one well at a time, and
     # nanowell_tiles copies an archive one worker at a time. A host without it could import neither.
     "pipeline/file_lock.py",

@@ -102,8 +102,7 @@ def test_a_blank_interval_is_never_sent_and_a_padded_one_is_trimmed(tab):
 
 def test_with_a_local_target_an_unticked_check_is_disabled_with_its_reason_and_no_track_option_is_sent(tab):
     assert not tab._track_on_cb.isChecked() and not tab._track_on_cb.isEnabled()
-    assert tc.NO_REMOTE == "Tracking runs on a remote host"
-    assert tc.NO_REMOTE in tab._track_on_cb.toolTip()
+    assert tc.UNSET in tab._track_on_cb.toolTip()
     assert tab._collect_run_options()["track"] == ""
     assert _track_args(_argv(tab)) == []
 
@@ -127,10 +126,10 @@ def test_ticking_on_a_remote_then_switching_to_local_leaves_a_box_that_can_be_un
     tab._track_on_cb.setChecked(True)
     _go_local(tab)
     assert tab._form_state.remote_name is None
-    assert _problems(tab) == {"Track cells": ts.NO_REMOTE_PROBLEM}
-    assert tab._collect_run_options()["track"] == ""          # the run itself sends nothing, and is refused above
+    assert _problems(tab) == {"Track cells": ts.UNSET_PROBLEM}
+    assert tab._collect_run_options()["track"] == "greedy"    # the choice stays in the run, which is refused above
     _stuck_free(tab)
-    assert tc.NO_REMOTE in tab._track_on_cb.toolTip()
+    assert tc.UNSET in tab._track_on_cb.toolTip()
 
 
 def test_ticking_on_a_remote_then_choosing_nanowell_leaves_a_box_that_can_be_unticked(tab):
@@ -154,7 +153,7 @@ def test_the_controls_under_a_ticked_check_stay_greyed_while_tracking_cannot_app
     tab._track_on_cb.setChecked(True)
     _go_local(tab)
     below = (tab._track_mode_combo, tab._track_model_combo, tab._track_drift_cb, tab._track_interval_edit)
-    assert all(not w.isEnabled() and tc.NO_REMOTE in w.toolTip() for w in below)
+    assert all(not w.isEnabled() and tc.UNSET in w.toolTip() for w in below)
 
 
 def test_the_four_controls_under_the_check_say_to_tick_it_first_and_wake_when_it_is_ticked(tab):
@@ -183,10 +182,9 @@ def test_no_problem_while_tracking_is_unticked_whatever_else_is_set(tab):
     assert _problems(tab) == {}
 
 
-def test_a_ticked_box_with_no_remote_is_the_remote_problem(tab):
+def test_a_ticked_box_on_an_unset_computer_is_the_setup_problem(tab):
     tab._form_state.track_on = True
-    assert _problems(tab) == {"Track cells": ts.NO_REMOTE_PROBLEM}
-    assert ts.NO_REMOTE_PROBLEM == "Tracking runs on a remote host. Choose a remote under Run on, or untick Track cells."
+    assert _problems(tab) == {"Track cells": ts.UNSET_PROBLEM}
 
 
 def test_a_ticked_box_in_nanowell_mode_is_the_nanowell_problem(tab):
@@ -196,7 +194,7 @@ def test_a_ticked_box_in_nanowell_mode_is_the_nanowell_problem(tab):
     assert _problems(tab) == {"Track cells": "Nanowell runs are not tracked. Untick Track cells."}
 
 
-def test_fill_in_what_is_missing_is_the_incremental_problem_only_with_a_remote(tab):
+def test_fill_in_what_is_missing_is_the_incremental_problem_with_a_remote(tab):
     _remote(tab)
     tab._form_state.track_on = True
     tab._form_state.existing_output = "incremental"
@@ -223,10 +221,10 @@ def test_a_blank_or_positive_interval_is_no_problem(tab, text):
     assert _problems(tab) == {}
 
 
-def test_the_remote_problem_comes_before_the_interval_one(tab):
+def test_the_computer_s_problem_comes_before_the_interval_one(tab):
     tab._form_state.track_on = True
     tab._form_state.track_interval_min = "abc"
-    assert _problems(tab)["Track cells"] == ts.NO_REMOTE_PROBLEM
+    assert _problems(tab)["Track cells"] == ts.UNSET_PROBLEM
 
 
 # ── restore, presets, copy from a run ────────────────────────────────────────────────────────────────────────

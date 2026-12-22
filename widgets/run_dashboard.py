@@ -417,6 +417,11 @@ class RunDashboard(PlateProgress):
         """Wells that finished with less output than input, or never finished."""
         return len((set(self._partial) | self._unfinished) - self._errored)
 
+    def untracked_count(self) -> int:
+        """Wells that were measured and not tracked: the step could not run for them, or it ran and tracked none of
+        their fields. A well with some fields tracked is not counted, and a failed well is counted as failed only."""
+        return len((set(self._not_tracked) | set(self._untracked)) - self._errored)
+
     def _repaint(self, w: str) -> None:
         """Push one well's colour, dial and glyph to the plate — all three,
         every time, so no state change can update one and leave the others."""

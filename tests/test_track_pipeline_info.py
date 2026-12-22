@@ -149,3 +149,16 @@ def test_nothing_here_imports_the_table_module_into_the_pipeline_entry_point():
 
     text = (REPO_ROOT / "process_microscopy.py").read_text()
     assert "track_tables" not in text
+
+
+def test_the_interpreter_s_path_is_not_written_into_the_dataset(tmp_path, monkeypatch, stubbed_segmenter):
+    """The interpreter is a setting of the computer: the dataset records that it was tracked, not where Python is."""
+    plate = _plate(tmp_path)
+    python = tmp_path / "private env" / "python"
+    python.parent.mkdir()
+    python.write_text("#!/bin/sh\nexit 3\n")
+    python.chmod(0o755)
+    run_main(monkeypatch, plate, extra=("--track", "greedy", "--track_python", str(python)))
+    text = (plate / "out" / "pipeline_info.json").read_text()
+    assert json.loads(text)["execution_options"]["track_python"] == ""
+    assert str(python) not in text and "private env" not in text

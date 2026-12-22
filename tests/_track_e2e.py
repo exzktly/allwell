@@ -131,28 +131,43 @@ def write_acquisition_record(dataset_dir: Path, *, timepoints: tuple[str, ...], 
 
 _WRAPPER = '''#!{python}
 """The tracking interpreter of an end-to-end test: pipeline.tracking.main with the shared nearest-centroid linker."""
+import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, {repo!r})
 from pipeline import tracking as trk
 from tests._track_well_fixture import Linker, apply_stubs
 
-apply_stubs(setattr, Linker(log_dir=Path({log!r})))
+linker = apply_stubs(setattr, Linker(log_dir=Path({log!r})))
+
+
+def _slow(*a, **k):
+    Path({log!r}, "step.pid").write_text(str(os.getpid()))
+    time.sleep({delay!r})
+    return linker(*a, **k)
+
+
+if {delay!r}:
+    trk.link_stack = _slow
 args = sys.argv[1:]
 assert args[:2] == ["-m", "pipeline.tracking"], args
 sys.exit(trk.main(args[2:]))
 '''
 
 
-def make_interpreter(folder: Path) -> tuple[Path, Path]:
+def make_interpreter(folder: Path, *, delay_s: float = 0.0) -> tuple[Path, Path]:
     """``(interpreter, log folder)``: an executable that is ``python -m pipeline.tracking`` with the stand-in linker,
-    and the folder it writes each linker call's frames, labels and arguments to."""
+    and the folder it writes each linker call's frames, labels and arguments to.
+
+    With *delay_s* above 0 the linker sleeps that long before linking, having written the step's pid to
+    ``<log folder>/step.pid``."""
     folder.mkdir(parents=True, exist_ok=True)
     log = folder / "linker_calls"
     log.mkdir(exist_ok=True)
     script = folder / "tracking_python"
-    script.write_text(_WRAPPER.format(python=sys.executable, repo=str(REPO), log=str(log)))
+    script.write_text(_WRAPPER.format(python=sys.executable, repo=str(REPO), log=str(log), delay=delay_s))
     script.chmod(0o755)
     return script, log
 

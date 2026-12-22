@@ -834,6 +834,11 @@ NOT_OFFERED_BY_THE_WALK = {
 
 
 WALK_EXEMPT = {
+    "analyze.tracking_env_controls": "the Local tracking dialog, a window of its own; tests/test_tracking_env_dialog.py "
+                                     "presses each of its buttons and types in its field through the real dialog",
+    "analyze.tracking_controls": "the Analyze form's Track cells card, whose one spec built here is the Set up local "
+                                 "tracking button; tests/test_tracking_local_card.py "
+                                 "(test_the_setup_button_opens_the_dialog) presses it through the real AnalyzeTab",
     "review.features.heatmap.labels_view": "text specs generated per opening, one per row and column of the grid, on "
                                            "the Heat Map binder; tests/test_heatmap_labels_page.py presses the real "
                                            "Labels row and checks each field's value, rename, restore and rebuild",
@@ -1073,5 +1078,7 @@ def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables
 
 
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("analyze.tracking_controls", WALK_EXEMPT)
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("analyze.tracking_env_controls", WALK_EXEMPT)
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.view_3d.", SPEC_PAGES, WALK_EXEMPT)
 _drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.cell_inspector.", SPEC_PAGES, WALK_EXEMPT)

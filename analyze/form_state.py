@@ -135,6 +135,11 @@ class AnalyzeFormState:
     track_model: str = "general_2d"
     track_drift: bool = True
     track_interval_min: str = ""
+    #: What this computer can do about tracking (``analyze.tracking_local``). Both describe the computer and are not
+    #: settings: no spec, preset or restore carries them. ``track_local`` is one of ``unset``, ``checking``, ``ready``,
+    #: ``not_ready`` and ``unsupported``; ``track_local_result`` is the last check's ``LocalTracking``, or ``None``.
+    track_local: str = "unset"
+    track_local_result: Any = None
     #: Z stack (``analyze.z_stack_section``): *Measure on*, the plane as typed (a plane NUMBER, counted from 1), the range of
     #: planes to consider as plane numbers (``None`` until the input scan has said how deep the stacks are), and the stride as
     #: typed. ``z_stacks`` and ``z_projected`` are not settings but what the input scan found: the depth of the plate's

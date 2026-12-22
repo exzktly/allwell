@@ -1,0 +1,105 @@
+"""The process one job runs in: ``python -m agent.job_process <the job's folder>``, started by ``agent.jobs`` alone.
+
+It says who it is, does what ``job.json`` asks, and leaves ``result.json``. A kind of job is a function here and a line in
+:data:`KINDS`. The function takes the job's instructions and a :class:`Job` to report through, returns its result, and
+raises :class:`Stopped` when it ended because it was asked to.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+import traceback
+from collections.abc import Callable
+from pathlib import Path
+
+from agent import jobs
+from agent.protocol import Refused
+from util.json_write import try_write_json_atomic, write_json_atomic
+from util.process_identity import process_started
+
+#: The most often progress is written and the stop file looked for. Both are asked once per image, from several threads.
+_EVERY_S = 0.5
+
+
+class Stopped(Exception):
+    """The job ended because somebody asked it to."""
+
+
+class Job:
+    """What a running job says about itself, and what it is told."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+        self._lock = threading.Lock()
+        self._progress: dict = {}
+        self._written = 0.0
+        self._looked = 0.0
+        self._stop = False
+
+    def log(self, line: str) -> None:
+        print(line.rstrip("\n"), flush=True)
+
+    def stop_asked(self) -> bool:
+        if not self._stop and time.monotonic() - self._looked >= _EVERY_S:
+            self._looked = time.monotonic()
+            self._stop = (self._folder / "stop").exists()
+        return self._stop
+
+    def progress(self, **what) -> None:
+        """Change what the status shows: ``done``, ``total`` and ``unit``, and whatever else tells of the work.
+
+        A change within half a second of the last written waits for the next one, and the last of all is written when the
+        job ends."""
+        with self._lock:
+            self._progress.update(what)
+            if time.monotonic() - self._written >= _EVERY_S:
+                self._write()
+
+    def flush(self) -> None:
+        with self._lock:
+            if self._progress:
+                self._write()
+
+    def _write(self) -> None:
+        self._written = time.monotonic()
+        # Work is not given up because its progress could not be noted.
+        try_write_json_atomic(self._folder / "progress.json", {**self._progress, "at": jobs.now()}, what="job progress",
+                              durable=False)
+
+
+def _convert_czi(instructions: dict, job: Job) -> dict:
+    from datasets.czi_import.agent_conversion import run
+
+    return run(instructions, job)
+
+
+KINDS: dict[str, Callable[[dict, Job], dict]] = {
+    "conversion": _convert_czi,
+}
+
+
+def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) -> None:
+    write_json_atomic(folder / "process.json", {"pid": os.getpid(), "started": process_started(os.getpid())})
+    asked = jobs.read(folder / "job.json")
+    job = Job(folder)
+    end: dict = {}
+    try:
+        if job.stop_asked():
+            raise Stopped
+        end = {"state": jobs.DONE, "result": kinds[asked["kind"]](asked["instructions"], job)}
+    except Stopped:
+        end = {"state": jobs.STOPPED}
+    except Refused as exc:
+        end = {"state": jobs.FAILED, "error": str(exc)}
+    except Exception as exc:
+        traceback.print_exc()
+        end = {"state": jobs.FAILED, "error": f"{type(exc).__name__}: {exc}"}
+    job.flush()
+    write_json_atomic(folder / "result.json", {**end, "ended_at": jobs.now()})
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

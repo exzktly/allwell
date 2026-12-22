@@ -115,6 +115,11 @@ def test_every_method_in_the_table_is_one_the_protocol_has():
     assert set(A.METHODS_HERE) <= set(P.METHODS)
 
 
+def test_the_methods_about_the_open_dataset_are_those_a_service_answers():
+    """The MCP server reopens a lost dataset for these alone, and cannot read this table: it runs without the app."""
+    assert {m for m, how in A.METHODS_HERE.items() if isinstance(how, str)} == P.ABOUT_THE_OPEN_DATASET
+
+
 # ── open, and what stays shut ────────────────────────────────────────────────
 def test_nothing_is_answered_before_a_dataset_is_open(app):
     error = _ask(A.Worker(lambda: app), "describe_dataset")["error"]
@@ -231,13 +236,15 @@ def test_nothing_printed_reaches_a_reply_and_no_child_takes_a_request(tmp_path):
 
 # ── the machine it runs on ───────────────────────────────────────────────────
 def test_it_keeps_its_own_state_folder_with_the_persons_settings(tmp_path, monkeypatch):
-    from util.state_dir import gui_state_dir
+    from util.state_dir import gui_state_dir, on_the_desktop
 
     shared = tmp_path / "state"
     shared.mkdir()
     (shared / "settings.ini").write_text("[ui]\npalette=light\n")
     monkeypatch.setenv("ALLWELL_STATE_DIR", str(shared))
+    monkeypatch.setenv("ALLWELL_DESKTOP", "")
     A.use_own_state_folder()
+    assert on_the_desktop(), "the pipeline's caches would go to the folder a remote host uses"
     assert gui_state_dir() == shared / "agent"
     assert (shared / "agent" / "settings.ini").read_text() == "[ui]\npalette=light\n"
 

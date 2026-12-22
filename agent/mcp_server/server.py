@@ -13,10 +13,12 @@ from __future__ import annotations
 import inspect
 import json
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
+from mcp.server.mcpserver.resolve import AcceptedElicitation, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.tools import Tool
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,15 +30,19 @@ from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements All-Well made from them. These tools read an analysed dataset and change none of its files.
+per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. start_conversion
+writes files, and only after the person has approved it in their own client. No tool writes over raw image files.
 
-Call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
+To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
 elsewhere. One dataset is open at a time.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a
 conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
-restarted or the open dataset changed: read them before you use the rest."""
+restarted or the open dataset changed: read them before you use the rest.
+
+To make a dataset from CZI files, call plan_conversion, put its needs_an_answer questions to the person, then call
+start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status."""
 
 
 class Group(BaseModel):
@@ -46,6 +52,42 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+class ConversionSettings(BaseModel):
+    """How the files become a dataset. Leave out what the person has not said: what matters is then asked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    well_source: Literal["file", "grid"] = Field(
+        default="file", description='Where each image\'s well comes from: "file", the names in the files, or "grid", the '
+                                    "order the images were taken in, laid over a grid of wells.")
+    grid_rows: int | None = Field(default=None, description="Grid only: rows of wells that were imaged.")
+    grid_cols: int | None = Field(default=None, description="Grid only: columns of wells that were imaged.")
+    origin: str | None = Field(default=None, description='Grid only: the well imaged first, for example "A01".')
+    direction: Literal["row", "col"] | None = Field(
+        default=None, description="Grid only: whether the scan went along rows or down columns.")
+    serpentine: bool | None = Field(default=None, description="Grid only: whether every second line ran backwards.")
+    fovs_per_well: int | None = Field(default=None, description="Fields of view per well, when the files do not say.")
+    timepoint_stride: int = Field(default=1, description="Keep every n-th timepoint.")
+    timepoint_subset: list[str] = Field(
+        default=[], description="Timepoints to keep, as plan_conversion lists them. Empty means all.")
+    z_import: Literal["kept", "max_projection"] | None = Field(
+        default=None, description="For Z stacks: keep every plane, or one image of the brightest value at each pixel.")
+    z_plane_stride: int = Field(default=1, description="With kept stacks: keep every n-th plane.")
+    z_plane_indices: list[int] = Field(
+        default=[], description="With kept stacks: the planes to keep, counted from 0. Empty means all.")
+    experiment: str = Field(default="", description="The experiment's name, used in file names. Empty takes the source's.")
+    well_subset: list[str] = Field(default=[], description="Wells to convert. Empty means all.")
+    workers: int = Field(default=0, description="Processes to use. 0 lets All-Well choose.")
+    use_folder: bool | None = Field(
+        default=None, description="When the source is one file: convert every CZI file beside it too, as one plate.")
+
+
+class Approval(BaseModel):
+    """What the person fills in when asked."""
+
+    convert: bool = Field(description="Yes, convert these files.")
 
 
 class Answer(BaseModel):
@@ -67,6 +109,15 @@ Folder = Annotated[str, Field(description="The absolute path of the folder.")]
 Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
 Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
 
+Source = Annotated[str, Field(description="The absolute path of a folder of CZI files, or of one CZI file.")]
+Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
+                                               "cannot be a folder that holds the source files.")]
+Settings = Annotated[ConversionSettings, Field(description="How to convert. Leave out what the person has not said.")]
+JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
+
+STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
+                                 open_world_hint=False)
+STOPS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
@@ -78,13 +129,67 @@ def explain(exc: Exception) -> str:
     return f"{exc} Available: {', '.join(map(str, available))}."
 
 
+def can_ask(ctx: Context) -> bool:
+    """Whether the client can put a question to the person. One that says only "elicitation" means a form."""
+    asks = ctx.client_capabilities.elicitation if ctx.client_capabilities else None
+    return asks is not None and (asks.form is not None or asks.url is None)
+
+
+def _size(n: int) -> str:
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1000:
+            break
+        n /= 1000
+    else:
+        unit = "TB"
+    return f"{n:.0f} {unit}" if n >= 10 or unit == "bytes" else f"{n:.1f} {unit}"
+
+
+def _some(names: list[str], total: int | None = None) -> str:
+    total = len(names) if total is None else total
+    shown = names[:24]
+    return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
+
+
+def approval_question(plan: dict) -> str:
+    """What the person reads before a conversion starts, from the plan All-Well made and not from what an agent says.
+
+    The same plan must give the same words: a newer client's answer is matched to its question, and one that had changed
+    would be asked again. So it carries nothing that moves by itself, such as the free space. A name can hold a line
+    break, and the agent chose the destination's, so none may start a line of its own.
+    """
+    source, dest, would = plan["source"], plan["destination"], plan["would_write"]
+    lines = ["An AI agent asks to convert CZI files into an All-Well dataset.", "",
+             f"From: {source['path']} ({source['files']['count']} file(s), {_size(source['bytes'])})",
+             f"To: {dest['path']}",
+             f"Wells to write ({len(would['wells'])}): {_some(would['wells'])}",
+             f"What it makes: {plan['summary']}",
+             f"Size: about {_size(would['about_bytes'])}"]
+    if not dest["exists"]:
+        lines.append("Already there: nothing. The folder will be made.")
+    else:
+        holds = dest["holds"]
+        lines.append(f"Already there: {_some(holds['names'], holds['count']) or 'an empty folder'}")
+    if would["keeps_wells"]:
+        lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
+    if would["replaces_wells"]:
+        lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
+    lines += [f"Note: {text}" for text in plan["warnings"]]
+    lines += ["", "The CZI files themselves are not changed."]
+    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
     async def ask(method: str, **params) -> dict:
         try:
-            if "path" in params:
-                params["path"] = allowed.check(params["path"])
+            for name in {"path", "source"} & params.keys():
+                params[name] = allowed.check(params[name])
+            if "destination" in params:
+                params["destination"] = allowed.check_new(params["destination"])
+                # The images go into this folder of it, which may be there already and be a link.
+                allowed.check_new(f"{params['destination']}/in")
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
         answer = await worker.call(method, params)
@@ -107,8 +212,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     tools: dict[str, Tool] = {}
 
-    def tool(fn: Callable) -> Callable:
-        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=READ_ONLY)
+    def tool(fn: Callable, annotations: ToolAnnotations = READ_ONLY) -> Callable:
+        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations)
 
         # The SDK drops an argument it does not know, and the call then succeeds with the default: a plausible picture
         # of something that was not asked for.
@@ -238,6 +343,90 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px)
+
+    @tool
+    async def plan_conversion(source: Source, destination: Destination,
+                              settings: Settings = ConversionSettings()) -> Annotated[CallToolResult, Answer]:
+        """Work out what converting CZI files into an All-Well dataset would do. Writes no dataset.
+
+        The answer lists the wells, fields, channels, timepoints and Z planes found, the settings in force, what is at
+        the destination, what would be written and roughly how large, and every warning All-Well shows a person. If
+        needs_an_answer is not empty, put each question to the person and call this again with the settings it names; do
+        not answer for them, because a wrong answer can put images in the wrong wells. Otherwise plan_id is what
+        start_conversion takes. The first look at many files can take minutes.
+        """
+        return said(await ask("plan_conversion", source=source, destination=destination,
+                              settings=settings.model_dump()))
+
+    async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
+                             settings: ConversionSettings) -> Elicit[Approval]:
+        if not can_ask(ctx):
+            raise ToolError(
+                "Nothing was started. Converting files needs the person's approval, and this client has no way to ask "
+                "them (it does not support MCP elicitation). Use a client that does, or ask the person to convert the "
+                "files in All-Well themselves: Datasets, Convert CZI. Telling this tool that they agreed does not help.")
+        plan = await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
+                         settings=settings.model_dump(), approved=False)
+        return Elicit(approval_question(plan), Approval)
+
+    async def start_conversion(
+        source: Source, destination: Destination,
+        plan_id: Annotated[str, Field(description="The plan_id of plan_conversion's answer to these same arguments.")],
+        settings: Settings = ConversionSettings(), *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Convert CZI files into an All-Well dataset, as plan_conversion planned it. Writes files.
+
+        The person is asked to approve it in their own client, and sees the source, the destination, the wells, the size
+        and what is already there. Only that answer counts: telling this tool that they agreed is not approval. It is
+        refused if the files, the destination or the settings are no longer what was planned. The conversion runs by
+        itself and continues if this connection ends: the answer carries a job_id for job_status. CZI files are never
+        changed.
+        """
+        if not (isinstance(approval, AcceptedElicitation) and approval.data.convert):
+            raise ToolError("Nothing was started: the person did not approve this conversion. Ask them what they want "
+                            "changed before you try again.")
+        return said(await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
+                              settings=settings.model_dump(), approved=True))
+
+    # Set as an object: the SDK looks a written annotation up among the module's names, and the function that asks is
+    # made here, with the worker it asks about.
+    start_conversion.__annotations__["approval"] = Annotated[ElicitationResult[Approval], Resolve(ask_the_person)]
+    tool(start_conversion, STARTS_WRITING)
+
+    async def job(job_id: str) -> dict:
+        """The job's status, if it writes in a folder this server may use. Another server's jobs are listed with ours."""
+        status = await ask("job_status", job_id=job_id)
+        try:
+            allowed.check_new(status["folder"])
+        except Refused as exc:
+            raise ToolError(f"Job {job_id} is not one this server may use. {exc}") from exc
+        return status
+
+    @tool
+    async def job_status(job_id: JobId) -> Annotated[CallToolResult, Answer]:
+        """Say how a job is going: its state, how much is done, and the last lines of its log.
+
+        "done" comes with the result, which names the folder to use next and states under "shortfall" anything that is
+        missing; tell the person about a shortfall. "failed" comes with the error. "died" means the job's process ended
+        without saying how it went. For any of those that did not finish, what_next says how to go on. A long job takes
+        minutes to hours, so wait between calls.
+        """
+        return said(await job(job_id))
+
+    async def stop_job(
+        job_id: JobId,
+        force: Annotated[bool, Field(description="End the job even if it does not stop when asked. Use only after a "
+                                                 "plain stop left it in the state \"stopping\".")] = False,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Stop a job. It is asked to finish what it is in the middle of, so that what it has made stays usable.
+
+        Answers with its status. "stopping" means it has not stopped yet: look again with job_status. Stop a job only
+        when the person wants it stopped.
+        """
+        await job(job_id)
+        return said(await ask("stop_job", job_id=job_id, force=force))
+
+    tool(stop_job, STOPS_WORK)
 
     return tools
 

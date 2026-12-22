@@ -28,9 +28,20 @@ class Allowed:
             raise ValueError("At least one folder must be allowed.")
 
     def check(self, given: str) -> str:
-        """*given* with its links resolved, or :class:`Refused`.
+        """*given*, which must exist, with its links resolved; or :class:`Refused`.
 
         A path outside is refused before its existence is looked at, so the answer says nothing about what is there.
+        """
+        path = self.check_new(given)
+        if not Path(path).exists():
+            raise Refused(f"{given} does not exist.")
+        return path
+
+    def check_new(self, given: str) -> str:
+        """The same for a folder that may not exist yet, because something is to be written there.
+
+        Every link on the way is followed, one that leads to nothing included, and ``..`` is taken after the link before
+        it as the system takes it, so the answer is where the writing would really land.
         """
         names = [str(f) for f in self.folders]
         try:
@@ -43,6 +54,4 @@ class Allowed:
         if not any(path == f or f in path.parents for f in self.folders):
             raise Refused(f"{given} is outside the folders this server may use: {', '.join(names)}. "
                           "Only the person can allow another, with --allow in the server's configuration.")
-        if not path.exists():
-            raise Refused(f"{given} does not exist.")
         return str(path)

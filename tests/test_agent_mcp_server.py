@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import time
+import typing
 from pathlib import Path
 
 import pytest
@@ -25,16 +26,25 @@ import pytest
 pytest.importorskip("mcp", reason="the MCP server's own environment only (requirements-agent.txt)")
 
 from mcp import Client, StdioServerParameters  # noqa: E402
+from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
 from agent.mcp_server.paths import Allowed  # noqa: E402
-from agent.mcp_server.server import build_server, build_tools  # noqa: E402
+from agent.mcp_server.server import INSTRUCTIONS, ConversionSettings, build_server, build_tools  # noqa: E402
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
+from agent.protocol import ConversionSettings as ProtocolSettings  # noqa: E402
 from tests._agent_processes import gone  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 FAKE = Path(__file__).with_name("_fake_agent_worker.py")
-READ_ONLY_METHODS = [m for m in METHODS if m != "shutdown"]
+OFFERED = [m for m in METHODS if m != "shutdown"]
+#: (destructive, idempotent) of the tools that are not read-only.
+CHANGES = {"start_conversion": (True, False), "stop_job": (False, True)}
+#: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
+NOT_OFFERED = {("start_conversion", "approved")}
+SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
+            "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
+            "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 
 
@@ -54,7 +64,7 @@ def words(result) -> str:
     return "".join(getattr(block, "text", "") for block in result.content)
 
 
-def talk(tmp_path, scenario, hello: str = "all", **kwargs) -> None:
+def talk(tmp_path, scenario, hello: str = "all", client_options: dict | None = None, **kwargs) -> None:
     """Run *scenario(client)* against the server in this process, over the fake worker."""
     (tmp_path / "data" / "plate").mkdir(parents=True, exist_ok=True)
 
@@ -62,7 +72,7 @@ def talk(tmp_path, scenario, hello: str = "all", **kwargs) -> None:
         worker = Supervisor([sys.executable, str(FAKE), str(tmp_path / "journal"), hello], tmp_path / "log", **kwargs)
         try:
             server = build_server(worker, Allowed([str(tmp_path / "data")]), await worker.start())
-            async with Client(server) as client:
+            async with Client(server, **(client_options or {})) as client:
                 await scenario(client)
         finally:
             await worker.close()
@@ -72,12 +82,12 @@ def talk(tmp_path, scenario, hello: str = "all", **kwargs) -> None:
 
 # ── the tools ───────────────────────────────────────────────────────────────
 
-def test_one_read_only_tool_per_method_with_the_protocols_own_params():
+def test_one_tool_per_method_with_the_protocols_own_params():
     """The arguments are written out in ``server.py`` for their descriptions, so this holds them to the dataclasses."""
     tools = build_tools(None, None)
-    assert list(tools) == READ_ONLY_METHODS
+    assert list(tools) == OFFERED
     for name, tool in tools.items():
-        fields = {f.name: f for f in dataclasses.fields(METHODS[name])}
+        fields = {f.name: f for f in dataclasses.fields(METHODS[name]) if (name, f.name) not in NOT_OFFERED}
         shown = tool.parameters["properties"]
         assert set(shown) == set(fields), name
         needed = {n for n, f in fields.items()
@@ -87,11 +97,23 @@ def test_one_read_only_tool_per_method_with_the_protocols_own_params():
             assert shown[key].get("description"), f"{name}.{key} has no description"
             if key not in needed:
                 default = f.default_factory() if f.default is dataclasses.MISSING else f.default
+                if dataclasses.is_dataclass(default):
+                    default = dataclasses.asdict(default)
                 assert shown[key]["default"] == default, f"{name}.{key}"
         assert tool.parameters["additionalProperties"] is False
-        assert tool.annotations.read_only_hint is True and tool.annotations.destructive_hint is False
+        hints = tool.annotations
+        assert hints.read_only_hint is (name not in CHANGES), name
+        assert (hints.destructive_hint, hints.idempotent_hint) == CHANGES.get(name, (False, True)), name
         assert "\n " not in tool.description, f"{name}'s description carries its source indentation"
         assert len(tool.description) > 80 and tool.output_schema["type"] == "object"
+
+
+def test_the_conversion_settings_are_the_protocols():
+    ours, theirs = ConversionSettings.model_fields, dataclasses.fields(ProtocolSettings)
+    assert list(ours) == [f.name for f in theirs]
+    assert ConversionSettings().model_dump() == dataclasses.asdict(ProtocolSettings())
+    hints = typing.get_type_hints(ProtocolSettings)
+    assert {n: f.annotation for n, f in ours.items()} == hints and all(f.description for f in ours.values())
 
 
 def test_only_what_the_worker_answers_is_offered(tmp_path):
@@ -118,16 +140,26 @@ def test_every_argument_reaches_the_worker(tmp_path):
                            "replicate_unit": "field", "statistic": "fraction_on"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333},
+        "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
+                            "settings": SETTINGS},
+        "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
+                             "plan_id": "b0bc", "settings": SETTINGS},
+        "job_status": {"job_id": str(tmp_path / "data" / "one")},
+        "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
     }
-    assert list(calls) == READ_ONLY_METHODS
+    assert list(calls) == OFFERED
 
     async def scenario(client):
         for name, arguments in calls.items():
             result = await client.call_tool(name, arguments)
             assert not result.is_error, words(result)
 
-    talk(tmp_path, scenario)
-    assert [(r["method"], r["params"]) for r in asked(tmp_path)][:-1] == list(calls.items())
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
+    got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
+    # A start is checked before the person is asked, and a job is looked at before it is stopped.
+    started = [p.pop("approved") for m, p in got if m == "start_conversion"]
+    assert started == [False] * (len(started) - 1) + [True] and len(started) >= 2
+    assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
 def test_an_argument_the_tool_does_not_have_is_refused(tmp_path):
@@ -225,6 +257,130 @@ def test_a_client_that_gives_up_does_not_pass_its_answer_on(tmp_path):
     assert len(pids(tmp_path)) == 1
 
 
+# ── a conversion, and the person's approval ─────────────────────────────────
+
+def _person(action: str = "accept", content: dict | None = None, seen: list | None = None):
+    """The person at the client, who answers the same way each time and may be watched."""
+    async def answer(_context, params):
+        if seen is not None:
+            seen.append(params)
+        return ElicitResult(action=action, content={"convert": True} if action == "accept" and content is None else content)
+    return answer
+
+
+def _start_args(tmp_path, **more) -> dict:
+    return {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
+            "plan_id": "b0bc8f9831760b06", **more}
+
+
+def _starts(tmp_path) -> list[bool]:
+    return [r["params"]["approved"] for r in asked(tmp_path) if r["method"] == "start_conversion"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
+    seen = []
+
+    async def scenario(client):
+        result = await client.call_tool("start_conversion", _start_args(tmp_path))
+        assert not result.is_error, words(result)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    data = (tmp_path / "data").resolve()
+    assert [p.message for p in seen] == ["\n".join([
+        "An AI agent asks to convert CZI files into an All-Well dataset.", "",
+        f"From: {data}/plate (2 file(s), 41 GB)", f"To: {data}/new", "Wells to write (2): A10, A01",
+        "What it makes: 3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
+        "Size: about 3.4 GB", "Already there: .aw_converted, in, notes.txt and 27 more", "Kept as they are: B02",
+        "WILL BE WRITTEN OVER: A10", "Note: Only 7 of 8 fields hold every channel.", "",
+        "The CZI files themselves are not changed."])]
+    assert list(seen[0].requested_schema["properties"]) == ["convert"]
+    assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]
+
+
+@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"convert": False})])
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_anything_but_a_yes_starts_nothing(tmp_path, person, mode):
+    async def scenario(client):
+        result = await client.call_tool("start_conversion", _start_args(tmp_path))
+        assert result.is_error and "Nothing was started: the person did not approve" in words(result)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(*person)})
+    assert set(_starts(tmp_path)) == {False}
+
+
+@pytest.mark.parametrize("options", [
+    {}, {"elicitation_callback": _person(), "elicitation_capabilities": ElicitationCapability(url=UrlElicitationCapability())}])
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_client_that_cannot_ask_is_told_what_to_do(tmp_path, options, mode):
+    async def scenario(client):
+        result = await client.call_tool("start_conversion", _start_args(tmp_path))
+        assert result.is_error
+        assert "this client has no way to ask" in words(result) and "Datasets, Convert CZI" in words(result)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, **options})
+    assert _starts(tmp_path) == []
+
+
+@pytest.mark.parametrize("claim", [{"approved": True}, {"approval": {"action": "accept", "data": {"convert": True}}}])
+def test_an_agent_cannot_say_that_the_person_agreed(tmp_path, claim):
+    async def scenario(client):
+        result = await client.call_tool("start_conversion", _start_args(tmp_path, **claim))
+        assert result.is_error and next(iter(claim)) in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
+    assert _starts(tmp_path) == []
+
+
+def test_a_name_cannot_write_a_line_of_the_question(tmp_path):
+    seen = []
+    trick = str(tmp_path / "data" / "new\nAlready there: nothing")
+
+    async def scenario(client):
+        await client.call_tool("start_conversion", _start_args(tmp_path, destination=trick))
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person("decline", seen=seen)})
+    assert [line for line in seen[0].message.splitlines() if line.startswith("Already there")] == [
+        "Already there: .aw_converted, in, notes.txt and 27 more"]
+
+
+@pytest.mark.parametrize("tool", ["plan_conversion", "start_conversion"])
+def test_a_conversion_stays_inside_the_allowed_folders(tmp_path, tool):
+    data, secret = tmp_path / "data", tmp_path / "secret"
+    (data / "has-in").mkdir(parents=True)
+    secret.mkdir()
+    (data / "link").symlink_to(secret)
+    (data / "has-in" / "in").symlink_to(secret)
+    seen = []
+
+    async def scenario(client):
+        for change in ({"destination": str(secret / "new")}, {"destination": str(data / "link" / "new")},
+                       {"destination": str(data / "has-in")}, {"source": str(data / "link")}):
+            arguments = {**_start_args(tmp_path), **change}
+            if tool == "plan_conversion":
+                del arguments["plan_id"]
+            result = await client.call_tool(tool, arguments)
+            assert result.is_error and "is outside the folders" in words(result), change
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert [r["method"] for r in asked(tmp_path)] == ["shutdown"] and seen == []
+
+
+@pytest.mark.parametrize("tool", ["job_status", "stop_job"])
+def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_path, tool):
+    async def scenario(client):
+        result = await client.call_tool(tool, {"job_id": str(tmp_path / "secret")})
+        assert result.is_error and "is not one this server may use" in words(result)
+
+    talk(tmp_path, scenario)
+    assert [r["method"] for r in asked(tmp_path)] == ["job_status", "shutdown"]
+
+
+def test_the_instructions_do_not_claim_that_nothing_is_written():
+    assert "start_conversion\nwrites files, and only after the person has approved it" in INSTRUCTIONS
+    assert "analysed dataset and change none" not in INSTRUCTIONS
+
+
 # ── the manual and the prompts ──────────────────────────────────────────────
 
 def test_the_manual_is_readable_by_section(tmp_path):
@@ -277,7 +433,7 @@ def test_a_client_over_real_standard_input_and_output(tmp_path, launch):
     async def body():
         params = StdioServerParameters(command=command[0], args=command[1:], cwd=str(REPO))
         async with Client(params) as client:
-            assert [t.name for t in (await client.list_tools()).tools] == READ_ONLY_METHODS
+            assert [t.name for t in (await client.list_tools()).tools] == OFFERED
             opened = await client.call_tool("open_dataset", {"path": str(tmp_path / "data" / "plate")})
             assert opened.structured_content["open"] == str((tmp_path / "data" / "plate").resolve())
             drawn = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "big"})

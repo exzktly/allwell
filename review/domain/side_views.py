@@ -301,7 +301,7 @@ def uneven_plane_list(kept) -> str:
 
 
 def uneven_planes(kept) -> str:
-    """``Side views need evenly spaced planes; this dataset keeps 3, 5, 8.`` for a dataset cut to planes *kept* that are not evenly
+    """``Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.`` for a dataset cut to planes *kept* that are not evenly
     spaced, ``""`` when one spacing describes them (or none was cut)."""
     planes = uneven_plane_list(kept)
     return f"Side views need evenly spaced planes; this dataset keeps {planes}." if planes else ""

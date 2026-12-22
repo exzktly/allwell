@@ -125,3 +125,55 @@ def test_a_planes_strip_or_side_view_tile_is_ringed_when_its_cell_is_focused_and
                                    "tile": _composed_tile(kind)})
     landed = [t for t in host.findChildren(widget) if t.desc.well == "B02"]
     assert len(landed) == 1 and landed[0].property("focused") is True
+
+
+def _pictured_tile(kind: str):
+    """A *Planes strip* or *Side view* tile with real pictures in it: a side tile's XY crop and XZ cut fill it edge to edge, so a ring
+    the style sheet draws first is covered by them unless the tile paints it again over its pictures."""
+    from review.domain import side_views as sv
+    from review.features.image_browser.cell_browser.tiles_compute import OCCUPIED, SideTile, StripSquare, StripTile
+
+    grey = lambda h, w: np.full((h, w, 3), 30, np.uint8)  # noqa: E731
+    if kind == "strip":
+        squares = tuple(StripSquare(grey(20, 20), n, OCCUPIED, n == 2) for n in (1, 2, 3))
+        return StripTile("A01 · f1 · cell 3 · planes 1–3", squares)
+    return SideTile(grey(40, 40), grey(10, 40), sv.StretchPlan(1.0, 1, False, None), ())
+
+
+@pytest.mark.parametrize("kind", ["strip", "side"])
+def test_a_planes_strip_or_side_view_tile_shows_the_ring_in_its_own_pixels(qtbot, kind):
+    """The ring is read off the tile's pixels in every *Tiles show* mode, not off the ``focused`` property. Wrong implementation:
+    the property set and the style sheet's border drawn, then painted over by the tile's pictures (a *Side view* tile's XY crop
+    and XZ cut fill it from edge to edge), so the user sees no ring at all."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QApplication
+
+    from review.core.cell_focus import focus_cell
+    from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget
+    from ui import theme
+
+    widget = StripTileWidget if kind == "strip" else SideTileWidget
+    app = QApplication.instance()
+    sheet = app.styleSheet()
+    app.setStyleSheet(theme.qss())                     # the app's own sheet, as the running app applies it
+    try:
+        ctx, _window, _frame, _bands = build_page(qtbot, "Cell Browser")
+        controller.on_cell_ready(ctx, {"gen": ctx.runtime.cell_browser.gen or 0, "index": 0, "rgb": None,
+                                       "desc": _desc("A01", "1", "0", 3), "tile": _pictured_tile(kind)})
+        tile = ctx.runtime.cell_browser.grid.parentWidget().findChildren(widget)[0]
+        tile.show()
+        accent = QColor(theme.Colors.accent).name()
+
+        def edges() -> dict:
+            image = tile.grab().toImage()
+            w, h = image.width(), image.height()
+            points = {"left": (0, h // 4), "top": (w // 2, 0), "right": (w - 1, h // 4), "bottom": (w // 2, h - 1)}
+            return {side: image.pixelColor(x, y).name() for side, (x, y) in points.items()}
+
+        assert accent not in edges().values(), "an unfocused tile carries no ring"
+        focus_cell(ctx, "A01", "1", "0", 3)
+        assert edges() == dict.fromkeys(("left", "top", "right", "bottom"), accent)
+        focus_cell(ctx, "A01", "1", "0", 4)
+        assert accent not in edges().values(), "the ring goes when the focus moves to another cell"
+    finally:
+        app.setStyleSheet(sheet)

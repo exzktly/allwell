@@ -10108,7 +10108,7 @@ Segmentation page shows, drawn as a brightest-value projection in the channel's 
 in the red the outlines use. The selected cell's surface is drawn in the theme's accent colour (blue in the default theme). Drag to turn, scroll to zoom, and click a cell to select it:
 the click selects the cell nearest you along the line under the pointer, and the selection is the same one every page follows
 (the status bar's chip, Segmentation's outline, the Scatter plot's ring, the Cell Browser's ringed tile). Selecting a cell
-elsewhere paints it yellow here when it is in this field; when it is in another field the window stays on its own field and says
+elsewhere draws its surface here in the accent colour when it is in this field; when it is in another field the window stays on its own field and says
 `The selected cell is in another field (B02 · field F003 · t 12).`
 
 **Opening it.** Press **3-D view** on Segmentation's tool row under the image, or **Open in 3-D view** under the track viewer's

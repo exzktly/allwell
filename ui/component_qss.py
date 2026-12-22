@@ -75,7 +75,7 @@ QTextEdit#AppLogView {{
 #PlaygroundDockScroll, #PlaygroundDockScroll > QWidget {{ background-color: transparent; }}
 #CellThumb {{ background: {c.rail}; border: 1px solid {c.hairline}; }}
 #CellThumb:hover {{ border: 1px solid {c.field_edge}; }}
-#CellThumb[focused="true"] {{ border: 2px solid {c.accent}; }}
+#CellThumb[focused="true"] {{ border: {Metrics.focus_ring}px solid {c.accent}; }}
 QTreeWidget#PipelineInfoTree {{
     background: {c.card}; alternate-background-color: {c.canvas}; color: {c.text_primary};
 }}

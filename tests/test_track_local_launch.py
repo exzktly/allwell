@@ -310,3 +310,128 @@ def test_the_step_imports_nothing_that_is_not_shipped_beside_it():
                     outside.add(top)
     assert "pipeline.io" in seen                        # the walk follows the step's lazy imports
     assert outside == {"version"}
+
+
+# ── the environment's folder stays out of an app run's record and log ────────
+
+def _traceback_stub(env: Path, lines: list[str]) -> Path:
+    """``<env>/bin/python``: a step that prints *lines* and dies."""
+    python = env / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text(f"#!{sys.executable}\nimport sys\nfor line in {lines!r}:\n    print(line, flush=True)\n"
+                      "sys.exit(1)\n")
+    python.chmod(0o755)
+    return python
+
+
+def _traceback_lines(env: Path) -> list[str]:
+    return ["Well A1: tracking field 1 of 2",
+            "Traceback (most recent call last):",
+            f'  File "{env}/lib/python3.10/site-packages/torch/nn.py", line 7, in forward',
+            "x" * (tl.LINE_CHARS - 10) + f" {env}/lib/a.so",                    # the cut falls inside the folder
+            f"beside it: {env}-old/lib/b.py and /mnt{env}/c.py",
+            f"OSError: nothing to load in {env}."]
+
+
+def _hidden_lines(env: Path) -> list[str]:
+    return ["Well A1: tracking field 1 of 2",
+            "Traceback (most recent call last):",
+            '  File "<tracking environment>/lib/python3.10/site-packages/torch/nn.py", line 7, in forward',
+            "x" * (tl.LINE_CHARS - 10) + " <tracking environment>/lib/a.so",
+            f"beside it: {env}-old/lib/b.py and /mnt{env}/c.py",
+            "OSError: nothing to load in <tracking environment>."]
+
+
+def _failed(tmp_path: Path, python, caplog) -> tuple[str, list[str]]:
+    with caplog.at_level(logging.INFO, logger="test.launch"):
+        assert launch(tmp_path, python) == "failed"
+    record = json.loads((tmp_path / "out" / "tracks" / "A1_record.json").read_text())
+    return record["not_tracked"]["reason"], [r.getMessage() for r in caplog.records if r.name == "test.launch"]
+
+
+def test_an_app_run_s_record_and_log_name_no_folder_of_the_tracking_environment(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv(APP, "4321")
+    env = tmp_path / "my env (1)"
+    reason, logged = _failed(tmp_path, _traceback_stub(env, _traceback_lines(env)), caplog)
+
+    hidden = _hidden_lines(env)
+    cut = [line[:tl.LINE_CHARS] for line in hidden]
+    assert reason == "exit code 1: " + " | ".join(cut)
+    assert logged == [*hidden, f"Well A1: tracking failed ({cut[-1]}). Measurements are complete."]
+    assert _tracking_events(logged[0]) == [("stage", "track"), ("well_track", ("A1", 1, 2))]
+
+
+def test_a_host_run_s_record_and_log_keep_the_paths(tmp_path, caplog):
+    env = tmp_path / "my env (1)"
+    lines = _traceback_lines(env)
+    reason, logged = _failed(tmp_path, _traceback_stub(env, lines), caplog)
+
+    cut = [line[:tl.LINE_CHARS] for line in lines]
+    assert reason == "exit code 1: " + " | ".join(cut)
+    assert logged == [*lines, f"Well A1: tracking failed ({cut[-1]}). Measurements are complete."]
+
+
+@pytest.mark.parametrize("where", ["_run_step", "_step_argv"])
+def test_an_exception_s_text_names_no_folder_of_the_tracking_environment(tmp_path, monkeypatch, caplog, where):
+    """The two other ways text reaches the record: the step not starting, and anything else the launcher raises."""
+    monkeypatch.setenv(APP, "4321")
+    env = tmp_path / "env"
+    python = _traceback_stub(env, [])
+    error = OSError(2, "No such file", str(env / "lib" / "x.so")) if where == "_run_step" else \
+        RuntimeError(f"cannot read {env}/lib/x.so")
+
+    def _raise(*_a, **_k):
+        raise error
+
+    monkeypatch.setattr(tl, where, _raise)
+    reason, logged = _failed(tmp_path, python, caplog)
+
+    assert str(env) not in reason and "<tracking environment>/lib/x.so" in reason
+    assert not [line for line in logged if str(env) in line]
+
+
+@pytest.mark.parametrize("python, text, hidden", [
+    ("/e/track/bin/python", "/e/track/lib/a.py", "<tracking environment>/lib/a.py"),
+    ("/e/track/python", "/e/track/lib/a.py", "<tracking environment>/lib/a.py"),          # not in bin
+    ("/usr/bin/python3", "/usr/lib/a.py", "/usr/lib/a.py"),
+    ("/usr/local/bin/python", "/usr/local/lib/a.py", "/usr/local/lib/a.py"),
+    ("/bin/python", "/lib/a.py", "/lib/a.py"),                                            # the root
+    ("/python", "/lib/a.py", "/lib/a.py"),
+    ("/home/someone/bin/python", "/home/someone/data/a.py", "/home/someone/data/a.py"),   # the home folder
+    ("env/bin/python", "env/lib/a.py", "env/lib/a.py"),                                   # relative
+    ("python", "python/a.py", "python/a.py"),
+    ("", "/e/a.py", "/e/a.py"),
+])
+def test_only_the_environment_s_own_folder_is_replaced(monkeypatch, python, text, hidden):
+    monkeypatch.setenv(APP, "4321")
+    monkeypatch.setenv("HOME", "/home/someone")
+    monkeypatch.setattr(tl, "_IS_WINDOWS", False)
+    assert tl._environment_hider(python)(text) == hidden
+
+
+@pytest.mark.parametrize("python, text, hidden", [
+    (r"C:\Users\A B\envs\track\python.exe", r"C:\Users\A B\envs\track\Lib\a.py",
+     r"<tracking environment>\Lib\a.py"),
+    (r"C:\Users\A B\envs\track\python.exe", "c:/users/a b/envs/track/lib/a.py", "<tracking environment>/lib/a.py"),
+    ("C:/envs/track/Scripts/python.exe", r"C:\envs\track\Lib\a.py", r"<tracking environment>\Lib\a.py"),
+    (r"C:\envs\track\python.exe", r"'C:\\envs\\track\\x.dll'", r"'<tracking environment>\\x.dll'"),
+    (r"C:\python.exe", r"C:\Lib\a.py", r"C:\Lib\a.py"),                                   # the drive's root
+    (r"C:\Users\someone\python.exe", r"C:\Users\someone\a.py", r"C:\Users\someone\a.py"),   # the home folder
+    (r"\\server\share\python.exe", r"\\server\share\Lib\a.py", r"\\server\share\Lib\a.py"),      # a share's root
+])
+def test_a_windows_folder_is_matched_with_either_slash(monkeypatch, python, text, hidden):
+    monkeypatch.setenv(APP, "4321")
+    monkeypatch.setenv("HOME", r"C:\Users\someone")
+    monkeypatch.setattr(tl, "_IS_WINDOWS", True)
+    assert tl._environment_hider(python)(text) == hidden
+
+
+def test_a_linked_interpreter_is_not_followed_to_its_target(tmp_path, monkeypatch):
+    """A virtual environment's ``python`` is a link to another installation; its own files are what a traceback names."""
+    monkeypatch.setenv(APP, "4321")
+    (tmp_path / "base" / "bin").mkdir(parents=True)
+    (tmp_path / "base" / "bin" / "python").write_text("")
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    link = tmp_path / "venv" / "bin" / "python"
+    link.symlink_to(tmp_path / "base" / "bin" / "python")
+    assert tl._environment_hider(str(link))(f"{tmp_path}/venv/lib/a.py") == "<tracking environment>/lib/a.py"

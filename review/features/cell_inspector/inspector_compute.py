@@ -276,10 +276,18 @@ def centroid_row(row: dict) -> tuple[str, str] | None:
 
 def centre_note(data: CellData) -> str:
     """Where the XY cut is, said apart from the run's values because the viewer chose it: ``XY cut on plane 5, the centre of
-    the mask drawn.``; ``""`` when the page is not one of the stack's."""
-    if 0 <= data.centre_page < len(data.plane_numbers):
-        return CENTRE_NOTE.format(plane=data.plane_numbers[data.centre_page])
-    return ""
+    the mask drawn.``; ``""`` when the page is not one of the stack's. The centre is the rounded mean plane of the cell's voxels,
+    which can be a plane the cell skips: the XY outline is then empty, and the note says so in the words the Cell Browser and
+    the Scatter popup use (``cell_crop.NO_CENTRE_PIXELS_NOTE``), rather than leaving an empty cut to read as a missing cell."""
+    from review.data.cell_crop import NO_CENTRE_PIXELS_NOTE
+
+    if not 0 <= data.centre_page < len(data.plane_numbers):
+        return ""
+    note = CENTRE_NOTE.format(plane=data.plane_numbers[data.centre_page])
+    mask = np.asarray(data.mask)
+    if mask.ndim == 3 and data.centre_page < mask.shape[0] and not mask[data.centre_page].any():
+        note = f"{note} {NO_CENTRE_PIXELS_NOTE}"
+    return note
 
 
 CENTROID = "Centroid (Z)"

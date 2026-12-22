@@ -470,3 +470,16 @@ def test_saving_right_after_a_gating_edit_waits_for_the_new_counts(qtbot, tmp_pa
     qtbot.waitUntil(lambda: not st.computing and st.gated_for == nwc.gate_version(ctx), timeout=20000)
     nwc.export_page_csv(ctx)
     assert pd.read_csv(path).set_index(["timepoint", "nw_q"]).loc[("t_c", 0), "n_cells"] == 1.0
+
+
+def test_a_well_measured_in_voxels_adds_no_kept_cell_volume_to_a_dataset_read_in_cubic_micrometres():
+    # The page gives a well in the other unit no volume (``collect._brightness_in_one_unit``); the gate must not bring its
+    # voxels back for the nanowells it left a cell out of, onto a µm³ axis.
+    from review.features.nanowell import cell_gate_compute as gate_compute
+
+    cells = pd.DataFrame({"well": ["B2"] * 3, "timepoint": ["t0"] * 3, "nw_q": [0, 0, 0], "nw_r": [0, 0, 0],
+                          "GFP_mean_intensity": [1.0, 2.0, 3.0], "volume_vox": [5000.0, 6000.0, 10.0]})
+    sites, _n, out = gate_compute.well_left_out("B2", cells, [True, True, False], volume_column="volume_um3")
+    assert out == 1 and gate_compute.KEPT_PREFIX + gate_compute.CELL_VOLUME not in sites.columns
+    same, _n, _out = gate_compute.well_left_out("B2", cells, [True, True, False], volume_column="volume_vox")
+    assert same[gate_compute.KEPT_PREFIX + gate_compute.CELL_VOLUME].tolist() == [5500.0]

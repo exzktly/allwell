@@ -155,6 +155,15 @@ def test_planes_row_counts_acquisition_numbers_against_the_acquired_total_on_a_c
     assert dict(ic.measurement_rows(unknown, areas))["Planes"] == "9–11"
 
 
+
+def test_the_centre_note_says_when_the_cut_plane_holds_no_pixel_of_the_cell():
+    # the fixture's cell is on pages 1, 2, 3 and 5; a cut centred on page 4, which it skips, draws an empty outline
+    d = dataclasses.replace(fx.cell(), centre_page=4)
+    assert ic.centre_note(d) == ("XY cut on plane 5, the centre of the mask drawn. "
+                                 "This cell has no pixels on its centre plane; outline not drawn.")
+    assert ic.centre_note(fx.cell()) == "XY cut on plane 3, the centre of the mask drawn."
+
+
 def test_titles_and_hints():
     assert ic.title(1482) == "Cell 1,482"
     assert ic.subtitle("C04", "3", "12") == "C04 · field 3 · t 12"

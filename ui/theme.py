@@ -1271,15 +1271,15 @@ QPushButton#HomeWellChip {{
     text-decoration: underline;
     padding: 0px;
 }}
+/* Commands to copy and a program's own output, in the fixed-pitch face. */
+QPlainTextEdit#MonoBox {{
+    font-family: {t.family_mono};
+}}
 /* The notes box is styled as prose, not as a form field: no fill and no
    border at rest, so the page reads as something you look at, and a lift on
    hover that says this one region accepts typing. Adding a mode ("click to
    edit") to a page whose whole premise is that it only reports would cost
    more than the ambiguity it removes. */
-/* Commands to copy and a program's own output, in the fixed-pitch face. */
-QPlainTextEdit#MonoBox {{
-    font-family: {t.family_mono};
-}}
 QPlainTextEdit#HomeNotes {{
     background: transparent;
     border: 1px solid transparent;

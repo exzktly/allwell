@@ -18,7 +18,6 @@ different purpose, and ``tests/test_demo_synthetic.py`` holds the two pixel for 
 from __future__ import annotations
 
 import io
-import shutil
 import zipfile
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from scipy import ndimage
 from datasets.demo_data.check_compute import ANSWER_KEY_NAME, write_answer_key
 from pipeline.zstack import write_stack
 from util import acquisition_record
+from util.aw_safe import swallow
 from util.zip_write import atomic_zip
 
 RENDERER_VERSION = 1
@@ -45,7 +45,8 @@ GFP_PROFILE = (1, 3, 7, 4, 2)
 G0, G_STEP = 4001, 7
 NUCLEUS_RADIUS, GFP_RADIUS = 6, 16
 DAPI_BG, DAPI_PEAK, GFP_BG = 80.0, 3000.0, 10
-MATCH_RADIUS_PX = 3
+#: How far, in image pixels, a detection may lie from where its nucleus was drawn.
+MATCH_RADIUS = 3
 MEAN_RTOL = 1e-6
 
 
@@ -101,17 +102,29 @@ def render_synthetic_plate(dest: str | Path) -> Path:
     in_dir = dest / "in"
     if (dest / ANSWER_KEY_NAME).exists() or (in_dir.exists() and any(in_dir.iterdir())):
         raise FileExistsError(f"{dest} already holds a dataset")
-    made_dest = not dest.exists()
+    made_dirs = [d for d in (in_dir, dest) if not d.exists()]
     in_dir.mkdir(parents=True, exist_ok=True)
+    written = [in_dir / f"{well}.zip" for well in WELLS]
     try:
-        for wi, well in enumerate(WELLS):
-            _write_well(in_dir / f"{well}.zip", wi, well)
+        for wi, (well, path) in enumerate(zip(WELLS, written)):
+            _write_well(path, wi, well)
+        written.append(acquisition_record.record_path(dest))
         _write_record(dest)
         return write_answer_key(dest, sample=SAMPLE_ID, renderer_version=RENDERER_VERSION,
                                 expected=expected_answers())
     except BaseException:
-        shutil.rmtree(dest if made_dest else in_dir, ignore_errors=True)
+        _take_back(written, made_dirs)
         raise
+
+
+def _take_back(files: list[Path], folders: list[Path]) -> None:
+    """Remove the files a failed render wrote, then the folders it made, which are empty by then."""
+    for path in files:
+        with swallow("removing a half-drawn sample file"):
+            path.unlink(missing_ok=True)
+    for folder in folders:
+        with swallow("removing a half-drawn sample folder"):
+            folder.rmdir()
 
 
 def _write_well(path: Path, well_index: int, well: str) -> None:
@@ -146,5 +159,5 @@ def expected_answers() -> dict:
                "nuclei": [{"y": y, "x": x, "mean": peak * g}
                           for (y, x), g in zip(nucleus_centres(), nucleus_values(wi, field, tp))]}
               for wi, well in enumerate(WELLS) for field in range(FIELDS) for tp in range(TIMEPOINTS)]
-    return {"csv_prefix": "measurements", "match_radius_px": MATCH_RADIUS_PX, "mean_channel": MEASURED_CHANNEL,
+    return {"csv_prefix": "measurements", "match_radius_px": MATCH_RADIUS, "mean_channel": MEASURED_CHANNEL,
             "mean_rtol": MEAN_RTOL, "fields": fields}

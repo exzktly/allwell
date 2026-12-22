@@ -118,19 +118,20 @@ def test_it_refuses_a_folder_that_holds_a_dataset(tmp_path, existing):
 
 
 @pytest.mark.parametrize("already_there", [False, True])
-def test_a_failed_render_leaves_nothing_of_its_own(tmp_path, monkeypatch, already_there):
+@pytest.mark.parametrize("fails_at", ["_write_record", "write_answer_key"])
+def test_a_failed_render_leaves_nothing_of_its_own(tmp_path, monkeypatch, already_there, fails_at):
     dest = tmp_path / "part"
     if already_there:
-        dest.mkdir()
+        (dest / "in").mkdir(parents=True)
         (dest / "notes.txt").write_text("keep")
 
-    def boom(_dest):
+    def boom(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(syn, "_write_record", boom)
+    monkeypatch.setattr(syn, fails_at, boom)
     with pytest.raises(OSError, match="disk full"):
         syn.render_synthetic_plate(dest)
     if already_there:
-        assert [p.name for p in dest.iterdir()] == ["notes.txt"]
+        assert sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*")) == ["in", "notes.txt"]
     else:
         assert not dest.exists()

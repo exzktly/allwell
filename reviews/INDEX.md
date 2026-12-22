@@ -415,6 +415,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aa9e86fc3464f7ff8` | Fix rare-donor page regression |
 | `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
+| `agent-aaac41ad3e340a64b` | Review D3+D4 synthetic+checker |
 | `agent-aaacd5238728ffdc7` | Implement Z-stack row V1 |
 | `agent-aab1c86327c65621c` | Fix Z-stack measure ignores granted node (Sonnet) |
 | `agent-aab6ad49cd61600a1` | Opus review C5r2 + C11 |

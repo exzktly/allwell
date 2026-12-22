@@ -17,7 +17,7 @@ brightness window and the dataset's channel list: a change to the Stage or the c
 change to the window draws the crop again in it (the crop is the cell's own, so no field is read for that; while a read
 is on its way the change only moves the window it lands in, so dragging the page's brightness never restarts a read). The window has a
 dozen writers across the Image Browser, the Scatter popup and the Cell Browser and none of them announces it, so the card
-compares what it asked for with the page every :data:`FOLLOW_MS` while it is visible (three small values; no read unless one
+compares what it asked for with the page every ``review.core.page_follow.FOLLOW_MS`` while it is visible (three small values; no read unless one
 moved) rather than depending on each writer remembering to tell it. A picture records the Stage and window it was *read at*
 (``worker.Loaded.stage``, ``CellData.window``), never the page's at the moment of saving.
 
@@ -42,6 +42,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from review.core.focus_state import FocusedCell
+from review.core.page_follow import follow_timer
 from review.features.cell_inspector import _card_phone, collect, controls, renderer, worker
 from review.features.cell_inspector import inspector_compute as ic
 from ui import buttons, theme
@@ -67,8 +68,6 @@ RESET_VIEW = "Reset view"
 SHOW_NEIGHBOURS = controls.SHOW_NEIGHBOURS
 SHOW_IN_SCATTER = "Show in Scatter Plot"
 READING = "Reading the cell…"
-#: How often, in milliseconds, a visible card compares the page's Stage, window and channels with what it read at.
-FOLLOW_MS = 400
 #: Why *Save to Saved Plots* / *Show in Scatter Plot* are not offered at a moment (their tooltip while disabled).
 NOTHING_TO_SAVE = "Nothing to save yet: the cell is not drawn."
 NO_CELL_SHOWN = "No cell is shown."
@@ -104,9 +103,7 @@ class CellInspectorCard(QWidget):
         #: A focused cell not read yet because the card was not on show when it arrived (:meth:`_on_focus`).
         self._pending: FocusedCell | None = None
         self._build_ui()
-        self._follow = QTimer(self)
-        self._follow.setInterval(FOLLOW_MS)
-        self._follow.timeout.connect(self._follow_the_page)
+        self._follow = follow_timer(self, self._follow_the_page)
         form_registry.register(self, self._apply_phone, adapt_on_register=True)
         self._follow_the_app()
 

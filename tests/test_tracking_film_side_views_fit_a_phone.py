@@ -49,3 +49,9 @@ def test_the_detail_tab_with_side_views_ticked_is_no_wider_than_the_sheet(held, 
         # further than it did without them (the harness's sheet scrolls 13 px in DejaVu on the unfolded Duo before the box is ticked).
         assert after["least"] <= max(before["least"], limit), (held, limit, before, after)
         assert after["scroll"] <= before["scroll"], (held, limit, before, after)
+        # And nothing in the row is cut off at its edge: the *Side views show* pair lies inside its line, its caption shortened
+        # where the line is narrower than caption and pop-up together (the unfolded Duo in DejaVu Sans), never run past it.
+        combo = viewer._sv.combo
+        row = combo.parentWidget().parentWidget()
+        right = combo.mapTo(row, combo.rect().topRight()).x()
+        assert right < row.contentsRect().right() + 1, (held, right, row.contentsRect().right())

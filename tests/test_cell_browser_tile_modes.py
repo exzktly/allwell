@@ -459,6 +459,18 @@ def test_a_side_view_gallery_prints_the_shared_stretch_under_the_count_and_each_
     assert tiles[0].tile.plan.factor == drawn != sv.plan_stretch(11, aspect, 1.0, 3.0).factor
 
 
+def test_a_side_view_gallery_with_a_pixel_size_and_no_z_step_says_only_the_spacing_is_unknown(qtbot, page):
+    """Wrong implementation: the gallery leaves the pixel size out of what it hands each tile, whose line then says both sizes are
+    unknown."""
+    ctx, _w = page
+    ctx.state.dataset.pipeline_info["z"].pop("z_step_um", None)
+    ctx.state.dataset.pipeline_info["z"]["pixel_size_um"] = 1.0
+    ctx.state.dataset.acquisition_record = None
+    _choose(ctx, "side")
+    tiles = _generate(qtbot, ctx)
+    assert tiles and all(t.tile.lines[0].startswith("Z spacing unknown: planes drawn ×") for t in tiles), [t.tile.lines for t in tiles]
+
+
 def test_side_views_of_different_stretch_print_no_shared_line(qtbot, page):
     ctx, _tiles = _side_page(qtbot, page)
     st = ctx.runtime.cell_browser.state

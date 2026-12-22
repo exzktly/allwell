@@ -307,7 +307,7 @@ class SideViews:
         window_lut = v._window() or (0.0, 1.0)
         inp = fig.SideInputs(
             rgb=rgb, cuts=cuts, depth=depth, plane=None if plane is None else max(0, min(depth - 1, int(plane))),
-            plane_numbers=z.numbers, aspect=aspect, um_per_plane=um_plane, lut=tuple(window_lut), tint=_WHITE,
+            plane_numbers=z.numbers, aspect=aspect, um_per_plane=um_plane, um_per_px=um_px, lut=tuple(window_lut), tint=_WHITE,
             included=None, focused=int(frame.nucleus_id), phone=phone,
             note=window.note if window is not None else "", message=message)
         px_w = int(round(width * dpr))

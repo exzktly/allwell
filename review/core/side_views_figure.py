@@ -53,6 +53,7 @@ class SideInputs:
     plane_numbers: tuple[int, ...] | None  # the acquisition's number of each page, ``None``: 1..depth
     aspect: float | None                 # ``side_views.plane_aspect``; ``None``: scale not recorded
     um_per_plane: float | None
+    um_per_px: float | None              # the pixel size, which the Z line names when it is not recorded
     lut: tuple[float, float]
     tint: tuple[int, int, int]
     included: frozenset | None = None    # label ids drawn in a strip (``None``: all)
@@ -233,7 +234,7 @@ def _cross(ax, x: int, y: int, region: sv.Region, gap: float, colour: str, lw: f
 def corner_text(inp: SideInputs, plan: sv.StretchPlan) -> list[str]:
     """The lines of the corner block: the Z stretch and the true spacing, then the crosshair and the plane."""
     cuts = inp.cuts
-    lines = sv.stretch_lines(plan)
+    lines = sv.stretch_lines(plan, inp.um_per_px)
     if cuts is not None:
         number = None
         if inp.plane is not None:
@@ -316,7 +317,7 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
                  color=inks.text, fontsize=theme.PlotType.body, wrap=True)
     text = corner_text(inp, plan)
     if cuts is not None:
-        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note, inks.text)
+        _draw_text(fig, ax_xz, lay, text, fw, fh, inp.note, inks.text, um_per_px=inp.um_per_px)
     return {"xy": ax_xy, "xz": ax_xz, "yz": ax_yz, "layout": lay, "text": text}
 
 
@@ -343,7 +344,8 @@ def _wrap_into(fig, ax, label, lines: list[str]) -> None:
         width -= 2
 
 
-def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "", ink: str = theme.Colors.text_secondary) -> None:
+def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, note: str = "", ink: str = theme.Colors.text_secondary,
+               *, um_per_px: float | None) -> None:
     """The corner block: in the empty cell right of the XZ strip on a desk, inside the XZ strip's top-right corner on a phone
     (which has no YZ strip, so no empty cell)."""
     if lay["yz"] is not None:
@@ -352,7 +354,7 @@ def _draw_text(fig, ax_xz, lay: dict, text: list[str], fw: float, fh: float, not
         y = 1.0 - (top + 4) / fh
         fig.text(x / fw, y, "\n".join(text), ha="right", va="top", color=ink, fontsize=theme.PlotType.small, linespacing=1.4)
     else:
-        lines = sv.stretch_lines(lay["plan"]) + ([note] if note else [])
+        lines = sv.stretch_lines(lay["plan"], um_per_px) + ([note] if note else [])
         label = ax_xz.text(0.99, 0.95, "\n".join(lines), transform=ax_xz.transAxes, ha="right", va="top",
                            color=ink, fontsize=theme.PlotType.small)
         _wrap_into(fig, ax_xz, label, lines)

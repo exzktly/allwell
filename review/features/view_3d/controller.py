@@ -20,6 +20,7 @@ import logging
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import shiboken6
@@ -102,10 +103,11 @@ def open_view(ctx, channel: str | None = None) -> bool:
     win = st.window
     if win is None:
         win = View3dWindow(ctx.window, ctx, on_check=check, on_pick=picked, on_channel=set_channel,
-                           passing=bool(getattr(st.verdict, "ok", False)))
+                           on_stage=restage, passing=bool(getattr(st.verdict, "ok", False)))
         st.window = win
         win.destroyed.connect(lambda *_a, closed=win: _forget(ctx, closed))
     win.set_channels(channels(ctx), src.channel)
+    win.forget_view()                              # opening a field resets the view
     win.target(src)
     win.channel_note = note
     win.show()
@@ -137,6 +139,18 @@ def set_channel(ctx, channel: str) -> None:
     win.target(src)
     if st.verdict is not None and st.verdict.ok:
         load(ctx)
+
+
+def restage(ctx) -> None:
+    """The Segmentation page's Stage changed while the window is open: read the window's field again, in its own channel, so
+    the picture and its raw-planes and flat-field lines follow the Stage (the cell inspector card does the same). The note that
+    the film's channel has no stack here stays."""
+    win = _state(ctx).window
+    if win is None or win.frame is None:
+        return
+    note = win.channel_note
+    set_channel(ctx, win.channel)
+    win.channel_note = note
 
 
 def _forget(ctx, closed) -> None:
@@ -262,20 +276,30 @@ def _read(ctx, win, src, read, flat) -> None:
         limit = max_3d(ctx)
         from review.data.dataset_dims import dataset_scale
 
+        focused = win.focused_here()                    # the cell focused now, not when the read started
         um = dataset_scale(ctx)
 
         def build():
-            return prepare(stack, labels, included, max_3d=limit, focused=src.focused, lut=src.lut, volume=src.volume, um=um)
+            return prepare(stack, labels, included, max_3d=limit, focused=focused, lut=src.lut, volume=src.volume, um=um)
 
-        _run(st, build, prepared_landed)
+        _run(st, build, lambda result=None: prepared_landed(result, included, focused))
 
-    def prepared_landed(result=None) -> None:
+    def prepared_landed(result, included, centred_on) -> None:
         if win.src is not src:
             return
         if not isinstance(result, Prepared):
             win.show_message(vc.unreadable_line(str(result or "the field could not be prepared")))
             return
-        win.show_prepared(result)
+        now = win.focused_here()
+        meshes = result.meshes
+        if now == centred_on or meshes is None or not meshes.left_out:
+            win.show_prepared(result)                   # the order only decides which cells the face budget leaves out
+            return
+
+        def rebuild():                                  # the surfaces only, from the shrunk labels: the image is as it was
+            return replace(result, meshes=vc.build_meshes(result.labels, included, focused=now, budget=meshes.budget))
+
+        _run(st, rebuild, lambda again=None: prepared_landed(again, included, now))
 
     _run(st, lambda: read(ctx, src, flat), read_landed)
 

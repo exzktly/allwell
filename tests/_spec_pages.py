@@ -727,7 +727,7 @@ def _view_3d_window(qtbot, tmp_path):
 
     ctx, _shell = minimal_shell(qtbot)
     win = View3dWindow(None, ctx, on_check=lambda _ctx: None, on_pick=lambda _ctx, _nid: None,
-                       on_channel=lambda _ctx, _name: None)
+                       on_channel=lambda _ctx, _name: None, on_stage=lambda _ctx: None)
     qtbot.addWidget(win)
     win.set_channels(["gfp", "mcherry"], "gfp")
     win.pages.setCurrentIndex(VIEW)

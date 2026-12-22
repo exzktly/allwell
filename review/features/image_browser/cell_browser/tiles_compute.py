@@ -215,7 +215,7 @@ def stretch_rows(cut: np.ndarray, aspect: float) -> np.ndarray:
 
 def side_view_rgb(volumes: list[np.ndarray | None], channels: list[str], lut_by_channel: dict, tint_by_channel: dict,
                   labels: np.ndarray, nucleus_id: int, centre: int, aspect: float | None, um_per_plane: float | None,
-                  scale: float, show_boundaries: bool, extents: dict | None = None) -> SideTile | None:
+                  um_per_px: float | None, scale: float, show_boundaries: bool, extents: dict | None = None) -> SideTile | None:
     """The side-view tile of a cell: its crop at plane *centre* over the XZ cut through the cell's centroid.
 
     *volumes* are the channels' crops of **every** plane of the field, ``(planes, height, width)`` (``None`` for a channel that
@@ -250,7 +250,7 @@ def side_view_rgb(volumes: list[np.ndarray | None], channels: list[str], lut_by_
     if show_boundaries:
         burn_outline(xy, labels[centre], nucleus_id)
         burn_outline(xz, xz_labels, nucleus_id)
-    return SideTile(xy, xz, plan, tuple(sv.stretch_lines(plan)))
+    return SideTile(xy, xz, plan, tuple(sv.stretch_lines(plan, um_per_px)))
 
 
 def shared_stretch(tiles: list[tuple[str, ...]]) -> tuple[str, ...]:

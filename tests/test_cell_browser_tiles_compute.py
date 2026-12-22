@@ -110,10 +110,10 @@ def test_side_view_stretches_z_by_the_shared_rule_and_prints_its_lines():
     labels[3:8, 4:8, 5:9] = 1
     volume[labels == 1] = 80
     aspect = sv.plane_aspect(1.0, 3.08)
-    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 5, aspect, 3.08, 2.0, True)
+    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 5, aspect, 3.08, 1.0, 2.0, True)
     plan = sv.plan_stretch(depth, aspect, 2.0, 3.08)
     assert plan.factor == 2
-    assert tile.lines == tuple(sv.stretch_lines(plan)) == ("Z stretched ×2", "true: 3.08 µm per plane")
+    assert tile.lines == tuple(sv.stretch_lines(plan, 1.0)) == ("Z stretched ×2", "true: 3.08 µm per plane")
     assert tile.xy.shape == (h, w, 3)
     assert tile.xz.shape == (round(depth * plan.aspect), w, 3), "one stored plane is aspect px tall, stretch included"
 
@@ -122,8 +122,10 @@ def test_side_view_without_a_recorded_scale_says_so():
     volume = np.ones((4, 8, 8), np.float32)
     labels = np.zeros((4, 8, 8), np.int32)
     labels[1:3, 2:6, 2:6] = 2
-    tile = tc.side_view_rgb([volume], ["gfp"], {}, {}, labels, 2, 1, None, None, 1.0, False)
-    assert tile.lines == (f"{sv.SPACING_UNKNOWN}{tile.plan.factor}",) and not tile.plan.known
+    tile = tc.side_view_rgb([volume], ["gfp"], {}, {}, labels, 2, 1, None, None, None, 1.0, False)
+    assert tile.lines == (f"{sv.BOTH_UNKNOWN}{tile.plan.factor}",) and not tile.plan.known
+    tile = tc.side_view_rgb([volume], ["gfp"], {}, {}, labels, 2, 1, None, None, 0.65, 1.0, False)
+    assert tile.lines == (f"{sv.SPACING_UNKNOWN}{tile.plan.factor}",)
 
 
 def test_side_view_cuts_through_the_cells_centroid_not_the_boxs_middle():
@@ -132,7 +134,7 @@ def test_side_view_cuts_through_the_cells_centroid_not_the_boxs_middle():
     labels = np.zeros((3, 20, 20), np.int32)
     labels[:, 2:5, 2:5] = 1
     volume[labels == 1] = 100
-    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 1, 1.0, 1.0, 100.0, False)
+    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 1, 1.0, 1.0, 1.0, 100.0, False)
     assert int(tile.xz[..., 1].max()) == 255
 
 
@@ -145,7 +147,7 @@ def test_side_view_cuts_along_the_row_through_the_centroid_not_the_column():
     labels[:, 2:17, 1:4] = 1
     volume[labels == 1] = 50
     volume[:, 9, 12:16] = 100
-    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 1, 1.0, 1.0, 100.0, False)
+    tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 1, 1.0, 1.0, 1.0, 100.0, False)
     row = tile.xz[0, :, 1]
     assert [int(v) for v in row[12:16]] == [255] * 4 and int(row[2]) == 127
 
@@ -190,4 +192,4 @@ def test_a_side_view_of_a_deep_stack_of_thin_planes_draws_every_plane_once_and_p
     rows = tc.stretch_rows(np.arange(60)[:, None], plan.aspect)[:, 0]
     assert sorted(set(rows.tolist())) == list(range(60)) and bool(np.all(np.diff(rows) >= 0))
     assert plan.factor == 4 and plan.aspect == pytest.approx(0.2 / 0.65 * 4)       # the factor printed is the one the rows got
-    assert sv.stretch_lines(plan)[0] == "Z stretched ×4"
+    assert sv.stretch_lines(plan, 1.0)[0] == "Z stretched ×4"

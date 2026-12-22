@@ -2507,6 +2507,7 @@ review/
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
 │   ├── side_views_canvas.py          ← `hold_readable`: the floor a scrolling side-views canvas (Segmentation, the Playground) is held at, `side_views_figure.readable_height` of the figure's inputs, so a screen too short for the figure scrolls to the strips instead of drawing the XY image a ninth of its width
 │   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered; and `weakly`, how the Segmentation page's and the Playground's side-views callbacks hold their context
+│   ├── page_follow.py                ← `follow_timer` / `FOLLOW_MS`: the timer a view that shows something read at the Image Browser page's settings (the cell inspector card, the 3-D view window) compares them on while shown, at one shared interval
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -6365,8 +6366,9 @@ CSV.
 (`core/side_views_figure.draw_side_views`) for each export group's wells, one file per field (well, field, timepoint) and one CSV per run, `CSV_NAME`
 (`COLUMNS`: group, well, field, timepoint, plane, mode, z_stretch, um_per_plane, lut_lo, lut_hi, note, file), written with the last group into the
 same staging, so it is committed with the figures or not at all; `um_per_plane` is the recorded Z step even when the pixel size is not, as on
-the figure, and a field without a known scale has the figure's own head line as its note (`side_views.stretch_lines`: `Z spacing unknown`,
-or `PIXEL_SIZE_UNKNOWN` when a Z step is recorded and the pixel size is not). When every group's fields hold one plane, no figure is drawn,
+the figure, and a field without a known scale has the figure's own head line as its note (`side_views.stretch_lines`, its head from
+`side_views.unknown_scale_head`: `SPACING_UNKNOWN`, `PIXEL_SIZE_UNKNOWN` when a Z step is recorded and the pixel size is not, or
+`BOTH_UNKNOWN` when neither is). When every group's fields hold one plane, no figure is drawn,
 the batch runner discards the staging, and the CSV is written alone afterwards (`_drew_any` / `_failed`), so the run still says which fields
 it left out. The choices the page offers are fixed:
 the strips are `side_views.MAX` over `whole(width, height)`, so no crosshair is drawn and no `x · y` readout printed
@@ -9419,7 +9421,10 @@ list Scatter's cell viewer and the track viewer's film offer too); a change call
 shows, which stays put while the page moves on) and reads again. A channel with no stack of two or more planes in the field says so,
 and `View3dWindow.drop_target` lets the target go (`win.src = None`, the title naming the new channel) while keeping `win.frame`:
 a read, a flat-field waiter or a graphics verdict still under way for the old channel then finds no target and draws nothing over
-that line, and the next channel change still reads the window's field. A dataset load reaches the
+that line, and the next channel change still reads the window's field. **The window follows the page's Stage**: while it is
+shown, a timer (`review.core.page_follow.follow_timer`, at the cell inspector card's interval, `FOLLOW_MS`) compares `review_image.image_source` with the one
+the field was targeted at, and a change calls `controller.restage`, which reads the window's own field again in its own channel
+(keeping the channel-fallback note), so the picture, the raw-planes note and the flat-field line follow. A dataset load reaches the
 window through the descriptor's `on_dataset_loaded` hook (`registry._loaded_view_3d`, which imports the controller only while a
 window is open): `controller.on_dataset_loaded` drops the target (`View3dWindow.drop_dataset`) and says
 `The dataset changed: pick a cell to show it here.`, so a read, a prepare or a flat-field waiter still under way for the old field
@@ -9458,15 +9463,20 @@ pixel in X and Y and every plane in Z (`volume_compute.MESH_STEP`, `_cell_mesh`)
 to a plane, drawing a one-plane cell three planes deep and a one-plane cell like a two-plane one, so a surface spans exactly
 half a plane past the planes its cell is on (`tests/test_view_3d_compute.py::test_a_surface_sits_half_a_plane_outside_the_planes_its_cell_is_on`).
 They are built in `volume_compute.build_order` order (the focused cell first, then by distance from it or from the field's centre,
-measured in micrometres through `order_spacing` so a plane counts as deep as it is, ties by id) until `FACE_BUDGET = 500,000`
+measured in micrometres through `order_spacing` so a plane counts as deep as it is, ties by id; the focused cell is the one focused
+when the picture is shown: the prepare is handed the focus as it stands then, and where it has moved by the time the prepare lands
+and the budget left cells out, `build_meshes` runs again on a worker over the shrunk labels) until `FACE_BUDGET = 500,000`
 faces; the cells left out and the cells too small to leave a surface are counted in the
 window's lines, never dropped silently. A field drawn with no surfaces says which of three things happened
 (`collect.Prepared.masks`, `volume_compute.WHY_*`): the run made no whole-volume masks, the label volume could not be read, or it is
 not this stack's shape. The image is kept in the stack's own dtype after the shrink (vispy scales it to float32 once itself), so the
 window holds no second full-size copy. Meshes are built in
 voxel index space and one `STTransform` applies the µm scale and the Z stretch (×1, ×2, ×4, ×8; ×1 is true scale), so a stretch
-change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (R17a's
-`side_views.SPACING_UNKNOWN`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
+change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (the
+side views' rule, `side_views.unknown_scale_head`: the Z spacing, the pixel size or both, as the strips beside the window say of the
+same field). The camera's angle
+belongs to the field: opening a field resets it, and a new read of the same one (a channel or Stage change) only refits the
+camera to the box (`VolumeCanvas.set_data(keep_angle=)`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
 whole box over every surface inside it), at 35% in *Image and masks*; the surfaces are lit by a headlight that follows the camera.
 Under the canvas a fixed line says the picture is a rendering, not a measurement; the last frame's time is shown from the canvas's
 draw events.
@@ -9488,7 +9498,8 @@ reads the ring off every kind of tile's pixels. The Segmentation page's button a
 so a closed window's context is freed, with the 3-D view's window open or not (`tests/test_a_closed_shell_is_freed.py`).
 
 **Phone layout.** None: `view_3d.can_open` is false in phone layout, the tool-row button is hidden and the Controls sheet carries
-the phone note in its place; a switch to phone layout closes an open window (`form_registry`). On macOS the window's full-screen
+the phone note in its place; a switch to phone layout closes an open window (`form_registry`), and the track viewer asks
+`view_3d.can_open` again at the switch itself (`TrackViewer._on_phone`), so **Open in 3-D view** is withdrawn or offered at once. On macOS the window's full-screen
 button is switched off (vispy #2724 reports a crash there).
 
 **Tests.** `test_view_3d_compute.py` (the limits, the build order, the budget, picking, the uneven refusal, every line),
@@ -9498,9 +9509,11 @@ Segmentation builder with a recording canvas: the fallback, the stride, the incl
 elsewhere, the uneven refusal, a run with no volume masks, phone layout, closing), `test_view_3d_window_reads.py` (the same
 builder: the flat-field Stage's pixels, the wait for its build and its failure, the raw-planes note, the three reasons for no
 surfaces, the Channel combo and a channel passed in, the stale-target drops, the entry button's one-plane state, a cell opened in a
-second field), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
+second field), `test_view_3d_follow.py` (the Stage followed, the angle kept, the focus at show time), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
 triggers match, and each trigger matches a file), `test_cell_browser_rings_the_focused_cell.py`,
-`test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, and the GL lane (§10.4) on a real context.
+`test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, `test_view_3d_app.py` (slow lane: the real
+`ReviewApp` on a stacks plate; the button opens the window or its fallback says why, the window follows a cell focused elsewhere,
+and closes), and the GL lane (§10.4) on a real context.
 
 ### 5.11 The Spatial feature
 
@@ -19678,8 +19691,10 @@ its input.
   which hands it unplaceable labels as none), and its other direction, `volume_mask.stack_at_labels`, gives the Cell inspector the
   image's pages at the cell's planes. Batch Export's side-views mode draws no labels. The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
   smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: 2.0 µm per plane` (the spacing to three significant figures with at least one decimal, `side_views.um_text`, the one formatter the 3-D view's `scale_line` uses too) /
-  `Z at true scale` printed in the corner, and `Z spacing unknown: planes drawn ×N` (one plane one pixel tall, stretched by the same rule)
-  when the step or pixel size is not recorded. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
+  `Z at true scale` printed in the corner; when a size is not recorded one plane is drawn one pixel tall, stretched by the same rule,
+  and the head names what is missing (`side_views.unknown_scale_head`, the one rule the strips, the cell browser's side tiles and the
+  3-D view share: `Z spacing unknown`, `Pixel size unknown` or `Pixel size and Z spacing unknown`, then `: planes drawn ×N`), which is
+  why `SideInputs` carries the pixel size (`um_per_px`) beside the aspect. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
   `uneven_planes`, which uses `util.acquisition_record.effective_z_step` and `z_words.plane_list`) are drawn in the figure and on the
   status line. Where the Stage asks for the corrected image and the member holding the same planes as the raw one is not there (a
   projection, which forces Raw and remembers the choice in `stage_before_look`; a one-plane or strided run; no corrected file) the strips are the
@@ -19730,7 +19745,7 @@ its input.
   (`renderer._sentences`) and on the card (`_standing`, which also keeps the flat-field shortfall through a later Show in Scatter
   Plot); the row is found by `domain.image_identity.cell_row_mask`, which compares field and timepoint normalised.
   It follows the page too (Q203), by polling, because nothing announces a Stage or LUT change (`review_image.image_source` and
-  `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `inspector_view.FOLLOW_MS`
+  `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `review.core.page_follow.FOLLOW_MS` (the interval the 3-D view window follows the page at too)
   compares `_page_view()` (the Stage, the channel list from `cell_crop.popup_channels`, the chosen channel's shared window) with
   what the last read asked for (`_asked`). A Stage or channel-list change reads the cell again (refilling the Channel list first);
   a window change alone re-windows the loaded crop on the GUI thread (`_rewindow`, `_in_window`: `cell_crop.display_window` over a
@@ -19823,7 +19838,7 @@ its input.
   corrected) the strips are the raw planes and the corner says the shared `side_views.RAW_STRIPS`. With the live segmentation on the corner says `LIVE_NO_VOLUME`: the
   strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
   label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
-  the decode door (`frame_load.field_stack` of an `ImgRef` to its path) and states no pixel size, so its strips print `Z spacing unknown`, or,
+  the decode door (`frame_load.field_stack` of an `ImgRef` to its path) and states no pixel size, so its strips print `Pixel size and Z spacing unknown`, or,
   when the file records its Z step (`StackSource.z_step_um`), `Pixel size unknown: planes drawn ×N` followed by `true: X µm per plane`
   (`side_views.PIXEL_SIZE_UNKNOWN`: the step is known, so it is the pixel size the scale waits on). A click on the XY axes (a press and release within the platform's drag distance, `QApplication.startDragDistance`) sets the crosshair
   (`side_x` / `side_y`) and lets the region follow it again; a drag pans the region (`PlaygroundState.side_centre`, held by `side_views.clamp_centre` where the region can still centre on it, so a
@@ -27187,7 +27202,7 @@ The **Upload rail** counts wells off `[remote] ↑ …<well>.zip` lines, which u
 | `ContextBanner` (`widgets/context_banner.py`) | An information `Notice` — sentence, a confirming button, a close symbol that cancels — saying a page is being used for something other than its own job — the Job Queue borrows a tool's page to set up or correct a queued job (§6b). Host-agnostic: it knows nothing about queues or jobs, and whoever shows it decides what confirming means. Deliberately not a dialog and it does not block the page beneath, since the point is that the user is editing that page. It is laid out as one row while the width allows, which is why it suits a *page* and not a rail: the Analyze pane's two folder banners (§6.5) answer the same brief in the 329-px sidebar and stack their text above their own action row instead. `EmptyState` is *not* a substitute for a one-line caption in the same situations — it is `Expanding/Expanding`, so a single sentence in one renders as a page-height bordered box. |
 | `removable_row` (`widgets/removable_row.py`) | **A list row whose remove button appears while the pointer is over it.** Built for the recent-datasets list, which two surfaces draw — Home's card and the no-dataset placeholder — and which wants the row itself to be the target with a small × on its right edge. Two decisions carry the widget. The ×'s **space is reserved in both states**: a control that appears by widening the row shifts the label at the instant the pointer arrives, so the button lives inside a fixed-width slot and only the button inside it is hidden. And **hover is counted, not sampled** — moving from the row onto the × is a Leave on one and an Enter on the other, so a handler hiding on any Leave removes the button exactly as the user reaches for it; Enter and Leave are counted across the row and every child, and the count is order-independent because Qt does not promise Enter-before-Leave across a parent/child crossing. `row_entry` and `row_remove_button` are named accessors, because a caller holding "the row at index 2" cannot otherwise tell a wrapped row from the bare widget an unremovable one returns, and a lookup spelled five ways is five places to fix. |
 | `Popover`, `Drawer`, `Toast`, `EmptyState` | Generic overlay primitives. `Drawer` slides in from `edge="right"` (default — the Help drawer) or `edge="bottom"` (a full-width panel sized by `height_hint`/`height_fraction` — the Application Log drawer, whose long lines the narrow right panel clipped). A `Toast` is a window of its own that nothing lays out with its host, so it sizes and places itself: never wider than the host (a longer message wraps), and placed again whenever the host or its window is resized or moved while it shows — entering phone layout under a toast otherwise left it at the desk window's corner. A toast may offer one action (`action=(text, callback)`, `Toast.action_button`): a text button after the message that dismisses the toast, disables itself and runs the callback; `ctx.notify.toast(..., action=)` passes it through `ReviewApp._toast`. The Nanowells *Use as subset* offers **Undo** this way for six seconds (`_window_controller.UNDO_TOAST_MSEC`), calling `remove_window_gate(ctx, name)`, which leaves a Subset that no longer holds that window alone. |
-| `FlowLayout` | A `QLayout` (not a widget) that reflows its children onto multiple lines instead of clipping — the standard Qt Flow Layout adapted to PySide6. Control rows that carry more widgets than fit at a narrow width (the plotting / image-review "TabCtrl" rows) use it so **Split View** halving the pane grows the row taller rather than hiding controls off the right edge. Four rules go with it. (1) A flow row skips hidden widgets when it places items, so *which* widgets are visible is an input to the layout, not merely a blanked slot — `_FlowItemVisibility` watches show/hide on every managed widget and invalidates the layout, without which a row that swaps one option group for another (the Multivariate tab's per-mode row) keeps the positions computed for the previous visible set and paints the newly-shown group on top of them. That watcher resolves the layout from its own `parent()` and keeps **no** per-instance state: its C++ object belongs to the layout, so it outlives the Python instance `__init__` ran on, and PySide builds a fresh wrapper for it once that instance is collected. Anything stashed on `self` is gone by then — a watcher that remembered its layout in an attribute raised `AttributeError` inside the Qt event loop on every subsequent show and hide, and the row stopped reflowing. (2) A label and the control it names must go in as one `flow_group` item, or the row can wrap between them. (3) A host whose row may wrap needs `sync_flow_height`, since a stacked page sizes the row from its one-line minimum and clips the second line otherwise. (4) Spacing is fixed — 14px horizontal, `theme.Spacing.xs` vertical — **not** derived from the platform style, and no call site overrides it. Deriving it asks `pixelMetric(PM_Layout*Spacing)`, which Qt documents as returning -1 on styles that implement the size-class-aware `layoutSpacing()` instead. Measured, the two styles are exact opposites: QMacStyle reports `pixelMetric = -1, layoutSpacing = 14`, Fusion reports `pixelMetric = 6, layoutSpacing = -1`. The layout clamps with `max(0, …)`, so on macOS every row that relied on the derived value packed its controls edge to edge, while CI (on Fusion) saw 6 and looked fine. The 14 is QMacStyle's own button-row spacing, adopted app-wide because it is the one number measured against a real control row — it is deliberately off the `theme.Spacing` scale. Passing `-1` still derives, but now asks both APIs and falls back to the defaults rather than to nothing. |
+| `FlowLayout` | A `QLayout` (not a widget) that reflows its children onto multiple lines instead of clipping — the standard Qt Flow Layout adapted to PySide6. Control rows that carry more widgets than fit at a narrow width (the plotting / image-review "TabCtrl" rows) use it so **Split View** halving the pane grows the row taller rather than hiding controls off the right edge. Four rules go with it. (1) A flow row skips hidden widgets when it places items, so *which* widgets are visible is an input to the layout, not merely a blanked slot — `_FlowItemVisibility` watches show/hide on every managed widget and invalidates the layout, without which a row that swaps one option group for another (the Multivariate tab's per-mode row) keeps the positions computed for the previous visible set and paints the newly-shown group on top of them. That watcher resolves the layout from its own `parent()` and keeps **no** per-instance state: its C++ object belongs to the layout, so it outlives the Python instance `__init__` ran on, and PySide builds a fresh wrapper for it once that instance is collected. Anything stashed on `self` is gone by then — a watcher that remembered its layout in an attribute raised `AttributeError` inside the Qt event loop on every subsequent show and hide, and the row stopped reflowing. (2) A label and the control it names must go in as one `flow_group` item, or the row can wrap between them. (3) A host whose row may wrap needs `sync_flow_height`, since a stacked page sizes the row from its one-line minimum and clips the second line otherwise. (4) Spacing is fixed — 14px horizontal, `theme.Spacing.xs` vertical — **not** derived from the platform style, and no call site overrides it. Deriving it asks `pixelMetric(PM_Layout*Spacing)`, which Qt documents as returning -1 on styles that implement the size-class-aware `layoutSpacing()` instead. Measured, the two styles are exact opposites: QMacStyle reports `pixelMetric = -1, layoutSpacing = 14`, Fusion reports `pixelMetric = 6, layoutSpacing = -1`. The layout clamps with `max(0, …)`, so on macOS every row that relied on the derived value packed its controls edge to edge, while CI (on Fusion) saw 6 and looked fine. The 14 is QMacStyle's own button-row spacing, adopted app-wide because it is the one number measured against a real control row — it is deliberately off the `theme.Spacing` scale. Passing `-1` still derives, but now asks both APIs and falls back to the defaults rather than to nothing. An item is placed at its preferred width, never below its minimum; one that asks for more than a whole line is given the line (still never below its minimum) rather than run past the row's edge and cut off there — the Tracking film's *Side views show* pair, whose caption gives way with an ellipsis, on the unfolded Duo's sheet in DejaVu Sans (`tests/test_tracking_film_side_views_fit_a_phone.py`). |
 | `MplToolbar` | The slim toolbar shown under every matplotlib figure (home / pan / zoom / save + coords readout). `add_group` appends a caller's widgets behind their own separator; `setHomeHandler` lets a figure that keeps its own view region make *Reset view* its own fit. |
 | `WrapCheckBox` | A checkbox whose label word-wraps, for the Analyze form's long-labelled options. A plain `QCheckBox` reports its full text width as its minimum, which pins the whole scroll-area sidebar that wide; this composites a text-less indicator with a wrapped `QLabel`. Because the label wraps, the composite's height depends on its width — and a `QWidget` inherits neither its child's `heightForWidth` nor a size policy advertising one, so it implements both. Without them a parent column sizes the row from a single line and a label that wraps to two spills over whatever sits below it. The indicator↔label gap is the app-wide checkbox `spacing` token (`theme.Spacing.sm`), not a hand-picked constant — the composite draws its own label, so a smaller gap read tighter to the box than every native checkbox beside it, and with no Fusion pin the app renders under the platform style (native QMacStyle on macOS, Fusion only on CI), where that shortfall put the first word on top of the indicator. Same lesson as `FlowLayout`'s spacing rule: a control gap comes from the token scale, never from an off-scale constant or the platform style. |
 | `BrandTile`, `IconButton`, `StatusDot`, `KbdHint`, `SelectionChip` | Misc small bits. A `KbdHint` made by `KbdHint.attach` follows its button's enabled state, so a disabled button's key dims with it. |
@@ -29814,7 +29829,7 @@ you're in before you type the command.
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).
-  - **GL** (`GL_FILES`, one file, six tests): the 3-D view (§5.10a) on a real OpenGL
+  - **GL** (`GL_FILES`, one file, seven tests): the 3-D view (§5.10a) on a real OpenGL
     context, which the offscreen platform does not offer. `tests/test_view_3d_gl.py`
     starts an Xvfb (`Xvfb -displayfd`, stopped by pid) and runs each body of
     `tests/_view_3d_gl_child.py` in a child pytest with `QT_QPA_PLATFORM=xcb` on its

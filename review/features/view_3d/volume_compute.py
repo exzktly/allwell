@@ -11,7 +11,6 @@ shrunk volume's voxel indices, which is vispy's order for a ``Volume`` whose dat
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -87,8 +86,8 @@ def shrink_labels(labels: np.ndarray, stride: int) -> np.ndarray:
 
 # ── scale ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def known(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+#: Whether a size is recorded (``review.domain.side_views.recorded``, the side views' own test).
+known = sv.recorded
 
 
 def voxel_scale(um_per_px, um_per_plane, stride: int, stretch: int) -> tuple[float, float, float]:
@@ -104,16 +103,15 @@ def voxel_scale(um_per_px, um_per_plane, stride: int, stretch: int) -> tuple[flo
 
 def scale_line(um_per_px, um_per_plane, stretch: int) -> str:
     """The line saying what Z is drawn at, in the side views' words (``review.domain.side_views``): ``Z at true scale · 2.0 µm
-    per plane``, ``Z stretched ×4 · true: 2.0 µm per plane``, ``Z spacing unknown: planes drawn ×1`` when the plane spacing is not
-    recorded, or ``Pixel size unknown: planes drawn ×1`` when that is the one that is not (one plane drawn one pixel deep,
-    times the stretch, either way)."""
-    if not known(um_per_plane):
-        return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), False, None)))
-    if not known(um_per_px):
-        return f"{PIXEL_UNKNOWN}{stretch}"
+    per plane``, ``Z stretched ×4 · true: 2.0 µm per plane``, or, when a size is not recorded (one plane is then drawn one pixel
+    deep, times the stretch), the side views' head naming it (``side_views.unknown_scale_head``): ``Z spacing unknown: planes drawn
+    ×1``, ``Pixel size unknown: planes drawn ×1`` or ``Pixel size and Z spacing unknown: planes drawn ×1``."""
+    unknown = sv.unknown_scale_head(um_per_px, um_per_plane)
+    if unknown:
+        return f"{unknown}{stretch}"
     if stretch <= 1:
         return f"{sv.TRUE_SCALE} · {sv.um_text(um_per_plane)} µm per plane"
-    return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane))))
+    return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane)), um_per_px))
 
 
 def uneven_refusal(kept) -> str:
@@ -322,7 +320,6 @@ WHY_NONE, WHY_UNREADABLE, WHY_MISMATCH = "none", "unreadable", "mismatch"
 NO_VOLUME_MASKS = "This run made no whole-volume masks, so only the image is drawn."
 UNREADABLE_MASKS = "This field's cell masks could not be read, so only the image is drawn."
 MISMATCHED_MASKS = "The cell masks do not match this stack's size, so only the image is drawn."
-PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
 RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
 RAW_PLANES_MEASURED = "The raw planes are drawn: this run's corrected stack holds only the planes it measured."
 READING = "Reading the stack…"

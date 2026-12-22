@@ -153,3 +153,58 @@ def test_a_break_with_nothing_shown_after_it_adds_no_gap(qapp):
     qapp.processEvents()
     fl.setGeometry(QRect(0, 0, 1000, 200))
     assert fl.heightForWidth(1000) == 20
+
+
+def _host_with(qapp, label, width):
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QWidget
+    from widgets.flow_layout import FlowLayout
+
+    host = QWidget()
+    lay = FlowLayout(host, margin=0)
+    lay.addWidget(label)
+    host.show()
+    lay.setGeometry(QRect(0, 0, width, 400))
+    return host, lay
+
+
+def test_an_item_wider_than_a_line_is_given_the_line_not_more(qapp):
+    from PySide6.QtWidgets import QLabel
+
+    label = QLabel("x" * 80)
+    label.setMinimumWidth(10)
+    wanted = label.sizeHint().width()
+    assert wanted > 200
+    host, _lay = _host_with(qapp, label, 200)
+    assert label.geometry().right() < 200, f"placed {label.geometry()} past a 200 px line"
+    host.deleteLater()
+
+
+def test_a_word_wrapped_item_narrowed_to_the_line_gets_the_height_its_text_needs(qapp):
+    # A stand-in for word-wrapped text with a stable hint: 300 px wide at one line, taller the narrower it is. (A real
+    # word-wrapped QLabel re-chooses its hint from its current width, so it cannot hold the 300 px ask fixed.)
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QSizePolicy, QWidget
+
+    class _Wrapping(QWidget):
+        def sizeHint(self):
+            return QSize(300, 20)
+
+        def minimumSizeHint(self):
+            return QSize(10, 20)
+
+        def hasHeightForWidth(self):
+            return True
+
+        def heightForWidth(self, w):
+            return max(20, 6000 // max(1, w))
+
+    item = _Wrapping()
+    policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+    policy.setHeightForWidth(True)
+    item.setSizePolicy(policy)
+    host, lay = _host_with(qapp, item, 200)
+    assert item.width() == 200
+    assert item.height() == 30, f"{item.height()} px tall for text that needs 30 at 200 px"
+    assert lay.heightForWidth(200) >= 30
+    host.deleteLater()

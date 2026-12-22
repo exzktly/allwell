@@ -117,13 +117,13 @@ def test_the_plan_stretches_a_thin_strip_and_prints_it():
     plan = sv.plan_stretch(11, aspect, 1.47, 2.0)
     assert (plan.factor, plan.known) == (2, True)
     assert plan.aspect == pytest.approx(2 * aspect)
-    assert sv.stretch_lines(plan) == ["Z stretched ×2", "true: 2.0 µm per plane"]
+    assert sv.stretch_lines(plan, 0.65) == ["Z stretched ×2", "true: 2.0 µm per plane"]
 
 
 def test_a_tall_enough_strip_is_at_true_scale_and_says_so():
     plan = sv.plan_stretch(11, sv.plane_aspect(0.65, 2.0), 6.0, 2.0)
     assert plan.factor == 1 and plan.aspect == pytest.approx(2.0 / 0.65)
-    assert sv.stretch_lines(plan) == [sv.TRUE_SCALE, "true: 2.0 µm per plane"]
+    assert sv.stretch_lines(plan, 0.65) == [sv.TRUE_SCALE, "true: 2.0 µm per plane"]
 
 
 def test_an_unrecorded_z_step_draws_one_plane_one_pixel_and_says_it_is_unknown():
@@ -132,12 +132,15 @@ def test_an_unrecorded_z_step_draws_one_plane_one_pixel_and_says_it_is_unknown()
     plan = sv.plan_stretch(11, None, 1.47, None)
     # One plane is one image pixel tall, stretched by the same 96 px rule (11 planes at 1.47 px is 16 px: ×6), and said to be a guess.
     assert (plan.aspect, plan.factor, plan.known) == (6.0, 6, False)
-    assert sv.stretch_lines(plan) == ["Z spacing unknown: planes drawn ×6"]
+    assert sv.stretch_lines(plan, 0.65) == ["Z spacing unknown: planes drawn ×6"]
+    # Neither size recorded: the line names both (one rule for the strips and the 3-D view, ``side_views.unknown_scale_head``).
+    for um_px in (None, 0.0, float("nan")):
+        assert sv.stretch_lines(plan, um_px) == ["Pixel size and Z spacing unknown: planes drawn ×6"]
 
 
 def test_a_recorded_step_with_no_pixel_size_names_the_pixel_size_and_prints_the_step():
     plan = sv.plan_stretch(11, None, 1.47, 2.0)                 # the aspect is unknown (no pixel size); the step is recorded
-    assert sv.stretch_lines(plan) == ["Pixel size unknown: planes drawn ×6", "true: 2.0 µm per plane"]
+    assert sv.stretch_lines(plan, None) == ["Pixel size unknown: planes drawn ×6", "true: 2.0 µm per plane"]
 
 
 def test_a_cut_file_s_plane_gap_scales_the_aspect():
@@ -162,7 +165,7 @@ def test_the_status_line_names_the_cut_or_the_region():
 
 def test_the_spacing_is_printed_to_three_significant_figures_and_never_as_zero():
     # one decimal printed a 0.25 µm step as 0.2 and a 0.04 µm step as 0.0, a spacing that reads as none
-    lines = lambda um: sv.stretch_lines(sv.StretchPlan(1.0, 1, True, um))[1]
+    lines = lambda um: sv.stretch_lines(sv.StretchPlan(1.0, 1, True, um), 1.0)[1]
     assert [lines(um) for um in (0.25, 0.15, 0.04, 2.0, 3.08)] == [
         "true: 0.25 µm per plane", "true: 0.15 µm per plane", "true: 0.04 µm per plane", "true: 2.0 µm per plane",
         "true: 3.08 µm per plane"]

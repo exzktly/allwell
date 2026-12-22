@@ -216,7 +216,21 @@ def test_a_dataset_with_no_pixel_size_says_the_spacing_is_unknown(qtbot, tmp_pat
     w = World(qtbot, tmp_path, monkeypatch, record=None)
     try:
         w.tick()
-        assert "Z spacing unknown: planes drawn ×" in w.text() and "µm" not in w.text() and "true scale" not in w.text()
+        # no record: neither the pixel size nor the Z step is stated, and the head names both
+        assert re.search(r"^Pixel size and Z spacing unknown: planes drawn ×\d+$", w.text(), re.M), w.text()
+        assert "µm" not in w.text() and "true scale" not in w.text()
+    finally:
+        w.st.side_reader.wait()
+
+
+def test_a_dataset_with_a_pixel_size_and_no_z_step_says_only_the_spacing_is_unknown(qtbot, tmp_path, monkeypatch):
+    """Wrong implementation: the Playground leaves the dataset's pixel size out of what it hands the figure, which then says both
+    are unknown."""
+    w = World(qtbot, tmp_path, monkeypatch, record=None)
+    try:
+        w.ctx.state.dataset.acquisition_record = _record(None)          # the pixel size is recorded, the Z step is not
+        w.tick()
+        assert re.search(r"^Z spacing unknown: planes drawn ×\d+$", w.text(), re.M), w.text()
     finally:
         w.st.side_reader.wait()
 
@@ -351,7 +365,8 @@ def test_a_loose_stack_with_no_stated_scale_prints_unknown_spacing(world, tmp_pa
     tifffile.imwrite(str(path), w.stack, photometric="minisblack", metadata={"axes": "ZYX"})
     C.playground_open_loose_image(w.ctx, str(path))
     w.tick()
-    assert "Z spacing unknown: planes drawn ×" in w.text(), "a loose file is never drawn at a scale nobody stated, whatever the dataset says"
+    assert re.search(r"^Pixel size and Z spacing unknown: planes drawn ×\d+$", w.text(), re.M), (
+        "a loose file is never drawn at a scale nobody stated, whatever the dataset says", w.text())
     assert "µm" not in w.text()
 
 

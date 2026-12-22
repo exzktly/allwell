@@ -583,7 +583,7 @@ DOCS_ONLY_PATTERNS: tuple[str, ...] = (
 
 #: The 3-D view drawn with real OpenGL (Mesa's software renderer on Xvfb). ``scripts/test.sh --gl``.
 GL_FILES: dict[str, str] = {
-    "test_view_3d_gl.py": "The 3-D view on real OpenGL: the graphics check passes under xcb with llvmpipe and refuses OpenGL 1.4 (MESA_GL_VERSION_OVERRIDE) without the app's process crashing; through the real Segmentation page builder the window draws a non-blank image, the cells' surfaces in the outline colour and the focused one in the accent, shrinks a field past a forced 3-D texture limit, a synthesised click selects the front cell, and five opens and closes and a quit with the window open exit cleanly",
+    "test_view_3d_gl.py": "The 3-D view on real OpenGL: the graphics check passes under xcb with llvmpipe and refuses OpenGL 1.4 (MESA_GL_VERSION_OVERRIDE) without the app's process crashing; through the real Segmentation page builder the window draws a non-blank image, the cells' surfaces in the outline colour and the focused one in the accent, shrinks a field past a forced 3-D texture limit, a synthesised click selects the front cell, the camera keeps the angle turned to through a new read of the field and an open resets it, and five opens and closes and a quit with the window open exit cleanly",
 }
 
 

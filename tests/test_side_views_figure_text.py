@@ -17,12 +17,12 @@ from review.core import side_views_figure as fig  # noqa: E402
 from review.domain import side_views as sv  # noqa: E402
 
 
-def _draw(image_w: int, image_h: int, *, aspect=None, um=None, phone=True, px=(408, 700), note=""):
+def _draw(image_w: int, image_h: int, *, aspect=None, um=None, um_px=1.0, phone=True, px=(408, 700), note=""):
     stack = np.random.default_rng(0).integers(0, 1000, (6, image_h, image_w)).astype(np.uint16)
     region = sv.whole(image_w, image_h)
     cuts = sv.side_cuts(stack, image_w // 2, image_h // 2, region, sv.MAX)
     inp = fig.SideInputs(rgb=np.zeros((image_h, image_w, 3), np.uint8), cuts=cuts, depth=6, plane=2, plane_numbers=None, aspect=aspect,
-                         um_per_plane=um, lut=(0.0, 1000.0), tint=(255, 255, 255), phone=phone, note=note)
+                         um_per_plane=um, um_per_px=um_px, lut=(0.0, 1000.0), tint=(255, 255, 255), phone=phone, note=note)
     figure = Figure(figsize=(px[0] / 100, px[1] / 100), dpi=100)
     FigureCanvasAgg(figure)
     drawn = fig.draw_side_views(figure, inp, region)
@@ -63,7 +63,7 @@ def test_a_surface_sized_by_width_gets_the_layout_the_figure_is_then_drawn_with(
     region = sv.whole(image_w, image_h)
     height = fig.fitted_height(width, region, depth, 1.5, 2.0, False, dpi, numbers)
     inp = fig.SideInputs(rgb=np.zeros((image_h, image_w, 3), np.uint8), cuts=sv.side_cuts(stack, 40, 30, region, sv.CUT), depth=depth,
-                         plane=1, plane_numbers=numbers, aspect=1.5, um_per_plane=2.0, lut=(0.0, 1000.0), tint=(255, 255, 255))
+                         plane=1, plane_numbers=numbers, aspect=1.5, um_per_plane=2.0, um_per_px=2.0 / 1.5, lut=(0.0, 1000.0), tint=(255, 255, 255))
     figure = Figure(figsize=(width / dpi, height / dpi), dpi=dpi)
     FigureCanvasAgg(figure)
     lay = fig.draw_side_views(figure, inp, region)["layout"]

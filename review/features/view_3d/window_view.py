@@ -18,6 +18,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from core.safe import swallow
+from review.core.page_follow import follow_timer
 from review.features.view_3d import controls
 from review.features.view_3d import volume_compute as vc
 from ui import buttons, theme
@@ -28,7 +29,6 @@ from widgets.overflow_row import OverflowRow
 _logger = logging.getLogger("review")
 
 CHECKING, FALLBACK, VIEW = 0, 1, 2
-
 
 def _help(text: str, parent) -> QLabel:
     label = QLabel(text, parent)
@@ -83,14 +83,20 @@ class View3dWindow(QDialog):
     """The window. ``src`` is the field it shows (``image_browser.stack_source``'s ``StackSource``), ``prepared`` what the canvas
     holds (``collect.Prepared``), ``canvas`` the vispy canvas (``None`` until a passing verdict)."""
 
-    def __init__(self, parent, ctx, *, on_check, on_pick, on_channel, passing: bool = False) -> None:
+    def __init__(self, parent, ctx, *, on_check, on_pick, on_channel, on_stage, passing: bool = False) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        # The controller's ``check``, ``picked`` and ``set_channel``, handed in rather than imported: the controller builds this
+        # The controller's ``check``, ``picked``, ``set_channel`` and ``restage``, handed in rather than imported: the controller builds this
         # window, so an import back would be a cycle (``tests/test_deferred_imports.py``).
         self._on_check = on_check
         self._on_pick = on_pick
         self._on_channel = on_channel
+        self._on_stage = on_stage
+        #: The page's Stage (``review_image.image_source``) the field was last targeted at.
+        self._stage = None
+        #: Whether the camera holds an angle of this field's picture: ``False`` until one is drawn, and again when a field is
+        #: opened.
+        self._has_view = False
         self.flat_failure = ""
         self.channel_note = ""
         self.src = None
@@ -176,6 +182,8 @@ class View3dWindow(QDialog):
         from widgets import form_registry
 
         connect_for_window_life(ctx, ctx.bus.focused_cell_changed, self._focus_changed)
+        # The page's Stage is compared while the window is shown, as the cell inspector card follows the page.
+        self._follow = follow_timer(self, self._follow_stage)
         # Desk only: a switch to phone layout closes the window (the page's Controls sheet then says why there is none).
         form_registry.register(self, self._phone_form, adapt_on_register=False)
         if passing:
@@ -188,6 +196,7 @@ class View3dWindow(QDialog):
         touched here: an open sets it (:meth:`set_channels`), and a channel change came from it."""
         self.src = src
         self.frame = (src.well, src.fov, src.tp)
+        self._stage = self.ctx.state.review_image.image_source
         self.prepared = None
         self.flat_failure = ""
         self._message = ""
@@ -256,9 +265,24 @@ class View3dWindow(QDialog):
         if self.canvas is None:
             return
         st = self.ctx.state.view_3d
-        self.canvas.set_data(prepared, tint=self.src.tint, scale=self._scale(), focused=self._focused_here(),
-                             show=st.show)
+        self.canvas.set_data(prepared, tint=self.src.tint, scale=self._scale(), focused=self.focused_here(),
+                             show=st.show, keep_angle=self._has_view)
+        self._has_view = True               # read again (a channel or Stage change), the field keeps this angle
         self._update_info()
+
+    @property
+    def channel(self) -> str:
+        """The channel the *Channel* combo has chosen: the one the window's field is read in, kept through a Stage change."""
+        return self._channel
+
+    def forget_view(self) -> None:
+        """A field is being opened: its picture starts at the default angle."""
+        self._has_view = False
+
+    def _follow_stage(self) -> None:
+        if self.frame is not None and self.ctx.state.review_image.image_source != self._stage:
+            self._stage = self.ctx.state.review_image.image_source
+            self._on_stage(self.ctx)
 
     def _ensure_canvas(self) -> None:
         if self.canvas is not None:
@@ -327,7 +351,7 @@ class View3dWindow(QDialog):
             return ""
         return vc.elsewhere_line(cell.well, cell.fov, cell.tp)
 
-    def _focused_here(self) -> int | None:
+    def focused_here(self) -> int | None:
         from review.core.cell_focus import focused_nucleus_in
 
         if self.src is None:
@@ -377,12 +401,20 @@ class View3dWindow(QDialog):
         if not shiboken6.isValid(self):
             return
         if self.canvas is not None:
-            self.canvas.recolour(self._focused_here())
+            self.canvas.recolour(self.focused_here())
         self._update_info()
 
     def _phone_form(self, phone: bool) -> None:
         if phone:
             self.close()
+
+    def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().showEvent(event)
+        self._follow.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        self._follow.stop()
+        super().hideEvent(event)
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         with swallow("3-D view: closing the canvas failed", level=logging.WARNING):

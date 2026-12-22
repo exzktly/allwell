@@ -18,6 +18,7 @@ written against `origin/main` before any code.
 | S4 | Entry points | Datasets ▸ *Sample Data* page (a "Get started" rail group at the top); Analyze's Browse arrow menu ("Sample dataset ▸"); the rail dataset menu's "Sample datasets…" under Open…. **No** entry on Review ▸ Home. |
 | S5 | Defaults taken without a ruling (recommended in the reviews) | Classical segmentation only; first 10 timepoints of CHO and tubhiswt; downloads cached in the app folder (`util/state_dir`) with a "Delete downloaded files" action; no Analyze empty-state link. |
 | S6 | Wording | Pre-approved (standing ruling Q200); new strings are listed in each row's report. |
+| S7 | CHO and the CTC's conditions of use (D0 findings) | Offer it: the card downloads from the CTC host, quotes the conditions of use and the citation, and the user judges their own use. The app never re-hosts or bundles the data. |
 
 ## Rows
 
@@ -458,6 +459,6 @@ permission from the challenge organizers and the data providers". "Cloning of ou
 annotations, is strictly forbidden." Data provider: "Dr. J. Essers. Dept. of Cell Biology, Erasmus Medical Center, Rotterdam, The
 Netherlands". (The page's Erasmus link points to an unrelated domain; do not reproduce it.)
 Consequence: the app may point a user at the original download, but a diagnostic use is neither CTC-related nor clearly covered;
-offering it in the app needs the user's ruling (S7, pending), and the app must never cache or bundle the data elsewhere.
+the user ruled to offer it with the conditions shown (S7), and the app must never cache or bundle the data elsewhere.
 
 **OME tubhiswt-4D**: not verified — both OME pages returned HTTP 503 on 2026-12-22. Retry before D6.

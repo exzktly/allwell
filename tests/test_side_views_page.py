@@ -144,12 +144,12 @@ def test_the_button_swaps_the_image_for_the_figure_and_the_strips_are_the_cut_th
     yz = _strip(drawn["yz"])
     assert yz.shape[:2] == (H5, 5)
     assert yz[20, 3, 0] == _grey(40) and yz[2, 3, 0] == _grey(3)
-    assert w.status.startswith("Side views cut through x 25, y 20. Click the image to move the cut; , and . change the plane.")
+    assert w.status.startswith("Side views cut through x 26, y 21. Click the image to move the cut; , and . change the plane.")
     # A click elsewhere moves the cut: a page that ignored it would still show the disc at x = 25.
     _click_image(w, 25, 5)                                   # above the disc
     xz = _strip(_drawn(w)["xz"])
     assert [int(xz[k, 25, 0]) for k in range(5)] == [_grey(k) for k in range(5)]
-    assert w.status.startswith("Side views cut through x 25, y 5.")
+    assert w.status.startswith("Side views cut through x 26, y 6.")
 
 
 def test_max_mode_shows_the_brightest_value_over_the_region_whatever_the_crosshair_is_on(world):

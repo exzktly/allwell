@@ -18,6 +18,7 @@ the same brightness as its brightest plane and the strip would not show where th
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -190,6 +191,21 @@ class SideTile:
     lines: tuple[str, ...]
 
 
+def whole_rows(plan: sv.StretchPlan) -> sv.StretchPlan:
+    """*plan* with its whole-number stretch raised, when it has to be, until one plane is drawn at least one image row tall.
+
+    A tile's strip is drawn row by row (:func:`stretch_rows`, nearest), so a plane less than one row tall would be skipped: a deep
+    stack of thin planes under a small cell box (60 planes of 0.2 µm at 0.65 µm a pixel, ``plan_stretch`` asking only that the
+    strip reach ``MIN_STRIP_PX`` on screen) drew 56 of its 60 planes and repeated the last, under a ``×3`` that was not the
+    ratio drawn. Raising the factor keeps every plane and keeps the printed factor the one the rows were drawn at. A plan with no
+    recorded scale already draws a plane at least one row tall."""
+    if plan.aspect >= 1.0 or plan.factor < 1:
+        return plan
+    true_aspect = plan.aspect / plan.factor
+    factor = max(plan.factor, int(math.ceil(1.0 / true_aspect - 1e-9)))
+    return sv.StretchPlan(true_aspect * factor, factor, plan.known, plan.um_per_plane)
+
+
 def stretch_rows(cut: np.ndarray, aspect: float) -> np.ndarray:
     """*cut* (planes down) with each plane repeated to *aspect* image pixels tall (nearest), so its rows are image pixels."""
     depth = cut.shape[0]
@@ -214,7 +230,7 @@ def side_view_rgb(volumes: list[np.ndarray | None], channels: list[str], lut_by_
     height, width = shape
     layers_xy: list[Layer] = []
     layers_xz: list[Layer] = []
-    plan = sv.plan_stretch(labels.shape[0], aspect, scale, um_per_plane)
+    plan = whole_rows(sv.plan_stretch(labels.shape[0], aspect, scale, um_per_plane))
     cuts = None
     for i, volume in enumerate(volumes):
         if volume is None:

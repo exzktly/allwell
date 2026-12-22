@@ -62,6 +62,10 @@ class CellData:
     note: str = ""                         # said under the picture (e.g. the strips are raw planes)
     window: tuple[float, float] = (0.0, 1.0)
     window_rule: str = ""                  # ``cell_crop.SHARED_WINDOW`` / ``AUTO_WINDOW``
+    # the acquired stack's plane count, the total ``plane_numbers`` count against: ``depth`` when the files hold every plane,
+    # the acquisition record's ``z_planes`` when they hold a cut (``dataset_dims.source_planes``), ``None`` when that is not
+    # recorded. Not ``depth`` for a cut: "planes 9–11 of 7" printed acquisition numbers against the stored page count
+    total_planes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -243,7 +247,8 @@ def measurement_rows(data: CellData, areas: PlaneAreas) -> list[tuple[str, str]]
     if extent is not None:
         # the span is read from the run's own label volume: it is shown only when it agrees with the run's count
         if span is not None and not areas.skipped and span[1] - span[0] + 1 == int(extent):
-            rows.append(("Planes", f"{span[0]}–{span[1]} of {data.depth}"))
+            of = f" of {data.total_planes}" if data.total_planes else ""
+            rows.append(("Planes", f"{span[0]}–{span[1]}{of}"))
         else:
             rows.append(("Planes", f"{int(extent)} of {data.depth}"))
     centroid = centroid_row(row)

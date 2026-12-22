@@ -101,7 +101,7 @@ def scale_line(um_per_px, um_per_plane, stretch: int) -> str:
     if not known(um_per_px):
         return f"{PIXEL_UNKNOWN}{stretch}"
     if stretch <= 1:
-        return f"{sv.TRUE_SCALE} · {float(um_per_plane):.1f} µm per plane"
+        return f"{sv.TRUE_SCALE} · {sv.um_text(um_per_plane)} µm per plane"
     return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane))))
 
 

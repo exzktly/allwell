@@ -6,6 +6,7 @@ No Qt and no app. Each test names the wrong implementation it rules out.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from review.domain import side_views as sv
 from review.features.image_browser.cell_browser import tiles_compute as tc
@@ -112,7 +113,7 @@ def test_side_view_stretches_z_by_the_shared_rule_and_prints_its_lines():
     tile = tc.side_view_rgb([volume], ["gfp"], {"gfp": (0.0, 100.0)}, {}, labels, 1, 5, aspect, 3.08, 2.0, True)
     plan = sv.plan_stretch(depth, aspect, 2.0, 3.08)
     assert plan.factor == 2
-    assert tile.lines == tuple(sv.stretch_lines(plan)) == ("Z stretched ×2", "true: 3.1 µm per plane")
+    assert tile.lines == tuple(sv.stretch_lines(plan)) == ("Z stretched ×2", "true: 3.08 µm per plane")
     assert tile.xy.shape == (h, w, 3)
     assert tile.xz.shape == (round(depth * plan.aspect), w, 3), "one stored plane is aspect px tall, stretch included"
 
@@ -176,3 +177,17 @@ def test_a_cells_objects_in_its_label_stack_are_its_footprint_its_pages_and_its_
     assert objects.on_page(1, 5) == (slice(20, 30), slice(10, 20)) and objects.on_page(2, 5) is None
     assert objects.footprint_box(2) == padded(np.array([50]), np.array([70])) and objects.occupied(2) == (0,)
     assert objects.footprint_box(4) is None and objects.occupied(4) == () and objects.footprint_box(99) is None
+
+
+def test_a_side_view_of_a_deep_stack_of_thin_planes_draws_every_plane_once_and_prints_the_drawn_stretch():
+    # 60 planes of 0.2 µm at 0.65 µm a pixel under a 60 px box: plan_stretch asks only that the strip reach its minimum on screen,
+    # which left one plane 0.92 of a row tall, so nearest-row drawing skipped planes 12, 25, 38 and 51 and repeated plane 59
+    # under a "×3" that was not the ratio drawn
+    from review.domain import side_views as sv
+    from review.features.image_browser.cell_browser import tiles_compute as tc
+
+    plan = tc.whole_rows(sv.plan_stretch(60, sv.plane_aspect(0.65, 0.2), 110 / 60, 0.2))
+    rows = tc.stretch_rows(np.arange(60)[:, None], plan.aspect)[:, 0]
+    assert sorted(set(rows.tolist())) == list(range(60)) and bool(np.all(np.diff(rows) >= 0))
+    assert plan.factor == 4 and plan.aspect == pytest.approx(0.2 / 0.65 * 4)       # the factor printed is the one the rows got
+    assert sv.stretch_lines(plan)[0] == "Z stretched ×4"

@@ -818,3 +818,26 @@ def test_an_x_only_and_a_non_square_record_still_plan_3d_and_seed_in_micrometres
         assert (x, y, stated_scale(args, record).pixel_size_um) == (x, y, 0.5)
         assert (plan.volume_method, plan.scale.anisotropy, plan.fallbacks) == ("3d", 2.0, ())
         assert classical_seeding(stated_scale(args, record).pixel_size_um, "li_otsu_switch", None, 10.0).record()["basis"] == "micrometres"
+
+
+def test_a_pixel_size_the_page_fell_back_to_does_not_make_the_record_s_lengths_3d():
+    # The tracking record states a Z scale and no pixel size, so it derived no µm columns: its lengths are XY pixels. The page
+    # finds a pixel size in the acquisition record and converts them, but they stay 2-D, and the record's reason ("3-D distances
+    # need the pixel size…") is what it says. Before the fix ``distances_3d`` read True here, MSD went 3-D and the note
+    # contradicted the page.
+    from review.data import track_store
+    from review.features.tracking import units_compute as uc
+    from util.distances_3d_reason import reason_3d
+
+    record = {"fields": {"1": {"status": "tracked", "shape_vox": [5, 64, 64]}},
+              "parameters": {"um_per_px": None, "um_per_plane_index": 2.0,
+                             "distances_3d_reason": reason_3d(no_step=False, no_pixel=True)}}
+    assert track_store.record_scales(record) == {}
+    units = uc.make_units(0.5, "", None, volume=True, um_per_plane_index=track_store.record_z_scale(record),
+                          distances_3d_reason=record["parameters"]["distances_3d_reason"],
+                          scales_recorded=bool(track_store.record_scales(record)))
+    assert units.distances_3d is False and units.length == "µm"
+    both = {**record, "parameters": {**record["parameters"], "um_per_px": 0.5, "distances_3d_reason": None}}
+    stated = uc.make_units(0.5, "", None, volume=True, um_per_plane_index=track_store.record_z_scale(both),
+                           scales_recorded=bool(track_store.record_scales(both)))
+    assert stated.distances_3d is True

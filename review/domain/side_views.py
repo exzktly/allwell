@@ -202,7 +202,20 @@ def stretch_lines(plan: StretchPlan) -> list[str]:
     head = (f"{SPACING_UNKNOWN}{plan.factor}" if not plan.known and plan.um_per_plane is None
             else f"{PIXEL_SIZE_UNKNOWN}{plan.factor}" if not plan.known
             else f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE)
-    return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
+    return [head, f"true: {um_text(plan.um_per_plane)} µm per plane"] if plan.um_per_plane is not None else [head]
+
+
+def um_text(value: float) -> str:
+    """A plane spacing in micrometres as a person reads it: three significant figures and at least one decimal, trailing zeros
+    dropped (``2.0``, ``0.25``, ``0.125``, ``0.04``, ``12.5``). A fixed one decimal printed a 0.25 µm step as ``0.2`` and a
+    0.04 µm step as ``0.0``, a spacing that reads as none on the very line that exists to state it (Q161). The one formatter for
+    every µm-per-plane string: the side views here and the 3-D view (``view_3d.volume_compute.scale_line``)."""
+    v = float(value)
+    if not math.isfinite(v) or v <= 0:
+        return f"{v:g}"
+    decimals = min(4, max(1, 2 - math.floor(math.log10(v))))
+    text = f"{v:.{decimals}f}".rstrip("0")
+    return text + "0" if text.endswith(".") else text
 
 
 def considered_pages(z_block: dict | None, held: tuple[int, ...]) -> tuple[int, ...]:
@@ -272,7 +285,7 @@ def status_line(cuts: SideCuts) -> str:
     if cuts.mode == MAX:
         r = cuts.region
         return f"Side views show the brightest value over x {r.x0 + 1:,}–{r.x1:,}, y {r.y0 + 1:,}–{r.y1:,}."
-    return (f"Side views cut through x {cuts.x:,}, y {cuts.y:,}. "
+    return (f"Side views cut through x {cuts.x + 1:,}, y {cuts.y + 1:,}. "
             "Click the image to move the cut; , and . change the plane.")
 
 
@@ -313,8 +326,9 @@ def plane_readout(plane_number: int) -> str:
 
 
 def readout(x: int, y: int, plane_number: int | None) -> list[str]:
-    """The corner's position lines: ``x 1,204 · y 688`` and ``plane 6`` (none when no plane is shown)."""
-    lines = [f"x {x:,} · y {y:,}"]
+    """The corner's position lines: ``x 1,204 · y 688`` and ``plane 6`` (none when no plane is shown). *x* and *y* are 0-based
+    pixel indices and are printed counting from 1, as :func:`status_line` counts them in both of its modes."""
+    lines = [f"x {x + 1:,} · y {y + 1:,}"]
     if plane_number is not None:
         lines.append(plane_readout(plane_number))
     return lines

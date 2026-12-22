@@ -355,3 +355,39 @@ def test_a_dim_objects_halo_on_a_plane_another_object_occupies_is_kept():
     labels = segment_classical_3d(_two_cylinders(dim=300), VolumeScale(1.0, 0.5, 0.5))
     counts = {i: _per_plane(labels, i) for i in sorted(_ids(labels))}
     assert counts == {1: [145, 137, 109, 0, 0], 2: [0, 0, 77, 0, 0], 3: [0, 0, 0, 137, 145]}
+
+
+def _discs(depth, planes_values, background, noise, seed=0):
+    """A ``(depth, 256, 256)`` stack of four discs of radius 25 px, each plane's discs at ``planes_values[z]`` over *background*
+    with Gaussian *noise*."""
+    yy, xx = np.mgrid[:256, :256]
+    vol = np.full((depth, 256, 256), background, np.float32)
+    for cy, cx in ((64, 64), (64, 192), (192, 64), (192, 192)):
+        disc = (yy - cy) ** 2 + (xx - cx) ** 2 < 25 ** 2
+        for z, value in planes_values.items():
+            vol[z][disc] = value
+    return vol + np.random.default_rng(seed).normal(0, noise, vol.shape).astype(np.float32)
+
+
+def test_camera_noise_on_an_empty_plane_does_not_let_two_nuclei_grow_into_it():
+    # nuclei on planes 0-1 and 3-4 with plane 2 empty, noise at a tenth of the signal: a gate that judged a plane by any one raw
+    # voxel against a raw threshold kept plane 2 (three noise voxels passed) and both nuclei grew into it
+    from pipeline.classical_segment import segment_classical_3d
+    from pipeline.zstack_volume import VolumeScale
+
+    vol = _discs(5, {0: 110, 1: 110, 3: 110, 4: 110}, 10, 10)
+    lab = segment_classical_3d(vol, VolumeScale(1.0, 0.2, 0.2))
+    assert int((lab[2] > 0).sum()) == 0
+    assert all(int((lab[z] > 0).sum()) > 0 for z in (0, 1, 3, 4))
+
+
+def test_a_nucleus_that_fades_with_depth_keeps_its_dim_planes():
+    # bright (100) on planes 0-2, dim (30) on 3-5, background 7: the raw volume's Li threshold (38) lies above the dim half, the
+    # smoothed one (19) below it, and a gate on the raw threshold deleted planes 3-5 of every nucleus
+    from pipeline.classical_segment import segment_classical_3d
+    from pipeline.zstack_volume import VolumeScale
+
+    vol = _discs(6, {0: 100, 1: 100, 2: 100, 3: 30, 4: 30, 5: 30}, 7, 2)
+    lab = segment_classical_3d(vol, VolumeScale(1.0, 0.2, 0.2))
+    assert all(int((lab[z] > 0).sum()) > 5000 for z in range(6)), [int((lab[z] > 0).sum()) for z in range(6)]
+    assert len(np.unique(lab[lab > 0])) == 4

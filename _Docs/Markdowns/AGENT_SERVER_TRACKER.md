@@ -186,6 +186,22 @@ dataset to detect; if not, add one that a crash cannot leave stale.
 
 Groups may be added, changed and removed. The answer gives the groups before and after, so a change can be put back.
 
+### AG18. The plate map file
+
+The user's plate maps are Excel workbooks or tab- or comma-delimited text files (stated by the user; no example seen
+yet). Both layouts are read: a plate grid (rows A to H, columns 1 to 12, one grid per variable, on one sheet or
+several) and a list with one row per well and a column per variable. The layout is recognised from the content, not
+from the file's extension.
+
+- The reader is Qt-free and knows nothing of agents, so the app can offer the same import later.
+- Reading changes nothing. The answer is what was understood: the layout, the variables, each well's values, the
+  replicate groups that would be made, and every cell, well name or sheet that was not used, with the reason. Groups are
+  made by a second request, once the person has seen it.
+- An empty cell is "not stated", never zero and never a group of its own. Wells in the map but not in the dataset, and
+  the reverse, are listed. Two different values for one well are refused, naming both.
+- Excel hazards each get a fixture: merged cells, formulas (the stored value is read), numbers stored as text, `A1`
+  beside `A01`, a title row above the grid, and a dose Excel turned into a date.
+
 ### AG14. Nanowells
 
 The Nanowells page's figures and tests, answering as AG4 and AG5 do. The Subset and the Baseline in force are part of

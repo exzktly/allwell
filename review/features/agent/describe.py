@@ -16,10 +16,9 @@ from __future__ import annotations
 from pipeline import completeness
 from pipeline.shape_features import BORDER_COLUMN
 from review.core.channel_state_controller import (
-    get_all_fluor_gates, get_thresh_count_on, get_thresh_frac_on, get_thresh_spots3d_on, metric_options, ratio_label_for,
-    seg_channel_token_of)
+    get_all_fluor_gates, metric_options, on_cutoff_for_column, ratio_label_for, seg_channel_token_of)
 from review.data.data_loading import get_timepoints_with_rows
-from review.data.metric_labels import METRIC_LABEL_TO_KEY
+from review.data.metric_labels import METRIC_LABEL_TO_KEY, SMFISH_SPOTS3D_SUFFIX, SMFISH_SUFFIX
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON, default_thresh_frac_on
 from review.domain.qc_params import dataset_size_unit, is_nanowell_run
@@ -141,20 +140,21 @@ def _gates(ctx) -> list[dict]:
 
 
 def _cutoffs(ctx) -> list[dict]:
-    """Per channel, the value above which a cell counts as ON. ``default`` says it is All-Well's own, not this dataset's."""
+    """Per channel, the value above which a cell counts as ON, from the resolver every plot uses. ``default`` says it is
+    All-Well's own, not this dataset's."""
     gating, channel = ctx.state.cell_gating, ctx.state.channel
     by_gate = [str(g.get("name") or "") for g in _selected_gates(gating, gating.thresh_choices)] \
         if gating.use_scatter_thresh else []
     out = []
     for name in channel.fluor_channels:
-        on = get_thresh_frac_on(ctx, name)
+        on = on_cutoff_for_column(ctx, f"{name}_mean_intensity")
         row = {"channel": name, "on_above": on, "default": on == default_thresh_frac_on(name, seg_channel_token_of(ctx))}
         if by_gate:
             row["on_inside_gates_instead"] = by_gate
-        for held, key, cut in ((channel.smfish_channels, "spots_on_above", get_thresh_count_on(ctx, name)),
-                               (channel.smfish_spots3d_channels, "spots3d_on_above", get_thresh_spots3d_on(ctx, name))):
+        for held, key, suffix in ((channel.smfish_channels, "spots_on_above", SMFISH_SUFFIX),
+                                  (channel.smfish_spots3d_channels, "spots3d_on_above", SMFISH_SPOTS3D_SUFFIX)):
             if name in held:
-                row[key] = cut
+                row[key] = cut = on_cutoff_for_column(ctx, name + suffix)
                 row["default"] = row["default"] and cut == DEFAULT_THRESH_COUNT_ON
         out.append(row)
     return out

@@ -85,12 +85,15 @@ def test_gates_are_the_ones_in_force(ctx):
     gating.thresh_frac_on.update(gfp=130.0)
     gating.thresh_count_on.update(mcherry=4.0)
     gating.fov_selection = {"3", "1"}
-    ctx.state.channel.smfish_channels = {"mcherry"}
+    # The two spot counts have cutoffs of their own, and neither is the other's.
+    gating.thresh_spots3d_on.update(mcherry=2.0)
+    ctx.state.channel.smfish_channels = ctx.state.channel.smfish_spots3d_channels = {"mcherry"}
     fields = {"kind": "fields", "keeps_fields": ["1", "3"]}
     got = describe(ctx)
     assert got["gates"] == [{"kind": "fluorescence", "channel": "gfp", "keeps_above": 115.0}, fields]
     assert got["cutoffs"][:2] == [{"channel": "gfp", "on_above": 130.0, "default": False},
-                                  {"channel": "mcherry", "on_above": 50.0, "default": False, "spots_on_above": 4.0}]
+                                  {"channel": "mcherry", "on_above": 50.0, "default": False, "spots_on_above": 4.0,
+                                   "spots3d_on_above": 2.0}]
 
     # Under scatter gates the brightness floors are not applied, and each layer uses its own choice of gates.
     box = dict(x_col="gfp_mean_intensity", y_col="mcherry_mean_intensity", y0=1.0, y1=9.0)

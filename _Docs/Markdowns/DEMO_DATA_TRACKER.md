@@ -19,6 +19,7 @@ written against `origin/main` before any code.
 | S5 | Defaults taken without a ruling (recommended in the reviews) | Classical segmentation only; first 10 timepoints of CHO and tubhiswt; downloads cached in the app folder (`util/state_dir`) with a "Delete downloaded files" action; no Analyze empty-state link. |
 | S6 | Wording | Pre-approved (standing ruling Q200); new strings are listed in each row's report. |
 | S7 | CHO and the CTC's conditions of use (D0 findings) | Offer it: the card downloads from the CTC host, quotes the conditions of use and the citation, and the user judges their own use. The app never re-hosts or bundles the data. |
+| S8 | Fly-embryo (tubhiswt) terms, OME site unreachable | Show generic terms that send the user to the source's website (wording in the D0 findings); D6 proceeds without waiting. |
 
 ## Rows
 
@@ -461,4 +462,4 @@ Netherlands". (The page's Erasmus link points to an unrelated domain; do not rep
 Consequence: the app may point a user at the original download, but a diagnostic use is neither CTC-related nor clearly covered;
 the user ruled to offer it with the conditions shown (S7), and the app must never cache or bundle the data elsewhere.
 
-**OME tubhiswt-4D**: not verified — both OME pages returned HTTP 503 on 2026-12-22. Retry before D6.
+**OME tubhiswt-4D**: not verified — the OME pages returned HTTP 503 and then refused connections on 2026-12-22. Per ruling S8 the card shows generic terms instead and D6 is unblocked: "Sample image from the Open Microscopy Environment (OME). Check the source's website for its terms of use and how to credit it before you publish or share results from it." with a link to https://downloads.openmicroscopy.org/images/OME-TIFF/2016-06/. Replace with the real terms once the site answers.

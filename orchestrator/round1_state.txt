@@ -616,3 +616,5 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [23:49] R18 fix round done e6a76efb9 (B1-B4, L1-L5; fast lane 22,182 passed 0 failed). Final fresh Opus review ae17b50f in .claude/worktrees/r18rev7 at 836104a52 (r18 + main). Report r18rev7_report.md.
 [00:14] Slow lane run done: also 2/6 fails test_track_feature_removable (test_cell_inspector_track importorskip lacks reason). Sent to slowfix worker. Slowfix commit 86a9ad5ca, its fast lane running.
 [01:14] R18 final review REJECT on N1 only (side-view tile ring hidden under pictures). USER ruling Q214: fix it, then open the PR (no further full review). Reviewer ae17b50f fixing in r18rev7, push to zstack/r18.
+[01:20] Slowfix done (86a9ad5ca, c7c72017e). PR #1420 opened, subscribed. Slow lane dispatched on the branch.
+[01:30] PR #1420 slow-lane run: stacks-phone-upright regression (Playground side-views scroll host 274px sliver). Sent back to slowfix worker a65a4aef.

@@ -1,0 +1,245 @@
+gate.sh: waiting for a test slot (free memory 10997 MB)
+gate.sh: waiting for a test slot (free memory 10479 MB)
+gate.sh: waiting for a test slot (free memory 14650 MB)
+gate.sh: waiting for a test slot (free memory 14096 MB)
+gate.sh: waiting for a test slot (free memory 14324 MB)
+gate.sh: slot taken (heavy)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-eb3fbfa98-20261221T050057Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+.............F                                                           [100%]
+=================================== FAILURES ===================================
+_ test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+tests/test_review_image_flatfield.py:107: in test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame
+    renderer.refresh_review_image_ctx(ctx)
+review/features/image_browser/review_image/renderer.py:223: in refresh_review_image_ctx
+    _refresh_review_image_impl(ctx, _set_combo_values, channel_switch_debug=_debug_flags.review_image_channel_switch_debug_enabled(), image_load_debug=_debug_flags.review_image_load_debug_enabled())
+review/features/image_browser/review_image/renderer.py:437: in _refresh_review_image_impl
+    field, flatfield_pending = flatfield_field_async(
+E   TypeError: test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame.<locals>.<lambda>() got an unexpected keyword argument 'stack_ref'
+---------------------------- Captured stderr setup -----------------------------
+05:01:33 [boot] dataset load: opening /tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset (asked by _caller.py:197 __call__ → _manager.py:183 _hookexec → _execution.py:147 _multicall → fixtures.py:1407 pytest_fixture_setup → fixtures.py:1074 call_fixture_func → conftest.py:657 loaded_app)
+05:01:33 [boot] dataset load: reading mini_A01.csv (1/4)
+05:01:33 [boot] dataset load: reading mini_A02.csv (2/4)
+05:01:33 [boot] dataset load: reading mini_B01.csv (3/4)
+05:01:33 [boot] dataset load: reading mini_B02.csv (4/4)
+05:01:33 [boot] dataset load: Restoring saved analysis
+05:01:33 [boot] dataset load: Restoring ratio metrics and sample variables
+05:01:33 [boot] dataset load: Restoring channels and gates
+05:01:33 [boot] dataset load: Preparing tabs
+05:01:33 [boot] dataset load: Drawing plots
+05:01:34 [boot] dataset load: Refreshing the current tab
+05:01:34 [boot] dataset load: finished
+------------------------------ Captured log setup ------------------------------
+INFO     review:viewer_state.py:201 Loaded pipeline_info from /tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset/pipeline_info.json  sep='_' fov=<single> tp=2
+------------------------------ Captured log call -------------------------------
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+DEBUG    review.swallowed:safe.py:76 swallowed @ review.features.image_browser.image_table.movie_compute:117: movie: imageio-ffmpeg not usable
+Traceback (most recent call last):
+  File "/home/user/allwell/.claude/worktrees/r31/review/features/image_browser/image_table/movie_compute.py", line 112, in find_ffmpeg
+    import imageio_ffmpeg  # type: ignore[import-not-found]
+    ^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'imageio_ffmpeg'
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='A02' token='A02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A02' (token='A02')
+INFO     review:image_discovery.py:921 No overlay images found for 'A02' (token='A02')
+WARNING  review:image_discovery.py:923 No masks found for 'A02' (token='A02')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B01' token='B01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B01' (token='B01')
+INFO     review:image_discovery.py:921 No overlay images found for 'B01' (token='B01')
+WARNING  review:image_discovery.py:923 No masks found for 'B01' (token='B01')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='B02' token='B02'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'B02' (token='B02')
+INFO     review:image_discovery.py:921 No overlay images found for 'B02' (token='B02')
+WARNING  review:image_discovery.py:923 No masks found for 'B02' (token='B02')
+INFO     review:image_discovery.py:965 Searching images: well='A01' token='A01'  in_dir=None  data_dir=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+WARNING  review:image_discovery.py:919 No fluor images found for 'A01' (token='A01')
+INFO     review:image_discovery.py:921 No overlay images found for 'A01' (token='A01')
+WARNING  review:image_discovery.py:923 No masks found for 'A01' (token='A01')
+WARNING  review:renderer.py:178 No images found for A01. Searched: in=None  out=/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-41/popen-gw0/test_the_redraw_repaints_when_0/mini_dataset
+=========================== short test summary info ============================
+FAILED tests/test_review_image_flatfield.py::test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame
+1 failed, 13 passed in 39.99s

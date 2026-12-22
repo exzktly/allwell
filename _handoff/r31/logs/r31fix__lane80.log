@@ -1,0 +1,451 @@
+gate.sh: waiting for 2 slot(s) of 4 (free memory 12412 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 12236 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 10628 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 10131 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9782 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9386 MB)
+gate.sh: waiting for 2 slot(s) of 4 (free memory 9693 MB)
+gate.sh: 2 slot(s) of 4 taken
+scripts/test.sh: resuming the fast lane: 1470 test files left unsettled (scripts/lane_status.py --lane fast --unsettled lists them)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/fast-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/fast-efeabd474-20261221T070543Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0
+PySide6 6.7.3 -- Qt runtime 6.7.3 -- Qt compiled 6.7.3
+rootdir: /home/user/allwell/.claude/worktrees/r31
+configfile: pyproject.toml
+testpaths: tests
+plugins: qt-4.5.0, mock-3.17.0, xdist-3.8.0, timeout-2.4.0, cov-7.1.0
+timeout: 90.0s
+timeout method: signal
+timeout func_only: False
+created: 1/1 worker
+1 worker [15335 items]
+
+........................................................................ [  0%]
+........................................................................ [  0%]
+........................................................................ [  1%]
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  7%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 12%]
+.............................................s.......................... [ 13%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 15%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+.....................................................................s.. [ 18%]
+s...........................................................ssssssssssss [ 19%]
+..s.sss....s............................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 23%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 29%]
+......s................................................................. [ 30%]
+........................................................................ [ 30%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 32%]
+..............s......................................................... [ 33%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 38%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 46%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 53%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 58%]
+..............................s......................................... [ 59%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 61%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 63%]
+.....ss................................................................. [ 64%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................ss.............. [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 69%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 73%]
+..............................................................ssss...... [ 74%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 77%]
+...............s........................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 84%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 91%]
+....F................................................................... [ 92%]
+........................................................................ [ 92%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+........................................................................ [ 99%]
+.......................................................................  [100%]
+=================================== FAILURES ===================================
+____ test_a_window_shown_after_a_double_click_still_sees_the_pointer_arrive ____
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+qtbot = <pytestqt.qtbot.QtBot object at 0x7f4b89999090>
+
+    def test_a_window_shown_after_a_double_click_still_sees_the_pointer_arrive(qtbot):
+        before = _pointer_state()
+>       assert _a_later_window_sees_the_pointer_arrive(qtbot, double_click), f"pointer state on entry: {before}"
+E       AssertionError: pointer state on entry: buttons held=MouseButton.NoButton, cursor at PySide6.QtCore.QPoint(334, 441), open popup=None, mouse grabber=None, visible top-level windows=['AnalyzeTab']
+E       assert False
+E        +  where False = _a_later_window_sees_the_pointer_arrive(<pytestqt.qtbot.QtBot object at 0x7f4b89999090>, double_click)
+
+tests/test_a_double_click_leaves_no_button_down.py:69: AssertionError
+=============================== warnings summary ===============================
+tests/test_nd2_import_page.py: 20 warnings
+tests/test_backwards_compat.py: 2 warnings
+tests/test_zstack_nd2_convert.py: 1 warning
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageMetadataSeqLV|1!', b'ImageDataSeq|2!', b'ImageDataSeq|1!', b'ImageMetadataSeqLV|0!', b'ImageMetadataLV!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|3!', b'ImageTextInfoLV!', b'ImageDataSeq|0!', b'ImageAttributesLV!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_nd2_import_page.py::test_a_grid_that_does_not_divide_the_file_blocks_the_run
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageMetadataSeqLV|1!', b'ImageDataSeq|2!', b'ImageDataSeq|4!', b'ImageDataSeq|1!', b'ImageMetadataSeqLV|0!', b'ImageMetadataLV!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|3!', b'ImageTextInfoLV!', b'ImageDataSeq|0!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|4!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_nd2_import_page.py: 8 warnings
+tests/test_zstack_import_record.py: 1 warning
+tests/test_zstack_plane_picker.py: 3 warnings
+tests/test_zstack_converter_form.py: 4 warnings
+tests/test_converter_acquisition_record.py: 2 warnings
+tests/test_zstack_nd2_convert.py: 2 warnings
+tests/test_a_scan_says_it_is_working.py: 1 warning
+tests/test_converter_progress_order.py: 1 warning
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageMetadataSeqLV|1!', b'ImageDataSeq|1!', b'ImageTextInfoLV!', b'ImageDataSeq|0!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|0!', b'ImageMetadataLV!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_nd2_import_page.py: 1 warning
+tests/test_zstack_import_record.py: 2 warnings
+tests/test_zstack_plane_picker.py: 4 warnings
+tests/test_zstack_converter_form.py: 1 warning
+tests/test_zstack_acquisition_record.py: 1 warning
+tests/test_zstack_shared_converter_helpers.py: 2 warnings
+tests/test_convert_a_timepoint_subset.py: 3 warnings
+tests/test_convert_a_well_subset.py: 11 warnings
+tests/test_timepoint_picker.py: 5 warnings
+tests/test_zstack_nd2_convert.py: 3 warnings
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageMetadataSeqLV|1!', b'ImageDataSeq|2!', b'ImageDataSeq|4!', b'ImageDataSeq|1!', b'ImageDataSeq|5!', b'ImageMetadataSeqLV|0!', b'ImageMetadataLV!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|3!', b'ImageTextInfoLV!', b'ImageDataSeq|0!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|5!', b'ImageMetadataSeqLV|4!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_nd2_import_page.py::test_the_readout_counts_the_selected_wells_not_the_plate
+tests/test_convert_a_timepoint_subset.py::test_nd2_writes_only_the_picked_timepoints_with_their_own_planes
+tests/test_convert_a_timepoint_subset.py::test_the_plan_lists_every_source_token_and_counts_the_kept_ones
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageMetadataSeqLV|1!', b'ImageDataSeq|4!', b'ImageDataSeq|7!', b'ImageMetadataSeqLV|0!', b'ImageDataSeq|0!', b'ImageTextInfoLV!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|3!', b'ImageMetadataSeqLV|5!', b'ImageMetadataSeqLV|4!', b'ImageMetadataSeqLV|6!', b'ImageDataSeq|2!', b'ImageDataSeq|1!', b'ImageDataSeq|5!', b'ImageMetadataLV!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|7!', b'ImageDataSeq|6!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_nd2_import_page.py: 1 warning
+tests/test_zstack_plane_plan.py: 1 warning
+tests/test_nd2_explode.py: 11 warnings
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageMetadataSeqLV|1!', b'ImageDataSeq|4!', b'ImageDataSeq|7!', b'ImageMetadataSeqLV|11!', b'ImageMetadataSeqLV|0!', b'ImageMetadataSeqLV|10!', b'ImageDataSeq|0!', b'ImageTextInfoLV!', b'ImageDataSeq|8!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|3!', b'ImageMetadataSeqLV|9!', b'ImageMetadataSeqLV|5!', b'ImageMetadataSeqLV|4!', b'ImageMetadataSeqLV|6!', b'ImageDataSeq|2!', b'ImageDataSeq|1!', b'ImageDataSeq|10!', b'ImageDataSeq|5!', b'ImageMetadataLV!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|2!', b'ImageDataSeq|9!', b'ImageMetadataSeqLV|7!', b'ImageMetadataSeqLV|8!', b'ImageDataSeq|11!', b'ImageDataSeq|6!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_zstack_plane_plan.py::test_nd2_keeps_only_the_picked_planes_with_their_indices
+tests/test_zstack_plane_plan.py::test_nd2_a_pick_is_thinned_from_its_first_member
+tests/test_zstack_plane_plan.py::test_nd2_an_uneven_pick_leaves_the_step_undefined_and_says_why
+tests/test_zstack_plane_plan.py::test_nd2_a_projection_is_the_maximum_of_the_planes_kept
+tests/test_zstack_plane_plan.py::test_nd2_every_plane_kept_writes_the_bytes_it_always_did
+tests/test_zstack_plane_plan.py::test_nd2_reads_only_the_kept_frames
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageDataSeq|12!', b'ImageDataSeq|17!', b'ImageDataSeq|4!', b'ImageMetadataSeqLV|14!', b'ImageMetadataSeqLV|18!', b'ImageDataSeq|15!', b'ImageMetadataSeqLV|11!', b'ImageMetadataSeqLV|0!', b'ImageMetadataSeqLV|10!', b'ImageDataSeq|0!', b'ImageTextInfoLV!', b'ImageMetadataSeqLV|17!', b'ImageDataSeq|8!', b'ImageMetadataSeqLV|3!', b'ImageMetadataSeqLV|5!', b'ImageMetadataSeqLV|4!', b'ImageMetadataSeqLV|6!', b'ImageMetadataSeqLV|21!', b'ImageDataSeq|2!', b'ImageDataSeq|14!', b'ImageDataSeq|21!', b'ImageDataSeq|1!', b'ImageDataSeq|20!', b'ImageMetadataSeqLV|16!', b'ImageDataSeq|5!', b'ImageDataSeq|10!', b'ImageMetadataLV!', b'ImageMetadataSeqLV|23!', b'ImageDataSeq|22!', b'ImageMetadataSeqLV|15!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|22!', b'ImageMetadataSeqLV|20!', b'ImageMetadataSeqLV|8!', b'ImageDataSeq|23!', b'ImageMetadataSeqLV|1!', b'ImageDataSeq|7!', b'ImageDataSeq|18!', b'ImageMetadataSeqLV|19!', b'ImageDataSeq|13!', b'ImageDataSeq|19!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|9!', b'ImageMetadataSeqLV|12!', b'ImageDataSeq|16!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|13!', b'ImageDataSeq|9!', b'ImageMetadataSeqLV|7!', b'ImageDataSeq|11!', b'ImageDataSeq|6!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_tracking_editor_inspector.py: 1 warning
+tests/test_tracking_editor_tools.py: 12 warnings
+tests/test_tracking_editor_links.py: 2 warnings
+tests/test_tracking_edit_path.py: 1 warning
+tests/test_tracking_mask_ops.py: 1 warning
+tests/test_zstack_tracking_film.py: 1 warning
+tests/test_tracking_editor.py: 2 warnings
+tests/test_zstack_tracking_edit.py: 1 warning
+  /home/user/allwell/.claude/worktrees/r31/review/features/tracking/collect.py:249: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+    table["all_included"] = ids.map(all_in).fillna(False).astype(bool)
+
+tests/test_tracking_editor_inspector.py: 1 warning
+tests/test_tracking_editor_tools.py: 11 warnings
+tests/test_tracking_editor_links.py: 2 warnings
+tests/test_tracking_edit_path.py: 1 warning
+tests/test_tracking_mask_ops.py: 1 warning
+tests/test_zstack_tracking_film.py: 1 warning
+tests/test_tracking_editor.py: 2 warnings
+tests/test_zstack_tracking_edit.py: 1 warning
+  /home/user/allwell/.claude/worktrees/r31/review/features/tracking/collect.py:250: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+    table["any_included"] = ids.map(any_in).fillna(False).astype(bool)
+
+tests/test_tracking_fits_a_phone.py::test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sideways[upright]
+tests/test_tracking_fits_a_phone.py::test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sideways[sideways]
+tests/test_tracking_fits_a_phone.py::test_the_other_figures_keep_every_text_inside_at_a_phone_width[lineage-upright]
+tests/test_tracking_fits_a_phone.py::test_the_other_figures_keep_every_text_inside_at_a_phone_width[lineage-sideways]
+  /home/user/allwell/.claude/worktrees/r31/review/features/tracking/renderer.py:841: UserWarning: This figure was using a layout engine that is incompatible with subplots_adjust and/or tight_layout; not calling subplots_adjust.
+    fig.subplots_adjust(left=0.07, right=right, top=1 - top_in / total, bottom=bottom_in / total)
+
+tests/test_tracking_fits_a_phone.py::test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sideways[upright]
+tests/test_tracking_fits_a_phone.py::test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sideways[sideways]
+tests/test_tracking_fits_a_phone.py::test_the_other_figures_keep_every_text_inside_at_a_phone_width[lineage-upright]
+tests/test_tracking_fits_a_phone.py::test_the_other_figures_keep_every_text_inside_at_a_phone_width[lineage-sideways]
+  /home/user/allwell/.claude/worktrees/r31/review/features/tracking/renderer.py:900: UserWarning: This figure was using a layout engine that is incompatible with subplots_adjust and/or tight_layout; not calling subplots_adjust.
+    fig.subplots_adjust(top=1 - (top_in + LEGEND_ROW_IN * (rows - 1)) / total)
+
+tests/test_tracking_fits_a_phone.py: 24 warnings
+tests/test_tracking_narrow_follows_the_page.py: 1 warning
+tests/test_zstack_tracking_phone.py: 2 warnings
+  /home/user/allwell/.claude/worktrees/r31/review/features/tracking/renderer.py:197: UserWarning: This figure was using a layout engine that is incompatible with subplots_adjust and/or tight_layout; not calling subplots_adjust.
+    fig.subplots_adjust(**margins)
+
+tests/test_zstack_plane_picker.py: 4 warnings
+tests/test_zstack_converter_form.py: 7 warnings
+tests/test_zstack_converter_form_fits_a_phone.py: 1 warning
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageDataSeq|12!', b'ImageDataSeq|17!', b'ImageDataSeq|4!', b'ImageMetadataSeqLV|14!', b'ImageMetadataSeqLV|18!', b'ImageDataSeq|15!', b'ImageMetadataSeqLV|11!', b'ImageMetadataSeqLV|0!', b'ImageMetadataSeqLV|10!', b'ImageDataSeq|0!', b'ImageTextInfoLV!', b'ImageMetadataSeqLV|17!', b'ImageDataSeq|8!', b'ImageMetadataSeqLV|3!', b'ImageMetadataSeqLV|5!', b'ImageMetadataSeqLV|4!', b'ImageMetadataSeqLV|6!', b'ImageMetadataSeqLV|21!', b'ImageDataSeq|2!', b'ImageDataSeq|14!', b'ImageDataSeq|21!', b'ImageDataSeq|1!', b'ImageDataSeq|20!', b'ImageMetadataSeqLV|16!', b'ImageDataSeq|5!', b'ImageDataSeq|10!', b'ImageMetadataLV!', b'ImageMetadataSeqLV|15!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|20!', b'ImageMetadataSeqLV|8!', b'ImageMetadataSeqLV|1!', b'ImageDataSeq|7!', b'ImageDataSeq|18!', b'ImageMetadataSeqLV|19!', b'ImageDataSeq|13!', b'ImageDataSeq|19!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|9!', b'ImageMetadataSeqLV|12!', b'ImageDataSeq|16!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|13!', b'ImageDataSeq|9!', b'ImageMetadataSeqLV|7!', b'ImageDataSeq|11!', b'ImageDataSeq|6!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_every_band_spec_shows_its_state_in_the_phone_sheet.py::test_every_copy_the_sheet_builds_shows_the_state[review.features.spatial.controls]
+tests/test_spatial_controls_are_specs.py::test_summary_level_offers_its_own_choices_and_greys_the_timepoint
+  /home/user/allwell/.claude/worktrees/r31/review/features/spatial/renderer.py:743: UserWarning: No artists with labels found to put in legend.  Note that artists whose label start with an underscore are ignored when legend() is called with no argument.
+    style_legend(ax.legend(fontsize=theme.PlotType.caption, frameon=False,
+
+tests/test_zstack_spatial3d.py::test_the_no_z_mark_is_never_split_across_lines_on_a_narrow_canvas
+  /home/user/allwell/.claude/worktrees/r31/tests/test_zstack_spatial3d.py:399: UserWarning: Tight layout not applied. The left and right margins cannot be made large enough to accommodate all Axes decorations.
+    canvas.draw()
+
+tests/test_zstack_spatial3d.py::test_the_no_z_mark_is_never_split_across_lines_on_a_narrow_canvas
+  /home/user/allwell/.claude/worktrees/r31/widgets/canvas.py:81: UserWarning: Tight layout not applied. The left and right margins cannot be made large enough to accommodate all Axes decorations.
+    type(canvas)._draw_idle(canvas)
+
+tests/test_zstack_spatial3d.py::test_the_3d_note_does_not_run_into_the_axes_title_on_a_narrow_canvas
+  /home/user/allwell/.claude/worktrees/r31/widgets/canvas.py:81: UserWarning: Tight layout not applied. The bottom and top margins cannot be made large enough to accommodate all Axes decorations.
+    type(canvas)._draw_idle(canvas)
+
+tests/test_scatter_value_labels.py::test_the_per_cell_redraw_says_the_overlay_draws_nothing_here
+  /home/user/allwell/.claude/worktrees/r31/review/features/scatter/controller.py:198: UserWarning: No artists with labels found to put in legend.  Note that artists whose label start with an underscore are ignored when legend() is called with no argument.
+    _leg = ax_scatter.legend(loc='best', fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none")
+
+tests/test_zstack_nd2_convert.py::test_kept_members_hold_every_plane_in_source_order
+tests/test_zstack_nd2_convert.py::test_the_default_keeps_the_planes
+tests/test_zstack_nd2_convert.py::test_max_projection_writes_the_maximum
+tests/test_zstack_nd2_convert.py::test_the_marker_records_the_resolved_choice
+tests/test_zstack_oracle.py::test_kept_max_equals_projected[nd2]
+tests/test_zstack_oracle.py::test_a_phase_channel_does_not_follow_max
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageDataSeq|12!', b'ImageDataSeq|17!', b'ImageDataSeq|4!', b'ImageMetadataSeqLV|14!', b'ImageMetadataSeqLV|18!', b'ImageDataSeq|15!', b'ImageMetadataSeqLV|11!', b'ImageMetadataSeqLV|0!', b'ImageMetadataSeqLV|10!', b'ImageDataSeq|0!', b'ImageTextInfoLV!', b'ImageMetadataSeqLV|17!', b'ImageDataSeq|8!', b'ImageMetadataSeqLV|3!', b'ImageMetadataSeqLV|5!', b'ImageMetadataSeqLV|4!', b'ImageMetadataSeqLV|6!', b'ImageDataSeq|2!', b'ImageDataSeq|14!', b'ImageDataSeq|1!', b'ImageMetadataSeqLV|16!', b'ImageDataSeq|5!', b'ImageDataSeq|10!', b'ImageMetadataLV!', b'ImageMetadataSeqLV|15!', b'ImageMetadataSeqLV|2!', b'ImageMetadataSeqLV|8!', b'ImageMetadataSeqLV|1!', b'ImageDataSeq|7!', b'ImageDataSeq|18!', b'ImageMetadataSeqLV|19!', b'ImageDataSeq|13!', b'ImageDataSeq|19!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|9!', b'ImageMetadataSeqLV|12!', b'ImageDataSeq|16!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|13!', b'ImageDataSeq|9!', b'ImageMetadataSeqLV|7!', b'ImageDataSeq|11!', b'ImageDataSeq|6!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+tests/test_corrections_that_correct_nothing.py::test_a_mesh_that_could_not_be_estimated_says_so
+  /root/.allwell-test-venv/lib/python3.11/site-packages/numpy/lib/nanfunctions.py:1217: RuntimeWarning: All-NaN slice encountered
+    return function_base._ureduce(a, func=_nanmedian, keepdims=keepdims,
+
+tests/test_corrections_that_correct_nothing.py::test_a_mesh_that_could_not_be_estimated_says_so
+  /root/.allwell-test-venv/lib/python3.11/site-packages/numpy/lib/nanfunctions.py:1872: RuntimeWarning: Degrees of freedom <= 0 for slice.
+    var = nanvar(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+
+tests/test_corrections_that_correct_nothing.py::test_a_mesh_that_could_not_be_estimated_says_so
+  /home/user/allwell/.claude/worktrees/r31/pipeline/background.py:370: RuntimeWarning: Mean of empty slice
+    mean = np.nanmean(data, axis=2)
+
+tests/test_playground_bridge_disconnect.py::test_disconnect_on_empty_signal_is_safe
+  /home/user/allwell/.claude/worktrees/r31/tests/test_playground_bridge_disconnect.py:62: RuntimeWarning: Failed to disconnect (None) from signal "done(PyObject)".
+    sig.disconnect()
+
+tests/test_playground_bridge_disconnect.py::test_disconnect_on_empty_signal_is_safe
+  /home/user/allwell/.claude/worktrees/r31/tests/test_playground_bridge_disconnect.py:62: RuntimeWarning: Failed to disconnect (None) from signal "failed(QString)".
+    sig.disconnect()
+
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2624: UserWarning: There are no gridspecs with layoutgrids. Possibly did not call parent GridSpec with the "figure" keyword
+    fig.get_layout_engine().execute(fig)
+
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2446: UserWarning: There are no gridspecs with layoutgrids. Possibly did not call parent GridSpec with the "figure" keyword
+    engine.execute(fig)
+
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+  /home/user/allwell/.claude/worktrees/r31/widgets/canvas.py:81: UserWarning: There are no gridspecs with layoutgrids. Possibly did not call parent GridSpec with the "figure" keyword
+    type(canvas)._draw_idle(canvas)
+
+tests/test_spatial_rows_keep_their_height.py::test_four_wells_pin_the_card_to_the_rows_they_are_drawn_in
+tests/test_spatial_rows_keep_their_height.py::test_a_window_shorter_than_the_rows_scrolls_them_and_lays_nothing_out_under_its_least
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2446: UserWarning: Tight layout not applied. tight_layout cannot make Axes height small enough to accommodate all Axes decorations.
+    engine.execute(fig)
+
+tests/test_spatial_rows_keep_their_height.py::test_four_wells_pin_the_card_to_the_rows_they_are_drawn_in
+  /home/user/allwell/.claude/worktrees/r31/tests/test_spatial_rows_keep_their_height.py:67: UserWarning: Tight layout not applied. tight_layout cannot make Axes height small enough to accommodate all Axes decorations.
+    canvas.draw()
+
+tests/test_spatial_rows_keep_their_height.py::test_a_window_shorter_than_the_rows_scrolls_them_and_lays_nothing_out_under_its_least
+  /home/user/allwell/.claude/worktrees/r31/tests/test_spatial_rows_keep_their_height.py:98: UserWarning: Tight layout not applied. tight_layout cannot make Axes height small enough to accommodate all Axes decorations.
+    canvas.draw()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+--------- generated xml file: /tmp/allwell-test-reports/fast-last.xml ----------
+=========================== short test summary info ============================
+FAILED tests/test_a_double_click_leaves_no_button_down.py::test_a_window_shown_after_a_double_click_still_sees_the_pointer_arrive
+==== 1 failed, 15302 passed, 32 skipped, 228 warnings in 3216.86s (0:53:36) ====

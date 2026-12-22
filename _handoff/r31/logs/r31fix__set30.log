@@ -1,0 +1,81 @@
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-eb3fbfa98-20261221T045206Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+............                                                             [100%]
+=============================== warnings summary ===============================
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Problem-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Layers-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Display range-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-upright]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-sideways]
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2624: UserWarning: constrained_layout not applied because axes sizes collapsed to zero.  Try making figure larger or Axes decorations smaller.
+    fig.get_layout_engine().execute(fig)
+
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Problem-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Layers-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Display range-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-upright]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-sideways]
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2446: UserWarning: constrained_layout not applied because axes sizes collapsed to zero.  Try making figure larger or Axes decorations smaller.
+    engine.execute(fig)
+
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Problem-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Layers-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Display range-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-upright]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-sideways]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Nanowells / Color & split-sideways]
+  /home/user/allwell/.claude/worktrees/r31/widgets/canvas.py:81: UserWarning: constrained_layout not applied because axes sizes collapsed to zero.  Try making figure larger or Axes decorations smaller.
+    type(canvas)._draw_idle(canvas)
+
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Multivariate / Features-upright]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Multivariate / Features-sideways]
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2624: UserWarning: There are no gridspecs with layoutgrids. Possibly did not call parent GridSpec with the "figure" keyword
+    fig.get_layout_engine().execute(fig)
+
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Multivariate / Features-upright]
+tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone[Multivariate / Features-sideways]
+  /home/user/allwell/.claude/worktrees/r31/review/core/plot_style.py:2446: UserWarning: There are no gridspecs with layoutgrids. Possibly did not call parent GridSpec with the "figure" keyword
+    engine.execute(fig)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2460 passed, 22 warnings in 442.58s (0:07:22)

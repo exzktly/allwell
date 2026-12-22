@@ -1,0 +1,17 @@
+== test_review_image_flatfield test_cell_browser_tab
+EXIT 1
+      1 FAILED tests/test_review_image_flatfield.py::test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame
+      1 gate.sh: waiting for a test slot (free memory 10479 MB)
+      1 gate.sh: waiting for a test slot (free memory 10997 MB)
+      1 gate.sh: waiting for a test slot (free memory 14096 MB)
+      1 gate.sh: waiting for a test slot (free memory 14324 MB)
+      1 gate.sh: waiting for a test slot (free memory 14650 MB)
+== test_cell_browser_lut_editor test_cell_browser_plate_sync_split
+EXIT 124
+      2 gate.sh: waiting for a test slot (free memory 9740 MB)
+      1 gate.sh: waiting for a test slot (free memory 9859 MB)
+      1 gate.sh: waiting for a test slot (free memory 9862 MB)
+      1 gate.sh: waiting for a test slot (free memory 9917 MB)
+      1 gate.sh: waiting for a test slot (free memory 9950 MB)
+      1 gate.sh: waiting for a test slot (free memory 9960 MB)
+== test_cell_browser_focus_selection test_cell_browser_group_sync

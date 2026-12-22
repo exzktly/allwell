@@ -1,0 +1,14 @@
+== fast lane resume
+EXIT 1
+scripts/test.sh: resuming the fast lane: 1470 test files left unsettled (scripts/lane_status.py --lane fast --unsettled lists them)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/fast-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/fast-efeabd474-20261221T070543Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+  /home/user/allwell/.claude/worktrees/r31/tests/test_playground_bridge_disconnect.py:62: RuntimeWarning: Failed to disconnect (None) from signal "failed(QString)".
+==== 1 failed, 15302 passed, 32 skipped, 228 warnings in 3216.86s (0:53:36) ====
+== test_review_image_flatfield test_cell_browser_tab
+EXIT 0
+14 passed in 41.68s
+== test_cell_browser_lut_editor test_cell_browser_plate_sync_split
+EXIT 0
+13 passed in 59.34s

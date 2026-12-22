@@ -1,0 +1,4 @@
+== M1-strip-only-occupied:
+E   AssertionError: assert [(3, 'occupie..., 'occupied')] == [(2, 'flank')... (7, 'flank')]
+/tmp/claude-0/s/965629431244/scratchpad/r31rev2/mut/tests/test_cell_browser_tiles_compute.py:17: AssertionError: assert [(3, 'occupie..., 'occupied')] == [(2, 'flank')... (7, 'flank')]
+1 failed in 3.23s

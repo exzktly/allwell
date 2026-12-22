@@ -1,0 +1,40 @@
+gate.sh: waiting for 1 slot(s) of 4 (free memory 7704 MB)
+gate.sh: waiting for 1 slot(s) of 4 (free memory 7563 MB)
+gate.sh: waiting for 1 slot(s) of 4 (free memory 7523 MB)
+gate.sh: waiting for 1 slot(s) of 4 (free memory 6209 MB)
+gate.sh: waiting for 1 slot(s) of 4 (free memory 12604 MB)
+gate.sh: 1 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-5ba07ea78-20261221T063643Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+.........................................................FF............. [ 29%]
+........................................................................ [ 59%]
+........................................................................ [ 88%]
+...........................                                              [100%]
+=================================== FAILURES ===================================
+_ test_a_redraw_held_for_the_flat_field_keeps_the_tiles_and_says_so_then_redraws _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+tests/test_cell_browser_tile_modes.py:982: in test_a_redraw_held_for_the_flat_field_keeps_the_tiles_and_says_so_then_redraws
+    assert C.FLAT_WAITING in label and C.FLAT_FAILED in label, "the tiles shown are still raw, and the line still says so"
+E   AssertionError: the tiles shown are still raw, and the line still says so
+E   assert ('Waiting for the flat field…' in 'Showing 2 / 2 cells  ·  each tile shows the planes the cell occupies, plus one either side.  ·  The flat-field could not be built: the tiles show the raw planes.')
+E    +  where 'Waiting for the flat field…' = C.FLAT_WAITING
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+________ test_a_gaussian_page_says_what_estimating_costs_while_it_loads ________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+tests/test_cell_browser_tile_modes.py:1005: in test_a_gaussian_page_says_what_estimating_costs_while_it_loads
+    assert C.FLAT_ESTIMATING in label.text()
+E   assert "Estimating each field's flat field from the mean of its planes: about 1 s a field and channel." in "Showing 2 / 2 cells  ·  each tile shows the planes the cell occupies, plus one either side.  ·  Each plane is divided by the flat field, as on the Segmentation page's Flat-field Stage."
+E    +  where "Estimating each field's flat field from the mean of its planes: about 1 s a field and channel." = C.FLAT_ESTIMATING
+E    +  and   "Showing 2 / 2 cells  ·  each tile shows the planes the cell occupies, plus one either side.  ·  Each plane is divided by the flat field, as on the Segmentation page's Flat-field Stage." = <built-in method text of PySide6.QtWidgets.QLabel object at 0x7fadf9d5ad40>()
+E    +    where <built-in method text of PySide6.QtWidgets.QLabel object at 0x7fadf9d5ad40> = <PySide6.QtWidgets.QLabel(0x25b5d4e0) at 0x7fadf9d5ad40>.text
+----------------------------- Captured Qt messages -----------------------------
+QtWarningMsg: This plugin does not support propagateSizeHints()
+=========================== short test summary info ============================
+FAILED tests/test_cell_browser_tile_modes.py::test_a_redraw_held_for_the_flat_field_keeps_the_tiles_and_says_so_then_redraws
+FAILED tests/test_cell_browser_tile_modes.py::test_a_gaussian_page_says_what_estimating_costs_while_it_loads
+2 failed, 241 passed in 40.88s

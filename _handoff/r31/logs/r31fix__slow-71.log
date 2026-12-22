@@ -1,0 +1,177 @@
+gate.sh: waiting for 2 slot(s) of 4 (free memory 14156 MB)
+gate.sh: 2 slot(s) of 4 taken
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-efeabd474-20261221T065327Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+.E..EEEEEEEEEE                                                           [100%]
+==================================== ERRORS ====================================
+_________ ERROR at setup of test_gate_mode_toggle_reveals_gate_picker __________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-z57bqqwt'
+_____ ERROR at setup of test_cell_browser_click_navigates_to_segmentation ______
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+OSError: [Errno 28] No space left on device
+
+During handling of the above exception, another exception occurred:
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:636: in mini_dataset
+    return build_mini_dataset(tmp_path / "mini_dataset")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/fixtures/mini_dataset.py:145: in build_mini_dataset
+    with path.open("w", newline="") as fh:
+E   OSError: [Errno 28] No space left on device
+_____ ERROR at setup of test_cell_browser_click_sets_normalized_timepoint ______
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-7yc8geib'
+________ ERROR at setup of test_cell_browser_apply_filters_no_criteria _________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-3ij4ce_3'
+__________ ERROR at setup of test_compose_loads_channels_before_mask ___________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-nqaj3ybj'
+_ ERROR at setup of test_compose_widens_the_page_s_extent_to_each_channel_s_crop _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-0ihq_zv2'
+____________ ERROR at setup of test_source_segmented_control_built _____________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-bfq6yj0e'
+_________ ERROR at setup of test_flatfield_field_for_gaussian_and_none _________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-6t55vtmx'
+_ ERROR at setup of test_choosing_a_stage_updates_state_and_control_and_clears_lut _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-mpro_rsx'
+__ ERROR at setup of test_flatfield_cache_invalidated_on_dataset_caches_clear __
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-um7v5bbz'
+_ ERROR at setup of test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame _
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+/root/.allwell-test-venv/lib/python3.11/site-packages/pytestqt/plugin.py:178: in pytest_runtest_setup
+    result = yield
+             ^^^^^
+tests/conftest.py:1325: in _isolated_run_journal_index
+    state = _scratch_dir(_autouse_scratch_root, "aw_state")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:408: in _scratch_dir
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=root))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.11/tempfile.py:524: in mkdtemp
+    _os.mkdir(file, 0o700)
+E   OSError: [Errno 28] No space left on device: '/tmp/claude-0/s/965629431244/scratchpad/r31fix/bt-71/popen-gw0/autouse0/aw_state-jcaudo_b'
+=========================== short test summary info ============================
+ERROR tests/test_cell_browser_tab.py::test_gate_mode_toggle_reveals_gate_picker
+ERROR tests/test_cell_browser_tab.py::test_cell_browser_click_navigates_to_segmentation
+ERROR tests/test_cell_browser_tab.py::test_cell_browser_click_sets_normalized_timepoint
+ERROR tests/test_cell_browser_tab.py::test_cell_browser_apply_filters_no_criteria
+ERROR tests/test_cell_browser_tab.py::test_compose_loads_channels_before_mask
+ERROR tests/test_cell_browser_tab.py::test_compose_widens_the_page_s_extent_to_each_channel_s_crop
+ERROR tests/test_review_image_flatfield.py::test_source_segmented_control_built
+ERROR tests/test_review_image_flatfield.py::test_flatfield_field_for_gaussian_and_none
+ERROR tests/test_review_image_flatfield.py::test_choosing_a_stage_updates_state_and_control_and_clears_lut
+ERROR tests/test_review_image_flatfield.py::test_flatfield_cache_invalidated_on_dataset_caches_clear
+ERROR tests/test_review_image_flatfield.py::test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame
+3 passed, 11 errors in 13.68s

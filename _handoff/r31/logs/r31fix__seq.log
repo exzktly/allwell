@@ -1,0 +1,32 @@
+== fast lane selection
+EXIT 1
+scripts/test.sh: running the whole fast lane
+= 1 failed, 6463 passed, 14 skipped, 42 warnings, 28 errors in 589.86s (0:09:49) =
+== test_review_image_flatfield test_cell_browser_tab
+EXIT 1
+ERROR tests/test_review_image_flatfield.py::test_source_segmented_control_built
+ERROR tests/test_review_image_flatfield.py::test_flatfield_field_for_gaussian_and_none
+ERROR tests/test_review_image_flatfield.py::test_choosing_a_stage_updates_state_and_control_and_clears_lut
+ERROR tests/test_review_image_flatfield.py::test_flatfield_cache_invalidated_on_dataset_caches_clear
+ERROR tests/test_review_image_flatfield.py::test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame
+3 passed, 11 errors in 13.68s
+== test_cell_browser_lut_editor test_cell_browser_plate_sync_split
+EXIT 1
+ERROR tests/test_cell_browser_lut_editor.py::test_lut_editor_rows_built_and_edit_shared_lut
+ERROR tests/test_cell_browser_lut_editor.py::test_each_channel_s_brightness_is_the_range_page_and_its_buttons_reach_the_shared_lut
+ERROR tests/test_cell_browser_lut_editor.py::test_a_channel_s_colour_swatch_is_bound_to_the_staged_tint_and_reset_goes_back_to_the_default
+ERROR tests/test_cell_browser_lut_editor.py::test_an_open_brightness_page_shows_the_new_channels_when_the_dataset_s_channels_change
+ERROR tests/test_cell_browser_lut_editor.py::test_pressing_brightness_opens_it_on_the_appearance_tab
+8 passed, 5 errors in 30.59s
+== test_cell_browser_focus_selection test_cell_browser_group_sync
+EXIT 0
+4 passed in 14.02s
+== test_image_browser_tab test_show_cell_in_segmentation
+EXIT 0
+9 passed in 26.98s
+== test_saved_cells_page test_feature_removal
+EXIT 0
+39 passed in 162.73s (0:02:42)
+== test_playground test_playground_frame_source
+EXIT 0
+91 passed in 24.67s

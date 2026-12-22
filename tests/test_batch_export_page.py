@@ -42,8 +42,11 @@ def test_every_mode_is_a_title_two_cards_and_no_band(loaded_app):
         assert header is not None and header.title() == f"Batch Export · {titles[mode]}", mode
         commands = [w for w in _layout_widgets(header.layout()) if w.isVisibleTo(header)]
         assert [(b.text(), b.property("variant")) for b in commands] == [
-            ("Sync from app", "quiet"), ("Export", "primary")], mode
+            ("Sync from app", "quiet"), ("Cancel export", "quiet"), ("Export", "primary")], mode
         assert commands[-1] is panel._run_btn
+        # Cancel export sits on the line for the whole page's life but is live only while a run is (controls.NOT_RUNNING):
+        # at rest it is greyed, with its reason, so it cannot be mistaken for something to press.
+        assert commands[1] is panel._cancel_btn and not panel._cancel_btn.isEnabled(), mode
 
         groups, output = panel._split_left, panel._split_right
         assert isinstance(groups, Card) and groups.title() == "Groups", mode

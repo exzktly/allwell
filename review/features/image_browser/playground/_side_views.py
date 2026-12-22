@@ -49,6 +49,7 @@ from core.safe import swallow
 from review.core.lazy import lazy
 from review.core.side_views_load import weakly
 from review.domain import side_views as sv
+from widgets.canvas import set_hosted_visible
 
 _logger = logging.getLogger("review")
 
@@ -175,12 +176,11 @@ def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> No
     from matplotlib.figure import Figure
 
     from widgets import form_registry
-    from widgets.canvas import make_canvas
+    from widgets.canvas import make_canvas, scroll_host
 
     reg = ctx.widgets
     canvas = make_canvas(Figure(), parent)
-    canvas.hide()
-    column_layout.insertWidget(column_layout.indexOf(scroll) + 1, canvas, 1)
+    column_layout.insertWidget(column_layout.indexOf(scroll) + 1, scroll_host(canvas, parent), 1)
     reg.register(CANVAS_KEY, canvas)
 
     note = QLabel(sv.PHONE_NOTE, note_parent)
@@ -225,7 +225,7 @@ def show(ctx, on: bool) -> None:
     if canvas is None or not shiboken6.isValid(canvas):
         return
     scroll = getattr(ctx.window, "_playground_image_canvas", None)
-    canvas.setVisible(on)
+    set_hosted_visible(canvas, on)
     if scroll is not None and shiboken6.isValid(scroll):
         scroll.setVisible(not on)
     note = ctx.widgets.get_or_none(NOTE_KEY)
@@ -428,6 +428,7 @@ def sentence(ctx) -> str:
 def redraw(ctx) -> dict | None:
     """Draw the side-views figure from the tab's current image and state. Returns what the figure drew
     (``review.core.side_views_figure.draw_side_views``), ``None`` when side views are off or there is nothing to draw."""
+    from review.core.side_views_canvas import hold_readable
     from review.core.side_views_figure import draw_side_views
 
     st = ctx.state.playground
@@ -439,6 +440,7 @@ def redraw(ctx) -> dict | None:
     if made is None:
         return None
     inp, region = made
+    hold_readable(canvas, inp, region)
     drawn = draw_side_views(canvas.figure, inp, region)
     canvas.draw_idle()
     canvas._side_drawn = drawn

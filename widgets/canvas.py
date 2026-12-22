@@ -73,6 +73,35 @@ def release_min_height(canvas) -> None:
     canvas.setMinimumHeight(0)
 
 
+def scroll_host(canvas, parent: QWidget | None = None):
+    """A vertically scrolling frame that holds *canvas*, hidden, and remembered on it for :func:`set_hosted_visible`.
+
+    For a plot whose own floor (``pin_min_height``, or phone layout's height per row of axes) can be taller than the room its
+    page leaves it: a sideways phone leaves a figure 250 px of a 432 px screen, and a figure squeezed into that is drawn
+    unreadably small, while a figure held at its floor makes the page ask for more height than the screen has. In a scroll
+    area the page's least height no longer includes the figure's, the figure keeps its floor, and the rest is a scroll away.
+    It fills the room it is given, so at the desk, where the floor is lower than the room, nothing scrolls."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QScrollArea
+
+    host = QScrollArea(parent)
+    host.setWidgetResizable(True)
+    host.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    host.setWidget(canvas)
+    host.hide()
+    canvas._scroll_host = host
+    return host
+
+
+def set_hosted_visible(canvas, on: bool) -> None:
+    """Show or hide a canvas built with :func:`scroll_host` (its frame, which carries the canvas), or a bare one."""
+    host = getattr(canvas, "_scroll_host", None)
+    if host is not None and shiboken6.isValid(host):
+        host.setVisible(on)
+    else:
+        canvas.setVisible(on)
+
+
 def _draw_if_alive(canvas_ref) -> None:
     """The queued half of ``draw_idle``, skipped once the canvas is deleted."""
     canvas = canvas_ref()

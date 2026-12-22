@@ -9243,7 +9243,7 @@ that will not decode says `This field's stack could not be read.` (and is not tr
 image's size says `The stack does not match the image shown.`, and a dataset cut to planes that are not evenly spaced shows no strips and
 says `Side views need evenly spaced planes; this dataset keeps planes 3, 5, 8.` While Side views are on, Delete cell, Crop cells and
 their scope controls are greyed (`Not available while side views are shown.`); turn Side views off to use them. A dataset of 2-D images has no Side views button, and a field of
-one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why. The same views are on the
+one plane shows it disabled. On a phone only the XZ strip is drawn, and the Controls sheet says why. On a screen too short for the figure (a phone held sideways) the figure keeps a readable size and the area under the tool row scrolls up and down to reach the strip. The same views are on the
 [Playground](#playground) (the **Side views** box in the Display section), on the [track viewer](#the-track-viewer)'s film, and
 in [Batch Export](#batch-export) as a mode of its own.
 

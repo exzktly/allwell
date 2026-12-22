@@ -443,3 +443,12 @@ def test_a_person_pressing_run_test_gets_the_same_numbers(page, unit, test, own,
     overall = got["overall_test"]
     assert (f"{overall['test']}   {overall['statistic_name']}({overall['df_between']}, {overall['df_within']}) = "
             f"{overall['statistic']:.4g}   {p_phrase(overall['p'])}") in report
+
+
+def test_a_well_with_no_on_cell_is_no_sample_on_the_page_either(page):
+    page.state.cell_gating.thresh_frac_on["gfp"] = 82.0
+    got = ask(page)
+    assert [g["n"] for g in got["groups"]] == [2, 2]
+    assert got["groups"][0]["without_a_value"] == [{"well": "A02", "why": "none of its 9 counted cells at 24 h is ON"}]
+    records, groups, _pairs, _report = pressed(page, groups=TWO, test=WELCH, label="Mean (above threshold)", unit="well")
+    assert [r["p"] for r in records] == [got["comparisons"][0]["p"]] and [row[1] for row in groups] == ["2", "2"]

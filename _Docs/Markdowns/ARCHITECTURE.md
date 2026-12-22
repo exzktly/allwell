@@ -2902,7 +2902,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`), each a service with no tab, state or controller behind it.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `compare.py`), each a service with no tab, state or controller behind it.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5102,6 +5102,29 @@ quality filters, ON cutoffs (each saying whether it is All-Well's default), the 
 nanowell run its saved subsets, the active one and the Baseline. What there is none of is answered as an empty list, and
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
 not answered: that needs every well's site table.
+
+`agent.compare_groups` (`review/features/agent/compare.py`) tests named groups of wells against each other in one channel's
+mean intensity at one timepoint, with one of the Statistics page's pairwise tests (`stats.controller.test_labels("pairwise")`;
+the page's other tests are refused by name).
+
+- **The page's functions, not the page.** Samples come from `collect_group_replicates`, which `collect_group_values` reduces
+  for the page; tests, adjustment, effect sizes and the test across three or more groups are the calls `run_stats` makes.
+  Every setting is an argument (`_Settings`) and no app state is written, so there is nothing to restore after an answer, a
+  refusal or a crash. The page's groups, timepoint, unit, channel, metric and past runs neither reach the answer nor move.
+- **The cutoff is the dataset's or there is none.** A saved ON cutoff, or scatter gates that say which cells are ON, select
+  the cells of a mean or median as on the page. A channel at the app's starting cutoff has none of its own and is cut nowhere:
+  the mean is then the page's *Mean (all cells)*, the median has no counterpart there, and `fraction_on` is refused. The value
+  decides, not whether the channel has a row in `thresh_frac_on`, because building Cell Gating writes the starting value there
+  for every channel. `statistics_page_setting` names the page's Statistic that gives the same numbers.
+- **Each sample says where it came from.** `ReplicateStat.well` and `.fov` name the replicate. A well or field that gave no
+  value is listed with the reason: nothing measured then, no value in the channel, everything left out by gates and filters,
+  or no cell ON. A well whose field labels cannot be trusted is one replicate with no field name, and a note says why.
+- **What is refused.** Fewer than two groups or, in any group, fewer than two replicates (with every group's n); a well in two
+  groups; a repeated or blank group name; a name the dataset does not have. With fields as replicates a note says they are not
+  independent samples, and on a nanowell run one says the page's Subset was not applied.
+
+`tests/test_agent_compare.py` checks it against scipy on values read from the CSVs and against the page's *Run test* button;
+`tests/test_agent_compare_app.py` (slow lane) does both in the worker process, on a gated dataset and then an ungated one.
 
 `tests/test_agent_worker.py` holds the loop, the streams, the suspension and the dialogs; `tests/test_agent_describe.py`
 the description; `tests/test_agent_worker_app.py` (slow lane) the command itself on several datasets in turn.

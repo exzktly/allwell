@@ -2072,7 +2072,7 @@ class PipelineRunner:
             # Stop button may have fired during resolution. Bail before
             # launching the pipeline in that case.
             if self._stop_requested.is_set():
-                self._enqueue(("line", "[stopped] Cancelled before pipeline launch.\n"))
+                self._cancelled_before_launch()
                 return
             if resolved is None:
                 return
@@ -2146,13 +2146,22 @@ class PipelineRunner:
         problem = status.problem_for(str(opts["track"]).strip(), str(opts.get("track_model") or "general_2d"),
                                      volume=opts.get("z_handling") == "volume")
         if self._stop_requested.is_set():
-            self._enqueue(("line", "[stopped] Cancelled before pipeline launch.\n"))
+            self._cancelled_before_launch()
             return False
         if problem is not None:
             self._enqueue_error(tracking_env.refusal(problem, self._local_track_python) + "\n")
             return False
         self._enqueue(("stage", "check_done"))
         return True
+
+    def _cancelled_before_launch(self) -> None:
+        """Say that a run was stopped before there was anything to launch, and end it as stopped.
+
+        A Suspend sets the stop flag too, and is not a stop: it is left as it was, so that the queue keeps the job.
+        """
+        self._enqueue(("line", "[stopped] Cancelled before pipeline launch.\n"))
+        if not self._suspend_requested.is_set():
+            self._enqueue_stopped(where="Remote run" if self._remote is not None else "Pipeline")
 
     def _run_checked_hook(self) -> None:
         """Tell the caller the run is going ahead; its failure is logged and does not stop the run."""

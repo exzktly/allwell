@@ -346,3 +346,28 @@ def test_a_refused_start_leaves_no_callback_for_the_next_run(form, sent, tmp_pat
     assert form.start_run(form._collect_run_spec()) is None
 
     assert sent[-1][1]["on_checked"] is None and called == []
+
+
+def test_a_job_stopped_during_the_check_is_cancelled_and_the_dashboard_says_stopped(form, tmp_path, qtbot, monkeypatch):
+    from datasets.job_queue.controller import QueueBridge
+    from services.job_queue import JobSpec, JobState
+
+    python = stub.make_python(tmp_path / "track env", who={"sleep": 60})
+    tracking_local.save_python(python)
+    (tmp_path / "state").mkdir()
+    bridge = QueueBridge(state_dir=tmp_path / "state")
+    bridge.register("analyze", form)
+    bridge.queue.add(JobSpec(id="a", kind="analyze", label="a", spec=form.collect_spec()))
+    bridge.start()
+    deadline = time.monotonic() + 10.0
+    while not stub.pids(tmp_path / "track env") and time.monotonic() < deadline:
+        form._poll_log()
+        qtbot.wait(20)
+    form._runner.stop()
+    deadline = time.monotonic() + 20.0
+    while bridge.queue.get("a").state in (JobState.PENDING, JobState.RUNNING) and time.monotonic() < deadline:
+        form._poll_log()
+        qtbot.wait(20)
+
+    assert bridge.queue.get("a").state == JobState.CANCELLED
+    assert form._dashboard.headline_text() == "Cancelled — stopped"

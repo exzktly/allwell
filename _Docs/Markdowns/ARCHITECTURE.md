@@ -19445,10 +19445,12 @@ tracking install is its own bootstrap step (`install_tracking_deps` in `services
 markers, `TRACKING_IMPORTS` and a passing self-test written for the versions installed. The launch guard supplies the host's
 tracking interpreter as `--track_python`; an env that is not ready leaves the well measured and *not tracked*, its record's status `skipped`, with the reason
 *the tracking environment is not ready on this host (run Bootstrap)* (`tracking_launch.not_ready_reason`; an app run's is
-*cell tracking is not ready on this computer*). In an app run the launcher also replaces the tracking environment's folder with
-`<tracking environment>` in the step's logged lines, a failed record's reason and an exception's text
-(`tracking_launch._environment_hider`), because a traceback names files under it; the record the step writes itself is not
-rewritten.
+*cell tracking is not ready on this computer*). In an app run both the launcher and the step replace the
+tracking environment's folders with `<tracking environment>` (`tracking_launch.environment_hider`), because a traceback
+names files under them: the launcher does so in the step's logged lines, a failed record's reason and an exception's
+text, from the interpreter's path; the step does so in the reason of a field it skipped or failed and in the tracebacks
+it prints, from its own `sys.executable` (unresolved), `sys.prefix` and `sys.base_prefix`, the last being where a virtual
+environment's standard library lives. A host's or the command line's run is left as written.
 The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes the sidecar's
 `execution_options` with `track_python` blank, for a local run and a host's alike.
 

@@ -2215,6 +2215,18 @@ def _track_one_field(
     return track_field(stacks, well_timepoints, scratch=scratch, **track_kwargs)
 
 
+def _environment_hider() -> Callable[[str], str]:
+    """In an app run, what replaces this Python's folders in text that goes into a record or the log.
+
+    A field's reason is part of the dataset and the interpreter's path is a setting of this computer (the launcher's
+    :func:`pipeline.tracking_launch.environment_hider` does the same for what it records). ``sys.executable`` is not
+    resolved, so a virtual environment is found under its own folder.
+    """
+    from pipeline.tracking_launch import environment_hider
+
+    return environment_hider(sys.executable, sys.prefix, sys.base_prefix)
+
+
 def track_well(
     *,
     in_zip: Path,
@@ -2276,12 +2288,14 @@ def track_well(
         tile_max_cells=tile_max_cells, z=z, scales=scales,
     )
 
+    hide = _environment_hider()
+
+    def untracked(fov: str, status: str, reason: str) -> dict:
+        return tt.untracked_field(status, hide(reason), timepoints=listed[fov], labels_digest=digests.get(fov))
+
     def all_skipped(reason: str, weights: str | None) -> dict:
         """The well ends with no tracks: every field ``skipped`` for *reason*, and no tables on disk."""
-        entries = {
-            fov: tt.untracked_field("skipped", reason, timepoints=listed[fov], labels_digest=digests.get(fov))
-            for fov in fovs
-        }
+        entries = {fov: untracked(fov, "skipped", reason) for fov in fovs}
         record = _well_record(weights=weights, fields=entries, **shared)
         empty = tt._empty_derived()
         tt.write_well_tracks(
@@ -2340,14 +2354,12 @@ def track_well(
             return all_skipped(str(err), weights)
         except FieldSkipped as err:
             # kept as the field's reason, which the launcher puts in the run log and Review shows
-            entries[fov] = tt.untracked_field("skipped", str(err), timepoints=listed[fov], labels_digest=digest)
+            entries[fov] = untracked(fov, "skipped", str(err))
         except tt.TrackingRefused as err:
-            entries[fov] = tt.untracked_field("failed", str(err), timepoints=listed[fov], labels_digest=digest)
+            entries[fov] = untracked(fov, "failed", str(err))
         except Exception as err:  # one field's fault is its own record entry, with the traceback kept in the log
-            traceback.print_exc(file=sys.stderr)
-            entries[fov] = tt.untracked_field(
-                "failed", f"{type(err).__name__}: {err}", timepoints=listed[fov], labels_digest=digest
-            )
+            print(hide(traceback.format_exc()), end="", file=sys.stderr)
+            entries[fov] = untracked(fov, "failed", f"{type(err).__name__}: {err}")
         else:
             entries[fov] = {**entry, "labels_digest": digest}
             pieces.append(rows)
@@ -2760,8 +2772,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             pixel_size_um=args.pixel_size_um,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
-        traceback.print_exc(file=sys.stderr)
-        print(f"{type(err).__name__}: {err}", file=sys.stderr)
+        hide = _environment_hider()
+        print(hide(traceback.format_exc()), end="", file=sys.stderr)
+        print(hide(f"{type(err).__name__}: {err}"), file=sys.stderr)
         return 1
     statuses = [entry["status"] for entry in record["fields"].values()]
     print(PROGRESS_DONE.format(well=args.well, k=statuses.count("tracked"), n=len(statuses)), flush=True)

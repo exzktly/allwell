@@ -61,7 +61,7 @@ from util.well_token import canonical_well_label
 __all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
            "track_finished_well", "tracking_block", "tracking_block_from_options", "untracked_field_lines", "untracked_fields",
-           "UNTRACKED_FIELD_LINE", "not_ready_reason", "step_code_dir", "step_environ", "wells_without_tracks", "write_not_tracked_record"]
+           "UNTRACKED_FIELD_LINE", "environment_hider", "not_ready_reason", "step_code_dir", "step_environ", "wells_without_tracks", "write_not_tracked_record"]
 
 #: The key of ``pipeline_info.json`` that says what a tracked run asked for (row C11). It is the run's block and not
 #: the user's, so it is not in ``pipeline.sidecar.USER_SIDE_BLOCKS``.
@@ -343,38 +343,49 @@ _SHARED_PREFIXES = ("/usr", "/usr/local", "/opt", "/opt/homebrew", "/opt/local",
                     r"C:\Windows", r"C:\Program Files", r"C:\Program Files (x86)")
 
 
-def _environment_hider(python: str) -> Callable[[str], str]:
-    """What to run over text about the step before it is logged or recorded: in an app run, the folder of *python*'s
-    environment becomes :data:`ENVIRONMENT_STANDIN`; any other run's text is returned as it is.
+def environment_hider(python: str, *prefixes: str) -> Callable[[str], str]:
+    """What to run over text about the step before it is logged or recorded: in an app run, the folders of *python*'s
+    environment become :data:`ENVIRONMENT_STANDIN`; any other run's text is returned as it is.
 
     The interpreter's path is a setting of this computer and stays out of the dataset, and a traceback names files
     under it. The folder is taken from the path as given (symbolic links are not resolved, because a virtual
     environment's files are named under its own folder): the parent of ``bin`` or ``Scripts`` when the interpreter sits
-    in one, else its own folder. A filesystem root, the home folder, a shared prefix or a relative path is left alone.
+    in one, else its own folder. *prefixes* are further folders, each taken whole: the step gives its own
+    ``sys.prefix`` and ``sys.base_prefix``, because a virtual environment's traceback names the standard library under
+    the installation it was made from, which the launcher cannot know from the interpreter's path. A filesystem root,
+    the home folder, a shared prefix or a relative path is left alone.
     """
     def unchanged(text: str) -> str:
         return text
 
-    if not python or not _is_app_run():
+    if not _is_app_run():
         return unchanged
     paths = ntpath if _IS_WINDOWS else posixpath
-    folder = paths.dirname(python)
-    if paths.basename(folder).lower() in ("bin", "scripts"):
-        folder = paths.dirname(folder)
-    folder = folder.rstrip("/\\" if _IS_WINDOWS else "/")
+    separators = "/\\" if _IS_WINDOWS else "/"
+    folders = list(prefixes)
+    if python:
+        folder = paths.dirname(python)
+        if paths.basename(folder).lower() in ("bin", "scripts"):
+            folder = paths.dirname(folder)
+        folders.append(folder)
 
     def same(path: str) -> str:
         return paths.normcase(paths.normpath(path))
 
     shared = {same(p) for p in (*_SHARED_PREFIXES, os.path.expanduser("~"))}
-    if not paths.isabs(folder) or paths.dirname(folder) == folder or same(folder) in shared:
+    bodies = []
+    # Longest first: of a folder and one inside it, the inner one is replaced whole rather than left with its tail.
+    for folder in sorted({f.rstrip(separators) for f in folders}, key=len, reverse=True):
+        if not paths.isabs(folder) or paths.dirname(folder) == folder or same(folder) in shared:
+            continue
+        if _IS_WINDOWS:        # either slash, or the doubled backslash of a quoted path, in any letter case
+            bodies.append(r"[\\/]+".join(re.escape(part) for part in re.split(r"[\\/]", folder)))
+        else:
+            bodies.append(re.escape(folder))
+    if not bodies:
         return unchanged
-    if _IS_WINDOWS:        # either slash, or the doubled backslash of a quoted path, in any letter case
-        body = r"[\\/]+".join(re.escape(part) for part in re.split(r"[\\/]", folder))
-    else:
-        body = re.escape(folder)
     # Whole names only: an environment beside this one whose name merely starts the same is not this one.
-    pattern = re.compile(r"(?<![\w.-])" + body + r"(?![\w-]|\.\w)", re.IGNORECASE if _IS_WINDOWS else 0)
+    pattern = re.compile(r"(?<![\w.-])(?:" + "|".join(bodies) + r")(?![\w-]|\.\w)", re.IGNORECASE if _IS_WINDOWS else 0)
     return lambda text: pattern.sub(ENVIRONMENT_STANDIN, text)
 
 
@@ -391,7 +402,7 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
     from util.foreign_python import no_window_kwargs
 
     tail: deque[str] = deque(maxlen=TAIL_LINES)
-    hide = _environment_hider(argv[0])
+    hide = environment_hider(argv[0])
     proc = subprocess.Popen(argv, cwd=step_code_dir(), env=step_environ(python=argv[0]), stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                             **no_window_kwargs())
@@ -557,7 +568,7 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             try:
                 code, tail, suspended = _run_step(argv, log)
             except OSError as exc:
-                text = _environment_hider(python)(_exception_text(exc, python))
+                text = environment_hider(python)(_exception_text(exc, python))
                 return _fail(well, tracks_dir, text, text, log)
         if suspended:
             # Suspension is decided before failure. The step's files may be half written, and a record that is not
@@ -578,7 +589,7 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             reason = f"exit code {code}: " + " | ".join(tail) if tail else f"exit code {code}"
         return _fail(well, tracks_dir, reason, last_line, log)
     except Exception as exc:        # the launcher must never stop a measured well being sealed
-        text = _environment_hider(python)(f"{type(exc).__name__}: {_exception_text(exc, python)}")
+        text = environment_hider(python)(f"{type(exc).__name__}: {_exception_text(exc, python)}")
         return _fail(well, tracks_dir, text, text, log)
 
 

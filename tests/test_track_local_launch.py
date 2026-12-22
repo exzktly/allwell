@@ -406,7 +406,7 @@ def test_only_the_environment_s_own_folder_is_replaced(monkeypatch, python, text
     monkeypatch.setenv(APP, "4321")
     monkeypatch.setenv("HOME", "/home/someone")
     monkeypatch.setattr(tl, "_IS_WINDOWS", False)
-    assert tl._environment_hider(python)(text) == hidden
+    assert tl.environment_hider(python)(text) == hidden
 
 
 @pytest.mark.parametrize("python, text, hidden", [
@@ -423,7 +423,16 @@ def test_a_windows_folder_is_matched_with_either_slash(monkeypatch, python, text
     monkeypatch.setenv(APP, "4321")
     monkeypatch.setenv("HOME", r"C:\Users\someone")
     monkeypatch.setattr(tl, "_IS_WINDOWS", True)
-    assert tl._environment_hider(python)(text) == hidden
+    assert tl.environment_hider(python)(text) == hidden
+
+
+def test_a_folder_given_beside_the_interpreter_is_replaced_whole_and_shared_ones_are_not(monkeypatch):
+    """The step's ``sys.prefix`` and ``sys.base_prefix``: a folder inside another is not left with its tail."""
+    monkeypatch.setenv(APP, "4321")
+    monkeypatch.setattr(tl, "_IS_WINDOWS", False)
+    hide = tl.environment_hider("/e/base/envs/track/bin/python", "/e/base", "/usr", "", "rel/env", "/")
+    assert hide("/e/base/envs/track/lib/a.py /e/base/lib/os.py /usr/lib/b.py rel/env/c.py") == \
+        "<tracking environment>/lib/a.py <tracking environment>/lib/os.py /usr/lib/b.py rel/env/c.py"
 
 
 def test_a_linked_interpreter_is_not_followed_to_its_target(tmp_path, monkeypatch):
@@ -434,4 +443,4 @@ def test_a_linked_interpreter_is_not_followed_to_its_target(tmp_path, monkeypatc
     (tmp_path / "venv" / "bin").mkdir(parents=True)
     link = tmp_path / "venv" / "bin" / "python"
     link.symlink_to(tmp_path / "base" / "bin" / "python")
-    assert tl._environment_hider(str(link))(f"{tmp_path}/venv/lib/a.py") == "<tracking environment>/lib/a.py"
+    assert tl.environment_hider(str(link))(f"{tmp_path}/venv/lib/a.py") == "<tracking environment>/lib/a.py"

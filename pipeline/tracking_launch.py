@@ -5,8 +5,14 @@
 (:mod:`pipeline.tracking`), run in **its own process** under the interpreter ``options["python"]`` names, because the
 environment that segmented the plate need not be one that can import Trackastra (a StarDist run's TensorFlow pins
 ``typing-extensions`` below what Trackastra needs). So this module is only a launcher: it imports neither Torch,
-Trackastra, pandas nor :mod:`pipeline.track_tables`, and it imports ``subprocess`` (which on POSIX imports ``fcntl``)
-only once a well is actually to be tracked, so a run without tracking pays for none of it.
+Trackastra, pandas nor :mod:`pipeline.track_tables`, and it imports ``subprocess`` (which on POSIX imports ``fcntl``,
+and which :mod:`util.foreign_python` imports too) only once a well is actually to be tracked, so a run without tracking
+pays for none of it.
+
+The step is started one of two ways. In an *app run* (:data:`pipeline.suspend.PARENT_ENV` is set: the app on this
+computer started the pipeline) it gets an environment with nothing in it that points at the app's own Python
+(:func:`step_environ`), and what the log says names the Analyze form. Any other run, a remote host's or the command
+line's, gets this process's environment and is told to run Bootstrap.
 
 What it returns is a status the caller acts on, never an exception: tracking is an add-on to a measurement that is
 already complete, so nothing that goes wrong here may stop the well being sealed.
@@ -36,7 +42,9 @@ from __future__ import annotations
 import glob
 import json
 import logging
+import ntpath
 import os
+import sys
 import threading
 from collections import deque
 from collections.abc import Collection, Iterable
@@ -51,16 +59,16 @@ from util.well_token import canonical_well_label
 __all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
            "track_finished_well", "tracking_block", "tracking_block_from_options", "untracked_field_lines", "untracked_fields",
-           "UNTRACKED_FIELD_LINE", "wells_without_tracks", "write_not_tracked_record"]
+           "UNTRACKED_FIELD_LINE", "not_ready_reason", "step_code_dir", "step_environ", "wells_without_tracks", "write_not_tracked_record"]
 
 #: The key of ``pipeline_info.json`` that says what a tracked run asked for (row C11). It is the run's block and not
 #: the user's, so it is not in ``pipeline.sidecar.USER_SIDE_BLOCKS``.
 TRACKING_BLOCK = "tracking"
 TRACKING_BLOCK_FORMAT_VERSION = 1
 
-#: The folder that holds ``process_microscopy.py`` and the ``pipeline`` package. It is the working directory and the
-#: head of ``PYTHONPATH`` for the step, which is what makes ``-m pipeline.tracking`` importable on a host where the
-#: pipeline itself was started by path.
+#: The folder that holds ``process_microscopy.py`` and the ``pipeline`` package. :func:`step_code_dir` gives the step this
+#: folder as its working directory and the head of ``PYTHONPATH``, which is what makes ``-m pipeline.tracking`` importable
+#: on a host where the pipeline itself was started by path; a frozen app has a folder of its own for that.
 CODE_DIR = Path(__file__).resolve().parent.parent
 
 #: How much of the step's output a failure carries into the record's reason, and how long each line may be.
@@ -75,8 +83,8 @@ EXIT_UNAVAILABLE = 3
 #: import pandas.
 RECORD_FORMAT_VERSION = 2
 
-#: Why a well is not tracked when the host has no tracking interpreter (row D2).
-NOT_READY_REASON = "the tracking environment is not ready on this host (run Bootstrap)"
+#: Whether the conda folders a Windows Python loads its libraries from must be put on the step's ``PATH``.
+_IS_WINDOWS = os.name == "nt"
 
 #: Set for the step to the pid of the process that launched it. A launcher killed outright (the OOM killer picks
 #: the largest worker) cannot stop its step, so the step watches for its parent to change and ends itself. A parent
@@ -242,13 +250,68 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
     return argv
 
 
-def _step_env() -> dict[str, str]:
-    env = dict(os.environ)
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(CODE_DIR) + (os.pathsep + existing if existing else "")
+def _is_app_run(environ=None) -> bool:
+    return suspend.PARENT_ENV in (os.environ if environ is None else environ)
+
+
+def step_code_dir() -> Path:
+    """The folder the step is started in and imports ``pipeline`` and ``util`` from.
+
+    A frozen app ships those two packages a second time, alone, under ``tracking_code`` (``all_well.spec``): its bundle
+    also holds third-party packages, which would shadow the tracking environment's own if the step could see them.
+    """
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        folder = Path(bundle) / "tracking_code"
+        if folder.is_dir():
+            return folder
+    return CODE_DIR
+
+
+def _add_conda_folders(env: dict[str, str], python: str) -> None:
+    """Put a Windows conda environment's folders on ``PATH``: a conda Python that was not activated may otherwise fail
+    to load its SSL library. The paths and separators are Windows' whatever this runs on."""
+    folder = ntpath.dirname(python)
+    if not folder or not os.path.isdir(os.path.join(folder, "conda-meta")):
+        return
+    added = [folder, ntpath.join(folder, "Library", "bin"), ntpath.join(folder, "Scripts")]
+    existing = env.get("PATH")
+    env["PATH"] = ";".join(added + ([existing] if existing else []))
+
+
+def step_environ(environ=None, *, python: str = "", app_run: bool | None = None) -> dict[str, str]:
+    """The environment the step, or any other Python run for tracking, is started with.
+
+    *environ* is ``os.environ`` when not given, and *app_run* says whether :data:`pipeline.suspend.PARENT_ENV` is set in
+    it. An app run's child sees All-Well's ``ALLWELL_*`` settings and nothing that points at the app's interpreter,
+    Qt or bundled libraries, imports All-Well from :func:`step_code_dir` alone (and no package from the user's own
+    site folder), and writes no bytecode into it. *python* is the interpreter to be started, used on Windows to find its
+    conda folders. Any other run inherits this process's environment with :func:`step_code_dir` first on ``PYTHONPATH``.
+    """
+    environ = os.environ if environ is None else environ
+    if app_run is None:
+        app_run = _is_app_run(environ)
+    if app_run:
+        from util.foreign_python import child_environment
+
+        env = child_environment(environ, keep_allwell=True)
+        env["PYTHONPATH"] = str(step_code_dir())
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env.setdefault(suspend.PARENT_ENV, str(os.getpid()))
+        if _IS_WINDOWS:
+            _add_conda_folders(env, python)
+    else:
+        env = dict(environ)
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = str(step_code_dir()) + (os.pathsep + existing if existing else "")
     env["PYTHONUNBUFFERED"] = "1"
     env[PARENT_PID_ENV] = str(os.getpid())      # the step ends itself when this process is gone (`pipeline.tracking`)
     return env
+
+
+def _step_env() -> dict[str, str]:
+    return step_environ()
 
 
 #: How often a running step is checked for a suspend request, and how long it is given to leave after SIGTERM.
@@ -280,9 +343,12 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
     """
     import subprocess
 
+    from util.foreign_python import no_window_kwargs
+
     tail: deque[str] = deque(maxlen=TAIL_LINES)
-    proc = subprocess.Popen(argv, cwd=CODE_DIR, env=_step_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(argv, cwd=step_code_dir(), env=step_environ(python=argv[0]), stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                            **no_window_kwargs())
 
     def _read() -> None:
         for raw in proc.stdout:
@@ -333,17 +399,41 @@ def _fail(well: str, tracks_dir: Path, reason: str, last_line: str, log: logging
         write_not_tracked_record(tracks_dir, well, status="failed", reason=reason)
     except Exception:
         swallowed(f"writing the not-tracked record of well {well}", level=logging.WARNING, logger=log)
-    log.warning("Well %s: tracking failed (%s). Measurements are complete.", well, last_line)
+    log.warning("Well %s: tracking failed (%s). Measurements are complete.", well, last_line or _first_line(reason))
     return "failed"
+
+
+def _exception_text(exc: BaseException, python: str) -> str:
+    """``str(exc)``, but without the interpreter's path: an ``OSError`` that names it says only what went wrong.
+
+    The result goes into the well's record, which is part of the dataset, and the interpreter is this computer's.
+    """
+    if isinstance(exc, OSError) and exc.strerror and python:
+        named = {os.path.normpath(str(n)) for n in (exc.filename, exc.filename2) if n}
+        if os.path.normpath(python) in named:
+            return exc.strerror
+    return str(exc)
+
+
+def not_ready_reason() -> str:
+    """Why a well is not tracked when there is no usable tracking interpreter (row D2), for this kind of run."""
+    if _is_app_run():
+        return "cell tracking is not ready on this computer"
+    return "the tracking environment is not ready on this host (run Bootstrap)"
 
 
 def _skip(well: str, tracks_dir: Path, last_line: str, log: logging.Logger) -> str:
     global _warned_unavailable
     if not _warned_unavailable:
         _warned_unavailable = True
-        log.warning("Tracking is not available on this host: wells are measured and not tracked. "
-                    "Run Bootstrap from Analyze, Remotes.")
-    log.info("Well %s: not tracked (%s).", well, last_line or "the tracking environment is not ready")
+        if _is_app_run():
+            log.warning("Tracking is not available on this computer: wells are measured and not tracked. "
+                        "Set it up under Track cells on the Analyze form.")
+        else:
+            log.warning("Tracking is not available on this host: wells are measured and not tracked. "
+                        "Run Bootstrap from Analyze, Remotes.")
+    fallback = not_ready_reason() if _is_app_run() else "the tracking environment is not ready"
+    log.info("Well %s: not tracked (%s).", well, last_line or fallback)
     return "skipped"
 
 
@@ -405,12 +495,13 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
         return "off"
     tracks_dir = Path(output_dir) / "tracks"
     last_line = ""
+    python = ""
     try:
         python = str(options.get("python") or "")
         if not python or not Path(python).is_file():
             # The host's tracking environment is not ready (row D2's rule): nothing is spawned, the well is measured
             # and marked not tracked.
-            write_not_tracked_record(tracks_dir, well, status="skipped", reason=NOT_READY_REASON)
+            write_not_tracked_record(tracks_dir, well, status="skipped", reason=not_ready_reason())
             return _skip(well, tracks_dir, "", log)
         argv = _step_argv(well=well, in_zip=in_zip, out_zip=out_zip, tracks_dir=tracks_dir, options=options)
         lock = exclusive_file_lock(tracking_lock_path(output_dir), give_up=lambda: suspend.is_suspended())
@@ -420,7 +511,8 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             try:
                 code, tail, suspended = _run_step(argv, log)
             except OSError as exc:
-                return _fail(well, tracks_dir, str(exc), str(exc), log)
+                text = _exception_text(exc, python)
+                return _fail(well, tracks_dir, text, text, log)
         if suspended:
             # Suspension is decided before failure. The step's files may be half written, and a record that is not
             # there cannot be mistaken for a finished well's, so none is kept; the caller leaves the well unsealed.
@@ -437,10 +529,10 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
         if code in (0, EXIT_UNAVAILABLE):
             reason = f"exit code {code}: the step left no record (<well>_record.json) that reads as a JSON object"
         else:
-            reason = f"exit code {code}: " + " | ".join(tail)
+            reason = f"exit code {code}: " + " | ".join(tail) if tail else f"exit code {code}"
         return _fail(well, tracks_dir, reason, last_line, log)
     except Exception as exc:        # the launcher must never stop a measured well being sealed
-        text = f"{type(exc).__name__}: {exc}"
+        text = f"{type(exc).__name__}: {_exception_text(exc, python)}"
         return _fail(well, tracks_dir, text, text, log)
 
 

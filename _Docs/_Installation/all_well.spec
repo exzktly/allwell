@@ -129,17 +129,18 @@ _BUNDLE_BASENAME = bundle_name(APP_VERSION, _PROFILE)
 _DISPLAY_NAME = f"All Well {APP_VERSION}" + (f" ({_PROFILE})" if _profile_active else "")
 
 
-def _pkg_datas(pkg_root: Path, dest: str, exclude_repo_dirs: list) -> list:
+def _pkg_datas(pkg_root: Path, dest: str, exclude_repo_dirs: list, *, repo_dir: str = "") -> list:
     """Per-file data tuples for *pkg_root* → *dest*, omitting excluded dirs.
 
     Excludes are repo-relative (e.g. ``review/features/stats``); any file
     under one is dropped, so a profiled-out feature's source never lands in the
-    bundle. __pycache__ is always skipped."""
+    bundle. __pycache__ is always skipped. *repo_dir* is the package's path in
+    the repository when *dest* is not it."""
     out: list = []
     for f in pkg_root.rglob("*"):
         if not f.is_file() or "__pycache__" in f.parts:
             continue
-        repo_rel = f"{dest}/{f.relative_to(pkg_root).as_posix()}"
+        repo_rel = f"{repo_dir or dest}/{f.relative_to(pkg_root).as_posix()}"
         if path_is_excluded(repo_rel, exclude_repo_dirs):
             continue
         out.append((str(f), str(Path(dest) / f.relative_to(pkg_root).parent)))
@@ -206,6 +207,15 @@ for _pkg in ("review", "widgets", "ui", "services", "pipeline", "util",
         sibling_scripts += _pkg_datas(_pkg_path, _pkg, _excluded_repo_dirs)
     else:
         sibling_scripts.append((str(_pkg_path), _pkg))
+
+# The tracking step on this computer runs in another Python, whose ``PYTHONPATH``
+# and working directory must hold All-Well's code and nothing else: the bundle
+# root also holds third-party packages, which would shadow that environment's
+# own. So the two packages the step imports are shipped a second time, alone,
+# under ``tracking_code`` (``pipeline.tracking_launch.step_code_dir``).
+for _step_pkg in ("pipeline", "util"):
+    sibling_scripts += _pkg_datas(_parent / _step_pkg, f"tracking_code/{_step_pkg}", _excluded_repo_dirs,
+                                  repo_dir=_step_pkg)
 
 # matplotlib ships fonts, styles, and mpl-data at runtime
 mpl_data = (str(pkg_dir("matplotlib") / "mpl-data"), "matplotlib/mpl-data")

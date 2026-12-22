@@ -30,7 +30,7 @@ own words.
 **A load is finished before it is answered.** This loop blocks on its input, so Qt's event loop does not run between
 requests. A load that has gates to apply hands them to a thread and returns: measured on the mini dataset with a slow
 pass, the rows were still ungated then (18 of 18 cells against 12 once applied) and every plot was held until the
-thread's last signal was delivered. :func:`settle` runs the event loop until nothing is owed.
+thread's last signal was delivered. ``review/core/headless_session.settle`` runs the event loop until nothing is owed.
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ from __future__ import annotations
 import logging
 import os
 import sys
-import time
 import traceback
 from collections.abc import Callable
 from pathlib import Path
@@ -50,8 +49,6 @@ _logger = logging.getLogger("allwell.agent")
 NO_DATASET = "No dataset is open. Call open_dataset first."
 #: The worker's folder inside the app's state folder.
 STATE_SUBDIR = "agent"
-#: How long a load's background work may take before the open is given up as failed.
-SETTLE_LIMIT_S = 600.0
 
 
 class DialogRefused(Refused):
@@ -143,50 +140,6 @@ def build_app():
     return ReviewApp()
 
 
-def _pump() -> None:
-    from PySide6.QtCore import QEvent
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.processEvents()
-    # Deletions wait for an event loop that ``exec`` started, which here never comes. Left waiting, each open kept about
-    # 1.1 MB for good; carried out, 0.1.
-    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-
-
-def settle(ctx, limit_s: float = SETTLE_LIMIT_S) -> None:
-    """Run the event loop until no gating pass, background job or background read is owed. See the module docstring."""
-    from review.core import background_read, idle_memory, progress_jobs
-
-    def owed() -> bool:
-        reads = ctx.runtime.reads.jobs or {}
-        return (idle_memory.busy(ctx) or progress_jobs.frames_busy(ctx)
-                or any(background_read.running(ctx, key) for key in reads))
-
-    deadline = time.monotonic() + limit_s
-    _pump()
-    while owed():
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"All-Well was still working on the dataset after {limit_s:g} s.")
-        time.sleep(0.01)
-        _pump()
-
-
-def forget_view(ctx) -> None:
-    """Put every view setting back to the app's own before another dataset opens.
-
-    A load clears what belongs to the dataset (gates, cutoffs, groups, subset) but keeps how the person likes to look at
-    data, the replicate unit and the metric among it, unless the new dataset saved its own. In a window that is a
-    preference; here it would make an answer about one dataset depend on which was opened before it.
-    """
-    from review.persistence.reset_scopes import reset_view
-
-    reset_view(ctx)
-    channel = ctx.state.channel
-    fresh = type(channel)()
-    channel.active_channel, channel.active_metric = fresh.active_channel, fresh.active_metric
-    channel.sync_val_col()
-
-
 # ── the requests ─────────────────────────────────────────────────────────────
 class Worker:
     """The app, once it is needed, and the one dataset it has open."""
@@ -209,6 +162,8 @@ class Worker:
         """What the ``agent.*`` *service* answers about the open dataset."""
         if not self.is_open:
             raise Refused(NO_DATASET)
+        from review.core.headless_session import settle
+
         ctx = self.app._ctx
         settle(ctx)
         try:
@@ -236,6 +191,7 @@ class Worker:
 
     def _load(self, path: Path, data_dir: Path) -> None:
         from allwell_report import suspended_roots
+        from review.core.headless_session import forget_view, settle
 
         ctx = self.app._ctx
         suspension = ctx.persistence.writes_suspended(*suspended_roots(path))

@@ -167,6 +167,8 @@ sibling_scripts = [
     # The headless report's entry point, run in the frozen app through the
     # launcher's --run-report dispatch.
     (str(_parent / "allwell_report.py"),        "."),
+    # The agent worker's entry point.
+    (str(_parent / "allwell_agent.py"),         "."),
     (str(_parent / "version.py"),               "."),
     # Remote (SLURM/SSH) execution uploads the files in
     # services.remote_runner._REQUIRED_REMOTE_FILES to the worker; that list
@@ -199,7 +201,7 @@ sibling_scripts = [
 # whole.
 for _pkg in ("review", "widgets", "ui", "services", "pipeline", "util",
              "startup", "core", "domain",
-             "analyze", "datasets"):
+             "analyze", "datasets", "agent"):
     _pkg_path = _parent / _pkg
     if not _pkg_path.is_dir():
         continue

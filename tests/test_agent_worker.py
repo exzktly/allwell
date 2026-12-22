@@ -17,6 +17,7 @@ import pytest
 
 import allwell_agent as A
 from agent import protocol as P
+from review.core import headless_session
 from review.persistence import _io
 from tests._agent_worker import AgentProcess
 from tests._repo_scan import REPO_ROOT
@@ -63,8 +64,8 @@ class _App:
 
 @pytest.fixture
 def app(monkeypatch):
-    monkeypatch.setattr(A, "settle", lambda ctx: None)
-    monkeypatch.setattr(A, "forget_view", lambda ctx: None)
+    monkeypatch.setattr(headless_session, "settle", lambda ctx: None)
+    monkeypatch.setattr(headless_session, "forget_view", lambda ctx: None)
     yield (built := _App())
     # A worker holds its suspension until its process ends; this process has other tests to run.
     with _io._suspend_lock:
@@ -275,3 +276,38 @@ def test_no_call_that_waits_for_a_person_is_left_waiting():
     assert said["QFileDialog.getOpenFileName"] == "A title"
     assert (said["box"], said["dialog"]) == ("Import: Replace the groups?", "Pick a name")
     assert said["menu"] == "All-Well asked a question only a person can answer."
+
+
+# ── finishing a load (review/core/headless_session.py) ───────────────────────
+@pytest.mark.parametrize("owes", ["busy", "frames_busy", "running"])
+def test_settle_waits_for_each_kind_of_work(qtbot, monkeypatch, owes):
+    from review.core import background_read, idle_memory, progress_jobs
+
+    left = [3]
+
+    def owed(*_a):
+        left[0] -= 1
+        return left[0] >= 0
+
+    for module, name in ((idle_memory, "busy"), (progress_jobs, "frames_busy"), (background_read, "running")):
+        monkeypatch.setattr(module, name, owed if name == owes else lambda *_a: False)
+    ctx = SimpleNamespace(runtime=SimpleNamespace(reads=SimpleNamespace(jobs={"plot": object()})))
+    headless_session.settle(ctx)
+    assert left[0] < 0
+    left[0] = 10**9
+    with pytest.raises(TimeoutError, match=r"still working on the dataset after 0\.05 s"):
+        headless_session.settle(ctx, limit_s=0.05)
+
+
+def test_settle_carries_out_deferred_deletions(qtbot, monkeypatch):
+    from PySide6.QtCore import QObject
+
+    from review.core import idle_memory, progress_jobs
+
+    monkeypatch.setattr(idle_memory, "busy", lambda ctx: False)
+    monkeypatch.setattr(progress_jobs, "frames_busy", lambda ctx: False)
+    gone, doomed = [], QObject()
+    doomed.destroyed.connect(lambda *_: gone.append(True))
+    doomed.deleteLater()
+    headless_session.settle(SimpleNamespace(runtime=SimpleNamespace(reads=SimpleNamespace(jobs=None))))
+    assert gone == [True]

@@ -2900,6 +2900,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`), each a service with no tab, state or controller behind it.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5074,7 +5075,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   program the app starts cannot swallow a request.
 - **Finishing a load.** The loop blocks on its input, so Qt's event loop does not run between requests, and
   `_load_path` returns while a gating pass it started is still on its thread: the rows are ungated and every plot is held
-  (`core/plot_hold.py`) until that thread's last signal is delivered. `settle` runs the event loop until
+  (`core/plot_hold.py`) until that thread's last signal is delivered. `settle` (`review/core/headless_session.py`) runs the event loop until
   `idle_memory.busy`, `progress_jobs.frames_busy` and every background read are done. A pass that failed
   (`GatingWorker.error`) fails the open, since the rows would then be ungated under a description naming the gates. It
   also carries out Qt's deferred deletions, which wait for an event loop that never starts.
@@ -5084,7 +5085,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
-  metric are among them. `forget_view` puts the whole view tier back (`reset_scopes.reset_view`) before each open.
+  metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
 - **No dialog can hold it up.** `refuse_dialogs` replaces every call that waits for a person with one that raises
   `DialogRefused`, a `Refused` carrying the dialog's title and text, so a folder with no tables is answered in the
   loader's own words. A failed open leaves no dataset open and says so.

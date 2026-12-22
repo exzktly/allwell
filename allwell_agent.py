@@ -1,0 +1,295 @@
+"""The headless worker an AI agent works through: it opens a dataset and answers questions about it.
+
+    python allwell_agent.py
+
+It reads one request per line on standard input and writes one reply per line on standard output (``agent/protocol.py``),
+until the input ends or it is asked to shut down. A person's MCP configuration names it; the MCP server
+(``agent/mcp_server``) starts it. It is an entry point beside ``allwell_report.py`` for the same reason: it constructs
+the Review pane, which nothing inside ``review/`` may do.
+
+**Adding a method** is one line in :data:`METHODS_HERE`. A question about the open dataset names its ``agent.*`` service
+(``features/registry.py``); anything else is a function here. A service this build does not have is left out of ``hello``
+and refused by name.
+
+**Standard output belongs to the protocol.** :func:`claim_streams` runs before the app is imported: it keeps the real
+output for replies and points descriptor 1 at standard error, so nothing printed from Python or C++ can land inside a
+reply. Standard input is kept the same way, so a program the app starts cannot swallow a request.
+
+**The dataset is not changed.** A write suspension over it (``allwell_report.suspended_roots``) is held from before the
+load until another dataset is open. ``WritesSuspended`` meets every save of analysis state; only the ``.aw_parquet``
+read cache is added.
+
+**The person's running app is not disturbed.** The worker keeps its own state folder inside the app's
+(:func:`use_own_state_folder`): sharing it would truncate the boot log of a window that is open, and would put every
+dataset an agent looks at into the person's recent list.
+
+**No dialog can hold it up.** Offscreen, a message box waits for a click that never comes. Every call that would open one
+raises :class:`DialogRefused` instead, carrying what the dialog says, so opening the wrong folder answers in the app's
+own words.
+
+**A load is finished before it is answered.** This loop blocks on its input, so Qt's event loop does not run between
+requests. A load that has gates to apply hands them to a thread and returns: measured on the mini dataset with a slow
+pass, the rows were still ungated then (18 of 18 cells against 12 once applied) and every plot was held until the
+thread's last signal was delivered. ``review/core/headless_session.settle`` runs the event loop until nothing is owed.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import traceback
+from collections.abc import Callable
+from pathlib import Path
+
+from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
+
+_logger = logging.getLogger("allwell.agent")
+
+NO_DATASET = "No dataset is open. Call open_dataset first."
+#: The worker's folder inside the app's state folder.
+STATE_SUBDIR = "agent"
+
+
+class DialogRefused(Refused):
+    """The app wanted to ask or tell a person something, and there is nobody to answer."""
+
+
+# ── the process ──────────────────────────────────────────────────────────────
+def claim_streams() -> tuple:
+    """``(requests, replies)`` over the real standard input and output, which nothing else in this process then holds."""
+    sys.stdout.flush()
+    requests = open(os.dup(0), encoding="utf-8", errors="replace")
+    replies = open(os.dup(1), "w", encoding="utf-8", newline="\n")
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    os.dup2(2, 1)
+    return requests, replies
+
+
+def use_own_state_folder() -> None:
+    """Keep this process's logs, settings and caches in a folder of its own, starting from the person's settings."""
+    import shutil
+
+    from util.aw_safe import swallow
+    from util.state_dir import SETTINGS_NAME, STATE_DIR_ENV, gui_state_dir
+
+    shared = gui_state_dir()
+    own = shared / STATE_SUBDIR
+    own.mkdir(parents=True, exist_ok=True)
+    if (shared / SETTINGS_NAME).is_file():
+        with swallow("copying the app's settings for the agent worker"):
+            shutil.copyfile(shared / SETTINGS_NAME, own / SETTINGS_NAME)
+    os.environ[STATE_DIR_ENV] = str(own)
+
+
+def _dialog(title: object, text: object) -> DialogRefused:
+    words = [" ".join(str(part).split()) for part in (title, text) if part]
+    return DialogRefused(": ".join(words) or "All-Well asked a question only a person can answer.")
+
+
+def refuse_dialogs() -> None:
+    """Make every call that would wait for a person raise :class:`DialogRefused` with what it was about to show.
+
+    ``QMenu.exec`` cannot be replaced from Python; every menu goes through ``widgets.menu_exec``, which can. A dialog run
+    through ``open`` or ``show`` does not wait, and is left alone.
+    """
+    from PySide6.QtWidgets import QColorDialog, QDialog, QFileDialog, QFontDialog, QInputDialog, QMessageBox
+
+    from widgets import menu_exec
+
+    def said(_parent=None, title="", text="", *_args, **_kwargs):
+        raise _dialog(title, text)
+
+    def asked(*args, **_kwargs):
+        # A picker's title is its first text argument, wherever the call puts it; a dialog object carries its own.
+        own = args[0] if args and isinstance(args[0], QDialog) else None
+        if own is not None:
+            raise _dialog(own.windowTitle(), own.text() if isinstance(own, QMessageBox) else "")
+        raise _dialog(next((a for a in args if isinstance(a, str)), ""), "")
+
+    for name in ("question", "warning", "information", "critical", "about", "aboutQt"):
+        setattr(QMessageBox, name, staticmethod(said))
+    for cls, names in ((QInputDialog, ("getText", "getInt", "getDouble", "getItem", "getMultiLineText")),
+                       (QFileDialog, ("getOpenFileName", "getOpenFileNames", "getSaveFileName", "getExistingDirectory")),
+                       (QColorDialog, ("getColor",)), (QFontDialog, ("getFont",))):
+        for name in names:
+            setattr(cls, name, staticmethod(asked))
+    QDialog.exec = QDialog.exec_ = asked
+    menu_exec.exec_menu = asked
+
+
+def build_app():
+    """The Review pane, offscreen, drawing with the fonts, sizes and palette the desktop app draws with."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    use_own_state_folder()
+    from startup import mpl_bootstrap, mpl_rc
+
+    mpl_bootstrap.configure()
+    mpl_rc.pin()
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from ui.palette_setting import apply_startup_palette
+
+    apply_startup_palette()
+    refuse_dialogs()
+    from review.runtime_app import ReviewApp
+
+    return ReviewApp()
+
+
+# ── the requests ─────────────────────────────────────────────────────────────
+class Worker:
+    """The app, once it is needed, and the one dataset it has open."""
+
+    def __init__(self, build: Callable = build_app) -> None:
+        self._build = build
+        self._app = None
+        #: The write suspensions held: the open dataset's, and during an open the incoming one's as well.
+        self._suspensions: list = []
+        self.is_open = False
+        self.stopping = False
+
+    @property
+    def app(self):
+        if self._app is None:
+            self._app = self._build()
+        return self._app
+
+    def ask(self, service: str, params) -> dict:
+        """What the ``agent.*`` *service* answers about the open dataset."""
+        if not self.is_open:
+            raise Refused(NO_DATASET)
+        from review.core.headless_session import settle
+
+        ctx = self.app._ctx
+        settle(ctx)
+        try:
+            return ctx.features.query(service, ctx, params)
+        finally:
+            ctx.persistence.flush_all()
+
+    def open_dataset(self, params) -> dict:
+        """Open ``params.path`` in place of whatever is open, and describe it."""
+        # Whatever happens from here, the previous dataset is not the answer to a later question.
+        self.is_open = False
+        path = Path(params.path).expanduser().resolve()
+        if not path.is_dir():
+            raise Refused(f"{path} is not a folder.")
+        from review.data.dataset_layout import resolve
+        from util.zip_append import refuse_if_pending
+
+        layout = resolve(path)
+        # The load would undo an addition a crash left half done, which rewrites the person's image archives.
+        for folder in {layout.in_dir, path / "in"} - {None}:
+            refuse_if_pending(folder, _refuse)
+        self._load(path, layout.out_dir)
+        self.is_open = True
+        return self.ask("agent.describe", params)
+
+    def _load(self, path: Path, data_dir: Path) -> None:
+        from allwell_report import suspended_roots
+        from review.core.headless_session import forget_view, settle
+
+        ctx = self.app._ctx
+        suspension = ctx.persistence.writes_suspended(*suspended_roots(path))
+        suspension.__enter__()
+        # The outgoing dataset's stays too: the load saves that dataset's view on the way out. After a load that failed,
+        # both do, since what is still in the app's memory may belong to either.
+        self._suspensions.append(suspension)
+        before = ctx.runtime.cell_gating.worker
+        try:
+            if ctx.state.dataset.data_dir is not None:
+                forget_view(ctx)
+            self.app._load_path(path)
+            loaded = ctx.state.dataset
+            if not loaded.well_paths or Path(loaded.data_dir).resolve() != data_dir.resolve():
+                raise Refused(f"No wells could be loaded from {path}.")
+            settle(ctx)
+        finally:
+            ctx.persistence.flush_all()
+        gating = ctx.runtime.cell_gating.worker
+        if gating is not None and gating is not before and gating.error:
+            raise RuntimeError(f"the dataset's saved gates could not be applied: {gating.error}")
+        while len(self._suspensions) > 1:
+            self._suspensions.pop(0).__exit__(None, None, None)
+
+    def shutdown(self, _params) -> dict:
+        self.stopping = True
+        return {}
+
+
+def _refuse(message: str) -> None:
+    raise Refused(message)
+
+
+#: Every method this worker answers: a function of ``(worker, params)``, or the service that answers for the open dataset.
+METHODS_HERE: dict[str, Callable | str] = {
+    "open_dataset": Worker.open_dataset,
+    "describe_dataset": "agent.describe",
+    "draw_plot": "agent.draw_plot",
+    "compare_groups": "agent.compare_groups",
+    "field_image": "agent.field_image",
+    "shutdown": Worker.shutdown,
+}
+
+
+def available_methods() -> dict[str, Callable | str]:
+    """:data:`METHODS_HERE` without the services this build lacks, read from the feature registry, which needs no Qt."""
+    from review.features.registry import build_feature_registry
+
+    services = set(build_feature_registry().service_keys())
+    return {name: how for name, how in METHODS_HERE.items() if callable(how) or how in services}
+
+
+def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str:
+    """The reply to one request line. Never raises: whatever went wrong is the reply."""
+    method = None
+    try:
+        request = decode_request(line)
+        need(request.method, methods, "method")
+        method, how = request.method, methods[request.method]
+        result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
+        return encode_result(request.id, result)
+    except Refused as exc:
+        kind, message, available = REFUSED, str(exc), exc.available
+    except Exception as exc:
+        traceback.print_exc(file=sys.stderr)
+        kind, message, available = FAILED, f"{type(exc).__name__}: {exc}", None
+    if method == "open_dataset":
+        message = message if message.endswith((".", "!", "?")) else message + "."
+        message += " No dataset is open now."
+    return encode_error(request_id(line), kind, message, available)
+
+
+def serve(requests, replies, worker: Worker) -> None:
+    from version import __version__
+
+    methods = available_methods()
+
+    def say(line: str) -> None:
+        replies.write(line)
+        replies.flush()
+
+    say(hello(__version__, methods))
+    for line in requests:
+        if line.strip():
+            say(answer(worker, methods, line))
+        if worker.stopping:
+            break
+
+
+def main() -> int:
+    requests, replies = claim_streams()
+    try:
+        serve(requests, replies, Worker())
+    except BrokenPipeError:
+        # Whoever was asking has gone. Every save was flushed inside the suspension after its own request.
+        _logger.info("the agent's side of the pipe closed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

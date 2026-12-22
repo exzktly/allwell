@@ -15,7 +15,7 @@ as its code. Section 4 specifies each row under the same id.
 | Row | Item | Needs | State | Evidence / notes |
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
-| AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | todo | |
+| AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
 | AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | todo | |
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | todo | |
 | AG4 | Draw the six plots, answering with what was drawn | AG0 | todo | |

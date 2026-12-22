@@ -151,8 +151,13 @@ def test_each_computed_key_is_built_where_the_roster_says():
 
 
 def test_every_declared_service_is_called():
+    from allwell_agent import METHODS_HERE
+
     declared = _declared_keys()
     called = set(_called_keys())
+    # The agent worker calls a service by the name its table gives for the method asked. Only in this direction: a row
+    # whose service this build lacks is left out of what the worker offers, by design.
+    called |= {how for how in METHODS_HERE.values() if isinstance(how, str)}
     called |= {k for k in declared if any(k.endswith(suffix) for suffix in COMPUTED_KEY_SUFFIXES)}
 
     unused = sorted(declared - called)

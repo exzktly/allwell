@@ -1802,11 +1802,13 @@ months later.
 ```
 allwell/
 │
-│  ── entry points: the four commands a person runs ──
+│  ── entry points: the commands a person runs or names ──
 ├── allwell.py                   ← `python allwell.py` — the GUI, plus the title-bar shell and help drawer
 ├── process_microscopy.py        ← the analysis pipeline orchestrator + its CLI (decomposed; see §6.2)
 ├── allwell_report.py            ← `python allwell_report.py` — draw a dataset's saved plots without a
 │                                  window (Saved Plots → *The headless report*)
+├── allwell_agent.py             ← `python allwell_agent.py` — the headless worker an AI agent works through,
+│                                  one JSON line per request (Saved Plots → *The agent worker*)
 ├── all_well_launcher.py         ← the module PyInstaller boots + the --run-pipeline / --run-zipper
 │                                  / --run-bootstrap / --run-report / --run-nanowell-preview / --run-identity
 │                                  / --run-square-calibration dispatch. A helper the *app* spawns is not an entry
@@ -2898,6 +2900,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`), each a service with no tab, state or controller behind it.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5054,6 +5057,52 @@ back to the plain title page the gallery's own Export menu still uses
 Batch Export groups are not drawn by the report yet: their orchestration lives
 in the panels. Nor does the report apply a recipe first — that would change the
 dataset; copy the analysis in the app, then report.
+
+#### The agent worker (`allwell_agent.py`)
+
+An AI agent's MCP server starts `python allwell_agent.py` and talks to it over standard input and output, one JSON
+object per line (`agent/protocol.py`). The worker writes `hello`, then one reply per request in order, until the input
+ends or it is sent `shutdown`. Like the headless report it is the real app offscreen, so its numbers are the app's.
+
+- **The table.** `METHODS_HERE` maps each method to a function of `(worker, params)` or to the name of an `agent.*`
+  service. `available_methods` drops the services this build's feature registry lacks, which is what `hello` lists; the
+  registry needs no Qt, so `hello` comes before the app exists and `ReviewApp` is built by the first request that needs
+  it. A question about the open dataset is therefore one module in `review/features/agent/`, one service on the `Agent`
+  descriptor and one line here. `Refused` is the caller's to fix and becomes `refused`; anything else becomes `failed`
+  with the exception's type and message, its traceback goes to standard error, and the worker goes on.
+- **The streams.** `claim_streams` keeps the real input and output for the protocol before the app is imported, points
+  descriptor 1 at standard error and descriptor 0 at nothing: a print from Python or C++ cannot land in a reply, and a
+  program the app starts cannot swallow a request.
+- **Finishing a load.** The loop blocks on its input, so Qt's event loop does not run between requests, and
+  `_load_path` returns while a gating pass it started is still on its thread: the rows are ungated and every plot is held
+  (`core/plot_hold.py`) until that thread's last signal is delivered. `settle` (`review/core/headless_session.py`) runs the event loop until
+  `idle_memory.busy`, `progress_jobs.frames_busy` and every background read are done. A pass that failed
+  (`GatingWorker.error`) fails the open, since the rows would then be ungated under a description naming the gates. It
+  also carries out Qt's deferred deletions, which wait for an event loop that never starts.
+- **Nothing is written.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
+  another dataset has opened; during an open both are held, because the load saves the outgoing dataset's view. Pending
+  saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
+  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added.
+- **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
+  subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
+  metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
+- **No dialog can hold it up.** `refuse_dialogs` replaces every call that waits for a person with one that raises
+  `DialogRefused`, a `Refused` carrying the dialog's title and text, so a folder with no tables is answered in the
+  loader's own words. A failed open leaves no dataset open and says so.
+- **Its own state folder.** `use_own_state_folder` moves the process to `agent/` inside the app's folder
+  (`util/state_dir.py`), starting from a copy of the person's `settings.ini`. Sharing the folder would truncate the boot
+  log of a window that is open and put each dataset an agent opens into the person's recent list. The row cache of a
+  dataset whose folder cannot be written is kept there too, where the storage button does not look.
+
+`agent.describe` (`review/features/agent/describe.py`) answers `open_dataset` and `describe_dataset` from the loaded
+state: wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
+quality filters, ON cutoffs (each saying whether it is All-Well's default), the replicate unit, saved plots, and for a
+nanowell run its saved subsets, the active one and the Baseline. What there is none of is answered as an empty list, and
+completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
+not answered: that needs every well's site table.
+
+`tests/test_agent_worker.py` holds the loop, the streams, the suspension and the dialogs; `tests/test_agent_describe.py`
+the description; `tests/test_agent_worker_app.py` (slow lane) the command itself on several datasets in turn.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 

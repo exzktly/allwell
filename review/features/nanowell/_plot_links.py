@@ -33,7 +33,8 @@ def scope_choices(ctx, timepoints=()) -> dict | None:
 
     ``subsets`` is ``[(key, text)]``: every nanowell, the default, each saved subset by name, and — when the page's Subset is one
     built there and not saved — that one, named as its figures name it, so the menu always shows what is drawn.
-    ``subset`` is the key of the page's Subset. ``baselines`` is ``[(code, text)]``: the two rules, then each of
+    ``subset`` is the key of the page's Subset, and ``subset_is_default`` whether it is the app's default, under whatever name.
+    ``baselines`` is ``[(code, text)]``: the two rules, then each of
     *timepoints* (the plot's, in time order); ``baseline`` is the page's."""
     st = ctx.state.feature_slice("nanowell")
     if st is None:
@@ -54,7 +55,8 @@ def scope_choices(ctx, timepoints=()) -> dict | None:
     baselines += [(baseline_at(tp), str(tp)) for tp in timepoints]
     if st.baseline not in {code for code, _text in baselines}:
         baselines.append((st.baseline, f"{baseline_text(st.baseline)} (not in these wells)"))
-    return {"subsets": subsets, "subset": current, "baselines": baselines, "baseline": st.baseline}
+    return {"subsets": subsets, "subset": current, "subset_is_default": st.subset == ss.DEFAULT,
+            "baselines": baselines, "baseline": st.baseline}
 
 
 def subset_label(ctx) -> str:

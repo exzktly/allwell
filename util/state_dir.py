@@ -16,6 +16,8 @@ machine outside a dataset folder, in one fixed layout:
 ``czi-scans/``             the pipeline's CZI header cache (``pipeline.scan_cache``)
 ``row-cache/``             the fast copies of a dataset's CSVs when its own folder
                            cannot be written (:func:`local_row_cache_dir`)
+``agent/``                 the same layout again for the agent worker, which may run
+                           beside an open window (``allwell_agent.py``)
 ``settings.ini``           window geometry, recent datasets and the other Qt
                            settings (``core.app_settings``)
 ``remotes.toml``           the remote hosts (``services.remote_config``)

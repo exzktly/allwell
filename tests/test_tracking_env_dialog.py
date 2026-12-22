@@ -803,3 +803,17 @@ def test_how_it_ended_is_in_view_after_a_failure(qtbot, tmp_path, themed, make, 
         assert _in_view(dialog, dialog._status_lbl), height
         assert _in_view(dialog, dialog._log) == (height == 752), height
         dialog.done(0)
+
+
+def test_what_is_selected_from_the_commands_is_the_three_lines_alone(qtbot, make):
+    """The gap between the commands is a margin: no blank line, no added character, and no rich text that could carry
+    one into the program they are pasted into."""
+    dialog = make()
+    box = dialog._commands
+    for copy in (lambda: box.copy(), lambda: qtbot.keyClick(box, Qt.Key_C, Qt.ControlModifier)):
+        QApplication.clipboard().clear()
+        box.selectAll()
+        copy()
+        data = QApplication.clipboard().mimeData()
+        assert data.text() == "\n".join(tracking_env.install_commands())
+        assert data.formats() == ["text/plain"]

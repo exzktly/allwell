@@ -82,6 +82,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_the_appearance_tab_takes_the_sheet.py": "the Appearance tab's settings area and foot in a phone sheet's height, at touch sizes",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
+    "test_tracking_local_phone.py": "the Track cells card and the Local tracking dialog at a phone's size, upright and sideways, and the gap between the dialog's commands, measured in geometry",
     "test_zstack_card_phone.py": "the Analyze form's Z stack card, with its Plane row, range, stride and notes shown, at a phone's width, measured in geometry",
     "test_zstack_volume_fits_the_page.py": "what a whole-volume dataset adds to the Tracking band, the film's Z bar and Cell Gating's cutoff table fits the width its 2-D twin fits (a box's minimum width, a bar in a 318 px column, a table in a phone's viewport), measured in geometry",
     "test_zstack_bar_phone.py": "the Z bar's phone form: chevrons a thumb wide, the slider on its own full-width row, Show out of the bar, measured in geometry at touch sizes; and, from R14, what each page that hosts the bar asks of a phone once a plane is pressed (its content width, its chip's first sentence), in the same geometry",

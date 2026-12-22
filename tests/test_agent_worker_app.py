@@ -62,7 +62,7 @@ def test_the_worker_opens_describes_refuses_and_moves_on(tmp_path):
         assert (opened["path"], opened["name"], opened["cells"]) == (str(first / "out"), "exp1", 144)
         assert opened["fields_per_well"]["B02"] == ["1", "2"]
         assert opened["gates"] == [{"kind": "fluorescence", "channel": "gfp", "keeps_above": 115.0}]
-        assert [(c["on_above"], c["default"]) for c in opened["cutoffs"]] == [(50.0, True), (61.0, False), (0.0, True)]
+        assert [c["on_above"] for c in opened["cutoffs"]] == [None, 61.0, None]
         assert opened["groups"] == [{"name": "Treated", "wells": ["B02", "A02"], "wells_not_in_dataset": ["H12"]}]
         assert opened["variables"][0]["values"] == [{"label": "10 uM", "number": 10.0, "wells": ["B01"]}]
         assert opened["replicate_unit"] == "field"
@@ -82,7 +82,7 @@ def test_the_worker_opens_describes_refuses_and_moves_on(tmp_path):
         plain = worker.ask("open_dataset", path=str(second))["result"]
         assert (plain["path"], plain["cells"], plain["replicate_unit"]) == (str(second), 72, "well")
         assert [plain[k] for k in ("gates", "groups", "variables", "saved_plots", "notices")] == [[]] * 5
-        assert [(c["on_above"], c["default"]) for c in plain["cutoffs"]] == [(50.0, True), (50.0, True), (0.0, True)]
+        assert [c["on_above"] for c in plain["cutoffs"]] == [None, None, None]
         assert worker.ask("open_dataset", path=str(first / "out"))["result"] == opened
         assert worker.ask("shutdown")["result"] == {}
         assert worker.proc.wait(60) == 0

@@ -156,6 +156,20 @@ def test_a_channel_with_no_saved_cutoff_is_cut_nowhere_for_an_agent(shell_ctx):
     assert on_cutoff_for_column(ctx, "gfp_mean_intensity") == 0.0 and not on_cut_not_set(ctx, "gfp_mean_intensity")
 
 
+def test_the_starting_cutoff_the_gating_page_writes_is_not_the_datasets(shell_ctx):
+    """Cell Gating writes 50 into the live state for every channel it lists, so finding it there proves nothing."""
+    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.features.agent._cutoffs import leave_out_starting_cutoffs, own_cutoff
+
+    ctx = _shell(shell_ctx)
+    ctx.state.cell_gating.thresh_frac_on.update(gfp=50.0, mcherry=61.0)
+    assert (own_cutoff(ctx, "gfp"), own_cutoff(ctx, "mcherry")) == (None, 61.0)
+    leave_out_starting_cutoffs(ctx)
+    assert on_cutoff_for_column(ctx, "gfp_mean_intensity") == -math.inf
+    assert on_cutoff_for_column(ctx, "mcherry_mean_intensity") == 61.0
+    assert "no ON cutoff saved for gfp" in " ".join(_draw_filters.in_force(ctx, {"fluor_gates": {}, "x": 1}, "gfp")["in_words"])
+
+
 def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
     from review.domain.qc_params import QCParams
 

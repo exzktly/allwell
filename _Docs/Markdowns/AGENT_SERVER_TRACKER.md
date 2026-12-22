@@ -18,7 +18,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
 | AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | todo | |
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
-| AG4 | Draw the six plots, answering with what was drawn | AG0 | doing | |
+| AG4 | Draw the six plots, answering with what was drawn | AG0 | done | `tests/test_agent_draw_params.py`, `test_agent_draw_plot_app.py` (slow); a starting cutoff is the app's, not the dataset's (`_cutoffs.py`), and AG5 takes the same rule at its merge |
 | AG5 | Compare groups with a named test | AG0 | doing | |
 | AG6 | Show a field's image with its cell outlines | AG0 | todo | |
 | AG7 | A dataset open in the app at the same time | AG1 | todo | |

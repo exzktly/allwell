@@ -23,6 +23,7 @@ from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
 from util.timepoint import hours_label
 
+from ._cutoffs import leave_out_starting_cutoffs
 from ._draw_filters import in_force
 from ._draw_params import KINDS, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
@@ -104,7 +105,7 @@ def _describe(ctx, plan: _Plan) -> None:
     params, sel = plan.params, ctx.state.selection
     if params.replicate_unit is not None:
         ctx.state.plot.use_fov_replicates = params.replicate_unit == "field"
-    ctx.state.cell_gating.starting_cutoffs = False
+    leave_out_starting_cutoffs(ctx)
     names: set[str] = set()
     ids: set[str] = set()
     colors: set[str] = set()

@@ -7,10 +7,11 @@ with none saved is drawn without one (``CellGatingState.starting_cutoffs``).
 
 from __future__ import annotations
 
-from review.core.channel_state_controller import on_cutoff_for_column
 from review.core.population_band import population_line, qc_params
-from review.domain.gating_state import CUT_SYMBOL, resolve_gate_key
+from review.domain.gating_state import CUT_SYMBOL
 from review.domain.stats_compute import _thresh_on_col
+
+from ._cutoffs import own_cutoff
 
 NONE_SAVED = "This dataset has no gates or cutoffs saved, so none were applied."
 
@@ -24,16 +25,10 @@ _SWITCHES = (("exclude_flagged_fields", "Fields the run flagged are left out."),
              ("exclude_soft_nanowells", "Cells in nanowells out of focus are left out."))
 
 
-def on_cutoff_of(ctx, channel: str) -> float | None:
-    """The ON cutoff saved for *channel*, or ``None`` when this dataset has none."""
-    cg = ctx.state.cell_gating
-    return float(on_cutoff_for_column(ctx, f"{channel}_mean_intensity", channel=channel)) if resolve_gate_key(cg, channel) in cg.thresh_frac_on else None
-
-
 def in_force(ctx, block: dict, channel: str) -> dict:
     """*block* is the dataset's saved gating, as ``build_gating_block`` spells it."""
     floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
-    cutoff = on_cutoff_of(ctx, channel)
+    cutoff = own_cutoff(ctx, channel)
     said = [f"A cell counts only when its {ch} is {CUT_SYMBOL} {value:g}." for ch, value in sorted(floors.items())]
     if block.get("use_scatter_gates"):
         said.append(f"Only cells inside the scatter gates count: {_gates(block, 'scatter_gate_choices_gating')}.")

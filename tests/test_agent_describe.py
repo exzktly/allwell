@@ -42,9 +42,9 @@ def test_a_dataset_nobody_configured_says_it_has_none_of_each(ctx, mini_dataset)
     for empty in ("groups", "variables", "gates", "quality_filters", "saved_plots", "notices"):
         assert got[empty] == [], empty
     assert got["nanowells"] is None and got["complete"] is None and "No completeness record" in got["complete_note"]
-    assert got["cutoffs"] == [{"channel": "gfp", "on_above": 50.0, "default": True},
-                              {"channel": "mcherry", "on_above": 50.0, "default": True},
-                              {"channel": "dapi", "on_above": 0.0, "default": True}]
+    assert got["cutoffs"] == [{"channel": "gfp", "on_above": None, "app_starts_at": 50.0},
+                              {"channel": "mcherry", "on_above": None, "app_starts_at": 50.0},
+                              {"channel": "dapi", "on_above": None, "app_starts_at": 0.0}]
 
 
 def test_channels_carry_the_metrics_their_tables_hold(ctx):
@@ -91,8 +91,8 @@ def test_gates_are_the_ones_in_force(ctx):
     fields = {"kind": "fields", "keeps_fields": ["1", "3"]}
     got = describe(ctx)
     assert got["gates"] == [{"kind": "fluorescence", "channel": "gfp", "keeps_above": 115.0}, fields]
-    assert got["cutoffs"][:2] == [{"channel": "gfp", "on_above": 130.0, "default": False},
-                                  {"channel": "mcherry", "on_above": 50.0, "default": False, "spots_on_above": 4.0,
+    assert got["cutoffs"][:2] == [{"channel": "gfp", "on_above": 130.0},
+                                  {"channel": "mcherry", "on_above": None, "app_starts_at": 50.0, "spots_on_above": 4.0,
                                    "spots3d_on_above": 2.0}]
 
     # Under scatter gates the brightness floors are not applied, and each layer uses its own choice of gates.

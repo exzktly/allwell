@@ -5155,7 +5155,10 @@ choice and not the dataset's, so a mean over "cells above 50" would be stated un
 `channel_state_controller.get_thresh_frac_on` answer minus infinity for such a channel and `on_cut_not_set` true: the
 mean is over every included cell, and Fraction and Events are blank on the figure and `null` in the answer. The figure
 can therefore differ from the same tab opened by a person. A cutoff typed as exactly the starting value is not written
-to the sidecar (`build_gating_block`), so it reads as none saved.
+to the sidecar (`build_gating_block`), so it reads as none saved. `review/features/agent/_cutoffs.py` is the one
+rule for whose a cutoff is, and it goes by value: the Cell Gating page writes 50 into the live state for every channel it
+lists, so finding a cutoff there proves nothing. `describe` answers from it too, with `on_above: null` and the app's
+number apart, as `app_starts_at`.
 
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
 filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. Scatter Plot's picture is

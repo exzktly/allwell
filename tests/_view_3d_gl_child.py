@@ -168,6 +168,36 @@ def test_a_click_on_a_cell_focuses_the_one_nearest_the_eye_and_paints_it_the_acc
     assert canvas._mesh.mesh_data is mesh_data
 
 
+def test_a_click_passes_through_a_cell_that_is_not_drawn(volume_world):
+    """Cell 2 is in no CSV row, so it is excluded and has no surface; it lies above and below cell 1 on one column, so whichever
+    way the camera looks it is the nearer. A click there selects cell 1, the one on the screen, and a click on a column where only
+    cell 2 is selects nothing."""
+    import tifffile
+
+    from review.data import image_discovery as D
+
+    w = volume_world
+    labels = np.zeros((5, H5, W5), np.uint16)
+    labels[2, 15:25, 20:32] = 1
+    labels[0, 15:25, 20:32] = 2
+    labels[4, 15:25, 20:32] = 2
+    labels[0:5, 2:8, 2:8] = 2                             # a column of cell 2 alone
+    tifffile.imwrite(w.mask_path, labels, photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    w.ctx.state.review_image.clear_caches()
+    w.refresh()
+    win = _open(w)
+    assert win.prepared.meshes.drawn == (1,)
+    canvas = win.canvas
+    canvas._view.camera.elevation = 89.0                  # look down the stack
+    canvas._canvas.update()
+    w.qtbot.wait(100)
+    x, y = canvas.project((25.5, 19.5, 2.0))
+    assert canvas.pick(x, y) == 1
+    x, y = canvas.project((4.5, 4.5, 2.0))
+    assert canvas.pick(x, y) is None
+
+
 def test_a_context_limit_below_the_field_shrinks_xy_and_says_so(volume_world):
     w = volume_world
     win = _open(w, override=16)

@@ -354,3 +354,58 @@ def test_a_read_that_lands_after_the_window_moved_to_another_field_is_dropped(vo
     _until(w, finished.is_set, "the read finished")
     w.qtbot.wait(300)                                 # its result is delivered to the GUI thread
     assert win.canvas.data is None                    # F001's stack was not drawn under F002's title
+
+
+def _a_field_with_no_image(w):
+    """Put the page on F002, which has a label map but no image in the page's channel: the page's refresh stops at *No image for the
+    selected FOV / timepoint* before it resolves the field's Z frame, so the one held is still F001's."""
+    from review.core.ui_helpers import set_combo_values
+
+    pv = w.ctx.state.preview
+    pv.mask[("F002", "0")] = pv.mask[("F001", "0")]
+    menu = w.ctx.widgets.get("_review_image_fov_menu")
+    w.R._offer(menu, ["F001", "F002"], set_combo_values)
+    menu.setCurrentIndex(1)
+    w.refresh()
+    assert w.status.startswith("No image for the selected FOV / timepoint")
+    assert w.ctx.state.review_image.side_zf.field == ("A01", "F001", "0", "gfp"), "the fixture leaves F001's Z frame behind"
+
+
+def test_a_field_with_no_image_in_the_page_s_channel_opens_no_window_and_the_status_line_says_so(volume_world):
+    """The Z frame the page holds is F001's; drawing it under F002's title would show one field's stack as another's. The button
+    opens nothing and says so, as the track viewer's *Open in 3-D view* does when the service declines."""
+    from review.features.image_browser.review_image import _side_views_page as page
+    from review.features.image_browser.review_image import _view_3d_entry as entry
+
+    w = volume_world
+    _a_field_with_no_image(w)
+    assert page.stack_source(w.ctx) is None
+    said = []
+    w.ctx.notify.set_status = said.append
+    _btn(w).click()
+    assert _window(w) is None
+    assert said == [entry.NOT_OPENED] == ["This field could not be opened in the 3-D view."]
+
+
+def test_the_side_views_do_not_cut_an_earlier_field_s_stack_under_this_one(volume_world):
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    w = volume_world
+    assert page._fields(w.ctx) is not None and page._fields(w.ctx).fov == "F001"
+    _a_field_with_no_image(w)
+    assert page._fields(w.ctx) is None
+
+
+def test_with_no_image_drawn_the_page_s_channel_is_drawn_in_the_data_s_own_range(volume_world):
+    """``last_fluor_arr`` is ``None`` while a frame's placeholder is shown; the window then has no page window to match, and draws
+    the stack's own range rather than 0 to 1 (which saturated every pixel above 1)."""
+    from review.features.image_browser.review_image import _side_views_page as page
+
+    w = volume_world
+    w.ctx.state.review_image.last_fluor_arr = None
+    src = page.stack_source(w.ctx)
+    assert src.lut == (0.0, 0.0)
+    canvas = _open_with_canvas(w, _passing())
+    stack = page.read_stack(w.ctx, src)[0]
+    assert canvas.data.clim == (float(stack.min()), float(stack.max()))
+    assert canvas.data.clim[1] > 1.0

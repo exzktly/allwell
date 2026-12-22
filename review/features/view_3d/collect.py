@@ -32,12 +32,13 @@ class Prepared:
 
 
 def prepare(stack: np.ndarray, labels: np.ndarray | None, included, *, max_3d: int, focused: int | None,
-            lut: tuple, budget: int = vc.FACE_BUDGET, volume: bool = True) -> Prepared:
+            lut: tuple, budget: int = vc.FACE_BUDGET, volume: bool = True, um=(None, None)) -> Prepared:
     """Worker thread: shrink *stack* and *labels* to *max_3d* pixels a side (the image by block maximum, the labels by taking
-    every stride-th pixel) and build the surfaces of the *included* cells within *budget* faces, the *focused* cell first. The
+    each block's centre pixel) and build the surfaces of the *included* cells within *budget* faces, the *focused* cell first. The
     display range is the page's (*lut*), so the 3-D view is as bright as the image beside it; a window that is no window
     (``(0, 0)``: the channel has none saved) is the data's own. *volume* is whether the run made whole-volume masks, which decides
-    what a missing or mismatched label volume is called."""
+    what a missing or mismatched label volume is called. *um* is ``(µm per pixel, µm per plane)`` (``dataset_dims.dataset_scale``),
+    which the order the surfaces are built in measures distance with (``volume_compute.order_spacing``)."""
     stride = vc.xy_stride(stack.shape[1], stack.shape[2], max_3d)
     image = np.ascontiguousarray(vc.shrink_image(np.asarray(stack), stride))
     lo, hi = float(lut[0]), float(lut[1])
@@ -53,5 +54,6 @@ def prepare(stack: np.ndarray, labels: np.ndarray | None, included, *, max_3d: i
     else:
         masks = ""
         shrunk = np.ascontiguousarray(vc.shrink_labels(labels, stride))
-        meshes = vc.build_meshes(shrunk, included, focused=focused, budget=budget)
+        meshes = vc.build_meshes(shrunk, included, focused=focused, budget=budget,
+                                 spacing=vc.order_spacing(um[0], um[1], stride))
     return Prepared(image, (lo, hi), meshes, shrunk, stride, int(max_3d), masks)

@@ -25,6 +25,9 @@ NOTE_KEY = "_review_image_3d_note"
 #: the two equal).
 BUTTON = "3-D view"
 BUTTON_TIP = "Open this field's stack and its cells in a window you can turn"
+#: Said on the status line when the service declines (no stack of two or more planes for the shown field in the page's channel,
+#: or no image there at all), as the track viewer says its own *Open in 3-D view* failing.
+NOT_OPENED = "This field could not be opened in the 3-D view."
 
 
 def build(ctx, *, tools_row, band, parent) -> None:
@@ -56,9 +59,13 @@ def build(ctx, *, tools_row, band, parent) -> None:
 
 def _pressed(ctx, *_args) -> None:
     opener = ctx.features.service("view_3d.open")
-    if opener is not None:
-        with swallow("3-D view: opening the window failed", level=logging.WARNING):
-            opener(ctx)
+    if opener is None:
+        return
+    opened = False
+    with swallow("3-D view: opening the window failed", level=logging.WARNING):
+        opened = bool(opener(ctx))
+    if not opened:
+        ctx.notify.set_status(NOT_OPENED)
 
 
 def _phone_form(ctx, _phone: bool) -> None:

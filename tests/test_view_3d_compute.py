@@ -335,3 +335,106 @@ def test_a_click_is_a_press_and_release_closer_than_the_drag_distance_on_both_ax
     assert not vc.is_click((10, 10), (10, 20), 10)
     assert not vc.is_click((10, 10), (10, 0), 10)
     assert vc.is_click((10, 10), (13, 10), 4) and not vc.is_click((10, 10), (14, 10), 4)
+
+
+# ── where a surface sits (Z is never stepped over; the labels are sampled where the image's block is) ─────────────────
+
+@pytest.mark.parametrize("z0", [1, 2, 3])
+@pytest.mark.parametrize("planes", [1, 2, 3])
+def test_a_surface_sits_half_a_plane_outside_the_planes_its_cell_is_on(z0, planes):
+    """A cell on planes ``z0 .. z0 + planes - 1`` is drawn from ``z0 - 0.5`` to ``z0 + planes - 0.5``, whatever plane it starts on
+    and however many it spans. Stepping Z by two moved such a surface by up to a plane: a one-plane cell on plane 2 was drawn
+    from 1.0 to 3.0, and a one-plane and a two-plane cell starting on plane 1 were drawn alike, 0.0 to 2.0."""
+    labels = np.zeros((10, 64, 64), np.int32)
+    labels[z0:z0 + planes, 10:40, 11:40] = 1
+    m = vc.build_meshes(labels, [1], budget=10**9)
+    assert m.drawn == (1,)
+    x, y, z = m.vertices[:, 0], m.vertices[:, 1], m.vertices[:, 2]
+    assert z.min() == pytest.approx(z0 - 0.5, abs=0.01)
+    assert z.max() == pytest.approx(z0 + planes - 0.5, abs=0.01)
+    # X and Y are still sampled every MESH_STEP pixels: each edge within half a step of the cell's own.
+    half = vc.MESH_STEP / 2 + 0.01
+    assert abs(x.min() - 10.5) <= half and abs(x.max() - 39.5) <= half
+    assert abs(y.min() - 9.5) <= half and abs(y.max() - 39.5) <= half
+
+
+def test_a_surface_on_a_cell_whose_last_sampled_row_is_inside_it_is_closed_at_the_field_s_edge():
+    """The XY sampling can land on the cell's last row with no background after it (a cell running to the field's edge, whose box
+    has one row of padding there, not two); the sampled grid is padded again so the surface still closes (every edge shared by
+    exactly two faces). Without that 24 edges are open on this cell."""
+    from collections import Counter
+
+    labels = np.zeros((6, 11, 11), np.int32)
+    labels[1:4, 2:, 2:] = 1                      # to the edge: the box is rows 1..10 plus one row of padding each side, 12
+                                                 # rows, sampled at 0, 2, …, 10, and row 10 is the cell's last
+    m = vc.build_meshes(labels, [1], budget=10**9)
+    edges = Counter()
+    for a, b, c in m.faces:
+        for u, v in ((a, b), (b, c), (c, a)):
+            edges[(min(u, v), max(u, v))] += 1
+    assert edges and all(n == 2 for n in edges.values())
+
+
+def test_shrunk_labels_are_sampled_at_each_block_s_centre_where_the_image_draws_it():
+    """At stride 3 a block of pixels 0..2 is drawn at its centre, pixel 1; the label taken for it is pixel 1's, not pixel 0's
+    (which put every surface a pixel off the image it outlines), and the edge's part block takes its own last pixel."""
+    labels = np.zeros((1, 8, 7), np.int32)
+    labels[0, :, 1] = 5                          # the centre column of the first block
+    labels[0, :, 0] = 9                          # the first column: what sampling at the block's start took
+    labels[0, 6:8, 6] = 4                        # the part blocks (rows 6 and 7, column 6 alone)
+    out = vc.shrink_labels(labels, 3)
+    assert out.shape == vc.shrink_image(labels.astype(np.uint16), 3).shape == (1, 3, 3)
+    assert out[0, :, 0].tolist() == [5, 5, 5]   # rows 1, 4, 7 of column 1
+    assert out[0, :, 2].tolist() == [0, 0, 4]   # column 6 (the part block's own last pixel) at rows 1, 4 and 7
+
+
+def test_the_build_order_measures_distance_in_micrometres_not_voxels():
+    """Cell 2 is two planes above the focused cell and cell 3 five pixels beside it. In voxels cell 2 is nearer; at 2 µm planes
+    under 0.5 µm pixels it is 4 µm away against 2.5 µm, so cell 3 is built first."""
+    labels = np.zeros((8, 20, 40), np.int32)
+    labels[1, 8:11, 8:11] = 1                    # focused
+    labels[3, 8:11, 8:11] = 2                    # two planes up
+    labels[1, 8:11, 13:16] = 3                   # five pixels along x
+    order, _boxes = vc.build_order(labels, [1, 2, 3], 1)
+    assert order == [1, 2, 3]                    # in voxels: 2 is nearer
+    spacing = vc.order_spacing(0.5, 2.0, 1)
+    assert spacing == (2.0, 0.5, 0.5)
+    order, _boxes = vc.build_order(labels, [1, 2, 3], 1, spacing)
+    assert order == [1, 3, 2]
+    m = vc.build_meshes(labels, [1, 2, 3], focused=1, budget=10**9, spacing=spacing)
+    assert m.drawn == (1, 3, 2)
+
+
+def test_the_order_spacing_with_a_size_unknown_is_the_drawn_voxel():
+    """With either size unknown a plane is drawn one original pixel deep, so at stride 4 a shrunk pixel is four planes wide."""
+    assert vc.order_spacing(None, 2.0, 4) == (1.0, 4.0, 4.0)
+    assert vc.order_spacing(0.5, 2.0, 4) == (2.0, 2.0, 2.0)
+
+
+def test_prepare_orders_the_surfaces_by_the_dataset_s_scale():
+    labels = np.zeros((8, 20, 40), np.int32)
+    labels[1, 8:11, 8:11] = 1
+    labels[3, 8:11, 8:11] = 2
+    labels[1, 8:11, 13:16] = 3
+    stack = (labels > 0).astype(np.uint16)
+    p = collect.prepare(stack, labels, {1, 2, 3}, max_3d=2048, focused=1, lut=(0, 1), um=(0.5, 2.0))
+    assert p.meshes.drawn == (1, 3, 2)
+    p = collect.prepare(stack, labels, {1, 2, 3}, max_3d=2048, focused=1, lut=(0, 1))
+    assert p.meshes.drawn == (1, 2, 3)           # no scale known: one plane is one pixel deep
+
+
+# ── picking only what is drawn ──────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_ray_passes_through_a_cell_that_is_not_drawn_to_the_drawn_one_behind_it():
+    labels = np.zeros((6, 20, 20), np.int32)
+    labels[1, 5:10, 5:10] = 2                     # nearer the eye looking down from z 10, but excluded: never drawn
+    labels[4, 5:10, 5:10] = 1
+    labels[2, 12:16, 12:16] = 3                   # alone on its column, and not drawn either
+    m = vc.build_meshes(labels, [1], budget=10**9)
+    assert m.drawn == (1,)
+    down, up = ((7, 7, -5), (7, 7, 10)), ((7, 7, 10), (7, 7, -5))
+    assert vc.first_label_along(labels, *down) == 2                       # every id counts with no allowed set
+    assert vc.first_label_along(labels, *down, allowed=m.drawn) == 1
+    assert vc.first_label_along(labels, *up, allowed=m.drawn) == 1
+    assert vc.first_label_along(labels, (14, 14, -5), (14, 14, 10), allowed=m.drawn) is None
+    assert vc.first_label_along(labels, *down, allowed=frozenset()) is None   # nothing drawn: nothing to pick

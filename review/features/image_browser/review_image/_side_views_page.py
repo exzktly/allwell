@@ -264,13 +264,17 @@ def _fields(ctx) -> _Fields | None:
     The strips follow the Stage: the stack read is the one the XY image is read from, the Stage's own stack where it holds the
     same planes as the raw member (a run that wrote a corrected stack), else the raw member. Where that is the raw member while
     the Stage the user chose is the corrected image (a projection, a one-plane or strided run, a run that kept no corrected stack)
-    the strips say so (:data:`~review.domain.side_views.RAW_STRIPS`)."""
+    the strips say so (:data:`~review.domain.side_views.RAW_STRIPS`). ``None`` too when the page's Z frame was resolved for
+    another frame or channel than the one shown (``ZFrame.field``): its raw member is that frame's, not this one's."""
     ri = ctx.state.review_image
     zf = ri.side_zf
     shown = _HOOKS["shown_field"](ctx)
     if shown is None or zf is None or zf.raw_ref is None or zf.depth <= 1:
         return None
     well, fov, tp = shown
+    active = str(ctx.state.channel.active_image_channel or "").strip().lower()
+    if getattr(zf, "field", None) != (str(well), str(fov), str(tp), active):
+        return None                     # the Z frame is an earlier field's: this one's refresh stopped before it was resolved
     fluor_ref, mask_ref = review_resolve_image_refs(ctx, fov_raw=fov, tp_raw=tp)
     return _fields_from(ctx, well, fov, tp, zf.raw_ref, fluor_ref, mask_ref, zf.depth, str(ctx.state.channel.active_image_channel or ""))
 
@@ -447,7 +451,8 @@ def stack_source(ctx, channel: str | None = None, frame: tuple | None = None) ->
     field, which stays put while the page moves on), in the page's channel or *channel*. ``None`` when that channel has no stack
     of two or more planes for the frame. Runs on the GUI thread and decodes nothing.
 
-    The page's channel on the page's own frame is read as the page reads it (its Z bar's frame, its brightness window, its tint).
+    The page's channel on the page's own frame is read as the page reads it (its Z bar's frame, its brightness window, its tint;
+    with no image drawn yet, ``(0, 0)``, the data's own range).
     Any other channel or frame is resolved by the page's listing rule (:func:`_fields_for_channel`) and drawn in that channel's
     own saved brightness window (else ``(0, 0)``, which the 3-D view reads as the data's own range) and its own saved colour
     (``ImageViewState.get_tint``, else white): never the page channel's colour, which would paint mCherry in GFP's green."""
@@ -469,7 +474,7 @@ def stack_source(ctx, channel: str | None = None, frame: tuple | None = None) ->
     view = ctx.state.image_view
     if page:
         arr = ri.last_fluor_arr
-        lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
+        lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 0.0)     # no image drawn: the data's own range
         tint = tuple(ri.tint_color)
         focused = _HOOKS["focused_nucleus"](ctx)
     else:

@@ -26,7 +26,7 @@ Section 6 holds the specification of each row, under the same id.
 | Row | Item | Needs | State | Evidence / notes |
 |---|---|---|---|---|
 | LT1 | The interpreter's path stays out of the dataset | – | done | `test_track_pipeline_info.py::test_the_interpreter_s_path_is_not_written_into_the_dataset`; mutation `execution_options=vars(args)` red (the stub's path read back). |
-| LT2 | A run suspended during tracking keeps its segmentation locally | LT1 | todo | |
+| LT2 | A run suspended during tracking keeps its segmentation locally | LT1 | done | `test_track_launch_lock.py::test_a_local_resume_after_a_suspend_in_tracking_reads_its_saved_fields` (mutation `tracked=False` red: the resume segmented three fields again) and `::test_an_untracked_local_suspend_still_removes_its_staging` (mutation always keep red: a `.done` file left). |
 | LT3 | Finished wells without tracks are counted correctly and named locally | LT2 | todo | |
 | LT4 | One clean environment for another Python (`util/foreign_python.py`) | – | todo | |
 | LT5 | The step's launcher watch and file lock work on Windows | – | todo | |

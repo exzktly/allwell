@@ -254,3 +254,30 @@ def test_the_lock_reports_whether_it_was_taken(tmp_path):
             assert not third.held and len(calls) == 4, "it did not keep trying until told to stop"
     with exclusive_file_lock(path, give_up=lambda: False, poll_s=0.01) as free:
         assert free.held
+
+
+def test_a_local_resume_after_a_suspend_in_tracking_reads_its_saved_fields(tmp_path, monkeypatch, stubbed_segmenter):
+    """The same on this computer, where no suspend request file is published: a tracked run cannot be incremental, so
+    its resume goes well by well and reads the fields the suspended run saved."""
+    plate = _plate(tmp_path)
+    _step, marks = make_step(tmp_path, sleep=30)
+    first: list[str] = []
+    run_main(monkeypatch, plate, remote=False, suspended_when=marks.exists, groups_run=first,
+             extra=("--track", "greedy", "--track_python", str(tmp_path / "step")))
+    assert len(first) == 3
+    marks.unlink()
+    make_step(tmp_path, sleep=0.1)
+    second: list[str] = []
+    assert run_main(monkeypatch, plate, remote=False, groups_run=second,
+                    extra=("--track", "greedy", "--track_python", str(tmp_path / "step"))) == 0
+    assert second == [], f"the resume segmented fields again: {second}"
+    assert (plate / "out" / "tracks" / "C01_record.json").is_file()
+
+
+def test_an_untracked_local_suspend_still_removes_its_staging(tmp_path, monkeypatch, stubbed_segmenter):
+    plate = _plate(tmp_path)
+    ran: list[str] = []
+    run_main(monkeypatch, plate, remote=False, suspend_after=1, groups_run=ran)
+    assert ran, "the run segmented nothing, so there was no staging to remove"
+    left = sorted(p.name for p in (plate / "scratch").rglob(".fov_*.done"))
+    assert left == [], f"an untracked local run kept checkpoints nothing reads: {left}"

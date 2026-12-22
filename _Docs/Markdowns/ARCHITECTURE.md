@@ -21187,13 +21187,15 @@ A well the request reaches part way through writes what it finished and prints
 `— done.` like any other — the Fetcher has to bring it home for the resume to add
 to — so `_process_groups_in_worker` first logs `Well <W> — SUSPENDED part way: N
 of M FOV-group(s) not reached`. Its record says so, so it gets no completion
-seal, and on a run launched with `--suspend_file` — the remote paths — its
-staging directory is kept (`pipeline.fov_checkpoint.release_staging`) rather
+seal, and on a run launched with `--suspend_file` — the remote paths — or with
+`--track` its staging directory is kept (`pipeline.fov_checkpoint.release_staging`) rather
 than removed with the well's other temporaries: the `.fov_*.done` checkpoints in
 it carry the finished groups into a resume that runs without `--incremental` in
 the same output directory — which is how a remote resume runs the pipeline —
-exactly as they carry them across a kill. A local resume is incremental and
-reads the finished groups from the CSV, so a local suspend still removes it. The run journal still files that well as
+exactly as they carry them across a kill. A tracked run cannot be incremental,
+so the resume of one on this computer goes well by well and reads the same
+checkpoints. An untracked local resume is incremental and reads the finished
+groups from the CSV, so an untracked local suspend still removes the directory. The run journal still files that well as
 `fetched`: its states record where a well's output got to, not whether the output
 is whole, which is the sidecar `run_report`'s `incomplete_wells` and the field
 quality block's `partial_wells`.

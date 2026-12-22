@@ -2016,7 +2016,8 @@ def process_well_zip_task(
 
     finally:
         remove_directory(tmp_extract)
-        release_staging(output_dir, well_label, tmp_images)    # kept when a suspend left the well part way
+        release_staging(output_dir, well_label, tmp_images,      # kept when a suspend left the well part way
+                        tracked=shared_kwargs_template.get("_track") is not None)
         log.info("Well %s — temporary directories removed.", well_label)
         release_cellpose_gpu_cache()
 

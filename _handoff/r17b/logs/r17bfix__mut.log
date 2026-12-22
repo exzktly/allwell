@@ -1,0 +1,29 @@
+== queue: 4 failed, 18 passed, 2 warnings in 34.69s
+   FAILED tests/test_zstack_tracking_film_side_views.py::test_scrubbing_five_frames_starts_at_most_two_reads_and_draws_the_frame_it_stops_on
+   FAILED tests/test_side_views_stack_reader.py::test_a_burst_of_requests_starts_the_first_and_the_last_and_only_the_last_lands
+   FAILED tests/test_side_views_stack_reader.py::test_asking_again_for_the_read_under_way_drops_the_waiting_one
+   FAILED tests/test_side_views_stack_reader.py::test_clearing_while_a_read_runs_drops_it_and_its_waiting_request
+== superseded: 1 failed, 25 passed in 9.68s
+   FAILED tests/test_zstack_playground_side_views.py::test_only_the_newest_correction_runs_and_a_superseded_one_stops_between_planes
+== ref_generation: 1 failed, 25 passed in 19.35s
+   FAILED tests/test_zstack_playground_side_views.py::test_a_rebuilt_reference_field_recorrects_the_strips
+== film_bar: 1 failed, 16 passed, 2 warnings in 22.60s
+   FAILED tests/test_zstack_tracking_film_side_views.py::test_the_figure_keeps_the_films_scale_bar_over_the_frame
+== release: 1 failed, 25 passed in 8.75s
+   FAILED tests/test_zstack_playground_side_views.py::test_unticking_frees_the_raw_and_the_corrected_stacks
+== csv_per_run: 18 passed in 24.36s
+== listing: 1 failed, 17 passed in 23.88s
+   FAILED tests/test_batch_export_side_views_mode.py::test_each_well_is_listed_once_per_run_by_the_count_and_the_export_together
+== um_line: 2 failed, 42 passed in 33.25s
+   FAILED tests/test_zstack_playground_side_views.py::test_a_loose_stack_with_a_recorded_z_step_prints_the_step_when_the_pixel_size_is_not
+   FAILED tests/test_batch_export_side_views_mode.py::test_a_run_without_a_recorded_scale_says_so_in_the_file_and_the_figure
+== per_field: 1 failed, 17 passed in 23.79s
+   FAILED tests/test_batch_export_side_views_mode.py::test_the_status_line_names_every_field_as_it_is_drawn_and_the_window_repaints_between
+== pan: 1 failed, 25 passed in 8.68s
+   FAILED tests/test_zstack_playground_side_views.py::test_a_drag_pans_the_region_and_a_click_still_moves_the_crosshair
+== clear_caches: 1 failed, 25 passed in 9.07s
+   FAILED tests/test_zstack_playground_side_views.py::test_a_new_dataset_resets_the_side_views_box_and_mode
+== tick_rule: 2 failed, 19 passed, 2 warnings in 22.39s
+   FAILED tests/test_side_views_figure_text.py::test_a_surface_sized_by_width_gets_the_layout_the_figure_is_then_drawn_with[100.0]
+   FAILED tests/test_side_views_figure_text.py::test_a_surface_sized_by_width_gets_the_layout_the_figure_is_then_drawn_with[200.0]
+== tick_dpi: 21 passed, 2 warnings in 22.47s

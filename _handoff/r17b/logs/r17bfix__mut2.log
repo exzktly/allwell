@@ -1,0 +1,10 @@
+== tick_dpi: 1 failed, 20 passed, 2 warnings in 22.14s
+   FAILED tests/test_side_views_figure_text.py::test_a_surface_sized_by_width_gets_the_layout_the_figure_is_then_drawn_with[200.0]
+== csv_per_group: 7 failed, 11 passed in 25.60s
+   FAILED tests/test_batch_export_side_views_mode.py::test_a_run_writes_one_figure_per_field_each_cut_from_its_own_field
+   FAILED tests/test_batch_export_side_views_mode.py::test_the_stretch_is_printed_and_recorded_for_every_file_and_is_the_rule_s
+   FAILED tests/test_batch_export_side_views_mode.py::test_the_xy_panel_is_the_measured_plane_named_on_the_figure
+   FAILED tests/test_batch_export_side_views_mode.py::test_a_field_with_no_single_measured_plane_shows_the_maximum_and_says_so
+   FAILED tests/test_batch_export_side_views_mode.py::test_a_run_without_a_recorded_scale_says_so_in_the_file_and_the_figure
+   FAILED tests/test_batch_export_side_views_mode.py::test_a_field_of_one_plane_gets_a_row_saying_so_and_no_figure
+   FAILED tests/test_batch_export_side_views_mode.py::test_a_run_of_two_groups_writes_one_csv_holding_both

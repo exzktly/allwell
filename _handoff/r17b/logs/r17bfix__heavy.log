@@ -1,0 +1,105 @@
+=== 20: tests/test_playground.py tests/test_playground_frame_source.py -m 
+gate.sh: slot taken (heavy)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-0051062be-20261221T060841Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 79%]
+...................                                                      [100%]
+91 passed in 24.57s
+=== 21: tests/test_tracking_editor_app.py tests/test_zstack_tracking_app.py -m 
+gate.sh: slot taken (heavy)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-0051062be-20261221T061137Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+.....                                                                    [100%]
+=============================== warnings summary ===============================
+tests/test_tracking_editor_app.py::test_a_mask_edit_made_in_the_editor_reaches_every_page[2d]
+tests/test_tracking_editor_app.py::test_a_mask_edit_made_in_the_editor_reaches_every_page[volume]
+  /home/user/allwell/.claude/worktrees/r17b/review/features/tracking/collect.py:249: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+    table["all_included"] = ids.map(all_in).fillna(False).astype(bool)
+
+tests/test_tracking_editor_app.py::test_a_mask_edit_made_in_the_editor_reaches_every_page[2d]
+tests/test_tracking_editor_app.py::test_a_mask_edit_made_in_the_editor_reaches_every_page[volume]
+  /home/user/allwell/.claude/worktrees/r17b/review/features/tracking/collect.py:250: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+    table["any_included"] = ids.map(any_in).fillna(False).astype(bool)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 passed, 4 warnings in 29.47s
+=== 22: tests/test_app_smoke.py -m 
+gate.sh: slot taken (heavy)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-0051062be-20261221T061237Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+........                                                                 [100%]
+8 passed in 31.22s
+=== 23: tests/test_every_page_renders.py -m  -k stacks-desk or stacks-phone-upright or tracked-volume-desk or tracked-volume-phone-upright
+gate.sh: slot taken (heavy)
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-0051062be-20261221T061340Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+................                                                         [100%]
+16 passed in 376.11s (0:06:16)
+=== 24: --ui
+tests/test_tracking_fits_a_phone.py::test_the_other_figures_keep_every_text_inside_at_a_phone_width[lineage-sideways]
+  /home/user/allwell/.claude/worktrees/r17b/review/features/tracking/renderer.py:900: UserWarning: This figure was using a layout engine that is incompatible with subplots_adjust and/or tight_layout; not calling subplots_adjust.
+    fig.subplots_adjust(top=1 - (top_in + LEGEND_ROW_IN * (rows - 1)) / total)
+
+tests/test_tracking_fits_a_phone.py: 24 warnings
+  /home/user/allwell/.claude/worktrees/r17b/review/features/tracking/renderer.py:197: UserWarning: This figure was using a layout engine that is incompatible with subplots_adjust and/or tight_layout; not calling subplots_adjust.
+    fig.subplots_adjust(**margins)
+
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[array-_nw_image_cb-Image]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_are_captioned_on_their_rows[extremes-_nw_extremes_spin-Largest & smallest]
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+tests/test_nanowell_pages_are_inspector_rows.py::test_the_layers_page_lists_its_layers_and_presets_as_rows
+  /home/user/allwell/.claude/worktrees/r17b/widgets/canvas.py:81: UserWarning: There are no gridspecs with layoutgrids. Possibly did not call parent GridSpec with the "figure" keyword
+    type(canvas)._draw_idle(canvas)
+
+tests/test_zstack_converter_form_fits_a_phone.py::test_a_converter_page_with_the_z_row_shown_fits_a_phone[Convert ND2-nd2_import-_nd2-_drive_packed]
+  /root/.allwell-test-venv/lib/python3.11/site-packages/nd2/readers/_modern/modern_reader.py:194: UserWarning: Failed to load frame times: "Chunk key b'CustomData|AcqTimesCache!' not found in chunkmap: {b'ImageDataSeq|5!', b'ImageMetadataSeqLV|21!', b'ImageDataSeq|6!', b'ImageDataSeq|3!', b'ImageMetadataSeqLV|14!', b'ImageDataSeq|21!', b'ImageDataSeq|19!', b'ImageMetadataSeqLV|12!', b'ImageDataSeq|14!', b'ImageDataSeq|13!', b'ImageMetadataLV!', b'ImageMetadataSeqLV|11!', b'ImageDataSeq|16!', b'ImageMetadataSeqLV|7!', b'ImageMetadataSeqLV|19!', b'ImageMetadataSeqLV|20!', b'ImageMetadataSeqLV|5!', b'ImageDataSeq|10!', b'ImageDataSeq|9!', b'ImageMetadataSeqLV|3!', b'ImageDataSeq|1!', b'ImageDataSeq|7!', b'ImageAttributesLV!', b'ImageMetadataSeqLV|10!', b'ImageDataSeq|12!', b'ImageDataSeq|15!', b'ImageDataSeq|20!', b'ImageDataSeq|0!', b'ImageDataSeq|8!', b'ImageMetadataSeqLV|18!', b'ImageMetadataSeqLV|4!', b'ImageDataSeq|2!', b'ImageDataSeq|17!', b'ImageDataSeq|4!', b'ImageMetadataSeqLV|8!', b'ImageMetadataSeqLV|6!', b'ImageMetadataSeqLV|17!', b'ImageMetadataSeqLV|16!', b'ImageMetadataSeqLV|13!', b'ImageMetadataSeqLV|0!', b'ImageMetadataSeqLV|1!', b'ImageMetadataSeqLV|15!', b'ImageMetadataSeqLV|2!', b'ImageDataSeq|11!', b'ImageMetadataSeqLV|9!', b'ImageDataSeq|18!', b'ImageTextInfoLV!'}"
+    frame_time = self._cached_frame_times()[seq_index]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1031 passed, 4 skipped, 76 warnings in 553.58s (0:09:13)
+/tmp/claude-0/s/965629431244/scratchpad/gate.sh: line 30: syntax error near unexpected token `done'
+/tmp/claude-0/s/965629431244/scratchpad/gate.sh: line 30: `done'
+=== 25: 
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/xdist/dsession.py", line 138, in pytest_runtestloop
+INTERNALERROR>     self.loop_once()
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/xdist/dsession.py", line 163, in loop_once
+INTERNALERROR>     call(**kwargs)
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/xdist/dsession.py", line 329, in worker_testreport
+INTERNALERROR>     self.config.hook.pytest_runtest_logreport(report=rep)
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/pluggy/_caller.py", line 197, in __call__
+INTERNALERROR>     return self._hookexec(
+INTERNALERROR>            ^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/pluggy/_manager.py", line 183, in _hookexec
+INTERNALERROR>     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+INTERNALERROR>            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/pluggy/_execution.py", line 195, in _multicall
+INTERNALERROR>     raise exception
+INTERNALERROR>   File "/root/.allwell-test-venv/lib/python3.11/site-packages/pluggy/_execution.py", line 147, in _multicall
+INTERNALERROR>     res = hook_impl.function(*args)
+INTERNALERROR>           ^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/home/user/allwell/.claude/worktrees/r17b/tests/_results_log.py", line 114, in pytest_runtest_logreport
+INTERNALERROR>     rec.line(f"{outcome}\t{report.nodeid}")
+INTERNALERROR>   File "/home/user/allwell/.claude/worktrees/r17b/tests/_results_log.py", line 47, in line
+INTERNALERROR>     self.results.flush()
+INTERNALERROR> OSError: [Errno 28] No space left on device
+SUSPEND requested (signal 2, pid 4238) — finishing the FOV-group(s) already in flight, then writing each well's CSV and out.zip from the work done so far. Re-run with --incremental to continue. Signal again to stop immediately.
+
+18 failed, 12513 passed, 35 skipped, 173 warnings, 34 errors in 1424.50s (0:23:44)

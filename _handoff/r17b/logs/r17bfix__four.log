@@ -1,0 +1,83 @@
+scripts/test.sh: JUnit report -> /tmp/allwell-test-reports/files-last.xml
+scripts/test.sh: results -> /tmp/allwell-test-reports/files-9c5f21772-20261221T080400Z.results (python scripts/lane_status.py reads them)
+scripts/test.sh: waiting for 1 test slot(s) of 4 (7498 MB free)
+scripts/test.sh: test slots taken (1 of 4)
+scripts/test.sh: cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.
+bringing up nodes...
+bringing up nodes...
+
+.F.........F..F                                                          [100%]
+=================================== FAILURES ===================================
+_____________________ test_every_door_call_names_its_view ______________________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_every_door_call_names_its_view():
+        offenders = []
+        for path in scanned_files():
+            for qual, line, door in unnamed_calls(parse_source(path)):
+                key = f"{rel(path)}::{qual}"
+                if key not in ALLOWED:
+                    offenders.append(f"{key} ({door}, line {line})")
+        offenders = sorted(set(offenders))
+>       assert not offenders, (
+            f"{len(offenders)} call(s) decode a frame without naming the Z view ("
+            + ", ".join(f"{d}(…, {k}=)" for d, k in DOORS.items())
+            + "; a feature may not call pipeline.zstack.read_plane / read_stack): " + "; ".join(offenders)
+            + ". Pass the keyword explicitly (ZView.MEASURED where the site is always the measured frame), or add the "
+            "site to ALLOWED with the reason it may leave it to the default."
+        )
+E       AssertionError: 1 call(s) decode a frame without naming the Z view (load_frame_array(…, z_view=), load_cell(…, z_view=), array(…, z=), open_imgref_as_array(…, z=); a feature may not call pipeline.zstack.read_plane / read_stack): review/features/image_browser/playground/_side_views.py::_assemble (read_stack, line 274). Pass the keyword explicitly (ZView.MEASURED where the site is always the measured frame), or add the site to ALLOWED with the reason it may leave it to the default.
+E       assert not ['review/features/image_browser/playground/_side_views.py::_assemble (read_stack, line 274)']
+
+tests/test_zstack_frame_reads_name_a_view.py:362: AssertionError
+_____________ test_a_closed_shell_with_the_playground_is_collected _____________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+qapp = <PySide6.QtWidgets.QApplication(0x1ca46c30) at 0x7f7387edb240>
+mini_dataset = PosixPath('/tmp/claude-0/s/965629431244/scratchpad/r17bfix/bt-45/popen-gw0/test_a_closed_shell_with_the_p0/mini_dataset')
+
+    def test_a_closed_shell_with_the_playground_is_collected(qapp, mini_dataset):
+        left, ref = _leftovers(qapp, mini_dataset)
+        assert left == [], f"top-level widgets outlived the shell: {left}"
+>       assert ref() is None, "a closed shell with the Playground built is still alive"
+E       AssertionError: a closed shell with the Playground built is still alive
+E       assert <[RuntimeError('Internal C++ object (PySide6.QtWidgets.QMainWindow) already deleted.') raised in repr()] QMainWindow object at 0x7f7377eb3300> is None
+E        +  where <[RuntimeError('Internal C++ object (PySide6.QtWidgets.QMainWindow) already deleted.') raised in repr()] QMainWindow object at 0x7f7377eb3300> = <weakref at 0x7f732e24f2e0; to 'PySide6.QtWidgets.QMainWindow' at 0x7f7377eb3300>()
+
+tests/test_a_closed_shell_is_freed.py:108: AssertionError
+_______________________ test_every_spec_module_is_walked _______________________
+[gw0] linux -- Python 3.11.18 /root/.allwell-test-venv/bin/python
+
+    def test_every_spec_module_is_walked():
+        """A module that makes a ``ControlSpec`` is a converted page's: it is walked in ``tests/_spec_pages.py``, or
+        exempt there with its reason. Found by the call, not by a ``SPECS`` name, so a page whose specs are built by a
+        function is found too."""
+        import ast
+    
+        found = set()
+        for path in python_sources(roots=PACKAGE_ROOTS):
+            rel = path.relative_to(REPO_ROOT)
+            if rel.parts[0] == "ui" and rel.parts[1:2] == ("controls",):
+                continue                    # the machinery itself
+            tree = parse_source(path)
+            if any(isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) == "ControlSpec"
+                   for n in ast.walk(tree)):
+                found.add(".".join(rel.with_suffix("").parts))
+        assert found, "the scan found no spec module at all: it is not reading what it should"
+        covered = set(SPEC_PAGES) | set(WALK_EXEMPT)
+        assert not set(SPEC_PAGES) & set(WALK_EXEMPT), "a module is both walked and exempt"
+>       assert found == covered, {"neither walked nor exempt": sorted(found - covered),
+                                  "listed but gone": sorted(covered - found)}
+E       AssertionError: {'neither walked nor exempt': ['review.features.tracking._film_side_view'], 'listed but gone': []}
+E       assert {'analyze.adv...ontrols', ...} == {'analyze.adv...ontrols', ...}
+E         
+E         Extra items in the left set:
+E         'review.features.tracking._film_side_view'
+E         Use -v to get more diff
+
+tests/test_every_spec_module_is_walked.py:32: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_zstack_frame_reads_name_a_view.py::test_every_door_call_names_its_view
+FAILED tests/test_a_closed_shell_is_freed.py::test_a_closed_shell_with_the_playground_is_collected
+FAILED tests/test_every_spec_module_is_walked.py::test_every_spec_module_is_walked
+3 failed, 12 passed in 43.12s

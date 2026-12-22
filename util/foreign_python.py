@@ -7,12 +7,14 @@ environment with nothing in it that points at the app's own interpreter, Qt or b
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
-from collections.abc import Mapping
+import threading
+from collections.abc import Iterator, Mapping
 
-__all__ = ["child_environment", "no_window_kwargs"]
+__all__ = ["child_environment", "no_window_kwargs", "without_app_dll_folder"]
 
 #: Variables that would point a foreign Python or its Qt at All-Well's own files.
 _DROPPED = frozenset({
@@ -57,6 +59,37 @@ def child_environment(environ: Mapping[str, str] = os.environ,
             env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not _under(p, meipass))
     env["PYTHONUNBUFFERED"] = "1"
     return env
+
+
+#: One start at a time: the DLL folder is a setting of the whole process, and a child takes it when it is started.
+_DLL_FOLDER_LOCK = threading.Lock()
+
+
+def _kernel32():
+    import ctypes
+
+    return ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+@contextlib.contextmanager
+def without_app_dll_folder() -> Iterator[None]:
+    """Hold around starting another Python, so that it does not load DLLs from a frozen Windows app's folder.
+
+    PyInstaller's bootloader calls ``SetDllDirectoryW(<app folder>)`` and a child process inherits that, which
+    ``PATH`` does not show. The folder is taken away for the start and put back afterwards, whatever happens. Does
+    nothing unless the app is frozen and this is Windows.
+    """
+    folder = getattr(sys, "_MEIPASS", None)
+    if not (_IS_WINDOWS and folder):
+        yield
+        return
+    with _DLL_FOLDER_LOCK:
+        kernel32 = _kernel32()
+        kernel32.SetDllDirectoryW(None)
+        try:
+            yield
+        finally:
+            kernel32.SetDllDirectoryW(folder)
 
 
 def no_window_kwargs() -> dict:

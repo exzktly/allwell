@@ -400,13 +400,14 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
     """
     import subprocess
 
-    from util.foreign_python import no_window_kwargs
+    from util.foreign_python import no_window_kwargs, without_app_dll_folder
 
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     hide = environment_hider(argv[0])
-    proc = subprocess.Popen(argv, cwd=step_code_dir(), env=step_environ(python=argv[0]), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                            **no_window_kwargs())
+    with without_app_dll_folder():
+        proc = subprocess.Popen(argv, cwd=step_code_dir(), env=step_environ(python=argv[0]), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                **no_window_kwargs())
 
     def _read() -> None:
         for raw in proc.stdout:

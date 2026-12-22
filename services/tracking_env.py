@@ -36,6 +36,7 @@ from services.subprocess_kill import child_kwargs, kill_tree
 from services.subprocess_text import TEXT_UTF8
 from util.aw_safe import swallowed
 from util.bounded_run import run_bounded
+from util.foreign_python import without_app_dll_folder
 from util.track_models import MODEL_LABELS, model_for_volume
 
 __all__ = ["LocalTracking", "PINS", "Problem", "SetupResult", "check_local_tracking", "download_and_test", "fact",
@@ -285,9 +286,10 @@ def _stream(argv: list[str], *, python: str, on_line: Callable[[str], None], can
         return None, "cancelled", []
     env = step_environ(python=python, app_run=True)
     env.update(extra_env or {})
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, encoding="utf-8", errors="replace", cwd=step_code_dir(), env=env,
-                            **child_kwargs())
+    with without_app_dll_folder():
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", cwd=step_code_dir(), env=env,
+                                **child_kwargs())
     lines: queue.SimpleQueue[str | None] = queue.SimpleQueue()
 
     def _read() -> None:

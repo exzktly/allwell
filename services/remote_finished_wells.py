@@ -239,7 +239,7 @@ def nanowell_forced(output_dir: Path, pipeline_argv: Sequence[str], sent: Iterab
     given could otherwise be kept and fetched back as current.
 
     Only a nanowell run. A plain run that resumes is made incremental, which never comes here. A tracked run is
-    not made incremental either (``analyze.run_spec._tracked_remote_resume_by_well``, and the runner refuses it
+    not made incremental either (``analyze.run_spec._tracked_resume_by_well``, and the runner refuses it
     beside ``--incremental``): it also resumes by whole wells, but the host's own skip needs a well's seal, which a
     part-way well lacks, so the well is analysed again without being forced. A forced well changes the argv the
     run's address is derived from, so forcing every re-sent well would cost a plain re-run the full cache hit (the

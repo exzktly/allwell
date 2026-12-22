@@ -44,10 +44,12 @@ import json
 import logging
 import ntpath
 import os
+import posixpath
+import re
 import sys
 import threading
 from collections import deque
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 
 from pipeline import suspend
@@ -333,6 +335,49 @@ def _stop(proc) -> None:
         proc.wait()
 
 
+#: What an app run's record and log say in place of the tracking environment's folder, which is this computer's.
+ENVIRONMENT_STANDIN = "<tracking environment>"
+
+#: Folders an interpreter can sit under that hold far more than a tracking environment, so are never replaced.
+_SHARED_PREFIXES = ("/usr", "/usr/local", "/opt", "/opt/homebrew", "/opt/local", "/Library", "/System",
+                    r"C:\Windows", r"C:\Program Files", r"C:\Program Files (x86)")
+
+
+def _environment_hider(python: str) -> Callable[[str], str]:
+    """What to run over text about the step before it is logged or recorded: in an app run, the folder of *python*'s
+    environment becomes :data:`ENVIRONMENT_STANDIN`; any other run's text is returned as it is.
+
+    The interpreter's path is a setting of this computer and stays out of the dataset, and a traceback names files
+    under it. The folder is taken from the path as given (symbolic links are not resolved, because a virtual
+    environment's files are named under its own folder): the parent of ``bin`` or ``Scripts`` when the interpreter sits
+    in one, else its own folder. A filesystem root, the home folder, a shared prefix or a relative path is left alone.
+    """
+    def unchanged(text: str) -> str:
+        return text
+
+    if not python or not _is_app_run():
+        return unchanged
+    paths = ntpath if _IS_WINDOWS else posixpath
+    folder = paths.dirname(python)
+    if paths.basename(folder).lower() in ("bin", "scripts"):
+        folder = paths.dirname(folder)
+    folder = folder.rstrip("/\\" if _IS_WINDOWS else "/")
+
+    def same(path: str) -> str:
+        return paths.normcase(paths.normpath(path))
+
+    shared = {same(p) for p in (*_SHARED_PREFIXES, os.path.expanduser("~"))}
+    if not paths.isabs(folder) or paths.dirname(folder) == folder or same(folder) in shared:
+        return unchanged
+    if _IS_WINDOWS:        # either slash, or the doubled backslash of a quoted path, in any letter case
+        body = r"[\\/]+".join(re.escape(part) for part in re.split(r"[\\/]", folder))
+    else:
+        body = re.escape(folder)
+    # Whole names only: an environment beside this one whose name merely starts the same is not this one.
+    pattern = re.compile(r"(?<![\w.-])" + body + r"(?![\w-]|\.\w)", re.IGNORECASE if _IS_WINDOWS else 0)
+    return lambda text: pattern.sub(ENVIRONMENT_STANDIN, text)
+
+
 def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], bool]:
     """Run the step to its end, passing each output line to *log* and keeping the last few.
 
@@ -346,13 +391,14 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
     from util.foreign_python import no_window_kwargs
 
     tail: deque[str] = deque(maxlen=TAIL_LINES)
+    hide = _environment_hider(argv[0])
     proc = subprocess.Popen(argv, cwd=step_code_dir(), env=step_environ(python=argv[0]), stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                             **no_window_kwargs())
 
     def _read() -> None:
         for raw in proc.stdout:
-            line = raw.rstrip("\r\n")
+            line = hide(raw.rstrip("\r\n"))      # before the cut below, which could leave half a path
             log.info("%s", line)
             tail.append(line[:LINE_CHARS])
 
@@ -511,7 +557,7 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             try:
                 code, tail, suspended = _run_step(argv, log)
             except OSError as exc:
-                text = _exception_text(exc, python)
+                text = _environment_hider(python)(_exception_text(exc, python))
                 return _fail(well, tracks_dir, text, text, log)
         if suspended:
             # Suspension is decided before failure. The step's files may be half written, and a record that is not
@@ -532,7 +578,7 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             reason = f"exit code {code}: " + " | ".join(tail) if tail else f"exit code {code}"
         return _fail(well, tracks_dir, reason, last_line, log)
     except Exception as exc:        # the launcher must never stop a measured well being sealed
-        text = f"{type(exc).__name__}: {_exception_text(exc, python)}"
+        text = _environment_hider(python)(f"{type(exc).__name__}: {_exception_text(exc, python)}")
         return _fail(well, tracks_dir, text, text, log)
 
 

@@ -10917,6 +10917,9 @@ state right after a crash, a missing input, a remote no longer configured — it
 puts the user's own form back (`_restore_form`) before showing the refusal, and
 logs nothing of what `hydrate_job` could not restore, since that text is the
 queue editor's. `tests/test_analyze_resume_offer.py::test_a_resume_the_run_refuses_leaves_the_user_s_form_alone`.
+The offer itself is dropped by the runner, not by `_resume_suspended`: it sets `_on_run_checked`, `start_run` takes and
+clears that attribute on every path and hands it to `PipelineRunner.start` as `on_checked`, so a run the runner's own
+thread refuses (local tracking that does not work) leaves the offer, which comes back on screen when the run ends.
 
 The strip's middle button, **Load settings** (`_load_resumable_settings`), runs
 the same `_show_resumed_settings` and stops there: nothing starts, the record is
@@ -19442,7 +19445,10 @@ tracking install is its own bootstrap step (`install_tracking_deps` in `services
 markers, `TRACKING_IMPORTS` and a passing self-test written for the versions installed. The launch guard supplies the host's
 tracking interpreter as `--track_python`; an env that is not ready leaves the well measured and *not tracked*, its record's status `skipped`, with the reason
 *the tracking environment is not ready on this host (run Bootstrap)* (`tracking_launch.not_ready_reason`; an app run's is
-*cell tracking is not ready on this computer*).
+*cell tracking is not ready on this computer*). In an app run the launcher also replaces the tracking environment's folder with
+`<tracking environment>` in the step's logged lines, a failed record's reason and an exception's text
+(`tracking_launch._environment_hider`), because a traceback names files under it; the record the step writes itself is not
+rewritten.
 The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes the sidecar's
 `execution_options` with `track_python` blank, for a local run and a host's alike.
 
@@ -19455,6 +19461,9 @@ hands the runner's `stage` events to the Ready stage's handler, and `_apply_prog
 without giving the rail a row it does not have. `on_checked` is called for every run that goes ahead, immediately before the
 journal opens. `--track_python` is appended only in the call that starts the local subprocess, so the argument list in the
 journal, the provenance log and the `$ …` log line never holds it.
+Before that, `start_run` refuses on the UI thread what `tracking_env.static_problem` can tell from a `stat` (nothing set
+up, no file at the saved path, an Intel Mac), with `tracking_env.refusal`, for a local run whose options carry `track`;
+it passes the saved path as `local_track_python`, and a blank one to a remote run.
 
 **Wiring into a run.** `--track {greedy,greedy_nodiv,ilp}`, `--track_model`, `--track_no_drift`, `--track_interval_min` and
 `--track_python` are declared in `pipeline/cli_args.py`, and `tracking_options_from_args` validates them in the self-sufficient
@@ -19471,7 +19480,7 @@ the `[remote]` prefix, of the wells its pool skips as already complete (`process
 has tracks when its record in `tracks/` parses as a JSON object, has no `not_tracked` key and has at least one field whose
 status is `tracked`, records being matched to wells by canonical label. So a well whose every field was too large to link, or
 that has no cells, is counted too, although redoing it would not help. A resume that the app would make
-incremental is run by whole wells instead when tracking is on (`analyze.run_spec._tracked_remote_resume_by_well`), and
+incremental is run by whole wells instead when tracking is on (`analyze.run_spec._tracked_resume_by_well`), and
 `services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. A third refusal of the same kind, `refuse_remote_mixed_incremental`, is asked before anything is staged whenever the run is incremental, whether the user chose it or `_recover_remote_outputs` made it so by downloading wells an earlier attempt finished: the host never sees `--incremental` and the client's split takes a well's finished groups whatever settings they were made under, so the rows the host computed would be merged beside rows measured the earlier way. It compares the local output's per-well records with the key `finished_here` uses (the host's extras, `--no_auto_threshold` either way) and ends the run with the sentence of `pipeline.settings_record.mixed_incremental_refusal`; it accepts the page-0 key (`remote_finished_wells._page0_key_either_way`) in exactly the cases the local refusal does — a Z handling is set and `settings_record.input_holds_no_stack` says the first image of the first well archive holds one plane, the question both sides ask — so a remote incremental run from page-0 output onto single pages proceeds and onto stacks is refused (`tests/test_zstack_remote.py` runs one scenario both ways); a run made incremental by recovery gets its own sentence, which says it is finishing one that stopped. The launch command is
 close to the length limit of an ssh command line, so a batched run's composed command is written to `<run directory>/launch.sh`
 over one ssh and launched by a short command that checks its `cksum` and sources it (`services/remote_launch_script.py`; the file

@@ -2,9 +2,9 @@
 
 ``--track`` combined with ``--incremental`` is refused by the pipeline's parser. ``resume_aware_spec`` (an unfinished
 run behind the input) and the resume banner (``_resume_suspended``) both turn a spec incremental after the form's own
-checks have passed, so ``analyze.run_spec._tracked_remote_resume_by_well`` drops the incremental on a tracked remote
-run before the run starts: the wells finished here are skipped by the remote run's usual rule and every other well is
-sent whole, analysed again in full and tracked.
+checks have passed, so ``analyze.run_spec._tracked_resume_by_well`` drops the incremental on a tracked run before the
+run starts, on a remote host or on this computer: the wells finished here are skipped by the usual rule and every
+other well is analysed again in full and tracked (on a host, after being sent whole).
 
 The step's own per-field skip (rule 3 and rule 4 of the row) is proved in ``tests/test_track_step.py``
 (``test_a_second_run_with_nothing_changed_links_nothing``,
@@ -21,7 +21,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from analyze.run_spec import _tracked_remote_resume_by_well  # noqa: E402
+from analyze.run_spec import _tracked_resume_by_well  # noqa: E402
 from services.run_spec import RunSpec  # noqa: E402
 from tests._analyze_tab import tab  # noqa: E402,F401 — a fixture, used by name
 from tests._remotes import add_remote  # noqa: E402
@@ -30,6 +30,8 @@ from tests._track_section import require_section  # noqa: E402
 NOTE = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well finished "
         "here under these settings is skipped, and every other well is sent whole, analysed again in full and "
         "tracked.\n")
+LOCAL_NOTE = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well finished "
+              "here under these settings is skipped, and every other well is analysed again in full and tracked.\n")
 
 
 def _spec(**opts) -> RunSpec:
@@ -41,22 +43,29 @@ def _spec(**opts) -> RunSpec:
 
 def test_a_tracked_remote_incremental_run_goes_by_whole_wells_with_that_note():
     spec = _spec(track="greedy", incremental=True, force=False)
-    out, note = _tracked_remote_resume_by_well(spec, object())
+    out, note = _tracked_resume_by_well(spec, object())
     assert note == NOTE
     assert out.opts == {**spec.opts, "incremental": False} and out.opts["track"] == "greedy"
     assert spec.opts["incremental"] is True, "the spec that was passed in was changed"
+
+
+def test_a_tracked_local_incremental_run_goes_by_whole_wells_with_the_local_note():
+    spec = _spec(track="greedy", incremental=True, force=False)
+    out, note = _tracked_resume_by_well(spec, None)
+    assert note == LOCAL_NOTE
+    assert out.opts == {**spec.opts, "incremental": False}
 
 
 @pytest.mark.parametrize("opts, remote", [
     ({"track": "", "incremental": True}, object()),          # not tracked
     ({"incremental": True}, object()),                       # no track key at all
     ({"track": "  ", "incremental": True}, object()),        # a blank one
-    ({"track": "greedy", "incremental": True}, None),        # a run on this computer: the form refuses it, not here
+    ({"track": "greedy", "incremental": False}, None),       # nothing to drop on this computer either
     ({"track": "greedy", "incremental": False}, object()),   # nothing to drop
 ])
 def test_anything_else_is_returned_unchanged_with_no_note(opts, remote):
     spec = _spec(**opts)
-    out, note = _tracked_remote_resume_by_well(spec, remote)
+    out, note = _tracked_resume_by_well(spec, remote)
     assert out is spec and note == ""
 
 

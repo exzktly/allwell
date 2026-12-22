@@ -108,6 +108,7 @@ def _unfinished(info: dict | None) -> list[str]:
         return ["no run record was written"]
     block = info.get("run_check")
     if not isinstance(block, dict):
+        return []
         return ["the run did not reach its end"]
     reasons = []
     if block.get("ended_early") or block.get("suspended"):

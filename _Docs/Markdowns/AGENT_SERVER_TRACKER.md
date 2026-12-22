@@ -185,7 +185,9 @@ Groups may be added, changed and removed. The answer gives the groups before and
 The Nanowells page's figures and tests, answering as AG4 and AG5 do. The Subset and the Baseline in force are part of
 every answer, with how many nanowells were kept, were outside, and had no value (`subset_compute.apply`), and whether
 the subset was the request's, the dataset's or the default. The timepoint the starting count is read at is stated; a
-request that names none uses the earliest. The test's fixture has nanowells at rings 21 and 22 and at 5 and 6 cells.
+request that names none uses the earliest. Build the Subset from `Condition` objects and
+`validated()`, which raises: `subset_compute.restore` drops a condition it cannot read, so a misspelled key there keeps
+every nanowell without a word. The test's fixture has nanowells at rings 21 and 22 and at 5 and 6 cells.
 
 ### AG8, AG9, AG12 and AG13
 

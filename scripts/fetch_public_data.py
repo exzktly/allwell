@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 path, verdict = public_data.fetch(name), "verified"
             except (public_data.PublicDataUnavailable, public_data.PublicDataCorrupt,
-                    public_data.PublicDataNoSpace) as exc:
+                    public_data.PublicDataNoSpace, public_data.PublicDataLocalError) as exc:
                 path, verdict = public_data.cache_dir() / archive.filename, f"{type(exc).__name__}: {exc}"
         failed = failed or verdict != "verified"
         print(f"{name}: {path} {archive.size} bytes: {verdict}")

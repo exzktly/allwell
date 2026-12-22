@@ -149,6 +149,15 @@ def test_require_fails_a_corrupt_download_even_when_the_data_is_not_required(ser
     assert str(caught.value).startswith("fake is corrupt: ")
 
 
+def test_require_fails_when_the_cache_folder_itself_fails_even_when_the_data_is_not_required(served):
+    fetcher, source, cache = served
+    (cache / "fake.zip.part").mkdir(parents=True)   # this machine's fault, never a reason to skip
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as caught:
+        require("fake")
+    assert caught.type is pytest.fail.Exception
+    assert str(caught.value).startswith("fake could not be written to the cache: PublicDataLocalError: ")
+
+
 def test_require_returns_the_verified_path_without_the_network(served, monkeypatch):
     fetcher, source, cache = served
     assert require("fake") == cache / "fake.zip"
@@ -211,6 +220,10 @@ def test_the_command_line_fetches_and_says_why_it_could_not(served, monkeypatch,
     monkeypatch.setitem(ARCHIVES, "cho", PublicArchive("cho", source.as_uri(), "other.zip", len(PAYLOAD) + 1, SHA))
     assert cli.main(["cho"]) == 1
     assert "PublicDataCorrupt: other.zip" in capsys.readouterr().out
+    monkeypatch.setitem(ARCHIVES, "cho", PublicArchive("cho", source.as_uri(), "third.zip", len(PAYLOAD), SHA))
+    (cache / "third.zip.part").mkdir()
+    assert cli.main(["cho"]) == 1
+    assert "PublicDataLocalError: " in capsys.readouterr().out
 
 
 # ── the classification the every-page tour relies on ────────────────────────────────────────────────────────────────

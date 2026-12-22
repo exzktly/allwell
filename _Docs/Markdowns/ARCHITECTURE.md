@@ -1824,6 +1824,8 @@ allwell/
 ├── agent/                       ← All-Well for an AI agent. protocol.py: the line-by-line JSON contract between
 │                                  the MCP server and the headless worker, standard library only because the two
 │                                  run in different environments; every param is checked, an unknown key refused
+│   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
+│                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
 ├── analyze/                     ← Analyze pane: the form, the run controls, the live log.
 │   │                              Every module but `remote_dialog`, `well_scope` and `slurm_job_view` is a mixin of the one
 │   │                              `AnalyzeTab`; the split answers the line budgets in
@@ -26954,6 +26956,69 @@ deliberately built alike.
 quality find". The end-of-run log prints it and the Analyze tab's pre-flight
 strip **quotes** it, so the two cannot describe one folder differently.
 
+## 6c. The agent side (`agent/`)
+
+An AI agent's client (Claude Desktop, Claude Code) reaches All-Well through two processes, because their packages cannot
+share an environment: `mcp` needs `typing-extensions` 4.13 or later and TensorFlow 2.13 one below 4.6.
+
+```
+MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Python 3.11+)
+                          │  agent/protocol.py, one JSON object per line
+                       allwell_agent.py   (All-Well's environment, one headless Review window)
+```
+
+### The MCP server (`agent/mcp_server/`)
+
+`python -m agent.mcp_server --app-python <All-Well's python> --allow <folder> [--allow …] [--log-dir <folder>]`, run from
+the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
+and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
+own environment. Every tool is read-only.
+
+- **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
+  offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
+  does not greet properly ends the server with exit code 1 and the reason on standard error. No usable `--allow` is exit
+  code 2.
+- **Allowed folders (`paths.py`).** The path a tool is given is resolved, links included, and must lie in an allowed
+  folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
+  exists. Links *inside* a dataset are followed by the worker and are not checked.
+- **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
+  names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
+  default, so `build_tools` puts `extra="forbid"` on each tool's argument model.
+- **Answers** are passed through as the worker gave them, as structured content and as the same JSON in text. The output
+  models declare only `drawn` (for the two tools with a picture) and `server_notices`, and allow anything else. `png` is
+  taken out of a picture's answer and sent as an image; an answer missing it, or missing `drawn`, is an error.
+- **The manual** is over a megabyte, so `allwell://manual` lists its headings and `allwell://manual/{section}` is the
+  text under one.
+
+**Supervision (`supervisor.py`).** One worker, one request at a time.
+
+| What happens | How it ends |
+|---|---|
+| A request passes its limit (`LIMITS_S`; opening gets the longest) | The worker is killed and the request reported |
+| The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
+| A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
+| The worker is found gone between requests | A new one is started and the request is answered |
+| The caller cancels | The request keeps its turn until its reply is read and dropped, so the next caller waits and gets its own answer. A cancelled `open_dataset` still takes effect, and the next answer says so |
+| The server closes | An idle worker is asked to leave and given 1.5 s; one in a request is killed. On `SIGTERM`, `SIGINT` and `SIGHUP` it is killed from the handler, because unwinding would wait for the thread reading standard input |
+
+After a restart, the last dataset is reopened by the first request that asks about the open dataset (`needs_dataset`: its
+params name no `path`), not by one about a folder. If that fails, the request is refused, no dataset is open, and it is
+not tried again. An `open_dataset` that fails leaves nothing to go back to, so a caller who asked for another plate is
+never answered from the one before. Whatever changed is a notice on the next answer or error, and one whose caller had
+gone is kept for the next.
+
+The worker leads its own process group on POSIX, so what it started is killed with it. If the server itself is killed
+with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done.
+
+**Tests.** `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
+`test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane. `test_agent_mcp_server.py` (the tools
+through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment and in CI. It is
+run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
+
+```
+<agent env>/bin/python -m pytest --noconftest -p no:cacheprovider tests/test_agent_mcp_server.py
+```
+
 ## 7. The widget library (`widgets/`)
 
 Every widget under `widgets/` is:
@@ -31912,6 +31977,7 @@ The map (each rule links to the test that holds it):
 | A `feature_slice("…")` names a slice some feature registers, and `_FEATURE_STATE_OWNERS` covers exactly the registered set. A misspelled name answers `None` in *every* build, so the branch it guards is dead everywhere — silently (§5) | `tests/test_feature_slice_names.py` |
 | No Datasets tool imports another Datasets tool, so each stays independently deletable (§6b) | `tests/test_datasets_tool_isolation.py` |
 | Every Datasets dashboard ends a run through the shared outcome setters rather than its own copies (§6b) | `tests/test_datasets_dashboard_outcomes.py` |
+| The MCP server imports the standard library, `mcp`, `pydantic` and `agent.protocol` only, and only its `server.py` the packages (§6c) | `tests/test_agent_server_config.py::test_the_server_imports_only_what_its_environment_has` |
 | Every Datasets tool controller owns its worker through `DatasetToolController`, and the one tool whose worker cannot be interrupted still reaches its own stop method (§6b) | `tests/test_datasets_controller_lifecycle.py` |
 | The plot-card roster is written once **and completely** — the shell reads `plot_card_actions.PLOT_CARD_ATTRS` rather than restating the names, and every `PlotCard` a feature registers is in it (§5.3) | `tests/test_plot_card_roster.py` |
 | The Response figure follows the Screen/Publication toggle through the shell's own loop, and its free text artists are drawn in the theme's ink | `tests/test_response_follows_the_plot_theme.py` |

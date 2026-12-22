@@ -1,0 +1,277 @@
+"""``agent.draw_plot``: one of six plots, drawn as asked and answered with what was actually drawn.
+
+The figure is a saved plot's replay (``saved_plots.render``) of a record made up for the request, so an agent's plot is
+drawn by the same code as a person's. The order is fixed: check every name, hold the app's state, describe the request
+in it, draw, read back what the renderer had, compare, take the picture, put everything back.
+
+The answer never repeats the request. ``drawn`` is read from the app after the draw, and a figure that differs from what
+was asked, or that has nothing on it, is refused rather than returned.
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+import io
+from dataclasses import dataclass
+
+from agent.protocol import DrawPlot, Refused, jsonable
+from domain.selections_format import make_selection
+from domain.tp_match import tp_close
+from review.core.lazy import lazy, lazy_names
+from review.core.selection_controller import invalidate_stats_cache
+from review.core.timepoint_sync import plottable_timepoints
+from review.domain.plot_members import plot_replicate_sets
+
+from ._draw_filters import in_force
+from ._draw_params import KINDS, Offered, check_names, check_shape
+from ._draw_state import held_view, make_neutral
+from ._draw_values import METRIC, READERS, Shown
+
+_saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
+_store, _record = lazy_names("review.features.saved_plots.state", "get_store", "SavedPlot")
+_numeric_variables = lazy("review.features.response.controller", "numeric_variables")
+_heat_layout, _plate_layout = (lazy("review.features.heatmap.controller", "active_layout"),
+                               lazy("review.features.heatmap.models", "make_plate_layout"))
+_heat_timepoints = lazy("review.features.heatmap.tab_view", "refresh_heatmap_timepoints")
+_dist_timepoints = lazy("review.features.distribution.controller", "refresh_timepoints")
+_bar_timepoints = lazy("review.features.barplot.controller", "update_bar_tp_menu")
+
+#: Rows of values in one answer. A full plate over twenty timepoints is 1,920; past this the rest are counted, not sent.
+MAX_ROWS = 400
+RECORD_ID = "agent-request"
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """The request with every name settled."""
+
+    params: DrawPlot
+    timepoints: list[float]
+    groups: list[tuple[str, list[str]]]
+    variable_id: str = ""
+
+
+def draw_plot(ctx, params: DrawPlot) -> dict:
+    """The figure *params* asks for as ``png`` (base64) and ``drawn``, or :class:`Refused`."""
+    spec = check_shape(params)
+    _need_kind(ctx, params.kind)
+    variables = {v.name: v.id for v in _numeric_variables(ctx)} if spec.needs_variable else {}
+    timepoints = check_names(params, Offered(
+        channels=list(ctx.state.channel.fluor_channels), wells=sorted(ctx.state.dataset.well_paths or {}),
+        timepoints=plottable_timepoints(ctx), variables=sorted(variables)))
+    with held_view(ctx, params.kind):
+        groups = [] if spec.no_groups else _groups(ctx, params)
+        plan = _Plan(params, timepoints, groups, variables.get(params.variable, ""))
+        block = _saved_gates(ctx)
+        taken_off = make_neutral(ctx)
+        _describe(ctx, plan)
+        _render(ctx, _made_up_record(ctx, plan, block))
+        shown = READERS[params.kind](ctx)
+        _compare(plan, shown)
+        _refuse_empty(ctx, params.kind, shown)
+        png = _picture(ctx, params)
+        drawn = _drawn(ctx, params.kind, shown, block, taken_off)
+    return jsonable({"png": base64.b64encode(png).decode("ascii"), "drawn": drawn})
+
+
+def _need_kind(ctx, kind: str) -> None:
+    here = [k for k in KINDS if ctx.features.get(k) is not None]
+    if kind not in here:
+        raise Refused(f"This build of All-Well has no {kind}. Available: {', '.join(here) or 'none'}.", here)
+    if ctx.features.service("saved_plots.render") is None:
+        raise Refused("This build of All-Well cannot draw a plot on request: it has no Saved Plots.")
+
+
+# ── describing the request to the app ──────────────────────────────────────
+
+def _groups(ctx, params: DrawPlot) -> list[tuple[str, list[str]]]:
+    """The groups asked for, or with none asked for the ones the app would plot now."""
+    if params.groups:
+        return [(g.name, list(g.wells)) for g in params.groups]
+    shown = [(rs.name, [w for w in rs.wells if w in ctx.state.dataset.well_paths]) for rs in plot_replicate_sets(ctx)]
+    shown = [(name, wells) for name, wells in shown if wells]
+    if not shown:
+        # The app draws one member per lit well when there is no group.
+        shown = [(w, [w]) for w in sorted(ctx.state.selection.selected_wells) if w in ctx.state.dataset.well_paths]
+    if not shown:
+        raise Refused(f"{_nothing_shown(ctx, params.kind)} The dataset has no group or selected well; name groups.")
+    return shown
+
+
+def _describe(ctx, plan: _Plan) -> None:
+    """Put the request where the plots read it."""
+    params, sel = plan.params, ctx.state.selection
+    if params.replicate_unit is not None:
+        ctx.state.plot.use_fov_replicates = params.replicate_unit == "field"
+    ctx.state.cell_gating.starting_cutoffs = False
+    names: set[str] = set()
+    ids: set[str] = set()
+    colors: set[str] = set()
+    sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
+                                     used_colors=colors, fallback_color_idx=i)
+                      for i, (name, wells) in enumerate(plan.groups)]
+    sel.active_solo_wells, sel.current_selection_id = set(), None
+    # The figure's footers count over the selected wells, so they are the wells drawn.
+    sel.selected_wells = {w for _name, wells in plan.groups for w in wells}
+    ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
+    invalidate_stats_cache(ctx)
+    if params.kind == "Bar Plots":
+        _bar_timepoints(ctx)
+    elif params.kind == "Distribution":
+        _dist_timepoints(ctx)
+    elif params.kind == "Heat Map":
+        _heat_timepoints(ctx, redraw=False)
+        if not _heat_layout(ctx).cells:
+            # The layout editor makes an empty layout and selects it on every dataset, so with none filled in the
+            # plate itself is the layout. The empty one stays in the list: the editor makes it again, and selects it,
+            # when it is missing.
+            plate = _plate_layout(ctx.state.dataset.well_paths or {})
+            ctx.runtime.heatmap.layouts = [plate, *(ctx.runtime.heatmap.layouts or [])]
+            ctx.state.heatmap.active_layout_name = plate.name
+
+
+def _tab_block(plan: _Plan, have: dict) -> dict:
+    """The plot's own view-state block: *have*, the page's block now, with the request laid over it."""
+    kind, params, tps = plan.params.kind, plan.params, plan.timepoints
+    if kind == "Bar Plots":
+        return {**have, "timepoint_selections": _picked(have.get("timepoint_selections"), tps, "{:.4g}")}
+    if kind == "Distribution":
+        return {**have, "timepoint": f"{tps[0]:g}"}
+    if kind == "Heat Map":
+        # The block's own timepoint is applied after the shared one, and by value before by index.
+        return {**have, "tp_value": tps[0]}
+    if kind == "Scatter Plot":
+        return {**have, "mode": "cells", "ch_x": params.channel, "metric_x": "Mean Intensity",
+                "ch_y": params.channel_y, "metric_y": "Mean Intensity",
+                "tp_selections": _picked(have.get("tp_selections"), tps, "{:.1f}")}
+    if kind == "Response Curves":
+        return {**have, "x_variable_id": plan.variable_id,
+                "tp_selections": _picked(have.get("tp_selections"), tps, "{:g}")}
+    return dict(have)
+
+
+def _picked(offered, tps: list[float], spelling: str) -> dict[str, bool]:
+    """Each timepoint the page offers, on when it is asked for. Pages spell timepoints differently."""
+    wanted = {spelling.format(t) for t in tps}
+    return {key: key in wanted for key in {*(offered or {}), *wanted}}
+
+
+def _made_up_record(ctx, plan: _Plan, block: dict):
+    from review.persistence import view_state
+
+    kind = plan.params.kind
+    snap = copy.deepcopy(view_state.snapshot(ctx))
+    snap.update(active_channel=plan.params.channel, active_metric=METRIC, active_centre_tab=kind,
+                active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections))
+    if KINDS[kind].one_timepoint:
+        snap["focus_timepoint"] = plan.timepoints[0]
+    snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {})}
+    return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap, thresholds=block,
+                   panel_only=False)
+
+
+def _render(ctx, record) -> None:
+    """Replay *record*, which is in the store only for as long as that takes."""
+    store = _store(ctx)
+    store.ensure_loaded(ctx)
+    before = list(store.records)
+    store.records.append(record)
+    try:
+        done = ctx.features.query("saved_plots.render", ctx, record)
+    finally:
+        store.records[:] = before
+    if done.reason:
+        # Not the caller's to fix: the names were checked, so this is the app failing to draw.
+        raise RuntimeError(f"{record.tab}: {done.reason}")
+
+
+# ── reading back ───────────────────────────────────────────────────────────
+
+def _compare(plan: _Plan, shown: Shown) -> None:
+    """Refuse a figure that is not the one asked for, naming both."""
+    params = plan.params
+    pairs = [("channel", params.channel, shown.channel)]
+    if params.channel_y is not None:
+        pairs.append(("channel_y", params.channel_y, shown.channel_y))
+    if params.variable is not None:
+        pairs.append(("variable", params.variable, shown.variable))
+    if params.replicate_unit is not None:
+        pairs.append(("replicate_unit", params.replicate_unit, shown.replicate_unit))
+    if shown.groups is not None:
+        # The app keeps a group's wells in its own order; which wells they are is what has to agree.
+        pairs.append(("groups", *([(name, sorted(wells)) for name, wells in gs] for gs in (plan.groups, shown.groups))))
+    for what, asked, got in pairs:
+        if asked != got:
+            raise Refused(f"The app drew another {what}: asked for {asked!r}, drew {got!r}.")
+    tps = shown.timepoints
+    if len(tps) != len(plan.timepoints) or not all(map(tp_close, tps, plan.timepoints)):
+        raise Refused(f"The app drew other timepoints: asked for {_hours(plan.timepoints)}, drew {_hours(tps)}.")
+
+
+def _hours(tps: list[float]) -> str:
+    return ", ".join(f"{t:g} h" for t in tps) or "none"
+
+
+#: What a row's measurement is, in any kind; a figure on which none of them was computed shows nothing.
+_MEASURED = ("value", "median", "x_median")
+
+
+def _refuse_empty(ctx, kind: str, shown: Shown) -> None:
+    if not any(row.get(key) is not None for row in shown.values for key in _MEASURED):
+        raise Refused(f"{kind} has nothing on it. {shown.empty or _nothing_shown(ctx, kind)}")
+
+
+def _card(ctx, kind: str):
+    """The card *kind*'s figure is drawn on. Scatter Plot has two, and the one saved plots know it by is the
+    per-group one, which a request never draws."""
+    if kind == "Scatter Plot":
+        return ctx.widgets.get_or_none("_scatter_card")
+    return (ctx.runtime.saved_plots.cards_by_tab or {}).get(kind)
+
+
+def _nothing_shown(ctx, kind: str) -> str:
+    """The app's own sentence for this plot with nothing on it: its placeholder's, else what its axes say."""
+    card = _card(ctx, kind)
+    for stack in getattr(ctx.window, "_plot_empty_stacks", None) or []:
+        if card is not None and stack.isAncestorOf(card):
+            reason = stack._empty_reason(ctx) if callable(stack._empty_reason) else None
+            if reason is not None:
+                return f"{reason.title} {reason.hint}".strip()
+    if card is not None:
+        for ax in card.figure.axes:
+            for text in ax.texts:
+                if text.get_text().strip():
+                    return " ".join(text.get_text().split())
+    return "No cells were measured for what was asked."
+
+
+def _picture(ctx, params: DrawPlot) -> bytes:
+    card = _card(ctx, params.kind)
+    if card is None or not any(ax.has_data() for ax in card.figure.axes):
+        raise RuntimeError(f"{params.kind}: values were collected but its figure shows none of them.")
+    buf = io.BytesIO()
+    with card._publication_capture():
+        card.figure.savefig(buf, format="png", dpi=params.dpi, bbox_inches="tight",
+                            facecolor=card.figure.get_facecolor())
+    return buf.getvalue()
+
+
+def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> dict:
+    rows = shown.values
+    drawn = {
+        "kind": kind, "channel": shown.channel, "metric": METRIC, "observation": "cell", "nanowell_subset": None,
+        "timepoints_h": shown.timepoints,
+        "groups": None if shown.groups is None else [{"name": n, "wells": w} for n, w in shown.groups],
+        "replicate_unit": shown.replicate_unit,
+        "spread": None if shown.replicate_unit is None else "SEM",
+        "normalization": None, "saved_view_settings_not_applied": taken_off,
+        "cells_counted": in_force(ctx, block, shown.channel),
+        "value_is": shown.value_is, "values": rows[:MAX_ROWS], "values_cut": max(0, len(rows) - MAX_ROWS),
+    }
+    if shown.channel_y is not None:
+        drawn["channel_y"] = shown.channel_y
+        drawn["cells_counted_y"] = in_force(ctx, block, shown.channel_y)
+    if shown.variable is not None:
+        drawn["variable"] = shown.variable
+    return {**drawn, **shown.extra}

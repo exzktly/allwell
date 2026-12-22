@@ -1458,7 +1458,9 @@ def _features() -> list[FeatureDescriptor]:
                       "cell_inspector.restore_saved": lambda: _import_attr(_CELL_INSPECTOR, "restore_saved")},
         ),
         # What an AI agent asks of the open dataset (``allwell_agent.py``): no rail entry and no page, only services.
-        FeatureDescriptor(name="Agent", services={}),
+        FeatureDescriptor(name="Agent", services={
+            "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
+        }),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(
             name="Saved Plots", group="Output", on_phone=True, icon="image",

@@ -596,6 +596,8 @@ FEATURE_NAME_EXCEPTIONS = {
     # FeatureDescriptor hook, so a profiled-out Image Table takes its own
     # persistence with it. A persistence-IO module, not a view/compute one.
     "view_state_io.py",
+    # features/agent: a package with no page, one module per question an agent asks, each behind one agent.* service.
+    "draw.py",
 }
 
 

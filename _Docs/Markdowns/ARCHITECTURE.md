@@ -2604,6 +2604,8 @@ review/
 │   │                                   places (both features read it, neither
 │   │                                   may import the other)
 ├── features/                      ← one package per UI feature
+│   ├── agent/        draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent (no page)
+│   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
 │   │                 _per_cell_mode.py   ← Bars / Beeswarm / Violin / Histogram: one reader, one writer
@@ -2897,6 +2899,7 @@ beside the destination and the destination exists only after the closing
 `os.replace`, so a cancelled or aborted run leaves nothing that looks finished.
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
+- `features/agent/draw.py` is named for the question it answers, as every public module of that package is: one `agent.*` service each (§5.2 *A plot for an agent*). The package has no page, so `controller.py` would name nothing.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
@@ -5054,6 +5057,58 @@ back to the plain title page the gallery's own Export menu still uses
 Batch Export groups are not drawn by the report yet: their orchestration lives
 in the panels. Nor does the report apply a recipe first — that would change the
 dataset; copy the analysis in the app, then report.
+
+#### A plot for an agent (`features/agent/draw.py`)
+
+`agent.draw_plot(ctx, DrawPlot)` draws one of six plots (`agent.protocol.PlotKind`) and answers with a PNG and `drawn`,
+which is read back from the app after the draw and never copied from the request. The figure is the saved-plot replay
+above, of a record made up for the request: the record is in the store only while `saved_plots.render` runs and is
+never written. The picture is taken again from the card at the `dpi` asked for, since the replay captures at 300.
+
+1. **Check** (`_draw_params.py`). `KINDS` says what each plot takes. A param a plot does not use is refused with the
+   reason, a missing one is demanded, and every name is checked against the dataset, because `view_state.restore`
+   accepts a channel that does not exist and draws an empty figure.
+
+   | Plot | Groups | Timepoints | Replicate unit | Its own |
+   |---|---|---|---|---|
+   | Bar Plots | yes | any | yes | |
+   | Line Graphs | yes | refused: it draws them all | yes | |
+   | Distribution | yes | exactly one | refused: cells are pooled | |
+   | Scatter Plot | yes | any | refused: one point per cell | `channel_y` |
+   | Heat Map | refused: it draws the layout | exactly one | yes | |
+   | Response Curves | yes | any | yes | `variable` |
+
+2. **Hold** (`_draw_state.held_view`). Every state slice and runtime value a plot reads is copied and put back in place
+   however the draw ends, with the page's own view-state block for what only its widgets hold. Nothing of the dataset is
+   written meanwhile. The group-statistics cache is dropped on both sides, because it is keyed by group and the next
+   request may give the same name to other wells. `runtime.reads` is absent for the length of the draw, so Distribution
+   reads its wells before it returns rather than drawing "Reading … from disk".
+3. **Make neutral** (`make_neutral`). Fold change, Group by, time rescale, nanowells as observations, the error-bar
+   choice, axis limits and the rest of a saved view come off the figure, and those that were on are named in
+   `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, and
+   its gates, cutoffs and exclusions, stated in `cells_counted` (`_draw_filters.in_force`). One observation is
+   always a cell (`observation`), with no nanowell subset in force (`nanowell_subset`).
+4. **Draw**, then **read back** (`_draw_values.READERS`, one reader per plot) from the state the renderer read and the
+   collectors it calls. A channel, timepoint, group or replicate unit that differs from the request is a refusal naming
+   both. This is reachable: Scatter Plot spells timepoints to one decimal, so 0.25 h is a timepoint it cannot draw.
+
+With no `groups`, the members are the ones the app would plot (`plot_members.plot_replicate_sets`, else each selected
+well), drawn as groups and named in the answer. A figure on which nothing was measured is a refusal carrying the tab's
+own empty-state sentence. A value that was not computed is `null`: a well with no cells has no mean, one replicate has no
+spread, and `n` is the number of replicates with a value, not of wells named. `values` holds at most `MAX_ROWS` rows and
+`values_cut` counts the rest.
+
+**A channel with no saved ON cutoff is drawn with none.** The app starts a readout channel at 50, which is the app's
+choice and not the dataset's, so a mean over "cells above 50" would be stated under a rule nobody set.
+`CellGatingState.starting_cutoffs`, false only while an agent's figure is drawn, makes
+`channel_state_controller.get_thresh_frac_on` answer minus infinity for such a channel and `on_cut_not_set` true: the
+mean is over every included cell, and Fraction and Events are blank on the figure and `null` in the answer. The figure
+can therefore differ from the same tab opened by a person. A cutoff typed as exactly the starting value is not written
+to the sidecar (`build_gating_block`), so it reads as none saved.
+
+**The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
+filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. Scatter Plot's picture is
+taken from `_scatter_card`: `cards_by_tab` holds one card per tab, and that tab's is the per-group one.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 
@@ -19391,7 +19446,8 @@ import and checks every one of those surfaces, and the inverse with it present.
   0.0, so its Fraction-above panel is 1.0 and its Events-above panel the cell count for every well.
   `channel_state_controller.on_cut_not_set` names that case (no stored cutoff, and a default of 0.0); the Bar and Line
   tabs, and Batch Export's Bar and Line exports (`observation_band.finish_cell_figure`), replace those two panels'
-  contents with `core/threshold_note.ON_CUT_NOT_SET_NOTE`. A stored cutoff, including
+  contents with `core/threshold_note.ON_CUT_NOT_SET_NOTE`. In a figure drawn for an agent every channel with no stored
+  cutoff is such a case (§5.2 *A plot for an agent*). A stored cutoff, including
   a deliberate 0, and a readout channel's non-zero default are drawn as before.
 - *A status line belongs to the tab that wrote it.* `NotificationService.set_status` records the tab on screen as the
   line's owner and `tab_controller.on_tab_change` clears a line another tab wrote (`clear_unless_owned_by`), so an

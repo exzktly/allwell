@@ -18,6 +18,7 @@ from review.domain import side_views as sv
 from review.domain.scale_bar import bar_label
 from review.features.cell_inspector import inspector_compute as ic
 from ui import theme
+from widgets.rc_lock import rc_overrides
 
 #: The figure's width in inches: the card, a saved picture and the report all draw this design, the card scaled to its width.
 FIG_W_IN = 3.6
@@ -266,5 +267,8 @@ def export(inp: InspectorInputs) -> tuple[bytes, bytes]:
     draw_inspector(fig, still)
     png, svg = io.BytesIO(), io.BytesIO()
     fig.savefig(png, format="png", dpi=SAVED_DPI, facecolor=fig.get_facecolor())
-    fig.savefig(svg, format="svg", facecolor=fig.get_facecolor())
+    # Under the process-wide rc lock: the SVG writer reads ``svg.fonttype``, which a Batch Export saving on its worker
+    # holds overridden for the length of its own save, and an unlocked write here would take the export's setting.
+    with rc_overrides():
+        fig.savefig(svg, format="svg", facecolor=fig.get_facecolor())
     return png.getvalue(), svg.getvalue()

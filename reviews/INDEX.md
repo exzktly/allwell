@@ -403,6 +403,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa74f55b193b2c781` | Root-cause tracking inspector flake (Opus) |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa868d3dbe5734da4` | Review Z-stack row V9 |
+| `agent-aa879565a199d9433` | Opus review R18 follow-ups |
 | `agent-aa8ba4c883e1b1856` | Re-review V10 round 4 (Opus) |
 | `agent-aa97f901632ac310e` | Re-review V7 round 2 |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |

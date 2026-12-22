@@ -2147,6 +2147,8 @@ allwell/
 │   ├── bounded_run.py          ← run_bounded(): subprocess.run whose timeout holds
 │   │                              on Windows too — every captured subprocess with a
 │   │                              timeout goes through it (§ subprocess_text row)
+│   ├── foreign_python.py       ← child_environment() / no_window_kwargs(): what another
+│   │                              Python is started with (§ The child's environment)
 │   ├── disk_space.py           ← free-space primitives + the one wording for a
 │   │                              volume that filled (shared by the retry shield
 │   │                              and pipeline.capacity)
@@ -20491,11 +20493,14 @@ warns and does not block. Neither editor changes the run's data: both write oper
   `returned/done.json`, then closes the window. A failure writes `launcher_error.json` into the bundle folder and exits non-zero.
   The app only finds the file (`_motile_env.launcher_path`: under `sys._MEIPASS` in a frozen app, which ships the whole `review`
   package as files, else beside the module) and starts it.
-- **The child's environment.** `_motile_env.child_environment` gives the process a cleaned copy of the app's environment:
-  `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE`, `MPLCONFIGDIR`, `MPLBACKEND`, the `DYLD_*` paths, `TCL_LIBRARY`, `TK_LIBRARY` and every
+- **The child's environment.** `util.foreign_python.child_environment` (re-exported by `_motile_env`) gives the process a
+  cleaned copy of the app's environment:
+  `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE`, `__PYVENV_LAUNCHER__`, `MPLCONFIGDIR`, `MPLBACKEND`, the `DYLD_*` paths, `TCL_LIBRARY`, `TK_LIBRARY` and every
   `QT_`, `QML`, `PYSIDE`, `_PYI` and `ALLWELL_` variable are dropped, and in a frozen app `LD_LIBRARY_PATH` is restored from
   `LD_LIBRARY_PATH_ORIG` and every `PATH` entry under the bundle is removed. Left in, they would point a foreign Python and its Qt at
   All-Well's own interpreter and libraries (the test suite's `QT_QPA_PLATFORM=offscreen` alone would stop napari starting).
+  A child that runs All-Well's own code passes `keep_allwell=True`, which keeps the `ALLWELL_` names. The same module's
+  `no_window_kwargs` is the `Popen` flag that keeps a console child from opening a window on Windows.
 - **The session's states** (`RoundTrip.state`) are `idle`, `starting`, `open`, `returned` and `failed`; one session runs at a time.
   `RoundTrip` runs the process as a `QProcess`, looks for `returned/done.json` once a second while it runs, finds a return again after
   an app restart, and ends the process (`terminate`, then `kill`) on cancel, on quit and when the page is destroyed. The status line has

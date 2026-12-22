@@ -55,6 +55,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # Every captured subprocess with a timeout goes through it (the pipeline's nvidia-smi and Slurm probes among
     # them), so that a timeout returns at the timeout on Windows too.
     "util/bounded_run.py",
+    # The environment and process flags another Python is started with: the app gives Motile Tracker's Python and the
+    # tracking step's on this computer the same clean copy.
+    "util/foreign_python.py",
     # Versioned acquisition metadata is stdlib-only and shared by input readers.
     "util/acquisition_record.py",
     # The words of a plane count, a plane list and a stride, which the converters' run logs and the record's sentences share.

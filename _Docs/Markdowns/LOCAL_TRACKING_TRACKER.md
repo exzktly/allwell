@@ -28,7 +28,7 @@ Section 6 holds the specification of each row, under the same id.
 | LT1 | The interpreter's path stays out of the dataset | – | todo | |
 | LT2 | A run suspended during tracking keeps its segmentation locally | LT1 | todo | |
 | LT3 | Finished wells without tracks are counted correctly and named locally | LT2 | todo | |
-| LT4 | One clean environment for another Python (`util/foreign_python.py`) | – | todo | |
+| LT4 | One clean environment for another Python (`util/foreign_python.py`) | – | done | `tests/test_track_foreign_python.py`, each seen red: `test_allwell_names_are_kept_only_when_asked` (mutation: ignore `keep_allwell`), `test_the_venv_launcher_name_is_dropped` (remove the name), `test_only_windows_asks_for_no_window` (never return `{}`). The platform is decided by the module constant `_IS_WINDOWS`. Also `util/foreign_python.py` is listed in `USED_ONLY_BY_THE_FEATURE_BUT_STAYS` (`tests/test_track_feature_removable.py`), because today only the feature's `_motile_env` imports it; LT8's import from `pipeline/` makes that entry's liveness check fail, so LT8 removes it. |
 | LT5 | The step's launcher watch and file lock work on Windows | – | todo | |
 | LT6 | The run headline counts wells that were measured and not tracked | – | todo | |
 | LT7 | A check that works in any Python, and a download that cannot be left half done | LT4, LT5 | todo | |

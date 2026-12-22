@@ -1774,6 +1774,8 @@ def test_required_files_list_is_what_we_promised():
         # subprocess.run whose timeout holds on Windows; the pipeline's nvidia-smi
         # and Slurm probes go through it.
         "util/bounded_run.py",
+        # The clean environment another Python is started with.
+        "util/foreign_python.py",
         "util/acquisition_record.py",
         # The words of a plane count, a plane list and a stride (the converters' logs and the record share them).
         "util/z_words.py",

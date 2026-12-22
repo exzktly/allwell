@@ -302,6 +302,10 @@ USED_ONLY_BY_THE_FEATURE_BUT_STAYS = {
     # The pipeline's tracking step. The page imports it for the bundle, but the pipeline runs it as
     # ``python -m pipeline.tracking`` (pipeline/tracking_launch.py), an argv no import scan sees, in every build.
     "pipeline/tracking.py",
+    # The clean environment another Python is started with. It is in the remote upload manifest, which a build keeps
+    # whole, and the tracking step's launcher in pipeline/, which stays in every build, is to start the step with it;
+    # once that import exists the liveness check below fails and this entry goes.
+    "util/foreign_python.py",
 }
 
 

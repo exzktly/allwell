@@ -14,7 +14,7 @@ imported:
   the argument list has no ``--track`` flag: the run is the run it was before tracking existed. The ``track*``
   fields of the form's state stay in every build and are simply unused there.
 
-These four methods are the whole interface the rest of the form calls; ``tests/test_track_form_removable.py`` holds
+These five methods are the whole interface the rest of the form calls; ``tests/test_track_form_removable.py`` holds
 the stand-in to the real section's signatures and builds the form with it.
 """
 
@@ -42,6 +42,9 @@ class NoTrackingSection:
 
     def _tracking_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
         return None
+
+    def _local_tracking_python(self) -> str:
+        return ""
 
     def _apply_tracking_settings(self, d: dict) -> None:
         return None

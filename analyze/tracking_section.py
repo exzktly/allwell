@@ -1,7 +1,8 @@
 """The Analyze form's **Track cells** section: its widgets, its run options, its problems and its restore.
 
 The section ships with the Tracking feature; the form reaches it only through ``analyze.tracking_hook``, which offers
-:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same four methods. The control specs are in
+:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same five methods. Tracking runs on a remote host or on this
+computer; what this computer can do is ``analyze.tracking_local``. The control specs are in
 ``analyze.tracking_controls``; the argument list the options become is
 ``services.pipeline_service._emit_tracking_flags``. The widgets land on the ``AnalyzeTab`` as ``self._track_*``.
 """
@@ -11,7 +12,9 @@ from __future__ import annotations
 from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import tracking_controls as tc
+from analyze import tracking_local
 from analyze.domain.fields import positive_number
+from services.tracking_env import fact
 from util.track_models import volume_model_note
 
 SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
@@ -19,7 +22,14 @@ SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose �
 
 # Each sentence names only what the person can do in that state: the box stays enabled while it is ticked, and a
 # remote can be chosen under Run on.
-NO_REMOTE_PROBLEM = "Tracking runs on a remote host. Choose a remote under Run on, or untick Track cells."
+UNSET_PROBLEM = ("Local tracking is not set up. Set it up under Track cells, choose a remote under Run on, or untick "
+                 "Track cells.")
+NOT_READY_PROBLEM = ("Local tracking is not working. {fact} Fix it under Track cells, choose a remote under Run on, or "
+                     "untick Track cells.")
+INTEL_PROBLEM = "Tracking cannot run on an Intel Mac. Choose a remote under Run on, or untick Track cells."
+ILP_PROBLEM = "{fact} Choose another Linking, or fix local tracking under Track cells."
+MODEL_PROBLEM = "{fact} Choose another Model, or fix local tracking under Track cells."
+VOLUME_PROBLEM = "{fact} Fix local tracking under Track cells, or untick Track cells."
 NANOWELL_PROBLEM = "Nanowell runs are not tracked. Untick Track cells."
 INCREMENTAL_PROBLEM = ("A run that fills in what is missing is not tracked. Choose Redo it under If a well already "
                        "has output, or untick Track cells.")
@@ -32,8 +42,8 @@ class AnalyzeTrackingSectionMixin:
     def _build_tracking_section(self, parent: QWidget) -> None:
         sec = self._section(
             parent, "Track cells",
-            info="Follow each cell through the timepoints of a well. Tracking runs on the remote host, after a well "
-                 "is analysed, and writes its tracks beside the well's other results.")
+            info="Follow each cell through the timepoints of a well. Tracking runs after a well is analysed, on this "
+                 "computer or on a remote host, and writes its tracks beside the well's other results.")
         # The check boxes label themselves, so they sit in the section as the other sections place theirs
         # (analyze/advanced_section.py), not in a labelled row, which would print the label twice.
         self._track_on_cb = self._spec_control(sec, tc.TRACK_ON)
@@ -70,9 +80,10 @@ class AnalyzeTrackingSectionMixin:
 
     def _tracking_option_values(self) -> dict:
         """The section's run options. ``track`` is the linking mode, or empty (tracking off) when the box is
-        unticked, the form is local or it is in nanowell mode."""
+        unticked or the form is in nanowell mode. A local form that cannot track keeps the mode: the run is refused
+        (:meth:`_tracking_validation_error`), never run untracked."""
         state = self._form_state
-        on = state.track_on and state.remote_name is not None and not state.nanowell_on
+        on = state.track_on and not state.nanowell_on
         return {"track": state.track_mode if on else "", "track_model": state.track_model,
                 "track_no_drift": not state.track_drift, "track_interval_min": state.track_interval_min.strip()}
 
@@ -82,16 +93,42 @@ class AnalyzeTrackingSectionMixin:
         state = self._form_state
         if not state.track_on:
             return None
-        if state.remote_name is None:
-            return NO_REMOTE_PROBLEM
         if state.nanowell_on:
             return NANOWELL_PROBLEM
+        if state.remote_name is None and (problem := self._local_tracking_problem()):
+            return problem
         if state.existing_output == "incremental":
             return INCREMENTAL_PROBLEM
         interval = state.track_interval_min.strip()
         if interval and positive_number(interval) is None:
             return INTERVAL_PROBLEM
         return None
+
+    def _local_tracking_problem(self) -> str | None:
+        """What stops tracking on this computer, or ``None``: its state, else what is wrong with the chosen linking or
+        model. A check that is still running is no problem."""
+        state = self._form_state
+        if state.track_local == "unset":
+            return UNSET_PROBLEM
+        if state.track_local == "unsupported":
+            return INTEL_PROBLEM
+        if state.track_local == "not_ready":
+            return NOT_READY_PROBLEM.format(fact=fact(state.track_local_result.problem))
+        if state.track_local != "ready":
+            return None
+        volume = self._z_option_values().get("z_handling") == "volume"
+        found = state.track_local_result.problem_for(state.track_mode, state.track_model, volume=volume)
+        if found is None:
+            return None
+        if found.code.startswith("ilp_"):
+            text = ILP_PROBLEM
+        else:
+            text = VOLUME_PROBLEM if found.code == "volume_model_missing" else MODEL_PROBLEM
+        return text.format(fact=fact(found))
+
+    def _local_tracking_python(self) -> str:
+        """The interpreter chosen for tracking on this computer, or ``""``."""
+        return tracking_local.saved_python()
 
     def _apply_tracking_settings(self, d: dict) -> None:
         """Restore the section from argparse-style keys (a sidecar's ``execution_options``, or a job's ``opts``).

@@ -1857,8 +1857,9 @@ allwell/
 │   ├── nanowell_preview.py     ← the Test detection window and the marks drawn on the montage
 │   ├── tracking_hook.py        ← picks the Track cells section or a stand-in by the build's profile
 │   ├── tracking_section.py     ← the Track cells section: on/off, mode, model, drift correction, frame
-│   │                              interval; remote-only, unavailable for a nanowell run, its run
-│   │                              problems and its restore
+│   │                              interval; on a remote or on this computer once set up there,
+│   │                              unavailable for a nanowell run, its run problems and its restore
+│   ├── tracking_local.py       ← this computer's tracking Python (saved path) and a check's state
 │   ├── tracking_controls.py    ← the section's boxes as control specs on the typed state
 │   ├── z_stack_section.py      ← the Z stack card (between Channels and Segmentation): Measure on, Plane,
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
@@ -20564,8 +20565,8 @@ The round-trip bundles are never carried.
 (`review/features/tracking/`, which holds the editor, its tools, the mask projector and notice, the re-measurement and the link-state
 compute), `review/data/track_store.py`, `review/data/track_join.py`, `review/data/effective_mask.py`,
 `review/data/effective_mask_source.py`, `review/domain/track_edits.py`, `review/domain/mask_edits.py`, `review/domain/track_time.py`,
-`review/persistence/track_edits.py`, `review/persistence/mask_edits.py`, `analyze/tracking_section.py` and
-`analyze/tracking_controls.py`, with the tests that leave with them (`tests/test_tracking_*.py`; a test of anything that stays is
+`review/persistence/track_edits.py`, `review/persistence/mask_edits.py`, `analyze/tracking_section.py`,
+`analyze/tracking_controls.py` and `analyze/tracking_local.py`, with the tests that leave with them (`tests/test_tracking_*.py`; a test of anything that stays is
 named `tests/test_track_*.py`). It has no `deps`, since Motile Tracker runs in its own env. Everything else stays in every build
 because it is Qt-free, runs from the upload manifest, or keeps a tracked dataset whole: `pipeline/tracking.py`,
 `tracking_launch.py`, `track_tables.py`, `file_lock.py`, the `--track*` flags, `services/remote_fetch_tracks.py`, the form's
@@ -20579,11 +20580,19 @@ when the registry has `Tracking`, so the image pages draw the original outlines 
 service exists); the shared rosters a page with a figure joins (they name its widgets by string and tolerate an unbuilt page); and
 the Analyze form, which reaches its **Track cells** section only through `analyze/tracking_hook.py`. `tracking_section_mixin()`
 returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracking` and the module imports, and otherwise
-`NoTrackingSection`, whose four methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
-`_apply_tracking_settings`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
-`--track` flag. The section is enabled only with a remote target, is unavailable for a nanowell run, and shows a fixed sentence
-that already-analysed wells are not tracked; a restored job or preset that carries tracking with a local target, a nanowell format
-or *Fill in what's missing* is a run problem that blocks the run (`analyze/run_problems.py`). Guards:
+`NoTrackingSection`, whose five methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
+`_apply_tracking_settings`, `_local_tracking_python`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
+`--track` flag. The section is unavailable for a nanowell run. With a remote chosen it is enabled; on *Local* it follows what
+this computer can do, held in two transient fields of the form's state that no spec or preset carries: `track_local`
+(`unset`, `checking`, `ready`, `not_ready`, `unsupported`; `analyze.tracking_local.state_of` maps a check's
+`LocalTracking` to one) and `track_local_result`. A ticked box is always enabled. The run options carry `track` whenever the
+box is ticked outside nanowell mode, so a local run that cannot track is refused, never run untracked: the run problems are,
+in order, nanowell mode, this computer's state, a problem of the chosen Linking or Model (`LocalTracking.problem_for`), *Fill
+in what's missing* and the frame interval. The interpreter's path is a setting of the computer
+(`analyze.tracking_local.saved_python` / `save_python`, key `tracking/local_python` of `core.app_settings`), read through the
+form's `_local_tracking_python`, and never enters the options. A fixed sentence says already-analysed wells are not tracked; a
+restored job or preset that carries tracking the form cannot run, a nanowell format or *Fill in what's missing* is a run problem
+that blocks the run (`analyze/run_problems.py`). Guards:
 `tests/test_track_feature_removable.py` (by profile and by deletion), `tests/test_track_form_removable.py`,
 `tests/test_tracking_is_wired_everywhere.py` (every roster a page with a figure joins carries Tracking with the exact entry) and
 `tests/test_tracking_launcher_ships.py` (the launcher resolves as a file in a frozen app and from source, and the `Tracking` entry

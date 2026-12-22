@@ -67,7 +67,7 @@ paths = ["review/features/tracking", "review/data/track_store.py", "review/data/
          "review/domain/track_edits.py", "review/domain/track_time.py", "review/persistence/track_edits.py",
          "review/domain/mask_edits.py", "review/persistence/mask_edits.py", "review/data/effective_mask.py",
          "review/data/effective_mask_source.py",
-         "analyze/tracking_section.py", "analyze/tracking_controls.py"]
+         "analyze/tracking_section.py", "analyze/tracking_controls.py", "analyze/tracking_local.py"]
 tests = ["tests/test_tracking_*.py"]
 
 [[feature]]

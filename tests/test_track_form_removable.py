@@ -2,13 +2,13 @@
 
 ``profiles/full.toml`` lists the section's files under Tracking, so a profile without it builds without them and a
 build may delete them. The form reaches the section only through ``analyze.tracking_hook``: the real mixin, or a
-stand-in that is nothing. Held here: the stand-in offers exactly the four methods the form calls, with the real
+stand-in that is nothing. Held here: the stand-in offers exactly the five methods the form calls, with the real
 section's signatures; nothing under ``analyze/`` but the hook imports the section's modules; the hook picks the
 stand-in for a profile without Tracking and for deleted files; and the real ``AnalyzeTab``, built that way in a
 fresh interpreter, opens, collects a run spec for a remote target and builds an argument list with no ``--track``
 flag.
 
-The signatures are held against the reference class below, which transcribes the tracker's section 5.11 point 5; the
+The signatures are held against the reference class below; the
 real section (``analyze/tracking_section.py``) is held to the same ones.
 """
 
@@ -29,16 +29,17 @@ from tests._track_section import require_section
 
 #: The methods of the section the rest of the form calls.
 _INTERFACE = ("_build_tracking_section", "_tracking_option_values", "_tracking_validation_error",
-              "_apply_tracking_settings")
+              "_apply_tracking_settings", "_local_tracking_python")
 
 
 class _ReferenceSection:
-    """The interface of tracker section 5.11 point 5, as the real section must offer it."""
+    """The interface the form calls, as the real section must offer it."""
 
     def _build_tracking_section(self, parent) -> None: ...
     def _tracking_option_values(self) -> dict: ...
     def _tracking_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None: ...
     def _apply_tracking_settings(self, d: dict) -> None: ...
+    def _local_tracking_python(self) -> str: ...
 
 
 def _shape(cls, name):
@@ -68,10 +69,11 @@ def test_the_stand_in_does_nothing_and_says_so():
     assert stand_in._tracking_validation_error(check_input=True) is None
     assert stand_in._tracking_validation_error(check_input=True, for_run=False) is None
     assert stand_in._apply_tracking_settings({"track": "greedy"}) is None
+    assert stand_in._local_tracking_python() == ""
 
 
 #: The section's modules, which ship with the feature (``profiles/full.toml``).
-_REMOVABLE = ("analyze.tracking_section", "analyze.tracking_controls")
+_REMOVABLE = ("analyze.tracking_section", "analyze.tracking_controls", "analyze.tracking_local")
 #: Who may import them: the hook, which stands in nothing when they are gone.
 _ALLOWED_IMPORTERS = {"analyze/tracking_hook.py"}
 
@@ -134,7 +136,7 @@ def _block(monkeypatch, module: str) -> None:
             return None
 
     # The section and what it imports are re-imported fresh, so the block is what the import meets.
-    for loaded in ("analyze.tracking_section", "analyze.tracking_controls"):
+    for loaded in _REMOVABLE:
         monkeypatch.delitem(sys.modules, loaded, raising=False)
         monkeypatch.delattr(analyze_package, loaded.rpartition(".")[2], raising=False)   # `from analyze import x`
     monkeypatch.setattr(sys, "meta_path", [_Blocker(), *sys.meta_path])
@@ -180,7 +182,8 @@ _STRIPPED_FORM = textwrap.dedent("""
     import sys
     from pathlib import Path
 
-    REMOVED = ("analyze.tracking_section", "analyze.tracking_controls", "review.features.tracking")
+    REMOVED = ("analyze.tracking_section", "analyze.tracking_controls", "analyze.tracking_local",
+               "review.features.tracking")
 
     class Blocker:
         def find_spec(self, name, path=None, target=None):

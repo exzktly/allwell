@@ -212,6 +212,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5a4e69c66587306f` | Review Z-stack row N5 |
 | `agent-a5a5b84e6e35081b3` | Review bgmesh round 2 (Opus) |
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
+| `agent-a5b086b680a42a744` | Review D1+D2 public fetcher |
 | `agent-a5b39d657b0d96779` | K9 round 4 fixes |
 | `agent-a5b5a98cf994b83ed` | V11 fix round 4 (Sonnet) |
 | `agent-a5b5c266ab780269c` | Review Z-stack row N10 |
@@ -413,6 +414,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa8ba4c883e1b1856` | Re-review V10 round 4 (Opus) |
 | `agent-aa97f901632ac310e` | Re-review V7 round 2 |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
+| `agent-aa9aab4e43a8128d3` | Demo D6 CHO+tubhiswt prepare |
 | `agent-aa9e86fc3464f7ff8` | Fix rare-donor page regression |
 | `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
 | `agent-aaac41ad3e340a64b` | Review D3+D4 synthetic+checker |

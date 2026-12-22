@@ -27,6 +27,7 @@ from util import acquisition_record
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.public_archives import ARCHIVES
+from util.safe_delete import safe_rmtree
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
 from util.well_token import canonical_well_label, well_archives
 
@@ -157,7 +158,10 @@ def _new_dataset(dest: Path, asked: Callable[[], bool]) -> Iterator[Path]:
     if existed and (not dest.is_dir() or any(dest.iterdir())):
         raise FileExistsError(f"{dest} already holds files; choose a new, empty folder")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    source = Path(tempfile.mkdtemp(prefix=".sample-source-", dir=dest.parent))
+    # A folder of our own around the source files: the delete layer refuses one directly in the home folder.
+    holder = Path(tempfile.mkdtemp(prefix=".sample-source-", dir=dest.parent))
+    source = holder / "source"
+    source.mkdir()
     try:
         yield source
     except BaseException as exc:
@@ -167,19 +171,23 @@ def _new_dataset(dest: Path, asked: Callable[[], bool]) -> Iterator[Path]:
         raise
     finally:
         with swallow("removing the extracted sample source files"):
-            shutil.rmtree(source)
+            safe_rmtree(source, inside=holder)
+            holder.rmdir()
 
 
 def _take_back(dest: Path, existed: bool) -> None:
     """Remove what a failed conversion wrote into *dest*, which held nothing before."""
     if not dest.is_dir():
         return
-    for child in [*dest.iterdir()] if existed else [dest]:
+    for child in [*dest.iterdir()]:
         with swallow("removing a half-converted sample"):
-            if child.is_dir():
-                shutil.rmtree(child)
+            if child.is_dir() and not child.is_symlink():
+                safe_rmtree(child, inside=dest)
             else:
                 child.unlink()
+    if not existed:
+        with swallow("removing the half-converted sample's folder"):
+            dest.rmdir()
 
 
 def _extract(archive: Path, members: dict[str, str], folder: Path, asked: Callable[[], bool]) -> None:

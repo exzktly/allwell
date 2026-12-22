@@ -204,6 +204,19 @@ def test_a_failed_conversion_leaves_no_dataset(work, existing):
     assert _leftovers(work) == []
 
 
+def test_a_failure_cleans_up_when_the_dataset_sits_directly_in_the_home_folder(work, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: work))   # the delete layer refuses children of home
+    archive = _cho_zip(work)
+
+    def broken(source, dest_root, **_kw):
+        (Path(dest_root) / "in").mkdir(parents=True)
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        dd.prepare_cho(archive, work / "d", broken)
+    assert not (work / "d").exists() and _leftovers(work) == []
+
+
 @pytest.mark.parametrize("where", ["extract", "convert", "after"])
 def test_a_cancel_raises_cancelled_and_leaves_nothing(work, where):
     state = {"cancel": where == "extract"}

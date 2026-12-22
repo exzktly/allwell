@@ -29,7 +29,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | todo | ruling R7 |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
-| AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | todo | target workflow, step 1 |
+| AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | doing | target workflow, step 1 |
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG2, AG16 | todo | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | AG11 | todo | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |
@@ -203,6 +203,34 @@ from the file's extension.
   the reverse, are listed. Two different values for one well are refused, naming both.
 - Excel hazards each get a fixture: merged cells, formulas (the stored value is read), numbers stored as text, `A1`
   beside `A01`, a title row above the grid, and a dose Excel turned into a date.
+
+### AG16. Convert CZI files
+
+Two steps, so the person approves what will be written before anything is. All of it reuses `datasets/czi_import`
+(`read_source`, `resolved_params`, `plan_conversion`, `destination_problem`, `apply.convert`) and none of it copies it.
+
+- **`plan_conversion`** (worker method): a folder or `.czi` file, a destination, and optional settings named as
+  `ConversionParams` names them. It writes nothing. It answers with the wells, fields, channels, timepoints and planes
+  found, the destination and what is already in it, what a run would write and roughly how large against the free disk,
+  every warning the converter page would show, and a `plan_id`. The id is a digest of the resolved settings, the
+  destination and each source file's path, size and modification time.
+- **`start_conversion`** takes the plan's inputs and its `plan_id`. It works the plan out again and refuses when the id
+  differs, naming what changed, so what runs is what was approved. The approval itself is asked by the MCP server.
+- **Questions, not guesses.** Wells the files do not name, a Z stack nobody chose a treatment for, and files that
+  disagree are returned under `needs_an_answer`, each with the setting that answers it. `start_conversion` refuses while
+  any is open.
+- **The raw files are never written.** A destination that is, or is inside, or holds a source file or its folder's own
+  images is judged by the resolved path (links followed) before `destination_problem` is asked. A destination beside the
+  sources, which the app allows, stays allowed. The test hashes every source file before and after.
+- **Jobs.** A conversion runs for minutes to hours, so it is a process of its own, not a call the worker blocks on. Build
+  the smallest shared thing AG10 can use too: start, status, stop, with the state on disk under the worker's state
+  folder, so a restarted worker still finds a running job. Status gives the state, wells done of total, the last log
+  lines, and at the end the app's own summary, with any shortfall as a field of its own and never only inside the text.
+  A process that died without a result is `died`, never `running` or `done`. Check a pid together with its start time,
+  since pids are reused. Stop asks the conversion to cancel through `is_cancelled` before anything harsher; what is left
+  resumes, as in the app.
+- A finished conversion answers with the folder to analyse and the channel tokens as the files name them. Linking that to
+  a run is AG10 and AG17.
 
 ### AG14. Nanowells
 

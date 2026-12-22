@@ -27,7 +27,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -36,8 +35,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.protocol import Refused
+from util.aw_safe import swallow
 from util.json_write import write_json_atomic
 from util.process_identity import still_running
+from util.safe_delete import safe_rmtree
 from util.state_dir import gui_state_dir
 
 REPO = Path(__file__).resolve().parents[1]
@@ -115,7 +116,7 @@ def start(kind: str, instructions: dict, *, title: str, writes: Path, if_it_stop
     # Looked for after this one is on record, not before: of two workers starting at once, each then sees the other.
     other = _writing_near(writes, besides=job_id)
     if other:
-        shutil.rmtree(folder)
+        safe_rmtree(folder, inside=jobs_dir())
         raise Refused(f"Job {other} is already writing to that folder. Follow it with job_status, or stop it with "
                       "stop_job.", [other])
     process = _launch(folder)
@@ -157,7 +158,8 @@ def _writing_near(folder: Path, besides: str) -> str | None:
 def _forget_old() -> None:
     ended = [job_id for job_id in _all() if state(job_id) not in LIVE]
     for job_id in ended[KEEP:]:
-        shutil.rmtree(jobs_dir() / job_id, ignore_errors=True)
+        with swallow("forgetting an old job"):       # another worker may be at it too
+            safe_rmtree(jobs_dir() / job_id, inside=jobs_dir())
 
 
 # ── how it is going ─────────────────────────────────────────────────────────

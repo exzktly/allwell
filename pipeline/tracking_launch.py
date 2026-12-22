@@ -39,18 +39,19 @@ import logging
 import os
 import threading
 from collections import deque
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from pathlib import Path
 
 from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
 from util.aw_safe import swallow, swallowed
 from util.track_models import model_for_volume
+from util.well_token import canonical_well_label
 
 __all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
            "track_finished_well", "tracking_block", "tracking_block_from_options", "untracked_field_lines", "untracked_fields",
-           "UNTRACKED_FIELD_LINE", "write_not_tracked_record"]
+           "UNTRACKED_FIELD_LINE", "wells_without_tracks", "write_not_tracked_record"]
 
 #: The key of ``pipeline_info.json`` that says what a tracked run asked for (row C11). It is the run's block and not
 #: the user's, so it is not in ``pipeline.sidecar.USER_SIDE_BLOCKS``.
@@ -148,6 +149,37 @@ def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason
     record = {"format_version": RECORD_FORMAT_VERSION, "well": well, "timepoints": [], "provenance": {},
               "parameters": {}, "columns": {}, "fields": {}, "not_tracked": {"status": status, "reason": reason}}
     write_json_atomic(tracks_dir / track_file_names(well)[3], record)
+
+
+def _record_has_tracks(path: Path) -> bool:
+    """Whether the record at *path* says at least one field was tracked (an unreadable record says nothing)."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(record, dict) or "not_tracked" in record:
+        return False
+    fields = record.get("fields")
+    return isinstance(fields, dict) and any(
+        isinstance(entry, dict) and entry.get("status") == "tracked" for entry in fields.values())
+
+
+def wells_without_tracks(output_dir: Path, wells: Iterable[str]) -> list[str]:
+    """The *wells*, in the order given, that have no usable tracks in ``<output_dir>/tracks/``.
+
+    A well has tracks when a record of it parses as a JSON object, has no ``not_tracked`` key (the launcher's own
+    record of a well it did not track) and has at least one field whose status is ``tracked``. Records are matched by
+    canonical label, so one written under ``A1`` answers for ``A01``.
+
+    Known limit: a well whose every field was skipped because it was too large, or that has no cells and so was never
+    tracked, is listed too, although redoing it would not give it tracks.
+    """
+    tracked: set[str] = set()
+    for record in (Path(output_dir) / "tracks").glob("*_record.json"):
+        if _record_has_tracks(record):
+            stem = record.name.removesuffix("_record.json")
+            tracked.add(canonical_well_label(stem) or stem)
+    return [w for w in wells if (canonical_well_label(w) or w) not in tracked]
 
 
 def _node_local_folder() -> Path | None:

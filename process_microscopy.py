@@ -52,6 +52,7 @@ import time
 import zipfile
 from util.json_write import write_json_atomic
 from functools import partial
+from collections.abc import Callable
 from pathlib import Path
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -70,7 +71,7 @@ from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, plate
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import (
-    set_tracking_block, track_finished_well, tracking_block_from_options, untracked_field_lines,
+    set_tracking_block, track_finished_well, tracking_block_from_options, untracked_field_lines, wells_without_tracks,
 )
 from util.image_exts import GROUP_IMAGE_EXTS, is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours, sort_key as _tp_sort_key
@@ -2046,12 +2047,15 @@ def _run_well_worker_pool(
     output_exists,
     submit_task,
     force_wells=None,
+    on_skipped: Callable[[list[str]], None] | None = None,
 ) -> None:
     """Shared per-well ``ProcessPoolExecutor`` driver for the zip / folder modes
     (audit A10 — both hand-rolled the identical skip / dispatch / collect / log
     scaffolding). The mode-specific bits are callables: *stale_sweep(output_dir)*,
     *output_exists(well_label) -> bool*, and *submit_task(executor, well_label,
-    path) -> Future* (the future resolves to ``(records, failed)``).
+    path) -> Future* (the future resolves to ``(records, failed)``). *on_skipped*
+    is given the labels of the wells skipped as already complete, once, when there
+    are any.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     stale_sweep(output_dir)
@@ -2059,7 +2063,7 @@ def _run_well_worker_pool(
     # Skip already-complete wells unless --force. In --incremental mode nothing
     # is skipped up front: every well is routed to the task, which decides
     # new-well / merge-new-FOVs / up-to-date per well.
-    n_skipped = 0
+    skipped: list[str] = []
     to_process: list[tuple[str, Path]] = []
     forced = _canonical_force_wells(force_wells)
     for well_label, path in items:
@@ -2070,9 +2074,13 @@ def _run_well_worker_pool(
                 "SKIP well %s — output already exists. Use --force to reprocess.",
                 well_label,
             )
-            n_skipped += 1
+            skipped.append(well_label)
         else:
             to_process.append((well_label, path))
+
+    n_skipped = len(skipped)
+    if skipped and on_skipped is not None:
+        on_skipped(skipped)
 
     if not to_process:
         log.info("All wells already complete.")
@@ -2254,8 +2262,16 @@ def process_well_zips(
 
     # A nanowell run's empty reference well goes first: every other well's confluence is read against it.
     first, rest = reference_well_first(shared_kwargs_template, well_zips, output_dir)
+    def _say_untracked(skipped: list[str]) -> None:
+        # A skipped well never reaches the tracking step, which follows a well's analysis.
+        untracked = wells_without_tracks(output_dir, skipped)
+        if untracked:
+            log.info("Tracking: %d well(s) are already analysed and will not be tracked. To track them, choose Redo it "
+                     "under If a well already has output, or name them under Force these wells.", len(untracked))
+
     pool = partial(
         _run_well_worker_pool, output_dir=output_dir, workers=workers,
+        on_skipped=_say_untracked if shared_kwargs_template.get("_track") is not None else None,
         settings_key=settings_key,
         force=force, force_wells=forced, incremental=incremental, force_cpu=force_cpu,
         threads_per_worker=threads_per_worker,

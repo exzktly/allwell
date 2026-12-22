@@ -27,7 +27,7 @@ Section 6 holds the specification of each row, under the same id.
 |---|---|---|---|---|
 | LT1 | The interpreter's path stays out of the dataset | – | done | `test_track_pipeline_info.py::test_the_interpreter_s_path_is_not_written_into_the_dataset`; mutation `execution_options=vars(args)` red (the stub's path read back). |
 | LT2 | A run suspended during tracking keeps its segmentation locally | LT1 | done | `test_track_launch_lock.py::test_a_local_resume_after_a_suspend_in_tracking_reads_its_saved_fields` (mutation `tracked=False` red: the resume segmented three fields again) and `::test_an_untracked_local_suspend_still_removes_its_staging` (mutation always keep red: a `.done` file left). |
-| LT3 | Finished wells without tracks are counted correctly and named locally | LT2 | todo | |
+| LT3 | Finished wells without tracks are counted correctly and named locally | LT2 | done | `test_track_finished_wells.py`: `::test_only_a_record_with_a_tracked_field_counts` (mutation "the file exists" red), `::test_a_local_rerun_says_which_finished_wells_are_not_tracked` (mutation: callback after the early return, red), `::test_an_untracked_rerun_says_nothing` (mutation: always pass the callback, red), `::test_the_pool_gives_only_the_skipped_wells_when_others_are_processed` (mutation: callback only when nothing is processed, red); `test_track_finished_note.py::test_a_remote_rerun_names_a_well_whose_host_was_not_ready` (mutation: the old record glob, red). |
 | LT4 | One clean environment for another Python (`util/foreign_python.py`) | – | todo | |
 | LT5 | The step's launcher watch and file lock work on Windows | – | todo | |
 | LT6 | The run headline counts wells that were measured and not tracked | – | todo | |

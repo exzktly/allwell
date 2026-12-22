@@ -104,7 +104,7 @@ def test_the_form_states_the_rule_the_note_points_to(tab):
 def _a_record(out, well):
     folder = out / "tracks"
     folder.mkdir(exist_ok=True)
-    (folder / f"{well}_record.json").write_text('{"format_version": 1, "fields": {}}')
+    (folder / f"{well}_record.json").write_text('{"format_version": 1, "fields": {"1": {"status": "tracked"}}}')
 
 
 def test_a_finished_well_that_already_has_tracks_is_not_counted(tmp_path):
@@ -135,3 +135,14 @@ def test_the_finished_line_names_the_control_by_its_label(tmp_path):
     _sent, lines = _run(inp, out, opts)
     (line,) = [ln for ln in lines if "already finished here" in ln]
     assert "name them under Force these wells" in line and "Force wells" not in line
+
+
+def test_a_remote_rerun_names_a_well_whose_host_was_not_ready(tmp_path):
+    """The launcher's own record says the well was not tracked, so it is counted: a record is not tracks."""
+    from pipeline.tracking_launch import write_not_tracked_record
+
+    inp, out, opts = _four_wells_two_sealed(tmp_path, track="greedy")
+    _a_record(out, "A01")
+    write_not_tracked_record(out / "tracks", "B02", status="skipped", reason="the tracking environment is not ready")
+    _sent, lines = _run(inp, out, opts)
+    assert _note_lines(lines) == [_SENTENCE.format(n=1) + "\n"]

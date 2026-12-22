@@ -16,7 +16,7 @@ Six rosters, each a lane of its own and each marked by the collection hook:
     ssh, rsync, the remote runner, batches, Slurm, the bootstrap, the Remotes
     dialogs.
 ``PUBLIC_DATA_FILES`` (``public_data``, ``--public-data``)
-    The Z-stack work's tests on the two public datasets (``scripts/fetch_public_data.py``), today the
+    The Z-stack work's tests on the two public datasets (``util/public_archives.py``), today the
     archives' shape checks and the best-focus score on CHO, from a download cache outside the tree. A fetch the network refuses skips the test, except under
     ``ALLWELL_PUBLIC_DATA_REQUIRED=1``, which CI sets.
 ``GL_FILES`` (``gl_lane``, ``--gl``)
@@ -624,7 +624,7 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     ),
     "public-data": (
         (PUBLIC_DATA_FILES,),
-        _HARNESS + (r"^scripts/fetch_public_data\.py$",),
+        _HARNESS + (r"^util/public_archives\.py$", r"^util/public_data\.py$"),
     ),
     "gl": (
         (GL_FILES,),

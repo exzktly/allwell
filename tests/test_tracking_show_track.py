@@ -209,6 +209,21 @@ def test_the_3d_button_is_not_offered_in_phone_layout(qtbot, tmp_path, monkeypat
         phone_layout.set_on(False)
 
 
+def test_a_switch_of_layout_alone_withdraws_and_offers_the_3d_button(qtbot, tmp_path):
+    from core import phone_layout
+
+    ctx, _st, _ds = _page(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, 6)
+    assert _offered(viewer)
+    try:
+        phone_layout.set_on(True)                # nothing else happens: no scrub, no reload, no call to the viewer
+        assert not _offered(viewer)
+        phone_layout.set_on(False)
+        assert _offered(viewer) and viewer._open_3d_btn.isEnabled()
+    finally:
+        phone_layout.set_on(False)
+
+
 def test_the_button_is_disabled_at_a_gap_and_comes_back_on_a_cell(qtbot, tmp_path, monkeypatch):
     link = {"id": "a" * 32, "op": "link", "parent": ["002", "02h30m", 1], "child": ["002", "03h30m", 1],
             "frames_of": [("002", "02h30m"), ("002", "03h30m")], "source": "app", "written_at": "2026-12-06T19:18:53Z"}

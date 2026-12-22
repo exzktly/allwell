@@ -82,6 +82,9 @@ PLAY_MS = 250
 NARROW_PX = 320
 #: How many rows of thumbnails the filmstrip shows before it scrolls.
 STRIP_ROWS = 6
+#: The *Open in Segmentation* button's label at the desk, and the shorter one a phone's sheet has room for.
+OPEN_TEXT = "Open in Segmentation"
+OPEN_TEXT_PHONE = "In Segmentation"
 _STRIP_GAP = theme.Spacing.xs
 _STRIP_EDGES = 2 * _STRIP_GAP
 
@@ -618,7 +621,7 @@ class TrackViewer(QWidget):
         # Out to the field (row K3): built only in a build that has the Segmentation page's service.
         self._open_btn = None
         if self.ctx.features.service("image_browser.show_cell") is not None:
-            self._open_btn = buttons.default("Open in Segmentation", actions)
+            self._open_btn = buttons.default(OPEN_TEXT, actions)
             self._open_btn.clicked.connect(self.open_in_segmentation)
             actions.add(self._open_btn, keep=True)
         # The frame in three dimensions (tracker row R18): in a build that has both the Segmentation page's service and the
@@ -683,6 +686,11 @@ class TrackViewer(QWidget):
             self._lay.addWidget(self._sections[name])
         self._lay.addWidget(self._pad)
         self._phone = phone
+        # The kept button reads *In Segmentation* on a phone: *Open in Segmentation* at touch size and in DejaVu Sans is 274 px
+        # least, which with the ⋯ is 13 px more than the unfolded Duo's viewport, so the whole Detail tab scrolled sideways.
+        # Its tooltip, which names the field it opens, is unchanged.
+        if self._open_btn is not None:
+            self._open_btn.setText(OPEN_TEXT_PHONE if phone else OPEN_TEXT)
         # On a phone the inspector's slot already pads its page by a margin on each side, and a second one here is 12 px of
         # the unfolded Duo's 350 px viewport that the Open in Segmentation button and its ⋯ need.
         sm = 0 if phone else theme.Spacing.sm

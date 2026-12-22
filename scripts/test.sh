@@ -49,6 +49,36 @@ cd "$(dirname "$0")/.."
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
 export MPLBACKEND="${MPLBACKEND:-Agg}"
 
+# Test in the fonts CI tests in. The Claude Code web container maps sans-serif to Inter (a fontconfig rule,
+# /etc/fonts/conf.d/56-prefer-inter.conf) and carries a site matplotlibrc that draws in Inter; CI's runner and a
+# user's machine have neither, so Qt and matplotlib draw in DejaVu Sans, which is wider and taller. A layout test that
+# measures text then passed here and failed in CI, again and again. So where that rule exists, a run gets a fontconfig
+# without it (and without 51-local.conf) and an empty matplotlibrc, unless the caller chose its own (FONTCONFIG_FILE, or
+# a MATPLOTLIBRC other than the container's /etc/matplotlib, which its environment sets) or asks for the site fonts with
+# ALLWELL_SITE_FONTS=1.
+# A run that chooses its own markers (-m "", the full-app and slow-lane files) keeps Inter: the slow-lane workflow
+# installs Inter and prefers it (slow-lane.yml), and the phone snapshot baseline was recorded in it.
+own_markers=""
+for arg in "$@"; do [[ "$arg" == -m* ]] && own_markers=1; done
+if [[ -f /etc/fonts/conf.d/56-prefer-inter.conf && -z "${ALLWELL_SITE_FONTS:-}" && -z "$own_markers" ]]; then
+    ci_fonts="${TMPDIR:-/tmp}/allwell-ci-fonts"
+    if [[ ! -f "$ci_fonts/fonts.conf" ]]; then
+        mkdir -p "$ci_fonts/conf.d" "$ci_fonts/mpl"
+        for f in /etc/fonts/conf.d/*.conf; do
+            case "$(basename "$f")" in 56-prefer-inter.conf|51-local.conf) ;; *) cp "$f" "$ci_fonts/conf.d/" ;; esac
+        done
+        sed "s#<include ignore_missing=\"yes\">conf.d</include>#<include ignore_missing=\"yes\">$ci_fonts/conf.d</include>#" \
+            /etc/fonts/fonts.conf > "$ci_fonts/fonts.conf.tmp"
+        : > "$ci_fonts/mpl/matplotlibrc"
+        mv "$ci_fonts/fonts.conf.tmp" "$ci_fonts/fonts.conf"
+    fi
+    export FONTCONFIG_FILE="${FONTCONFIG_FILE:-$ci_fonts/fonts.conf}"
+    if [[ -z "${MATPLOTLIBRC:-}" || "${MATPLOTLIBRC%/}" == /etc/matplotlib ]]; then
+        export MATPLOTLIBRC="$ci_fonts/mpl"
+    fi
+    echo "scripts/test.sh: fonts as in CI (DejaVu Sans); ALLWELL_SITE_FONTS=1 keeps this container's Inter" >&2
+fi
+
 # Coverage is opt-in (ALLWELL_COVERAGE=1), so the default run — which is the gate
 # for every push and is run many times a day — pays nothing for it. Both lanes
 # read the same variable and write parallel-mode data files that

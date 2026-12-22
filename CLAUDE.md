@@ -342,20 +342,18 @@ beside the fast ones, and the run then builds real apps and outlives its timeout
 that happened, and was caught only because it never finished. The only exception is
 deliberately running a full-app file, which is `scripts/test.sh <that file> -m ""`.
 
-**A figure's text is measured in a font this container may not share with CI.** The web container has a site
-`/etc/matplotlib/matplotlibrc` (`font.family: Inter`, `text.hinting: no_hinting`, `figure.dpi: 200`); CI and a
-user's machine have none, so matplotlib draws in its default DejaVu Sans, which is taller and wider. A layout test
-that measures text can pass here and fail in CI. Run it the way CI does with
-`MATPLOTLIBRC=<an empty directory holding an empty matplotlibrc> scripts/test.sh <files>`.
-
-**Qt's widgets have the same gap.** The theme asks for `sans-serif`, and this container's fontconfig maps that to Inter
-(`/etc/fonts/conf.d/56-prefer-inter.conf`); CI's runner gets DejaVu Sans, which is wider, so a widget test that measures
-whether text fits — a label, a notice held to two lines, a toolbar that drops words when narrow — can pass here and
-fail there. Measure in the CI font with a fontconfig that leaves the Inter preference out: copy `/etc/fonts/conf.d/*.conf`
-into a scratch directory without `56-prefer-inter.conf` and `51-local.conf`, point a copy of `/etc/fonts/fonts.conf`
-at it, check `FONTCONFIG_FILE=<that file> fc-match sans-serif` names DejaVu Sans, and run
-`FONTCONFIG_FILE=<that file> scripts/test.sh <files>`. Better still, write such a test so it measures in whatever font
-it runs in (narrow a widget until the text no longer fits, size a window from its parts) rather than at a fixed width.
+**Local runs draw text in the fonts CI draws it in.** The web container maps `sans-serif` to Inter
+(`/etc/fonts/conf.d/56-prefer-inter.conf`) and sets `MATPLOTLIBRC=/etc/matplotlib`, whose matplotlibrc draws in Inter;
+CI's runner and a user's machine have neither, and draw in DejaVu Sans, which is wider and taller. A layout test that
+measured text therefore passed here and failed in CI, again and again. So `scripts/test.sh`, where that rule exists,
+points `FONTCONFIG_FILE` at a copy of the container's fontconfig without the Inter rule (and without `51-local.conf`)
+and `MATPLOTLIBRC` at an empty matplotlibrc, under `${TMPDIR:-/tmp}/allwell-ci-fonts`, and says so on stderr.
+A run that passes `-m` (the full-app and slow-lane files) keeps Inter, because the slow-lane workflow installs and
+prefers Inter and the phone snapshot baseline was recorded in it. `ALLWELL_SITE_FONTS=1` keeps the container's Inter
+for any run; a `FONTCONFIG_FILE` or a `MATPLOTLIBRC` of your own is kept.
+This is one more reason never to run pytest except through `scripts/test.sh`. Still, write a test that measures text
+so it measures in whatever font it runs in (narrow a widget until the text no longer fits, size a window from its
+parts) rather than at a fixed width.
 
 CI also tolerates a PySide6 teardown SIGSEGV by gating on the JUnit report
 instead of the exit code — a 139 after a green run is expected, a missing report

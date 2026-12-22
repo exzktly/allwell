@@ -30,7 +30,7 @@ Section 6 holds the specification of each row, under the same id.
 | LT3 | Finished wells without tracks are counted correctly and named locally | LT2 | todo | |
 | LT4 | One clean environment for another Python (`util/foreign_python.py`) | – | todo | |
 | LT5 | The step's launcher watch and file lock work on Windows | – | todo | |
-| LT6 | The run headline counts wells that were measured and not tracked | – | todo | |
+| LT6 | The run headline counts wells that were measured and not tracked | – | done | `tests/test_track_run_words.py`. Seen red: counting `_not_tracked` only (`test_the_headline_counts_every_untracked_well`); no `_errored` subtraction (`test_a_failed_well_is_not_counted_twice`); summing the two sets (`test_a_well_with_both_kinds_of_line_is_counted_once`); suffix dropped (the headline tests); suffix at zero (`test_a_run_that_tracked_everything_says_nothing_of_tracking`); old Review body (`tests/test_tracking_page.py::test_a_dataset_with_no_record_has_no_tracks_and_says_how_they_are_made`). |
 | LT7 | A check that works in any Python, and a download that cannot be left half done | LT4, LT5 | todo | |
 | LT8 | The launcher: clean environment, frozen code folder, local wording | LT3, LT7 | todo | |
 | LT9 | `services/tracking_env.py`: check, facts, commands, download and test | LT8 | todo | |

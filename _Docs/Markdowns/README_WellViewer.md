@@ -3025,7 +3025,9 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   unfinished). In a run that tracks cells, a well that was measured but not
   tracked keeps its color (its numbers are whole) and carries a `∅`; hovering it
   says why (`A01: processed — not tracked: the tracking environment is not
-  ready`), and the legend names it **Measured, not tracked**. The colors are chosen to stay distinguishable with red/green
+  ready`), and the legend names it **Measured, not tracked**. The line that
+  says the run is complete counts such wells (`; 2 measured, not tracked`),
+  including those whose tracking ran and tracked none of their fields. The colors are chosen to stay distinguishable with red/green
   color blindness — complete and processing read as a dark khaki and a slate
   blue — including a well that has only just started, whose dial is still
   mostly a pale tint of its color.

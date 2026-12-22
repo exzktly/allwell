@@ -392,7 +392,7 @@ def test_a_dataset_with_no_record_has_no_tracks_and_says_how_they_are_made(qtbot
     _select(ctx, "A01")
     assert _reason(ctx) == (
         "This dataset has no tracks",
-        "Tracks are made by a remote run with Track cells ticked on the Analyze form. "
+        "Tracks are made by a run with Track cells ticked on the Analyze form, on this computer or on a remote host. "
         "Nanowell runs are not tracked.", False)
     # the stack the wrapper makes shows that placeholder, and not the figure
     stack = ctx.window._plot_empty_stacks[-1]

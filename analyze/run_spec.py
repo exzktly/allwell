@@ -195,7 +195,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         if remote is not None or not str(spec.opts.get("track") or "").strip():
             return None
         problem = tracking_env.static_problem(self._local_tracking_python())
-        return None if problem is None else tracking_env.refusal(problem)
+        return None if problem is None else self._refuse_local_tracking(problem)
 
     # ── job queue (QueueableController hooks) ───────────────────────────────
     def set_queue_sink(self, sink) -> None:

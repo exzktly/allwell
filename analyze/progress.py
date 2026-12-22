@@ -236,6 +236,13 @@ class AnalyzeProgressMixin:
         self._run_phase = phase
         self._render_headline()
 
+    def _refused_by_the_tracking_check(self) -> bool:
+        """Whether the run that has just ended got no further than the local tracking check and was not stopped by
+        the person: the runner announced the check and never that it passed. Read from the phase, not from the words of
+        the refusal."""
+        return (getattr(self, "_run_phase", None) == _PHASE_CHECK_TRACKING and not self._run_ok
+                and not self._runner.was_stopped)
+
     def _set_compute_phase(self) -> None:
         """Processing, or the finalize that follows the last well.
 

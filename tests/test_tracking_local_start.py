@@ -273,3 +273,93 @@ def test_a_refused_start_leaves_no_callback_for_the_next_run(form, sent, tmp_pat
     assert form.start_run(form._collect_run_spec()) is None
 
     assert sent[-1][1]["on_checked"] is None and called == []
+
+
+# ── a refused run and the card ───────────────────────────────────────────────
+
+def _card_is_ready(tab, qtbot, python) -> None:
+    """The card saying *Ready* for *python*, as a check found it earlier."""
+    tracking_local.save_python(python)
+    tab._check_local_tracking()
+    qtbot.waitUntil(lambda: tab._form_state.track_local == "ready", timeout=10000)
+
+
+def _to_the_end(tab) -> None:
+    tab._runner._thread.join(30)
+    assert not tab._runner._thread.is_alive()
+    tab._poll_log()
+    assert not tab._running
+
+
+def _checks(monkeypatch) -> list:
+    """Count the card's own checks, which still run."""
+    real, started = tracking_local.LocalTrackingCheck.start, []
+
+    def start(self, path):
+        started.append(path)
+        real(self, path)
+
+    monkeypatch.setattr(tracking_local.LocalTrackingCheck, "start", start)
+    return started
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_a_run_the_check_refuses_updates_the_card(form, qtbot, tmp_path, monkeypatch, queued):
+    python = stub.checked(tmp_path / "track env")
+    _card_is_ready(form, qtbot, python)
+    stub.checked(tmp_path / "track env", missing=["torch"])         # removed since
+    started = _checks(monkeypatch)
+    if queued:
+        form.start_from_queue(form.collect_spec())
+    else:
+        assert form.start_run(form._collect_run_spec()) is None
+
+    _to_the_end(form)
+
+    assert form._run_error.startswith("Cell tracking cannot start: torch is not installed")
+    assert started == [python]
+    qtbot.waitUntil(lambda: not form._local_check.running, timeout=10000)
+    assert form._form_state.track_local == "not_ready"
+    assert form._track_local_status.text() == "torch is not installed in the Python chosen for local tracking."
+
+
+def test_the_card_stops_saying_ready_as_soon_as_the_run_is_refused(form, qtbot, tmp_path, monkeypatch):
+    _card_is_ready(form, qtbot, stub.checked(tmp_path / "track env"))
+    stub.checked(tmp_path / "track env", missing=["torch"])
+    monkeypatch.setattr(tracking_local.LocalTrackingCheck, "start", lambda self, path: None)     # no answer yet
+    assert form.start_run(form._collect_run_spec()) is None
+    form._runner._thread.join(30)
+    form._poll_log()
+    assert form._form_state.track_local == "checking"
+    assert form._track_local_status.text() == "Checking local tracking…"
+
+
+def test_a_refusal_at_once_updates_the_card(form, qtbot, tmp_path):
+    python = stub.checked(tmp_path / "track env")
+    _card_is_ready(form, qtbot, python)
+    gone = str(tmp_path / "gone" / "python")
+    tracking_local.save_python(gone)
+    assert form.start_run(form._collect_run_spec()) is not None
+    assert form._form_state.track_local == "not_ready"
+    assert form._track_local_status.text() == f"There is no file at {gone}."
+
+
+@pytest.mark.parametrize("why", ["failed after the check", "untracked", "stopped during the check"])
+def test_a_run_that_ends_for_another_reason_starts_no_check(form, qtbot, tmp_path, monkeypatch, why):
+    env = tmp_path / "track env"
+    _card_is_ready(form, qtbot, stub.checked(env))
+    monkeypatch.setattr(pr, "spawn_pipeline", lambda _args: _Proc())
+    started = _checks(monkeypatch)
+    spec = _with(form, track="") if why == "untracked" else form._collect_run_spec()
+    if why == "stopped during the check":
+        stub.make_python(env, check={"sleep": 60, "print": []})
+    before = len(stub.pids(env))
+    assert form.start_run(spec) is None
+    if why == "stopped during the check":
+        qtbot.waitUntil(lambda: len(stub.pids(env)) > before, timeout=10000)       # the runner's check is going
+        form._runner.stop()
+
+    _to_the_end(form)
+
+    assert not form._run_ok
+    assert started == [] and form._form_state.track_local == "ready"

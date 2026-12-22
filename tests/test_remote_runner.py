@@ -1882,6 +1882,7 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/tracking_launch.py",
         # The check of a Python chosen for tracking.
         "pipeline/tracking_check.py",
+        "pipeline/launcher_watch.py",
         "pipeline/file_lock.py",
         # The filename-schema indices process_microscopy writes into pipeline_info.json.
         "pipeline/pipeline_info_schema.py",

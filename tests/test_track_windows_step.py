@@ -1,7 +1,7 @@
 """The tracking step's launcher watch and file lock, on the Windows branches, with stand-ins for ``kernel32`` and
 ``msvcrt``.
 
-The platform is changed by patching ``pipeline.tracking._IS_WINDOWS`` and by hiding ``fcntl``, never ``os.name``:
+The platform is changed by patching ``pipeline.launcher_watch._IS_WINDOWS`` and by hiding ``fcntl``, never ``os.name``:
 that is the one global ``os``, and with it patched every ``Path(...)`` raises on Linux.
 """
 
@@ -19,6 +19,7 @@ from ctypes import wintypes
 import pytest
 
 import pipeline.file_lock as file_lock
+import pipeline.launcher_watch as watched
 import pipeline.tracking as trk
 from pipeline.tracking_launch import PARENT_PID_ENV
 
@@ -55,7 +56,7 @@ def windows(monkeypatch):
     """The Windows branch of the watch: ``install(kernel32, error)`` plants the stand-ins."""
     def install(kernel32: _Kernel32, error: int = 0) -> list[tuple]:
         loaded: list[tuple] = []
-        monkeypatch.setattr(trk, "_IS_WINDOWS", True)
+        monkeypatch.setattr(watched, "_IS_WINDOWS", True)
         monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: loaded.append((a, k)) or kernel32, raising=False)
         monkeypatch.setattr(ctypes, "get_last_error", lambda: error, raising=False)
         return loaded
@@ -102,14 +103,14 @@ def test_on_windows_the_watch_waits_on_the_launchers_pid_not_the_parent(windows,
 def slept(monkeypatch) -> list[float]:
     """Records the for-ever sleep instead of taking it."""
     calls: list[float] = []
-    monkeypatch.setattr(trk, "_sleep_for_ever", calls.append)
+    monkeypatch.setattr(watched, "_sleep_for_ever", calls.append)
     return calls
 
 
 def test_a_launcher_that_cannot_be_opened_does_not_end_the_step(windows, slept, caplog):
     windows(_Kernel32(handle=None), error=5)
     with caplog.at_level(logging.WARNING):
-        trk._wait_for_launcher(77, 0.25)
+        watched._wait_for_launcher(77, 0.25)
     assert slept == [0.25]
     assert [r.getMessage() for r in caplog.records] == [
         "Cannot watch the process that started this step (pid 77, Windows error 5): the step will not end by itself "
@@ -119,7 +120,7 @@ def test_a_launcher_that_cannot_be_opened_does_not_end_the_step(windows, slept, 
 def test_a_launcher_already_gone_ends_it(windows, slept, caplog):
     windows(_Kernel32(handle=None), error=87)
     with caplog.at_level(logging.WARNING):
-        trk._wait_for_launcher(77, 0.25)
+        watched._wait_for_launcher(77, 0.25)
     assert slept == [] and caplog.records == []
 
 
@@ -127,7 +128,7 @@ def test_a_wait_that_fails_does_not_end_the_step(windows, slept):
     kernel32 = _Kernel32(waited=0xFFFFFFFF)          # WAIT_FAILED
     kernel32.gone.set()
     windows(kernel32, error=6)
-    trk._wait_for_launcher(77, 0.25)
+    watched._wait_for_launcher(77, 0.25)
     assert slept == [0.25] and kernel32.calls[-1] == ("close", HANDLE)
 
 
@@ -146,7 +147,7 @@ def test_the_for_ever_sleep_does_not_return(monkeypatch):
 
     monkeypatch.setattr(time, "sleep", nap)
     with pytest.raises(Enough):
-        trk._sleep_for_ever(0.25)
+        watched._sleep_for_ever(0.25)
     assert naps == [0.25, 0.25, 0.25]
 
 

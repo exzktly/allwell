@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 _BLOCK = """
 import sys
+import time
 
 _GONE = set(%r)
 
@@ -135,3 +138,59 @@ def test_no_marker_or_an_unreadable_one_is_missing(here, monkeypatch, text):
         (here / trk.SELFTEST_MARKER_NAME).write_text(text, encoding="utf-8")
     monkeypatch.setattr(trk, "linker_versions", lambda: {})
     assert check.check()["self_test"] == "missing"
+
+
+_LAUNCHER = """
+import os, subprocess, sys
+env = dict(os.environ, ALLWELL_TRACK_PARENT_PID=str(os.getpid()))
+child = subprocess.Popen([sys.executable, "-m", "pipeline.tracking_check"], env=env, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+print(child.pid, flush=True)
+child.wait()
+"""
+
+
+def _alive(pid: int) -> bool:
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return False
+    return state not in ("Z", "X")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc to tell a live check from a reaped one")
+def test_the_check_ends_with_its_launcher_while_an_import_hangs(tmp_path):
+    """The first package it imports sleeps for ever; the launcher is killed outright."""
+    (tmp_path / "numpy.py").write_text(f"from pathlib import Path\nimport time\nPath({str(tmp_path / 'hung')!r})"
+                                       ".write_text('x')\ntime.sleep(120)\n")
+    repo = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), str(repo)])}
+    launcher = subprocess.Popen([sys.executable, "-c", _LAUNCHER], cwd=repo, env=env, stdout=subprocess.PIPE,
+                                text=True)
+    child = None
+    try:
+        child = int(launcher.stdout.readline())
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not (tmp_path / "hung").exists():
+            time.sleep(0.1)
+        assert (tmp_path / "hung").exists() and _alive(child), "the check never reached the import"
+        launcher.kill()
+        launcher.wait()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and _alive(child):
+            time.sleep(0.1)
+        assert not _alive(child), "the check outlived its launcher"
+    finally:
+        if child is not None and _alive(child):
+            os.kill(child, signal.SIGKILL)
+        if launcher.poll() is None:
+            launcher.kill()
+        launcher.stdout.close()
+
+
+def test_the_check_watches_its_launcher_before_it_imports_anything(monkeypatch, capsys):
+    order: list = []
+    monkeypatch.setattr(check, "exit_with_launcher", lambda: order.append("watch"))
+    monkeypatch.setattr(check, "check", lambda: order.append("check") or {"format": 1})
+    assert check.main() == 0
+    assert order == ["watch", "check"] and capsys.readouterr().out == '\n{"format": 1}\n'

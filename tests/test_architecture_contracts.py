@@ -598,7 +598,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "view_state_io.py",
     # features/agent: one module per question an agent asks about the open
     # dataset, named for the question; a service, with no tab behind it.
-    "describe.py",
+    "describe.py", "compare.py",
 }
 
 

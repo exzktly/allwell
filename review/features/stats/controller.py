@@ -18,7 +18,7 @@ from review.features.stats import results_table_view as _tables
 from review.features.stats._report import (
     dunnett_lines, effect_size_text, omnibus_lines, paired_lines, two_way_lines,
 )
-from review.domain.stats_compute import group_replicate_stats, on_cell_values
+from review.domain.stats_compute import ReplicateStat, group_replicate_stats, on_cell_values
 from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 from widgets.color_mark import ColorMark
 from ui import buttons
@@ -61,6 +61,11 @@ TESTS: tuple[dict, ...] = (
 )
 
 TEST_LABELS: tuple[str, ...] = tuple(t["label"] for t in TESTS)
+
+
+def test_labels(kind: str | None = None) -> list[str]:
+    """The tests on offer, of one *kind* or of every kind, by the names the Test list shows."""
+    return [t["label"] for t in TESTS if kind is None or t["kind"] == kind]
 
 
 def test_spec(label: str) -> dict:
@@ -174,7 +179,7 @@ def refresh_controls(ctx) -> None:
         binder.refresh()
 
 
-def collect_group_values(
+def collect_group_replicates(
     ctx,
     grp,
     target_t: float,
@@ -183,15 +188,16 @@ def collect_group_values(
     threshold: float | None = None,
     statistic: str = "mean",
     use_fov: bool = True,
-) -> list[float]:
-    """Return one summary value per replicate for the group's test.
+) -> list[tuple[ReplicateStat, float | None]]:
+    """Each replicate of the group that has counted cells, with its value for the test.
+
+    The value is ``None`` where the statistic is not defined for the replicate (no cell above the cutoff has no mean),
+    and a replicate without a value is not a sample. A replicate with no counted cell at all is not in the list.
 
     The replicate unit is decided by the SHARED :func:`replicate_unit` rule and
     the values come from the SHARED :func:`group_replicate_stats` producer — the
     exact same per-replicate values the bar/line error bars reduce — so the test's
-    ``n`` and the plotted spread can never disagree. Returns ``[]`` when there are
-    no loaded wells; a single-well group with FOV mode off yields a single value
-    (``n=1``), which the caller declines as untestable.
+    ``n`` and the plotted spread can never disagree.
     """
     val_col = val_col or ctx.state.channel.active_val_col
     if threshold is None:
@@ -206,12 +212,31 @@ def collect_group_values(
         ctx, grp.wells, target_t, use_fov=use_fov,
         val_col=val_col, threshold=threshold,
     )
-    out: list[float] = []
+    out: list[tuple[ReplicateStat, float | None]] = []
     for r in reps:
         s = r.summary(statistic)
-        if s is not None and np.isfinite(s):
-            out.append(float(s))
+        out.append((r, float(s) if s is not None and np.isfinite(s) else None))
     return out
+
+
+def collect_group_values(
+    ctx,
+    grp,
+    target_t: float,
+    *,
+    val_col: str | None = None,
+    threshold: float | None = None,
+    statistic: str = "mean",
+    use_fov: bool = True,
+) -> list[float]:
+    """The samples of the group's test: the values :func:`collect_group_replicates` could compute.
+
+    Returns ``[]`` when there are no loaded wells; a single-well group with FOV mode off yields a single value
+    (``n=1``), which the caller declines as untestable.
+    """
+    return [value for _rep, value in collect_group_replicates(
+        ctx, grp, target_t, val_col=val_col, threshold=threshold, statistic=statistic, use_fov=use_fov)
+        if value is not None]
 
 
 def collect_group_per_cell_values(

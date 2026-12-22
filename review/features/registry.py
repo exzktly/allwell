@@ -1460,6 +1460,7 @@ def _features() -> list[FeatureDescriptor]:
         # What an AI agent asks of the open dataset (``allwell_agent.py``): no rail entry and no page, only services.
         FeatureDescriptor(name="Agent", services={
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
+            "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
         }),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(

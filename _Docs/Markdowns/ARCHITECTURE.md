@@ -14817,12 +14817,14 @@ the sample, and the well: "the median over 7 of the 9 tile(s) sampled (of 25 in 
 sentence `drift_sentence` builds is in the timepoint's notes (Details), and the run log says the largest of the well's
 timepoints once. A real stage's drift cannot be rendered; the measurement is checked on stacks shifted by a known amount.
 
-**What a Whole volume nanowell run costs** is one function, `nanowell_parallel.nanowell_volume_cost(record, opts, *, planes)`
-(Qt-free, reads no image), returning a `NanowellVolumeCost` of seconds and GPU bytes with the wells, tiles, planes, timepoints and
+**What a Whole volume nanowell run costs** is one function, `nanowell_parallel.nanowell_volume_cost(record, opts, *, planes, depth)`
+(Qt-free, reads no image; *planes* are the ones the form's Z range and stride keep of the files' *depth* pages, and the plan is
+`plan_volume` at that depth, so a record that holds no depth still names the measured planes and their spacing), returning a `NanowellVolumeCost` of seconds and GPU bytes with the wells, tiles, planes, timepoints and
 crops (or, under `--nanowell_segment_scope tile`, tiles) they were made of. The record's tiles are placed as the run places them
 (`tile_grid.place_from_record`), and the nanowells a run measures are the `total` of `tile_grid.seam_site_estimate` per
 placed (well, timepoint): the estimator lays the format's lattice over the tiles at eight offsets and asks `ownership_report`,
-the run's own code, which sites sit on a seam; those are measured too, each from a seam tile. Under the tile scope each seam tile is
+the run's own code, which sites sit on a seam, and keeps the largest count of the eight for each of its two numbers (the cost
+sentence and the Analyze overlap warning both say "up to"); those are measured too, each from a seam tile. Under the tile scope each seam tile is
 segmented whole like a placed tile, so the unit count is the placed tiles plus `nanowell_seams.seam_tile_estimate` (the blend
 sites of the same eight lattices, binned by `seam_bins`, the function `seam_tiles` bins with, **the largest of the eight
 counts**: the mean undercounts, a fixture well binning 0, 0, 0, 0, 3, 3, 6 and 7 seam tiles at its eight offsets), so the
@@ -19552,15 +19554,24 @@ its input.
   (`frame_load.field_stack`, which `volume_mask.stack_of` also reads through; the Stage's own stack where it holds the raw member's
   planes, else the raw one, so the strips show what the XY image shows; read and assembled, with the label stack, off the UI thread by
   `review_image/_side_views_page.py` through the page's `StackReader`, `ReviewImageState.side_reader`, whose `data` is the result held) over the region zoom leaves, centred on the crosshair; the
-  label volume (`volume_mask.label_stack`, the corrections applied) is cut alike in *Cut* mode and each included cell's cut is outlined
-  (focused cell: accent, 2 px). The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
+  label volume (`volume_mask.label_stack`, the corrections applied) is placed on the stack's pages by acquisition plane
+  (`volume_mask.placed_on_stack`: a run with a Z range or a stride wrote labels for the measured planes only, while the raw member holds
+  every plane, so each label page goes on the image page holding the same plane and the unmeasured pages carry no cell; the match is
+  `volume_mask.pages_of` over `volume_mask.stack_planes`, never a count of pages), cut alike in *Cut* mode, and each included cell's cut
+  is outlined (focused cell: accent, 2 px). Labels that cannot be placed (a plane the image does not hold, a label member of another
+  depth that records no planes, another XY size) are not drawn and `side_views.LABELS_UNPLACED` is said in the corner and on the
+  status line. The same placement serves the Tracking film's side views (`_film_side.read_window`) and the 3-D view (`read_stack`,
+  which hands it unplaceable labels as none), and its other direction, `volume_mask.stack_at_labels`, gives the Cell inspector the
+  image's pages at the cell's planes. Batch Export's side-views mode draws no labels. The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
   smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: 2.0 µm per plane` (the spacing to three significant figures with at least one decimal, `side_views.um_text`, the one formatter the 3-D view's `scale_line` uses too) /
   `Z at true scale` printed in the corner, and `Z spacing unknown: planes drawn ×N` (one plane one pixel tall, stretched by the same rule)
   when the step or pixel size is not recorded. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
   `uneven_planes`, which uses `util.acquisition_record.effective_z_step` and `z_words.plane_list`) are drawn in the figure and on the
   status line. Where the Stage asks for the corrected image and the member holding the same planes as the raw one is not there (a
   projection, which forces Raw and remembers the choice in `stage_before_look`; a one-plane or strided run; no corrected file) the strips are the
-  raw planes and `side_views.RAW_STRIPS` is drawn in the corner (`SideInputs.note`) and appended to the status sentence; on the flat-field
+  raw planes and `side_views.RAW_STRIPS` is drawn in the corner (`SideInputs.note`) and appended to the status sentence, or
+  `RAW_STRIPS_MEASURED` when the run did keep a corrected stack, of fewer planes than the raw member (a Z range or a stride:
+  `_Fields.partial`; the 3-D view's line is `RAW_PLANES_MEASURED`); on the flat-field
   Stage the strips are divided plane by plane by the field the XY image uses (`collect.flatfield_for_strips`, sharing `flatfield_field_async`'s
   one build, `side_views.flatfielded` on the worker; the field's token is in the stack's key). A `gaussian` field is the one field
   the run divided the field by, for every Z handling (Q209, Q211). On a whole-volume run that is one field of the stack, not each
@@ -20089,8 +20100,10 @@ asks `heightForWidth` of the figure's own ratio. The crosshair is the window's c
 rounded centroid at `[side // 2, side // 2]`), so it follows the cell from frame to frame with nothing stored. **What is read:**
 `_film_side.read_window` through the section's `StackReader` (`SideViews.reader`, `keep=WINDOW_CACHE_MAX`), for the frame on show only, so
 a scrubber dragged across twenty frames starts two reads (the first and the last) and only the newest lands: the raw member's planes, or on Corrected the corrected
-member's when it holds the same page count (else the raw member and `RAW_STRIPS`), through `frame_load.field_stack`, and the label volume through
-`volume_mask.label_stack`; each plane is cut to the window and the whole stack dropped, so the reader's bounded cache holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
+member's when it holds the same page count (else the raw member and `RAW_STRIPS`, or `RAW_STRIPS_MEASURED` when the corrected
+member holds fewer planes: `Windowed.partial`), through `frame_load.field_stack`, and the label volume through
+`volume_mask.label_stack`, placed on the stack's pages by acquisition plane (`volume_mask.placed_on_stack`; `Windowed.labels_note` says
+`LABELS_UNPLACED` when it cannot be); each plane is cut to the window and the whole stack dropped, so the reader's bounded cache holds `Z x side x side` crops (about 2 MB a frame), never fields. The key is the field, cell and its centroid, channel, source, window side and
 `mask_signature`; a failure is remembered by the reader and not retried on redraw; a read that lands after `forget_images` (a dataset load)
 is dropped by the reader's `generation`, and unticking the box clears the reader. The mode (`MODES`) and the layout are made from the crops on the GUI thread (a step costs one figure draw, 10–25 ms on the
 tracked-volume fixture, and one read when the frame is new; stepping back reads nothing). The YZ strip is left out when `xy_width` would give the XY
@@ -26252,8 +26265,15 @@ per-field checkpoints, resume). The path, in order:
   (`ZSpec.pages(depth)`): a stride of 2 doubles the stored step, and an uneven selection (a converter's cut that kept
   planes unevenly, or a single plane) has no spacing, whatever step was typed. The anisotropy is that spacing over the pixel
   size, so a missing pixel size withholds a 3-D method as a missing Z step does. A 3-D method asked for (or defaulted) with no
-  anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step` or `no pixel size`), which the
-  `z` block records. The resolved method and the two scales are written back onto `args` so the settings digest sees
+  anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step`, `no pixel size`, or, when the
+  step is known but the measured planes cannot be named, `the stack depth could not be read` (`NO_DEPTH`: no depth given and none
+  in the record) or `the Z range does not fit the stack` (`NO_PLANES`)), which the `z` block records. **A nanowell run measures at
+  one pixel size.** Its areas, well-frame positions, crop windows and Cellpose diameter are read at the tiles' pixel size (the
+  record's, else `--nanowell_pixel_size_um` for a described grid), so `stated_scale` takes that size for a nanowell run
+  (`nanowell_pixel_size_um`), not `--pixel_size_um`; a typed `--pixel_size_um` that differs is a `fallbacks` entry (option
+  `pixel_size_um`, reason `NANOWELL_PIXEL_SIZE`) whose sentence names both sizes. Each tile then measures its volumes and builds
+  its 3-D segmenter at its own timepoint's size (`zstack_volume.at_pixel_size`, in `nanowell_run._volume_tile` and
+  `_production_segmenter`), so a cell's `area_um2 × z_extent_planes × z_um` is its `volume_um3` for a prism, whatever was typed. The resolved method and the two scales are written back onto `args` so the settings digest sees
   them; an entered Z step that differs from the record's by more than `SCALE_TOLERANCE` is logged against it. `BUILT_3D` lists
   the engines that have a true 3-D segmenter: the classical one (whose default method is therefore `3d`), the seeded
   watershed (default `3d` too) and the two Cellpose methods (below), and

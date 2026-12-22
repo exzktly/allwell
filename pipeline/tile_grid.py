@@ -478,12 +478,13 @@ _SEAM_ESTIMATES: dict[tuple, tuple[int, int]] = {}
 
 def seam_site_estimate(plan: GridPlan, pitch_um: float, diameter_um: float, margin_um: float, *,
                        phases: int = 8) -> tuple[int, int]:
-    """``(sites on the seams, sites in all)``, expected, for a hexagonal lattice of *pitch_um* laid over the tiles of *plan*.
+    """``(sites on the seams, sites in all)``, at most, for a hexagonal lattice of *pitch_um* laid over the tiles of *plan*.
 
     Which sites a run fuses depends on where the array sits, which only detection knows, and one placement of the lattice can
     land entirely between the seams' bands (a band is a fraction of a pitch wide). So the lattice is laid over the union of the
-    tiles at *phases* different offsets, each asked of :func:`ownership_report` (the code the run itself uses), and the mean
-    count is returned, rounded. The array is taken to fill the tiles, so both counts are upper bounds for a smaller one. The answer
+    tiles at *phases* different offsets, each asked of :func:`ownership_report` (the code the run itself uses), and each count is
+    the largest over the offsets (as ``pipeline.nanowell_seams.seam_tile_estimate``'s is), so a cost or a sentence stated from it
+    says "up to" truthfully. The array is taken to fill the tiles, so both counts are upper bounds for a smaller one. The answer
     is kept by the plan's layout and the lattice, so a plate whose wells share one layout pays for it once.
     """
     rects = [p.rectangle() for p in plan.placements]
@@ -519,4 +520,4 @@ def _seam_site_estimate(plan, rects, pitch: float, diameter: float, margin: floa
         totals.append(len(points))
     if not totals:
         return 0, 0
-    return int(round(float(np.mean(fused)))), int(round(float(np.mean(totals))))
+    return max(fused), max(totals)

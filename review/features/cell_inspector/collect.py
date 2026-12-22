@@ -102,7 +102,9 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     stack = frame_load.field_stack(stack_ref)
     if stack is None:
         return sv.UNREADABLE
-    if stack.shape != labels.shape:
+    # A run with a Z range or a stride measured fewer planes than the raw member holds: its pages at the cell's planes.
+    stack = volume_mask.stack_at_labels(ctx, found, ref, stack, stack_ref)
+    if stack is None:
         return sv.MISMATCH
     if stage == "flatfield" and flat is not None:
         field, failed = _flat_field(ctx, stack, planes, flat)

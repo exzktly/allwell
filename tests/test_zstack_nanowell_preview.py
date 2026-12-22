@@ -242,7 +242,8 @@ def test_a_volume_preview_without_a_plan_is_a_programming_error(volume_plate, tm
 
 
 def test_the_preview_counts_with_the_runs_production_volume_segmenter(volume_plate, tmp_path, monkeypatch):
-    """With no segmenter handed in the preview asks for the run's: ``cellpose_volume_segmenter`` on the job's own plan."""
+    """With no segmenter handed in the preview asks for the run's: ``cellpose_volume_segmenter`` on the job's own plan, at the pixel
+    size the tile is placed and measured at (the record's 4.3 µm, not the plan's 1.0 µm), so its anisotropy is the Z step over that."""
     seen: list = []
 
     def recording(diameter_px, plan, **options):
@@ -253,7 +254,11 @@ def test_the_preview_counts_with_the_runs_production_volume_segmenter(volume_pla
     result = _volume_preview(volume_plate, tmp_path, 2.0, segmenter=None)
     assert result.status == "ok" and result.counted
     (diameter, plan, options), *_ = seen
-    assert plan.volume_method == "3d" and plan.scale.anisotropy == 2.0           # the plan the job resolved, whole
+    from pipeline.zstack_volume import VolumeScale
+    from tests._nanowell_run_fixture import PX
+
+    assert plan.volume_method == "3d" and plan.z_index_um == 2.0                 # the plan the job resolved
+    assert plan.scale == VolumeScale(2.0, PX, PX) and plan.scale.anisotropy == pytest.approx(2.0 / PX)
     assert diameter > 0
     assert set(options) == set(nr.NanowellSettings("100um", volume_plan=plan).segmenter_options())
 

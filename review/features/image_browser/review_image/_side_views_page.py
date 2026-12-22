@@ -245,8 +245,10 @@ def sync(ctx, zf) -> None:
 class _Fields:
     """What the strips are cut from: the shown frame (``well``, ``fov``, ``tp``), the stack member (``stack_ref``) and the label
     member (``mask_ref``), whether the stack is the raw member (``raw``), whether that is a shortfall against the Stage the user
-    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes), and the image
-    channel the stack is of (``channel``, the page's, or the 3-D view's own choice)."""
+    chose (``raw_note``: the Stage asks for the corrected image and the run kept none that holds these planes), whether the run
+    did keep a corrected stack, of fewer planes than the raw member (``partial``: a Z range or a stride, whose corrected stack holds
+    the measured planes only, so the note says that and not that there is none), and the image channel the stack is of
+    (``channel``, the page's, or the 3-D view's own choice)."""
 
     well: str
     fov: str
@@ -256,6 +258,12 @@ class _Fields:
     raw: bool
     raw_note: bool
     channel: str = ""
+    partial: bool = False
+
+    @property
+    def raw_strips(self) -> str:
+        """The note for strips that are the raw planes against the Stage the user chose (``""`` when they are not)."""
+        return sv.raw_strips_note(self.raw_note, self.partial)
 
 
 def _fields(ctx) -> _Fields | None:
@@ -285,11 +293,14 @@ def _fields_from(ctx, well: str, fov: str, tp: str, raw_ref, fluor_ref, mask_ref
     from review.data.image_repository import ImageRepository
 
     ri = ctx.state.review_image
-    stage = fluor_ref is not None and ImageRepository.page_count(fluor_ref) == depth
+    pages = ImageRepository.page_count(fluor_ref) if fluor_ref is not None else 0
+    stage = fluor_ref is not None and pages == depth
     stack_ref = fluor_ref if stage else raw_ref
     raw = getattr(stack_ref, "full_path_str", None) == getattr(raw_ref, "full_path_str", None)
     chosen = ri.stage_before_look or ri.image_source        # a projection or plane forces Raw, remembering what was chosen
-    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected", channel)
+    partial = fluor_ref is not None and 1 < pages < depth and getattr(fluor_ref, "full_path_str", None) != getattr(
+        raw_ref, "full_path_str", None)
+    return _Fields(well, fov, tp, stack_ref, mask_ref, raw, raw and chosen == "corrected", channel, partial)
 
 
 def _fields_for_channel(ctx, well: str, fov: str, tp: str, channel: str) -> _Fields | None:
@@ -370,10 +381,12 @@ def _key(ctx, f: _Fields, flat_token) -> tuple:
 
 
 def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
-    """Worker thread: ``(stack, labels, ids)`` of the field, every page decoded through the decode door, stacked and (on the flat-field
-    Stage) flat-fielded, so the UI thread only draws. ``None`` when the stack does not decode; ``labels`` is ``None`` for a
-    dataset of one mask per image. ``ids`` is the sorted distinct ids of the label volume (``None`` with no labels), found here because
-    a pass over every voxel is a freeze on the UI thread."""
+    """Worker thread: ``(stack, labels, ids, note)`` of the field, every page decoded through the decode door, stacked and (on the
+    flat-field Stage) flat-fielded, so the UI thread only draws. ``None`` when the stack does not decode; ``labels`` is ``None`` for
+    a dataset of one mask per image. A whole-volume run's labels are placed on the stack's pages by acquisition plane
+    (``volume_mask.placed_on_stack``: a run with a Z range or a stride measured fewer planes than the raw member holds); where they
+    cannot be, ``labels`` is ``None`` and ``note`` says why (``""`` otherwise). ``ids`` is the sorted distinct ids of the label volume
+    (``None`` with no labels), found here because a pass over every voxel is a freeze on the UI thread."""
     from review.data import volume_mask
     from review.data.frame_load import field_stack
 
@@ -381,11 +394,11 @@ def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
     if stack is None:
         return None
     stack = sv.flatfielded(stack, flat[1], flat[2])
-    labels = None
+    labels, note = None, ""
     if volume:
         found = volume_mask.label_stack(ctx, f.mask_ref, f.well, f.fov, f.tp)
-        labels = found[0] if found is not None else None
-    return stack, labels, (np.unique(labels) if labels is not None else None)
+        labels, note = volume_mask.placed_on_stack(ctx, found, f.mask_ref, stack, f.stack_ref)
+    return stack, labels, (np.unique(labels) if labels is not None else None), note
 
 
 def reader(ctx):
@@ -497,9 +510,11 @@ def flat_plan(ctx, src: StackSource, on_ready=None, owner=None) -> tuple:
 
 
 def read_stack(ctx, src: StackSource, flat: tuple = NO_FLAT) -> tuple | None:
-    """Worker thread: ``(stack, labels, ids)`` of *src*, read exactly as the strips read theirs (:func:`_assemble`), with *flat*
-    (:func:`flat_plan`'s) divided out on the flat-field Stage so the 3-D view draws the pixels the XY image shows."""
-    return _assemble(ctx, src.fields, src.volume, flat)
+    """Worker thread: ``(stack, labels, ids)`` of *src*, read exactly as the strips read theirs (:func:`_assemble`: the labels placed
+    on the stack's planes), with *flat* (:func:`flat_plan`'s) divided out on the flat-field Stage so the 3-D view draws the pixels the
+    XY image shows. Labels that cannot be placed are ``None``, which the 3-D view says as masks it could not use."""
+    found = _assemble(ctx, src.fields, src.volume, flat)
+    return None if found is None else found[:3]
 
 
 def included_ids(ctx, src: StackSource, ids) -> frozenset:
@@ -542,11 +557,9 @@ def _inputs(ctx) -> tuple | None:
     data = _data(ctx, fields) if fields is not None else None
     if isinstance(data, str):
         message, data = data, None
-    stack, labels, ids = data if data is not None else (None, None, None)
+    stack, labels, ids, labels_note = data if data is not None else (None, None, None, "")
     if stack is not None and stack.shape[1:] != (h, w):
         stack, labels, ids, message = None, None, None, sv.MISMATCH  # not this image's stack (a nanowell montage): nothing to cut
-    if labels is not None and labels.shape != stack.shape:
-        labels = None
     included = ri.side_included
     if labels is not None and fields is not None:
         included = _volume_included(ctx, fields, ids)
@@ -566,7 +579,7 @@ def _inputs(ctx) -> tuple | None:
     inp = SideInputs(rgb=rgb, cuts=cuts, depth=depth, plane=_plane(ctx, depth) if cuts is not None else None,
                      plane_numbers=getattr(zf, "numbers", None), aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane,
                      lut=lut, tint=ri.tint_color, included=included, focused=sel, phone=ri.side_phone,
-                     note=sv.RAW_STRIPS if cuts is not None and fields is not None and fields.raw_note else "", message=message)
+                     note=sv.notes(fields.raw_strips, labels_note) if cuts is not None and fields is not None else "", message=message)
     return inp, region
 
 

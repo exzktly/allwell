@@ -293,9 +293,28 @@ def status_line(cuts: SideCuts) -> str:
 
 #: Said on the figure and the status line when the strips are the raw planes while the Stage asks for the corrected image.
 RAW_STRIPS = "Strips show the raw planes: this run kept no corrected stack."
+#: The same, when the run did keep a corrected stack but of the planes it measured only (a Z range or a stride), so it cannot be
+#: cut beside every plane the raw member holds.
+RAW_STRIPS_MEASURED = "Strips show the raw planes: this run's corrected stack holds only the planes it measured."
+#: Said on the figure when a whole-volume run's cell outlines cannot be placed on the stack's planes (no plane of the label stack
+#: can be matched to one of the image's), so the strips are drawn with no outlines rather than with outlines on the wrong planes.
+LABELS_UNPLACED = "No cell outlines: the label stack's planes could not be matched to this stack's."
 READING = "Reading the stack…"
 UNREADABLE = "This field's stack could not be read."
 MISMATCH = "The stack does not match the image shown."
+
+
+def raw_strips_note(raw_note: bool, partial: bool) -> str:
+    """The note for strips that are the raw planes while the Stage asks for the corrected image (*raw_note*): :data:`RAW_STRIPS_MEASURED`
+    when the run kept a corrected stack of fewer planes (*partial*), else :data:`RAW_STRIPS`; ``""`` when *raw_note* is false."""
+    if not raw_note:
+        return ""
+    return RAW_STRIPS_MEASURED if partial else RAW_STRIPS
+
+
+def notes(*parts: str) -> str:
+    """The figure's note lines, those that say something, one to a line."""
+    return "\n".join(part for part in parts if part)
 
 
 def uneven_plane_list(kept) -> str:

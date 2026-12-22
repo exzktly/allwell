@@ -26,8 +26,8 @@ from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import ZRead, ZView, is_look_only, measured_read, volume_default_plane
 
-__all__ = ["PROJECTION_CACHE_KEY", "cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "is_volume", "label_stack", "look_only", "open_on_plane", "plane_slice", "projection",
-           "shown_plane", "stack_of"]
+__all__ = ["PROJECTION_CACHE_KEY", "cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "is_volume", "label_stack", "look_only", "open_on_plane", "pages_of", "placed_on_stack", "stack_at_labels",
+           "plane_slice", "projection", "shown_plane", "stack_of", "stack_planes"]
 
 _logger = logging.getLogger("review")
 
@@ -105,6 +105,83 @@ def label_stack(ctx, mask_ref, well: str, fov, tp) -> tuple[np.ndarray, tuple[in
 
     found = edited_stack(ctx, mask_ref, well, fov, tp) if mask_signature(ctx, well) is not None else None
     return found if found is not None else stack_of(mask_ref, source_planes(ctx)[0])
+
+
+def stack_planes(ctx, ref, depth: int) -> tuple[int, ...]:
+    """The acquisition plane index of each of the *depth* pages of an image member *ref*: its own record, else the dataset's kept
+    planes when they are its depth, else each page its own index (``pipeline.zstack.held_planes``, the rule the label stack's
+    planes are found by, :func:`stack_of`). Reads the member's header only."""
+    from review.data.dataset_dims import source_planes
+    from review.data.image_repository import ImageRepository
+
+    held = held_planes(ImageRepository.plane_indices(ref), source_planes(ctx)[0], depth)
+    return held if held is not None else tuple(range(depth))
+
+
+def pages_of(planes, held) -> list[int] | None:
+    """The page of a stack holding the acquisition planes *held* that each of *planes* is on, in *planes*' order; ``None`` when one
+    of *planes* is not held. The one match of a label stack's pages (the planes a whole-volume run measured) to an image stack's
+    (every plane the files hold), so neither is ever matched by counting pages."""
+    where = {int(p): k for k, p in enumerate(held)}
+    pages = [where.get(int(p)) for p in planes]
+    return None if None in pages else pages
+
+
+def placed_on_stack(ctx, found, mask_ref, stack: np.ndarray, stack_ref) -> tuple[np.ndarray | None, str]:
+    """``(labels, note)``: a label stack (*found*, :func:`label_stack`'s ``(labels, planes)``) placed on the pages of the image
+    *stack* read from *stack_ref*, for a figure that cuts the two together (the side views, the film's side views, the 3-D view).
+
+    A whole-volume run with a Z range or a stride writes labels for the planes it measured only, while the raw member holds every
+    plane, so each label page goes onto the image page that holds the same **acquisition plane** and the pages the run did not
+    measure carry no cell (zeros): the outlines then sit where the cells were measured, and nowhere else. Labels of the stack's own
+    shape and planes come back as they are. Where the planes cannot be matched (the label stack is not the image's size, one of its
+    planes is not among the image's, or the label member records no planes of its own while holding a different number of pages,
+    so which planes it holds is not known) the labels are ``None`` and *note* is
+    :data:`review.domain.side_views.LABELS_UNPLACED`, said on the figure rather than the outlines dropped silently. ``(None, "")``
+    with no label stack. Worker thread: the placement allocates a stack-sized array."""
+    from review.domain.side_views import LABELS_UNPLACED
+
+    if found is None:
+        return None, ""
+    labels, planes = found
+    depth = int(stack.shape[0])
+    if tuple(labels.shape[1:]) != tuple(stack.shape[1:]):
+        return None, LABELS_UNPLACED
+    held = stack_planes(ctx, stack_ref, depth)
+    if labels.shape[0] == depth and tuple(planes) == tuple(held):
+        return labels, ""
+    pages = _matched_pages(labels, planes, mask_ref, held)
+    if pages is None:
+        return None, LABELS_UNPLACED
+    placed = np.zeros(stack.shape, dtype=labels.dtype)
+    placed[pages] = labels
+    return placed, ""
+
+
+def stack_at_labels(ctx, found, mask_ref, stack: np.ndarray, stack_ref) -> np.ndarray | None:
+    """The image *stack*'s pages at the label stack's planes (*found*, :func:`label_stack`'s ``(labels, planes)``), in the label
+    pages' order: the other direction of :func:`placed_on_stack`, for a reader that works on the cell's own planes (the Cell
+    inspector). *stack* itself when it already is the labels' planes; ``None`` when the planes cannot be matched, by the same rule."""
+    if found is None:
+        return None
+    labels, planes = found
+    if tuple(labels.shape[1:]) != tuple(stack.shape[1:]):
+        return None
+    held = stack_planes(ctx, stack_ref, int(stack.shape[0]))
+    if labels.shape[0] == stack.shape[0] and tuple(planes) == tuple(held):
+        return stack
+    pages = _matched_pages(labels, planes, mask_ref, held)
+    return None if pages is None else stack[pages]
+
+
+def _matched_pages(labels: np.ndarray, planes, mask_ref, held) -> list[int] | None:
+    """:func:`pages_of` *planes* in *held*, or ``None`` when the labels hold another number of pages than the image and their member
+    records no planes of its own (its planes are then each page its own index, a guess, not a record)."""
+    from review.data.image_repository import ImageRepository
+
+    if labels.shape[0] != len(held) and ImageRepository.plane_indices(mask_ref) is None:
+        return None
+    return pages_of(planes, held)
 
 
 def _projected(stack: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

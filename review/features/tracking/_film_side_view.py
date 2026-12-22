@@ -304,7 +304,7 @@ class SideViews:
             rgb=rgb, cuts=cuts, depth=depth, plane=None if plane is None else max(0, min(depth - 1, int(plane))),
             plane_numbers=z.numbers, aspect=aspect, um_per_plane=um_plane, lut=tuple(window_lut), tint=_WHITE,
             included=None, focused=int(frame.nucleus_id), phone=phone,
-            note=sv.RAW_STRIPS if window is not None and window.raw_note else "", message=message)
+            note=window.note if window is not None else "", message=message)
         px_w = int(round(width * dpr))
         px_h = fig.fitted_height(px_w, region, depth, aspect, um_plane, phone, 100.0 * dpr, z.numbers)
         self.inputs, self.shown_frame = inp, frame

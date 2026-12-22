@@ -632,3 +632,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [06:30] Worker split per user's worker-count question: Sonnet afbc2fa5 = L6-L9 (claude/r18-followups); Sonnet a73f30ac = L10-L11 (claude/r18-followups-b). 2 of 3 Sonnet slots; Opus review after.
 [06:43] L10/L11 done: a8da4e724 on claude/r18-followups-b (265 passed + app test 1 passed; 4 mutations caught). Waiting on L6-L9 worker afbc2fa5.
 [07:13] L6-L9 done 588f58b15 (branch fast lane 7,316/0, GL 7 passed). Merged with L10-L11 -> f1a53c52f pushed to claude/r18-followups; app test 1 passed, touched 190 passed. Opus review aa879565 started (report r18fu_review.md).
+[08:26] R18 follow-ups review REJECT (1 blocking: L8 two-channel Stage untested; +11 nonblocking incl #12 film duo test failing on main). Q213 fix round given to reviewer aa879565 (fix #1-4,8-12).

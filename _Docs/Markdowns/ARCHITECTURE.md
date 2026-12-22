@@ -9447,7 +9447,8 @@ reads the ring off every kind of tile's pixels. The Segmentation page's button a
 so a closed window's context is freed, with the 3-D view's window open or not (`tests/test_a_closed_shell_is_freed.py`).
 
 **Phone layout.** None: `view_3d.can_open` is false in phone layout, the tool-row button is hidden and the Controls sheet carries
-the phone note in its place; a switch to phone layout closes an open window (`form_registry`). On macOS the window's full-screen
+the phone note in its place; a switch to phone layout closes an open window (`form_registry`), and the track viewer asks
+`view_3d.can_open` again at the switch itself (`TrackViewer._on_phone`), so **Open in 3-D view** is withdrawn or offered at once. On macOS the window's full-screen
 button is switched off (vispy #2724 reports a crash there).
 
 **Tests.** `test_view_3d_compute.py` (the limits, the build order, the budget, picking, the uneven refusal, every line),
@@ -9459,7 +9460,9 @@ builder: the flat-field Stage's pixels, the wait for its build and its failure, 
 surfaces, the Channel combo and a channel passed in, the stale-target drops, the entry button's one-plane state, a cell opened in a
 second field), `test_view_3d_follow.py` (the Stage followed, the angle kept, the focus at show time), `test_gl_lane_triggers_cover_the_3d_view.py` (every service the window calls resolves to a module the GL lane's
 triggers match, and each trigger matches a file), `test_cell_browser_rings_the_focused_cell.py`,
-`test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, and the GL lane (§10.4) on a real context.
+`test_tracking_show_track.py` (the track viewer's entry), `test_view_3d_profile.py`, `test_view_3d_app.py` (slow lane: the real
+`ReviewApp` on a stacks plate; the button opens the window or its fallback says why, the window follows a cell focused elsewhere,
+and closes), and the GL lane (§10.4) on a real context.
 
 ### 5.11 The Spatial feature
 

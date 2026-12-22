@@ -75,7 +75,8 @@ def test_the_stand_in_does_nothing_and_says_so():
 
 
 #: The section's modules, which ship with the feature (``profiles/full.toml``).
-_REMOVABLE = ("analyze.tracking_section", "analyze.tracking_controls", "analyze.tracking_local")
+_REMOVABLE = ("analyze.tracking_section", "analyze.tracking_controls", "analyze.tracking_local",
+              "analyze.tracking_env_dialog", "analyze.tracking_env_controls")
 #: Who may import them: the hook, which stands in nothing when they are gone.
 _ALLOWED_IMPORTERS = {"analyze/tracking_hook.py"}
 
@@ -185,7 +186,7 @@ _STRIPPED_FORM = textwrap.dedent("""
     from pathlib import Path
 
     REMOVED = ("analyze.tracking_section", "analyze.tracking_controls", "analyze.tracking_local",
-               "review.features.tracking")
+               "analyze.tracking_env_dialog", "analyze.tracking_env_controls", "review.features.tracking")
 
     class Blocker:
         def find_spec(self, name, path=None, target=None):

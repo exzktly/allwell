@@ -1861,6 +1861,8 @@ allwell/
 │   │                              unavailable for a nanowell run, its run problems and its restore
 │   ├── tracking_local.py       ← this computer's tracking Python (saved path), its check and the card's status line
 │   ├── tracking_controls.py    ← the section's boxes as control specs on the typed state
+│   ├── tracking_env_dialog.py  ← the Local tracking dialog: install commands, choosing the Python, download and test
+│   ├── tracking_env_controls.py ← the dialog's controls as specs on its own state
 │   ├── z_stack_section.py      ← the Z stack card (between Channels and Segmentation): Measure on, Plane,
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
 │   │                              options, run problems and restore. Not a profile feature, so no hook
@@ -20587,7 +20589,8 @@ The round-trip bundles are never carried.
 compute), `review/data/track_store.py`, `review/data/track_join.py`, `review/data/effective_mask.py`,
 `review/data/effective_mask_source.py`, `review/domain/track_edits.py`, `review/domain/mask_edits.py`, `review/domain/track_time.py`,
 `review/persistence/track_edits.py`, `review/persistence/mask_edits.py`, `analyze/tracking_section.py`,
-`analyze/tracking_controls.py` and `analyze/tracking_local.py`, with the tests that leave with them (`tests/test_tracking_*.py`; a test of anything that stays is
+`analyze/tracking_controls.py`, `analyze/tracking_local.py`, `analyze/tracking_env_dialog.py` and
+`analyze/tracking_env_controls.py`, with the tests that leave with them (`tests/test_tracking_*.py`; a test of anything that stays is
 named `tests/test_track_*.py`). It has no `deps`, since Motile Tracker runs in its own env. Everything else stays in every build
 because it is Qt-free, runs from the upload manifest, or keeps a tracked dataset whole: `pipeline/tracking.py`,
 `tracking_launch.py`, `track_tables.py`, `file_lock.py`, the `--track*` flags, `services/remote_fetch_tracks.py`, the form's
@@ -20623,6 +20626,25 @@ this computer as the target, when the target becomes this computer (from a remot
 after the dialog closes; only the newest request's result is applied, a superseded or orphaned check is cancelled, and a
 re-check of the same path leaves the previous answer on screen until the new one arrives. Guards:
 `tests/test_tracking_local_card.py`.
+
+The *Local tracking* dialog (`analyze/tracking_env_dialog.py`, parented to the form, controls in
+`tracking_env_controls.py`) shows the three install commands and takes the environment's Python. A committed path goes
+through `normalise_python` and `static_problem` and is then checked by a `LocalTrackingCheck` of the dialog's own, which
+`done()` and the dialog's deletion drop, ending the check's child processes. The path is saved only when the answer says it
+is a Python this computer could track with (`NOT_SAVED` lists the codes that are not), so a bad path never replaces a saved
+one; an empty field forgets it. `HINTS` says what to do about each problem code. `changed` is true when the saved path
+differs, a download ran, or the check answered something other than the form last heard.
+
+*Download and test* runs `services.tracking_env.download_and_test` through `core.worker_bridge.run_off_thread`; its stages
+and output lines come back as the bridge's `stage` reports (`stage:<name>`, `line:<text>`), and the elapsed time in the
+status line counts from each stage's start. Meanwhile the path and *Browse…* are locked and *Close* reads *Cancel*. Cancel,
+Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
+ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
+a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
+off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
+The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
+allows. The two text boxes take the fixed-pitch face from the theme's `QPlainTextEdit#MonoBox` rule. Guards:
+`tests/test_tracking_env_dialog.py`.
 
 A fixed sentence says already-analysed wells are not tracked; a
 restored job or preset that carries tracking the form cannot run, a nanowell format or *Fill in what's missing* is a run problem

@@ -261,7 +261,6 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
     if method == "open_dataset":
         message = message if message.endswith((".", "!", "?")) else message + "."
         message += " No dataset is open now."
-        worker.is_open = False
     return encode_error(request_id(line), kind, message, available)
 
 

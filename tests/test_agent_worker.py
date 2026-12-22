@@ -121,16 +121,18 @@ def test_nothing_is_answered_before_a_dataset_is_open(app):
     assert error == {"kind": "refused", "message": "No dataset is open. Call open_dataset first."}
 
 
-def test_the_open_dataset_is_never_written_across_requests_and_opens(app, tmp_path):
+def test_the_open_dataset_is_never_written_across_requests_and_opens(app, tmp_path, monkeypatch):
     first, second = _folder(tmp_path, "first", "well.csv"), _folder(tmp_path, "second", "well.csv")
     worker = A.Worker(lambda: app)
     assert _ask(worker, "open_dataset", path=str(first))["result"] == {"service": "agent.describe", "path": "first"}
     app.pending.append(first)                       # a save a later request leaves queued
     assert _ask(worker, "describe_dataset")["ok"]
     assert app.refused == [first, first] and not app.pending
-    # The next open saves the outgoing dataset, which must still be protected, and then lets it go.
+    # The next open saves the outgoing dataset, which must still be protected, and then lets it go. Resetting its view
+    # queues one more save of it, which has to be met before the protection is given up.
+    monkeypatch.setattr(headless_session, "forget_view", lambda ctx: app.pending.append(first))
     assert _ask(worker, "open_dataset", path=str(second))["result"]["path"] == "second"
-    assert app.refused == [first, first, first, second]
+    assert app.refused == [first, first, first, second, first]
     assert not (first / "state.json").exists() and not (second / "state.json").exists()
     assert _io.is_suspended(second / "state.json") and not _io.is_suspended(first / "state.json")
 

@@ -22,6 +22,7 @@ import platform
 import sys
 from pathlib import Path
 
+from pipeline.launcher_watch import exit_with_launcher
 from util.aw_safe import swallowed
 
 #: Each distribution the step needs and the module that proves it loads, in the order they are tried.
@@ -97,7 +98,11 @@ def check() -> dict:
 
 
 def main() -> int:
-    """Print the check as the last line of standard output; whatever an import prints goes to standard error."""
+    """Print the check as the last line of standard output; whatever an import prints goes to standard error.
+
+    Ends with its launcher, as the step does: an import that hangs must not stay for good once the app has gone.
+    """
+    exit_with_launcher()
     with contextlib.redirect_stdout(sys.stderr):
         found = check()
     print("\n" + json.dumps(found), flush=True)

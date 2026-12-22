@@ -51,7 +51,8 @@ class exclusive_file_lock:
     With ``give_up=None`` it waits until the lock is free. With a callable it tries without blocking every *poll_s*
     seconds and stops trying as soon as ``give_up()`` returns true, which is how a run that has been asked to suspend
     stops waiting for a turn it will not use. ``held`` says whether the lock was taken, and the body of the ``with``
-    must look at it. The lock is ``flock``; where ``fcntl`` is missing (Windows) it is ``msvcrt.locking``. Where
+    must look at it. *on_wait*, when given, is called once, the first time the lock is found held by another, before
+    waiting for it. The lock is ``flock``; where ``fcntl`` is missing (Windows) it is ``msvcrt.locking``. Where
     neither module exists, or the filesystem cannot lock (:data:`LOCKING_UNAVAILABLE` from ``flock``; from
     ``msvcrt.locking`` any error other than the two that mean the lock is taken), it does nothing and reports the lock
     as held, since nothing there can take turns.
@@ -60,10 +61,12 @@ class exclusive_file_lock:
     nothing a run that never takes a lock would not otherwise load.
     """
 
-    def __init__(self, path: Path | str, *, give_up: Callable[[], bool] | None = None, poll_s: float = 0.5):
+    def __init__(self, path: Path | str, *, give_up: Callable[[], bool] | None = None, poll_s: float = 0.5,
+                 on_wait: Callable[[], None] | None = None):
         self.path = Path(path)
         self.give_up = give_up
         self.poll_s = poll_s
+        self.on_wait = on_wait
         self.handle = None
         self.held = False
         self._release: Callable[[], None] | None = None     # set when a lock was really taken
@@ -100,13 +103,21 @@ class exclusive_file_lock:
 
     def _acquire(self, fcntl) -> None:
         if self.give_up is None:
-            fcntl.flock(self.handle, fcntl.LOCK_EX)
+            if self.on_wait is not None:
+                try:
+                    fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    self._say_waiting()
+                    fcntl.flock(self.handle, fcntl.LOCK_EX)
+            else:
+                fcntl.flock(self.handle, fcntl.LOCK_EX)
             self._taken(lambda: fcntl.flock(self.handle, fcntl.LOCK_UN))
             return
         while not self.give_up():
             try:
                 fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                self._say_waiting()
                 time.sleep(self.poll_s)
                 continue
             self._taken(lambda: fcntl.flock(self.handle, fcntl.LOCK_UN))
@@ -125,10 +136,16 @@ class exclusive_file_lock:
             except OSError as exc:
                 if exc.errno not in _HELD_BY_ANOTHER:
                     raise
+                self._say_waiting()
                 time.sleep(self.poll_s)
                 continue
             self._taken(release)
             return
+
+    def _say_waiting(self) -> None:
+        said, self.on_wait = self.on_wait, None
+        if said is not None:
+            said()
 
     def _taken(self, release: Callable[[], None]) -> None:
         self.held = True

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
+from pathlib import Path
 
 import pytest
 
@@ -110,9 +111,81 @@ def test_a_saved_python_that_is_gone_is_refused_at_once(form, sent, tmp_path):
     path = str(tmp_path / "no such env" / "python")
     tracking_local.save_python(path)
     assert form.start_run(form._collect_run_spec()) == (
-        f"Cell tracking cannot start: There is no file at {path}. Open Track cells on the Analyze form to fix it, "
-        "choose a remote host, or untick Track cells.")
+        "Cell tracking cannot start: There is no file at the chosen Python. Open Track cells on the Analyze form to "
+        "fix it, choose a remote host, or untick Track cells.")
     assert sent == []
+
+
+# ── the path stays out of the queue's saved file ─────────────────────────────
+
+#: Each problem whose fact names the path, and what a refused job says of it.
+PATH_FACTS = {
+    "missing_file": "There is no file at the chosen Python.",
+    "no_python_in_folder": "There is no Python in the chosen folder.",
+    "could_not_start": "The chosen Python could not be started: said <tracking environment>/lib/x.so.",
+    "timeout": "The chosen Python did not answer within 120 seconds.",
+    "not_python": "The chosen Python is not a Python program.",
+    "check_failed": "The chosen Python stopped before it answered: said <tracking environment>/lib/x.so.",
+}
+#: A problem that names no path, but whose reason is what the child said.
+REASON_FACTS = {
+    "import_failed": "torch is installed but could not be loaded: said <tracking environment>/lib/x.so.",
+}
+
+
+def test_every_fact_that_holds_a_path_is_tried():
+    from services import tracking_env
+
+    assert {code for code, text in tracking_env._FACTS.items() if "{path}" in text} == set(PATH_FACTS)
+
+
+def _queued(form, state_dir, qtbot) -> str:
+    """Run the form's tracked job through a real queue and return the message its row was left with."""
+    from datasets.job_queue.controller import QueueBridge
+    from services.job_queue import JobSpec
+
+    state_dir.mkdir()
+    bridge = QueueBridge(state_dir=state_dir)
+    bridge.register("analyze", form)
+    bridge.queue.add(JobSpec(id="a", kind="analyze", label="a", spec=form.collect_spec()))
+    bridge.start()
+    deadline = time.monotonic() + 20.0
+    while bridge.queue.get("a").state in ("pending", "running") and time.monotonic() < deadline:
+        form._poll_log()
+        qtbot.wait(20)
+    return bridge.queue.get("a").message
+
+
+@pytest.mark.parametrize("code", [*PATH_FACTS, *REASON_FACTS])
+def test_a_refused_job_s_saved_file_never_holds_the_path(form, tmp_path, qtbot, monkeypatch, code):
+    from services import tracking_env
+
+    env = tmp_path / "SECRET env"
+    python = str(env / "bin" / "python")
+    Path(python).parent.mkdir(parents=True)
+    Path(python).write_text("")
+    tracking_local.save_python(python)
+    values = {"path": python, "seconds": "120", "package": "torch", "reason": f"said {env}/lib/x.so"}
+    if code in REASON_FACTS:
+        del values["path"]              # only the runner knows which Python this was
+    monkeypatch.setattr(tracking_env, "check_local_tracking",
+                        lambda path, **_kw: tracking_env.LocalTracking(path, tracking_env.Problem(code, values)))
+
+    message = _queued(form, tmp_path / "state", qtbot)
+
+    said = {**PATH_FACTS, **REASON_FACTS}[code]
+    assert message.strip() == (f"Cell tracking cannot start: {said} Open Track cells on the Analyze form to fix it, "
+                               "choose a remote host, or untick Track cells.")
+    saved = [path.read_text(encoding="utf-8") for path in (tmp_path / "state").rglob("*") if path.is_file()]
+    assert any(said.split(":")[0] in text for text in saved), "the queue saved no file to look in"
+    assert not [text for text in saved if "SECRET" in text]
+
+
+def test_a_job_refused_at_once_saves_no_path_either(form, tmp_path, qtbot):
+    tracking_local.save_python(str(tmp_path / "SECRET env" / "python"))
+    message = _queued(form, tmp_path / "state", qtbot)
+    assert "There is no file at the chosen Python." in message
+    assert not [p for p in (tmp_path / "state").rglob("*") if p.is_file() and "SECRET" in p.read_text("utf-8")]
 
 
 def test_an_untracked_run_on_this_computer_needs_no_python(form, sent):
@@ -273,3 +346,28 @@ def test_a_refused_start_leaves_no_callback_for_the_next_run(form, sent, tmp_pat
     assert form.start_run(form._collect_run_spec()) is None
 
     assert sent[-1][1]["on_checked"] is None and called == []
+
+
+def test_a_job_stopped_during_the_check_is_cancelled_and_the_dashboard_says_stopped(form, tmp_path, qtbot, monkeypatch):
+    from datasets.job_queue.controller import QueueBridge
+    from services.job_queue import JobSpec, JobState
+
+    python = stub.make_python(tmp_path / "track env", who={"sleep": 60})
+    tracking_local.save_python(python)
+    (tmp_path / "state").mkdir()
+    bridge = QueueBridge(state_dir=tmp_path / "state")
+    bridge.register("analyze", form)
+    bridge.queue.add(JobSpec(id="a", kind="analyze", label="a", spec=form.collect_spec()))
+    bridge.start()
+    deadline = time.monotonic() + 10.0
+    while not stub.pids(tmp_path / "track env") and time.monotonic() < deadline:
+        form._poll_log()
+        qtbot.wait(20)
+    form._runner.stop()
+    deadline = time.monotonic() + 20.0
+    while bridge.queue.get("a").state in (JobState.PENDING, JobState.RUNNING) and time.monotonic() < deadline:
+        form._poll_log()
+        qtbot.wait(20)
+
+    assert bridge.queue.get("a").state == JobState.CANCELLED
+    assert form._dashboard.headline_text() == "Cancelled — stopped"

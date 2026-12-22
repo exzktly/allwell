@@ -64,6 +64,9 @@ def checks(monkeypatch) -> list:
     return asked
 
 
+STOPPED = "Pipeline stopped: the wells that finished are kept; the rest were not processed.\n"
+
+
 @pytest.fixture
 def plate(tmp_path):
     folder = tmp_path / "plate" / "in"
@@ -190,7 +193,8 @@ def test_stop_ends_the_check_at_once(tmp_path, plate, spawned):
     events = _finish(runner, within=3.0)
 
     assert "[stopped] Cancelled before pipeline launch.\n" in _of(events, "line")
-    assert not _of(events, "error")
+    assert _of(events, "error") == [STOPPED]
+    assert runner.cancel_state_at_failure == (True, False)
     assert spawned == [] and not (plate / "out").exists()
     assert all(stub.gone(pid) for pid in stub.pids(folder))
 
@@ -207,7 +211,43 @@ def test_a_stop_that_lands_as_the_check_answers_ready_still_ends_the_run(tmp_pat
     events = _finish(runner)
 
     assert "[stopped] Cancelled before pipeline launch.\n" in _of(events, "line")
+    assert _of(events, "error") == [STOPPED]
     assert spawned == [] and not (plate / "out").exists()
+
+
+@pytest.mark.parametrize("remote, said", [(None, STOPPED), ("cluster", STOPPED.replace("Pipeline", "Remote run"))])
+def test_a_stop_while_the_input_is_resolved_ends_the_run_as_stopped(tmp_path, plate, spawned, monkeypatch, remote,
+                                                                    said):
+    monkeypatch.setattr(pr, "RemoteRunner", lambda _remote: SimpleNamespace())
+    monkeypatch.setattr(pr.PipelineRunner, "_settle_remote_job", lambda self: None)
+    runner = pr.PipelineRunner()
+
+    def _resolve(_opts, _q):
+        runner.stop()
+        return plate / "in", plate / "out"
+
+    runner.start(plate / "process_microscopy.py", _opts(plate), resolve_dirs=_resolve,
+                 remote=None if remote is None else SimpleNamespace(name=remote))
+    events = _finish(runner)
+
+    assert "[stopped] Cancelled before pipeline launch.\n" in _of(events, "line")
+    assert _of(events, "error") == [said]
+    assert spawned == []
+
+
+def test_a_suspend_during_the_check_is_not_reported_as_a_stop(tmp_path, plate, spawned, monkeypatch):
+    runner = pr.PipelineRunner()
+
+    def _check(path, **kw):
+        runner.suspend()
+        return tracking_env.LocalTracking(path=path, weights={"general_2d": True})
+
+    monkeypatch.setattr(tracking_env, "check_local_tracking", _check)
+    _start(runner, plate, _opts(plate, track="greedy"), local_track_python="/some/python")
+    events = _finish(runner)
+
+    assert not _of(events, "error") and runner.was_suspended
+    assert spawned == []
 
 
 def test_on_checked_runs_after_the_check_and_before_the_journal(tmp_path, plate, spawned, monkeypatch):

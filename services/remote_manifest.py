@@ -202,6 +202,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/tracking_launch.py",
     # The check of a Python chosen for tracking, run there as `python -m pipeline.tracking_check`.
     "pipeline/tracking_check.py",
+    # What both of those start to end with the process that launched them.
+    "pipeline/launcher_watch.py",
     # The lock between a node's worker processes: tracking_launch runs the step one well at a time, and
     # nanowell_tiles copies an archive one worker at a time. A host without it could import neither.
     "pipeline/file_lock.py",

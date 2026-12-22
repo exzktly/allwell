@@ -164,7 +164,8 @@ def test_a_closed_shell_with_the_3d_view_window_open_is_collected(qapp, mini_dat
     def build(ctx, frame):
         build_review_image_panel(ctx, frame)
         win = View3dWindow(ctx.window, ctx, on_check=controller.check, on_pick=controller.picked,
-                           on_channel=controller.set_channel, passing=False)
+                           on_channel=controller.set_channel,
+                           on_stage=controller.restage, passing=False)
         ctx.state.view_3d.window = win
         win.destroyed.connect(lambda *_a, closed=win: controller._forget(ctx, closed))
         win.set_channels(controller.channels(ctx), "")

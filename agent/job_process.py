@@ -87,8 +87,6 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
     job = Job(folder)
     end: dict = {}
     try:
-        if job.stop_asked():
-            raise Stopped
         end = {"state": jobs.DONE, "result": kinds[asked["kind"]](asked["instructions"], job)}
     except Stopped:
         end = {"state": jobs.STOPPED}

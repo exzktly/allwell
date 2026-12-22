@@ -194,7 +194,7 @@ def test_a_plan_says_what_would_be_made_and_writes_nothing(tmp_path):
 def test_the_size_is_what_the_kept_planes_take(tmp_path):
     """A stack beside a channel of one plane, with planes picked and strided: checked against the images written."""
     tiles = [t for t in plate_tiles(wells=2, fovs=1, timepoints=2, channels=2, z=5) if t.c == 0 or t.z == 0]
-    source = _source(tmp_path, {}, )
+    source = _source(tmp_path, {})
     _czi(source / "a.czi", ("B01", "A01"), tiles=tiles)
     sizes = {}
     for name, settings in {"all": {"z_import": "kept"}, "flat": {"z_import": "max_projection"},
@@ -300,6 +300,7 @@ def test_files_of_different_depth_can_be_projected(tmp_path):
     ({**GRID, "grid_rows": -2}, "[Rr]ows"),
     ({**GRID, "grid_rows": 5}, "10|position"),
     ({"timepoint_stride": 0}, "[Tt]imepoint"),
+    ({"workers": -1}, "Worker threads must be a positive whole number"),
     ({"timepoint_subset": ["t9"]}, "t9"),
     ({"well_subset": ["H12"]}, "H12"),
     ({"z_plane_stride": 2}, "these files hold one plane"),
@@ -338,9 +339,9 @@ def _spellings(tmp_path, source):
 def test_a_destination_that_holds_or_is_a_raw_file_is_refused(tmp_path, how):
     source = _source(tmp_path)
     before = _hashes(source)
+    dest = _spellings(tmp_path, source)[how]
     for request in (lambda d: _plan(source, d), lambda d: C.start(_request(source, d, "x")),
                     lambda d: C.run(dataclasses.asdict(_request(source, d, "x")), Job(tmp_path))):
-        dest = _spellings(tmp_path, source)[how] if not (tmp_path / "link").exists() else dest       # noqa: F821
         with pytest.raises(P.Refused, match="Raw files are never written over"):
             request(dest)
     assert _hashes(source) == before
@@ -475,7 +476,7 @@ class _StopsAfter(Job):
         return len(list(self._dest.glob("in/*.zip"))) >= self._n
 
 
-def test_a_stopped_conversion_is_finished_and_not_done_again(tmp_path):
+def test_a_stopped_conversion_is_finished_and_not_done_again(tmp_path, monkeypatch):
     source, dest = _source(tmp_path), tmp_path / "o"
     plan = _plan(source, dest, workers=1)
     with pytest.raises(Stopped):
@@ -489,9 +490,12 @@ def test_a_stopped_conversion_is_finished_and_not_done_again(tmp_path):
     assert again["plan_id"] == plan["plan_id"] and any("interrupted" in t.lower() or "resum" in t.lower()
                                                        for t in again["warnings"])
     assert sorted(again["destination"]["converted_wells"]) == kept
+    kept_at_first = []
+    monkeypatch.setattr(Job, "progress", lambda _self, **p: kept_at_first.append(p["done"]) if "total" in p else None)
     result = _run(tmp_path, source, dest, workers=1)
     assert sorted(result["wells"]) == ["A01", "A10", "B02", "C03"] and sorted(result["wells_kept"]) == kept
     assert {n: (dest / "in" / n).stat().st_mtime_ns for n in there} == there
+    assert kept_at_first == [len(kept)], "the wells already there are counted as done from the start"
     # Another way of converting them cannot be added to what is there.
     with pytest.raises(P.Refused, match="Already holds converted wells"):
         _plan(source, dest, timepoint_stride=2)

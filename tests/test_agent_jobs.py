@@ -199,6 +199,12 @@ def test_one_job_at_a_time_writes_in_a_folder(tmp_path):
     _start("quick", tmp_path / "plates" / "one", n=1)
 
 
+def test_a_record_taken_back_while_it_is_looked_at_is_nobodys_job(tmp_path, monkeypatch):
+    """Of two workers starting on one folder at once, each can list the other's record as the other removes it."""
+    monkeypatch.setattr(jobs, "_all", lambda: ["taken-back"])
+    assert jobs._writing_near(tmp_path / "out", besides="mine") is None
+
+
 def test_the_oldest_ended_jobs_are_forgotten_and_a_running_one_is_not(tmp_path, monkeypatch, own_jobs):
     monkeypatch.setattr(jobs, "KEEP", 2)
     me = {"pid": os.getpid(), "started": process_started(os.getpid())}

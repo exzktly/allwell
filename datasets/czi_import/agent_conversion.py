@@ -465,8 +465,9 @@ def run(instructions: dict, job: Job) -> dict:
 def _shortfall(dest: Path, result) -> dict | None:
     """What the dataset is short of, wells an earlier run converted included, or ``None`` when it is whole."""
     missing = {**read_gap_record(dest), **result.images_missing}
+    # A stack short of planes has a line here as well.
     notes = {**read_gap_notes(dest), **result.gap_notes}
-    if not (missing or notes or result.z_short):
+    if not (missing or notes):
         return None
     lines = [f"{well}: {line}" for well in sorted(notes) for line in notes[well]]
     return {"images_missing": missing, "of_those_unreadable": {**read_gap_unreadable(dest), **result.images_unreadable},

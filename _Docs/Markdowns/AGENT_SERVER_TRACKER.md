@@ -194,6 +194,8 @@ several) and a list with one row per well and a column per variable. The layout 
 from the file's extension.
 
 - The reader is Qt-free and knows nothing of agents, so the app can offer the same import later.
+- Excel needs a new dependency: no requirements file names `openpyxl` or another reader. Pin it against the app's
+  numpy and pandas, add it to the frozen build, and keep it out of `requirements-remote.txt`.
 - Reading changes nothing. The answer is what was understood: the layout, the variables, each well's values, the
   replicate groups that would be made, and every cell, well name or sheet that was not used, with the reason. Groups are
   made by a second request, once the person has seen it.

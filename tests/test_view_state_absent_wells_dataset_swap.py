@@ -123,3 +123,14 @@ def test_a_plate_that_has_a_saved_view_still_keeps_its_own_absent_wells(
         "the opened plate's own absent wells must survive; only the previous "
         "plate's are dropped"
     )
+
+
+@pytest.mark.parametrize("saved, unit", [(None, False), ({"show_legend": True}, False), ({"use_fov_replicates": True}, True)],
+                         ids=["nothing saved", "a view that does not say", "fields saved"])
+def test_the_replicate_unit_is_the_opened_plate_s_and_not_the_previous_one_s(monkeypatch, saved, unit):
+    """It decides n and every p-value, so it is not a preference to carry along."""
+    ctx = _make_ctx("/plates/B", {"B01": 1})
+    ctx.state.plot.use_fov_replicates = not unit             # the previous plate's
+    monkeypatch.setattr(_doc, "get_section", lambda c, name: saved)
+    view_state.load_from_data_dir(ctx)
+    assert ctx.state.plot.use_fov_replicates is unit

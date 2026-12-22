@@ -1,14 +1,16 @@
 """The sample datasets the app offers: what each is, how big, where it comes from and on what terms.  Qt-free.
 
-The terms are shown beside each download with no acceptance tick (rulings S2, S7, S8).  The app downloads only from
+The terms are shown beside each download with no acceptance tick (rulings S2, S7).  The app downloads only from
 the original host and never bundles or re-hosts an archive.
 
 **CHO (Fluo-N3DH-CHO).**  The Cell Tracking Challenge names no licence; it lists conditions of use, quoted in
 :data:`CHO_TERMS` from https://celltrackingchallenge.net/datasets/ and
 https://celltrackingchallenge.net/3d-datasets/ (fetched 2026-12-22).
 
-**tubhiswt-4D.**  The OME pages did not answer on 2026-12-22, so :data:`TUBHISWT_TERMS` is the generic text of
-ruling S8, to be replaced by the host's own terms once they have been read.
+**tubhiswt-4D.**  The download host and the published docs page did not answer on 2026-12-22, but the page's
+source in OME's documentation repository did (:data:`OME_DOCS_SOURCE`, fetched 2026-12-22).  :data:`TUBHISWT_TERMS`
+quotes its licence sentence and its description of the sample; :data:`TUBHISWT_ATTRIBUTION` its credit.  This
+replaces the generic text of ruling S8, which was the fallback for a host that could not be read.
 
 An entry's ``preset`` (the Analyze settings that suit it) is ``None`` until it has been measured on the real data.
 """
@@ -24,6 +26,9 @@ CTC_EARLIER_PAPER = "https://doi.org/10.1038/nmeth.4473"
 CTC_DATASETS_PAGE = "https://celltrackingchallenge.net/datasets/"
 CTC_3D_PAGE = "https://celltrackingchallenge.net/3d-datasets/"
 OME_FOLDER = "https://downloads.openmicroscopy.org/images/OME-TIFF/2016-06/"
+OME_DOCS_PAGE = "https://docs.openmicroscopy.org/ome-model/latest/ome-tiff/data.html"
+OME_DOCS_SOURCE = "https://github.com/ome/ome-model-documentation/blob/master/ome-tiff/data.rst"
+CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
 
 CHO_TERMS = (
     "The Cell Tracking Challenge's conditions of use, quoted:\n"
@@ -42,8 +47,14 @@ CHO_ATTRIBUTION = (
     "Data provider: Dr. J. Essers. Dept. of Cell Biology, Erasmus Medical Center, Rotterdam, The Netherlands."
 )
 TUBHISWT_TERMS = (
-    "Sample image from the Open Microscopy Environment (OME). Check the source's website for its terms of use and "
-    "how to credit it before you publish or share results from it."
+    "The Open Microscopy Environment's terms for its OME-TIFF sample data, quoted:\n"
+    '"All the OME-TIFF sample data discussed below are available from our OME-TIFF sample images resource and '
+    'licensed under Creative Commons Attribution 4.0 International License unless specified otherwise."\n'
+    '"The following OME-TIFF datasets consist of tubulin histone GFP coexpressing C. elegans embryos."'
+)
+TUBHISWT_ATTRIBUTION = (
+    '"Many thanks to Josh Bembenek for preparing and imaging this sample data." '
+    f"Licence: Creative Commons Attribution 4.0 International ({CC_BY_4})."
 )
 
 
@@ -97,7 +108,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         source_name="Open Microscopy Environment",
         source_url=OME_FOLDER,
         terms=TUBHISWT_TERMS,
-        links=(("Terms", OME_FOLDER),),
+        links=(("Terms", OME_DOCS_PAGE), ("Licence", CC_BY_4), ("Terms source", OME_DOCS_SOURCE)),
+        attribution=TUBHISWT_ATTRIBUTION,
         archive="tubhiswt",
     ),
 )

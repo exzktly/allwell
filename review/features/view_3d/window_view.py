@@ -299,7 +299,8 @@ class View3dWindow(QDialog):
         if self.flat_failure:
             out.append(vc.flat_failed_line(self.flat_failure))
         if self.src is not None and getattr(self.src, "raw_note", False):
-            out.append(vc.RAW_PLANES)
+            partial = getattr(getattr(self.src, "fields", None), "partial", False)
+            out.append(vc.RAW_PLANES_MEASURED if partial else vc.RAW_PLANES)
         if p.meshes is None:
             out.append(vc.masks_missing_line(p.masks))
         elif st.show != vc.IMAGE:

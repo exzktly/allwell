@@ -291,6 +291,7 @@ UNREADABLE_MASKS = "This field's cell masks could not be read, so only the image
 MISMATCHED_MASKS = "The cell masks do not match this stack's size, so only the image is drawn."
 PIXEL_UNKNOWN = "Pixel size unknown: planes drawn ×"
 RAW_PLANES = "The raw planes are drawn: this run kept no corrected stack."
+RAW_PLANES_MEASURED = "The raw planes are drawn: this run's corrected stack holds only the planes it measured."
 READING = "Reading the stack…"
 #: The window's line once another dataset is loaded: its field belonged to the dataset that was open, so it is let go.
 DATASET_CHANGED = "The dataset changed: pick a cell to show it here."

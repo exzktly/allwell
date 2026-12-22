@@ -1272,7 +1272,7 @@ QPushButton#HomeWellChip {{
     padding: 0px;
 }}
 /* Commands to copy and a program's own output, in the fixed-pitch face. */
-QPlainTextEdit#MonoBox {{
+QPlainTextEdit#MonoBox, QTextEdit#MonoBox {{
     font-family: {t.family_mono};
 }}
 /* The notes box is styled as prose, not as a form field: no fill and no

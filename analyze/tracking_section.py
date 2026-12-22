@@ -22,6 +22,7 @@ from analyze.domain.fields import positive_number
 from services.tracking_env import LocalTracking, fact, static_problem
 from ui.text_roles import HELP, set_role
 from util.track_models import volume_model_note
+from widgets.breaking_label import BreakingLabel
 
 SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
                 "already have output.")
@@ -42,11 +43,11 @@ INCREMENTAL_PROBLEM = ("A run that fills in what is missing is not tracked. Choo
 INTERVAL_PROBLEM = "Frame interval (min) must be a number greater than 0, or blank."
 
 
-class _StatusLabel(QLabel):
+class _StatusLabel(BreakingLabel):
     """The status line, which says when it is first shown: the check of this computer waits until somebody looks."""
 
     def __init__(self, parent: QWidget, on_first_show: Callable[[], None]) -> None:
-        super().__init__("", parent)
+        super().__init__(parent)
         self._on_first_show: Callable[[], None] | None = on_first_show
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt's name

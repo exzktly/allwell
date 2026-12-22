@@ -16,7 +16,8 @@ import time
 import weakref
 
 import shiboken6
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QMimeData, QPoint, Qt, QTimer
+from PySide6.QtGui import QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QPlainTextEdit,
     QScrollArea,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -45,7 +47,10 @@ from services.tracking_env import (
 from ui import dialog_chrome, text_roles, theme
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_foot
+from widgets import form_registry
+from widgets.breaking_label import BreakingLabel
 from widgets.card import Card
+from widgets.page_scroll_area import PageScrollArea
 
 _IS_WINDOWS = os.name == "nt"
 
@@ -135,7 +140,7 @@ def status_text(state: tec.LocalTrackingState, seconds: int = 0) -> tuple[str, s
     return _problem_text(problem), tone
 
 
-def _mono_box(box: QPlainTextEdit) -> QPlainTextEdit:
+def _mono_box(box):
     """A read-only box in the theme's fixed-pitch face (the theme's ``#MonoBox`` rule)."""
     box.setReadOnly(True)
     box.setObjectName("MonoBox")
@@ -151,22 +156,37 @@ def _card(title: str, parent: QWidget) -> Card:
     return card
 
 
-class _CommandBox(QPlainTextEdit):
-    """As tall as its text is at its width: no empty space under three commands, and none of them cut off."""
+class _CommandBox(QTextEdit):
+    """The commands, one paragraph each with a gap between them, so that where one wraps it does not run into the next.
+    The gap is the paragraph's margin, not a character: what is selected and copied is the lines alone. As tall as its
+    text is at its width: no empty space under three commands, and none of them cut off."""
+
+    def __init__(self, parent: QWidget, commands: tuple[str, ...]) -> None:
+        super().__init__(parent)
+        self.setAcceptRichText(False)
+        self.setPlainText("\n".join(commands))
+        gap = QTextBlockFormat()
+        gap.setBottomMargin(theme.Spacing.md)
+        cursor = QTextCursor(self.document())
+        for _command in commands[:-1]:
+            cursor.mergeBlockFormat(gap)
+            cursor.movePosition(QTextCursor.NextBlock)
+
+    def createMimeDataFromSelection(self) -> QMimeData:  # noqa: N802 - Qt's name
+        data = QMimeData()                 # plain text alone: a rich paste would carry the margins along
+        data.setText(self.textCursor().selection().toPlainText())
+        return data
 
     def _fit_height(self) -> None:
-        block, height = self.document().begin(), 2 * self.document().documentMargin()
-        while block.isValid():
-            height += self.blockBoundingRect(block).height()
-            block = block.next()
-        frame = self.height() - self.viewport().height()
-        wanted = int(height) + frame + 1
+        # From the contents rectangle, which follows a resize at once; the viewport follows it an event later.
+        frame = self.height() - self.contentsRect().height()
+        wanted = int(self.document().size().height()) + frame + 1
         if wanted != self.minimumHeight() or wanted != self.maximumHeight():
             self.setFixedHeight(wanted)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)
-        # After the event loop turns: inside the event the blocks may still hold the lines of the old width.
+        # After the event loop turns: inside the event the document may still hold the lines of the old width.
         QTimer.singleShot(0, self, self._fit_height)
 
 
@@ -226,8 +246,7 @@ class LocalTrackingDialog(QDialog):
 
         layout = dialog_chrome.frame(self, "Local tracking")
         # What is between the title and the foot scrolls: three cards and a log are taller than a small screen.
-        self._scroll = QScrollArea(self)
-        self._scroll.setWidgetResizable(True)
+        self._scroll = PageScrollArea(self)
         self._scroll.setFrameShape(QScrollArea.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget(self._scroll)
@@ -240,6 +259,8 @@ class LocalTrackingDialog(QDialog):
         cards.addWidget(self._build_test_card(content), 1)
         self._scroll.setWidget(content)
         layout.addWidget(self._scroll, 1)
+        # On a phone the whole window scrolls (``ui/phone_window``), so this area inside it must not.
+        form_registry.register(self._scroll, self._scroll.set_unscrolled, adapt_on_register=True)
         foot, bound = render_foot(self, [tec.CLOSE, tec.TEST], self._binder)
         self._foot = foot
         self._test_btn = bound["loctrack_test"].widget
@@ -268,8 +289,7 @@ class LocalTrackingDialog(QDialog):
     def _build_install_card(self, parent: QWidget) -> Card:
         card = _card("1. Install the tracking software", parent)
         card.body().addWidget(text_roles.help_text(install_help(), card))
-        self._commands = _mono_box(_CommandBox(card))
-        self._commands.setPlainText("\n".join(install_commands()))
+        self._commands = _mono_box(_CommandBox(card, install_commands()))
         card.body().addWidget(self._commands)
         self._copy_btn = self._control(tec.COPY, card)
         card.body().addWidget(self._copy_btn, 0, Qt.AlignLeft)
@@ -291,9 +311,10 @@ class LocalTrackingDialog(QDialog):
     def _build_test_card(self, parent: QWidget) -> Card:
         card = _card("3. Download the models and test", parent)
         card.body().addWidget(text_roles.help_text(TEST_HELP, card))
-        self._status_lbl = text_roles.body("", card)
+        self._status_lbl = BreakingLabel(card)
+        text_roles.set_role(self._status_lbl, text_roles.BODY)
         self._status_lbl.setWordWrap(True)
-        self._status_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._status_lbl.selectable()
         card.body().addWidget(self._status_lbl)
         self._log = _mono_box(QPlainTextEdit(card))
         self._log.setMaximumBlockCount(_LOG_LINES)
@@ -487,11 +508,12 @@ class LocalTrackingDialog(QDialog):
     def _show_progress(self) -> None:
         # The log first, then the status: where both do not fit, the status line is the one kept in view.
         # Not ``ensureWidgetVisible``: for a text box it shows the cursor's rectangle and not the box.
-        content, bar = self._scroll.widget(), self._scroll.verticalScrollBar()
+        area = self._scroll.scroller()
+        content, bar = area.widget(), area.verticalScrollBar()
         for shown in (self._log, self._status_lbl):
             if not shown.isHidden():
                 top = shown.mapTo(content, QPoint(0, 0)).y()
-                lowest = top + shown.height() - self._scroll.viewport().height()
+                lowest = top + shown.height() - area.viewport().height()
                 bar.setValue(min(max(bar.value(), lowest), top))
 
     # ── the window ────────────────────────────────────────────────────────

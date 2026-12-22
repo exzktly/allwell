@@ -31452,8 +31452,10 @@ contract.
 
 `_Docs/teaching/rare_responders/` holds the rare-responders teaching material, a slide deck and a chapter, with
 everything needed to reproduce its numbers: the simulations (`sims/`, each with a fixed seed), their outputs
-(`results/`), the deck generator (`deck/build.py`) and `check.py`, which reruns the example plate's fits and the deck
-build and confirms the chapter still quotes the current values. Its scripts import
+(`results/`), the deck generator (`deck/build.py`), the chapter's figure generator (`chapter/figures.py`, which draws
+the chapter's data figures from `results/` between `<!--fig:NAME-->` markers in its HTML) and `check.py`, which reruns
+the example plate's fits and the deck build, confirms the chapter still quotes the current values and that every
+marked figure matches `figures.py`. Its scripts import
 `review.features.nanowell.rare_exceedance_compute`, so a change to the exceedance fit can change the material; rerun
 `check.py` after one. The app never imports anything under `_Docs/`, and the AST guards do not scan it (it is not in
 `tests/_repo_scan.PACKAGE_ROOTS`).

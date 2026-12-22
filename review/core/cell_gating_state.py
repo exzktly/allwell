@@ -101,3 +101,8 @@ class CellGatingState:
     #: refused because the sidecar changed under Review; re-posted by the pass's finish / failure handlers until the
     #: next save that lands, or a dataset reset, clears it.
     notice_after_pass: str | None = None
+    #: Whether an intensity channel with no stored ON cutoff is cut at its starting value
+    #: (``gating_state.default_thresh_frac_on``). ``False`` cuts it nowhere: every included cell counts toward its mean and
+    #: its fraction and events are undefined. Session only, and only for a figure an agent asks for
+    #: (``features/agent/draw``), because the starting value is the app's and not the dataset's.
+    starting_cutoffs: bool = True

@@ -71,6 +71,14 @@ EMPTY_SELECTION_EXPORT_NOTE = "No wells selected — nothing to plot."
 SCATTER_AGG_METRIC_EXTRA = dict(SYNTHETIC_METRIC_LABEL_TO_KEY)
 
 
+def cells_to_draw(ctx, col_x: str, col_y: str, tps_list: list[float], *, well_colors, fluor_gate_x: float,
+                  fluor_gate_y: float) -> dict:
+    """Each group's cells as the per-cell figure draws them: inside the gates when those are on, sampled past the cap."""
+    return collect_scatter_data(
+        ctx, col_x, col_y, tps_list, well_colors=well_colors, fluor_gate_x=fluor_gate_x, fluor_gate_y=fluor_gate_y,
+        gates=gates_for_axes(ctx, col_x, col_y) if scatter_points_gated(ctx) else None, max_points=SCATTER_MAX_POINTS)
+
+
 def redraw_scatter(
     ctx,
     col_x: str,
@@ -137,17 +145,8 @@ def redraw_scatter(
         tps_list = [float(t) for t in (timepoints_h or [])]
 
     # Collect scatter data
-    scatter_data = collect_scatter_data(
-        ctx,
-        col_x,
-        col_y,
-        tps_list,
-        well_colors=well_colors,
-        fluor_gate_x=fluor_gate_x,
-        fluor_gate_y=fluor_gate_y,
-        gates=gates_for_axes(ctx, col_x, col_y) if scatter_points_gated(ctx) else None,
-        max_points=SCATTER_MAX_POINTS,
-    )
+    scatter_data = cells_to_draw(ctx, col_x, col_y, tps_list, well_colors=well_colors,
+                                 fluor_gate_x=fluor_gate_x, fluor_gate_y=fluor_gate_y)
 
     # Stack one group per panel (>1 group) when Layout (``ScatterState.layout``) is "Separate axes", or whenever
     # "Color by time" is on: overlaid time-coloured clouds are noise, so each well gets a panel.

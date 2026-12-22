@@ -1199,6 +1199,8 @@ def get_thresh_frac_on(ctx, channel: str | None = None) -> float:
     tf = ctx.state.cell_gating.thresh_frac_on
     if key in tf:
         return tf[key]
+    if not getattr(ctx.state.cell_gating, "starting_cutoffs", True):
+        return float("-inf")
     return default_thresh_frac_on(channel, seg_channel_token_of(ctx))
 
 
@@ -1307,6 +1309,10 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
     stored = getattr(getattr(ctx.state, "cell_gating", None), "thresh_frac_on", None)
     if stored is None or _gating_row_key(ctx, channel) in stored:
         return False
+    if not getattr(ctx.state.cell_gating, "starting_cutoffs", True):
+        # No starting value either, so nothing says which cells are ON unless scatter gates do.
+        from review.domain.stats_compute import _thresh_on_col
+        return _thresh_on_col(ctx) is None
     return default_thresh_frac_on(channel, seg_channel_token_of(ctx)) == 0.0
 
 

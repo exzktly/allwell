@@ -626,6 +626,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-afa7e790294c7d26a` | Implement R20 (seg sideways fit) |
 | `agent-afb40447fc65446db` | Re-review H13+R19+R21 round 2 |
 | `agent-afb9e6c305a1fd95c` | Implement P16 (loader keeps field_quality) |
+| `agent-afbc2fa54939adfb1` | R18 follow-ups L6–L11 |
 | `agent-afc05f508637b6cc4` | C6 CHO volume over-split |
 | `agent-afc2e576bb56988a2` | Fix H9f round 2 |
 | `agent-afc963e513e454b88` | Implement S4 (Z step in the record) |

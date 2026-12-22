@@ -624,3 +624,8 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [02:11] ci-fonts whole fast lane in DejaVu at 1b1f4db4c: 22,040 passed, 2 failed (test_tracking_fits_a_phone[duo] Detail tab sideways; test_tracking_editor_strip_fits_a_desk 'Orphans · 1' clipped). Sonnet a1f0e9e0 fixing on claude/ci-fonts-locally. Backup loop restarted bt5z0ygml.
 [02:41] ci-fonts fixes b94877d79 (OverflowRow counts ⋯ at layout width; jump-row ⋯ natural width; phone label 'In Segmentation'). Whole fast lane (DejaVu) re-running before PR.
 [03:07] ci-fonts whole lane DejaVu at b94877d79: 22,042 passed 0 failed. PR #1422 opened, subscribed.
+[04:33] #1420 MERGED. main merged into zstack/r18 (clean), 2,714 passed on touched files; pushed; slow lane dispatched on r18.
+[05:09] #1421 at d2d3536f1: 24/24 green incl GL lane and full slow lane; mergeable clean.
+[05:36] #1421 MERGED (R18 on main).
+[05:52] #1422 MERGED. All PRs merged; nothing in flight.
+[06:20] USER: begin R18 follow-ups L6-L11. Branch claude/r18-followups; Sonnet afbc2fa5 (brief r18fu_brief.md); decisions L6 keep angle, L7 order at show time, L8 follow Stage, L9 both unknown, L10 re-read on layout switch, L11 slow-lane app test. Backup loop restarted.

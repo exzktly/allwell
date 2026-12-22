@@ -30,6 +30,9 @@ Event protocol (queue payloads are ``(kind, payload)`` tuples):
                              granted is (``pipeline.slurm_node``); or
                              ("closed", {}) — the job is no longer open. Both
                              parsed out of the log stream by ProgressTracker.
+    stage         str        "check_tracking" | "check_done": the local tracking
+                             environment is being checked, before a tracked run
+                             on this computer (other stages are parsed from lines).
     done          str        Pipeline finished successfully.
     error         str        Pipeline failed; payload is a message.
     finished      None       Final event, always emitted in a finally.
@@ -64,7 +67,7 @@ from services.remote_runner import (
     WELL_XFER_PREFIX,
     stage_local_zips,
 )
-from services import run_journal, run_provenance
+from services import run_journal, run_provenance, tracking_env
 from services.remote_finished_wells import argv_forcing, drop_finished, nanowell_forced
 from services.remote_plate_record import record_plate_settings
 from services.remote_process import run_local_auto_threshold
@@ -1192,6 +1195,8 @@ class PipelineRunner:
         self._cleanup_remote: str = "none"
         self._dry_run_cleanup: bool = False
         self._selective_channels: bool = True
+        self._local_track_python = ""
+        self._on_checked: Callable[[], None] | None = None
 
     # Completion is decided by these three event kinds — a job queue's
     # scheduler advances or blocks entirely on having seen one. Dropping one
@@ -1356,6 +1361,8 @@ class PipelineRunner:
         selective_channels: bool = True,
         journal_spec: dict | None = None,
         queued: bool = False,
+        local_track_python: str = "",
+        on_checked: Callable[[], None] | None = None,
     ) -> None:
         """Spawn the worker thread that runs the pipeline subprocess.
 
@@ -1370,6 +1377,12 @@ class PipelineRunner:
         resolved until this runner's own worker thread. Omitting it costs the
         journal only its resume payload; everything else it records still
         works, which is why a CLI driver can leave it out.
+
+        ``local_track_python`` is the interpreter that links cells on this computer. A local tracked run is checked
+        against it on the worker thread and refused before anything is written when it cannot track; the path goes
+        only into the subprocess's arguments, never into the log, the journal or the provenance record.
+        ``on_checked`` is called on the worker thread once the run is certain to start, immediately before its
+        journal opens (which would otherwise be the entry it dismisses); a run that ends before then never calls it.
 
         When ``remote`` is set, the pipeline runs on the named SSH host
         instead of locally. ``output_filter``, ``cleanup_remote``,
@@ -1410,6 +1423,8 @@ class PipelineRunner:
         self._selective_channels = selective_channels
         self._journal_spec = journal_spec
         self._journal_queued = bool(queued)
+        self._local_track_python = local_track_python
+        self._on_checked = on_checked
         # Every per-run flag is cleared **here**, on the caller's thread,
         # before the worker is started — not at the top of the worker itself.
         # `start()` returns as soon as the thread is created, and the thread
@@ -2075,6 +2090,9 @@ class PipelineRunner:
             if opts is None:
                 return
             args = build_pipeline_args(pipeline, input_dir, output_dir, opts)
+            tracked_here = self._remote is None and bool(str(opts.get("track") or "").strip())
+            if tracked_here and not self._check_local_tracking(opts):
+                return
             try:
                 output_dir.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
@@ -2085,6 +2103,7 @@ class PipelineRunner:
             # directory is resolved inside this thread, so this is the first
             # moment the journal has a home. Opening it before the fork below
             # means local, remote and batched runs are all covered by one call.
+            self._run_checked_hook()
             self._open_journal(input_dir, output_dir, args, opts)
             self._enqueue(("line", f"$ {' '.join(args)}\n"))
             target = (
@@ -2099,7 +2118,10 @@ class PipelineRunner:
             if self._remote is not None and self._remote_runner is not None:
                 self._run_pipeline_remote(input_dir, output_dir, args, opts)
             else:
-                self._run_pipeline_subprocess(args)
+                # The interpreter's path is added only here, after the journal, the provenance record and the
+                # ``$ …`` line, all of which are kept under the dataset.
+                self._run_pipeline_subprocess(
+                    [*args, "--track_python", self._local_track_python] if tracked_here else args)
         except Exception as exc:
             # A setup-phase failure (grouping/zipper RuntimeError, a bad
             # build_pipeline_args value, etc.) must surface as an ``error`` so
@@ -2112,6 +2134,34 @@ class PipelineRunner:
             # recorded as running.
             self._close_journal()
             self._enqueue(("finished", None))
+
+    def _check_local_tracking(self, opts: dict) -> bool:
+        """Whether this computer can link cells as *opts* ask. ``False`` ends the run, having said why.
+
+        Runs the chosen Python on the worker thread, and Stop ends it.
+        """
+        self._enqueue(("line", "Checking local tracking…\n"))
+        self._enqueue(("stage", "check_tracking"))
+        status = tracking_env.check_local_tracking(self._local_track_python, cancel=self._stop_requested)
+        problem = status.problem_for(str(opts["track"]).strip(), str(opts.get("track_model") or "general_2d"),
+                                     volume=opts.get("z_handling") == "volume")
+        if self._stop_requested.is_set():
+            self._enqueue(("line", "[stopped] Cancelled before pipeline launch.\n"))
+            return False
+        if problem is not None:
+            self._enqueue_error(tracking_env.refusal(problem) + "\n")
+            return False
+        self._enqueue(("stage", "check_done"))
+        return True
+
+    def _run_checked_hook(self) -> None:
+        """Tell the caller the run is going ahead; its failure is logged and does not stop the run."""
+        if self._on_checked is None:
+            return
+        try:
+            self._on_checked()
+        except Exception:
+            swallowed("the run's on_checked callback failed")
 
     # ── the run journal ──────────────────────────────────────────────────
     def _open_journal(

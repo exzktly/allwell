@@ -19445,6 +19445,16 @@ tracking interpreter as `--track_python`; an env that is not ready leaves the we
 The interpreter is a property of the computer that ran the step and not of the dataset, so `main` writes the sidecar's
 `execution_options` with `track_python` blank, for a local run and a host's alike.
 
+**The check before a local tracked run.** `PipelineRunner.start` takes `local_track_python` and `on_checked`. When there is no
+remote and the options' `track` is not blank, `_check_local_tracking` runs on the worker thread after the argument list is built and
+before the output folder is created: it enqueues `Checking local tracking…` and `("stage", "check_tracking")`, asks
+`tracking_env.check_local_tracking` (which Stop ends) and then `problem_for` with the run's linking, model and whole-volume
+choice. A problem ends the run with `tracking_env.refusal`; otherwise `("stage", "check_done")` follows. `AnalyzeTab._poll_log`
+hands the runner's `stage` events to the Ready stage's handler, and `_apply_progress_event` turns these two into headline phases
+without giving the rail a row it does not have. `on_checked` is called for every run that goes ahead, immediately before the
+journal opens. `--track_python` is appended only in the call that starts the local subprocess, so the argument list in the
+journal, the provenance log and the `$ …` log line never holds it.
+
 **Wiring into a run.** `--track {greedy,greedy_nodiv,ilp}`, `--track_model`, `--track_no_drift`, `--track_interval_min` and
 `--track_python` are declared in `pipeline/cli_args.py`, and `tracking_options_from_args` validates them in the self-sufficient
 entry point because a remote run arrives as argv: `--track` with `--nanowell_format` or with `--incremental` is a parser error.

@@ -478,7 +478,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
                     if not is_transient_progress(payload):
                         pending.append((payload, classify_log_line(payload)))
                 elif kind in ("zipper_start", "zipper_well", "zipper_done",
-                              "stage_total"):
+                              "stage_total", "stage"):
                     self._apply_grouping_event(kind, payload)
                 elif kind == "workers":
                     pending.append(

@@ -78,7 +78,7 @@ def triplet_inputs(data: ic.CellData, phone: bool):
     cuts = sv.side_cuts(data.intensity, centre[0], centre[1], sv.whole(w, h), sv.CUT, labelled)
     return SideInputs(
         rgb=_xy_rgb(data), cuts=cuts, depth=data.mask.shape[0], plane=data.centre_page, plane_numbers=data.plane_numbers,
-        aspect=sv.plane_aspect(data.um_per_px, data.um_per_plane), um_per_plane=data.um_per_plane, lut=data.window,
+        aspect=sv.plane_aspect(data.um_per_px, data.um_per_plane), um_per_plane=data.um_per_plane, um_per_px=data.um_per_px, lut=data.window,
         tint=(255, 255, 255), included=frozenset({nid}), focused=nid, phone=phone, note=data.note)
 
 

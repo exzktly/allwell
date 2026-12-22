@@ -14,10 +14,11 @@ import logging
 import sys
 
 import shiboken6
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from core.safe import swallow
+from review.core.page_follow import follow_timer
 from review.features.view_3d import controls
 from review.features.view_3d import volume_compute as vc
 from ui import buttons, theme
@@ -28,11 +29,6 @@ from widgets.overflow_row import OverflowRow
 _logger = logging.getLogger("review")
 
 CHECKING, FALLBACK, VIEW = 0, 1, 2
-
-#: How often, in milliseconds, a shown window compares the page's Stage with the one it was read at (the cell inspector card
-#: follows the page the same way, at the same interval).
-FOLLOW_MS = 400
-
 
 def _help(text: str, parent) -> QLabel:
     label = QLabel(text, parent)
@@ -186,9 +182,8 @@ class View3dWindow(QDialog):
         from widgets import form_registry
 
         connect_for_window_life(ctx, ctx.bus.focused_cell_changed, self._focus_changed)
-        self._follow = QTimer(self)
-        self._follow.setInterval(FOLLOW_MS)
-        self._follow.timeout.connect(self._follow_stage)
+        # The page's Stage is compared while the window is shown, as the cell inspector card follows the page.
+        self._follow = follow_timer(self, self._follow_stage)
         # Desk only: a switch to phone layout closes the window (the page's Controls sheet then says why there is none).
         form_registry.register(self, self._phone_form, adapt_on_register=False)
         if passing:
@@ -274,6 +269,11 @@ class View3dWindow(QDialog):
                              show=st.show, keep_angle=self._has_view)
         self._has_view = True               # read again (a channel or Stage change), the field keeps this angle
         self._update_info()
+
+    @property
+    def channel(self) -> str:
+        """The channel the *Channel* combo has chosen: the one the window's field is read in, kept through a Stage change."""
+        return self._channel
 
     def forget_view(self) -> None:
         """A field is being opened: its picture starts at the default angle."""

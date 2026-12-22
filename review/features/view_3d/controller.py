@@ -149,7 +149,7 @@ def restage(ctx) -> None:
     if win is None or win.frame is None:
         return
     note = win.channel_note
-    set_channel(ctx, win._channel)
+    set_channel(ctx, win.channel)
     win.channel_note = note
 
 

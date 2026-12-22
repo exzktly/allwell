@@ -200,6 +200,18 @@ def test_an_unknown_size_is_drawn_one_plane_per_pixel_and_the_line_names_the_one
     assert vc.scale_line(um_px, um_plane, 8) == f"{said}8"
 
 
+@pytest.mark.parametrize("um_px, um_plane", [(None, 2.0), (0.0, 2.0), (0.65, None), (None, None), (0.0, 0.0), (0.65, 2.0)])
+def test_the_3d_view_and_the_side_views_say_the_same_of_the_same_field(um_px, um_plane):
+    """One rule names what is not recorded, so the 3-D window and the Segmentation page's strips beside it never disagree about a
+    field. Wrong implementations: either surface keeping its own rule (the strips said only ``Z spacing unknown`` when the pixel
+    size was missing too, while the 3-D view named both)."""
+    from review.domain import side_views as sv
+
+    plan = sv.plan_stretch(5, sv.plane_aspect(um_px, um_plane), 100.0, um_plane)     # 500 screen pixels of planes: no stretch
+    assert plan.factor == 1
+    assert vc.scale_line(um_px, um_plane, 1).split(" · ")[0] == sv.stretch_lines(plan, um_px)[0]
+
+
 def test_the_scale_line_reuses_the_side_views_words():
     from review.domain import side_views as sv
 

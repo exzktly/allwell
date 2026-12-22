@@ -337,7 +337,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         um_px, um_plane = snap.um_px, snap.um_plane
         inp = fig.SideInputs(
             rgb=rgb, cuts=cuts, depth=depth, plane=page, plane_numbers=zf.numbers, aspect=sv.plane_aspect(um_px, um_plane),
-            um_per_plane=um_plane, lut=(lo, hi), tint=tint, phone=False, crosshair=False, publication=True,
+            um_per_plane=um_plane, um_per_px=um_px, lut=(lo, hi), tint=tint, phone=False, crosshair=False, publication=True,
             note=f"{well} · field {fov} · {tp}\n" + (XY_MEASURED if page is not None else XY_PROJECTED))
         figure = Figure(figsize=FIGSIZE, dpi=LAYOUT_DPI, facecolor=theme.CPub.bg)
         drawn = fig.draw_side_views(figure, inp, region)
@@ -345,7 +345,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         number = "" if page is None else (int(zf.numbers[page]) if zf.numbers is not None else page + 1)
         row = {"plane": number if number != "" else "max", "mode": sv.MAX, "z_stretch": plan.factor,
                "um_per_plane": "" if plan.um_per_plane is None else plan.um_per_plane, "lut_lo": lo, "lut_hi": hi,
-               "note": "" if plan.known else sv.stretch_lines(plan)[0]}
+               "note": "" if plan.known else sv.stretch_lines(plan, um_px)[0]}
         return figure, row
 
     @staticmethod

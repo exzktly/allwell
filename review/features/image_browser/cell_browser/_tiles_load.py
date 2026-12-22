@@ -284,4 +284,4 @@ def compose_cell_side(ctx, desc: CellDescriptor, channels: list[str], show_bound
     r0, c0, r1, c1 = box
     um_px, um_plane = dataset_scale(ctx)
     return tc.side_view_rgb(volumes, channels, lut_by_channel or {}, tint_by_channel or {}, labels[:, r0:r1, c0:c1], nid, centre,
-                            sv.plane_aspect(um_px, um_plane), um_plane, fit_px / max(r1 - r0, c1 - c0), show_boundaries, extents)
+                            sv.plane_aspect(um_px, um_plane), um_plane, um_px, fit_px / max(r1 - r0, c1 - c0), show_boundaries, extents)

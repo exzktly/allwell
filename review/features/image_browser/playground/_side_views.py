@@ -413,7 +413,7 @@ def _inputs(ctx) -> tuple | None:
         if st.seg_live:
             notes.append(LIVE_NO_VOLUME)
     inp = SideInputs(rgb=rgb, cuts=cuts, depth=depth, plane=_plane(ctx, depth) if cuts is not None else None,
-                     plane_numbers=z.numbers, aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane,
+                     plane_numbers=z.numbers, aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane, um_per_px=um_px,
                      lut=_resolve_lut(ctx, arr) if arr is not None else (0.0, 1.0), tint=tuple(st.tint_color),
                      included=None, focused=None, phone=st.side_phone, note="\n".join(notes), message=message)
     return inp, region

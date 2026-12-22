@@ -150,8 +150,8 @@ def test_a_run_without_a_stated_scale_says_so_and_does_not_draw_true_scale(qtbot
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     monkeypatch.setattr(dataset_dims, "dataset_scale", lambda _ctx: (None, None))
     _on(qtbot, viewer)
-    assert viewer._sv.inputs.aspect is None and viewer._sv.inputs.um_per_plane is None
-    assert any(line.startswith(sv.SPACING_UNKNOWN) for line in viewer._sv.drawn["text"]), viewer._sv.drawn["text"]
+    assert viewer._sv.inputs.aspect is None and viewer._sv.inputs.um_per_plane is None and viewer._sv.inputs.um_per_px is None
+    assert any(line.startswith(sv.BOTH_UNKNOWN) for line in viewer._sv.drawn["text"]), viewer._sv.drawn["text"]
 
 
 def test_the_strips_of_a_projected_frame_have_no_plane_line(qtbot, tmp_path):

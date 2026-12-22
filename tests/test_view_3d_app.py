@@ -1,5 +1,7 @@
 """The 3-D view in the whole app: the real ``ReviewApp`` loads a stacks dataset, the Segmentation page's *3-D view* button is
-pressed, and the window is read for what a person would see (tracker row R18, brief section 8.2). Slow lane: it builds the app.
+pressed, and the window is read for what a person would see (tracker row R18, brief section 8.2): it opens, selects a cell focused
+elsewhere, follows a channel picked in it and the page's Stage keeping the angle, resets on an open, and closes. Slow lane: it builds
+the app.
 
 The graphics check is the real one, run in its child process. Where it finds no OpenGL (the offscreen suite platform) the window
 must say why; where it passes, the window's own canvas is used. The steps after it need a canvas, so without OpenGL the window is
@@ -35,6 +37,19 @@ def _spy_recolours(canvas, monkeypatch) -> list:
         real(focused)
 
     monkeypatch.setattr(canvas, "recolour", recolour)
+    return seen
+
+
+def _spy_uploads(canvas, monkeypatch) -> list:
+    """The ``keep_angle`` of every picture the window hands *canvas*, the recording one or the real one."""
+    seen: list = []
+    real = canvas.set_data
+
+    def set_data(prepared, **kw):
+        seen.append(kw["keep_angle"])
+        real(prepared, **kw)
+
+    monkeypatch.setattr(canvas, "set_data", set_data)
     return seen
 
 
@@ -89,6 +104,23 @@ def test_the_3d_view_opens_from_segmentation_follows_the_focused_cell_and_closes
     assert recolours[-1:] == [None]
     assert "The selected cell is in another field (A02 · field F001 · t 0)." in win.lines()
     assert win.src.well == "A01"
+
+    # Another channel picked in the window, then the page's Stage changed: each reads the field again in the window's channel and
+    # keeps the angle turned to; pressing the button opens the field again, in the page's channel, at the default angle.
+    from review.features.image_browser.review_image.renderer import set_review_image_source
+
+    uploads = _spy_uploads(win.canvas, monkeypatch)
+    other = next(name for name in (win.channel_combo.itemText(i) for i in range(win.channel_combo.count())) if name != "gfp")
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText(other))
+    qtbot.waitUntil(lambda: len(uploads) == 1, timeout=60000)
+    assert uploads == [True] and win.src.channel == other
+    assert ctx.state.review_image.image_source != "raw"
+    set_review_image_source(ctx, "raw")
+    qtbot.waitUntil(lambda: len(uploads) == 2, timeout=60000)
+    assert uploads == [True, True] and win.channel == win.src.channel == other
+    button.click()
+    qtbot.waitUntil(lambda: len(uploads) == 3, timeout=60000)
+    assert uploads[-1] is False and win.src.channel == "gfp"
 
     win.close()
     assert st.window is None

@@ -22,7 +22,15 @@ from tests.test_view_3d_window import (  # noqa: F401  (the autouse fixture clos
     _passing,
     _window,
 )
-from tests.test_view_3d_window_reads import _open_without_waiting, _patch_field, _ramp, _raw_planes, _second_channel
+from tests.test_view_3d_window_reads import (
+    _choose,
+    _open_without_waiting,
+    _patch_field,
+    _planes,
+    _ramp,
+    _raw_planes,
+    _second_channel,
+)
 
 
 def _stage(w, mode):
@@ -67,14 +75,64 @@ def test_a_stage_change_reads_the_field_again_and_the_raw_and_flat_lines_follow(
     assert np.array_equal(data.image, raw)
 
 
+def test_a_stage_change_reads_the_window_s_own_channel_not_the_page_s(volume_world):
+    """The window shows mCherry (picked in its *Channel* combo) while the page shows GFP. mCherry's corrected stack reads 200 + k on
+    plane k and its raw stack 100 + k, GFP's planes read k outside the disc, so the three answers differ in every plane. Wrong
+    implementation: the Stage change re-reads in the page's channel, which draws GFP and titles the window GFP under a combo that
+    still says mCherry."""
+    import tifffile
+
+    from review.data import image_discovery as D
+    from tests.test_zstack_segmentation import H5, W5
+
+    w = volume_world
+    _second_channel(w)
+    tifffile.imwrite(w.raw_path.parent / "A01_mCherry_F001_0_tophat.tif",
+                     np.stack([np.full((H5, W5), 200 + k, np.uint16) for k in range(5)]),
+                     photometric="minisblack", metadata={"axes": "ZYX"})
+    D.invalidate_decode_cache()
+    canvas = _open_with_canvas(w, _passing())
+    win = _window(w)
+    assert _planes(_choose(w, canvas, "mcherry")) == [200, 201, 202, 203, 204]
+    data = _next_picture(w, canvas, lambda: _stage(w, "raw"))
+    assert _planes(data) == [100, 101, 102, 103, 104], "mCherry's raw planes"
+    assert (win.channel, win.src.channel, win.channel_combo.currentText()) == ("mcherry", "mcherry", "mcherry")
+    assert win.windowTitle() == "3-D view: A01 · field F001 · t 0 · MCHERRY"
+    assert w.ctx.state.channel.active_image_channel == "gfp"        # the page's own channel is not touched
+
+
+def test_a_stage_change_with_nothing_to_draw_in_the_window_s_channel_is_followed_once(volume_world):
+    """The window's channel (CY5) has no stack in its field, so a Stage change re-targets nothing and the window keeps saying so.
+    Wrong implementation: the window does not record the Stage it has followed, so with no target to record it it re-reads every
+    tick for as long as it is open."""
+    from review.core import page_follow
+
+    w = volume_world
+    _second_channel(w)
+    w.ctx.state.channel.fluor_channels = ["gfp", "mcherry", "cy5"]      # cy5 has no file
+    canvas = _open_with_canvas(w, _passing())
+    win = _window(w)
+    win.channel_combo.setCurrentIndex(win.channel_combo.findText("cy5"))
+    calls = []
+    real = win._on_stage
+    win._on_stage = lambda ctx: (calls.append(ctx.state.review_image.image_source), real(ctx))
+    canvas.data = None
+    _stage(w, "raw")
+    w.qtbot.wait(page_follow.FOLLOW_MS * 5)
+    assert calls == ["raw"], "followed once"
+    assert canvas.data is None
+    assert "CY5 has no stack of two or more planes in this field." in win.lines()
+
+
 def test_nothing_is_read_again_while_the_stage_stays_or_the_window_is_hidden(volume_world):
-    from review.features.view_3d import window_view
+    from review.core import page_follow
 
     w = volume_world
     canvas = _open_with_canvas(w, _passing())
     win = _window(w)
     data = canvas.data
-    w.qtbot.wait(window_view.FOLLOW_MS * 3)
+    assert win._follow.interval() == page_follow.FOLLOW_MS          # the cell inspector card's interval too
+    w.qtbot.wait(page_follow.FOLLOW_MS * 3)
     assert canvas.data is data
     assert win._follow.isActive()
     win.hide()

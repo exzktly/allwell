@@ -33,11 +33,13 @@ MAX = "max"
 #: ``(mode, the words the *Side views show* choice offers for it)``, in the order the choice lists them.
 MODES = ((CUT, "Cut through the crosshair"), (MAX, "Max over the shown region"))
 
-#: Printed (followed by the factor) when the Z step (or the pixel size it is compared with) is not recorded.
+#: Printed (followed by the factor) when the Z step is not recorded and the pixel size is.
 SPACING_UNKNOWN = "Z spacing unknown: planes drawn ×"
 #: The same head when the Z step is recorded and the pixel size is not (a loose file that records only its step): the spacing is known and
 #: printed beneath, so what stops the strip being drawn at true scale is the pixel size.
 PIXEL_SIZE_UNKNOWN = "Pixel size unknown: planes drawn ×"
+#: The head when neither is recorded.
+BOTH_UNKNOWN = "Pixel size and Z spacing unknown: planes drawn ×"
 #: Printed when the strips are at true scale.
 TRUE_SCALE = "Z at true scale"
 #: What the Controls sheet says on a phone, where the YZ strip has no room.
@@ -161,13 +163,29 @@ def z_stretch(true_px: float, minimum: int = MIN_STRIP_PX) -> int:
     return int(math.ceil(minimum / true_px))
 
 
+def recorded(value) -> bool:
+    """Whether a size (micrometres per pixel or per plane) is recorded: a positive, finite number."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def unknown_scale_head(um_per_px, um_per_plane) -> str:
+    """The head a Z line starts with (the factor follows it) when Z cannot be drawn at true scale: it names what is not recorded,
+    the pixel size, the Z spacing or both. ``""`` when both are recorded. The one rule for every surface that draws planes one
+    pixel deep for want of a scale: the side views' strips, the cell browser's side tiles and the 3-D view."""
+    px, plane = recorded(um_per_px), recorded(um_per_plane)
+    if px and plane:
+        return ""
+    if not px and not plane:
+        return BOTH_UNKNOWN
+    return PIXEL_SIZE_UNKNOWN if plane else SPACING_UNKNOWN
+
+
 def plane_aspect(um_per_px: float | None, um_per_plane: float | None, plane_gap: float = 1.0) -> float | None:
     """How many image pixels tall one stored plane is at true scale: ``um_per_plane * plane_gap / um_per_px``, where
     *plane_gap* is how many acquired planes lie between two stored ones (a file a converter cut). ``None`` when either size is
     not recorded."""
-    for value in (um_per_px, um_per_plane):
-        if not (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0):
-            return None
+    if not (recorded(um_per_px) and recorded(um_per_plane)):
+        return None
     return float(um_per_plane) * float(plane_gap) / float(um_per_px)
 
 
@@ -194,14 +212,17 @@ def plan_stretch(depth: int, aspect: float | None, scale: float, um_per_plane: f
     return StretchPlan(base * factor, factor, known, um_per_plane)
 
 
-def stretch_lines(plan: StretchPlan) -> list[str]:
-    """The lines printed in the figure's corner about Z: ``Z stretched ×3`` and ``true: 2.0 µm per plane``; ``Z at true scale``
-    and the same spacing when there is no stretch; ``Z spacing unknown: planes drawn ×3`` when the Z step is not recorded; and
-    ``Pixel size unknown: planes drawn ×3`` followed by the spacing when the step is recorded and the pixel size is not (the strip
-    cannot be drawn at true scale without the pixel size, but the step is still a fact, and the head must not deny it)."""
-    head = (f"{SPACING_UNKNOWN}{plan.factor}" if not plan.known and plan.um_per_plane is None
-            else f"{PIXEL_SIZE_UNKNOWN}{plan.factor}" if not plan.known
-            else f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE)
+def stretch_lines(plan: StretchPlan, um_per_px: float | None) -> list[str]:
+    """The lines printed in the figure's corner about Z, for a plan of a field whose pixel size is *um_per_px*: ``Z stretched ×3``
+    and ``true: 2.0 µm per plane``; ``Z at true scale`` and the same spacing when there is no stretch; and, when Z is not at true
+    scale for want of a size, :func:`unknown_scale_head` and the factor: ``Z spacing unknown: planes drawn ×3``, ``Pixel size and Z
+    spacing unknown: planes drawn ×3``, or ``Pixel size unknown: planes drawn ×3`` followed by the spacing when the step is recorded
+    and the pixel size is not (the strip cannot be drawn at true scale without the pixel size, but the step is still a fact, and the
+    head must not deny it)."""
+    if not plan.known:
+        head = f"{unknown_scale_head(um_per_px, plan.um_per_plane) or SPACING_UNKNOWN}{plan.factor}"
+    else:
+        head = f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE
     return [head, f"true: {plan.um_per_plane:.1f} µm per plane"] if plan.um_per_plane is not None else [head]
 
 

@@ -9229,7 +9229,8 @@ region* (the brightest value over the region, which shows every cell in it but o
 puts the crosshair on the cell you select. On a whole-volume run each cell the cut passes through is outlined in the strips. Z is drawn
 at true scale; where that would make a strip thinner than 96 pixels it is stretched by the smallest whole factor that reaches 96, and the
 corner says so (`Z stretched ×3`, `true: 2.0 µm per plane`). A dataset that does not record its Z step is stretched the same way from one
-plane per pixel row, and the corner says `Z spacing unknown: planes drawn ×6`. The strips are cut from the Stage the image shows
+plane per pixel row, and the corner says `Z spacing unknown: planes drawn ×6`, or `Pixel size and Z spacing unknown: planes drawn ×6`
+when its pixel size is not recorded either (the 3-D view says the same of the same field). The strips are cut from the Stage the image shows
 (the corrected stack where the run wrote one that holds the planes; on the flat-field Stage the same flat-field the image divides out is
 divided out of every raw plane). With the *gaussian* flat-field method that is the one field the run divided the field by: on a
 whole-volume run one field for the whole stack, estimated from the mean of the planes the run measured (the XY image's plane is divided
@@ -9963,7 +9964,7 @@ exact correction and segmentation code).
   pixel's value; dragging it pans the region the strips cover (it stops at the image's edge, so dragging back moves it at once), and a
   click (without dragging) moves the crosshair. Unticking Side views frees
   the stacks it held. Z is drawn as on the Segmentation page, with the stretch and the true spacing printed. A loose stack records no pixel
-  size, so its strips say `Z spacing unknown`; when the file records its Z step they say `Pixel size unknown: planes drawn ×N` and print
+  size, so its strips say `Pixel size and Z spacing unknown`; when the file records its Z step they say `Pixel size unknown: planes drawn ×N` and print
   the step. A field of one
   plane greys the box (`This field has one plane.`); on a phone only the XZ strip is drawn and the Controls sheet says why.
 - **Correct up to** — the first control in the Correction section, and the one
@@ -10145,8 +10146,8 @@ flat-fielded planes below follow it.
   by the flat-field, as the image beside them is; where that could not be built they are drawn as read, and this says so.
 - `XY shown at 1/2: this computer draws at most 2,048 pixels a side.` — a field wider than the graphics can hold in one 3-D
   image is shrunk across (keeping each block's brightest pixel, so a small bright cell is not lost), never cut.
-- `Masks: 180 of 240 cells drawn (limit 500,000 faces).` — the surfaces of a crowded field are built nearest the cell selected when the
-  picture appears first (or nearest the middle of the field) until a budget of faces is reached; the cells left out are counted here, never dropped
+- `Masks: 180 of 240 cells drawn (limit 500,000 faces).` — the surfaces of a crowded field are built nearest the selected cell first
+  (the cell selected when the picture appears; nearest the middle of the field when none is) until a budget of faces is reached; the cells left out are counted here, never dropped
   silently. `3 cells are too small to draw at this size.` counts cells that leave no surface once shrunk.
 - `This run made no whole-volume masks, so only the image is drawn.` — a run that segmented a projection or one plane has no
   surfaces to draw. `This field's cell masks could not be read, so only the image is drawn.` and `The cell masks do not match this
@@ -10563,7 +10564,8 @@ so every cell in the field is in them; the image is the **plane the run measured
 (`XY: the measured plane`, with its number) — a whole-volume run measured no single plane, so there the image is the maximum over the
 planes and the corner says `XY: maximum over the planes (no single plane was measured)`; and Z is drawn at true scale, stretched by
 the smallest whole factor that makes a strip 96 pixels thick, with `Z stretched ×3` and `true: 2.0 µm per plane` printed on **every**
-file. A dataset that does not record its Z step is drawn the same way and the file says `Z spacing unknown: planes drawn ×6`; one
+file. A dataset that does not record its Z step is drawn the same way and the file says `Z spacing unknown: planes drawn ×6`
+(`Pixel size and Z spacing unknown: planes drawn ×6` when the pixel size is not recorded either); one
 that records its Z step but not its pixel size says `Pixel size unknown: planes drawn ×6` and prints the step. Since the strips are a
 maximum over the whole field rather than a cut through one point, no crosshair is drawn; the corner names the plane. Every figure of
 a run is drawn with the Segmentation page's **Brightness** for the channel and its **LUT** colour, the same for every field, so two

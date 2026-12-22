@@ -2494,6 +2494,7 @@ review/
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
 │   ├── side_views_canvas.py          ← `hold_readable`: the floor a scrolling side-views canvas (Segmentation, the Playground) is held at, `side_views_figure.readable_height` of the figure's inputs, so a screen too short for the figure scrolls to the strips instead of drawing the XY image a ninth of its width
 │   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered; and `weakly`, how the Segmentation page's and the Playground's side-views callbacks hold their context
+│   ├── page_follow.py                ← `follow_timer` / `FOLLOW_MS`: the timer a view that shows something read at the Image Browser page's settings (the cell inspector card, the 3-D view window) compares them on while shown, at one shared interval
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
 │   ├── load_controller.py, tab_controller.py, selection_controller.py,
@@ -6324,8 +6325,9 @@ CSV.
 (`core/side_views_figure.draw_side_views`) for each export group's wells, one file per field (well, field, timepoint) and one CSV per run, `CSV_NAME`
 (`COLUMNS`: group, well, field, timepoint, plane, mode, z_stretch, um_per_plane, lut_lo, lut_hi, note, file), written with the last group into the
 same staging, so it is committed with the figures or not at all; `um_per_plane` is the recorded Z step even when the pixel size is not, as on
-the figure, and a field without a known scale has the figure's own head line as its note (`side_views.stretch_lines`: `Z spacing unknown`,
-or `PIXEL_SIZE_UNKNOWN` when a Z step is recorded and the pixel size is not). When every group's fields hold one plane, no figure is drawn,
+the figure, and a field without a known scale has the figure's own head line as its note (`side_views.stretch_lines`, its head from
+`side_views.unknown_scale_head`: `SPACING_UNKNOWN`, `PIXEL_SIZE_UNKNOWN` when a Z step is recorded and the pixel size is not, or
+`BOTH_UNKNOWN` when neither is). When every group's fields hold one plane, no figure is drawn,
 the batch runner discards the staging, and the CSV is written alone afterwards (`_drew_any` / `_failed`), so the run still says which fields
 it left out. The choices the page offers are fixed:
 the strips are `side_views.MAX` over `whole(width, height)`, so no crosshair is drawn and no `x · y` readout printed
@@ -9379,7 +9381,7 @@ shows, which stays put while the page moves on) and reads again. A channel with 
 and `View3dWindow.drop_target` lets the target go (`win.src = None`, the title naming the new channel) while keeping `win.frame`:
 a read, a flat-field waiter or a graphics verdict still under way for the old channel then finds no target and draws nothing over
 that line, and the next channel change still reads the window's field. **The window follows the page's Stage**: while it is
-shown, a timer (`window_view.FOLLOW_MS`, the cell inspector card's interval) compares `review_image.image_source` with the one
+shown, a timer (`review.core.page_follow.follow_timer`, at the cell inspector card's interval, `FOLLOW_MS`) compares `review_image.image_source` with the one
 the field was targeted at, and a change calls `controller.restage`, which reads the window's own field again in its own channel
 (keeping the channel-fallback note), so the picture, the raw-planes note and the flat-field line follow. A dataset load reaches the
 window through the descriptor's `on_dataset_loaded` hook (`registry._loaded_view_3d`, which imports the controller only while a
@@ -9424,8 +9426,9 @@ window's lines, never dropped silently. A field drawn with no surfaces says whic
 not this stack's shape. The image is kept in the stack's own dtype after the shrink (vispy scales it to float32 once itself), so the
 window holds no second full-size copy. Meshes are built in
 voxel index space and one `STTransform` applies the µm scale and the Z stretch (×1, ×2, ×4, ×8; ×1 is true scale), so a stretch
-change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (R17a's
-`side_views.SPACING_UNKNOWN`, `volume_compute.PIXEL_UNKNOWN`, or `BOTH_UNKNOWN` when neither is recorded). The camera's angle
+change rescales without a rebuild; with no recorded spacing a voxel is one unit and the line says so (the
+side views' rule, `side_views.unknown_scale_head`: the Z spacing, the pixel size or both, as the strips beside the window say of the
+same field). The camera's angle
 belongs to the field: opening a field resets it, and a new read of the same one (a channel or Stage change) only refits the
 camera to the box (`VolumeCanvas.set_data(keep_angle=)`). The image is drawn after the surfaces and added to them (an opaque maximum projection paints its
 whole box over every surface inside it), at 35% in *Image and masks*; the surfaces are lit by a headlight that follows the camera.
@@ -19530,8 +19533,10 @@ its input.
   label volume (`volume_mask.label_stack`, the corrections applied) is cut alike in *Cut* mode and each included cell's cut is outlined
   (focused cell: accent, 2 px). The Z stretch is `side_views.plan_stretch`: true µm aspect (`dataset_dims.dataset_scale`), stretched by the
   smallest whole factor that reaches `MIN_STRIP_PX` (96) only when true scale is thinner, with `Z stretched ×N` / `true: 2.0 µm per plane` /
-  `Z at true scale` printed in the corner, and `Z spacing unknown: planes drawn ×N` (one plane one pixel tall, stretched by the same rule)
-  when the step or pixel size is not recorded. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
+  `Z at true scale` printed in the corner; when a size is not recorded one plane is drawn one pixel tall, stretched by the same rule,
+  and the head names what is missing (`side_views.unknown_scale_head`, the one rule the strips, the cell browser's side tiles and the
+  3-D view share: `Z spacing unknown`, `Pixel size unknown` or `Pixel size and Z spacing unknown`, then `: planes drawn ×N`), which is
+  why `SideInputs` carries the pixel size (`um_per_px`) beside the aspect. The strip area's missing states (`READING`, `UNREADABLE`, `MISMATCH`, and
   `uneven_planes`, which uses `util.acquisition_record.effective_z_step` and `z_words.plane_list`) are drawn in the figure and on the
   status line. Where the Stage asks for the corrected image and the member holding the same planes as the raw one is not there (a
   projection, which forces Raw and remembers the choice in `stage_before_look`; a one-plane or strided run; no corrected file) the strips are the
@@ -19580,7 +19585,7 @@ its input.
   (`renderer._sentences`) and on the card (`_standing`, which also keeps the flat-field shortfall through a later Show in Scatter
   Plot); the row is found by `domain.image_identity.cell_row_mask`, which compares field and timepoint normalised.
   It follows the page too (Q203), by polling, because nothing announces a Stage or LUT change (`review_image.image_source` and
-  `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `inspector_view.FOLLOW_MS`
+  `image_view.lut_by_channel` have about a dozen writers): while the card is shown, a `QTimer` every `review.core.page_follow.FOLLOW_MS` (the interval the 3-D view window follows the page at too)
   compares `_page_view()` (the Stage, the channel list from `cell_crop.popup_channels`, the chosen channel's shared window) with
   what the last read asked for (`_asked`). A Stage or channel-list change reads the cell again (refilling the Channel list first);
   a window change alone re-windows the loaded crop on the GUI thread (`_rewindow`, `_in_window`: `cell_crop.display_window` over a
@@ -19671,7 +19676,7 @@ its input.
   corrected) the strips are the raw planes and the corner says the shared `side_views.RAW_STRIPS`. With the live segmentation on the corner says `LIVE_NO_VOLUME`: the
   strips carry no outlines, because the tab cannot show a whole-volume run's frame yet (`frame_load` refuses it), so no field it shows has a
   label volume; when it can, `volume_mask.label_stack` is the reader to add. A loose file reads its planes through
-  the decode door (`frame_load.field_stack` of an `ImgRef` to its path) and states no pixel size, so its strips print `Z spacing unknown`, or,
+  the decode door (`frame_load.field_stack` of an `ImgRef` to its path) and states no pixel size, so its strips print `Pixel size and Z spacing unknown`, or,
   when the file records its Z step (`StackSource.z_step_um`), `Pixel size unknown: planes drawn ×N` followed by `true: X µm per plane`
   (`side_views.PIXEL_SIZE_UNKNOWN`: the step is known, so it is the pixel size the scale waits on). A click on the XY axes (a press and release within the platform's drag distance, `QApplication.startDragDistance`) sets the crosshair
   (`side_x` / `side_y`) and lets the region follow it again; a drag pans the region (`PlaygroundState.side_centre`, held by `side_views.clamp_centre` where the region can still centre on it, so a

@@ -270,7 +270,7 @@ def test_a_dataset_with_no_recorded_scale_draws_pixels_and_says_the_spacing_is_u
     assert card._drawn["areas"].get_ylabel() == "px²"
     heights = sorted(round(p.get_height()) for p in card._drawn["areas"].patches)
     assert heights == [63, 70, 120]                                      # pixels, not micrometres
-    assert any(t.startswith("Z spacing unknown") for t in _texts(card))
+    assert any(t.startswith("Pixel size and Z spacing unknown") for t in _texts(card))     # neither size is recorded
     assert "Scale not recorded: the surface is drawn with one voxel as one unit." in _texts(card)
 
 
@@ -1354,9 +1354,11 @@ def test_the_card_stops_comparing_with_the_page_while_it_is_hidden(world):
     from PySide6.QtWidgets import QLabel
 
     from review.core import inspector_service as svc
+    from review.core import page_follow
 
     card = _open(world)
     assert card._follow.isActive()
+    assert card._follow.interval() == page_follow.FOLLOW_MS          # the interval every view that follows the page shares
     svc.show_detail(world.ctx, QLabel("another page's pick", world.window), "Cell")
     assert not card.isVisible() and not card._follow.isActive()
 

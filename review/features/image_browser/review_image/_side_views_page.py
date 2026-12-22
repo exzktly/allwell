@@ -560,7 +560,7 @@ def _inputs(ctx) -> tuple | None:
     lut = _HOOKS["resolve_lut"](ctx, arr) if arr is not None else (0.0, 1.0)
     inp = SideInputs(rgb=rgb, cuts=cuts, depth=depth, plane=_plane(ctx, depth) if cuts is not None else None,
                      plane_numbers=getattr(zf, "numbers", None), aspect=sv.plane_aspect(um_px, um_plane), um_per_plane=um_plane,
-                     lut=lut, tint=ri.tint_color, included=included, focused=sel, phone=ri.side_phone,
+                     um_per_px=um_px, lut=lut, tint=ri.tint_color, included=included, focused=sel, phone=ri.side_phone,
                      note=sv.RAW_STRIPS if cuts is not None and fields is not None and fields.raw_note else "", message=message)
     return inp, region
 

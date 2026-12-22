@@ -19,7 +19,7 @@ from tests import _page_tour as tour
 
 def _inputs(*, cuts=None, message: str = "") -> SideInputs:
     return SideInputs(rgb=np.zeros((4, 4, 3), np.uint8), cuts=cuts, depth=3, plane=0, plane_numbers=None, aspect=None,
-                      um_per_plane=None, lut=(0.0, 1.0), tint=(255, 255, 255), message=message)
+                      um_per_plane=None, um_per_px=None, lut=(0.0, 1.0), tint=(255, 255, 255), message=message)
 
 
 def _cuts() -> sv.SideCuts:

@@ -48,6 +48,7 @@ from datasets.subset.subset_compute import (
     SubsetPlan,
     in_containers,
     member_matches,
+    this_process,
     timepoint_kept,
 )
 from pipeline import zstack
@@ -64,6 +65,7 @@ from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.nanowell_anchors import anchors_path
 from util.well_token import canonical_well_label
+from util.zip_write import TMP_PREFIX
 
 #: The suffix of a well archive being rewritten in place. Hidden and not ``.zip``, so no scan of ``in/`` reads
 #: a half-written one as a well (``util.dir_scan.zip_files_in`` skips both), and the next run can sweep it.
@@ -135,7 +137,8 @@ def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
 
 
 def _sweep_staging(in_dir: Path) -> None:
-    for leftover in in_dir.glob(f".*{STAGING_SUFFIX}"):
+    # The second pattern is what a process killed while it wrote the staging file leaves (``util.zip_write.staging_path``).
+    for leftover in [*in_dir.glob(f".*{STAGING_SUFFIX}"), *in_dir.glob(f"{TMP_PREFIX}.*{STAGING_SUFFIX}.pid*")]:
         with swallow(f"remove the interrupted rewrite {leftover.name}"):
             leftover.unlink()
 
@@ -238,6 +241,7 @@ def execute_raw_plan(
             "schema": plan.raw_source.info.get("schema", ""),
             "separator": plan.raw_source.info.get("separator", ""),
             "filter": plan.filt.as_json(),
+            "process": this_process(),
         })
         _sweep_staging(plan.src.in_dir)
         emit("Resuming the interrupted in-place edit." if plan.in_place_resume

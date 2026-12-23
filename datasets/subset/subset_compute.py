@@ -14,10 +14,14 @@ rewritten at all**. Filtering is a pure predicate over what's already there.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+import os
+import socket
+import zipfile
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from util.process_identity import process_started, still_running
 from util.timepoint import parse_hours
 from util.well_token import canonical_well_label
 from domain.image_identity import (
@@ -407,6 +411,50 @@ def read_in_place_marker(root: Path | str) -> dict | None:
     return loaded if isinstance(loaded, dict) else {}
 
 
+def this_process() -> dict:
+    """What an in-place edit's marker says of the process at it, for another one to see that it is still going."""
+    return {"pid": os.getpid(), "started": process_started(os.getpid()), "host": socket.gethostname()}
+
+
+def _edited_by_another(marker: dict) -> int | None:
+    """The process of this computer that is at the edit *marker* records now, or ``None``: it ended, it is this one, or the
+    marker names none that can be asked (another computer's, or one written without it)."""
+    process = marker.get("process")
+    if not isinstance(process, dict) or process.get("host") != socket.gethostname():
+        return None
+    pid, started = process.get("pid"), process.get("started")
+    return pid if isinstance(pid, int) and pid != os.getpid() and still_running(pid, started) else None
+
+
+def _refuse_ambiguous_archives(src: DatasetPaths, wells: tuple[str, ...], keeps: Callable[[str], bool], *,
+                               cuts_planes: bool) -> None:
+    """Refuse an edit in place that would rewrite an archive holding one name twice with different contents.
+
+    A zip can, and every reader then gives the later one. A rewrite writes each name once, so the other's bytes would be gone
+    for good without having been named among what is removed. Asked before the edit begins, since one that stops at such an
+    archive could never be finished. An archive that cannot be read is refused here for the same reason.
+    """
+    containers = in_containers(src)
+    for well in wells:
+        archive = containers[well]
+        try:
+            with zipfile.ZipFile(archive) as zf:
+                infos = [info for info in zf.infolist() if not info.is_dir()]
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise SubsetError(f"Well {well}'s archive {archive.name} can't be read ({exc}). Nothing was changed.") from exc
+        kept = [info for info in infos if keeps(info.filename)]
+        if len(kept) == len(infos) and not cuts_planes:
+            continue        # it is not rewritten
+        seen: dict[str, tuple[int, int]] = {}
+        for info in kept:
+            content = (info.CRC, info.file_size)
+            if seen.setdefault(info.filename, content) != content:
+                raise SubsetError(
+                    f"Well {well}'s archive {archive.name} holds two different files called {info.filename!r}. Editing in "
+                    "place would keep one of them and delete the other for good. Take one of the two out of the archive "
+                    "first. Nothing was changed.")
+
+
 def describe_in_place_marker(marker: dict) -> str:
     """What an interrupted in-place edit keeps, as the page and the refusals say it."""
     parts = []
@@ -451,6 +499,10 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
             raise SubsetError(
                 f"This dataset holds an interrupted in-place edit that kept {describe_in_place_marker(marker)}. Run "
                 "that same edit again to finish it first; until then its archives are partly cut.")
+        busy = _edited_by_another(marker)
+        if busy is not None:
+            raise SubsetError(f"All-Well is editing this dataset in place now, in another process ({busy}). Wait until that has "
+                              "ended.")
         schema, separator, resume = str(marker.get("schema") or ""), str(marker.get("separator") or ""), True
     try:
         source = resolve_raw_source(src, typed_schema=schema, typed_sep=separator,
@@ -491,6 +543,10 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
                 "instead.")
         if not resume and len(wells_kept) == len(all_wells) and not filt.axes and not filt.cuts_planes:
             raise SubsetError("Nothing to remove: every well is chosen. Untick what the edit should delete.")
+        layout = load_schema(info) if source.fields else PipelineSchema()
+        _refuse_ambiguous_archives(
+            src, wells_kept, lambda name: member_matches(name, schema=layout, channels=tuple(info.get("fluor_tokens") or ()),
+                                                         filt=filt), cuts_planes=filt.cuts_planes)
         dest, dest_is_restart = src, False
     else:
         dest, dest_is_restart = _check_destination(src, dest_root)
@@ -708,6 +764,7 @@ __all__ = [
     "out_csvs",
     "out_zips",
     "read_in_place_marker",
+    "this_process",
     "read_info",
     "resolve_dataset",
     "ROW_DROP",

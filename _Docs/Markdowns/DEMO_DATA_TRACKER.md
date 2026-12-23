@@ -322,9 +322,11 @@ All four controls open the same page, so the app has one picker and one set of s
 **States.** Every row is always drawn. A sample that can't be fetched is never removed from the list.
 
 | State | Chip | Line 4 |
+| S9 | Worm-embryo sample | Replace it: the D7 measurement found no countable nuclei (one object per timepoint, the polar body). A replacement with countable nuclei is found and measured first (row D11). |
 |---|---|---|
 | Not downloaded | "Not downloaded" | Download and analyze · Download only |
 | Downloading | "Downloading" | Progress bar "42 of 108.6 MB" · **Cancel** |
+| D11 | Replace the worm-embryo sample | Ruling S9: tubhiswt has no countable nuclei (the best preset finds the polar body), so it is replaced by an openly licensed 3-D (ideally 4-D) sample with countable, separable nuclei and a recorded pixel size; a research step picks it (candidates measured, licence quoted), then its catalogue entry, prepare step, preset and public-data test replace tubhiswt's | D6, D7 | Candidates measured and licence quoted in D0 findings; prepare + preset measured on the real archive; tubhiswt removed with its tests | open |
 | Verifying | "Checking" | Indeterminate bar "Checking the download…" · Cancel |
 | Converting | "Converting" | Bar "Converting to a plate — timepoint 2 of 3" · Cancel |
 | Ready | "Ready" | Analyze with suggested settings · Open in Review (if results exist) · Delete |

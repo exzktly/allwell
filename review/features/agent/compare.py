@@ -54,7 +54,7 @@ FIELDS_ARE_NOT_SAMPLES = (
     "ask whether the treatment has an effect.")
 NO_GATES = "This dataset has no gates, so none were applied."
 NOT_BY_NANOWELL = ("This is a nanowell run. The values are of all counted cells of a well, whichever nanowell they are in; "
-                   "the Nanowells page's Subset was not applied.")
+                   "the Nanowells page's Subset was not applied. test_nanowells and draw_nanowells work by nanowell.")
 #: How many silent wells or fields a refusal names; an answer names them all.
 MAX_REASONS = 12
 _INTERVALS = {"t": "Welch's t interval", "bootstrap": "percentile bootstrap"}

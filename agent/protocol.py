@@ -36,6 +36,8 @@ FAILED = "failed"
 PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on"]
+#: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
+NanowellAt = Literal["first", "earliest", "latest", "any", "every"]
 
 
 class Refused(Exception):
@@ -118,6 +120,79 @@ class CompareGroups:
 
 
 @dataclass(frozen=True)
+class NanowellCondition:
+    """One test of a nanowell, by the names the Nanowells page's Subset editor uses.
+
+    A numeric field takes ``ge``, ``le``, ``eq``, ``between`` or ``outside`` with ``a`` (and ``b``); a yes/no field takes
+    ``yes`` or ``no``; ``owner``, ``identity`` and ``gate`` take ``in`` or ``not_in`` with ``values``. A field measured at
+    every timepoint is read at the first timepoint unless ``at`` or ``at_timepoint_h`` says otherwise.
+    """
+
+    field: str
+    op: str
+    a: float | None = None
+    b: float | None = None
+    values: list[str] = field(default_factory=list)
+    at: NanowellAt | None = None
+    at_timepoint_h: float | None = None
+
+
+@dataclass(frozen=True)
+class NanowellRules:
+    """Conditions added to the base rules (ring at most 21, more than 5 starting cells). They can only leave more
+    nanowells out. ``lift_base_rules`` is the one way to get past the base rules, and the answer then says so."""
+
+    conditions: list[NanowellCondition] = field(default_factory=list)
+    match: Literal["all", "any"] = "all"
+    lift_base_rules: bool = False
+
+
+@dataclass(frozen=True)
+class DrawNanowells:
+    """Each group's nanowells, well by well, in one metric. ``first_timepoint_h`` ``None`` is each well's earliest: where
+    the starting cells are counted and what a fold change is measured from."""
+
+    groups: list[Group]
+    metric: str
+    channel: str | None = None
+    timepoint_h: float | None = None
+    first_timepoint_h: float | None = None
+    axis: Literal["wells", "time"] = "wells"
+    style: Literal["beeswarm", "violin", "histogram"] = "beeswarm"
+    responding_above: float | None = None
+    rules: NanowellRules = field(default_factory=NanowellRules)
+    dpi: int = 100
+
+
+@dataclass(frozen=True)
+class NanowellTest:
+    """The Nanowells page's Rare responders test. ``control`` has no default: which group is the control is never guessed.
+
+    ``donor`` names the sample variable that splits the groups by donor, or is ``"none"``; left out, it is the variable
+    named Donor when the dataset has one.
+    """
+
+    groups: list[Group]
+    control: str
+    metric: str
+    channel: str | None = None
+    timepoint_h: float | None = None
+    first_timepoint_h: float | None = None
+    direction: Literal["higher", "lower"] = "higher"
+    donor: str | None = None
+    rules: NanowellRules = field(default_factory=NanowellRules)
+    dpi: int = 110
+
+
+@dataclass(frozen=True)
+class NanowellTestDesign:
+    """Whether :class:`NanowellTest` could detect anything, from the well counts alone."""
+
+    control_wells: int
+    treatment_wells: list[int]
+
+
+@dataclass(frozen=True)
 class FieldImage:
     well: str
     fov: str
@@ -177,6 +252,72 @@ class StartConversion:
     plan_id: str
     settings: ConversionSettings = field(default_factory=ConversionSettings)
     approved: bool = False
+
+
+@dataclass(frozen=True)
+class RunSettings:
+    """What the person said about how a plate is to be analysed. ``None`` is "nobody has said".
+
+    What is left out is read from the dataset where it is written there, is a question back (``needs_an_answer``) where
+    only the person knows it, and is All-Well's own default otherwise. The answer says which of the three each setting is.
+    """
+
+    #: ``nanowell``: every well holds an array of nanowells, whose cells are counted on the phase image.
+    plate: Literal["ordinary", "nanowell"] | None = None
+    nanowell_format: Literal["100um", "50um"] | None = None
+    #: The channel cells are found in: a nuclear or cell stain, or the phase image where cells are found label-free.
+    segmentation_channel: str | None = None
+    #: The channels measured. ``None`` is every channel besides the segmentation channel.
+    channels: list[str] | None = None
+    segmentation_method: Literal["stardist_nuclei", "stardist_seeded_watershed_cell", "cellpose", "cellpose_labelfree",
+                                 "classical_threshold"] | None = None
+    cytoplasm_channel: str | None = None
+    min_nucleus_area_px: int | None = None
+    nucleus_diameter_um: float | None = None
+    cell_diameter_px: float | None = None
+    #: The nanowell count's own size of a cell.
+    cell_diameter_um: float | None = None
+    #: The wells to analyse. ``None`` is all of them.
+    wells: list[str] | None = None
+    z_handling: Literal["max", "mean", "best_focus"] | None = None
+    #: The four that place a nanowell plate's tiles where its acquisition record does not.
+    tile_grid: str | None = None
+    scan_order: str | None = None
+    tile_overlap_percent: float | None = None
+    pixel_size_um: float | None = None
+
+
+@dataclass(frozen=True)
+class PlanRun:
+    """What analysing a dataset would do. Writes nothing in it.
+
+    The dataset is *path*, or what the conversion job *after_job* makes. *run_on* is a saved connection's name or
+    ``this computer``. *replace* analyses wells again whose results are there and finished.
+    """
+
+    path: str | None = None
+    after_job: str | None = None
+    settings: RunSettings = field(default_factory=RunSettings)
+    run_on: str | None = None
+    replace: bool = False
+
+
+@dataclass(frozen=True)
+class StartRun:
+    """The plan's own inputs and the ``plan_id`` it answered with. ``approved`` is as in :class:`StartConversion`."""
+
+    plan_id: str
+    path: str | None = None
+    after_job: str | None = None
+    settings: RunSettings = field(default_factory=RunSettings)
+    run_on: str | None = None
+    replace: bool = False
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class ListRunTargets:
+    """Where a run can go: this computer, and the connections the person has saved."""
 
 
 @dataclass(frozen=True)
@@ -249,6 +390,56 @@ class PlateMapProposal:
 
 
 @dataclass(frozen=True)
+class RenameGroup:
+    name: str
+    new_name: str
+
+
+@dataclass(frozen=True)
+class SavedDefinitions:
+    """A dataset's saved groups and sample variables as its file holds them: ``save_groups``' ``before`` and ``after``.
+    ``None`` is a part the file does not have, or for the current group one it does not name. Meant to be passed back
+    unchanged, so a group is not typed further: a key this build does not know has to survive the round trip."""
+
+    dataset: str
+    groups: list[dict] | None
+    current_group_id: str | None
+    variables: dict | None
+
+
+@dataclass(frozen=True)
+class SaveGroups:
+    """Changes to the open dataset's saved groups and sample variables, all made or none.
+
+    Every name is a group as it stands before the request, so two groups can swap names. ``plate_map`` is
+    ``read_plate_map``'s ``proposal``. ``restore`` is an earlier answer's ``before`` and goes with nothing else.
+    """
+
+    add: list[Group] = field(default_factory=list)
+    replace: list[Group] = field(default_factory=list)
+    remove: list[str] = field(default_factory=list)
+    rename: list[RenameGroup] = field(default_factory=list)
+    remove_variables: list[str] = field(default_factory=list)
+    plate_map: PlateMapProposal | None = None
+    restore: SavedDefinitions | None = None
+
+
+@dataclass(frozen=True)
+class SavePlot:
+    """File a figure drawn earlier in Saved Plots. ``figure_id`` is the one the answer that drew it carried."""
+
+    figure_id: str
+    title: str
+
+
+@dataclass(frozen=True)
+class RemoveSavedPlot:
+    """``plot_id`` is one :class:`SavePlot` answered with. A plot the person saved is refused."""
+
+    plot_id: str
+
+
+@dataclass(frozen=True)
 class Shutdown:
     pass
 
@@ -263,20 +454,30 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
+    "draw_nanowells": DrawNanowells,
+    "test_nanowells": NanowellTest,
+    "nanowell_test_design": NanowellTestDesign,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
+    "list_run_targets": ListRunTargets,
+    "plan_run": PlanRun,
+    "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
+    "save_groups": SaveGroups,
+    "save_plot": SavePlot,
+    "remove_saved_plot": RemoveSavedPlot,
     "shutdown": Shutdown,
 }
 
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "read_plate_map",
-                                    "export_report"})
+ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "draw_nanowells",
+                                    "test_nanowells", "read_plate_map", "export_report", "save_groups", "save_plot",
+                                    "remove_saved_plot"})
 
 
 @dataclass(frozen=True)

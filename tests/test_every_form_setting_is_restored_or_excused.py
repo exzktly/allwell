@@ -57,12 +57,12 @@ NOT_RESTORED_BY_PINFO = {
 
 
 def _collected_keys() -> dict[str, str]:
-    """Every keyword `_collect_run_options` builds, mapped to its expression."""
-    tree = parse_source((_ROOT / "analyze/form.py"))
+    """Every keyword `run_options` builds (what `_collect_run_options` calls), mapped to its expression."""
+    tree = parse_source((_ROOT / "analyze/domain/run_options.py"))
     fn = next((n for n in ast.walk(tree)
                if isinstance(n, ast.FunctionDef)
-               and n.name == "_collect_run_options"), None)
-    assert fn is not None, "_collect_run_options is gone; this guard names a seam that no longer exists"
+               and n.name == "run_options"), None)
+    assert fn is not None, "run_options is gone; this guard names a seam that no longer exists"
     out: dict[str, str] = {}
     for n in ast.walk(fn):
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "dict":

@@ -36,7 +36,7 @@ from analyze.advanced_controls import (  # noqa: F401 — the choice and the tip
     ONLY_WELLS_TIP,
     SKIP_WELLS_TIP,
 )
-from analyze.domain.well_list import parse_well_list, well_scope_error
+from analyze.domain.well_list import well_scope_error
 from widgets.value_combo import ValueCombo
 
 
@@ -110,10 +110,3 @@ def build_well_scope_rows(form, sec: QWidget) -> None:
                               ("Force these wells", "_force_wells_edit", adv.FORCE_WELLS)):
         row = form._row(sec, label)
         setattr(form, attr, form._spec_control(row, spec, stretch=1))
-
-
-def well_scope_options(form) -> dict:
-    """The run options the three fields contribute."""
-    state = form._form_state
-    return {"only_wells": parse_well_list(state.only_wells), "skip_wells": parse_well_list(state.skip_wells),
-            "force_wells": parse_well_list(state.force_wells)}

@@ -88,6 +88,9 @@ except ImportError:  # pragma: no cover
 #: ``services.remote_runner._conda_env_selector``.
 DEFAULT_REMOTE_PYTHON = "~/miniforge3/envs/allwell/bin/python"
 
+#: The environment variable that names the ``remotes.toml`` to read in place of the app folder's own.
+CONFIG_ENV = "ALLWELL_REMOTES"
+
 #: Name of the conda env the bootstrap creates on a remote host.
 DEFAULT_CONDA_ENV = "allwell"
 
@@ -714,7 +717,7 @@ def default_config_path() -> Path:
     folder the first time this is asked (``%APPDATA%`` first, which is the one
     those versions preferred when both existed), so the user's hosts carry over.
     """
-    override = os.environ.get("ALLWELL_REMOTES")
+    override = os.environ.get(CONFIG_ENV)
     if override:
         return Path(override).expanduser()
     return adopt_legacy_file(

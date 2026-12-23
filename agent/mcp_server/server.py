@@ -26,24 +26,37 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
+from agent.protocol import METHODS, NanowellAt, PlotKind, Refused, ReplicateUnit, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. start_conversion
-writes files, and only after the person has approved it in their own client. export_report writes one PDF of the saved
-plots, and asks the person before it replaces an earlier one. No tool writes over raw image files.
+per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
+save_plot and remove_saved_plot change what All-Well has saved with the open dataset: its groups and sample variables, and
+its list of saved plots. export_report writes one PDF of the saved plots, and asks the person before it replaces an earlier
+one. start_conversion and start_run write files, and only after the person has approved it in their own client. No tool
+writes over raw image files, and none changes a dataset's gates or cutoffs.
 
-To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
-elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
+To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
+those names work elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a
 conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
 restarted or the open dataset changed: read them before you use the rest.
 
+On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
+draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
+nanowells at ring 21 or less with more than 5 starting cells; tell the person so, and lift that only when they ask for
+it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
+the control if the person has not said.
+
 To make a dataset from CZI files, call plan_conversion, put its needs_an_answer questions to the person, then call
-start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status."""
+start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status.
+
+To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
+plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
+can be planned while the conversion that makes its dataset is still going (after_job). A run that ends as "partial" did
+not measure everything: say what is missing before anything is concluded from it."""
 
 
 class Group(BaseModel):
@@ -53,6 +66,78 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+class RenameGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The group's name now.")
+    new_name: str = Field(description="The name it gets.")
+
+
+class PlateMapValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    number: float | None
+    wells: list[str]
+
+
+class PlateMapVariable(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    kind: Literal["text", "number"]
+    unit: str
+    values: list[PlateMapValue]
+
+
+class PlateMapProposal(BaseModel):
+    """The "proposal" of read_plate_map's answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    variables: list[PlateMapVariable]
+    groups: list[Group]
+
+
+class SavedDefinitions(BaseModel):
+    """The "before" of an earlier save_groups answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str
+    groups: list[dict[str, Any]] | None
+    current_group_id: str | None
+    variables: dict[str, Any] | None
+
+
+class NanowellCondition(BaseModel):
+    """One thing a nanowell must be."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: str = Field(description='What is tested, for example "ring", "n0" (starting cells), "n" (cell count) or "gate". '
+                                   "An unknown field is refused with the list.")
+    op: str = Field(description='"ge", "le", "eq", "between" or "outside" for a number, "yes" or "no" for a yes/no field, '
+                                '"in" or "not_in" for a list such as gates.')
+    a: float | None = Field(default=None, description="The number, or the lower of two.")
+    b: float | None = Field(default=None, description='The upper number, for "between" and "outside".')
+    values: list[str] = Field(default=[], description='The names, for "in" and "not_in".')
+    at: NanowellAt | None = Field(default=None, description="For a field measured at every timepoint, which one is read. "
+                                                            "Left out: the first timepoint.")
+    at_timepoint_h: float | None = Field(default=None, description='A timepoint in hours, instead of "at".')
+
+
+class NanowellRules(BaseModel):
+    """Which nanowells are used, beyond the base rules. Conditions here can only leave more out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conditions: list[NanowellCondition] = Field(default=[], description="Extra conditions. Empty adds none.")
+    match: Literal["all", "any"] = Field(default="all", description="Whether a nanowell must meet all of them, or any.")
+    lift_base_rules: bool = Field(default=False, description="Also use nanowells beyond ring 21 or with 5 or fewer starting "
+                                                             "cells. Only when the person asked for exactly that.")
 
 
 class ConversionSettings(BaseModel):
@@ -85,6 +170,48 @@ class ConversionSettings(BaseModel):
         default=None, description="When the source is one file: convert every CZI file beside it too, as one plate.")
 
 
+class RunSettings(BaseModel):
+    """What the person said about how to analyse the plate. Leave out the rest: it is read from the dataset, asked, or
+    All-Well's default, and the plan says which."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plate: Literal["ordinary", "nanowell"] | None = Field(
+        default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
+    nanowell_format: Literal["100um", "50um"] | None = Field(
+        default=None, description="Nanowell plates only: the size of the nanowells.")
+    segmentation_channel: str | None = Field(
+        default=None, description="The channel in which cells are found: usually a nuclear stain, or the phase image for a "
+                                  "nanowell plate.")
+    channels: list[str] | None = Field(
+        default=None, description="The channels to measure. Left out: every channel but the segmentation channel.")
+    segmentation_method: Literal["stardist_nuclei", "stardist_seeded_watershed_cell", "cellpose", "cellpose_labelfree",
+                                 "classical_threshold"] | None = Field(
+        default=None, description="How cells are found. A nanowell plate always uses its own.")
+    cytoplasm_channel: str | None = Field(
+        default=None, description="stardist_seeded_watershed_cell only: the channel that shows the whole cell.")
+    min_nucleus_area_px: int | None = Field(
+        default=None, description="stardist_seeded_watershed_cell only: smaller nuclei are ignored, in pixels.")
+    nucleus_diameter_um: float | None = Field(
+        default=None, description="classical_threshold only: the usual nucleus diameter in micrometres.")
+    cell_diameter_px: float | None = Field(
+        default=None, description="The Cellpose methods on an ordinary plate: the cell diameter in pixels.")
+    cell_diameter_um: float | None = Field(
+        default=None, description="Nanowell plates only: the cell diameter in micrometres.")
+    wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
+    z_handling: Literal["max", "mean", "best_focus"] | None = Field(
+        default=None, description="Z stacks only: measure the brightest value, the mean, or the sharpest plane.")
+    tile_grid: str | None = Field(
+        default=None, description="Asked for when a nanowell plate's acquisition record does not place its images: rows by "
+                                  'columns of images in a well, for example "5x5".')
+    scan_order: str | None = Field(
+        default=None, description='With tile_grid: the order they were taken in, for example "top-left-row-serpentine".')
+    tile_overlap_percent: float | None = Field(
+        default=None, description="With tile_grid: how much neighbouring images overlap.")
+    pixel_size_um: float | None = Field(
+        default=None, description="With tile_grid: the width of a pixel in micrometres.")
+
+
 class Approval(BaseModel):
     """What the person fills in when asked."""
 
@@ -95,6 +222,12 @@ class ReplaceReport(BaseModel):
     """What the person fills in when asked."""
 
     replace: bool = Field(description="Yes, write over this report.")
+
+
+class RunApproval(BaseModel):
+    """What the person fills in when asked about a run."""
+
+    run: bool = Field(description="Yes, run this analysis.")
 
 
 class Answer(BaseModel):
@@ -116,15 +249,37 @@ Folder = Annotated[str, Field(description="The absolute path of the folder.")]
 Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
 Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
 
+Metric = Annotated[str, Field(description='What is measured in each nanowell: "n" (cell count), "count_fc" (fold change of the '
+                                          'cell count from the first timepoint), "growth_rate", "brightness" (needs '
+                                          "channel) and others. An unknown name is refused with the dataset's list.")]
+NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
+At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Needed unless the metric is "
+                                               "one value per nanowell, such as growth_rate.")]
+First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
+                                                  "fold change is from. Left out: each well's earliest.")]
+Rules = Annotated[NanowellRules, Field(description="Conditions beyond the base rules, and whether to lift those.")]
 Source = Annotated[str, Field(description="The absolute path of a folder of CZI files, or of one CZI file.")]
 Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
                                                "cannot be a folder that holds the source files.")]
 Settings = Annotated[ConversionSettings, Field(description="How to convert. Leave out what the person has not said.")]
+Analyse = Annotated[RunSettings, Field(description="What the person said about the analysis. Leave out the rest.")]
+DatasetFolder = Annotated[str | None, Field(
+    description="The absolute path of the dataset folder: the one that holds the folder in. Leave out with after_job.")]
+AfterJob = Annotated[str | None, Field(
+    description="In place of path: the job_id of a conversion. The run waits for it and starts only if it ends whole.")]
+RunOn = Annotated[str | None, Field(
+    description='Where to run: "this computer", or a name list_run_targets gives. The person decides.')]
+Replace = Annotated[bool, Field(
+    description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
+                "asked for that.")]
 JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
                                  open_world_hint=False)
 STOPS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+#: Changes what the person saved, which can be put back.
+CHANGES_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+ADDS_TO_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
@@ -158,12 +313,16 @@ def _some(names: list[str], total: int | None = None) -> str:
     return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
 
 
+def _form(lines: list[str]) -> str:
+    """The lines a person reads. A name can hold a line break or worse, and none may start a line of its own."""
+    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+
+
 def approval_question(plan: dict) -> str:
     """What the person reads before a conversion starts, from the plan All-Well made and not from what an agent says.
 
     The same plan must give the same words: a newer client's answer is matched to its question, and one that had changed
-    would be asked again. So it carries nothing that moves by itself, such as the free space. A name can hold a line
-    break, and the agent chose the destination's, so none may start a line of its own.
+    would be asked again. So it carries nothing that moves by itself, such as the free space.
     """
     source, dest, would = plan["source"], plan["destination"], plan["would_write"]
     lines = ["An AI agent asks to convert CZI files into an All-Well dataset.", "",
@@ -183,21 +342,56 @@ def approval_question(plan: dict) -> str:
         lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
     lines += [f"Note: {text}" for text in plan["warnings"]]
     lines += ["", "The CZI files themselves are not changed."]
-    return _one_line_each(lines)
+    return _form(lines)
+
+
+def _place(run_on: dict) -> str:
+    if run_on["kind"] == "this computer":
+        return "this computer"
+    if run_on["kind"] == "ssh":
+        return f"{run_on['name']} (over ssh, host {run_on['host']})"
+    asks = [f"host {run_on['host']}", f"partition {run_on['partition'] or 'the cluster default'}"]
+    asks += [f"{run_on[key]} {word}" for key, word in (("gpus", "GPU(s)"), ("cpus", "CPUs")) if run_on[key]]
+    asks += [f"time limit {run_on['time_limit']}"] if run_on["time_limit"] else []
+    return f"{run_on['name']} (through Slurm: {', '.join(asks)})"
+
+
+def run_question(plan: dict) -> str:
+    """What the person reads before a run starts, under the same rules as :func:`approval_question`.
+
+    Wells whose results are lost are all named, however many there are."""
+    data, found, would = plan["dataset"], plan["found"], plan["would_do"]
+    settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **plan["settings"]["said"]}
+    nanowell, segment = settings.get("nanowell_format"), settings["nuclear_token"]
+    lines = ["An AI agent asks to run All-Well's analysis on a plate.", "",
+             f"Images: {data['input']}", f"Results go to: {data['output']}"]
+    if data["output_is_really"] != data["output"]:
+        lines.append(f"... which is really {data['output_is_really']}")
+    lines += [f"Runs on: {_place(plan['run_on'])}",
+              f"Plate: {f'nanowell array, {nanowell}' if nanowell else 'ordinary'}",
+              f"Cells are found in {segment}, by {settings['segmentation_method']}",
+              f"Channels measured: {', '.join(settings['fluor_tokens'])}",
+              f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
+    if plan["after_job"]:
+        lines.append(f"Starts when the conversion {plan['after_job']} has ended whole, and not otherwise")
+    if would["keeps_wells"]:
+        lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
+    replaced = would["replaces_wells"]
+    lines.append(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): {', '.join(replaced)}" if replaced else
+                 "Results that will be replaced: none")
+    lines += [f"Note: {text}" for text in plan["warnings"]]
+    lines += ["", "The raw images are only read."]
+    return _form(lines)
 
 
 def replace_question(plan: dict) -> str:
-    """What the person reads before an earlier report is written over. Like the other, it says only what cannot move."""
+    """What the person reads before an earlier report is written over. Like the others, it says only what cannot move."""
     there, plots = plan["would_replace"], plan["plots"]
-    return _one_line_each([
+    return _form([
         "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
         f"Written: {there['written_at']} ({_size(there['bytes'])})",
         f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}", "",
         "The dataset and its saved plots are not changed."])
-
-
-def _one_line_each(lines: list[str]) -> str:
-    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
 
 
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
@@ -206,7 +400,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def ask(method: str, **params) -> dict:
         try:
             for name in {"path", "source"} & params.keys():
-                params[name] = allowed.check(params[name])
+                if params[name] is not None:
+                    params[name] = allowed.check(params[name])
             if "destination" in params:
                 params["destination"] = allowed.check_new(params["destination"])
                 # The images go into this folder of it, which may be there already and be a link.
@@ -229,7 +424,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         if not isinstance(png, str) or not isinstance(result.get("drawn"), dict):
             raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
                             "is given. This is a defect in All-Well, not in the request.")
-        return said(result, ImageContent(type="image", data=png, mime_type="image/png"))
+        pictures = [png, *result.pop("more_png", [])]
+        return said(result, *(ImageContent(type="image", data=data, mime_type="image/png") for data in pictures))
 
     tools: dict[str, Tool] = {}
 
@@ -319,7 +515,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
         "drawn" states what is in the picture, read back after drawing: the groups with their wells, the timepoints, the
         replicate unit, the gates and cutoffs, and the values with their spread and n. Take numbers from "drawn", never
-        by eye from the picture. A setting the figure does not use is refused, not ignored. Needs an open dataset.
+        by eye from the picture. A setting the figure does not use is refused, not ignored. "figure_id" is what save_plot
+        takes to keep the figure with the dataset. Needs an open dataset.
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
@@ -366,6 +563,78 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                              outlines=outlines, max_px=max_px)
 
     @tool
+    async def draw_nanowells(
+        groups: Annotated[list[Group], Field(description="The groups to draw beside each other, each with its wells, in "
+                                                         "the order they should stand in.")],
+        metric: Metric,
+        channel: NanowellChannel = None,
+        timepoint_h: At = None,
+        first_timepoint_h: First = None,
+        axis: Annotated[Literal["wells", "time"], Field(
+            description='"wells": the wells of each group beside each other at one timepoint. "time": every timepoint, one '
+                        "panel per group.")] = "wells",
+        style: Annotated[Literal["beeswarm", "violin", "histogram"], Field(
+            description="Beeswarm draws one dot per nanowell.")] = "beeswarm",
+        responding_above: Annotated[float | None, Field(
+            description="Also give the fraction of nanowells above this value of the metric.")] = None,
+        rules: Rules = NanowellRules(),
+        dpi: Annotated[int, Field(description="Resolution of the picture. 100 is enough to read it.")] = 100,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Draw the nanowells of each group, well by well, in one metric: a beeswarm unless asked otherwise.
+
+        "drawn" gives each well's n, median, quartiles, minimum and maximum, each group's value over its wells, the rules
+        that chose the nanowells, and how many each well kept and left out. Take numbers from it, not from the picture.
+        "figure_id" is what save_plot takes.
+        Needs an open dataset that was measured as a nanowell plate.
+        """
+        return await picture("draw_nanowells", groups=[g.model_dump() for g in groups], metric=metric, channel=channel,
+                             timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h, axis=axis, style=style,
+                             responding_above=responding_above, rules=rules.model_dump(), dpi=dpi)
+
+    @tool
+    async def test_nanowells(
+        groups: Annotated[list[Group], Field(description="The control group and one or more treatment groups, each with its "
+                                                         "wells.")],
+        control: Annotated[str, Field(description="The name of the group that is the control. Ask the person if they have "
+                                                  "not said; never guess it.")],
+        metric: Metric,
+        channel: NanowellChannel = None,
+        timepoint_h: At = None,
+        first_timepoint_h: First = None,
+        direction: Annotated[Literal["higher", "lower"], Field(
+            description="Whether a responding nanowell has a higher or a lower value than the control's.")] = "higher",
+        donor: Annotated[str | None, Field(description='The sample variable that says which donor a well is from, or "none" '
+                                                       "for no split. Left out: the variable named Donor, if there is one.")
+                         ] = None,
+        rules: Rules = NanowellRules(),
+        dpi: Annotated[int, Field(description="Resolution of the pictures. 110 is enough to read them.")] = 110,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """The nanowell exceedance test (Rare responders): do more of a treatment's nanowells pass the control's cutoff?
+
+        The wells are the replicates. "verdicts" gives each treatment's verdict in All-Well's words; report it as it is.
+        "cannot be decided with these wells" is neither a yes nor a no: there are too few wells, whatever the p-value.
+        "treatments" holds the counts past the cutoff per well, p, q, the p from relabeling the wells with the lowest it
+        could be, the supporting tests and the caveats. The figure comes as several pictures, and save_plot
+        keeps them as one figure by its "figure_id". Needs an open nanowell dataset.
+        """
+        return await picture("test_nanowells", groups=[g.model_dump() for g in groups], control=control, metric=metric,
+                             channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
+                             direction=direction, donor=donor, rules=rules.model_dump(), dpi=dpi)
+
+    @tool
+    async def nanowell_test_design(
+        control_wells: Annotated[int, Field(description="How many control wells there are.")],
+        treatment_wells: Annotated[list[int], Field(description="How many wells each treatment group has, one number per "
+                                                                "group.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Say whether test_nanowells could detect anything with these numbers of wells, before running it.
+
+        One treatment needs about 4 control and 3 treated wells. When "possible" is false the test can still be run and its
+        figures drawn, but it cannot find responders however many there are: tell the person first. Needs no open dataset.
+        """
+        return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
+
+    @tool
     async def plan_conversion(source: Source, destination: Destination,
                               settings: Settings = ConversionSettings()) -> Annotated[CallToolResult, Answer]:
         """Work out what converting CZI files into an All-Well dataset would do. Writes no dataset.
@@ -379,13 +648,21 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("plan_conversion", source=source, destination=destination,
                               settings=settings.model_dump()))
 
-    async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
-                             settings: ConversionSettings) -> Elicit[Approval]:
+    def must_be_able_to_ask(ctx: Context, by_hand: str) -> None:
         if not can_ask(ctx):
             raise ToolError(
-                "Nothing was started. Converting files needs the person's approval, and this client has no way to ask "
-                "them (it does not support MCP elicitation). Use a client that does, or ask the person to convert the "
-                "files in All-Well themselves: Datasets, Convert CZI. Telling this tool that they agreed does not help.")
+                "Nothing was started. This needs the person's approval, and this client has no way to ask them (it does "
+                f"not support MCP elicitation). Use a client that does, or ask the person to {by_hand}. Telling this tool "
+                "that they agreed does not help.")
+
+    def must_be_approved(approval: ElicitationResult, answer: str, what: str) -> None:
+        if not (isinstance(approval, AcceptedElicitation) and getattr(approval.data, answer)):
+            raise ToolError(f"Nothing was started: the person did not approve this {what}. Ask them what they want "
+                            "changed before you try again.")
+
+    async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
+                             settings: ConversionSettings) -> Elicit[Approval]:
+        must_be_able_to_ask(ctx, "convert the files in All-Well themselves: Datasets, Convert CZI")
         plan = await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
                          settings=settings.model_dump(), approved=False)
         return Elicit(approval_question(plan), Approval)
@@ -403,9 +680,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         itself and continues if this connection ends: the answer carries a job_id for job_status. CZI files are never
         changed.
         """
-        if not (isinstance(approval, AcceptedElicitation) and approval.data.convert):
-            raise ToolError("Nothing was started: the person did not approve this conversion. Ask them what they want "
-                            "changed before you try again.")
+        must_be_approved(approval, "convert", "conversion")
         return said(await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
                               settings=settings.model_dump(), approved=True))
 
@@ -423,12 +698,78 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             raise ToolError(f"Job {job_id} is not one this server may use. {exc}") from exc
         return status
 
+    async def ask_of_run(method: str, **params) -> dict:
+        """A question about a run, once every folder it touches is one this server may use."""
+        if params["after_job"] is not None:
+            await job(params["after_job"])
+        plan = await ask(method, **params)
+        try:
+            # Both folders lie in the one that was named, and either can be a link.
+            allowed.check_new(plan["dataset"]["input"])
+            allowed.check_new(plan["dataset"]["output"])
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
+        return plan
+
+    @tool
+    async def list_run_targets() -> Annotated[CallToolResult, Answer]:
+        """List where an analysis can run: this computer, and each connection the person has saved in All-Well.
+
+        Each has its name, what it is (ssh, or slurm with its partition and what is asked of it) and its host. Connections
+        are made by the person in All-Well. Never ask for a password or a key.
+        """
+        return said(await ask("list_run_targets"))
+
+    @tool
+    async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
+                       run_on: RunOn = None, replace: Replace = False) -> Annotated[CallToolResult, Answer]:
+        """Work out what analysing a plate would do. Writes nothing in the dataset.
+
+        The answer lists the wells, timepoints and channels found; every setting in force under "said",
+        "read_from_the_dataset" or "app_defaults", with those that are blank left to All-Well; where it would run; which
+        wells it would run, leave alone, and whose results it would replace; and every warning. If needs_an_answer is not
+        empty, put each question to the person and call this again with the settings it names; do not answer for them,
+        because a wrong answer measures the wrong thing without an error. Otherwise plan_id is what start_run takes. A run
+        always covers every timepoint.
+        """
+        return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
+                                     run_on=run_on, replace=replace))
+
+    async def ask_about_the_run(ctx: Context, plan_id: str, path: str | None, after_job: str | None,
+                                settings: RunSettings, run_on: str | None, replace: bool) -> Elicit[RunApproval]:
+        must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
+        plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
+                                settings=settings.model_dump(), replace=replace, approved=False)
+        return Elicit(run_question(plan), RunApproval)
+
+    async def start_run(
+        plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
+        path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
+        replace: Replace = False, *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Analyse a plate, as plan_run planned it. Writes results beside the images.
+
+        The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
+        wells and every well whose results would be replaced. Only that answer counts: telling this tool that they agreed
+        is not approval. It is refused if anything is no longer what was planned, and if a saved connection needs the
+        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status.
+        Raw images are only read.
+        """
+        must_be_approved(approval, "run", "run")
+        return said(await ask("start_run", plan_id=plan_id, path=path, after_job=after_job, settings=settings.model_dump(),
+                              run_on=run_on, replace=replace, approved=True))
+
+    start_run.__annotations__["approval"] = Annotated[ElicitationResult[RunApproval], Resolve(ask_about_the_run)]
+    tool(start_run, STARTS_WRITING)
+
     @tool
     async def job_status(job_id: JobId) -> Annotated[CallToolResult, Answer]:
         """Say how a job is going: its state, how much is done, and the last lines of its log.
 
         "done" comes with the result, which names the folder to use next and states under "shortfall" anything that is
-        missing; tell the person about a shortfall. "failed" comes with the error. "died" means the job's process ended
+        missing; tell the person about a shortfall. "partial" is an analysis that measured less than it was asked to:
+        its result names partial_wells and failed_wells and counts the error records, which run_errors explains. "failed"
+        comes with the error. "died" means the job's process ended
         without saying how it went. For any of those that did not finish, what_next says how to go on. A long job takes
         minutes to hours, so wait between calls.
         """
@@ -511,6 +852,65 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     export_report.__annotations__["approval"] = Annotated[ElicitationResult[ReplaceReport], Resolve(ask_before_replacing)]
     tool(export_report, STARTS_WRITING)
+
+    async def save_groups(
+        add: Annotated[list[Group], Field(description="Groups to add. A well is in one group, so none of their wells may be "
+                                                      "in another.")] = [],
+        replace: Annotated[list[Group], Field(description="Saved groups, by name, that get these wells instead. Name, "
+                                                          "color and place in the list stay.")] = [],
+        remove: Annotated[list[str], Field(description="Names of saved groups to take away.")] = [],
+        rename: Annotated[list[RenameGroup], Field(description="Saved groups to give another name.")] = [],
+        remove_variables: Annotated[list[str], Field(description="Names of sample variables to take away, with the value "
+                                                                 "each well has.")] = [],
+        plate_map: Annotated[PlateMapProposal | None, Field(
+            description="The \"proposal\" of read_plate_map's answer, unchanged: its sample variables and groups are "
+                        "added.")] = None,
+        restore: Annotated[SavedDefinitions | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: puts the groups and variables back as they were. "
+                        "With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Change the groups and sample variables saved with the open dataset. All of a request is saved, or none of it.
+
+        This writes to the dataset, and the person sees the result in All-Well. Do it when they asked for groups; before
+        replacing, renaming or removing groups they made, tell them which. "changes" states what is different now, and
+        "before" what was there: keep it, since passing it back as restore undoes the change exactly. A map's wells that
+        the dataset does not have are left out of its groups and listed in "wells_only_in_map". "still_named_elsewhere"
+        lists other saved settings that use a name no group has any more. Results, gates and cutoffs are not touched.
+        """
+        return said(await ask("save_groups", add=[g.model_dump() for g in add], replace=[g.model_dump() for g in replace],
+                              remove=remove, rename=[r.model_dump() for r in rename], remove_variables=remove_variables,
+                              plate_map=plate_map.model_dump() if plate_map else None,
+                              restore=restore.model_dump() if restore else None))
+
+    tool(save_groups, CHANGES_SAVED)
+
+    async def save_plot(
+        figure_id: Annotated[str, Field(description="The figure_id of the answer that drew the figure. The last few are "
+                                                    "kept while the dataset stays open.")],
+        title: Annotated[str, Field(description="The title the person will see. Say what the figure shows: the channel, the "
+                                                "measure and what is compared.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Add a figure you drew to the open dataset's Saved Plots, where the person and All-Well's reports find it.
+
+        This writes to the dataset and replaces nothing. "description" is what All-Well writes under the figure, made from
+        what is in it. "saved_as" is "plot" when All-Well redraws the same figure from its settings, which was checked, and
+        "picture" when it cannot: then the picture is kept as drawn, and "saved_as_picture_because" gives the reason.
+        """
+        return said(await ask("save_plot", figure_id=figure_id, title=title))
+
+    tool(save_plot, ADDS_TO_SAVED)
+
+    async def remove_saved_plot(
+        plot_id: Annotated[str, Field(description="The plot_id save_plot answered with, or the id of one that "
+                                                  "open_dataset marks saved_by_agent.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Take a plot that an agent saved out of the open dataset's Saved Plots, with its pictures. It cannot be undone.
+
+        A plot the person saved is refused: only they can remove it, in All-Well.
+        """
+        return said(await ask("remove_saved_plot", plot_id=plot_id))
+
+    tool(remove_saved_plot, CHANGES_SAVED)
 
     return tools
 

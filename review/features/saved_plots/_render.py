@@ -74,7 +74,7 @@ def render_saved_plot(ctx, rec) -> RenderedPlot:
     if service is not None:
         return render_with_service(ctx, rec, service)
     store = get_store(ctx)
-    card = _card_for_tab(ctx, ctx.runtime.saved_plots.cards_by_tab or {}, rec.tab)
+    card = _card_for_tab(ctx, ctx.runtime.saved_plots.cards_by_tab or {}, rec.tab, rec.params)
     if card is None or not hasattr(card, "captureVectorSvg"):
         return RenderedPlot(reason=f"the {rec.tab or 'originating'} tab draws no "
                                    f"chart that can be redrawn")

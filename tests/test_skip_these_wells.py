@@ -161,7 +161,8 @@ def test_the_field_is_on_the_run_scope_section_and_reaches_the_run_options(qapp)
 
     from analyze.form_chrome import AnalyzeFormChromeMixin
     from analyze.form_controls import make_form_binder
-    from analyze.well_scope import AnalyzeRunScopeMixin, build_well_scope_rows, well_scope_options
+    from analyze.domain.run_options import well_scope_options
+    from analyze.well_scope import AnalyzeRunScopeMixin, build_well_scope_rows
 
     rows: list[str] = []
 
@@ -182,4 +183,4 @@ def test_the_field_is_on_the_run_scope_section_and_reaches_the_run_options(qapp)
     build_well_scope_rows(form, sec)
     assert "Skip these wells" in rows
     form._skip_wells_edit.setText("B2, c03")
-    assert well_scope_options(form)["skip_wells"] == ["B2", "c03"]
+    assert well_scope_options(form._form_state)["skip_wells"] == ["B2", "c03"]

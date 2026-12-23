@@ -1828,6 +1828,7 @@ allwell/
 │                                  run in different environments; every param is checked, an unknown key refused
 │   ├── jobs.py                 ← long work as a process of its own that outlives the worker: start, status, stop,
 │   │                              all of it files in one folder (§6c, *Jobs*)
+│   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
@@ -1838,10 +1839,13 @@ allwell/
 │   │                              responsibility callers can see (§6.1)
 │   ├── tab.py                  ← the pane itself — AnalyzeTab, assembled from the mixins below
 │   ├── form.py                 ← form builders + _collect_run_options
+│   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
+│   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── form_chrome.py          ← form chrome (sections, rows, entries, ⓘ markers)
 │   ├── domain/                 ← the pane's Qt-free half: nothing here imports PySide6,
 │   │   │                          so it is testable without building a window
 │   │   ├── fields.py           ← entry-boundary numeric validation + the field tables
+│   │   ├── run_options.py      ← the run's options from the form's state, for the form and for an agent's run
 │   │   ├── input.py            ← run-dir resolver, OME-TIFF redirect, channel rows,
 │   │   │                          browse-time folder scan, and the input readout
 │   │   │                          (_refresh_output) the scan and a pending input feed
@@ -2618,6 +2622,8 @@ review/
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
+│   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
+│   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
@@ -2771,7 +2777,9 @@ review/
 │   │                 rare_exceedance_compute.py, rare_hc_compute.py,
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
-│   │                 rare_design_compute.py, rare_donor_compute.py,
+│   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
+│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_keep.py ← an AI agent's
+│   │                 nanowell figure and Rare responders test
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
 │   │                 Rare responders test that runs it; z_bar_compute.py and
@@ -2915,7 +2923,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `export_report.py`), each a service with no tab, state or controller behind it.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -4988,7 +4996,9 @@ under the offscreen platform, loads the dataset, and replays each record through
 the `saved_plots.render` service (`features/saved_plots/_render.py`): restore the
 record onto its tab, finish the gating pass on this thread, capture the figure
 in publication mode — the replay the PowerPoint export's vector repair already
-performs. Measured before choosing this route: construction and load of the mini
+performs. The card is the one `cards_by_tab` holds for the tab, except on a tab that draws on several: Scatter Plot has
+one for its per-cell page and one for its per-group page, and its `scatter_plot.card_for_view` service names the one the
+record's view was drawn on. Measured before choosing this route: construction and load of the mini
 dataset take about 7 s and 400 MB, no window is shown and no modal is raised.
 The alternative — a widget-free context driving collectors and renderers —
 would need Batch Export's orchestration lifted out of its panels first and
@@ -5085,8 +5095,8 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   registry needs no Qt, so `hello` comes before the app exists and `ReviewApp` is built by the first request that needs
   it. The methods that name no service (planning and starting a conversion, jobs) never touch `Worker.app`, so no window
   is built and no Qt loaded for them. A question about the open dataset is therefore one module in `review/features/agent/`, one service on the `Agent`
-  descriptor and one line here. A service in `WITHOUT_A_DATASET` is
-  also answered with none open: it is given `None` for its context, straight from the registry, and no app is built for it. `Refused` is the caller's to fix and becomes `refused`; anything else becomes `failed`
+  descriptor and one line here. A service in `WITHOUT_A_DATASET` is also answered with none open: it is given `None` for
+  its context, straight from the registry, and no app is built for it. `Refused` is the caller's to fix and becomes `refused`; anything else becomes `failed`
   with the exception's type and message, its traceback goes to standard error, and the worker goes on.
 - **The streams.** `claim_streams` keeps the real input and output for the protocol before the app is imported, points
   descriptor 1 at standard error and descriptor 0 at nothing: a print from Python or C++ cannot land in a reply, and a
@@ -5097,10 +5107,11 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   `idle_memory.busy`, `progress_jobs.frames_busy` and every background read are done. A pass that failed
   (`GatingWorker.error`) fails the open, since the rows would then be ungated under a description naming the gates. It
   also carries out Qt's deferred deletions, which wait for an event loop that never starts.
-- **Nothing is written.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
+- **Nothing is written but what a request asks to save.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
   another dataset has opened; during an open both are held, because the load saves the outgoing dataset's view. Pending
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
-  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added.
+  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added. `save_groups`,
+  `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below).
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
   metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
@@ -5222,7 +5233,7 @@ spread, and `n` is the number of replicates with a value, not of wells named. `v
 
 **A channel with no saved ON cutoff is drawn with none.** The app starts a readout channel at 50, which is the app's
 choice and not the dataset's, so a mean over "cells above 50" would be stated under a rule nobody set.
-`CellGatingState.starting_cutoffs`, false only while an agent's figure is drawn, makes
+`CellGatingState.starting_cutoffs`, false only while an agent's figure is drawn or a saved one is replayed, makes
 `channel_state_controller.get_thresh_frac_on` answer minus infinity for such a channel and `on_cut_not_set` true: the
 mean is over every included cell, and Fraction and Events are blank on the figure and `null` in the answer. The figure
 can therefore differ from the same tab opened by a person. A cutoff typed as exactly the starting value is not written
@@ -5232,8 +5243,102 @@ lists, so finding a cutoff there proves nothing. `describe` answers from it too,
 number apart, as `app_starts_at`.
 
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
-filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. Scatter Plot's picture is
-taken from `_scatter_card`: `cards_by_tab` holds one card per tab, and that tab's is the per-group one.
+filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. The request only names the
+plate layout, and `controller.active_layout` makes it when the list has none of that name, so a record of the figure
+replays on any dataset. Scatter Plot has two cards, and the request draws on the per-cell one, `_scatter_card`.
+
+The answer carries a `figure_id`. The figure is kept in the worker (`_figures.keep`, the last `MAX_FIGURES` of the load that
+is open) with the 300-dpi picture and the vector of the replay, its record's parameters and gates, a description, and the
+check that its record still draws it. A request of another kind that draws hands its figure to the same function.
+
+#### What an agent saves (`features/agent/save_groups.py`, `save_plot.py`)
+
+**The one opening in the suspension.** `persistence/checked_update.replace_blocks` changes named top-level keys of one JSON
+file: it flushes the pending saves first, so that they meet the suspension, lets that one file through
+(`_io.writes_allowed`), and writes with `_io.update_json_atomic`. Every other key is kept as the file has it. The caller
+passes what it read of each block, and one that holds something else by now is `ChangedUnderneath`, which becomes a
+refusal. For groups and variables that is `SelectionState.blocks_read`, set by the two loaders. The other direction cannot
+be seen: a window that has the same dataset open holds its own copy, shows nothing of the agent's until the dataset is
+opened again, and writes its copy over the agent's with the next change of that kind made in it. Every answer says so.
+
+**`agent.save_groups`** adds, replaces, removes and renames groups by name, removes variables, and takes a
+`PlateMapProposal` as `read_plate_map` answered it. A request is made whole or refused. Names mean the groups before the
+request, so two can swap. `selections` and `current_id` of the `sample_definitions` block change, and the `variables`
+block; well labels, notes and plate selections in the same block do not. A replaced or renamed group keeps its id, colour,
+hidden state and place. A new one has `source: "agent"`, and one from a map is marked `name_is_verbatim`, as its name is a
+value. The app moves a well out of its old group when it joins another; here that is a refusal naming the group, because
+it would change a group nobody named. A map's wells that the dataset lacks are left out of its groups and listed, and
+stay in its variables.
+`before` and `after` are both parts as the file holds them (`agent.protocol.SavedDefinitions`), and `before` passed back
+as `restore` gives the same bytes. The person's line order, fold-change control and other settings of `persistence.json`
+name groups by name and are not changed: `still_named_elsewhere` lists those left with a name no group has. After the write the
+app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+
+**`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
+inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
+deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
+`panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
+kinds `draw_plot` draws pass. Three things a record of the person's does not state are stated in an agent's:
+
+- `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
+  it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
+  next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
+- `params["observations"]` and `params["pool_replicates"]`, which every plot reads and no view snapshot holds for it
+  (`view_state._restore_what_a_member_is`).
+
+The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, not by
+`build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes
+only a plot with that mark. Both change the `saved_plots` section and nothing else of `persistence.json`; the pictures of
+a record that was refused are deleted.
+
+`tests/test_agent_save_groups.py` holds the groups against a person's file; `test_agent_save_plot_app.py` (slow lane)
+replays every kind, gated and not, under a busy saved view; `test_agent_saves_app.py` (slow lane) goes through the worker,
+a second worker and the report, whose pictures are the saved ones byte for byte.
+
+#### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
+
+`agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
+group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
+NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. `nanowell_test_design` answers from
+the numbers of wells alone whether that verdict could be "detected" (`rare_reach_compute`); it needs no dataset, so
+`allwell_agent.METHODS_HERE` holds it as a function, which asks the `nanowell.test_design` service. The modules are in the
+Nanowells package, whose internals they use throughout, and their services are on its descriptor, so a build without the page
+does not offer them.
+
+**Nothing of the page is touched.** `_agent_data.read_plate` reads the request's wells with the page's own calls
+(`load_nanowell_data`, `gate_tally`, `site_metrics`) on the calling thread, and `controller.draw_view` draws on a figure made
+for the request, with every setting an argument. The page's setters are never called: they accept values the page does not
+offer. Its worker thread and its store of rare-responder results are not used either: the test gets a store of its own and a
+`request` that computes at once, so no answer can be an earlier request's. Everything the request names is checked against
+the page's own lists first (`available_metrics`, `field_choices`, `ops_for`, the dataset's timepoints), because the page
+replaces what it does not have by something it has.
+
+**Which nanowells.** Three sets of rules are judged one by one (`subset_compute.decisions`, 1 in, 0 out, NaN no value) and
+joined with "all" (`combined`): the base rules (`subset_compute.DEFAULT`), the dataset's active subset when it is another one,
+and the request's. Joined as one list, an "any" subset would let ring 30 in. The rows that pass the added rules go to
+`draw_view`, which applies the base rules itself, so the figure carries its own sentence about them. Only
+`rules.lift_base_rules` lifts the base rules; the answer's first note, the test's first warning and the figure then say so.
+A page set to *All nanowells* lifts nothing. Every answer has, per group and well, how many nanowells were kept, left out and
+without a value for a rule.
+
+**The page's other controls.** Metric, Channel, Timepoint, Baseline (`first_timepoint_h`), Responding above, Show (`style`),
+control, direction and Donor are fields of the requests. Moving average, Baseline window and Fixed cohort are off, and wells
+excluded on the page are used when the request names them; `page_settings` says so, and `saved_page_settings_not_applied`
+lists what the page has saved that would have made another figure.
+
+**What is read back.** The figure's model must have the metric, axis, timepoint, first timepoint, groups, wells and number of
+values per well that were asked for. The test's result carries no metric or timepoint, so the values it tested are compared
+with the kept nanowells' own. A group with nothing to show is refused; a well with nothing is named in `notes`.
+
+**The test's figure is taller than a page**, so the answer has it in pictures of at most 10 inches (`png`, then `more_png`,
+which the MCP server sends as further images), cut only between tests and above a row of comparisons (`_segments`, from the
+gids `_rare_render` gives its blocks and captions). `drawn["pictures"]` says what each shows.
+
+**Both figures can be saved** (`_agent_keep.keep_figure`): the answer's `figure_id` is what `save_plot` takes. The figure is
+kept whole, at 300 dpi and as a vector with its text as text, and filed as its picture (`panel_only`), since the page's own
+record holds neither the request's groups nor two sets of rules at once and so could not draw it again. The PDF report cuts
+the test's figure between its sections, as it does the page's. The description is written from `drawn`: the verdicts, the
+groups and wells, how many nanowells were used, the rules, and hours with the time correction beside them.
 
 #### The saved plots as a PDF, for an agent (`features/agent/export_report.py`)
 
@@ -10087,7 +10192,8 @@ would deadlock the window.
 The split follows the pane's three jobs. *Gathering* what a run is launched with
 is `analyze.form.AnalyzeTabFormMixin`: anything that reads the form's
 widgets lives with the widgets, so `_collect_run_options` and the well-field
-validators are there, and the entry-boundary numeric validation is beside them
+validators are there (what the options are, given the form's state, is
+`analyze/domain/run_options.py`, which an agent's run calls too), and the entry-boundary numeric validation is beside them
 in `analyze/domain/fields.py` (`_numeric_option_errors` and the field tables it
 reads). *Driving* the run is the tab plus `analyze.run_spec` / `analyze.suspend`.
 
@@ -15523,7 +15629,7 @@ directly below Segmentation) holds the plate format, the array geometry (*Hexago
 from the image*, which sends `--nanowell_geometry infer`; `GEOMETRY_CHOICES` in `domain/nanowell_fields.py`), the
 margin, the square's edge angle and the occlusion and
 clipping thresholds; a blank number sends no flag and the pipeline's default applies. **The Image correction section is hidden in nanowell mode** (`qc_section._hide_corrections_for_nanowells`) and
-sends no correction (`_correction_options`); the pipeline also builds no model and plans no blank for a nanowell run
+sends no correction (`correction_options`); the pipeline also builds no model and plans no blank for a nanowell run
 given one on the command line (`pipeline.empty_well.corrections_built`, read by `process_microscopy`'s model builds
 and by `plan_blank_groups`): a nanowell well goes to `nanowell_task.run_zip_task`, which reads neither. **The count's own settings sit
 with segmentation**: the cell count is its own Cellpose call with its own model, input and cell size, and reads none
@@ -17126,6 +17232,10 @@ nanowells treated as independent. The modules, in the order the analysis runs th
   Criticism and the shape test are computed independently (`_run_hc`, `_run_ad`, each with its own `_permute`), so
   an HC undefined for every labeling leaves the shape test's p standing, and `rare_export_compute.caveats` reads
   each test's own permutation floor rather than HC's for both.
+* `rare_reach_compute` — whether "detected" is possible at all with given numbers of wells, before a test is run: it
+  hands `_bh_by_family` and `interpret` the best result the design allows (a vanishing regression p, relabeling at its
+  floor), once with every treatment responding and once with only one. The rule for how many wells allow a group test and
+  the regression is `rare_report_compute.design_allows`, which `_run_unit` reads too.
 * `rare_donor_compute` — which donor each group belongs to and which control each donor's groups are tested
   against (`plan`): the donor is a sample variable (`resolve`: the band's choice, else `default_donor`, the variable
   named *Donor*), each group takes the one value its wells share (`sample_variables.roll_up`), the chosen control
@@ -27216,8 +27326,11 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
-`.aw_parquet` cache the app adds. `start_conversion` writes, after the person's approval, and is marked destructive;
-`stop_job` and `export_report` are marked as neither read-only nor destructive.
+`.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
+destructive; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
+destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
+three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
+`export_report` is marked destructive because it can replace an earlier report, and asks only then.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
@@ -27227,13 +27340,15 @@ own environment. Every tool that reads a dataset is read-only: no file of it is 
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
   exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
   for a folder that need not exist yet: a link on the way is followed even when it leads to nothing. A conversion's
-  destination is checked with it, and so is the `in` folder inside, where the images go. A job whose folder lies outside
+  destination is checked with it, and so is the `in` folder inside, where the images go. A run's `in` and `out` are checked
+  with it from the worker's answer, which is withheld if either leads outside. A job whose folder lies outside
   is not answered for: the state folder is shared by every server the person runs.
-- **Approval (`ask_the_person`).** `start_conversion` has a parameter the SDK fills in with `Resolve`, which appears in no
+- **Approval (`ask_the_person`, `ask_about_the_run`).** Each of the two starts has a parameter the SDK fills in with `Resolve`, which appears in no
   schema. Its function asks the worker for an unapproved start, which makes every check and answers with the plan, writes
-  the question from that plan (`approval_question`) and returns it as an `Elicit`. The tool goes on only if the person
-  accepted *and* ticked `convert`. A client that declares no form elicitation is refused before that, with what to do
-  instead. The protocol's `StartConversion.approved` is offered by no tool, so an agent has no argument that claims
+  the question from that plan (`approval_question`, `run_question`) and returns it as an `Elicit`. The tool goes on only if
+  the person accepted *and* ticked the form's one box. A run's question names its folders, where it runs (host, partition,
+  what is asked of it) and, however many there are, every well under `RESULTS THAT WILL BE REPLACED`. A client that declares no form elicitation is refused before that, with what to do
+  instead. The protocol's `approved` is offered by no tool, so an agent has no argument that claims
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
   question, so the question holds nothing that changes by itself, such as free space. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
@@ -27242,7 +27357,7 @@ own environment. Every tool that reads a dataset is read-only: no file of it is 
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model.
 - **Answers** are passed through as the worker gave them, as structured content and as the same JSON in text. The output
-  models declare only `drawn` (for the two tools with a picture) and `server_notices`, and allow anything else. `png` is
+  models declare only `drawn` (for the tools with a picture) and `server_notices`, and allow anything else. `png` is
   taken out of a picture's answer and sent as an image; an answer missing it, or missing `drawn`, is an error.
 - **The manual** is over a megabyte, so `allwell://manual` lists its headings and `allwell://manual/{section}` is the
   text under one.
@@ -27251,7 +27366,7 @@ own environment. Every tool that reads a dataset is read-only: no file of it is 
 
 | What happens | How it ends |
 |---|---|
-| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening) | The worker is killed and the request reported |
+| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening, and planning or starting a run) | The worker is killed and the request reported |
 | The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
 | A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
 | The worker is found gone between requests | A new one is started and the request is answered |
@@ -27283,15 +27398,18 @@ somebody asked), `result.json` (how it ended). The state is worked out from them
 |---|---|
 | `starting` | `process.json` is not there yet, for up to `START_LIMIT_S` |
 | `running`, `stopping` | the process is there; `stopping` once `stop` exists |
-| `done`, `failed`, `stopped` | as `result.json` says; `done` has `result`, `failed` has `error` |
+| `done`, `partial`, `failed`, `stopped` | as `result.json` says: `done` has `result`; `partial` went to its end and made less than it was asked for; the other three have `error`, and `result` when there is something to state |
 | `died` | no result, and the process is gone: killed, crashed, or the computer restarted |
 
 A process is "there" when its id is in use, by the process that started when the record says, and it is not a zombie
 (`util.process_identity.still_running`): a number the system has given to another program is neither the job nor killed.
 The process is looked for before the result is read, since a job that ends between the two would otherwise read as
-`died`. `failed`, `stopped` and `died` carry `what_next`.
+`died`. All but `done` carry `what_next`. A kind of job ends in one of the three by raising `job_process.Short`, `Failed` or
+`Stopped`, with the message and the result.
 
-One job at a time may write in a folder, above it or below it; a second is refused, naming the first. `stop_job` writes
+One job at a time may write in a folder, above it or below it; a second is refused, naming the first, unless it was
+started to follow that one (`after`) and waits for it (`jobs.wait_for`). `makes`, given by a conversion, states what its
+folder will hold, so that a run can be planned before it does. `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
 ended jobs are kept.
 
@@ -27321,7 +27439,53 @@ as `review/features/agent/` is Review's.
   dataset is whole, else what is missing, unreadable or short, wells converted earlier included.
 - **The size** counts the pixels as stored, uncompressed, with each channel's own kept planes.
 
-**Tests.** `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
+### Running the analysis (`analyze/agent_run.py`)
+
+`list_run_targets`, `plan_run` and `start_run` are the Analyze page's own run without the page: the form's options, a
+`RunSpec` of them, and `PipelineRunner`, on this computer or on a saved connection. The rules of a conversion's plan (asked
+and not guessed, an id that is a digest, everything worked out again at the start and in the job) are the same code,
+`agent/plans.py`.
+
+- **Settings (`agent_run_settings.py`).** A fresh `AnalyzeFormState` with the form's defaults is filled in from what the
+  person said and what the dataset records, and `analyze.domain.run_options.run_options` makes the options of it, the
+  function the form's `_collect_run_options` calls. `tests/test_agent_run_settings.py` fills a real `AnalyzeTab` with the
+  same values and holds the two specs and the two command lines equal. Nothing is read from `QSettings` or another
+  dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults`; one that has no
+  effect with the chosen method is left out, and one the person gave that would have none is refused.
+- **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
+  answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
+  them, with the pixel size; and where to run, when a connection is saved. A nanowell plate finds cells on its phase
+  channel and measures every other one. The pipeline has no choice of timepoints, so a run covers all of them.
+- **Results.** A well is *kept* when both the pipeline's skip rule and `remote_finished_wells.finished_here` call it
+  finished under these settings (for a remote run the second, with the host's own arguments). Every other well that has
+  output is named as *replaced* and, on this computer, forced, so that what is named is what is done. `replace` forces all.
+  `--incremental`, which changes results no plan named, is never used. A plan with nothing to run is refused.
+- **Raw images are never written** (`_keep_off_the_raw_images`). `out` is refused, by device and inode, when it is a
+  folder of the input, holds one or lies in one, and so is a results folder holding a link that leads out of it or a second
+  name of an input file. A linked folder inside `in` counts as the folder it leads to, and its files are part of the plan;
+  each folder is read once, so a loop of links ends. An `out` that is itself a link to another disk is allowed, and the plan says where it leads. An archive
+  with an unfinished in-place addition (`util.zip_append`) is refused, because undoing it writes in `in`.
+- **Connections** are named, with ssh or Slurm, the host, and what the launch command asks for; the key's path and the
+  command stay in the worker. The worker keeps a state folder of its own, so it passes the window's `remotes.toml` on in
+  `ALLWELL_REMOTES`. `_check_sign_in` runs one command on the host before the person is asked and again in the job: a host
+  that wants a password, a passphrase or a host-key confirmation is answered with "the person must sign in themselves".
+  No `ssh` the app starts can prompt, so none waits.
+- **The job** follows the runner's queue, reports wells done of the wells to run, and on a stop calls `runner.stop()`,
+  which ends the pipeline or, on a host, the process and its Slurm job, and waits for that. It is `done` only when the
+  pipeline's own `run_check` block is new and calls every well complete; `partial` when the run reached its end and
+  measured some; else `failed`. The result has `wells_measured`, `partial_wells`, `failed_wells`, `error_records` and
+  `shortfall`.
+- **After a break.** A job outlives the worker and the server. If the job's own process is killed, a run on this computer
+  winds down by itself (`pipeline.suspend.watch_parent`) and one on a host may go on. Starting the same run again finds
+  that one through the run journal and continues it, as in the window; `what_next` says so, and that the host's own queue
+  is the place to look if the run is not wanted.
+- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make, waits for it in
+  its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
+  and other wells than planned are refused.
+
+**Tests.** `test_agent_run.py` runs the real pipeline on this computer, `test_agent_run_remote.py` on the stand-in Slurm
+cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendered nanowell plate (nanowell lane).
+`tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
 `test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. `test_agent_mcp_server.py` (the tools

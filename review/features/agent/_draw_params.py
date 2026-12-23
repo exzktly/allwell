@@ -18,6 +18,12 @@ from util.timepoint import hours_label
 DPI_RANGE = (30, 300)
 
 
+def check_dpi(dpi: int) -> None:
+    low, high = DPI_RANGE
+    if not low <= dpi <= high:
+        raise Refused(f"dpi must be from {low} to {high}, not {dpi}.")
+
+
 @dataclass(frozen=True)
 class KindSpec:
     """What one plot takes. A ``no_*`` sentence says why the plot does not use that param; empty means it does."""
@@ -59,9 +65,7 @@ def check_shape(params: DrawPlot) -> KindSpec:
     """Refuse a request that no dataset could answer."""
     need(params.kind, KINDS, "kind")
     spec, kind = KINDS[params.kind], params.kind
-    low, high = DPI_RANGE
-    if not low <= params.dpi <= high:
-        raise Refused(f"dpi must be from {low} to {high}, not {params.dpi}.")
+    check_dpi(params.dpi)
     if params.groups and spec.no_groups:
         raise _unused(kind, "groups", spec.no_groups)
     if params.timepoints_h and spec.no_timepoints:

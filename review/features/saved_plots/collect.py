@@ -89,7 +89,8 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
 
 def _capture_gating_block(ctx) -> dict:
     """The non-default gating block (gate values + scatter-gate config) for the
-    live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating.save_to_pipeline_info``."""
+    live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating.save_to_pipeline_info``, plus whether a channel with no
+    cutoff was cut at its starting one, which a sidecar has no use for (``cell_gating.restore_gating_block``)."""
     from review.domain.gating_state import build_gating_block, count_cutoff_values
 
     cg = ctx.state.cell_gating
@@ -97,7 +98,7 @@ def _capture_gating_block(ctx) -> dict:
     def _sorted_or_none(s):
         return None if s is None else sorted(s)
 
-    return build_gating_block(
+    block = build_gating_block(
         stored_fluor_gates(ctx),
         dict(cg.thresh_frac_on),
         scatter_gates=cg.scatter_gates or None,
@@ -109,6 +110,9 @@ def _capture_gating_block(ctx) -> dict:
         fov_selection=_sorted_or_none(cg.fov_selection),
         **count_cutoff_values(cg),
     )
+    if not cg.starting_cutoffs:
+        block["starting_cutoffs"] = False
+    return block
 
 
 def _capture_selections(ctx) -> list | None:

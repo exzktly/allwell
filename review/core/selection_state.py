@@ -50,6 +50,10 @@ class SelectionState(ThreadScoped):
     current_selection_id: str | None = None
     plot_groups: list[dict] = field(default_factory=list)
     v2_writes_disabled: bool = False
+    #: The ``sample_definitions`` and ``variables`` blocks as the last load read them from ``pipeline_info.json``, each
+    #: ``None`` when the file had none. An agent's save compares the file with them, and is refused when another process
+    #: has written either since (``persistence/checked_update.py``).
+    blocks_read: dict[str, dict | None] = field(default_factory=dict)
 
     # The plate's annotation axes — Cell line, Dose — and which value each well
     # holds. Here rather than on a feature slice because three unrelated things

@@ -16,25 +16,28 @@ as its code. Section 4 specifies each row under the same id.
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
-| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | todo | |
+| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | doing | |
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
 | AG4 | Draw the six plots, answering with what was drawn | AG0 | done | `tests/test_agent_draw_params.py`, `test_agent_draw_plot_app.py` (slow); a starting cutoff is the app's, not the dataset's (`_cutoffs.py`), and AG5 takes the same rule at its merge |
 | AG5 | Compare groups with a named test | AG0 | done | `tests/test_agent_compare.py`, `test_agent_compare_app.py` (slow) |
 | AG6 | Show a field's image with its cell outlines | AG0 | todo | |
-| AG7 | A dataset open in the app at the same time | AG1 | todo | |
+| AG7 | A dataset open in the app at the same time | AG1 | doing | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
-| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | doing | rulings R4, R5 |
-| AG11 | Save groups and plots into the dataset | AG7, AG8 | doing | ruling R6 |
+| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
+| AG11 | Save groups and plots into the dataset | AG7 for a dataset open in the app | done | ruling R6; `tests/test_agent_save_groups.py`, `test_agent_save_plot_app.py`, `test_agent_saves_app.py` (slow); 113 mutations, one survivor (a clash of random ids). A window open on the same dataset is not yet detected: AG7 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
-| AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | doing | ruling R7 |
+| AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | done | ruling R7; `tests/test_agent_nanowells.py`, `test_agent_nanowells_app.py` (slow); the synthetic plate's planted answer is reproduced (4 of 34 past the cutoff in each treated well, 0 of 102 in controls). Moving average and Fixed cohort are not offered: a question put to the user |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG12) |
-| AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | doing | target workflow, step 2 |
+| AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | done | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | done | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | doing | target workflow, step 6; `saved_plots.report_pdf` |
 | AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |
 | AG21 | Defects of the app's own figures that an agent's report would carry | none | doing | the first is fixed in AG11's branch, the second goes with AG19: a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
+| AG22 | Saved plot settings that name a member by its old label | AG18 | doing | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
+| AG23 | Defects of the Rare responders figure | AG19 | todo | found by AG14: treatments in alphabetical order ("1 uM, 10 nM, 100 nM") rather than the order given; "not detected" said for too few wells to detect anything; the Higher Criticism title wraps and squeezes its plot; the last line points to "Details", which a report does not have |
+| AG24 | Defects of saved plots and Cell Gating found by AG11 | AG19 | todo | pooling, Observations and the nanowell metric are missing from a person's saved plots outside Bar Plots, so the current setting leaks into the replay; Cell Gating's text fields keep old cutoffs after a restore without any, and committing one writes them back; line order and the fold-change control do not follow an agent's group rename |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

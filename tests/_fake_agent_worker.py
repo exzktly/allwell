@@ -113,11 +113,19 @@ def main() -> None:
             there = {"path": request.params.destination, "bytes": 1_200_000, "written_at": "2026-05-01 10:00:00"}
             result = {"would_replace": there if "earlier" in request.params.destination else None,
                       "plots": [{"id": "p1", "title": "GFP at 48 h"}, {"id": "p2", "title": "Dose\nWritten: never"}]}
+        if request.method == "plan_run" or request.method == "start_run" and not request.params.approved:
+            result = json.loads(Path(__file__).with_name("_agent_run_plan.json").read_text(encoding="utf-8"))
+            folder = Path(request.params.path or request.params.after_job)
+            result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),
+                                 "output_is_really": str((folder / "out").resolve())}
+            result["after_job"] = request.params.after_job
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id
-        if request.method in ("draw_plot", "field_image") and fate != "no-picture":
+        if request.method in ("draw_plot", "field_image", "draw_nanowells", "test_nanowells") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
+            if request.method == "test_nanowells":
+                result["more_png"] = ["iVBORzE=", "iVBORzI="]
         say(protocol.encode_result(request.id, result))
         if fate == "then-exit":
             sys.exit(6)

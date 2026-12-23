@@ -18,7 +18,8 @@ class AgentProcess:
         self.state = tmp_path / "state"
         self.state.mkdir(exist_ok=True)
         argv = [str(REPO_ROOT / "allwell_agent.py")] if script is None else ["-c", script]
-        env = dict(os.environ, ALLWELL_STATE_DIR=str(self.state), PYTHONPATH=str(REPO_ROOT))
+        env = dict(os.environ, ALLWELL_STATE_DIR=str(self.state), PYTHONPATH=os.pathsep.join(
+            filter(None, (str(REPO_ROOT), os.environ.get("PYTHONPATH")))))
         with self.log.open("w") as log:
             self.proc = subprocess.Popen([sys.executable, *argv], cwd=tmp_path, env=env, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=log, text=True)

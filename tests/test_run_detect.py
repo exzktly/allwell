@@ -435,3 +435,15 @@ def test_a_job_with_a_z_handling_opens_no_member_during_detection(tmp_path, monk
     assert opened == [] and spec["opts"]["z_handling"] == "plane"
     resolve_detection(_spec(_stack_plate(tmp_path / "plate2", 4)))
     assert len(opened) == 1            # one well, not three, on the GUI thread
+
+
+def test_the_names_can_be_read_before_any_channel_has_a_role(tmp_path):
+    """An agent's plan reads these and asks the person which channel is which; two stains here are both nuclear."""
+    from services.run_detect import read_names
+
+    names = read_names(_plate(tmp_path / "plate", channels=("C1", "DAPI", "Hoechst")))
+    assert (names.schema, names.separator, names.schema_from) == ("experiment:channel:well:fov:timepoint", "_", "scan")
+    assert sorted(names.channels) == ["C1", "DAPI", "Hoechst"] and names.shortfall == ""
+    assert len(names.stems) == 18 and "Exp1_C1_B01_f02_t01" in names.stems
+    stated = read_names(tmp_path / "plate", {"schema": "a:channel:well:fov:timepoint", "separator": "_"})
+    assert stated.schema == "a:channel:well:fov:timepoint" and stated.schema_from != "scan"

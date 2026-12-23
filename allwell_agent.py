@@ -16,12 +16,13 @@ and refused by name.
 output for replies and points descriptor 1 at standard error, so nothing printed from Python or C++ can land inside a
 reply. Standard input is kept the same way, so a program the app starts cannot swallow a request.
 
-**The dataset is not changed.** A write suspension over it (``allwell_report.suspended_roots``) is held from before the
-load until another dataset is open. ``WritesSuspended`` meets every save of analysis state; only the ``.aw_parquet``
-read cache is added.
+**The dataset is changed only by the requests that say so.** A write suspension over it
+(``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
+every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``, ``save_plot`` and
+``remove_saved_plot`` each let their own block of one file through it (``review/persistence/checked_update.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
-files is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.
+files or analysing a plate is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.
 
 **The person's running app is not disturbed.** The worker keeps its own state folder inside the app's
 (:func:`use_own_state_folder`): sharing it would truncate the boot log of a window that is open, and would put every
@@ -78,9 +79,12 @@ def use_own_state_folder() -> None:
     """Keep this process's logs, settings and caches in a folder of its own, starting from the person's settings."""
     import shutil
 
+    from services.remote_config import CONFIG_ENV, default_config_path
     from util.aw_safe import swallow
     from util.state_dir import DESKTOP_ENV, SETTINGS_NAME, STATE_DIR_ENV, gui_state_dir
 
+    # The person's connections stay where they saved them, whatever folder this process then calls its own.
+    os.environ[CONFIG_ENV] = str(default_config_path())
     shared = gui_state_dir()
     own = shared / STATE_SUBDIR
     own.mkdir(parents=True, exist_ok=True)
@@ -248,6 +252,33 @@ def _start_conversion(_worker: Worker, params) -> dict:
     return start(params)
 
 
+def _list_run_targets(_worker: Worker, _params) -> dict:
+    from analyze.agent_run import targets
+
+    return targets()
+
+
+def _plan_run(_worker: Worker, params) -> dict:
+    from analyze.agent_run import plan
+
+    return plan(params)
+
+
+def _start_run(_worker: Worker, params) -> dict:
+    from analyze.agent_run import start
+
+    return start(params)
+
+
+def _nanowell_test_design(_worker: Worker, params) -> dict:
+    from review.features.registry import build_feature_registry
+
+    design = build_feature_registry().service("nanowell.test_design")
+    if design is None:
+        raise Refused("This build of All-Well cannot test nanowells: it has no Nanowells page.")
+    return design(params)
+
+
 def _job_status(_worker: Worker, params) -> dict:
     from agent import jobs
 
@@ -267,12 +298,21 @@ METHODS_HERE: dict[str, Callable | str] = {
     "draw_plot": "agent.draw_plot",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
+    "draw_nanowells": "agent.draw_nanowells",
+    "test_nanowells": "agent.test_nanowells",
+    "nanowell_test_design": _nanowell_test_design,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,
+    "list_run_targets": _list_run_targets,
+    "plan_run": _plan_run,
+    "start_run": _start_run,
     "job_status": _job_status,
     "stop_job": _stop_job,
     "read_plate_map": "agent.read_plate_map",
     "export_report": "agent.export_report",
+    "save_groups": "agent.save_groups",
+    "save_plot": "agent.save_plot",
+    "remove_saved_plot": "agent.remove_saved_plot",
     "shutdown": Worker.shutdown,
 }
 

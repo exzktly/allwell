@@ -59,6 +59,18 @@ def record_pixel_size_um(raw: str) -> float | None:
     return None
 
 
+def tiles_need_describing(raw: str) -> bool:
+    """Whether the dataset at *raw* leaves a nanowell run to be told how the tiles of a well lie: its acquisition record
+    is absent, or cannot place some well's. An unreadable record is not that; :func:`nanowell_input_report` refuses it."""
+    from util.acquisition_record import AcquisitionRecordError, read_record_file
+
+    try:
+        record = read_record_file(wells_directory(raw) / "acquisition.json")
+    except AcquisitionRecordError:
+        return False
+    return record is None or bool(_unplaced(record))
+
+
 def nanowell_input_report(raw: str, opts: dict) -> tuple[list[str], list[str]]:
     """``(problems, warnings)`` for the dataset at *raw* under the form's nanowell *opts*."""
     from util.well_token import canonical_well_label, well_archives

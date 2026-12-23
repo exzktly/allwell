@@ -71,6 +71,20 @@ def tracking_in_build() -> bool:
     return features is None or FEATURE in features
 
 
+def tracking_options(state) -> dict:
+    """The section's run options for *state* without the form, for an agent's run; none in a build without the feature."""
+    if not tracking_in_build():
+        return {}
+    try:
+        from analyze.tracking_controls import option_values
+    except ModuleNotFoundError as exc:
+        if exc.name != "analyze.tracking_controls":
+            raise
+        log.info("The Tracking controls are not in this build (%s); a run carries no tracking options", exc)
+        return {}
+    return option_values(state)
+
+
 def tracking_section_mixin() -> type:
     """The section mixin the form is built with: the real one, or :class:`NoTrackingSection`."""
     if not tracking_in_build():

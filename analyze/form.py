@@ -17,7 +17,6 @@ name stays reachable on the form exactly where callers expect it.
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -31,8 +30,8 @@ from analyze.form_chrome import AnalyzeFormChromeMixin
 from analyze.form_state import DEFAULT_SEG_METHOD
 from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD
 from ui.controls.build import build_control, render_actions
-from analyze.storage_options import storage_options
-from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
+from analyze.well_scope import AnalyzeRunScopeMixin
+from analyze.domain.run_options import run_options
 from analyze.domain.fields import (  # noqa: F401 — re-exported for analyze.tab
     _INT_FIELDS,
     _numeric_option_errors,
@@ -241,88 +240,8 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._build_seg_param_stack(sec)
         self._refresh_segmentation_hints()
 
-    def _focus_cut_setting_json(self) -> str | None:
-        """The Z setting the focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. The box shows a
-        cut only while the card reads the setting it is for (``_sync_focus_min_for_z``), so this is the card's setting."""
-        import json
-
-        if not self._form_state.focus_min.strip():
-            return None
-        return json.dumps(self._focus_z_now())
-
     def _collect_run_options(self) -> dict:
-        """The form's fields as one run-options dict. Every numeric field is
-        carried as the **raw text** the user typed: coercing here would put the
-        value out of ``_numeric_option_errors``' reach, which cannot tell a typo
-        from a deliberate blank once both have become ``0.0``.
-        ``build_pipeline_args`` coerces once, after validation has had its say.
-        """
-        method = self._seg_method()
-        cyto = self._form_state.cytoplasm_token.strip()
-        if method != "stardist_seeded_watershed_cell":
-            cyto = ""
-        sd_prob, sd_nms = self._stardist_threshold_values()
-        opts = dict(
-            raw=Path(raw_text) if (raw_text := self._form_state.input_dir.strip()) else "",
-            scratch_dir=self._form_state.scratch_dir.strip() or None,
-            nuclear_token=self._form_state.nuclear_token.strip() or "NIR",
-            fluor_tokens=self._fluor_tokens_list(),
-            csv_prefix=self._form_state.csv_prefix.strip() or "measurements",
-            tophat_radius_nir=self._form_state.tophat_radius_nir,
-            tophat_radius_fluor=self._form_state.tophat_radius_fluor,
-            fft_small_nir=self._form_state.fft_small_nir,
-            fft_small_fluor=self._form_state.fft_small_fluor,
-            mesh_ratio=self._form_state.mesh_ratio,
-            mesh_sigma=self._form_state.mesh_sigma,
-            no_tophat_nir=self._form_state.no_tophat_nir,
-            no_tophat_fluor=self._form_state.no_tophat_fluor,
-            # Always-on (no longer user options): zip in/out.
-            compress_input_well_folders=True,
-            compress_output_well_folders=True,
-            remote_batch_size=self._form_state.remote_batch_size,
-            remote_upload_ahead=self._form_state.remote_upload_ahead,
-            force=self._form_state.existing_output == "force",
-            incremental=self._form_state.existing_output == "incremental",
-            **well_scope_options(self),
-            **storage_options(self),
-            cpu_only=self._form_state.cpu_only,
-            allow_low_disk=self._form_state.allow_low_disk,
-            tf_threads=self._form_state.tf_threads,
-            workers=self._form_state.workers,
-            stardist_tile_px=self._form_state.stardist_tile_px,
-            stardist_prob_thresh=sd_prob,
-            stardist_nms_thresh=sd_nms,
-            filename_schema=self._build_schema_arg(),
-            filename_sep=self._form_state.filename_sep,
-            smfish_tokens=self._smfish_tokens_list(),
-            shape_features=list(self._form_state.shape_features),
-            **self._correction_options(),
-            auto_threshold=self._form_state.auto_threshold,
-            run_check=self._form_state.run_check,
-            auto_threshold_method=self._auto_threshold_method(),
-            pos_control_well=self._form_state.pos_control_well.strip(),
-            neg_control_well=self._form_state.neg_control_well.strip(),
-            qc_remove_debris=self._form_state.qc_remove_debris,
-            qc_min_area=self._form_state.qc_min_area.strip(),
-            qc_max_area=self._form_state.qc_max_area.strip(),
-            qc_min_solidity=self._form_state.qc_min_solidity.strip(),
-            measure_focus=self._form_state.measure_focus,
-            focus_min=self._form_state.focus_min.strip(),
-            focus_min_z_setting=self._focus_cut_setting_json(),
-            phase_token=self._phase_token(),
-            segmentation_method=method,
-            cytoplasm_token=cyto,
-            min_nucleus_area_px=self._form_state.min_nucleus_area.strip(),
-            cellpose_model=self._form_state.cellpose_model,
-            classical_foreground=self._form_state.classical_foreground,
-            classical_seeds=self._form_state.classical_seeds,
-            expected_nucleus_um=self._form_state.expected_nucleus_um.strip(),
-            cellpose_diameter=self._form_state.cellpose_diameter.strip(),
-            cellpose_flow_threshold=self._form_state.cellpose_flow_threshold.strip(),
-            cellpose_cellprob_threshold=self._form_state.cellpose_cellprob_threshold.strip(),
-            cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
-            **self._nanowell_option_values(),
-            **self._tracking_option_values(),
-            **self._z_option_values(),
-        )
-        return opts
+        """The form's fields as one run-options dict (``analyze.domain.run_options.run_options`` over the typed state)."""
+        return run_options(
+            self._form_state, background_map=self._background_map_value(), nanowell=self._nanowell_option_values(),
+            tracking=self._tracking_option_values(), z=self._z_option_values())

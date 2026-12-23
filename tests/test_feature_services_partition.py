@@ -67,9 +67,11 @@ def _keys_in_tree(tree: ast.AST) -> set[str]:
         if not (isinstance(fn, ast.Attribute) and fn.attr in ("call", "query", "service")):
             continue
         # The receiver has to be the feature registry, or every ``.call`` in the
-        # app matches — a predicate applied outside its domain.
+        # app matches — a predicate applied outside its domain. A process with
+        # no window (``allwell_agent.py``) builds one where it asks.
         recv = fn.value
-        if not (isinstance(recv, ast.Attribute) and recv.attr in _REGISTRY_ATTRS):
+        built_here = isinstance(recv, ast.Call) and isinstance(recv.func, ast.Name) and recv.func.id == "build_feature_registry"
+        if not (built_here or isinstance(recv, ast.Attribute) and recv.attr in _REGISTRY_ATTRS):
             continue
         if not node.args:
             continue
@@ -124,6 +126,10 @@ COMPUTED_KEY_SUFFIXES: dict[str, tuple[str, str, str]] = {
         "review/features/saved_plots/controller.py", "restore_service_for",
         "Saved Plots' Restore hands a record to the feature that saved it, named from the record's tab, for the same "
         "reason as render_saved"),
+    ".card_for_view": (
+        "review/features/saved_plots/controller.py", "_card_for_tab",
+        "Saved Plots asks a tab that draws on several cards which one a record's view is drawn on, named from the record's "
+        "tab, for the same reason as render_saved"),
 }
 
 
@@ -182,6 +188,8 @@ def _keys_in(source: str) -> set[str]:
     ('ctx.features.call("a.b", ctx)', {"a.b"}),
     ('ctx.features.query("a.b", ctx, default=0.0)', {"a.b"}),
     ('self._features.call("a.b", ctx)', {"a.b"}),
+    ('build_feature_registry().service("a.b")', {"a.b"}),
+    ('build_something_else().service("a.b")', set()),
     # The lookup that hands back the callable (a presence check, then a call through the name it returns).
     ('opener = ctx.features.service("a.b")', {"a.b"}),
     ('if self.ctx.features.service("a.b") is not None: pass', {"a.b"}),

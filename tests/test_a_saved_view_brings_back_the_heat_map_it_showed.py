@@ -146,15 +146,14 @@ def test_the_same_grid_is_not_a_second_one(heat):
 
 def test_a_grid_the_user_still_has_is_drawn_as_theirs(heat):
     ctx, hm = heat, heat.state.heatmap
-    ctx.runtime.heatmap.layouts = []            # the whole plate, which is in no list of layouts
-    whole = _saved(ctx)
-    _restore(ctx, whole)
-    assert hm.restored_layout is None
+    hm.active_layout_name = "Plate (default)"           # which is in no list of layouts
+    _restore(ctx, _saved(ctx))
+    assert (hm.restored_layout, hm.active_layout_name) == (None, "Plate (default)")
 
     first, second = (HeatmapLayout(name=name, rows=1, cols=1) for name in ("first", "second"))
     first.assign(0, 0, ["A01"])
     second.assign(0, 0, ["B01"])
-    ctx.runtime.heatmap.layouts, hm.active_layout_name = [first, second], "second"
+    ctx.runtime.heatmap.layouts, hm.active_layout_name = [*ctx.runtime.heatmap.layouts, first, second], "second"
     params = _saved(ctx)
     hm.active_layout_name = "first"
     _restore(ctx, params)

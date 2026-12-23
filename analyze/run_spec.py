@@ -404,7 +404,9 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             layout.insertWidget(layout.indexOf(browse) + 1, button)
         button, menu = self._browse_menu
         self._browse_lists.append((title, provider, choose, empty_text, submenu))
-        button.setToolTip(tooltip)
+        # The sample list's tooltip names both lists, so whichever is offered second, it is the one shown.
+        if submenu or not any(entry[4] for entry in self._browse_lists):
+            button.setToolTip(tooltip)
         menu.setTitle(title)
 
     def _fill_browse_menu(self) -> None:

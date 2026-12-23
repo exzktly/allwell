@@ -47,7 +47,11 @@ def requests_of(chain: list[tuple[JobSpec, list[ChainLink]]]) -> dict[str, app_j
     ids: dict[str, str] = {}
     steps = {}
     for spec, linked in chain:
-        step = app_jobs.request_of(spec.kind, spec.spec, list(dict.fromkeys(ids[link.source] for link in linked)))
+        try:
+            step = app_jobs.request_of(spec.kind, spec.spec, list(dict.fromkeys(ids[link.source] for link in linked)))
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise Refused(f"The step \"{label(spec.kind)}\" of this recipe is damaged or not complete ({type(exc).__name__}: {exc}), "
+                          "so it cannot be done.") from exc
         ids[spec.id] = jobs.new_id(_JOB_KIND.get(step.method, "dataset-change"))
         steps[ids[spec.id]] = step
     return steps

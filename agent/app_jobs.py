@@ -86,6 +86,8 @@ def request_of(kind: str, spec: dict, after: list[str]) -> Step:
     if spec.get("in_place"):
         _refuse(kind, "it works in place, which changes raw image files, and an agent never does that.")
     if kind in _FORMAT_OF:
+        if after:
+            _refuse(kind, "it converts what another step makes, and an agent's conversion starts from files that are there.")
         return Step("plan_conversion", P.PlanConversion(spec["source"], spec["destination"], _conversion(kind, spec)))
     if kind == "subset":
         return Step("plan_subset", P.PlanSubset(
@@ -158,16 +160,26 @@ def _run(spec: dict, after: list[str]) -> Step:
         **({"tile_grid": opts["nanowell_grid"], "scan_order": opts.get("nanowell_scan") or None}
            if nanowell and opts.get("nanowell_grid") else {}),
         **{name: int(value) if name == "min_nucleus_area_px" else float(value) for name, value in boxes.items()}})
+    compared = {k: v for k, v in opts.items() if k not in _NOT_COMPARED}
+    if spec.get("auto_detect") is False:
+        # The person chose these on the form, and the app would not read them from the input again.
+        settings = dataclasses.replace(settings, channels=list(opts.get("fluor_tokens") or []) or None)
+        compared |= {k: opts[k] for k in ("filename_schema", "filename_sep") if opts.get(k)}
     where = str(spec.get("remote_name") or "").strip() or "this computer"
     raw = str(opts.get("raw") or "")
     return Step("plan_run", P.PlanRun(path=None if after else raw, after_job=after[0] if after else None, settings=settings,
-                                      run_on=where), {k: v for k, v in opts.items() if k not in _NOT_COMPARED})
+                                      run_on=where), compared)
 
 
 def refuse_other_options(asked: dict, planned: dict) -> None:
     """Refuse a run whose recipe names an option that an agent's run would have another value for, naming each."""
     def same(a: object, b: object) -> bool:
-        return a == b or (a in ("", None, [], False) and b in ("", None, [], False)) or str(a) == str(b)
+        if a == b or (a in ("", None, [], False) and b in ("", None, [], False)) or str(a) == str(b):
+            return True
+        try:
+            return float(str(a)) == float(str(b))       # typed into a box: 15 and 15.0
+        except ValueError:
+            return False
 
     other = [f"{name} {value!r} (it would be {planned.get(name)!r})" for name, value in sorted(asked.items())
              if not same(value, planned.get(name))]

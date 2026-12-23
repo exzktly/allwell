@@ -412,8 +412,10 @@ def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict |
         schema=DEFAULT_SCHEMA, separator=DEFAULT_SEP, channels=list(dict.fromkeys(filter(None, channels))),
         wells=dict.fromkeys(settings.wells or ["A01"], 1), timepoints=["0h"], z_planes=1 if settings.z_handling is None else 2,
         pixel_size_um=1.0, tiles_need_describing=any(getattr(settings, name) is not None for name in GRID))
-    asked = [{**q, "options": [o for o in q.get("options", []) if o != _ANOTHER]}
-             for q in settle(settings, stands_for, "").questions]
+    asked = settle(settings, stands_for, "").questions
+    for q in asked:
+        if q["settings"] == ["segmentation_channel"]:       # its reason is about the names of channels that are not there
+            q |= {"question": f"{q['question'].partition('?')[0]}? There is no image yet to read it from.", "options": []}
     return None if where else _target(host), [*asked, *([where] if where else [])]
 
 

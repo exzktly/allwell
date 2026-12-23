@@ -138,6 +138,8 @@ def save(name: str, job_id: str) -> dict:
 
 def chain(recipe: Recipe, source: str) -> list[tuple[JobSpec, list[ChainLink]]]:
     """The recipe's entries for *source*."""
+    if not recipe.steps:
+        raise Refused(f"The recipe {recipe.name!r} has no steps, so there is nothing to do.")
     count = iter(range(len(recipe.steps)))
     try:
         return store.instantiate(recipe, source, lambda: f"step {next(count) + 1}")

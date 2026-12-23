@@ -60,6 +60,10 @@ class Subset(Copy):
             raise Refused(f"{self.here}: {problem}")
         raw = is_raw_dataset(self.here)
         if raw:
+            link = self.links.get(self.source)
+            if link and not self.schema and not link.makes["recorded"]:
+                # Worked out from the names alone it could differ between the names that are promised and the real ones.
+                self.schema, self.separator = link.makes["schema"], link.makes["separator"]
             self.raw = resolve_raw_source(raw_paths(self.here), typed_schema=self.schema, typed_sep=self.separator)
             info = self.raw.info
         else:

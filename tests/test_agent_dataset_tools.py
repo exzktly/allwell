@@ -33,17 +33,17 @@ from tests._repo_scan import parse_source
 #: The converter of ``plan_conversion`` / ``start_conversion`` that is each tool, or the request that is.
 OFFERED = {"czi_import": "czi", "nd2_import": "nd2", "ome_import": "ome_tiff", "import_loose": "loose_images",
            "validate": "validate_dataset", "concatenate": "plan_concatenate", "subset": "plan_subset",
-           "merge_plates": "plan_merge_plates"}
+           "merge_plates": "plan_merge_plates", "watch_folder": "plan_watch",
+           # The Job Queue page: the agent's own queue, and the recipes that hold work of every other tool.
+           "Automation": "list_jobs"}
 #: Tools an agent cannot use, and why. The first word of each reason is the tracker's row that would offer it.
-NOT_OFFERED = {
-    "watch_folder": "AG31: starts work by itself while nobody is there to approve it, which needs a decision of its own.",
-    "Automation": "AG31: the job queue, the recipes and the runs, which hold work of every other tool.",
-}
+NOT_OFFERED: dict[str, str] = {}
 #: What a tool that is offered can do and an agent cannot ask for.
 PARTS_NOT_OFFERED = {
     "validate": "R9: removing the unfinished files a killed process left in the folder of raw images. The plan names them.",
     "concatenate": "R9: adding to dataset 1 in place and undoing that, which change raw archives. Refused by name.",
     "subset": "R9: cutting the dataset in place, which deletes images from its raw archives. Refused by name.",
+    "Automation": "The person's own queue is only read, and so are their recipes: an open window keeps both and writes them whole.",
     "import_loose": "R9: grouping the images in place, which deletes the originals. The plan says so (not_offered).",
 }
 
@@ -76,7 +76,7 @@ def test_what_is_said_to_be_offered_is():
     assert set(C.CONVERTERS) == set(OFFERED.values()) - requests and requests <= set(P.METHODS)
     # Each planner of a new dataset is one that start_dataset_change can start; the fourth is Validate's other half.
     assert {c.PLAN_METHOD for c in agent_change.CHANGES.values()} == {
-        how for how in requests if how.startswith("plan_")} | {"plan_repair"}
+        how for how in requests if how.startswith("plan_")} - {"plan_watch"} | {"plan_repair"}
 
 
 @pytest.mark.parametrize("kind, compute", [("czi", czi_import_compute), ("nd2", nd2_import_compute),

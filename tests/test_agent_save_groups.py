@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent import open_windows
-from agent.protocol import Group, PlateMapProposal, Refused, SavedDefinitions, SaveGroups, jsonable, read_params
+from agent.protocol import Group, PlateMapProposal, ReadPlateMap, Refused, SavedDefinitions, SaveGroups, jsonable, read_params
 from core.open_datasets import WindowRecord
 from review.core.app_state import AppState
 from review.features.agent.save_groups import save_groups
@@ -537,7 +537,7 @@ def test_the_proposal_a_map_gives_is_the_one_that_is_taken(plate, tmp_path):
     path = tmp_path / "map.csv"
     path.write_text("Well;Drug;Dose (uM)\nC2;X;0,5\nC1;X;DMSO\nA1;Y;10\n")
     ctx = _ctx(plate)
-    asked = SimpleNamespace(path=str(path), sheet=None, leave_out=[], decimal_mark=",")
+    asked = ReadPlateMap(path=str(path), decimal_mark=",")
     proposal = jsonable(read_plate_map(ctx, asked)["proposal"])
     assert isinstance(read_params(PlateMapProposal, proposal), PlateMapProposal)
     _ask(ctx, plate_map=proposal, remove_variables=["Dose"])

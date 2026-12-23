@@ -101,6 +101,41 @@ def test_a_finished_job_answers_with_its_result_log_and_last_progress(tmp_path):
     assert "what_next" not in got
 
 
+def test_every_job_is_listed_newest_first_for_one_who_has_lost_its_id(tmp_path):
+    assert jobs.listing() == {"jobs": []}
+    _record(tmp_path, "run-old", created=5.0, result={"state": "partial", "ended_at": "later"})
+    _record(tmp_path, "conversion-new", created=9.0)
+    assert jobs.listing() == {"jobs": [
+        {"job_id": "conversion-new", "kind": "conversion", "title": "t", "state": "died",
+         "folder": str(tmp_path / "conversion-new"), "started_at": "then", "ended_at": None},
+        {"job_id": "run-old", "kind": "conversion", "title": "t", "state": "partial", "folder": str(tmp_path / "run-old"),
+         "started_at": "then", "ended_at": "later"}]}
+
+
+@pytest.mark.parametrize("then", ["log", "stop_asked", "progress"])
+def test_what_was_held_back_is_written_by_the_next_thing_the_job_does(tmp_path, monkeypatch, then):
+    """A stage that began just after another was written stood unsaid for as long as nothing else changed."""
+    from agent import job_process
+
+    monkeypatch.setattr(job_process, "_EVERY_S", 0.2)
+    job = job_process.Job(tmp_path)
+
+    def stage():
+        return jobs.read(tmp_path / "progress.json")["stage"]
+
+    job.progress(stage="Waiting")
+    job.progress(stage="Running")
+    job.log("a line at once")
+    assert stage() == "Waiting", "held back, since it may be one of thousands"
+    time.sleep(0.25)
+    {"log": lambda: job.log("later"), "stop_asked": job.stop_asked, "progress": lambda: job.progress(done=1)}[then]()
+    assert stage() == "Running"
+    written = jobs.read(tmp_path / "progress.json")
+    time.sleep(1.1)
+    job.log("nothing new")
+    assert jobs.read(tmp_path / "progress.json") == written, "written without a change"
+
+
 @pytest.mark.parametrize("kind, error", [("refuses", "No room left."), ("breaks", "KeyError: 'gfp'")])
 def test_a_job_that_fails_says_why_and_what_to_do(tmp_path, kind, error):
     got = _until_ended(_start(kind, tmp_path / "out")["job_id"])

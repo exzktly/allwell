@@ -51,6 +51,8 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved")}
+#: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
+SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True,
@@ -106,7 +108,7 @@ def test_one_tool_per_method_with_the_protocols_own_params():
     assert list(tools) == OFFERED
     for name, tool in tools.items():
         fields = {f.name: f for f in dataclasses.fields(METHODS[name]) if (name, f.name) not in NOT_OFFERED}
-        shown = tool.parameters["properties"]
+        shown = {k: v for k, v in tool.parameters["properties"].items() if (name, k) not in SERVERS_OWN}
         assert set(shown) == set(fields), name
         needed = {n for n, f in fields.items()
                   if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING}
@@ -164,7 +166,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "run_errors": {"path": str(tmp_path / "data" / "plate"), "limit": 7},
         "inspect_input": {"path": str(tmp_path / "data")},
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
-                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120},
+                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None},
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
                            "replicate_unit": "field", "statistic": "fraction_on"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
@@ -201,7 +203,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
-                           "decimal_mark": ","},
+                           "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}]},
         "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
                           "replace": True},
         "save_groups": {
@@ -236,14 +238,68 @@ def test_every_argument_reaches_the_worker(tmp_path):
 def test_an_argument_the_tool_does_not_have_is_refused(tmp_path):
     """The SDK alone drops it and answers with the default: here, every timepoint instead of the one asked for."""
     async def scenario(client):
-        flat = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp", "timepoint_h": 48})
-        assert flat.is_error and "timepoint_h" in words(flat)
+        flat = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp", "timepoint": 48})
+        assert flat.is_error and "timepoint" in words(flat)
         nested = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp",
                                                       "groups": [{"name": "a", "wells": ["A01"], "colour": "red"}]})
         assert nested.is_error and "colour" in words(nested)
 
     talk(tmp_path, scenario)
     assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
+
+
+def test_one_timepoint_goes_by_the_name_it_has_elsewhere(tmp_path):
+    async def scenario(client):
+        assert not (await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp", "timepoint_h": 48})).is_error
+
+    talk(tmp_path, scenario)
+    assert (asked(tmp_path)[0]["params"]["timepoint_h"], asked(tmp_path)[0]["params"]["timepoints_h"]) == (48.0, [])
+
+
+def test_the_direction_of_a_nanowell_test_has_to_be_given(tmp_path):
+    async def scenario(client):
+        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
+        assert result.is_error and "direction" in words(result) and "Field required" in words(result)
+
+    talk(tmp_path, scenario)
+    assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
+
+
+def test_only_what_changes_nothing_is_asked_again_of_a_new_worker(tmp_path):
+    """Both requests reach a worker that is just stopping."""
+    async def scenario(client):
+        drawn = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "die-once"})
+        assert not drawn.is_error and drawn.structured_content["server_notices"] == [
+            "All-Well was started again, because it stopped (exit code 3) during draw_plot."]
+
+    talk(tmp_path, scenario)
+    assert [r["method"] for r in asked(tmp_path)] == ["draw_plot", "draw_plot", "shutdown"] and len(pids(tmp_path)) == 2
+
+
+def test_what_writes_is_never_asked_again(tmp_path):
+    made = []
+
+    class _Watched(Supervisor):
+        async def call(self, method, params, *, again=False):
+            made.append((method, again))
+            return await super().call(method, params, again=again)
+
+    async def body():
+        worker = _Watched([sys.executable, str(FAKE), str(tmp_path / "journal"), "all"], tmp_path / "log")
+        (tmp_path / "data" / "plate").mkdir(parents=True)
+        try:
+            server = build_server(worker, Allowed([str(tmp_path / "data")]), await worker.start())
+            async with Client(server, elicitation_callback=_person()) as client:
+                await client.call_tool("start_conversion", _start_args(tmp_path))
+                await client.call_tool("start_run", _run_args(tmp_path))
+                await client.call_tool("stop_job", {"job_id": str(tmp_path / "data" / "one")})
+                await client.call_tool("save_plot", {"figure_id": "f", "title": "t"})
+        finally:
+            await worker.close()
+
+    asyncio.run(asyncio.wait_for(body(), 60))
+    assert {m for m, again in made if again} == {"job_status"} and {m for m, _ in made} == {
+        "start_conversion", "start_run", "job_status", "stop_job", "save_plot"}
 
 
 def test_a_picture_comes_with_its_values(tmp_path):
@@ -265,7 +321,8 @@ def test_a_picture_comes_with_its_values(tmp_path):
 
 def test_a_test_in_several_pictures_brings_them_all_in_order(tmp_path):
     async def scenario(client):
-        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
+        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n",
+                                                             "direction": "lower"})
         text, *images = result.content
         assert "more_png" not in result.structured_content and "png" not in text.text
         assert [base64.b64decode(image.data)[-1:] for image in images] == [b"\n", b"1", b"2"]
@@ -569,6 +626,65 @@ def test_anything_but_a_yes_runs_nothing(tmp_path, person):
     assert set(_starts(tmp_path, "start_run")) == {False}
 
 
+def _changes_while_open(tmp_path, seen, changes, yes=True):
+    """The person, while whose first question is open the plan becomes something else."""
+    async def answer(context, params):
+        if not seen:
+            (tmp_path / "data" / "plate" / "plan").write_text(json.dumps(changes))
+        return await _person(content={"run": yes or len(seen) == 0}, seen=seen)(context, params)
+    return {"elicitation_callback": answer}
+
+
+def _following(tmp_path) -> dict:
+    return _run_args(tmp_path, path=None, after_job=str(tmp_path / "data" / "plate"))
+
+
+def test_a_conversion_that_ends_while_the_question_is_open_does_not_ask_again(tmp_path):
+    """The images then have notes of their own. What the person approved is the same."""
+    seen = []
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_run", _following(tmp_path))).is_error
+        assert len(seen) == 1 and "Note: No overlap is recorded." in seen[0].message
+        assert [a for a in _starts(tmp_path, "start_run") if a] == [True]
+        # Asked for anew, it is what there is to say now.
+        await client.call_tool("start_run", _following(tmp_path))
+        assert len(seen) == 2 and "Note: The tiles overlap by 78 um." in seen[1].message.splitlines()
+        assert not seen[1].message.startswith("You were asked")
+
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+    talk(tmp_path, scenario, client_options=_changes_while_open(tmp_path, seen, {"warnings": ["The tiles overlap by 78 um."]}))
+
+
+OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": [], "timepoints": "all", "free_bytes_here": 1}
+
+
+@pytest.mark.parametrize("yes", [True, False])
+@pytest.mark.parametrize("arguments, changes, says", [
+    (_following, {"would_do": OTHER_WELLS, "warnings": []},
+     ["NEW: Wells to run (1 of 4): A01", "NEW: Results that will be replaced: none",
+      "NO LONGER SO: Wells to run (2 of 4): A01, B02", "NO LONGER SO: RESULTS THAT WILL BE REPLACED (1): B02",
+      "NO LONGER SO: Note: No overlap is recorded."]),
+    (_run_args, {"warnings": ["A window has it open."]},
+     ["NEW: Note: A window has it open.", "NO LONGER SO: Note: No overlap is recorded."])])
+def test_an_approval_of_something_else_starts_nothing_and_the_next_question_says_what_changed(
+        tmp_path, yes, arguments, changes, says):
+    seen = []
+
+    async def scenario(client):
+        result = await client.call_tool("start_run", arguments(tmp_path))
+        assert result.is_error is not yes, words(result)
+
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+    talk(tmp_path, scenario, client_options=_changes_while_open(tmp_path, seen, changes, yes))
+    first, second = (p.message.splitlines() for p in seen)
+    assert first[0] == "An AI agent asks to run All-Well's analysis on a plate."
+    assert second[0] == ("You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
+                         "started.")
+    assert second[1:second.index("")] == says and second[second.index("") + 1] == first[0]
+    assert [a for a in _starts(tmp_path, "start_run") if a] == [True] * yes
+
+
 def test_a_client_that_cannot_ask_runs_nothing(tmp_path):
     async def scenario(client):
         result = await client.call_tool("start_run", _run_args(tmp_path))
@@ -700,6 +816,158 @@ def test_work_on_datasets_stays_inside_the_allowed_folders(tmp_path):
     assert seen == [] and True not in _starts(tmp_path, "start_dataset_change")
     assert not any(out in (p.get("dataset1"), p.get("dataset2"), p.get("source"), p.get("path"))
                    for p in (r["params"] or {} for r in asked(tmp_path)))
+
+
+# ── waiting for a job ───────────────────────────────────────────────────────
+
+def _job(tmp_path, name="one", **status) -> str:
+    """A job whose status is what this says, until it is called again."""
+    folder = tmp_path / "data" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "next").write_text(json.dumps(status))
+    (folder / "next").replace(folder / "status")
+    return str(folder)
+
+
+async def _wait(client, job: str, wait_s: float = 30, **more) -> dict:
+    result = await client.call_tool("job_status", {"job_id": job, "wait_s": wait_s}, **more)
+    assert not result.is_error, words(result)
+    return result.structured_content
+
+
+@pytest.fixture
+def looks_often(monkeypatch):
+    monkeypatch.setattr(server, "LOOK_EVERY_S", 0.05)
+
+
+def test_a_wait_ends_when_the_job_does_and_others_are_answered_meanwhile(tmp_path, looks_often):
+    told = []
+
+    async def progress(done, total, message):
+        told.append((done, total, message))
+
+    async def scenario(client):
+        job = _job(tmp_path, state="running", progress={"stage": "Wells"})
+        waiting = asyncio.create_task(_wait(client, job, progress_callback=progress))
+        await asyncio.sleep(0.5)
+        other = await asyncio.wait_for(client.call_tool("describe_dataset", {}), 2)
+        assert not other.is_error and not waiting.done()
+        _job(tmp_path, state="done", result={"wells": 3})
+        got = await asyncio.wait_for(waiting, 5)
+        assert (got["state"], got["result"], got["answered_because"]) == ("done", {"wells": 3}, "The job has ended.")
+        # One that has ended is not waited for.
+        assert (await asyncio.wait_for(_wait(client, job), 2))["state"] == "done"
+
+    talk(tmp_path, scenario)
+    assert len(told) >= 3 and {t[1:] for t in told} == {(30, "Wells")} and [t[0] for t in told] == sorted({t[0] for t in told})
+
+
+def test_a_wait_that_is_over_says_that_the_job_goes_on(tmp_path, looks_often):
+    async def scenario(client):
+        began = time.monotonic()
+        got = await _wait(client, _job(tmp_path, state="running"), 1)
+        assert 1 <= time.monotonic() - began < 3 and (got["state"], got["waited_s"]) == ("running", 1)
+        assert got["answered_because"] == "The 1 s are over and the job is still going. Call again to go on waiting."
+        at_once = await client.call_tool("job_status", {"job_id": str(tmp_path / "data" / "one")})
+        assert at_once.structured_content["state"] == "running" and "answered_because" not in at_once.structured_content
+
+    talk(tmp_path, scenario)
+
+
+def test_what_is_to_be_acted_on_ends_a_wait_once(tmp_path, looks_often):
+    """The first well that fails, then twice as many as were last told of, and a stop that somebody else asked for."""
+    async def scenario(client):
+        job, short = _job(tmp_path, state="running"), []
+
+        async def ends_when(state="running", wells=()) -> bool:
+            _job(tmp_path, state="running", progress={"attention": list(short)})
+            waiting = asyncio.create_task(_wait(client, job, 1))
+            await asyncio.sleep(0.3)
+            short.extend(wells)
+            _job(tmp_path, state=state, progress={"attention": list(short)})
+            return (await waiting)["answered_because"].startswith("Something changed")
+
+        assert [await ends_when(), await ends_when(wells=["A01 failed"]), await ends_when(), await ends_when(wells=["A02 failed"]),
+                await ends_when(wells=["A03 failed"]), await ends_when(wells=["A04", "A05", "A06"]),
+                await ends_when(state="stopping")] == [False, True, False, True, False, True, True]
+        _job(tmp_path, state="stopping", progress={"attention": short})
+        assert (await _wait(client, job, 0.5))["answered_because"].startswith("The 0.5 s are over")
+
+    talk(tmp_path, scenario)
+
+
+def test_a_stop_the_agent_asked_for_itself_does_not_end_the_wait_for_its_end(tmp_path, looks_often):
+    async def scenario(client):
+        job = _job(tmp_path, state="stopping")
+        await client.call_tool("stop_job", {"job_id": job})
+        assert (await _wait(client, job, 0.5))["answered_because"].startswith("The 0.5 s are over")
+
+    talk(tmp_path, scenario)
+
+
+def test_a_wait_outlasts_a_worker_that_is_busy(tmp_path, looks_often):
+    async def scenario(client):
+        job = _job(tmp_path, state="running")
+        busy = asyncio.create_task(client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "slow"}))
+        await asyncio.sleep(0.1)
+        unknown = await client.call_tool("job_status", {"job_id": job, "wait_s": 0.3})
+        assert unknown.is_error and "All-Well was busy with another call for 0.3 s" in words(unknown)
+        await busy
+        waiting = asyncio.create_task(_wait(client, job, 0.5))
+        await asyncio.sleep(0.2)
+        busy = asyncio.create_task(client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "slow"}))
+        assert (await waiting)["state"] == "running" and not busy.done()
+        await busy
+
+    talk(tmp_path, scenario)
+
+
+def test_a_client_that_gives_up_ends_the_wait(tmp_path, looks_often):
+    async def scenario(client):
+        waiting = asyncio.create_task(_wait(client, _job(tmp_path, state="running")))
+        await asyncio.sleep(0.4)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        await asyncio.sleep(0.3)
+        before = len(asked(tmp_path))
+        assert before >= 2
+        await asyncio.sleep(0.5)
+        assert len(asked(tmp_path)) == before, "the server went on asking about the job"
+
+    talk(tmp_path, scenario)
+
+
+def test_a_restart_during_a_wait_is_said(tmp_path, looks_often):
+    async def scenario(client):
+        waiting = asyncio.create_task(_wait(client, _job(tmp_path, state="running")))
+        await asyncio.sleep(0.3)
+        await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "die"})
+        got = await asyncio.wait_for(waiting, 10)
+        assert got["state"] == "running" and got["answered_because"].startswith("All-Well was started again")
+        assert len(got["server_notices"]) == 1
+
+    talk(tmp_path, scenario)
+
+
+def test_a_later_session_finds_its_jobs_and_only_those_it_may_see(tmp_path):
+    jobs = [{"job_id": name, "folder": str(tmp_path / name / "plate")} for name in ("data", "secret")]
+    (tmp_path / "jobs.json").write_text(json.dumps(jobs))
+
+    async def scenario(client):
+        result = await client.call_tool("job_status", {})
+        assert result.structured_content == {"jobs": jobs[:1]}
+        for bad in ({"wait_s": 5}, {"job_id": "x", "wait_s": 111}, {"job_id": "x", "wait_s": -1}):
+            assert (await client.call_tool("job_status", bad)).is_error
+
+    talk(tmp_path, scenario)
+
+
+def test_the_instructions_are_whole_in_a_client_that_cuts_them_and_say_how_to_wait():
+    said = " ".join(INSTRUCTIONS.split())
+    assert len(INSTRUCTIONS) < 4096, "Claude Code cuts them there"
+    assert f"call job_status with its job_id and wait_s {server.LONGEST_WAIT_S}:" in said
+    assert "A job goes on when this session ends." in said and "job_status without a job_id lists every job" in said
 
 
 # ── the report, and the person's approval to replace one ────────────────────

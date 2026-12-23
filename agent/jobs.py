@@ -215,6 +215,18 @@ def state(job_id: str) -> str:
     return RUNNING if (folder / "process.json").exists() else STARTING
 
 
+def listing() -> dict:
+    """Every job on record, newest first, for a caller that has lost its id: a job outlives the session that began it."""
+    found = []
+    for job_id in _all():
+        begun = read(jobs_dir() / job_id / "job.json")
+        if begun is not None:           # another worker may be forgetting it just now
+            ended = read(jobs_dir() / job_id / "result.json") or {}
+            found.append({"job_id": job_id, "kind": begun["kind"], "title": begun["title"], "state": state(job_id),
+                          "folder": begun["writes"], "started_at": begun["started_at"], "ended_at": ended.get("ended_at")})
+    return {"jobs": found}
+
+
 def status(job_id: str) -> dict:
     """Everything a caller can be told about a job. ``result`` is there once it is done, and for a run
     also when it ended early, with what there is; ``error`` says why it did not do all of it."""

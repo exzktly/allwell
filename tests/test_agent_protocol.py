@@ -22,8 +22,15 @@ def test_a_request_round_trips_with_its_nested_groups():
     assert (got.id, got.method, got.params) == (9, "draw_plot", sent)
 
 
+def test_one_timepoint_is_a_list_of_one_and_survives_the_wire():
+    asked = P.read_params(P.DrawPlot, dict(kind="Bar Plots", channel="gfp", timepoint_h=0))
+    assert asked == P.DrawPlot("Bar Plots", "gfp", timepoints_h=[0.0])
+    assert P.decode_request(P.encode_request(1, "draw_plot", asked)).params == asked
+
+
 @pytest.mark.parametrize("params, says", [
-    (dict(kind="Bar Plots", channel="gfp", timepoint_h=48), "Unknown key in params 'timepoint_h'"),
+    (dict(kind="Bar Plots", channel="gfp", timepoint=48), "Unknown key in params 'timepoint'"),
+        (dict(kind="Bar Plots", channel="gfp", timepoint_h=48, timepoints_h=[6]), "Give either timepoint_h"),
     (dict(kind="Bar Plots"), "params needs channel"),
     (dict(kind="Bars", channel="gfp"), "Unknown params.kind 'Bars'. Available: Bar Plots, Line Graphs"),
     (dict(kind="Bar Plots", channel="gfp", timepoints_h=["48"]), "params.timepoints_h[0] must be float, not str"),

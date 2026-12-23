@@ -37,6 +37,11 @@ _PART_IN = 10.0
 NO_DONOR = "none"
 #: How many nanowells past the cutoff an answer names, over all its treatments, and the fewest it does for each.
 MAX_LISTED, MIN_LISTED = 60, 10
+#: What a verdict is about. It is of one direction, and nothing else in the answer says that the other was left out.
+DIRECTION_IS = {one: f"Only nanowells {one} than the control's cutoff were counted. Whether a treatment has more nanowells that are "
+                     f"{other} was not tested, and no verdict here is about that. It is a test of its own, with direction "
+                     f"\"{other}\"; if both are run, say so beside each result."
+                for one, other in (("higher", "lower"), ("lower", "higher"))}
 
 
 def rare_responders(ctx, params: NanowellTest) -> dict:
@@ -54,7 +59,8 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
         "verdicts": [{"treatment": unit.treatment, "verdict": rx.verdict(unit, result.prepared.params)} for unit in result.units],
         "metric": params.metric, "metric_is": result.prepared.value_label, "channel": channel,
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
-        "direction": result.prepared.params.direction, "control": result.prepared.params.control,
+        "direction": result.prepared.params.direction, "direction_is": DIRECTION_IS[result.prepared.params.direction],
+        "control": result.prepared.params.control,
         "replicate_unit": "well", "donor": donor_said,
         "treatments": [_treatment(plate, result, unit, timepoint) for unit in result.units],
         "nanowells_tested": _tested(plate, result),

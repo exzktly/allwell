@@ -58,10 +58,10 @@ def test_the_worker_draws_and_tests_the_open_plates_nanowells(tmp_path):
         assert base64.b64decode(answer["png"]).startswith(b"\x89PNG")
         assert [r["nanowells"] for r in answer["drawn"]["values"]] == [20] * 7
         assert answer["drawn"]["rules"]["dataset"] is None and answer["drawn"]["saved_page_settings_not_applied"] == []
-        tested = worker.ask("test_nanowells", **drawn, control="Untreated")["result"]
+        tested = worker.ask("test_nanowells", **drawn, control="Untreated", direction="higher")["result"]
         assert tested["drawn"]["verdicts"] == [{"treatment": "Drug", "verdict": "rare responders detected"}]
         assert len(tested["more_png"]) == len(tested["drawn"]["pictures"]) - 1 > 0
-        assert worker.ask("test_nanowells", **drawn, control="Untreated")["result"]["drawn"] == tested["drawn"]
+        assert worker.ask("test_nanowells", **drawn, control="Untreated", direction="higher")["result"]["drawn"] == tested["drawn"]
 
         assert worker.ask("open_dataset", path=str(cells))["ok"]
         assert "This dataset has no nanowells" in worker.ask("draw_nanowells", **drawn)["error"]["message"]
@@ -101,7 +101,7 @@ def test_a_beeswarm_and_an_exceedance_test_are_saved_and_printed_as_one_report(t
     with AgentProcess(tmp_path) as worker:
         assert worker.ask("open_dataset", path=str(root))["ok"]
         swarm = worker.ask("draw_nanowells", **drawn)["result"]
-        test = worker.ask("test_nanowells", **drawn, control="Untreated")["result"]
+        test = worker.ask("test_nanowells", **drawn, control="Untreated", direction="higher")["result"]
         saved = [worker.ask("save_plot", figure_id=f["figure_id"], title=t)["result"] for f, t in zip((swarm, test), titles)]
         assert [s["saved_as"] for s in saved] == ["picture", "picture"]
         said = worker.ask("export_report", destination=str(dest), plots=[s["plot_id"] for s in saved])["result"]

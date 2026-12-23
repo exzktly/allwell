@@ -72,6 +72,9 @@ def main() -> None:
                 fate = "refuse"
             if fate == "opens-once-then-kills" and starts > 1:
                 fate = "die"
+        if fate in ("die-once", "die-once-late") and starts == 1:
+            time.sleep(1.3 if fate == "die-once-late" else 0)
+            sys.exit(3)
         if fate == "hang":
             time.sleep(60)
         elif fate == "slow":
@@ -130,12 +133,20 @@ def main() -> None:
             result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),
                                  "output_is_really": str((folder / "out").resolve())}
             result["after_job"] = request.params.after_job
+            if (folder / "plan").is_file():             # what is different now, which the test may write as it goes
+                result |= json.loads((folder / "plan").read_text(encoding="utf-8"))
         if request.method == "inspect_input" and (Path(request.params.path) / "in").is_dir():
             folder = Path(request.params.path)
             result["dataset"] = {"input": str(folder / "in"), "output": str(folder / "out")}
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id
+            if request.params.job_id is None:
+                result = {"jobs": json.loads(Path(journal.with_name("jobs.json")).read_text(encoding="utf-8"))}
+            else:
+                # ... and what is said of it is the file "status" there, which the test may change as it goes.
+                said = Path(request.params.job_id) / "status"
+                result |= {"state": "running", **(json.loads(said.read_text(encoding="utf-8")) if said.is_file() else {})}
         if request.method in ("draw_plot", "field_image", "draw_nanowells", "test_nanowells", "nanowell_image") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
             if request.method == "test_nanowells":

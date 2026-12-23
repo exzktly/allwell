@@ -46,6 +46,8 @@ LINE_LIMIT_BYTES = 128 * 2**20
 _POLL_S = 0.1
 #: How long to wait for what a process wrote just before it exited, or for its exit once its output has closed.
 _EXIT_GRACE_S = 1.0
+#: A worker that stops within this of being sent a request was going before it read it.
+_AT_ONCE_S = 1.0
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -54,8 +56,16 @@ class WorkerError(Exception):
     """The request was not answered, for a reason in the worker rather than in the request."""
 
 
+class _StoppedAtOnce(WorkerError):
+    """The worker had stopped, or was stopping, when the request reached it: the request is not why."""
+
+
 class _Lost(Exception):
-    """The worker is unusable from here on. The text completes "All-Well …"."""
+    """The worker is unusable from here on. The text completes "All-Well …". *stopped*: its process ended by itself."""
+
+    def __init__(self, text: str, stopped: bool = False) -> None:
+        super().__init__(text)
+        self.stopped = stopped
 
 
 @dataclass(frozen=True)
@@ -124,13 +134,16 @@ class Supervisor:
             await self._lose(str(exc))
             raise WorkerError(f"All-Well did not start: it {exc}. {self._see_log()} The command was: {command}") from exc
 
-    async def call(self, method: str, params: dict) -> Answer:
-        """Ask the worker. The answer carries the error, if any, so that its notices are never lost with it."""
+    async def call(self, method: str, params: dict, *, again: bool = False) -> Answer:
+        """Ask the worker. The answer carries the error, if any, so that its notices are never lost with it.
+
+        *again* says that the request changes nothing, so it may be sent once more, to a new worker, when the one it was
+        sent to was just stopping."""
         await self._turn.acquire()
         if self._closed:
             self._turn.release()
             return Answer(error=WorkerError("The server is closing."))
-        task = asyncio.create_task(self._answer(method, params))
+        task = asyncio.create_task(self._answer(method, params, again))
         self._running = task
         task.add_done_callback(lambda _: self._turn.release())
         try:
@@ -166,12 +179,18 @@ class Supervisor:
 
     # ── one request ──────────────────────────────────────────────────────
 
-    async def _answer(self, method: str, params: dict) -> Answer:
+    async def _answer(self, method: str, params: dict, again: bool = False) -> Answer:
         answer = Answer(notices=self._held)
         self._held = []
         try:
             await self._make_ready(method, answer.notices)
-            answer.result = await self._exchange(method, params)
+            try:
+                answer.result = await self._exchange(method, params)
+            except _StoppedAtOnce:
+                if not again:
+                    raise
+                await self._make_ready(method, answer.notices)
+                answer.result = await self._exchange(method, params)
         except (Refused, WorkerError) as exc:
             answer.error = exc
         if method == "open_dataset":
@@ -217,12 +236,13 @@ class Supervisor:
     async def _exchange(self, method: str, params: dict) -> dict:
         self._last_id += 1
         line = protocol.encode_request(self._last_id, method, params).encode()
-        limit = self._limits.get(method, DEFAULT_LIMIT_S)
+        limit, sent = self._limits.get(method, DEFAULT_LIMIT_S), asyncio.get_running_loop().time()
         try:
             return _read_reply(await self._talk(line, limit), self._last_id)
         except _Lost as exc:
+            at_once = exc.stopped and asyncio.get_running_loop().time() - sent < _AT_ONCE_S
             await self._lose(f"{exc} during {method}")
-            raise WorkerError(f"{method} was not answered: All-Well {exc}. {self._see_log()} "
+            raise (_StoppedAtOnce if at_once else WorkerError)(f"{method} was not answered: All-Well {exc}. {self._see_log()} "
                               "The next request starts it again.") from exc
         except WorkerError as exc:
             raise WorkerError(f"{exc} {self._see_log()}") from exc
@@ -251,7 +271,7 @@ class Supervisor:
                 await asyncio.wait({task}, timeout=min(left, _EXIT_GRACE_S if exited else _POLL_S))
                 if exited and not task.done():
                     _kill_group(proc)
-                    raise _Lost(f"stopped ({_exit_words(proc)})")
+                    raise _Lost(f"stopped ({_exit_words(proc)})", stopped=True)
             line = task.result()
         except ValueError as exc:
             raise _Lost(f"wrote a line longer than {LINE_LIMIT_BYTES} bytes") from exc
@@ -262,7 +282,7 @@ class Supervisor:
         if not line.endswith(b"\n"):
             await _exited(proc, _EXIT_GRACE_S)
             _kill_group(proc)
-            raise _Lost(f"stopped ({_exit_words(proc)})")
+            raise _Lost(f"stopped ({_exit_words(proc)})", stopped=True)
         return line
 
     async def _lose(self, because: str) -> None:

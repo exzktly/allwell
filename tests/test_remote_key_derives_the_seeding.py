@@ -80,7 +80,7 @@ def test_the_checkpoint_stamp_the_client_derives_is_the_one_the_host_staged_unde
 
 
 def test_a_well_measured_at_five_pixels_is_not_finished_or_added_to_once_the_record_appears(tmp_path, monkeypatch):
-    """The silent mix: no record (5 px, 6 rows), then a record, and the same argv. The client's key must now differ."""
+    """The silent mix: no record (5 px, 27 rows), then a record, and the same argv. The client's key must now differ."""
     from services.remote_finished_wells import finished_here
 
     plate = _measured(tmp_path, monkeypatch, None)
@@ -116,69 +116,3 @@ def test_a_volume_run_whose_input_folder_is_not_here_cannot_tell(tmp_path):
     missing = tmp_path / "not-here"
     argv = ["--input_dir", str(missing), "--output_dir", str(tmp_path / "out"), "--z_handling", "volume"]
     assert run_options_from_argv(argv) is None
-
-
-# ── the threshold method (tracker row P22, round 2) ──────────────────────────────────────────────────────────────────────
-
-_THRESHOLD_SENTENCE = "What differs: the classical segmenter's threshold method."
-
-
-def _made_with_otsu(plate: Path) -> None:
-    """Leave *plate*'s output as an earlier build that thresholded with Otsu recorded it: the sidecar's seeding block without its
-    ``threshold`` entry, and each well's digest the key of those options without it, which is the digest the Otsu build wrote (a
-    record with no entry adds nothing to the key; ``test_classical_threshold_is_li.py`` pins that digest to a committed string)."""
-    import json
-
-    from pipeline.settings_record import SETTINGS_DIRNAME
-    from util.settings_digest import KEYED_ON, _payload
-
-    info_path = plate / "out" / "pipeline_info.json"
-    info = json.loads(info_path.read_text())
-    options = info["execution_options"]
-    assert options["classical_seeding"].pop("threshold") == "li", "the run being rewritten was made with Li"
-    info["classical_seeding"] = options["classical_seeding"]
-    info_path.write_text(json.dumps(info))
-    # The digest the Otsu build wrote, built here without asking the code under test how it treats a missing entry: this build's
-    # payload for the Li options, less the one entry that build never had, hashed the way that build hashed it.
-    payload = _payload({**options, "classical_seeding": {**options["classical_seeding"], "threshold": "li"}}, KEYED_ON,
-                       skip_nanowell_outside_mode=True, skip_cellpose_outside_method=True)
-    payload.pop("classical_threshold")
-    key = hashlib.blake2b("|".join(f"{k}={payload[k]}" for k in sorted(payload)).encode(), digest_size=8).hexdigest()
-    record = plate / "out" / SETTINGS_DIRNAME / "C01.json"
-    assert key != json.loads(record.read_text())["digest"], "the Otsu-era key is not the Li run's"
-    record.write_text(json.dumps({**json.loads(record.read_text()), "digest": key}))
-
-
-@pytest.mark.parametrize("pixel_record", [False, True], ids=["no record (5 px)", "record (micrometres)"])
-def test_the_client_key_names_the_threshold_the_host_recorded(tmp_path, monkeypatch, pixel_record):
-    from pipeline.cli_args import run_options_from_argv, settings_key_from_argv
-    from pipeline.settings_record import recorded_well_settings
-    from util.settings_digest import primary_settings_key
-
-    plate = _measured(tmp_path, monkeypatch, _record(step=1.0, pixel=PIXEL, planes=1) if pixel_record else None)
-    flags = _client_flags(plate)
-    assert run_options_from_argv(flags).classical_seeding["threshold"] == "li"
-    assert primary_settings_key(settings_key_from_argv(flags)) == primary_settings_key(recorded_well_settings(plate / "out", "C01"))
-
-
-def test_a_well_an_otsu_build_measured_is_neither_finished_nor_added_to(tmp_path, monkeypatch):
-    """The refusal sentence, exactly, from the client (``refuse_remote_mixed_incremental``) over output an earlier build wrote."""
-    from services.remote_finished_wells import finished_here
-
-    plate = _measured(tmp_path, monkeypatch, None)
-    assert finished_here(plate / "out", _client_flags(plate), ["C01"], require_archive=False) == ["C01"]
-    _made_with_otsu(plate)
-    assert finished_here(plate / "out", _client_flags(plate), ["C01"], require_archive=False) == []
-    assert _refusal(plate) == (
-        "Fill in what's missing cannot add to C01: it was measured with other settings, and the rows this run adds would sit "
-        "beside rows measured the earlier way. " + _THRESHOLD_SENTENCE + " Name it under Force these wells (--force_wells) to "
-        "measure it again in full, or choose Redo it under If a well already has output (--force).")
-
-
-def test_a_run_over_otsu_output_with_a_pixel_size_names_both_differences(tmp_path, monkeypatch):
-    plate = _measured(tmp_path, monkeypatch, None)
-    _made_with_otsu(plate)
-    write_record(plate, _record(step=1.0, pixel=PIXEL, planes=1))
-    refusal = _refusal(plate) or ""
-    assert ("What differs: the pixel size (the classical segmenter's seed spacing follows it), the classical segmenter's "
-            "threshold method. Name it") in refusal

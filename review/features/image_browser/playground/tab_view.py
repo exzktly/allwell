@@ -36,7 +36,7 @@ from review.features.image_browser.playground.controller import (
     playground_focus_now,
     playground_nanowell_archive_dir, playground_nanowell_from_archive, playground_nanowell_from_frame,
     playground_sweep_now,
-    playground_sweep_stop, settle_default_radius,
+    playground_sweep_stop,
 )
 from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground.renderer import render_playground_display
@@ -252,7 +252,6 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     st = ctx.state.playground
     if st.background_method == "none":
         st.background_method = DEFAULT_BACKGROUND_METHOD  # the method a run uses when none is chosen
-    settle_default_radius(ctx)
 
     def _form(*ids: str) -> None:
         grid = FormGrid(controls_panel)

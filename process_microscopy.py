@@ -62,7 +62,7 @@ from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantifi
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
     DEFAULT_SEGMENTATION_METHOD,
-    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args, refuse_incomplete_options,
+    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
     tracking_options_from_args, z_options_from_args,
 )
 from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
@@ -117,7 +117,7 @@ from pipeline.stardist import (
 # _worker_init. Cellpose is a *general* segmenter (any channel); the
 # 'cellpose_labelfree' preset is the only label-free method (it remaps the
 # nuclear slot onto the phase channel in main()). classical_threshold is also a
-# general routine (Li threshold + watershed on the chosen channel).
+# general routine (Otsu + watershed on the chosen channel).
 _STARDIST_METHODS = STARDIST_METHODS
 _CELLPOSE_METHODS = ("cellpose", "cellpose_labelfree")
 _LABELFREE_METHODS = LABELFREE_METHODS              # one definition: util.channel_roles
@@ -613,7 +613,7 @@ from pipeline.auto_threshold_pass import (
     run_auto_threshold_pass,
 )
 from util.aw_safe import swallowed
-from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, segment_classical
+from pipeline.classical_segment import segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
 from pipeline.zstack_volume import (
@@ -854,7 +854,6 @@ def _segment_image_group(
     *, segmentation_method, nir_corr, fluor_raws, fluor_tokens, cytoplasm_token,
     tophat_radius_fluor, min_nucleus_area_px, cellpose_model, cellpose_diameter,
     cellpose_flow_threshold, cellpose_cellprob_threshold, cellpose_nuclei_channel, pixel_size_um=None,
-    classical_foreground=DEFAULT_FOREGROUND, classical_seeds=None, expected_nucleus_um=DEFAULT_NUCLEUS_UM,
 ):
     """Dispatch to the configured segmenter -> label image (+ watershed extras).
 
@@ -906,9 +905,9 @@ def _segment_image_group(
         log.info("  cellpose:    %.1f s  (%d cells detected; model=%s)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1, cellpose_model)
     elif segmentation_method == "classical_threshold":
-        labels = segment_classical(nir_corr, pixel_size_um, classical_foreground, classical_seeds, expected_nucleus_um)
-        log.info("  classical:   %.1f s  (%d objects detected; foreground=%s, seeds=%s)",
-                 time.perf_counter() - _t, len(np.unique(labels)) - 1, classical_foreground, classical_seeds)
+        labels = segment_classical(nir_corr, pixel_size_um)
+        log.info("  classical:   %.1f s  (%d objects detected)",
+                 time.perf_counter() - _t, len(np.unique(labels)) - 1)
     else:
         labels = _segment_stardist_nuclei(nir_corr)
         log.info("  stardist:    %.1f s  (%d nuclei detected)",
@@ -1027,9 +1026,6 @@ def process_image_group(
     z_spec=None,
     volume_plan=None,
     pixel_size_um=None,
-    classical_foreground=DEFAULT_FOREGROUND,
-    classical_seeds=None,
-    expected_nucleus_um=DEFAULT_NUCLEUS_UM,
 ) -> tuple[list[dict], dict]:
     """
     Process one nuclear image together with an arbitrary number of fluorescent
@@ -1057,9 +1053,6 @@ def process_image_group(
                            members in place (``pipeline.zip_members``).
     *pixel_size_um*      : the dataset's XY pixel size, which the classical segmenter converts its seed spacing and smoothing with
                            (``None``: 5 pixels and no smoothing); a volume group takes its own from *volume_plan*.
-    *classical_foreground*: the classical segmenter's foreground method (``pipeline.classical_segment.FOREGROUND_METHODS``);
-                           *classical_seeds*: its seed rule (``SEED_METHODS``; ``None`` is the default for the pixel size);
-    *expected_nucleus_um*: the nucleus diameter the ``h_maxima`` seed depth scales with.
     *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``); a
                            ``volume`` handling hands the group to ``pipeline.zstack_volume`` with *volume_plan*.
 
@@ -1095,8 +1088,6 @@ def process_image_group(
             cellpose_flow_threshold=cellpose_flow_threshold,
             cellpose_cellprob_threshold=cellpose_cellprob_threshold,
             cellpose_nuclei_channel=cellpose_nuclei_channel, pixel_size_um=pixel_size_um,
-            classical_foreground=classical_foreground, classical_seeds=classical_seeds,
-            expected_nucleus_um=expected_nucleus_um,
         )
     )
 
@@ -2486,7 +2477,8 @@ def main() -> None:
     schema_errors = validate_schema(schema)
     if schema_errors:
         parser.error("Invalid --filename_schema:\n" + "\n".join(f"  {e}" for e in schema_errors))
-    refuse_incomplete_options(args, parser.error)
+    if args.min_nucleus_area_px <= 0:
+        parser.error("--min_nucleus_area_px must be a positive integer.")
     # Both StarDist thresholds are probabilities. A value above 1 is rejected
     # rather than clamped: clamping would segment the plate with a parameter the
     # operator did not choose and never say so.
@@ -2660,9 +2652,6 @@ def main() -> None:
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
         z_spec=run_z_spec(args, input_dir, parser.error),
-        classical_foreground=args.classical_foreground,
-        classical_seeds=args.classical_seeds,
-        expected_nucleus_um=args.expected_nucleus_um,
         pixel_size_um=pixel_size_um,        # the classical segmenter's seed spacing and smoothing are set in micrometres
         _nanowell=nanowell,
         _track=tracking,         # private like _nanowell: read by process_well_zip_task only
@@ -2695,7 +2684,7 @@ def main() -> None:
                                     log=log, absent_ok=args.only_wells_absent_ok)
     ran_wells = replaced_wells(nanowell, args, [w for w, _p in well_zips])
     workers = fit_volume_workers(volume_plan, shared_kwargs, well_zips, workers, len(fluor_tokens_for_quant), log,
-                                 segmentation_method=args.segmentation_method, classical_seeds=args.classical_seeds)
+                                 segmentation_method=args.segmentation_method)
 
     # Precompute per-channel flat-field models once (basic / empty_well); gaussian is per image, 'none' a no-op, and a
     # nanowell run builds neither model (``empty_well.corrections_built``).

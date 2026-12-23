@@ -51,7 +51,6 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # process_microscopy at module top level, so the remote needs the package.
     "util/__init__.py",
     "util/aw_safe.py",
-    "util/background_defaults.py",
     # Every captured subprocess with a timeout goes through it (the pipeline's nvidia-smi and Slurm probes among
     # them), so that a timeout returns at the timeout on Windows too.
     "util/bounded_run.py",

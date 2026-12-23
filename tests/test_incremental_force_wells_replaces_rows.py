@@ -58,13 +58,13 @@ def _rows(plate: Path, well: str) -> pd.DataFrame:
 
 
 def test_a_forced_well_of_an_incremental_run_keeps_only_its_new_rows(tmp_path, monkeypatch):
-    """Run 1 measures both wells with no pixel size (Li and five-pixel seeding, 6 rows each). The acquisition record then
+    """Run 1 measures both wells with no pixel size (five-pixel seeding, 27 rows each). The acquisition record then
     appears (0.202 um, seeding in micrometres: 2 rows) and C01 alone is run again with --incremental --force_wells C01.
     Its rows must be exactly what a forced, non-incremental run of the same well gives; C02's files stay as they were."""
     plate = _two_well_plate(tmp_path)
     assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
     out = plate / "out"
-    assert len(_rows(plate, "C01")) == 6 and len(_rows(plate, "C02")) == 6
+    assert len(_rows(plate, "C01")) == 27 and len(_rows(plate, "C02")) == 27
     c02_before = {p.name: p.read_bytes() for p in out.iterdir() if "C02" in p.name and p.is_file()}
     c02_marker = (out / ".aw_settings" / "C02.json").read_bytes()
     c01_marker = (out / ".aw_settings" / "C01.json").read_bytes()
@@ -75,7 +75,7 @@ def test_a_forced_well_of_an_incremental_run_keeps_only_its_new_rows(tmp_path, m
                     extra=(*_RUN, "--incremental", "--only_wells", "C01", "--force_wells", "C01")) == 0
 
     new = _rows(plate, "C01")
-    assert len(new) == 2, f"C01 holds {len(new)} row(s); the 6 old ones were kept and the 2 new ones dropped"
+    assert len(new) == 2, f"C01 holds {len(new)} row(s); the 27 old ones were kept and the 2 new ones dropped"
 
     reference = tmp_path / "reference"                  # the same well, measured in micrometres in one whole run
     (reference / "in").mkdir(parents=True)
@@ -107,12 +107,12 @@ def test_a_forced_well_s_field_quality_record_is_replaced_not_added_to(tmp_path,
     assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
     info_path = plate / "out" / "pipeline_info.json"
     fields = lambda: sorted(f["fov"] for f in json.loads(info_path.read_text())["field_quality"]["wells"]["C01"]["fields"])
-    assert fields() == ["F001", "F002"] and len(_rows(plate, "C01")) == 12
+    assert fields() == ["F001", "F002"] and len(_rows(plate, "C01")) == 54
 
     _well_zip(plate / "in" / "C01.zip", "C01")                          # re-exported with its one field
     assert run_main(monkeypatch, plate, stand_in_overlay=False,
                     extra=(*_RUN, "--incremental", "--force_wells", "C01")) == 0
-    assert len(_rows(plate, "C01")) == 6
+    assert len(_rows(plate, "C01")) == 27
     assert fields() == ["F001"], "the field-quality block still lists the field the forced run no longer measured"
 
 

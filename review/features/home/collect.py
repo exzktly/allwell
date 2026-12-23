@@ -671,7 +671,7 @@ def run_parameters(ctx) -> list:
     rows.append({"label": "Background subtraction",
                  "value": background.replace("_", " ") if qc.get("background") else None})
     rows.extend(_correction_parameter_rows(background, qc, execution,
-                                           which="background", scaled_from=info.get("background_radius")))
+                                           which="background"))
 
     # The pipeline always records a mode, "none" included (``--flatfield`` defaults to it), so a missing key is
     # a record that does not say — not "none".
@@ -748,21 +748,8 @@ def _per_channel(qc: dict, execution: dict, nuclear_key: str, fluor_key: str,
     return f"{nuclear} {unit} (nuclear), {fluor} {unit} (fluorescence)"
 
 
-def _radius_value(qc: dict, execution: dict, scaled_from) -> str:
-    """The background radius as the receipt says it: ``297 px``, and for a radius the run scaled from the pixel size (the
-    sidecar's ``background_radius`` block, *scaled_from*) ``297 px (60 µm, from the pixel size)``."""
-    from util.settings_digest import radius_was_scaled
-
-    value = _per_channel(qc, execution, "tophat_radius_nir", "tophat_radius_fluor", "px")
-    block = scaled_from if isinstance(scaled_from, dict) else {}
-    if not all(radius_was_scaled(block, c) for c in ("nir", "fluor")):
-        return value
-    micrometres = {block[c].get("radius_um") for c in ("nir", "fluor")}
-    return f"{value} ({_number(micrometres.pop())} µm, from the pixel size)" if len(micrometres) == 1 and None not in micrometres else value
-
-
 def _correction_parameter_rows(method: str, qc: dict, execution: dict, *,
-                               which: str, scaled_from=None) -> list:
+                               which: str) -> list:
     """The settings *method* actually consulted, and nothing else.
 
     Which those are is :data:`pipeline.background.BACKGROUND_METHOD_PARAMS` /
@@ -786,7 +773,8 @@ def _correction_parameter_rows(method: str, qc: dict, execution: dict, *,
     for name in params_used(method):
         if name == "radius":
             rows.append({"label": "Radius",
-                         "value": _radius_value(qc, execution, scaled_from)})
+                         "value": _per_channel(qc, execution, "tophat_radius_nir",
+                                               "tophat_radius_fluor", "px")})
         elif name == "fft_small":
             rows.append({"label": "Small-structure cutoff",
                          "value": _per_channel(qc, execution, "fft_small_nir",

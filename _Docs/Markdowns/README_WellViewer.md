@@ -1533,29 +1533,13 @@ Scrolling the mouse wheel over a dropdown or number box scrolls the page, not th
   watershed** (`stardist_seeded_watershed_cell`, nuclei plus a cytoplasm
   mask), **Cellpose** (`cellpose`), **Label-free** (`cellpose_labelfree`,
   Cellpose-SAM on the Phase channel) and **Classical threshold**
-  (`classical_threshold`, a threshold plus watershed, no model). Classical
-  threshold finds the foreground with the **Foreground** method you choose
-  (shown under the method while Classical threshold is selected; `--classical_foreground`
-  on the command line): **Li, Otsu on sparse fields** (`li_otsu_switch`, the
-  default), **Li (minimum cross-entropy)** (`li`) or **Otsu** (`otsu`). Li's
-  method (which CellProfiler uses by default) keeps dim and fading nuclei that
-  Otsu's loses, but its mask can also include dim, diffuse signal around a
-  nucleus, and on a sparse field (a few nuclei in a mostly empty frame) its cut
-  lies in the background noise and calls most of the frame foreground, cutting
-  it into dozens of objects (one nucleus gave 89 to 138 objects). The default
-  therefore uses Li's cut unless Li's foreground would cover more than a fifth of
-  the field, and then Otsu's; the run log says each time it took Otsu's. Over 153
-  synthetic fields of known nuclei the default counted 127 right, Li alone 90 and
-  Otsu alone 124; on the public CHO stacks and on stacks of fading nuclei it cuts
-  exactly as Li does. Because the switch judges how much of the field Li's cut would cover, a field crowded with nuclei (about a third of it) is also cut with Otsu's threshold, which loses dim nuclei Li keeps; choose Li for crowded fields. Choose Li or Otsu alone to force one. **Split touching nuclei** (`--classical_seeds`) chooses how touching nuclei are told apart: **By depth of the dip** (the default) gives a nucleus its own seed wherever the waist between it and a neighbour is at least a fifth of the nucleus diameter narrower than the nuclei, so touching nuclei are split (nuclei much smaller than that diameter may stay joined) (in tests, two touching 6 µm nuclei are two objects, where the spacing rule gives one); **By minimum spacing (8 µm)** (`spacing`) allows one seed per 8 µm and merges touching nuclei closer than that. The depth follows the **Nucleus diameter (µm)** box (`--expected_nucleus_um`, 10 by default), the diameter of the smallest nuclei you need told apart: set it smaller for small nuclei (touching 5 µm nuclei: 16 of 18 pairs split at 5, 6 of 18 at 10). The split by depth of the dip needs the dataset's pixel size; a run without one splits by minimum spacing instead, and the run log and `pipeline_info.json` (`seeds_reason`) say so. It smooths the image by 0.6 µm
-  first, and (under the spacing rule) seeds at 8 µm; both are converted to pixels with the dataset's pixel size (the
-  acquisition record's, or `--pixel_size_um` when one is given), so a
+  (`classical_threshold`, Otsu plus watershed, no model). Classical threshold
+  splits touching nuclei at a spacing of 8 µm and smooths the image by 0.6 µm
+  first; both are converted to pixels with the dataset's pixel size (the
+  acquisition record's, or `--pixel_size_um` on a whole-volume run), so a
   nucleus is one object at any magnification. A dataset with no recorded pixel
   size is split at 5 pixels with no smoothing, as before. `pipeline_info.json`
-  records which was used (`classical_seeding`, with the foreground method as
-  `threshold` and the seed rule as `seeds`, with `nucleus_um` and `h_um` for the split by depth of the dip). Wells measured with another foreground method or seed rule, or by an earlier
-  version that always used Otsu and the spacing rule, are not added to by Fill in what's missing: it
-  stops and names the threshold method as the difference, and Force re-runs them.
+  records which was used (`classical_seeding`).
 - **Cytoplasm channel** (StarDist + watershed only).
 - **Min nucleus area** in pixels (StarDist + watershed only; rejects garbage
   detections).
@@ -1724,22 +1708,12 @@ record, or **Pixel size** for a whole-volume run): then it is **60 µm converted
 pixels**, and the box shows it (for example `60 µm (297 px)`). A fixed pixel count
 is a different scale at every magnification: at 0.202 µm per pixel 100 px is 20 µm,
 a 6.7 µm mesh tile smaller than a CHO cell, and cost two of ten cells matched on the
-public CHO stack; 60 µm restored them (9 and 6 of ten, in 2-D and in 3-D). That is what
-the measurement shows, not that 60 µm is the best radius: on the CHO 3-D stack it finds
-15 objects where 120 µm finds 13 (ten cells are there), and 120 µm was equal or better on
-every row measured. 60 µm is the default chosen, and a radius you type, or a saved job
-stored, is used as typed. A command-line run with `--background robust_mesh` and no
-radius now takes the same scaled radius when a pixel size is recorded (it used 100 px
-before), so such a run's settings key changes from what an earlier build recorded. In the
-Image Browser's Playground the Radius box opens on the radius the dataset's run used when it was run with the chosen method, else on the same default, and follows the
-method and the dataset until you type one. The radius a run used, and whether it was scaled, is recorded in
+public CHO stack; 60 µm restored them. A radius you type, or a saved job stored, is
+used as typed. The radius a run used, and whether it was scaled, is recorded in
 `pipeline_info.json` (`background_radius`), and an incremental run over wells
-measured with another scaled radius is refused naming "the background radius (it
-follows the pixel size)"; a radius you typed is named by its flag,
-`--tophat_radius_nir` / `--tophat_radius_fluor`. Loading a run's settings leaves a
-radius it scaled blank (so it scales again) and fills one it was given, and Home's
-Run parameters card shows a scaled radius as `297 px (60 µm, from the pixel size)`. The mesh tile is the radius divided by **Mesh tile ratio**
-(3): at 0.202 µm per pixel the 60 µm default is 297 px, a tile of about 99 px; with no pixel size recorded, 100 px gives about 33 px.
+measured with another radius is refused naming `--tophat_radius_nir` /
+`--tophat_radius_fluor`. The mesh tile is the radius divided by **Mesh tile ratio**
+(3): 100 px gives about 33 px.
 Each channel has a **Disable** checkbox to skip background subtraction for that
 channel.
 

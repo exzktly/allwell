@@ -28,13 +28,12 @@ import pytest
 from review.features.home import collect as hc
 
 
-def _ctx(*, qc=None, execution=None, background_radius=None):
+def _ctx(*, qc=None, execution=None):
     return types.SimpleNamespace(state=types.SimpleNamespace(
         dataset=types.SimpleNamespace(
             data_dir=Path("/data/plate7"),
             pipeline_info={"qc_options": dict(qc or {}),
-                           "execution_options": dict(execution or {}),
-                           **({"background_radius": background_radius} if background_radius else {})},
+                           "execution_options": dict(execution or {})},
             well_paths={"A01": "x"},
             well_labels={},
         ),
@@ -253,17 +252,3 @@ def test_a_block_that_covers_every_well_with_results_reads_page_0_on_home_and_in
     # A well with results that was not kept at page 0: the handling stands on both pages.
     ctx.state.dataset.well_paths = {"C01": "x", "C02": "y", "C03": "z"}
     assert {r["label"]: r for r in hc.run_parameters(ctx)}["Measured on"]["value"] == "Max projection"
-
-
-def _block(source, um):
-    return {c: {"radius_px": 297, "source": source, "radius_um": um} for c in ("nir", "fluor")}
-
-
-def test_a_radius_the_run_scaled_says_so_and_a_typed_one_does_not():
-    execution = {"tophat_radius_nir": 297, "tophat_radius_fluor": 297}
-    rows = _rows(qc={"background": "robust_mesh"}, execution=execution, background_radius=_block("scaled", 60.0))
-    assert _row(rows, "Radius")["value"] == "297 px (60 µm, from the pixel size)"
-    rows = _rows(qc={"background": "robust_mesh"}, execution=execution, background_radius=_block("typed", None))
-    assert _row(rows, "Radius")["value"] == "297 px"
-    rows = _rows(qc={"background": "robust_mesh"}, execution=execution)        # a sidecar from before the block
-    assert _row(rows, "Radius")["value"] == "297 px"

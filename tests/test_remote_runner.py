@@ -1768,9 +1768,6 @@ def test_required_files_list_is_what_we_promised():
         # parsing, timepoint parsing, logged-swallow).
         "util/__init__.py",
         "util/aw_safe.py",
-        # The background methods and default radius, without numpy (the remote client
-        # and the settings key read them).
-        "util/background_defaults.py",
         # subprocess.run whose timeout holds on Windows; the pipeline's nvidia-smi
         # and Slurm probes go through it.
         "util/bounded_run.py",

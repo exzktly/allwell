@@ -205,9 +205,6 @@ def _info(plate_out: Path) -> dict:
 @pytest.mark.parametrize("edit, fragment", [
     (lambda i: i.pop("execution_options"), "execution_options"),
     (lambda i: i["execution_options"].pop("tophat_radius_fluor"), "tophat_radius_fluor"),
-    # a blank radius (None) does not say what the run corrected with, whichever channel's radius it is
-    (lambda i: i["execution_options"].update(tophat_radius_fluor=None), "lacks tophat_radius_fluor"),
-    (lambda i: i["execution_options"].update(tophat_radius_nir=None), "lacks tophat_radius_nir"),
     (lambda i: i["execution_options"].update(flatfield="empty_well"), "blank wells"),
     (lambda i: i["execution_options"].update(background="empty_well"), "blank wells"),
     (lambda i: i["execution_options"].update(flatfield="basic"), "blank wells"),

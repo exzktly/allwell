@@ -115,9 +115,7 @@ class AnalyzeQCSectionMixin:
         # "Segmentation-channel radius" / "Other channels' radius" label lives in
         # the cell's parent, which is what a spec hides with its box.
         self._bg_radius_rows = (nir_item, fluor_item)
-        # What a blank box runs with follows the method, the input's record, the handling and the Pixel size, so it is
-        # settled after every refresh of the form rather than by connecting each of those controls.
-        self._after_form_refresh(AnalyzeQCSectionMixin._refresh_radius_hint)
+        self._background_cb.currentIndexChanged.connect(lambda _: self._refresh_radius_hint())
         self._refresh_radius_hint()
 
         # fft_bandpass-only small-structure (high-frequency) cutoffs — the

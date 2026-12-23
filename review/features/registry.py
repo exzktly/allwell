@@ -942,10 +942,6 @@ def _loaded_playground(ctx) -> None:
     pg = ctx.state.feature_slice("playground")
     if pg is not None:
         pg.clear_caches()
-        from review.features.image_browser.playground import controller
-
-        controller.settle_default_radius(ctx)      # a new dataset may record another pixel size
-        controller.refresh_controls(ctx)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

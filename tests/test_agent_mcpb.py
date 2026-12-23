@@ -46,6 +46,21 @@ def test_the_person_is_asked_for_folders_and_the_app():
 def test_the_same_tree_gives_the_same_bytes(bundle, tmp_path):
     os.utime(MCPB / "start.py")
     assert build_mcpb.build(tmp_path / "again").read_bytes() == bundle.read_bytes()
+    with zipfile.ZipFile(bundle) as archive:
+        assert {(e.date_time, e.create_system, e.external_attr >> 16) for e in archive.infolist()} == {
+            ((1980, 1, 1, 0, 0, 0), 3, 0o644)}
+
+
+def test_a_checkout_with_windows_line_ends_gives_the_same_bytes(bundle, tmp_path, monkeypatch):
+    there = tmp_path / "checkout"
+    with zipfile.ZipFile(bundle) as archive:
+        for name in set(archive.namelist()) - {"manifest.json"}:
+            top = name in ("start.py", "pyproject.toml", "uv.lock")
+            path = there / ("agent/mcpb" if top else "") / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(archive.read(name).replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(build_mcpb, "REPO", there)
+    assert build_mcpb.build(tmp_path / "again").read_bytes() == bundle.read_bytes()
 
 
 def test_the_bundle_holds_the_server_and_nothing_else_of_all_wells(bundle):

@@ -70,11 +70,27 @@ def test_the_worker_serves_with_no_standard_error(state):
     assert [("hello" in r, r.get("ok")) for r in map(json.loads, done.stdout.splitlines())] == [(True, None), (False, True)]
 
 
+def test_with_no_standard_error_what_is_printed_goes_nowhere(tmp_path):
+    """The number 2 is free then, and a copy of the requests or of the replies would be given it."""
+    code = ("import allwell_agent as A; requests, replies = A.claim_streams(); print('from the app')\n"
+            "import sys, subprocess; print('an error', file=sys.stderr)\n"
+            "subprocess.run('echo from a program; echo its error >&2', shell=True, check=True)\n"
+            "replies.write('reply to ' + requests.readline()); replies.flush()")
+    script = tmp_path / "script.py"
+    script.write_text(f"import sys; sys.path.insert(0, {str(REPO_ROOT)!r})\n{code}")
+    done = subprocess.run(["/bin/sh", "-c", f"echo one | '{sys.executable}' '{script}' 2>&-"],
+                          capture_output=True, text=True, timeout=60)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "reply to one\n", "")
+
+
 def test_started_by_hand_with_no_input_it_says_what_it_is_and_ends(state):
     done = subprocess.run(["/bin/sh", "-c", f"'{sys.executable}' '{LAUNCHER}' {WORKER_FLAG} <&-"], capture_output=True,
                           text=True, timeout=60)
     assert done.returncode == 2 and done.stdout == ""
     assert "does nothing by itself" in done.stderr and "Traceback" not in done.stderr
+    neither = subprocess.run(["/bin/sh", "-c", f"'{sys.executable}' '{LAUNCHER}' {WORKER_FLAG} <&- 2>&-"],
+                             capture_output=True, text=True, timeout=60)
+    assert (neither.returncode, neither.stdout) == (2, ""), "the number 0 was filled in place of 2"
 
 
 def test_an_error_ends_an_agents_process_instead_of_leaving_it_to_a_message_box(state, tmp_path):
@@ -116,9 +132,10 @@ def test_a_jobs_log_is_readable_line_by_line_while_it_runs(state, tmp_path):
             "def main(folder): print('one line'); sys.stderr.write('and another\\n'); os._exit(0)\n"
             "job_process.main = main; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
     log = tmp_path / "log.txt"
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
     with log.open("wb") as out:
         subprocess.run([sys.executable, "-c", code, str(LAUNCHER), jobs.FROZEN_SENTINEL, str(tmp_path)], cwd=REPO_ROOT,
-                       stdout=out, stderr=out, timeout=60)
+                       stdout=out, stderr=out, timeout=60, env=env)
     assert log.read_text().splitlines()[-2:] == ["one line", "and another"]
 
 

@@ -61,11 +61,10 @@ def look_at(given: str | Path) -> Installed | None:
             version = _VERSION.search((contents / "version.py").read_text(encoding="utf-8"))
         except OSError:
             continue
-        if version is None:
-            continue
-        marker = contents / "active_profile.txt"
-        return Installed(program, version[1], marker.read_text(encoding="utf-8").strip() if marker.is_file() else "",
-                         (contents / "agent" / "mcp_server" / "installed.py").is_file())
+        if version is not None:
+            marker = contents / "active_profile.txt"
+            return Installed(program, version[1], marker.read_text(encoding="utf-8").strip() if marker.is_file() else "",
+                             (contents / "agent" / "mcp_server" / "installed.py").is_file())
     return None
 
 

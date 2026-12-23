@@ -142,7 +142,7 @@ def test_the_app_is_taken_as_a_person_would_point_at_it(tmp_path):
     linked.symlink_to(mac)
     for given, program in ((windows, windows), (windows.parent, windows), (tmp_path / "AllWell.app", mac), (mac, mac),
                            (linked, mac)):
-        config = read_config(["--app", str(given), "--allow", str(tmp_path)])
+        config = read_config(["--app", str(given), "--app-python", "", "--allow", str(tmp_path)])
         assert config.command == [str(program), "--run-agent-worker"], given
         assert config.hello_limit_s == installed.HELLO_LIMIT_S
 
@@ -155,6 +155,12 @@ def test_what_is_no_all_well_is_not_started(tmp_path, capsys, given):
     (tmp_path / "folder" / "version.py").write_text("version = 3\n")
     said = _refused(capsys, "--app", str(tmp_path / given), "--allow", str(tmp_path))
     assert said.startswith(f"{tmp_path / given} is not an installed All-Well. Choose AllWell.app on a Mac")
+
+
+def test_an_app_that_may_not_be_run_is_not_started(tmp_path, capsys):
+    installed_app(tmp_path / "AllWell-1.2.3").chmod(0o644)
+    assert "is not an installed All-Well" in _refused(capsys, "--app", str(tmp_path / "AllWell-1.2.3"), "--allow",
+                                                      str(tmp_path))
 
 
 def test_an_app_from_before_the_worker_is_not_started_because_it_would_open_its_window(tmp_path, capsys):

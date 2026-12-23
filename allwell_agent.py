@@ -75,18 +75,22 @@ def claim_streams() -> tuple:
 
     if sys.stdout is not None:
         sys.stdout.flush()
+    try:
+        os.fstat(2)
+    except OSError:
+        # Nobody listens to standard error. Filled before anything is duplicated: the copy of the requests or of the
+        # replies would otherwise be given the free number 2, and take in all that is printed.
+        silence = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(silence, 2)
+        if silence != 2:
+            os.close(silence)
+        os.set_inheritable(2, True)
     requests = open(os.dup(0), encoding="utf-8", errors="replace")
     replies = open(os.dup(1), "w", encoding="utf-8", newline="\n")
     nothing = os.open(os.devnull, os.O_RDONLY)
     os.dup2(nothing, 0)
     os.close(nothing)
-    try:
-        os.dup2(2, 1)
-    except OSError:             # nobody listens to standard error either
-        silence = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(silence, 1)
-        os.dup2(silence, 2)
-        os.close(silence)
+    os.dup2(2, 1)
     _tell_windows()
     ensure_std_streams()
     return requests, replies

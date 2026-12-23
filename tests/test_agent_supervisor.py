@@ -92,7 +92,9 @@ def test_the_hello_says_what_the_worker_answers(tmp_path):
                        "Install the newest All-Well"),
     ("knows-less", "it is All-Well 1.0.0, which is older than this server: it does not know draw_plot.groups.wells, "
                    "start_run. Install the newest All-Well, or use the server that came with 1.0.0."),
-    ("says-no-params", "it is All-Well 0.9.0, which is older than this server: it does not know compare_groups, "),
+    ("says-no-params", "it is All-Well 0.9.0, which is older than this server: it does not know compare_groups, "
+                       "compare_groups.channel, compare_groups.groups, compare_groups.groups.name, "
+                       "compare_groups.groups.wells and more. Install"),
     ("no-hello", "it did not say hello first"),
 ])
 def test_a_worker_that_does_not_greet_is_ended_and_reported(tmp_path, how, said):

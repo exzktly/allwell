@@ -433,6 +433,12 @@ hiddenimports = [
     # arrays and large selections cost memory in proportion to their size.
     "duckdb",
 
+    # openpyxl — Excel plate maps (review/data/plate_map_file.py). Imported
+    # lazily, so it has to be named here. It imports its own modules plainly,
+    # which PyInstaller then follows. Absent, a workbook is refused with a
+    # sentence and only text plate maps are read.
+    "openpyxl",
+
     # PIL / Pillow — Qt6 path uses ImageQt instead of ImageTk.
     "PIL",
     "PIL.Image",

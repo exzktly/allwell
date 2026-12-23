@@ -135,6 +135,13 @@ def test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows(tmp_path):
         assert error["kind"] == "refused" and error["message"].startswith("Unknown channel 'cy5'. Available: gfp, mcherry")
         # Neither the draw nor the refusal is seen by the next request.
         assert worker.ask("draw_plot", **ask)["result"] == result
+        # A plate map is read beside the open dataset, whose own variables and groups stay as they are.
+        plate_map = tmp_path / "map.csv"
+        plate_map.write_text("Well,Drug\nB2,X\nA1,X\nC5,Y\n")
+        read = worker.ask("read_plate_map", path=str(plate_map))["result"]
+        assert read["dataset"] == {"path": str(first / "out"), "name": "exp1", "wells_only_in_map": ["C05"],
+                                   "wells_only_in_dataset": ["A02", "B01"]}
+        assert [(g["name"], g["wells"], g["wells_in_dataset"]) for g in read["group_sizes"]] == [("X", 2, 2), ("Y", 1, 0)]
         assert worker.ask("describe_dataset")["result"] == described
     assert _snapshot(first) == before
 

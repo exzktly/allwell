@@ -272,6 +272,19 @@ PyOpenGL==4.0.0
 # off macOS Copy SVG falls back to the Qt clipboard.
 pyobjc-framework-Cocoa==10.3.1 ; sys_platform == "darwin"
 
+# ── Plate map files (Excel) ──────────────────────────────────────────────────
+# review/data/plate_map_file.py reads the person's plate map from an .xlsx with
+# it. Pure Python (a `py2.py3-none-any` wheel, 250 KB), and its one requirement
+# is et-xmlfile, so it moves neither numpy nor pandas; installed and used beside
+# numpy 1.24.4 and pandas 2.2.3. pandas cannot take its place: `read_excel` is a
+# wrapper over this package that hands back neither the merged ranges, the
+# hidden sheets nor which cells are formulas.
+#
+# Imported when a workbook is read. Without it a workbook is refused with a
+# sentence and text files are still read. NOT in requirements-remote.txt: the
+# pipeline never sees a plate map.
+openpyxl==3.1.5
+
 # ── Build tooling (build only) ───────────────────────────────────────────────
 pyinstaller==6.1.0
 

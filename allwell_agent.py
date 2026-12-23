@@ -51,6 +51,8 @@ from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_erro
 _logger = logging.getLogger("allwell.agent")
 
 NO_DATASET = "No dataset is open. Call open_dataset first."
+#: The services that also answer with no dataset open, given ``None`` for its context.
+WITHOUT_A_DATASET = {"agent.read_plate_map"}
 #: The worker's folder inside the app's state folder.
 STATE_SUBDIR = "agent"
 
@@ -164,9 +166,13 @@ class Worker:
         return self._app
 
     def ask(self, service: str, params) -> dict:
-        """What the ``agent.*`` *service* answers about the open dataset."""
+        """What the ``agent.*`` *service* answers about the open dataset, or without one if it can (no app is built)."""
         if not self.is_open:
-            raise Refused(NO_DATASET)
+            if service not in WITHOUT_A_DATASET:
+                raise Refused(NO_DATASET)
+            from review.features.registry import build_feature_registry
+
+            return build_feature_registry().query(service, None, params)
         from review.core.headless_session import settle
 
         ctx = self.app._ctx
@@ -265,6 +271,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_conversion": _start_conversion,
     "job_status": _job_status,
     "stop_job": _stop_job,
+    "read_plate_map": "agent.read_plate_map",
     "shutdown": Worker.shutdown,
 }
 

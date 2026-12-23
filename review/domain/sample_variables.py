@@ -100,7 +100,7 @@ class Variable:
         return None
 
     def display_label(self, value_id: str) -> str:
-        """*value_id*'s label with the unit, or ``""`` for an id this no longer holds.
+        """*value_id*'s label, with the unit when it is a number, or ``""`` for an id this no longer holds.
 
         An empty string rather than the raw id: an id is internal and showing
         one tells the user nothing, while a value deleted from the definition
@@ -111,7 +111,8 @@ class Variable:
         value = self.value_by_id(value_id)
         if value is None:
             return ""
-        return f"{value.label} {self.unit}".strip() if self.unit else value.label
+        # A vehicle row in a dose series has no number, and "DMSO µM" is not an amount of anything.
+        return f"{value.label} {self.unit}" if self.unit and value.number is not None else value.label
 
 
 @dataclass(frozen=True)

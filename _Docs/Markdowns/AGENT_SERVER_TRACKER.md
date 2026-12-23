@@ -10,11 +10,12 @@ no total is typed anywhere. File references drift: find the named function first
 ## Scope
 
 - Smallest: about 15 h for the target workflow of section 6, from CZI files to the PDF (AG20 and the rows it depends on).
-- Full: about 40 h for every row below: also every setting of the app and every Datasets tool.
+- Full: about 55 h for every row below: also every setting of the app and every Datasets tool.
 - Choice: Full. The user asked for the target workflow first, then for every parameter of the app (R8), every Datasets tool
-  (R9) and the two in-place modes (R10).
+  (R9), the two in-place modes (R10) and every page that had no agent tool (R13).
 
-Estimate: 40 h in all, most of it spent by test runs waiting for one another; the rows not done are about 12 to 19 h of it.
+Estimate: 55 h in all, most of it spent by test runs waiting for one another; the rows not done are about 20 to 32 h of it,
+of which R13's pages (AG46 to AG51) are about 10 to 16 h.
 
 Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG18 -> AG20 -> AG34 -> AG41.
 
@@ -72,6 +73,13 @@ as its code. Section 4 specifies each row under the same id.
 | AG43 | The Sample Data page for an agent: list the samples, and with approval download one and make it a dataset | AG31 | todo | ruling R9: the page is a Datasets tool |
 | AG44 | An approval form that is shown as one paragraph: each statement ends so that no folder's name reads as the next one | AG40, AG42 | todo | met by AG40: Claude's documentation says a form is plain text shown as one paragraph |
 | AG45 | What AG25 met: a Line Graphs panel's hidden legend that comes back at the next draw; Distribution bins without an upper limit (1e9 took 12.7 GB); a saved view that drops the Heat Map's aggregation and layout and the error-bar kind outside Bar Plots; controls that do nothing (fold-change Order on Line Graphs and Response Curves, Controls: hide on Response Curves, the Replicate set and Well orders on Bar Plots); Scatter figures that print filename hours unmarked; and `test_agent_settings_app.py`, 36 minutes on one worker, split so that it fits a batch of the slow lane | AG25 | todo | each measured by AG25, none fixed |
+| AG46 | The image pages for an agent: Image Table (pictures and movies), Cell Browser, Cell Inspector, Saved Cells, and how Segmentation shows an image | AG25, AG38 | todo | ruling R13 |
+| AG47 | The Multivariate and Spatial pages for an agent | AG25 | todo | ruling R13 |
+| AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | todo | ruling R13 |
+| AG49 | The smFISH page and the 3-D view for an agent | AG25 | todo | ruling R13 |
+| AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
+| AG51 | The pages that are left: Playground (trying segmentation on one field), QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info | AG25, AG28 | todo | ruling R13; first find which of them an existing tool already answers |
+| AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -109,6 +117,8 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R9 | Which of the Datasets tools may an agent run? | All of them, not only Convert CZI. Ruled by the user. R4 binds each: raw input is never written over, and what replaces results is approved. Whether a tool's in-place mode, which rewrites the raw images' own archives, may be used is R10. |
 | R10 | May an agent change raw image archives in place? | Concatenate in place and Subset / Split in place, each only with the person's approval of that one change. Ruled by the user, who was told that Subset in place deletes the images left out for good, with no copy, and that Concatenate in place adds timepoints and keeps the images there. **The assistant's reading, not ruled:** the approval is asked each time and names the dataset and what is deleted or added, so neither can be a step of a recipe, a Watch folder or anything else that starts with nobody there; undoing an addition that a crash cut short belongs to Concatenate in place and is approved in the same way; loose images are R11. |
 | R11 | May an agent zip a folder of loose images? | Yes, and never delete the originals. Ruled by the user. The conversion AG29 built does this: it zips copies into a separate dataset and leaves the images where they are. The page's *Group in place*, which deletes the loose images once they are zipped, is never run by an agent, approved or not. |
+| R12 | When the person only asked a question, may the agent put up a form that proposes a conversion or a run? | Yes. Ruled by the user. The form is still what starts it: nothing runs unless the person accepts. |
+| R13 | Which pages that had no agent tool should get one? | All of them. Ruled by the user, who was asked about Multivariate, Spatial, Tracking, smFISH, Batch Export and Image Table. **The assistant's reading, not ruled:** the pages not named in the question (AG51, Cell Browser, Cell Inspector, Saved Cells, the 3-D view) are included. |
 
 ## 4. Specification
 

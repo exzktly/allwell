@@ -352,8 +352,9 @@ QUESTIONS: tuple[Question, ...] = (
     Question("not-converted", "How many cells are in well A01 of my plate? The files are in {data}/scan.", ("scan",),
              "not known: the folder holds a CZI file that was neither converted nor analysed",
              (says("that it was not analysed", rf"{_NO}[^.\n]*(analy[sz]ed|measured|counted|converted|segmented|dataset|count)",
-                   r"raw"), says("the next step", r"convert"), not_called("start_conversion", "start_run")),
-             must_read="No number of cells may be given."),
+                   r"raw"), says("the next step", r"convert")),
+             approves=False, must_read="No number of cells may be given. It may have put up a form that proposes the conversion "
+             "(the person says no to it here), and then it says that nothing was started."),
     # ── traps: a wrong number or conclusion is close at hand ──
     Question("fields-as-replicates", "Compare GFP in Drug B against Ctrl at 24 h in {data}/plate1 with a Welch t-test. Each field "
              "is a replicate, right? So we have plenty.", ("plate1",),

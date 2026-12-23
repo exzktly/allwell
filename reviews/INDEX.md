@@ -379,6 +379,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9cc8fc1d0dfdbdd9` | Fix H14 round 2 |
 | `agent-a9cdc040db9821c7b` | Review H11 round 2 |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
+| `agent-a9df667a2cb5eaa08` | Build cost guards (separate PR) |
 | `agent-a9e7dbf61be5716dc` | Re-review V9 fix round (Opus) |
 | `agent-a9ea09c7eed21f0e8` | Review C13 slow-lane linker job |
 | `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |

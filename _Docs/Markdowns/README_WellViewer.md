@@ -11107,7 +11107,7 @@ any images of your own. Each sample is one card:
 |---|---|---|
 | **Synthetic test plate** | Four wells of drawn nuclei whose positions are known, so the run can be checked. Needs no internet. | About 3 MB, made on this computer |
 | **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. The first ten timepoints of both sequences become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
-| **Mouse embryo nuclei (3-D, over time)** | Four mouse embryos in Z stacks, one per well (A01–A04), at eleven timepoints 500 minutes apart: Z stacks and counting nuclei as the embryos grow. Not tracked. | 134.1 MB, downloaded from the Broad Bioimage Benchmark Collection |
+| **Mouse embryo nuclei (3-D, over time)** | Four mouse embryos in Z stacks, one per well (A01–A04), at eleven timepoints 500 minutes apart: Z stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early timepoints and about two thirds by the last, with extra objects. Not tracked. | 134.1 MB, downloaded from the Broad Bioimage Benchmark Collection |
 
 Each card says what state the sample is in (**Not downloaded**, **Not made yet**, **Downloaded**, **Downloading**,
 **Checking**, **Converting**, **Making**, **Ready**, **Failed** or **Offline**), and has one main button:

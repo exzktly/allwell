@@ -386,7 +386,8 @@ def test_the_catalogue_names_each_sample_once_with_its_terms():
     assert (mouse.terms, mouse.attribution) == (BBBC050_TERMS_TEXT, BBBC050_ATTRIBUTION_TEXT)
     assert BBBC050_TERMS is mouse.terms and mouse.title == "Mouse embryo nuclei (3-D, over time)"
     assert mouse.exercises == ("Four mouse embryos in Z stacks, one per well, at eleven timepoints 500 minutes apart: "
-                               "exercises Z stacks and counting nuclei as the embryos grow.")
+                               "exercises Z stacks and counting nuclei as the embryos grow."
+                               " The suggested settings find every nucleus at the early timepoints and about two thirds by the last, with extra objects.")
     assert (mouse.source_name, mouse.source_url) == ("Broad Bioimage Benchmark Collection",
                                                      "https://bbbc.broadinstitute.org/BBBC050")
     assert mouse.links == (("Terms", "https://bbbc.broadinstitute.org/BBBC050"),

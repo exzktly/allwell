@@ -153,7 +153,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         id="bbbc050",
         title="Mouse embryo nuclei (3-D, over time)",
         exercises="Four mouse embryos in Z stacks, one per well, at eleven timepoints 500 minutes apart: exercises Z "
-                  "stacks and counting nuclei as the embryos grow.",
+                  "stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early "
+                  "timepoints and about two thirds by the last, with extra objects.",
         size_text=_download_size("bbbc050", "Broad Bioimage Benchmark Collection"),
         source_name="Broad Bioimage Benchmark Collection",
         source_url=BBBC050_PAGE,

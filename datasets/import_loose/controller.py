@@ -26,6 +26,7 @@ class ImportLooseController(DatasetToolController):
     """Behaviour for the Import Loose Folder feature."""
 
     _shutdown_label = "import-loose"
+    _check_timer: QTimer | None = None      # none until the page is built
 
     def _request_worker_stop(self, worker) -> None:
         """This worker blocks inside the zipper subprocess's stdout read
@@ -101,6 +102,8 @@ class ImportLooseController(DatasetToolController):
             self._image_check.requestInterruption()
 
     def _teardown(self) -> None:
+        if self._check_timer is None:
+            return      # the page was never built, so no image was looked at
         self._stop_image_check()
         if self._image_check is not None:
             self._image_check.wait(2000)

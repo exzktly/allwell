@@ -1090,7 +1090,7 @@ def _card_for_tab(ctx, cards_by_tab, tab: str, params: dict | None = None):
     exists to remove. The Image Table is the case that genuinely has no chart to
     redraw, and it stays skipped.
     """
-    of_view = _tab_service(ctx, tab, "card_for_view")
+    of_view = ctx.features.service(f"{_feature_of(tab)}.card_for_view") if tab else None
     if of_view is not None:
         card = of_view(ctx, ((params or {}).get("tabs") or {}).get(tab) or {})
         if card is not None:
@@ -1108,9 +1108,9 @@ def _card_for_tab(ctx, cards_by_tab, tab: str, params: dict | None = None):
     return card
 
 
-def _tab_service(ctx, tab: str, name: str) -> Callable | None:
-    """The service *name* of the feature whose tab is *tab*: ``<tab name, lower case, spaces as underscores>.<name>``."""
-    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.{name}") if tab else None
+def _feature_of(tab: str) -> str:
+    """The key a tab's feature begins its services with: the tab's name in lower case, spaces as underscores."""
+    return tab.strip().lower().replace(" ", "_")
 
 
 def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
@@ -1161,7 +1161,7 @@ def render_service_for(ctx, tab: str) -> Callable | None:
     reason)``, a drawing made from the record's parameters alone, with no tab, no restore and no widget. The headless report
     consults it before the card path, so it draws such a plot without a window. The PowerPoint deck does not: it places such a
     plot as it was saved, its vector or else its picture (:func:`regenerate_missing_vectors` leaves it out)."""
-    return _tab_service(ctx, tab, "render_saved")
+    return ctx.features.service(f"{_feature_of(tab)}.render_saved") if tab else None
 
 
 def restore_service_for(ctx, tab: str) -> Callable | None:
@@ -1169,7 +1169,7 @@ def restore_service_for(ctx, tab: str) -> Callable | None:
     ``fn(ctx, rec)``), ``None`` when no feature in this build offers one. :func:`restore_saved_plot` calls it in place of its own
     steps, which re-apply a tab's gating, soloed wells and view state: a plot with none of those (a saved inspector) offers
     one so that *Restore* does not clear the user's gates."""
-    return _tab_service(ctx, tab, "restore_saved")
+    return ctx.features.service(f"{_feature_of(tab)}.restore_saved") if tab else None
 
 
 def _regenerate_one(ctx, store, rec, card) -> bool:

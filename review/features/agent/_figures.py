@@ -12,6 +12,7 @@ import json
 
 from agent.protocol import Refused, jsonable
 from review.features.agent.state import MAX_FIGURES, DrawnFigure
+from util.timepoint import hours_label
 
 
 def keep(ctx, figure: DrawnFigure, drawn: dict) -> str:
@@ -57,7 +58,7 @@ def caption(drawn: dict) -> str:
     if drawn.get("variable"):
         unit = f" ({drawn['unit']})" if drawn.get("unit") else ""
         what += f" against {drawn['variable']}{unit}"
-    said = [f"{drawn['kind']}: {what}", f"at {', '.join(f'{t:g} h' for t in drawn['timepoints_h'])}"]
+    said = [f"{drawn['kind']}: {what}", f"at {', '.join(map(hours_label, drawn['timepoints_h']))}"]
     if drawn["groups"] is not None:
         named = [f"{g['name']} ({', '.join(g['wells'])})" for g in drawn["groups"]]
         said.append(f"groups {'; '.join(named)}" if len(named) <= _NAMED else f"{len(named)} groups")

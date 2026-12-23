@@ -194,6 +194,9 @@ def _wells(report: DatasetReport) -> dict:
 def validate(request: ValidateDataset) -> dict:
     """What the Validate page would find in the dataset at ``request.path``, with a verdict on its completeness."""
     folder = absolute(request.path, "path")
+    if (folder / "pipeline_info.json").is_file() and not (folder / "in").exists():
+        raise Refused(f"Whether everything was measured cannot be checked: {folder} holds results without their images (it has no "
+                      "'in' folder), and the images say what was expected. The results can still be read with open_dataset.")
     try:
         report = build_report(folder)
     except ValidateError as exc:

@@ -41,8 +41,8 @@ def size_words(size: int) -> str:
     return f"{amount:.0f} {unit}" if unit == "bytes" or amount >= 100 else f"{amount:.1f} {unit}"
 
 
-def lost(what: str, names: list[str]) -> dict:
-    """Something that is deleted. Every name is given: the person agrees to nothing that is not on their form."""
+def named(what: str, names: list[str]) -> dict:
+    """Something that is deleted, changed or kept. Every name is given: the person agrees to nothing that is not on their form."""
     return {"what": what, "count": len(names), "names": names}
 
 
@@ -69,7 +69,9 @@ class InPlace(Change):
 
     @abstractmethod
     def details(self) -> dict:
-        """The parts of the answer that are this tool's own, ``told`` and ``deletes`` among them, once there is no question."""
+        """The parts of the answer that are this tool's own, ``told`` and ``deletes`` among them, once there is no question.
+        ``named`` lists what else is changed or stays, as ``deletes`` does. ``explains`` is what the form can do without when it
+        would be too long for a client to show."""
 
     @abstractmethod
     def do(self, job: Job) -> dict:
@@ -153,7 +155,7 @@ class InPlace(Change):
             said.append("start_dataset_change is refused until that window is closed or shows another dataset.")
         return {"plan_id": self.plan_id(), "needs_an_answer": self.questions, "tool": self.TOOL, "in_place": True,
                 "dataset": str(self.root), "asks": self.ASKS, "last": self.LAST,
-                "settings": self.settings() if settled else None, "told": [], "deletes": [],
+                "settings": self.settings() if settled else None, "told": [], "deletes": [], "named": [], "explains": [],
                 **(self.details() if settled else {}), "not_offered": self.not_offered(), "folders": self.folders(),
                 "warnings": [text for text in [*said, NOT_SEEN] if text]}
 

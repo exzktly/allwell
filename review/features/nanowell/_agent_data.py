@@ -25,6 +25,7 @@ from domain.tp_match import tp_close
 from review.core.lazy import lazy_names
 from review.domain import nanowell_rim_focus as rim
 from review.domain.qc_params import is_nanowell_run
+from review.domain.time_rescale import TimeRescale, rescale_for, stated, why_not_a_filename_hour
 from util.timepoint import hours_label, parse_hours
 
 from . import cell_gate_compute as cg
@@ -75,6 +76,8 @@ class Plate:
     sizes: object
     #: One row per nanowell: ``well`` and its ``verdict``, 1 kept, 0 left out, NaN no value for a rule.
     verdicts: pd.DataFrame
+    #: The correction of the dataset's hours in force (``time_rescale``).
+    rescale: TimeRescale
     #: The rim focus rule the metrics were made under.
     focus: object
     notes: list[str] = field(default_factory=list)
@@ -97,7 +100,8 @@ def judged(ctx, params, groups: dict[str, list[str]]) -> Plate:
     """Every nanowell of *groups* with what the rules in force decide about it, whether or not any passes."""
     wells = [w for members in groups.values() for w in members]
     data = _tables(ctx, wells)
-    first = None if params.first_timepoint_h is None else timepoint_named(data, params.first_timepoint_h, "first timepoint")
+    rescale = rescale_for(ctx.state.plot)
+    first = None if params.first_timepoint_h is None else timepoint_named(data, params.first_timepoint_h, rescale, "first timepoint")
     baseline = EARLIEST if first is None else baseline_at(first)
     sizes = nwc.size_rule(ctx)
     base, rules = _rules(ctx, params.rules, data, sizes)
@@ -113,7 +117,8 @@ def judged(ctx, params, groups: dict[str, list[str]]) -> Plate:
     sites = metrics[ss.SITE_KEY].assign(verdict=verdict).drop_duplicates(ss.SITE_KEY)
     plate = Plate(data=data, gate=gate, groups=groups, metrics=metrics, added=metrics[ss.combined(passes) == 1],
                   kept=metrics[verdict == 1], base=base, rules=rules, baseline=baseline,
-                  first_h=None if first is None else hours_of(data, first), sizes=sizes, verdicts=sites, focus=focus)
+                  first_h=None if first is None else hours_of(data, first), sizes=sizes, verdicts=sites,
+                  rescale=rescale, focus=focus)
     plate.notes = [n for n in (_rules_note(plate), cg.note(gate), rim.note(metrics, focus, wells)) if n]
     return plate
 
@@ -173,13 +178,15 @@ def hours_of(data, timepoint: str) -> float | None:
     return data.times_h.get(timepoint) if named is None else named
 
 
-def timepoint_named(data, hours: float, what: str = "timepoint") -> str:
+def timepoint_named(data, hours: float, rescale: TimeRescale, what: str = "timepoint") -> str:
     offered = {tp: hours_of(data, tp) for tp in data.timepoints()}
     found = [tp for tp, h in offered.items() if h is not None and tp_close(h, hours)]
     if len(found) > 1:
         raise Refused(f"{hours_label(hours)} is the name of {len(found)} timepoints here ({', '.join(found)}), so it does not "
                       f"say which one the {what} is.")
     if not found:
+        if why := why_not_a_filename_hour(hours, _hours(data), rescale):
+            raise Refused(why, _hours(data))
         need(hours, [h for h in offered.values() if h is not None], f"{what} in hours")
     return found[0]
 
@@ -234,7 +241,7 @@ def check_metric(plate: Plate, params) -> tuple[str | None, str | None]:
         return channel, None
     if params.timepoint_h is None:
         raise Refused(f"Name a timepoint_h. Available: {', '.join(hours_label(h) for h in _hours(data))}.", _hours(data))
-    timepoint = timepoint_named(data, params.timepoint_h)
+    timepoint = timepoint_named(data, params.timepoint_h, plate.rescale)
     if plate.first_h is not None and hours_of(data, timepoint) < plate.first_h:
         raise Refused(f"The first timepoint asked for ({hours_label(plate.first_h)}) is after timepoint_h "
                       f"({hours_label(params.timepoint_h)}).")
@@ -260,7 +267,7 @@ def _rules(ctx, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet
     if asked.conditions:
         gates = ctx.state.cell_gating.scatter_gates or []
         names = [name for name, _box in ss.nanowell_gates(gates)]
-        conditions = tuple(_condition(c, f"rules.conditions[{i}]", data, names, sizes) for i, c in enumerate(asked.conditions))
+        conditions = tuple(_condition(c, f"rules.conditions[{i}]", data, names, sizes, rescale_for(ctx.state.plot)) for i, c in enumerate(asked.conditions))
         try:
             subset = ss.Subset(conditions, asked.match).validated()
         except ValueError as exc:
@@ -271,7 +278,7 @@ def _rules(ctx, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet
     return (ss.Subset() if asked.lift_base_rules else ss.DEFAULT), rules
 
 
-def _condition(c: NanowellCondition, where: str, data, gates: list[str], sizes):
+def _condition(c: NanowellCondition, where: str, data, gates: list[str], sizes, rescale: TimeRescale):
     """*c* as the page's own condition. A part the field does not use is refused: the page drops it without a word."""
     need(c.field, [f for f, _l, _g in ss.field_choices(data.channels, gates=bool(gates), sizes=sizes, volume=is_volume(data))],
          f"field in {where}")
@@ -296,7 +303,7 @@ def _condition(c: NanowellCondition, where: str, data, gates: list[str], sizes):
             need(value, choices, f"value for {c.field} in {where}")
     at = _AT.get(c.at, c.at) or ""
     if given["at_timepoint_h"]:
-        at = ss.TP_PREFIX + timepoint_named(data, c.at_timepoint_h, f"timepoint in {where}")
+        at = ss.TP_PREFIX + timepoint_named(data, c.at_timepoint_h, rescale, f"timepoint in {where}")
     try:
         return ss.Condition(c.field, c.op, c.a, c.b, at, tuple(c.values)).validated()
     except ValueError as exc:
@@ -405,9 +412,15 @@ def settings_left_out(ctx, plate: Plate, params, column: str) -> list[str]:
     return [text for on, text in pairs if on]
 
 
+def time_correction(plate: Plate) -> dict | None:
+    """Both hours of each timepoint, where the dataset's Interval and Offset correct those of the file names."""
+    return stated(_hours(plate.data), plate.rescale)
+
+
 def common(ctx, plate: Plate, params, column: str) -> dict:
     """What both answers state about the nanowells and settings behind them."""
-    return {"rules": rules_said(plate), "nanowells": nanowells_said(plate),
+    return {"time_correction": time_correction(plate),
+            "rules": rules_said(plate), "nanowells": nanowells_said(plate),
             "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
             "page_settings": {"moving_average": "off", "baseline_window": "off", "fixed_cohort": "off",
                               "excluded_wells": "none beyond the wells not named"},

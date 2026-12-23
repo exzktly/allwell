@@ -27,13 +27,17 @@ import pytest
 pytest.importorskip("mcp", reason="the MCP server's own environment only (requirements-agent.txt)")
 
 from mcp import Client, StdioServerParameters  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
 from agent import protocol  # noqa: E402
 from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
 from agent.mcp_server.server import (  # noqa: E402
-    INSTRUCTIONS, ConversionSettings, NanowellCondition, NanowellRules, RunSettings, build_server, build_tools, run_question)
+    Approval, ChangeApproval, ConversionSettings, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
+    RunApproval, RunSettings, _QuestionsAsked, approval_question, build_server, build_tools, change_question,
+    run_question,
+)
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import ConversionSettings as ProtocolSettings  # noqa: E402
@@ -65,6 +69,9 @@ RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
        "pixel_size_um": 0.5}
+#: One value of each type a setting takes: none may arrive as another (1.0 as true, "2" as 2).
+PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "bar_order": ["b", "a"],
+                 "y_lim_max": {"1": "2", "2": 4}}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 RULES = {"conditions": [{"field": "gate", "op": "in", "a": 1.5, "b": 2.5, "values": ["Mid"], "at": "every",
                          "at_timepoint_h": 6.5}], "match": "any", "lift_base_rules": True}
@@ -168,7 +175,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "run_errors": {"path": str(tmp_path / "data" / "plate"), "limit": 7},
         "inspect_input": {"path": str(tmp_path / "data")},
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
-                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None},
+                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None,
+                      "settings": PLOT_SETTINGS},
+        "list_settings": {"kind": "Line Graphs", "group": "Axes", "channel": "rfp", "settings": PLOT_SETTINGS},
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
                            "replicate_unit": "field", "statistic": "fraction_on"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
@@ -480,12 +489,26 @@ def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
     assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]
 
 
-@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"convert": False})])
+#: What is known of an answer that is no yes. A client can decline or cancel by itself, and nobody is told that it did.
+DECLINED = ("the request for the person's approval was declined. Either they said no, or their client declined it without "
+            "showing it to them.")
+CANCELLED = ("the request for the person's approval was not answered. They closed it, it waited too long, or their client did "
+             "not show it to them.")
+UNTICKED = "the answer came without the tick that approves it."
+
+
+def _no(field: str) -> list:
+    return [(("decline", None), DECLINED), (("cancel", None), CANCELLED), (("accept", {field: False}), UNTICKED),
+            (("accept", {}), UNTICKED)]
+
+
+@pytest.mark.parametrize("person, why", _no("convert"))
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-def test_anything_but_a_yes_starts_nothing(tmp_path, person, mode):
+def test_anything_but_a_yes_starts_nothing(tmp_path, person, why, mode):
     async def scenario(client):
         result = await client.call_tool("start_conversion", _start_args(tmp_path))
-        assert result.is_error and "Nothing was started: the person did not approve" in words(result)
+        assert result.is_error and (f"Nothing was started: {why} Ask them what they want before you ask again for this "
+                                    "conversion.") in words(result)
 
     talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(*person)})
     assert set(_starts(tmp_path)) == {False}
@@ -634,14 +657,180 @@ def test_what_the_person_reads_follows_the_plan(changes, line):
     assert ("Results that will be replaced: none" in lines) is (changes.get("would_do") is not None)
 
 
-@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"run": False})])
-def test_anything_but_a_yes_runs_nothing(tmp_path, person):
+@pytest.mark.parametrize("person, why", _no("run"))
+def test_anything_but_a_yes_runs_nothing(tmp_path, person, why):
     async def scenario(client):
         result = await client.call_tool("start_run", _run_args(tmp_path))
-        assert result.is_error and "the person did not approve this run" in words(result)
+        assert result.is_error and f"Nothing was started: {why}" in words(result)
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)})
     assert set(_starts(tmp_path, "start_run")) == {False}
+
+
+@pytest.mark.parametrize("form", [Approval, RunApproval, ChangeApproval, ReplaceReport])
+def test_the_box_a_person_ticks_is_empty_and_not_required(form):
+    """Claude's documentation asks for that: clients differ in what a required box that is left empty sends."""
+    schema = form.model_json_schema()
+    (field,), said = schema["properties"].values(), schema.get("required", [])
+    assert said == [] and field["default"] is False and field["type"] == "boolean"
+    assert "Without this tick nothing is " in field["description"]
+
+
+# ── a form is never longer than a client shows ──
+
+PLATE_384 = [f"{row}{col:02d}" for row in "ABCDEFGHIJKLMNOP" for col in range(1, 25)]
+#: Three wells in five: a pattern with few neighbours, so writing them as runs gains little.
+SCATTERED = [well for n, well in enumerate(PLATE_384) if n % 5 not in (1, 3)]
+LONG_NOTE = "A window of All-Well has this dataset open, and what it has not saved yet is not read. " * 3
+
+
+def _wells_named(line: str) -> list[str]:
+    """The wells a line of a form names, with ``A01 to A12`` read as a person reads it."""
+    wells = []
+    for part in line.split(": ", 1)[1].split(", "):
+        first, _to, last = part.partition(" to ")
+        wells += PLATE_384[PLATE_384.index(first):PLATE_384.index(last or first) + 1]
+    return wells
+
+
+def _line(text: str, start: str) -> str:
+    found, = [line for line in text.splitlines() if line.startswith(start)]
+    return found
+
+
+def test_wells_are_written_as_runs_of_one_row_and_nothing_else_is():
+    assert server._runs(["B04", "A03", "A02", "A01", "C05", "AA06", "D01", "D02", "in/A01.zip"]) == [
+        "A01 to A03", "B04", "C05", "D01", "D02", "AA06", "in/A01.zip"]
+
+
+@pytest.mark.parametrize("wells", [PLATE_384, SCATTERED, list(reversed(PLATE_384))])
+def test_a_long_form_still_names_every_well_of_a_384_well_plate(wells):
+    folder = "/data/" + "a folder with a long name/" * 20
+    plan = _plan_of_a_run(would_do={"replaces_wells": wells, "runs_wells": wells}, found={"wells": PLATE_384},
+                          dataset={"input": folder + "in", "output": folder + "out", "output_is_really": "/big" + folder},
+                          warnings=[f"{n}. {LONG_NOTE}" for n in range(9)] + ["short"])
+    text = run_question(plan)
+    assert 3000 < len(text) <= 4000 < sum(map(len, plan["warnings"])) + 2000
+    named = _wells_named(_line(text, f"RESULTS THAT WILL BE REPLACED ({len(wells)}): "))
+    assert sorted(named) == sorted(wells)
+    lines = text.splitlines()
+    assert {f"Images: {folder}in", f"Results go to: {folder}out", f"... which is really /big{folder}"} <= set(lines)
+    assert _line(text, "Runs on: hpc (through Slurm: host login.example.org") and lines[-1] == "The raw images are only read."
+    notes = [line for line in lines if line.startswith("Note: ")]
+    assert "Note: short" in notes, "the longest go first"
+    assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 2 line(s) on the settings, {10 - len(notes)} note(s). The "
+                         "agent has the plan: ask it.")
+
+
+def test_a_changed_plan_of_a_384_well_plate_fits_and_names_what_is_lost_now():
+    before = _plan_of_a_run(would_do={"replaces_wells": PLATE_384, "runs_wells": PLATE_384}, found={"wells": PLATE_384})
+    now = _plan_of_a_run(would_do={"replaces_wells": SCATTERED, "runs_wells": SCATTERED}, found={"wells": PLATE_384},
+                         warnings=[LONG_NOTE])
+    asked_before = _QuestionsAsked()
+    asked_before.question(server.run_lines, "plan", before, answering=False)
+    text = asked_before.question(server.run_lines, "plan", now, answering=True)
+    assert len(text) <= 4000 and text.startswith("You were asked about this a moment ago.")
+    replaced = f"RESULTS THAT WILL BE REPLACED ({len(SCATTERED)}): "
+    assert _wells_named(_line(text, replaced)) == SCATTERED and _wells_named(_line(text, f"NEW: {replaced}")[5:]) == SCATTERED
+    assert "NO LONGER SO: RESULTS" not in text, "what was said before goes first, the longest first"
+    assert "too long: 2 line(s) on what is no longer so. The agent" in _line(text, "NOT ON THIS FORM")
+    assert asked_before.question(server.run_lines, "plan", now, answering=True) == text, "the same plan must give the same words"
+
+
+def test_an_answer_to_a_question_of_another_server_is_asked_as_new():
+    """One that was started again since holds nothing of what was asked."""
+    assert _QuestionsAsked().question(server.run_lines, "plan", _plan_of_a_run(), answering=True) == run_question(_plan_of_a_run())
+
+
+def test_a_changed_form_lets_go_of_what_it_says_twice_before_a_note():
+    notes = [f"{n}. {LONG_NOTE}" for n in range(7)]
+    asked_before = _QuestionsAsked()
+    asked_before.question(server.run_lines, "plan", _plan_of_a_run(), answering=False)
+    text = asked_before.question(server.run_lines, "plan", _plan_of_a_run(run_on={"kind": "this computer"}, warnings=notes), answering=True)
+    lines = text.splitlines()
+    assert len(text) <= 4000 and {f"Note: {note}" for note in notes} <= set(lines) and "Runs on: this computer" in lines
+    assert "NEW: Runs on: this computer" in lines, "the longest go first"
+    assert re.search(r"\d line\(s\) that say again what is new\. The agent", _line(text, "NOT ON THIS FORM"))
+
+
+def test_every_well_a_conversion_writes_over_is_named():
+    plan = json.loads(Path(__file__).with_name("_agent_plan.json").read_text())
+    plan["would_write"]["replaces_wells"] = PLATE_384
+    assert f"WILL BE WRITTEN OVER: {', '.join(PLATE_384)}" in approval_question(plan).splitlines()
+
+
+def _change(kind: str) -> dict:
+    return json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text())[kind]
+
+
+def test_what_all_well_does_not_name_of_what_is_deleted_is_counted_with_its_place():
+    plan = _change("copy")
+    names = [f"in/{well}.zip" for well in PLATE_384[:100]]
+    plan["would_write"]["clears_leftovers"] = {"count": 250, "names": names}
+    line = _line(change_question(plan), "WILL BE DELETED")
+    assert line == ("WILL BE DELETED, left by an earlier attempt that did not finish: " + ", ".join(names)
+                    + " and 150 more, all in its folders in and out")
+
+
+def test_a_loss_that_cannot_be_named_whole_is_said_to_be_so():
+    """File names have no shorter spelling. The settings and notes go first, and then the form counts what it does not name."""
+    plan = _change("repair")
+    names = [f"out/__aw_tmp_{'x' * 40}_{n}.zip.pid1" for n in range(200)]
+    plan["repairs"][-1]["writes"], plan["warnings"] = names, ["a note"]
+    text = change_question(plan)
+    line = [line for line in text.splitlines() if line.startswith("  WRITES OVER: ")][-1]
+    shown = line.removeprefix("  WRITES OVER: ").split(" and ")[0].split(", ")
+    assert 3900 < len(text) <= 4000 and shown == names[:len(shown)]
+    assert line.endswith(f" and {200 - len(shown)} more, which this form has no room to name")
+    assert "  WRITES OVER: out/pipeline_info.json" in text.splitlines(), "a loss that fits keeps its name"
+    assert "Note: a note" not in text and "too long: 1 note(s)." in text
+
+
+@pytest.mark.parametrize("gone", [PLATE_384[:300], [well for n, well in enumerate(PLATE_384) if n % 32 < 25]])
+def test_a_cut_of_300_of_384_wells_names_every_well_and_the_images_that_go(gone):
+    """What is said to explain, and the notes, go first. What is deleted, what stays, and the first and last sentence do not."""
+    plan, stay = _change("cut"), [well for well in PLATE_384 if well not in gone]
+    plan["told"][1] = "WILL BE DELETED FOR GOOD: 28800 of 36864 image(s), about 241 GB"
+    plan["deletes"][0] = {"what": "whole wells", "count": 300, "names": gone}
+    plan["named"] = [{"what": "What stays: 8064 image(s), in wells", "count": 84, "names": stay}]
+    plan["explains"], plan["warnings"] = [f"explained at length {'x' * 900}"], [f"{n}. {LONG_NOTE}" for n in range(12)]
+    text = change_question(plan)
+    lines = text.splitlines()
+    assert 3000 < len(text) <= 4000 and len(gone) == 300
+    assert _wells_named(_line(text, "WILL BE DELETED FOR GOOD, whole wells (300): ")) == gone
+    assert _wells_named(_line(text, "What stays: 8064 image(s), in wells (84)").removeprefix("What stays: ")) == stay
+    assert plan["told"][1] in lines and _line(text, "WILL BE DELETED FOR GOOD, timepoints (2): 6h, 9h")
+    assert lines[0] == plan["asks"] and lines[-1] == plan["last"]
+    assert "too long: 1 line(s) that explain it, " in _line(text, "NOT ON THIS FORM") and "explained at length" not in text
+
+
+def test_a_recipe_and_a_watch_over_a_whole_plate_fit_and_name_what_is_lost():
+    conversion = json.loads(Path(__file__).with_name("_agent_plan.json").read_text())
+    conversion["would_write"]["replaces_wells"] = PLATE_384
+    run = _plan_of_a_run(would_do={"replaces_wells": SCATTERED, "runs_wells": PLATE_384}, found={"wells": PLATE_384},
+                         after_job="conversion-1", warnings=[LONG_NOTE] * 9)
+    text = server.recipe_question({"saved_by": "the person", "recipe": "mine", "source": "/d", "steps": [
+        {"job_id": "conversion-1", "method": "plan_conversion", "plan": conversion},
+        {"job_id": "run-2", "method": "plan_run", "plan": run}]})
+    assert len(text) <= 4000 and _wells_named(_line(text, "WILL BE WRITTEN OVER: ")) == PLATE_384
+    assert _wells_named(_line(text, f"RESULTS THAT WILL BE REPLACED ({len(SCATTERED)}): ")) == SCATTERED
+    assert "Starts when step 1 has ended whole, and not otherwise" in text and _line(text, "STEP 2 OF 2. An AI agent asks to run")
+    text = server.watch_question({
+        "waits_for_new_files": True, "folder": "/inbox", "settled_after_quiet_minutes": 5, "gives_up_after_hours": None,
+        "recipe": None, "must_stay_running": "This computer has to stay on.", "warnings": [LONG_NOTE] * 20,
+        "folders": {"reads": ["/inbox"], "writes": ["/made"]},
+        "steps": [{"does": "Analyse", "on": "/made", "settings": [f"wells: {', '.join(PLATE_384)}"], "writes": "/made/out",
+                   "runs_on": {"kind": "this computer"}}]})
+    assert len(text) <= 4000 and {"Folder watched: /inbox", "Writes: /made/out", "May write, and only where nothing is yet: /made",
+                                  "The files in the folder are only read."} <= set(text.splitlines())
+    assert "1 line(s) on the settings" in _line(text, "NOT ON THIS FORM") and "YOU WILL NOT BE ASKED AGAIN" in text
+
+
+def test_there_is_no_form_when_even_the_folders_do_not_fit():
+    plan = _change("repair")
+    plan["dataset"] = "/data/" + "x" * 4000
+    with pytest.raises(ToolError, match="Nothing was started or written: .* over 4000 characters"):
+        change_question(plan)
 
 
 def _changes_while_open(tmp_path, seen, changes, yes=True):
@@ -793,17 +982,20 @@ def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
         "An AI agent asks to DELETE raw images from a dataset for good. No copy of them is kept, and nothing can bring them back.",
         "", "Dataset: /data/p1 (3 well(s), 3 timepoint(s), 36 image(s))",
         "WILL BE DELETED FOR GOOD: 28 of 36 image(s), about 3.4 GB", "WILL BE DELETED FOR GOOD, whole wells (1): C03",
-        "WILL BE DELETED FOR GOOD, timepoints (2): 6h, 9h?Written: never", UNSEEN, "",
-        "What stays: 8 image(s), in wells A01, B02. If the work is stopped part-way, some wells are cut and others are not, and "
-        "this same edit has to be finished."], "add": [
+        "WILL BE DELETED FOR GOOD, timepoints (2): 6h, 9h?Written: never",
+        "What stays: 8 image(s), in wells (2): A01, B02", UNSEEN, "",
+        "If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished. No image "
+        "that was to stay is lost."], "add": [
         "An AI agent asks to ADD images to a dataset's own raw archives. The images that are in them stay.", "",
         "Dataset 1, which is changed: /data/p1 (3 well(s), 3 timepoint(s), 36 image(s))",
-        "ADDED: 24 image(s), about 1.2 GB, at 30h, 33h", UNSEEN, "",
+        "ADDED: 24 image(s), about 1.2 GB, at 30h, 33h", "Archives that are added to, of wells (2): A01, B02",
+        "Archives that are new, of wells (1): D04",
+        "Dataset 1's results stay as they are. They hold nothing of the added images until those are measured.", UNSEEN, "",
         "Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as "
         "they were. Once it has finished there is no undo."], "undo": [
         "An AI agent asks to undo an addition to a dataset's own raw archives that was cut short.", "", "Dataset: /data/p1",
-        "Archives put back as they were before it (1): A01.zip, 12 file(s)",
-        "WILL BE DELETED FOR GOOD, archives the addition had begun to make (1): D04.zip", UNSEEN, "",
+        "WILL BE DELETED FOR GOOD, archives the addition had begun to make, of wells (1): D04",
+        "Archives put back as they were before it, of wells (1): A01", UNSEEN, "",
         "Every image the dataset held before the addition stays. The dataset the images were added from is not touched."]}[kind]
     assert [p.message.splitlines() for p in seen] == [lines]
     assert list(seen[0].requested_schema["properties"]) == ["agree"]
@@ -812,8 +1004,10 @@ def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
 
 
 @pytest.mark.parametrize("options, says", [
-    ({"elicitation_callback": _person("decline")}, "Nothing was started: the person did not approve"),
-    ({"elicitation_callback": _person("accept", {"agree": False})}, "Nothing was started: the person did not approve"),
+    ({"elicitation_callback": _person("decline")}, f"Nothing was started: {DECLINED}"),
+    ({"elicitation_callback": _person("cancel")}, f"Nothing was started: {CANCELLED}"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, f"Nothing was started: {UNTICKED}"),
+    ({"elicitation_callback": _person("accept", {})}, f"Nothing was started: {UNTICKED}"),
     ({}, "this client has no way to ask")])
 def test_anything_but_a_yes_changes_no_dataset(tmp_path, options, says):
     async def scenario(client):
@@ -959,8 +1153,8 @@ def test_a_watch_is_approved_once_with_all_it_may_do(tmp_path, mode):
 
 @pytest.mark.parametrize("tool", ["start_recipe", "start_watch"])
 @pytest.mark.parametrize("options, says", [
-    ({"elicitation_callback": _person("decline")}, "Nothing was started: the person did not approve"),
-    ({"elicitation_callback": _person("accept", {"agree": False})}, "Nothing was started: the person did not approve"),
+    ({"elicitation_callback": _person("decline")}, f"Nothing was started: {DECLINED}"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, f"Nothing was started: {UNTICKED}"),
     ({}, "this client has no way to ask")])
 def test_anything_but_a_yes_starts_no_recipe_and_no_watch(tmp_path, tool, options, says):
     async def scenario(client):
@@ -1194,12 +1388,12 @@ def test_replacing_where_nothing_is_asks_nothing_and_may_not_replace(tmp_path):
     assert _exports(tmp_path)[-1] == (False, False)
 
 
-@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"replace": False})])
+@pytest.mark.parametrize("person, why", _no("replace"))
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-def test_anything_but_a_yes_replaces_nothing(tmp_path, person, mode):
+def test_anything_but_a_yes_replaces_nothing(tmp_path, person, why, mode):
     result = _export(tmp_path, {"mode": mode, "elicitation_callback": _person(*person)},
                      destination=str(tmp_path / "data" / "earlier.pdf"), replace=True)
-    assert result.is_error and "Nothing was written: the person did not approve" in words(result)
+    assert result.is_error and f"Nothing was written: {why} The earlier report is as it was." in words(result)
     assert set(_exports(tmp_path)) == {(True, False)}
 
 
@@ -1230,8 +1424,8 @@ def test_a_report_stays_inside_the_allowed_folders(tmp_path, replace):
 
 def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
-    assert "start_conversion and start_run write files, and only after the person has approved it" in said
-    assert "in their own client, and so does start_dataset_change." in said
+    assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
+            "their own client.") in said
     assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
     assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS

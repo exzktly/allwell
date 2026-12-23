@@ -32,6 +32,8 @@ from review.domain.batch_models import BarGroup
 from review.domain.qc_params import is_nanowell_run
 from review.domain.significance import p_phrase
 from review.domain.stats_compute import _thresh_on_col
+from review.domain.time_rescale import rescale_for, why_not_a_filename_hour
+from review.domain.time_rescale import stated as both_hours
 from util.timepoint import label as timepoint_label
 
 from ._cutoffs import own_cutoff, starting_cutoff
@@ -100,6 +102,7 @@ def compare_groups(ctx, params: CompareGroups) -> dict:
         "statistic_is": _value_is(ctx, settings, channel),
         "statistics_page_setting": settings.label,
         "channel": channel, "metric": metric, "timepoint_h": settings.timepoint,
+        "time_correction": both_hours([settings.timepoint], rescale_for(ctx.state.plot)),
         "replicate_unit": settings.unit,
         "gates": _gates(ctx), "quality_filters": _quality_filters(ctx), "cutoff": _cutoff(ctx, settings, channel),
         "spread": "SD of the replicate values",
@@ -156,6 +159,8 @@ def _settings(ctx, params: CompareGroups) -> _Settings:
     offered = get_timepoints_with_rows(ctx)
     timepoint = next((t for t in offered if tp_close(t, params.timepoint_h)), None)
     if timepoint is None:
+        if why := why_not_a_filename_hour(params.timepoint_h, offered, rescale_for(ctx.state.plot)):
+            raise Refused(why, list(offered))
         need(params.timepoint_h, offered, "timepoint in hours")
     val_col = f"{params.channel}_mean_intensity"
     cutoff = own_cutoff(ctx, params.channel)

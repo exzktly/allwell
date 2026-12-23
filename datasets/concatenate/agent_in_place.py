@@ -19,7 +19,7 @@ from datasets.concatenate.agent_concatenate import Concatenate
 from datasets.concatenate.concatenate_compute import MergePlan
 from datasets.concatenate.in_place import append_in_place, build_append_plan, plan_wells
 from datasets.core.agent_change import images_in, listed
-from datasets.core.agent_in_place import InPlace, lost, size_words
+from datasets.core.agent_in_place import InPlace, named, size_words
 from datasets.core.track_files import wells_with_track_files
 from util.image_exts import is_run_input_member
 from util.zip_append import AppendJournalError, Pending, pending_addition, pending_journals, recover
@@ -61,15 +61,14 @@ class ConcatenateInPlace(InPlace, Concatenate):
             return f"{source.root} ({len(source.wells)} well(s), {len(source.timepoints)} timepoint(s), {source.images} image(s))"
 
         told = [f"Dataset 1, which is changed: {whose(first)}", f"Dataset 2, which is only read: {whose(second)}",
-                *self.told()[:2], f"ADDED: {images} image(s), about {size_words(size)}, at {listed(labels) or 'no new timepoint'}",
-                f"Archives that are added to ({len(added_to)}): {listed(added_to) or 'none'}"]
-        if new:
-            told.append(f"Archives that are new ({len(new)}): {listed(new)}")
-        if first.analysed:
-            told.append("Dataset 1's results stay as they are. They hold nothing of the added images until those are measured.")
+                *self.told()[:2], f"ADDED: {images} image(s), about {size_words(size)}, at {listed(labels) or 'no new timepoint'}"]
         tracked = sorted(set(wells_with_track_files(self.root / "out")) & {item.well for item in self.items})
         return {"summary": f"adds {images} image(s) to {len(self.items)} well(s)", "told": told, "differences": self.differ,
-                "deletes": [lost("cell tracks, which would no longer fit, of wells", tracked)] if tracked else [],
+                "deletes": [named("cell tracks, which would no longer fit, of wells", tracked)] if tracked else [],
+                "named": [named(what, wells) for what, wells in (("Archives that are added to, of wells", added_to),
+                                                                 ("Archives that are new, of wells", new)) if wells],
+                "explains": ["Dataset 1's results stay as they are. They hold nothing of the added images until those are "
+                             "measured."] if first.analysed else [],
                 "sources": [source.answer() for source in self.sources], "adds_images": images, "adds_about_bytes": size,
                 "adds_timepoints": labels}
 
@@ -154,13 +153,15 @@ class UndoAddition(InPlace):
         if plan.committed:
             told.append("The addition had finished, so its images stay. Only the notes it left behind are taken away.")
         else:
-            told.append(f"Archives put back as they were before it ({len(plan.restores)}): "
-                        f"{listed(f'{name}, {count} file(s)' for name, count in plan.restores.items()) or 'none had been changed'}")
+            if not plan.restores:
+                told.append("No archive that was there before it had been changed")
             if plan.preserved:
                 told.append(f"Also put back: {listed(plan.preserved)}")
+        back, begun = ([Path(name).stem for name in names] for names in (plan.restores, plan.removes))
         return {"summary": "takes away leftover notes" if plan.committed else f"puts {len(plan.restores)} archive(s) back",
                 "told": told, "deletes": [] if plan.committed or not plan.removes else [
-                    lost("archives the addition had begun to make", plan.removes)]}
+                    named("archives the addition had begun to make, of wells", begun)],
+                "named": [named("Archives put back as they were before it, of wells", back)] if back and not plan.committed else []}
 
     def notes(self) -> list[str]:
         return []

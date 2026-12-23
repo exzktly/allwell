@@ -135,7 +135,7 @@ def test_without_a_yes_nothing_is_begun(tmp_path, person):
             assert planned["plan_id"] and planned["needs_an_answer"] == []
             said = agent.refused(start, **ask, plan_id=planned["plan_id"])
             assert "Nothing was started" in said
-            assert ("has no way to ask them" if cannot else "the person did not approve this") in said
+            assert ("has no way to ask them" if cannot else "the request for the person's approval was declined") in said
         if cannot:
             assert agent.asked == []
         else:

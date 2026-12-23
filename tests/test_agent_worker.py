@@ -124,6 +124,16 @@ def test_a_service_this_build_lacks_is_left_out_and_refused_by_name(app, monkeyp
     assert error["available"] == list(methods)
 
 
+@pytest.mark.parametrize("build", ["thin", "plotting_only"])
+def test_a_build_with_some_of_the_features_opens_no_dataset_and_says_what_is_needed(tmp_path, monkeypatch, build):
+    """Such a build lacks the service that describes a dataset. The app is not even built to find that out."""
+    monkeypatch.setenv("ALLWELL_PROFILE", build)
+    error = _ask(A.Worker(lambda: pytest.fail("the app was built")), "open_dataset", path=str(tmp_path))["error"]
+    assert error["kind"] == "refused" and error["message"] == (
+        f'This build of All-Well ("{build}") cannot open a dataset for an agent: it has only some of the app\'s features. '
+        "Install the full app. No dataset is open now.")
+
+
 def test_every_method_in_the_table_is_one_the_protocol_has():
     assert set(A.METHODS_HERE) <= set(P.METHODS)
 

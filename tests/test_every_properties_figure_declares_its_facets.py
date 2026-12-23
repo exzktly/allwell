@@ -54,6 +54,8 @@ _READ_BY = {
 #: Files that read a facet's field for words beside a figure, not for the figure: ``(facet, path)`` and why. The control
 #: still changes nothing on the figure, so the package must not declare the facet for this.
 _READ_FOR_WORDS = {
+    ("time_axis", "nanowell/_agent_data.py"):
+        "What an agent is told of a nanowell figure gives both hours of each timepoint; the figure prints the filename's.",
     ("time_axis", "nanowell/_agent_keep.py"):
         "The description saved with an agent's figure states the corrected hour beside the filename's; the figure itself "
         "prints the filename's hour, whatever Interval and Offset say.",

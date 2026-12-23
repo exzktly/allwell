@@ -13,13 +13,15 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
-from mcp.server.mcpserver.resolve import AcceptedElicitation, Elicit, ElicitationResult, Resolve
+from mcp.server.mcpserver.resolve import AcceptedElicitation, DeclinedElicitation, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.tools import Tool
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,17 +37,18 @@ per-cell measurements All-Well made from them. The tools that read a dataset cha
 save_plot and remove_saved_plot change what All-Well has saved with the open dataset: its groups and sample variables, and
 its list of saved plots. They are refused while an All-Well window on this computer has the dataset open
 ("open_in_a_window" in open_dataset's answer): ask the person to close or switch it there. export_report writes one PDF of
-the saved plots, and asks the person before it replaces an earlier one. start_conversion and start_run write files, and
-only after the person has approved it in their own client, and so does start_dataset_change. Raw image files are changed only by
-in_place, for a person who asked for just that, and no tool changes a dataset's gates or cutoffs.
+the saved plots, and asks the person before it replaces an earlier one. start_conversion, start_run and
+start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
+only by in_place, for a person who asked for just that, and no tool changes a dataset's gates or cutoffs.
 
-To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
-those names work elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
+To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
+elsewhere. One dataset is open at a time.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a
-conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
-restarted or the open dataset changed: read them before you use the rest.
+conclusion from a plate, check whether every well was measured. Read server_notices, where an answer has them, first.
+
+"time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
 
 On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
 draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
@@ -53,26 +56,28 @@ nanowells at ring 21 or less with more than 5 starting cells; tell the person so
 it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
 the control, and whether a response is "higher" or "lower" than it, if the person has not said.
 
+Each plot has more settings than draw_plot's arguments: normalization, cutoffs, error bars, axes, colors. Look them up with
+list_settings before you say a figure cannot be drawn another way. "settings_in_force" says what was not the default: name
+what the person did not ask for.
+
 To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
-needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id.
+needs_an_answer questions to the person, then call start_conversion with the plan_id.
 
 To make a new dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
 plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
-validate_dataset finds All-Well can put right. start_dataset_change starts any of them by its plan_id, once the person
-has approved it.
+validate_dataset finds All-Well can put right. start_dataset_change starts any of them by its plan_id.
 
 To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
-plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
+plan_id. Give plan_run only what the person said: it states where every other setting came from. A run
 that ends as "partial" did not measure everything: say what is missing before anything is concluded from it.
 
 A conversion, a run or work on datasets is a job. To follow one, call job_status with its job_id and wait_s 110: it answers
 as soon as the job ends or something needs attention, so never call it in quick succession. A job goes on when this session
-ends. If one will take hours, do not wait it out: after a few waits tell the person how far it is and its job_id, and end
-your turn. Look again when they ask. list_jobs has every job, also of earlier sessions, and why one waits.
+ends. If one will take hours, tell the person how far it is and its job_id after a few waits, and end your turn. list_jobs has every job, also of earlier sessions, and why one waits.
 
 Any step can be planned while a job still makes its dataset (after_job for a run, after_jobs for the others); it starts by
-itself. To do a chain of steps again on other files, save_recipe and plan_recipe. To have work start by itself when a
-microscope has finished writing a folder, plan_watch. The person approves a recipe or a watch once, for all it will do."""
+itself. To do a chain of steps again on other files, save_recipe and plan_recipe. To start work when a microscope has
+finished writing a folder, plan_watch. The person approves a recipe or a watch once, for all it will do."""
 
 
 class Group(BaseModel):
@@ -82,6 +87,10 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+#: A setting's value; a mapping gives one for each panel of the figure, by its number.
+SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
 
 
 class RenameGroup(BaseModel):
@@ -260,28 +269,29 @@ class RunSettings(BaseModel):
         default=None, description="With tile_grid: the width of a pixel in micrometres.")
 
 
+# The box is not required, as Claude's documentation asks: a client may leave an unticked one out. Left out is no.
 class Approval(BaseModel):
     """What the person fills in when asked."""
 
-    convert: bool = Field(description="Yes, convert these files.")
+    convert: bool = Field(default=False, description="Yes, convert these files. Without this tick nothing is started.")
 
 
 class ReplaceReport(BaseModel):
     """What the person fills in when asked."""
 
-    replace: bool = Field(description="Yes, write over this report.")
+    replace: bool = Field(default=False, description="Yes, write over this report. Without this tick nothing is written.")
 
 
 class RunApproval(BaseModel):
     """What the person fills in when asked about a run."""
 
-    run: bool = Field(description="Yes, run this analysis.")
+    run: bool = Field(default=False, description="Yes, run this analysis. Without this tick nothing is started.")
 
 
 class ChangeApproval(BaseModel):
     """What the person fills in when asked about work on datasets."""
 
-    agree: bool = Field(description="Yes, do this.")
+    agree: bool = Field(default=False, description="Yes, do this. Without this tick nothing is started.")
 
 
 class WatchApproval(BaseModel):
@@ -379,6 +389,18 @@ def can_ask(ctx: Context) -> bool:
     return asks is not None and (asks.form is not None or asks.url is None)
 
 
+def why_not_approved(approval: ElicitationResult, answer: str) -> str:
+    """Why *approval* is no yes, ``""`` when it is one. Only what the client's answer tells: it can decline or cancel by
+    itself, without the person having seen anything, and says nothing of that."""
+    if isinstance(approval, AcceptedElicitation):
+        return "" if getattr(approval.data, answer) else "the answer came without the tick that approves it."
+    if isinstance(approval, DeclinedElicitation):
+        return ("the request for the person's approval was declined. Either they said no, or their client declined it without "
+                "showing it to them.")
+    return ("the request for the person's approval was not answered. They closed it, it waited too long, or their client did not "
+            "show it to them.")
+
+
 def _size(n: int) -> str:
     for unit in ("bytes", "KB", "MB", "GB"):
         if n < 1000:
@@ -395,9 +417,94 @@ def _some(names: list[str], total: int | None = None) -> str:
     return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
 
 
-def _form(lines: list[str]) -> str:
+#: How many characters of a question Claude's chat shows (claude.com/docs/connectors/building/elicitation, *Limits*).
+LONGEST_FORM = 4000
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A line of a form that can say less when the form would be too long. What a plain ``str`` says always stays.
+
+    With *names*, those are what is lost: every one is named, wells as runs (``A01 to A12``) when that is needed. Should even
+    that not fit, the line says how many it does not name. Without, the line is left out in its *turn*, and the form says how
+    many of its *kind* were."""
+
+    text: str
+    kind: str = ""
+    turn: int = 0
+    names: tuple[str, ...] = ()
+    #: How many there are, when All-Well's answer does not name them all, and where the others are.
+    total: int = 0
+    where: str = ""
+
+    def words(self, *, runs: bool = False, most: int | None = None) -> str:
+        if not self.names:
+            return self.text
+        names = list(self.names[:most])
+        words = self.text + ", ".join(_runs(names) if runs else names)
+        if more := max(self.total, len(self.names)) - len(names):
+            words += f" and {more} more{self.where}" + (", which this form has no room to name" if most is not None else "")
+        return words
+
+
+def _lost(text: str, names: list[str], total: int = 0, where: str = "") -> _Line:
+    return _Line(text, names=tuple(names), total=total, where=where)
+
+
+def _told(texts: list[str], kind: str, turn: int) -> list[_Line]:
+    return [_Line(text, kind, turn) for text in texts]
+
+
+def _notes(plan: dict) -> list[_Line]:
+    return _told([f"Note: {text}" for text in plan["warnings"]], "note(s)", 4)
+
+
+def _runs(names: list[str]) -> list[str]:
+    """Wells in order of row and column, three or more beside each other as ``A01 to A12``. Another name stays as it is."""
+    wells = sorted((len(m[1]), m[1], int(m[2]), m[0]) for m in (re.fullmatch(r"([A-Z]{1,2})([0-9]{1,2})", n) for n in names) if m)
+    runs: list[list[tuple]] = []
+    for well in wells:
+        if runs and runs[-1][-1][1] == well[1] and runs[-1][-1][2] + 1 == well[2]:
+            runs[-1].append(well)
+        else:
+            runs.append([well])
+    named = {well[3] for well in wells}
+    return [*(word for run in runs for word in ([f"{run[0][3]} to {run[-1][3]}"] if len(run) > 2 else [w[3] for w in run])),
+            *(n for n in names if n not in named)]
+
+
+def _joined(lines: list, **how) -> str:
     """The lines a person reads. A name can hold a line break or worse, and none may start a line of its own."""
-    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+    return "\n".join("".join(c if c.isprintable() else "?" for c in (line.words(**how) if isinstance(line, _Line) else line))
+                     for line in lines)
+
+
+def _form(lines: list) -> str:
+    """The form, short enough for all of it to be shown. *lines* end in an empty one and what is never touched.
+
+    The same lines give the same words. What is lost, where the work goes and where it runs is never left out in silence: a
+    form that has no room for it says so, and where even that does not fit there is no form."""
+    text = _joined(lines)
+    if len(text) <= LONGEST_FORM:
+        return text
+    left_out: dict[str, int] = {}
+    for line in [None, *sorted((x for x in lines if isinstance(x, _Line) and x.kind), key=lambda x: (x.turn, -len(x.words())))]:
+        if line is not None:
+            lines = [x for x in lines if x is not line]
+            left_out[line.kind] = left_out.get(line.kind, 0) + 1
+        said = [f"NOT ON THIS FORM, which would be too long: {', '.join(f'{n} {kind}' for kind, n in left_out.items())}. The "
+                "agent has the plan: ask it."] if left_out else []
+        shown = [*lines[:-2], *said, *lines[-2:]]
+        text = _joined(shown, runs=True)
+        if len(text) <= LONGEST_FORM:
+            return text
+    for most in range(max((len(x.names) for x in lines if isinstance(x, _Line)), default=0) - 1, -1, -1):
+        text = _joined(shown, runs=True, most=most)
+        if len(text) <= LONGEST_FORM:
+            return text
+    raise ToolError(f"Nothing was started or written: what the person has to read before they approve this is over {LONGEST_FORM} "
+                    "characters long, more than a client may show them. Ask them to do it in All-Well themselves, or use "
+                    "shorter folder names.")
 
 
 #: What each format's files are called on the form.
@@ -423,28 +530,34 @@ def approval_question(plan: dict) -> str:
     The same plan must give the same words: a newer client's answer is matched to its question, and one that had changed
     would be asked again. So it carries nothing that moves by itself, such as the free space.
     """
+    return _form(approval_lines(plan))
+
+
+def approval_lines(plan: dict) -> list:
     source, dest, would = plan["source"], plan["destination"], plan["would_write"]
     what = SOURCES[source["format"]]
     lines = [f"An AI agent asks to convert {what} into an All-Well dataset.", "",
              f"From: {source['path']} ({source['files']['count']} file(s), {_size(source['bytes'])})",
              f"To: {dest['path']}",
              f"Wells to write ({len(would['wells'])}): {_some(would['wells'])}",
-             f"What it makes: {plan['summary']}",
-             *_as_told(plan["settings"]),
+             *_told([f"What it makes: {plan['summary']}", *_as_told(plan["settings"])], "line(s) on what it makes", 1),
              f"Size: about {_size(would['about_bytes'])}"]
     if not dest["exists"]:
         lines.append("Already there: nothing. The folder will be made.")
     else:
         holds = dest["holds"]
-        lines.append(f"Already there: {_some(holds['names'], holds['count']) or 'an empty folder'}")
+        lines += _told([f"Already there: {_some(holds['names'], holds['count']) or 'an empty folder'}"],
+                       "list of what is already there", 1)
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     if would["replaces_wells"]:
-        lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
-    lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
-    lines += [f"Note: {text}" for text in plan["warnings"]]
-    lines += ["", f"The {what} themselves are not changed."]
-    return _form(lines)
+        lines.append(_lost("WILL BE WRITTEN OVER: ", would["replaces_wells"]))
+    return [*lines, *_left_out(plan), *_notes(plan), "", f"The {what} themselves are not changed."]
+
+
+def _left_out(plan: dict) -> list[_Line]:
+    return _told([f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]],
+                 "list(s) of what is left out", 1)
 
 
 def _place(run_on: dict) -> str:
@@ -459,9 +572,12 @@ def _place(run_on: dict) -> str:
 
 
 def run_question(plan: dict) -> str:
-    """What the person reads before a run starts, under the same rules as :func:`approval_question`.
+    """What the person reads before a run starts, under the same rules as :func:`approval_question`."""
+    return _form(run_lines(plan))
 
-    Wells whose results are lost are all named, however many there are."""
+
+def run_lines(plan: dict) -> list:
+    """The lines of :func:`run_question`. Wells whose results are lost are all named, however many there are."""
     data, found, would = plan["dataset"], plan["found"], plan["would_do"]
     settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **plan["settings"]["said"]}
     nanowell, segment = settings.get("nanowell_format"), settings["nuclear_token"]
@@ -471,27 +587,29 @@ def run_question(plan: dict) -> str:
         lines.append(f"... which is really {data['output_is_really']}")
     lines += [f"Runs on: {_place(plan['run_on'])}",
               f"Plate: {f'nanowell array, {nanowell}' if nanowell else 'ordinary'}",
-              f"Cells are found in {segment}, by {settings['segmentation_method']}",
-              f"Channels measured: {', '.join(settings['fluor_tokens'])}",
+              *_told([f"Cells are found in {segment}, by {settings['segmentation_method']}",
+                      f"Channels measured: {', '.join(settings['fluor_tokens'])}"], "line(s) on the settings", 1),
               f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
     if plan["after_job"]:
         lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     replaced = would["replaces_wells"]
-    lines.append(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): {', '.join(replaced)}" if replaced else
+    lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
                  "Results that will be replaced: none")
-    lines += [f"Note: {text}" for text in plan["warnings"]]
-    lines += ["", "The raw images are only read."]
-    return _form(lines)
+    return [*lines, *_notes(plan), "", "The raw images are only read."]
 
 
-def changed_question(before: str, now: str) -> str:
-    """*now*, which is asked because it is not what the person answered a moment ago, saying first what is different."""
-    was, is_ = before.splitlines(), now.splitlines()
-    return "\n".join(["You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
-                      "started.", *(f"NEW: {line}" for line in is_ if line not in was),
-                      *(f"NO LONGER SO: {line}" for line in was if line not in is_), "", now])
+def changed_question(before: list, now: list) -> str:
+    """The form of the lines *now*, which is asked because they are not what the person answered a moment ago, saying first
+    what is different. The form itself follows whole, so of what does not fit, what was said before goes first, and what is new before any note."""
+    def marked(mark: str, lines: list, others: list, kind: str, turn: int) -> list[_Line]:
+        lines = [line if isinstance(line, _Line) else _Line(line) for line in lines if line not in others]
+        return [replace(line, text=f"{mark}: {line.text}", kind=kind, turn=turn) for line in lines]
+
+    return _form(["You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
+                  "started.", *marked("NEW", now, before, "line(s) that say again what is new", 3),
+                  *marked("NO LONGER SO", before, now, "line(s) on what is no longer so", 0), "", *now])
 
 
 def replace_question(plan: dict) -> str:
@@ -500,25 +618,34 @@ def replace_question(plan: dict) -> str:
     return _form([
         "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
         f"Written: {there['written_at']} ({_size(there['bytes'])})",
-        f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}", "",
+        *_told([f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}"],
+               "line on the new report's plots", 1), "",
         "The dataset and its saved plots are not changed."])
 
 
-def in_place_question(plan: dict) -> str:
-    """What the person reads before a dataset's own raw archives are changed. Everything that is deleted is named."""
-    lost = [f"WILL BE DELETED FOR GOOD, {gone['what']} ({gone['count']}): {', '.join(gone['names'])}" for gone in plan["deletes"]]
-    return _form([plan["asks"], "", *plan["told"], *lost, *(f"Note: {text}" for text in plan["warnings"]), "", plan["last"]])
+def in_place_lines(plan: dict) -> list:
+    """What the person reads before a dataset's own raw archives are changed. What is at stake, everything that is deleted or
+    changed and what stays is never left out."""
+    lines = [plan["asks"], "", *plan["told"]]
+    lines += [_lost(f"WILL BE DELETED FOR GOOD, {gone['what']} ({gone['count']}): ", gone["names"]) for gone in plan["deletes"]]
+    lines += [_lost(f"{those['what']} ({those['count']}): ", those["names"] or ["none"]) for those in plan["named"]]
+    return [*lines, *_told(plan["explains"], "line(s) that explain it", 1), *_notes(plan), "", plan["last"]]
 
 
 def change_question(plan: dict) -> str:
-    """What the person reads before Concatenate, Subset, Merge plates or a repair starts, under the rules of
-    :func:`approval_question`."""
+    """What the person reads before Concatenate, Subset, Merge plates, a repair or a change in place starts, under the rules
+    of :func:`approval_question`."""
+    return _form(change_lines(plan))
+
+
+def change_lines(plan: dict) -> list:
+    """The lines of :func:`change_question`."""
     if plan.get("in_place"):
-        return in_place_question(plan)
+        return in_place_lines(plan)
     if plan["tool"] == "repair":
         lines = ["An AI agent asks to repair the records of a dataset.", "", f"Dataset: {plan['dataset']}"]
         for repair in plan["repairs"]:
-            lines += [f"Repair: {repair['does']}", f"  WRITES OVER: {', '.join(repair['writes'])}"]
+            lines += [f"Repair: {repair['does']}", _lost("  WRITES OVER: ", repair["writes"])]
         last = "The raw images are not changed."
     else:
         dest, would = plan["destination"], plan["would_write"]
@@ -529,32 +656,39 @@ def change_question(plan: dict) -> str:
                   + (f", which job {s['made_by_job']} is still making" if s["made_by_job"] else "") for s in plan["sources"]]
         size = (", as many images as are there then" if would["images"] is None else
                 f", {would['images']} image(s), about {_size(would['about_bytes'])}")
-        lines += [f"To: {dest['path']}", *plan["told"],
+        lines += [f"To: {dest['path']}", *_told(plan["told"], "line(s) on what it makes", 1),
                   f"The new dataset: {plan['summary']}{size}",
                   f"Its wells: {_some(would['wells']['names'], would['wells']['count'])}"]
-        lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
-        lines += [f"Differs: {text}" for text in plan["differences"]]
-        lines.append(f"Already there: {_some(dest['holds']['names'], dest['holds']['count']) or 'an empty folder'}"
-                     if dest["exists"] else "Already there: nothing. The folder will be made.")
+        lines += [*_left_out(plan), *_told([f"Differs: {text}" for text in plan["differences"]], "difference(s)", 2)]
+        lines += (_told([f"Already there: {_some(dest['holds']['names'], dest['holds']['count']) or 'an empty folder'}"],
+                        "list of what is already there", 1)
+                  if dest["exists"] else ["Already there: nothing. The folder will be made."])
         left = would["clears_leftovers"]
         if left["count"]:
-            lines.append(f"WILL BE DELETED, left by an earlier attempt that did not finish: {_some(left['names'], left['count'])}")
+            lines.append(_lost("WILL BE DELETED, left by an earlier attempt that did not finish: ", left["names"], left["count"],
+                               ", all in its folders in and out"))
         last = "The datasets it is made from are only read."
-    return _form([*lines, *(f"Note: {text}" for text in plan["warnings"]), "", last])
+    return [*lines, *_notes(plan), "", last]
 
 
 def recipe_question(plan: dict) -> str:
     """What the person reads before a recipe starts: every step as its own question has it, a job called by its step."""
-    asks = {"plan_conversion": approval_question, "plan_run": run_question}
+    asks = {"plan_conversion": approval_lines, "plan_run": run_lines}
     number = {step["job_id"]: f"step {n}" for n, step in enumerate(plan["steps"], 1)}
-    parts = [_form([f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
-                    f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."])]
+
+    def called(line: Any) -> Any:
+        if isinstance(line, _Line):
+            return replace(line, text=called(line.text))
+        for job_id, step in number.items():
+            line = line.replace(f"job {job_id}", step).replace(job_id, step)
+        return line
+
+    lines = [f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
+                      f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."]
     for n, step in enumerate(plan["steps"], 1):
-        text = asks.get(step["method"], change_question)(step["plan"])
-        for job_id, called in number.items():
-            text = text.replace(f"job {job_id}", called).replace(job_id, called)
-        parts.append(f"STEP {n} OF {len(number)}. " + text)
-    return "\n\n".join(parts)
+        first, *others = asks.get(step["method"], change_lines)(step["plan"])
+        lines += ["", f"STEP {n} OF {len(number)}. {called(first)}", *map(called, others)]
+    return _form(lines)
 
 
 def watch_question(plan: dict) -> str:
@@ -568,15 +702,15 @@ def watch_question(plan: dict) -> str:
     if plan["recipe"]:
         lines.append(f"What it does is the recipe {plan['recipe']}")
     for n, step in enumerate(plan["steps"], 1):
-        lines += ["", f"Step {n}: {step['does']}" + (f" ({step['on']})" if step["on"] else ""), *step["settings"],
+        lines += ["", f"Step {n}: {step['does']}" + (f" ({step['on']})" if step["on"] else ""), *_told(step["settings"], "line(s) on the settings", 1),
                   f"Writes: {step['writes']}"]
         if step["runs_on"]:
             lines.append(f"Runs on: {_place(step['runs_on'])}")
     lines += ["", "Every other setting is read from the files or is All-Well's default.",
-              f"May read: {', '.join(plan['folders']['reads'])}", f"May write, and only where nothing is yet: "
-              f"{', '.join(plan['folders']['writes'])}",
+              _lost("May read: ", plan["folders"]["reads"]),
+              _lost("May write, and only where nothing is yet: ", plan["folders"]["writes"]),
               "YOU WILL NOT BE ASKED AGAIN. If anything would be otherwise, or needs an answer, nothing is started.",
-              plan["must_stay_running"], *(f"Note: {text}" for text in plan["warnings"]), "", "The files in the folder are only read."]
+              plan["must_stay_running"], *_notes(plan), "", "The files in the folder are only read."]
     return _form(lines)
 
 
@@ -637,7 +771,7 @@ class _QuestionsAsked:
 
     def __init__(self) -> None:
         #: By plan: the facts of the question last asked, the question as the plan gave it, and as it was shown.
-        self._asked: dict[str, tuple[str, str, str]] = {}
+        self._asked: dict[str, tuple[list, list, str]] = {}
 
     @staticmethod
     def _but_for_the_job(plan: dict) -> dict:
@@ -648,11 +782,14 @@ class _QuestionsAsked:
             plan["would_write"] = {**plan["would_write"], "images": None, "about_bytes": None}
         return plan
 
-    def question(self, form: Callable, plan_id: str, plan: dict, *, answering: bool) -> str:
-        facts, question = form(self._but_for_the_job(plan)), form(plan)
-        shown = question
-        if answering and plan_id in self._asked:
-            facts_before, question_before, shown_before = self._asked[plan_id]
+    def question(self, lines_of: Callable, plan_id: str, plan: dict, *, answering: bool) -> str:
+        """The form of the lines *lines_of* makes of *plan*."""
+        facts, question = lines_of(self._but_for_the_job(plan)), lines_of(plan)
+        before = self._asked.get(plan_id) if answering else None
+        if before is None:
+            shown = _form(question)
+        else:
+            facts_before, question_before, shown_before = before
             if question == question_before or facts == facts_before and (plan.get("after_job") or plan.get("after_jobs")):
                 question, shown = question_before, shown_before
             else:
@@ -802,6 +939,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
                                                           "such as a dose, as open_dataset lists it.")] = None,
         dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
+                        '"y_lim_min": 0}. They apply to this figure alone.')] = {},
         timepoint_h: Annotated[float | None, Field(description="One timepoint in hours, in place of timepoints_h.")] = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw one figure from the open dataset, as All-Well draws it, and return the picture with its numbers.
@@ -813,7 +953,24 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
-                             variable=variable, dpi=dpi, timepoint_h=timepoint_h)
+                             variable=variable, dpi=dpi, timepoint_h=timepoint_h, settings=settings)
+
+    @tool
+    async def list_settings(
+        kind: Annotated[PlotKind, Field(description="Which figure to list the settings of.")],
+        group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
+                                                       "range and help. Leave out to get every group's names.")] = None,
+        channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
+                                                         "on it. Leave out for the dataset's first.")] = None,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description="Settings to put in force first, to see what they reveal, hide or limit.")] = {},
+    ) -> Annotated[CallToolResult, Answer]:
+        """List what can be set on a figure: the names draw_plot takes in its settings.
+
+        Ask without a group first, then for the group that holds what the person's words need. A setting with "not_now"
+        cannot be set until the reason it gives is gone, usually by giving another setting with it. Needs an open dataset.
+        """
+        return said(await ask("list_settings", kind=kind, group=group, channel=channel, settings=settings))
 
     @tool
     async def compare_groups(
@@ -992,9 +1149,8 @@ def must_be_able_to_ask(ctx: Context, by_hand: str) -> None:
 
 
 def must_be_approved(approval: ElicitationResult, answer: str, what: str) -> None:
-    if not (isinstance(approval, AcceptedElicitation) and getattr(approval.data, answer)):
-        raise ToolError(f"Nothing was started: the person did not approve this {what}. Ask them what they want "
-                        "changed before you try again.")
+    if why := why_not_approved(approval, answer):
+        raise ToolError(f"Nothing was started: {why} Ask them what they want before you ask again for this {what}.")
 
 
 def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within: Callable, within_the_allowed: Callable,
@@ -1156,7 +1312,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     async def ask_about_the_change(ctx: Context, plan_id: str) -> Elicit[ChangeApproval]:
         must_be_able_to_ask(ctx, "do it in All-Well themselves, on its Datasets pane")
         plan = await ask_of_change("start_dataset_change", plan_id=plan_id, approved=False)
-        return Elicit(questions.question(change_question, plan_id, plan, answering=bool(ctx.input_responses)), ChangeApproval)
+        return Elicit(questions.question(change_lines, plan_id, plan, answering=bool(ctx.input_responses)), ChangeApproval)
 
     async def start_dataset_change(
         plan_id: Annotated[str, Field(description=(
@@ -1223,7 +1379,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
         plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
                                 settings=settings.model_dump(), replace=replace, approved=False)
-        return Elicit(questions.question(run_question, plan_id, plan, answering=bool(ctx.input_responses)), RunApproval)
+        return Elicit(questions.question(run_lines, plan_id, plan, answering=bool(ctx.input_responses)), RunApproval)
 
     async def start_run(
         plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
@@ -1541,10 +1697,10 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         saying so. The dataset and its saved plots are not changed. Needs an open dataset.
         """
         # Without a question there is nothing the person agreed to lose, so whatever is there by now stays.
-        agreed = isinstance(approval, AcceptedElicitation) and approval.data is not None
-        if not isinstance(approval, AcceptedElicitation) or agreed and not approval.data.replace:
-            raise ToolError("Nothing was written: the person did not approve replacing the earlier report. Ask them what "
-                            "they want before you try again.")
+        agreed = not (isinstance(approval, AcceptedElicitation) and approval.data is None)
+        if agreed and (why := why_not_approved(approval, "replace")):
+            raise ToolError(f"Nothing was written: {why} The earlier report is as it was. Ask them what they want before you ask "
+                            "again to replace it.")
         return said(await ask("export_report", destination=destination, plots=plots, title=title, replace=agreed,
                               approved=agreed))
 

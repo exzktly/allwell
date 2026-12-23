@@ -244,7 +244,18 @@
   ],
   "summary": "deletes 28 of 36 image(s)",
   "deletes_images": 28,
-  "last": "What stays: 8 image(s), in wells A01, B02. If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished."
+  "last": "If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished. No image that was to stay is lost.",
+  "named": [
+   {
+    "what": "What stays: 8 image(s), in wells",
+    "count": 2,
+    "names": [
+     "A01",
+     "B02"
+    ]
+   }
+  ],
+  "explains": []
  },
  "add": {
   "needs_an_answer": [],
@@ -268,7 +279,27 @@
   ],
   "deletes": [],
   "summary": "adds 24 image(s) to 3 well(s)",
-  "last": "Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as they were. Once it has finished there is no undo."
+  "last": "Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as they were. Once it has finished there is no undo.",
+  "named": [
+   {
+    "what": "Archives that are added to, of wells",
+    "count": 2,
+    "names": [
+     "A01",
+     "B02"
+    ]
+   },
+   {
+    "what": "Archives that are new, of wells",
+    "count": 1,
+    "names": [
+     "D04"
+    ]
+   }
+  ],
+  "explains": [
+   "Dataset 1's results stay as they are. They hold nothing of the added images until those are measured."
+  ]
  },
  "undo": {
   "needs_an_answer": [],
@@ -287,19 +318,28 @@
   "dataset": "/data/p1",
   "asks": "An AI agent asks to undo an addition to a dataset's own raw archives that was cut short.",
   "told": [
-   "Dataset: /data/p1",
-   "Archives put back as they were before it (1): A01.zip, 12 file(s)"
+   "Dataset: /data/p1"
   ],
   "deletes": [
    {
-    "what": "archives the addition had begun to make",
+    "what": "archives the addition had begun to make, of wells",
     "count": 1,
     "names": [
-     "D04.zip"
+     "D04"
     ]
    }
   ],
   "summary": "puts 1 archive(s) back",
-  "last": "Every image the dataset held before the addition stays. The dataset the images were added from is not touched."
+  "last": "Every image the dataset held before the addition stays. The dataset the images were added from is not touched.",
+  "named": [
+   {
+    "what": "Archives put back as they were before it, of wells",
+    "count": 1,
+    "names": [
+     "A01"
+    ]
+   }
+  ],
+  "explains": []
  }
 }

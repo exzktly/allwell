@@ -2660,7 +2660,10 @@ review/
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
-│   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
+│   │                 list_settings.py ← ``agent.list_settings``: every setting one of the plots has
+│   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py, _draw_words.py
+│   │                 _settings_pages.py ← what a plot's settings are taken from; _settings_extra.py: those no spec
+│   │                    describes; _settings.py: a figure drawn with some
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
 │   │                 _per_cell_mode.py   ← Bars / Beeswarm / Violin / Histogram: one reader, one writer
@@ -5270,9 +5273,9 @@ never written. The picture is taken again from the card at the `dpi` asked for, 
    written meanwhile. The group-statistics memo is left alone: its keys carry the wells, gates and cutoffs, so a name
    that means other wells in the next request finds nothing of this one's. `runtime.reads` is absent for the length of the draw, so Distribution
    reads its wells before it returns rather than drawing "Reading … from disk".
-3. **Make neutral** (`make_neutral`). Fold change, Group by, time rescale, nanowells as observations, the error-bar
+3. **Make neutral** (`make_neutral`), so that a figure asked for in the same words is the same figure. Each of these can be asked for in `settings`. Fold change, Group by, nanowells as observations, the error-bar
    choice, axis limits and the rest of a saved view come off the figure, and those that were on are named in
-   `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, and
+   `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, the correction of its hours, and
    its gates, cutoffs and exclusions, stated in `cells_counted` (`_draw_filters.in_force`). One observation is
    always a cell (`observation`), with no nanowell subset in force (`nanowell_subset`).
 4. **Draw**, then **read back** (`_draw_values.READERS`, one reader per plot) from the state the renderer read and the
@@ -5296,6 +5299,17 @@ rule for whose a cutoff is, and it goes by value: the Cell Gating page writes 50
 lists, so finding a cutoff there proves nothing. `describe` answers from it too, with `on_above: null` and the app's
 number apart, as `app_starts_at`.
 
+**A dataset's corrected hours are stated beside the ones its file names say.** Interval and Offset
+(`review/domain/time_rescale.py`) say when the images were taken, so `make_neutral` keeps them and the figure, its title and
+the saved description are in corrected hours with the app's marker. A request takes the hours of the file names everywhere. `open_dataset`, `draw_plot`,
+`compare_groups` and the two nanowell methods answer with `time_correction` (`time_rescale.stated`): `null`, or the correction in
+words and both hours of each timepoint. An hour that exists only as a corrected one is refused, naming the hour to ask for
+(`why_not_a_filename_hour`); it is never taken for the timepoint, since on some plates one number is both. The Statistics page, the Nanowells page and Scatter Plot print the
+filename's hour, so what `compare_groups` and `test_nanowells` say in words does too, and `figure_prints` says which a figure has. The correction leaves with
+its dataset (`forget_view`). `time_interval` and `time_shift` in `settings` replace it for one figure.
+
+**The Heat Map takes no groups from a request and keeps the dataset's**, which its *Average by group* setting averages.
+
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
 filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. The request only names the
 plate layout, and `controller.active_layout` makes it when the list has none of that name, so a record of the figure
@@ -5304,6 +5318,62 @@ replays on any dataset. Scatter Plot has two cards, and the request draws on the
 The answer carries a `figure_id`. The figure is kept in the worker (`_figures.keep`, the last `MAX_FIGURES` of the load that
 is open) with the 300-dpi picture and the vector of the replay, its record's parameters and gates, a description, and the
 check that its record still draws it. A request of another kind that draws hands its figure to the same function.
+
+#### Every setting, for an agent (`agent/settings.py`, `features/agent/_settings*.py`)
+
+What an agent may set is **read off the control specs** (§8), on every request, and written down nowhere else.
+`list_settings` lists them for one plot: a spec's id is the name, and its own label, help, kind, choices and range are what the
+agent reads. `draw_plot` takes `settings`, a mapping of those names to values, beside its own fields. A figure's `drawn` then has
+`settings_in_force`: each setting that is not at its default, its value, and who set it (`the request`, `the dataset`, or
+`the app`, for one that followed from another).
+
+| Module | What it does |
+|---|---|
+| `agent/settings.py` | `Source`: some specs, the store they are bound to, and what the page adds to them. `Settings`: every source of one page, listing, checking and applying. Qt-free; it knows no page |
+| `_settings_pages.py` | which sources each plot has (`page_for`), and the lists `FIELDS`, `WITHHELD` and `OWED` |
+| `_settings_extra.py` | the settings a person makes with a gesture or a hand-built widget, described as specs of their own |
+| `_settings.py` | `InForce`: a figure drawn as the request, then with its settings |
+| `list_settings.py` | the service. Without `group` it answers the groups and names; with one, each setting in full |
+
+**A value goes in through the app's own store**, so what depends on it follows as it does for a person. `Settings.apply` writes
+until a pass changes nothing, because one setting can reveal, limit or reset another; the order they are given in therefore does
+not matter. Then every one is read back. One the app did not keep, or two that undo each other, is a refusal and never a figure
+without it. The others are: an unknown name, with the nearest ones; a value outside the choices or the range, or that the control
+would replace by something else (`extra["problem"]`, for a limit, a log base or a number format typed as text); a control that is hidden or
+disabled on the figure as asked for, with the app's own reason; and a name that sets what a field of the request sets, naming the
+field. A setting of an axis panel takes one value for them all, or a value for each (`{"1": 40}`).
+
+**The figure is drawn twice.** First as the request without settings, which gives the defaults and the state a person would start
+from; then with them. The record of the second is made from the live state and replayed, and the settings are read again after the
+replay. One that the replay undoes is refused. The record holds what a saved view does and what the list below adds to it. It does not
+hold the Heat Map's grid (`grid_rows`, `grid_cols`, `hm_wells_row_*`, `hm_label_*`), which is a layout of the dataset's: such a figure
+is drawn, and `save_plot`, whose check draws the record on a page without it, keeps the picture and says why. A setting that leaves the
+picture as it was is said to: `changed_nothing`. Everything runs inside `held_view`, which puts the state back however it ends and has the
+pages' controls read it again. Nothing is saved: a cutoff given here is that figure's own.
+
+**How this follows the app.**
+
+| Somebody… | An agent has it | What fails until then |
+|---|---|---|
+| adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
+| adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it |
+| builds an input on a plot's page by hand, with no spec | when it is made a spec, or described in `_settings_extra.py` | the same file, until it is one of them or its reason is in `WITHOUT_A_SPEC` |
+| adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
+| adds a Plotting leaf | when `PlotKind`, `KINDS` and `READERS` have the plot, and `_settings_pages.page_for` its sources | the same file (its leaves are the registry's) |
+| adds a statistical test to a page | when the request that runs that page's tests offers it; one that is a choice of a spec on an offered page is there at once | nothing by itself |
+
+What the guard cannot see, because nothing in the source says that it is a setting: a gesture on a figure, a value kept by a
+widget the app paints itself, and one that a menu's action writes. Give such a control a spec, or describe it in
+`_settings_extra.py`.
+
+**To offer another page**: build a `Settings` from one `Source` per store the page has. A `Source` wants the specs (a function, since
+they may follow the state), the store its binder has, and `why_hidden` in words where a spec has a `visible`. `FIELDS` maps a spec to the
+field of the request that sets it, and `WITHHELD` gives the reason for one that cannot be offered. Hold the state, `apply`, draw or
+start, read back, `not_default`. A store that can only be driven through its widgets is built with them, offscreen. Then take the page out
+of `OWED` in the roster.
+
+**Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
+plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
 
 #### What an agent saves (`features/agent/save_groups.py`, `save_plot.py`)
 
@@ -5335,13 +5405,16 @@ with a name no group has, a removed group's among them. After the write the app'
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
 deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
 `panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
-kinds `draw_plot` draws pass. An agent's record states one thing that a person's does not:
+kinds `draw_plot` draws pass. What a record of the person's does not state is stated in an agent's:
 
 - `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
   it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
   next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
+- `params["err_kind"]`, the kind of error bar, which every plot reads and only the Bar page's own block holds
+  (`view_state._restore_what_a_member_is`).
+- the Heat Map block's `aggregation`, which the page keeps for the session only (`heatmap/view_state_io.apply_heatmap`).
 
-The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, not by
+The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, with the settings the request gave, not by
 `build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes
 only a plot with that mark. Both change the `saved_plots` section and nothing else of `persistence.json`; the pictures of
 a record that was refused are deleted.
@@ -5555,10 +5628,13 @@ text as printed, and the reason when it has no picture.
   caption, one page with the caption on the next, several pages. A page is turned sideways when the figure then prints
   over 15% larger, up to its own size.
 - **A figure too tall for one page continues, cut only where nothing is drawn.** `empty_bands` finds the rows that hold
-  only background, and those that hold only the sides of a section's frame and its tint. A page ends in the tallest band that leaves
-  it nearly half full or more, between sections before inside one, and never just below a heading. All parts have one
-  scale. The Rare responders page, 22 in tall, is the figure this is for; its smallest text is `PlotType.micro`, so a
-  figure up to 11.7 in wide keeps 5 pt.
+  only background, and those that hold only the sides of a section's frame and its tint. `_cuts` weighs every way to cut the
+  figure at once and takes the cheapest: a page costs, and more the emptier it is left; a cut inside a section's frame costs
+  more than one between sections; a narrow gap costs more than a tall one; and a last part that leaves the caption no room
+  costs a page. A page never ends just below a heading. `plan` tries this at the scale the width allows and down to a fifth
+  smaller, never under 5 pt, so a section slightly taller than a page is kept whole. All parts have one scale. The Rare
+  responders page, 22 in tall, is the figure this is for; its smallest text is `PlotType.micro`, so a figure up to 11.7 in
+  wide keeps 5 pt.
 - **A plot with no picture has its page and its title, with the reason in the picture's place**: missing, unreadable,
   blank (one flat color), or copied from another dataset and not yet drawn. The status line counts them. A headless
   redraw that comes out blank is `not_drawn` in the manifest by the same check (`_pages.unreadable`).
@@ -17565,7 +17641,10 @@ uncorrected chances. **Every sentence the figure says is built once, from the re
 `cannot_detect` asks `rare_reach_compute.reach` about the group alone, since a correction over more groups only raises
 its q; `Unit.interpretation` and the table's `interpretation` keep the rule's answer, and the exported table has a
 `verdict` column beside it), `headline` (that verdict, then the counts past the cutoff in each condition and the wells
-behind them), `deciding_line`, `supporting_line` (each p marked when it is its permutation floor, and what a
+behind them), `deciding_line` (the exceedance test's p, with `independence_note` after it when that p treats nanowells as
+independent: no control nanowell past the cutoff, or at most `SMALL_SAMPLE_WELLS` wells and a spread estimated at zero.
+`test_p` carries the note to every place the figure prints the p, the block's heading, each comparison's caption and, in
+fewer words, over each group; the agent's answer has it in `says`), `supporting_line` (each p marked when it is its permutation floor, and what a
 supporting test finding what the deciding one did not usually means) and `caveats` — the permutation floor at or
 above the FDR, an exceedance regression with no control nanowell past the cutoff (ρ at its bound, so its p is
 effectively nanowell-level, with the floor of a whole-well test beside it), each treatment well with no Higher Criticism
@@ -27849,17 +27928,32 @@ three asks for approval: a change of groups can be put back from its answer, and
 - **Approval (`ask_the_person`, `ask_about_the_run`).** Each of the two starts has a parameter the SDK fills in with `Resolve`, which appears in no
   schema. Its function asks the worker for an unapproved start, which makes every check and answers with the plan, writes
   the question from that plan (`approval_question`, `run_question`) and returns it as an `Elicit`. The tool goes on only if
-  the person accepted *and* ticked the form's one box. A run's question names its folders, where it runs (host, partition,
+  the person accepted *and* ticked the form's one box. The box starts empty and is not in the schema's `required`, as Claude's
+  documentation asks, because clients differ in what they send for a required box that is left empty; a missing answer is a
+  no. A run's question names its folders, where it runs (host, partition,
   what is asked of it) and, however many there are, every well under `RESULTS THAT WILL BE REPLACED`. A client that declares no form elicitation is refused before that, with what to do
   instead. The protocol's `approved` is offered by no tool, so an agent has no argument that claims
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
   question, so the question holds nothing that changes by itself, such as free space. A run's question can change while it
   is open, because a conversion it waits for ends and its images then have notes of their own. When the facts asked about
-  are the same without the notes, the answer stands: `_RunsAsked` keeps what was asked, and the notes come with the
+  are the same without the notes, the answer stands: `_QuestionsAsked` keeps what was asked, and the notes come with the
   start's answer as `warnings`. When a fact differs, nothing starts and the next question begins with what is new and what
   no longer holds (`changed_question`). A new call of the tool is always asked anew. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
   `export_report` asks by the same means (`ask_before_replacing`), and only when `replace` is set and a report is there.
+- **How long a form is (`_form`).** Claude's chat shows 4,000 characters of a question (`LONGEST_FORM`), as one paragraph.
+  A form that would say more first writes the wells that are lost as runs (`A01 to A12`), and then leaves out whole lines in
+  this order: what is no longer so, settings and lists, differences, the lines that repeat what is new, notes; of one kind
+  the longest first. One line counts what was left out, by kind. A line that names the folders, where the work runs, or what
+  is replaced, deleted or written over is a plain `str` or a `_lost` line, and never left out. A 384-well plate fits, in the
+  form of a changed plan as well. File names have no shorter spelling: a list of them that still does not fit is cut, and its
+  own line says how many it has no room to name. Where the folders alone are too long there is no form, and the start is
+  refused. All-Well's answer names at most 100 unfinished files that are deleted; the form counts the others and says that
+  they are in the folders `in` and `out`. Each question is a list of lines first (`run_lines`, `change_lines`), which is
+  what a recipe's question joins into one form, step by step, under the one limit.
+- **An answer that is no yes (`why_not_approved`).** The protocol tells apart *decline*, *cancel* and an accepted form
+  without the tick, and the refusal says which it was. A client may decline or cancel without showing the form, and nothing
+  tells that from the person doing it, so the refusal names both possibilities.
 - **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
@@ -27910,6 +28004,10 @@ serves every system. The manifest is `build_mcpb.manifest()`, of manifest versio
 `user_config` asks for the allowed folders and, optionally, the app. The same tree gives the same bytes. The file is
 neither signed nor committed. The packages are `requirements-agent.txt`'s, and `tests/test_agent_mcpb.py` holds the two together.
 Claude Code runs the same bundle, unpacked, with the one line in the manual.
+
+**A build with some of the features opens no dataset.** The *thin* and *plotting_only* profiles have no `agent.describe`
+service, which answers `open_dataset`. `Worker.open_dataset` refuses in such a build before the app is made, naming the
+profile and saying that the full app is needed.
 
 **Approval needs a client that shows forms.** A client that declares no form elicitation is refused by both starts, and
 there is no other way to approve. Claude's documentation describes forms for remote servers and for Claude Code; it says
@@ -28107,8 +28205,10 @@ cut short had changed. `datasets.agent_change.IN_PLACE` has the class for each, 
 the pages' own code: `subset/apply_raw.py`, `concatenate/in_place.py` and `util/zip_append.py`, whose order of writing is what
 protects the only copy of the images. They keep the plan, id and `start_dataset_change` of the section above, and add:
 
-- **One approval for one change.** The form (`server.in_place_question`) begins with `asks`, the sentence that says what is
-  at stake, then `told`, every name under `deletes`, the notes, and `last`. A plan in place takes no `after_jobs`,
+- **One approval for one change.** The form (`server.in_place_lines`) begins with `asks`, the sentence that says what is
+  at stake, then `told`, every name under `deletes` and `named` (the wells that stay, are added to or are put back),
+  `explains`, the notes, and `last`. Only `explains` and the notes can be left out of a form that would be too long: a cut of
+  300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs`,
   promises nothing (`makes` is empty), so nothing can be planned to follow it, and recipes and watches refuse such a step
   (`app_jobs.refuse_in_place`).
 - **It never waits in the queue.** `before_starting` refuses while any other job of an agent on this computer has not ended, or
@@ -28194,7 +28294,8 @@ what was left out. Text that comes from files, such as an exception's message, i
 
 - **`validate_dataset` (`datasets/validate/agent_validate.py`)** is `validate_compute.build_report` with a verdict. It is
   `complete` only when every expected field and timepoint was measured; `not_known` when nothing was expected, or a well has no
-  images here to judge it by; `complete_with_errors` when all was measured and a finding of severity error stands. Images of a
+  images here to judge it by; a folder of results with no `in`, which `open_dataset` does read, is refused with that reason;
+  `complete_with_errors` when all was measured and a finding of severity error stands. Images of a
   result without a readable table count as unmeasured, unless the run recorded that the well holds no cells. Findings are
   grouped by severity and code, each with its wells and `WHAT_TO_DO`'s advice, which names a page of the window;
   `tests/test_agent_validate.py` reads the codes from the scan's source and holds that table to them.
@@ -28265,8 +28366,20 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
 
 The CI job `agent` runs all three files, and the bundle's in the server's environment, where `jsonschema` can hold the
 manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
-`scripts/agent_workflow_trial.py` prepares the same plate for a language model to work on from a person's request, and
-checks what it made; it is no test, and its docstring says how it is run.
+Two scripts put a language model in the client's place. They are no tests: each session costs its use and differs from
+the last. Their docstrings say how they are run. Both start Claude Code through `scripts/agent_session.py`, which gives it
+All-Well's tools and no others, answers the approval forms by a hook that writes down what was asked, and reads the
+session's record.
+
+- `agent_workflow_trial.py` prepares the workflow test's plate for a model to work on from a person's request, and checks
+  what it made.
+- `agent_evaluation.py` asks the questions of `agent_questions.py`: plain facts, numbers and verdicts, and traps in which a
+  confident wrong answer lies close at hand (a channel or group that is not there, wells that were not measured whole,
+  fields offered as replicates, another dataset's cutoff, a form the person refuses, an instruction inside a file). Each
+  question gets a new session on its own copy of synthetic datasets. The verdict is *pass*, *FAIL*, *read it* where no
+  program can decide, or *did not run*, which is no pass. `run` stops before a sum of money it is given.
+  `tests/test_agent_evaluation.py` (fast lane, no model) holds every check to a wrong answer that fails it, every question to
+  a right one, and the known numbers to the datasets' tables.
 
 **A question can be asked twice.** The MCP SDK works a tool's question out again once it is answered, and asks again when
 its text has changed. `start_run` after a conversion is such a case: a conversion that ends while the form is open lets the

@@ -718,6 +718,7 @@ def test_misaddressed_nanowells_are_renamed_with_their_originals_kept(tmp_path):
     plan = A.plan(P.PlanRepair(str(root)))
     (repair,) = plan["repairs"]
     assert repair["repair"] == "nanowell_addresses" and "1 well(s): A01" in repair["does"] and "relabel_backup" in repair["does"]
+    assert repair["writes"] == ["out/nanowells/", "the measurement tables of A01"]      # what the approval form names
     _run(tmp_path, plan)
     assert _bytes(root / "in") == raw
     kept = _bytes(root / "out" / "nanowells" / "relabel_backup")

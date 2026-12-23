@@ -113,7 +113,8 @@ def test_a_dataset_is_cut_in_place_by_a_real_job(tmp_path):
     assert plan["deletes"] == [{"what": "whole wells", "count": 1, "names": ["C03"]},
                                {"what": "timepoints", "count": 1, "names": ["6h"]},
                                {"what": "channels", "count": 1, "names": ["DAPI"]}]
-    assert plan["last"].startswith("What stays: 8 image(s), in wells A01, B02. If the work is stopped part-way, some wells are cut")
+    assert plan["named"] == [{"what": "What stays: 8 image(s), in wells", "count": 2, "names": ["A01", "B02"]}]
+    assert plan["last"].startswith("If the work is stopped part-way, some wells are cut and others are not")
     assert got["result"]["images"] == 8 and got["result"]["wells"]["names"] == ["A01", "B02"]
     assert "plan_run" in got["result"]["next"] and got["result"]["shortfall"] is None
 
@@ -136,8 +137,9 @@ def test_a_timepoint_is_added_in_place_by_a_real_job(tmp_path):
         f"Dataset 1, which is changed: {one} (3 well(s), 3 timepoint(s), 36 image(s))",
         f"Dataset 2, which is only read: {two} (3 well(s), 2 timepoint(s), 24 image(s))",
         "Dataset 2 begins 6h after dataset 1's last timepoint (24h), as given",
-        "Dataset 2's timepoints become: 0h -> 30h, 3h -> 33h", f"ADDED: 24 image(s), about {size}, at 30h, 33h",
-        "Archives that are added to (2): A01, B02", "Archives that are new (1): D04"]
+        "Dataset 2's timepoints become: 0h -> 30h, 3h -> 33h", f"ADDED: 24 image(s), about {size}, at 30h, 33h"]
+    assert plan["named"] == [{"what": "Archives that are added to, of wells", "count": 2, "names": ["A01", "B02"]},
+                             {"what": "Archives that are new, of wells", "count": 1, "names": ["D04"]}]
     assert plan["deletes"] == [] and "put back exactly as they were" in plan["last"] and "no undo" in plan["last"]
     assert "Wells only in dataset 1: C03." in plan["warnings"]
     assert got["result"]["added_to"]["names"] == ["A01", "B02", "D04"] and "plan_run" in got["result"]["next"]
@@ -152,8 +154,8 @@ def test_an_addition_that_was_cut_short_is_undone_by_a_real_job(tmp_path):
     assert _bytes(root) != before
     plan, got = _through_the_worker(tmp_path, "plan_undo_addition", path=str(root))
     assert _bytes(root) == before
-    assert plan["told"] == [f"Dataset: {root}", "Archives put back as they were before it (1): B02.zip, 12 file(s)",
-                            "Also put back: acquisition.json"] and plan["deletes"] == []
+    assert plan["told"] == [f"Dataset: {root}", "Also put back: acquisition.json"] and plan["deletes"] == []
+    assert plan["named"] == [{"what": "Archives put back as they were before it, of wells", "count": 1, "names": ["B02"]}]
     assert "Nothing of the addition is left" in got["result"]["next"] and "B02.zip" in got["result"]["summary"]
     with pytest.raises(P.Refused, match="nothing to undo"):
         _undo(root)
@@ -219,8 +221,9 @@ def test_an_addition_that_is_killed_is_undone_to_the_byte(tmp_path, monkeypatch,
     plan = _undo(one)
     assert list(plan["settings"]["puts_back"]) == archives
     new = ["D04.zip"] if point in ("new archive made", "record merged") else []
-    assert plan["deletes"] == ([{"what": "archives the addition had begun to make", "count": 1, "names": new}] if new else [])
-    assert archives or "none had been changed" in plan["told"][1]
+    assert plan["deletes"] == ([{"what": "archives the addition had begun to make, of wells", "count": 1,
+                                 "names": [Path(name).stem for name in new]}] if new else [])
+    assert bool(archives) == bool(plan["named"]) != ("No archive that was there before it had been changed" in plan["told"])
     # Each image of before is there already, although an archive cut off in the middle needs its undo to be read.
     assert _ended(_begin(plan)["job_id"])["state"] == "done"
     assert (_bytes(one), _bytes(two)) == (before, second)
@@ -562,7 +565,7 @@ def test_an_analysed_dataset_1_keeps_its_results_and_the_tracks_that_go_are_name
         (one / "out" / "tracks" / f"{well}_record.json").write_text("{}")
     two = _raw(tmp_path / "later", wells=("A01",), timepoints=("0h",), pixel=0.5)
     plan = _add(one, two)
-    assert "Dataset 1's results stay as they are. They hold nothing of the added images until those are measured." in plan["told"]
+    assert "Dataset 1's results stay as they are. They hold nothing of the added images until those are measured." in plan["explains"]
     assert plan["deletes"] == [{"what": "cell tracks, which would no longer fit, of wells", "count": 1, "names": ["A01"]}]
     tables = {p.name: p.read_bytes() for p in (one / "out").glob("*.csv")}
     got = _run(tmp_path, plan)

@@ -15,11 +15,13 @@ is carried alongside so a restored Heat Map reproduces the exact arrangement —
 The block is taken from the page's state (``HeatmapState`` and the shared focus timepoint, which its controls show —
 ``controls.py``) and written back into it, never read off a widget or pushed into one; the keys and their spellings
 are the ones saved views and the layout sidecar have always carried. The aggregation is a session choice and is not
-in the block.
+in the block; one that states it, an agent's saved plot (``features/agent/draw.py``), has it applied.
 """
 from __future__ import annotations
 
 import logging
+
+from review.domain.heatmap_metrics import METRIC_OPTIONS
 
 _logger = logging.getLogger("review")
 
@@ -50,6 +52,8 @@ def apply_heatmap(ctx, state: dict) -> None:
     name = state.get("active_layout_name")
     if name:
         hm.active_layout_name = str(name)
+    if state.get("aggregation") in METRIC_OPTIONS:
+        hm.aggregation = state["aggregation"]
     hm.persisted_settings = dict(state)
     try:
         from review.persistence.heatmap_layouts import apply_persisted_settings

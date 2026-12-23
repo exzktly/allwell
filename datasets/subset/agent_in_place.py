@@ -16,7 +16,7 @@ from agent.job_process import Job
 from agent.protocol import Refused
 from agent.unfinished import unfinished_addition
 from datasets.core.agent_change import images_in, paths_of
-from datasets.core.agent_in_place import InPlace, lost, size_words
+from datasets.core.agent_in_place import InPlace, named, size_words
 from datasets.core.dataset_paths import in_containers
 from datasets.core.raw_dataset import raw_paths
 from datasets.subset.agent_subset import AXES, Subset
@@ -39,6 +39,8 @@ _FINISH = ("Nothing else can be done with it until this same edit is finished: c
 class SubsetInPlace(InPlace, Subset):
     ASKS = ("An AI agent asks to DELETE raw images from a dataset for good. No copy of them is kept, and nothing can bring them "
             "back.")
+    LAST = ("If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished. No image "
+            "that was to stay is lost.")
     IF_IT_STOPS = ("If it had begun, some wells are cut and others are not yet. Every image that was to stay is there. " + _FINISH
                    + " That says so when there is no edit to finish.")
 
@@ -114,13 +116,11 @@ class SubsetInPlace(InPlace, Subset):
             told.append(f"Every Z stack that stays is cut to {len(planes)} of its {len(held)} planes")
         if self.plan.in_place_resume:
             told.insert(0, f"This finishes an edit that was interrupted, and keeps {describe_in_place_marker(self.marker)}.")
-        if self.plan.filt.axes:
-            told.append(self.raw.describe())
         return {"summary": f"deletes {images - kept} of {images} image(s)", "told": told,
-                "deletes": [lost(what, sorted(names) if what == "whole wells" else names) for what, names in gone.items() if names],
+                "deletes": [named(what, sorted(names) if what == "whole wells" else names) for what, names in gone.items() if names],
                 "deletes_images": images - kept, "deletes_about_bytes": size, "keeps_images": kept,
-                "last": f"What stays: {kept} image(s), in wells {', '.join(sorted(stay)) or 'none'}. If the work is stopped part-way, "
-                        "some wells are cut and others are not, and this same edit has to be finished."}
+                "named": [named(f"What stays: {kept} image(s), in wells", sorted(stay))],
+                "explains": [self.raw.describe()] if self.plan.filt.axes else []}
 
     def notes(self) -> list[str]:
         said = self._unread_names()

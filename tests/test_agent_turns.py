@@ -192,3 +192,43 @@ def test_a_queue_that_cannot_be_read_is_not_called_empty(tmp_path, text):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "job_queue.json").write_text(text)
     assert "could not be read" in turns.persons_queue()["note"]
+
+
+# ── the rule itself, for the places jobs seldom stand in ────────────────────
+
+def _q(name, order, *, reads=(), writes=(), lane="local", began=False, leaving=False):
+    return turns._Queued(name, name, [], lane, (set(reads), set(writes)), order, began, leaving)
+
+
+def _waits(monkeypatch, *live):
+    monkeypatch.setattr(turns, "_live", lambda: list(live))
+    return turns.waits_for(live[-1].id)
+
+
+def test_one_that_waits_ahead_keeps_its_folder_even_from_another_lane(monkeypatch):
+    """The first cannot begin yet, and the last would otherwise change what it reads before it does."""
+    first, last = _q("first", 1.0, reads=["/d"]), _q("last", 2.0, writes=["/d"], lane="remote")
+    assert _waits(monkeypatch, first, last) == "first (first) to end: both use the same folder"
+    assert _waits(monkeypatch, _q("behind", 3.0, reads=["/d"]), last) is None, "one behind it takes nothing from it"
+
+
+def test_one_that_was_asked_to_stop_is_not_waited_for(monkeypatch):
+    mine = _q("mine", 2.0)
+    assert _waits(monkeypatch, _q("next", 1.0), mine) == "next (next), which is next"
+    assert _waits(monkeypatch, _q("next", 1.0, leaving=True), mine) is None
+
+
+def test_one_that_was_asked_to_stop_has_no_place_any_more(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "asked", lambda _id: {})
+    (jobs.jobs_dir()).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(turns, "_live", lambda: [_q("going", 1.0, leaving=True), _q("stays", 2.0)])
+    with pytest.raises(Refused, match="Job going does not wait any more") as said:
+        turns.move("going", None)
+    assert said.value.available == ["stays"]
+
+
+def test_a_long_history_is_told_from_its_newest(monkeypatch):
+    monkeypatch.setattr(jobs, "every", lambda: [f"job{n}" for n in range(40)])
+    monkeypatch.setattr(turns, "_live", list)
+    monkeypatch.setattr(turns, "_told", lambda job_id: job_id)
+    assert turns.listed()["ended"] == [f"job{n}" for n in range(turns.MOST_ENDED)]

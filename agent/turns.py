@@ -93,9 +93,7 @@ def _held_by_a_job(mine: _Queued, live: list[_Queued]) -> str | None:
             return f"{here[job_id].called} to end: it makes the dataset this one takes"
         refuse_unless_whole(job_id)
     for other in live:
-        if other.id == mine.id or mine.id in jobs.ancestors(other.id):
-            continue
-        if (other.began or other.order < mine.order) and conflicts(mine.folders, other.folders):
+        if other.id != mine.id and (other.began or other.order < mine.order) and conflicts(mine.folders, other.folders):
             return f"{other.called} to end: both use the same folder"
     return None
 

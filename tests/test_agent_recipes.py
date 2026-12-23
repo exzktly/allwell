@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import shutil
 import time
 from types import SimpleNamespace
 
@@ -143,6 +144,20 @@ def test_channels_the_person_chose_are_kept_where_the_app_would_keep_them():
     assert read.request.settings.channels is None and "filename_schema" not in read.opts
 
 
+def test_what_the_form_keeps_but_does_not_use_is_left_out():
+    """A run's host is the recipe's; Merge Plates' first well counts only with its switch on, a CZI grid only without a file."""
+    run = app_jobs.request_of("analyze", {"opts": {**ANALYSE[1]["opts"], "raw": "/d"}, "remote_name": " cluster "}, [])
+    here = app_jobs.request_of("analyze", {"opts": {**ANALYSE[1]["opts"], "raw": "/d"}}, [])
+    assert (run.request.run_on, here.request.run_on) == ("cluster", "this computer")
+    plates = {"dataset1": "/a", "dataset2": "/b", "destination": "/c", "remap_origin": "E01"}
+    assert [app_jobs.request_of("merge_plates", {**plates, "remap_enabled": on}, []).request.dataset2_first_well
+            for on in (True, False)] == ["E01", None]
+    grid = {"grid_rows": 2, "grid_cols": 3}
+    rows = [app_jobs.request_of("czi_import", {"source": "/a", "destination": "/c", "params": {**grid, "well_source": where}},
+                                []).request.settings.grid_rows for where in ("grid", "file")]
+    assert rows == [2, None]
+
+
 @pytest.mark.parametrize("stored, says", [
     ([], "has no steps"), ([{"kind": "subset", "spec": {}}], "step \"Subset\" of this recipe is damaged or not complete .KeyError"),
     ([{"kind": "analyze", "spec": {"opts": {
@@ -227,6 +242,24 @@ def test_a_repair_is_no_step_of_a_recipe(tmp_path, monkeypatch):
     job = jobs.start("dataset-change", {}, title="Repair plate", writes=tmp_path / "plate", if_it_stops=".")["job_id"]
     with pytest.raises(P.Refused, match="is no step a recipe can hold"):
         recipes.save("r", job)
+
+
+def test_a_chain_whose_first_job_was_forgotten_is_not_saved(tmp_path):
+    first = jobs.start("dataset-change", {}, title="Join", writes=tmp_path / "joined", if_it_stops=".", makes={"folder": str(tmp_path / "joined")},
+                       app_job={"kind": "concatenate", "spec": {"dataset1": "/a", "dataset2": "/b", "destination": str(tmp_path / "joined")}})
+    later = jobs.start("dataset-change", {}, title="Join again", writes=tmp_path / "all", if_it_stops=".", after=[first["job_id"]],
+                       makes={"folder": str(tmp_path / "all")},
+                       app_job={"kind": "concatenate", "spec": {"dataset1": str(tmp_path / "joined"), "dataset2": "/c",
+                                                                "destination": str(tmp_path / "all")}})
+    shutil.rmtree(jobs.jobs_dir() / first["job_id"])
+    with pytest.raises(P.Refused, match=f"Job {first['job_id']}, which {later['job_id']} followed, is not on record any more"):
+        recipes.save("r", later["job_id"])
+
+
+def test_a_recipe_that_begins_with_a_watch_is_sent_to_plan_watch(tmp_path):
+    persons(tmp_path, ("watch_folder", {"folder": "S", "quiet_minutes": 9}), CONVERT)
+    with pytest.raises(P.Refused, match="begins by watching a folder. Set that up with plan_watch"):
+        plan(tmp_path)
 
 
 # ── a watch, when it is set up ──────────────────────────────────────────────
@@ -396,3 +429,27 @@ def test_a_watch_waits_for_quiet_and_can_be_stopped_or_give_up(tmp_path):
         watches._until_settled(_record(tmp_path, give_up_hours=0.0003), _Job(), time.time() + 60)
     job = _Job()
     assert "Settled" in watches._until_settled(_record(tmp_path, require_change=False), job, time.time() + 60) and job.said
+
+
+# ── a promise that leaves the timepoints' names open ────────────────────────
+
+def test_names_that_were_not_promised_are_not_held_to(tmp_path):
+    from agent import links
+
+    how = dict(wells={"A01": 1}, channels=["DAPI"], timepoints=["0h", "2h"], z_planes=1, pixel_size_um=None, schema="well:timepoint",
+               separator="_", recorded=True)
+    named, open_ = links.makes(tmp_path, **how), links.makes(tmp_path, **how, names_timepoints=False)
+    assert links.held_to(named, ["2h", "0h"]) == ["0h", "2h"] and links.warning(named) == []
+    assert links.held_to(open_, ["0h", "2.1h"]) == links.held_to(open_, ["0h", "2h"]) != links.held_to(open_, ["0h"])
+    assert "may be called otherwise than here (0h, 2h" in links.warning(open_)[0]
+
+
+def test_two_steps_of_a_watch_do_not_write_one_folder_and_results_are_not_written_over(tmp_path):
+    new, results = tmp_path / "new", tmp_path / "old" / "out"
+    with pytest.raises(P.Refused, match="Two steps would write"):
+        watches._refuse_a_taken_place([new, new], [], [])
+    results.mkdir(parents=True)
+    watches._refuse_a_taken_place([], [results], [])
+    (results / "x").touch()
+    with pytest.raises(P.Refused, match="old/out is not empty"):
+        watches._refuse_a_taken_place([], [results], [])

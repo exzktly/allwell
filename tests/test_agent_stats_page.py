@@ -254,6 +254,13 @@ def listed(ctx, **asked) -> dict:
     return ctx.features.query("agent.list_settings", ctx, read_params(ListSettings, {"kind": "Statistics", **asked}))
 
 
+def test_a_build_without_the_page_has_no_settings_of_it(ctx, monkeypatch):
+    get = type(ctx.features).get
+    monkeypatch.setattr(type(ctx.features), "get", lambda self, name: None if name == "Statistics" else get(self, name))
+    with pytest.raises(Refused, match="has no Statistics page, so it has no settings of one"):
+        listed(ctx)
+
+
 def test_every_test_and_what_it_needs_is_listed(ctx):
     from review.features.stats.controller import TESTS
 

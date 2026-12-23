@@ -33,7 +33,7 @@ def test_the_named_layout_is_drawn(name, drawn):
 def test_an_agents_figure_names_that_layout():
     from review.features.agent import draw
 
-    assert draw._PLATE_LAYOUT == PLATE_DEFAULT_NAME
+    assert draw.PLATE_LAYOUT == PLATE_DEFAULT_NAME
 
 
 def test_with_no_layouts_the_plate_is_drawn():

@@ -95,13 +95,12 @@ def channel_entries(ctx) -> dict[str, str]:
 @contextmanager
 def page(ctx, *, channel: str, test: str, groups: Iterable) -> Iterator[Settings]:
     """The page's settings with *channel*, *test* and *groups* chosen, until the block ends."""
-    stats, chan = ctx.state.stats, ctx.state.channel
+    stats, chan = ctx.state.feature_slice("stats"), ctx.state.channel
     kept = {f.name: copy.copy(getattr(stats, f.name)) for f in fields(stats)}
     metric = chan.active_metric
     try:
         stats.channel, stats.test, stats.groups = channel_entries(ctx)[channel], test, list(groups)
-        # What a person last looked at is not part of a request.
-        stats.control = stats.var_a = stats.var_b = ""
+        # What a person last looked at is not part of a request. What they picked is no matter: a test needs its own given.
         chan.active_metric = "mean_intensity"
         store = _Quiet(ctx)
         yield Settings(PAGE, lambda: [Source(lambda: import_module(_CONTROLS).SPECS, store, why_hidden=_which_test_needs)], FIELDS,

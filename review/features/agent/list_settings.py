@@ -54,6 +54,8 @@ def list_settings(ctx, params: ListSettings) -> dict:
 
 def _of_a_page(ctx, params: ListSettings) -> dict:
     """The settings that are no plot's: the tests', the quality filters', and the gates and cutoffs."""
+    if params.kind == "Statistics" and ctx.features.get("Statistics") is None:
+        raise Refused("This build of All-Well has no Statistics page, so it has no settings of one.")
     channels = list(channel_entries(ctx))
     if params.kind == "Statistics" and channels:
         channel = need(params.channel or channels[0], channels, "channel")

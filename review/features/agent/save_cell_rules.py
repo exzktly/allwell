@@ -108,7 +108,7 @@ def _as_the_files_say(ctx) -> Iterator[None]:
             ctx.state.dataset.persistence_doc = None
             fresh = CellGatingState()
             for name in kept:
-                if name not in ("applied_gating", "starting_cutoffs"):
+                if name != "applied_gating":
                     setattr(gating, name, getattr(fresh, name))
             cell_gating.reread(ctx)
             qc_params.load_from_data_dir(ctx)

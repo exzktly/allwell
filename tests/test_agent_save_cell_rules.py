@@ -11,7 +11,7 @@ import json
 import pytest
 
 from agent import open_windows
-from agent.protocol import CompareGroups, ListSettings, Refused, SaveCellRules, encode_result, read_params
+from agent.protocol import CellRules, CompareGroups, ListSettings, Refused, SaveCellRules, encode_result, read_params
 from tests._minimal_shell import minimal_shell
 from tests.fixtures.compare_dataset import CTRL, DRUG
 from tests.fixtures.rules_dataset import build_rules_dataset, mean, open_rules_dataset, per_well
@@ -279,11 +279,30 @@ def test_quality_filters_are_saved_beside_the_gates(opened, plate):
 
 def test_gates_as_another_version_wrote_them_are_left_alone(opened, plate):
     """The block of a dataset is rewritten for a change in it, not for one beside it."""
-    record = {**info(plate), "cell_gating": {"thresh_frac_on": {"gfp": 60}}}
+    record = {**info(plate), "cell_gating": {"thresh_frac_on": {"gfp": 60}, "later": [1]}}
     (plate / "pipeline_info.json").write_text(json.dumps(record))
     got = save(opened(plate), cells={"quality": {"qc_enabled": True, "qc_min_area": 150}})
     assert info(plate) == record and got["saved_to"] == [str(plate / "persistence.json")]
-    assert got["after"]["gating"] == got["before"]["gating"] == {"thresh_frac_on": {"gfp": 60}}
+    assert got["after"]["gating"] == got["before"]["gating"] == {"thresh_frac_on": {"gfp": 60}, "later": [1]}
+
+
+def test_nothing_a_request_has_in_force_for_itself_can_be_saved(opened, plate):
+    """Whatever the app would write while one request's rules are on its state, it does not."""
+    from review.features.agent._cell_rules import for_this_request
+    from review.persistence.registry import build_persistence_registry
+
+    ctx = opened(plate)
+    object.__setattr__(ctx, "persistence", build_persistence_registry(ctx))
+    was = files(plate)
+    with for_this_request(ctx, CellRules(quality={"qc_enabled": True, "qc_min_area": 150}), ["gfp"]):
+        assert ctx.state.qc.params.min_area == 150
+        ctx.persistence.save("qc_params")
+        ctx.persistence.flush_all()
+    assert files(plate) == was
+    ctx.state.qc.params = dataclasses.replace(ctx.state.qc.params, enabled=True, min_area=150)
+    ctx.persistence.save("qc_params")
+    ctx.persistence.flush_all()
+    assert quality(plate)["min_area"] == 150, "outside a request the same save does write"
 
 
 # ── who else has the dataset ─────────────────────────────────────────────────

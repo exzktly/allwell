@@ -21,7 +21,7 @@ from ._quality_page import defaults as quality_defaults
 from ._quality_page import settings as quality_page
 from ._settings import InForce
 from ._stats_page import NEEDS, channel_entries, tests_listed
-from ._stats_page import NEEDS, page as statistics_page
+from ._stats_page import page as statistics_page
 from .describe import _cutoffs, _gates
 from .draw import drawing
 

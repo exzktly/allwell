@@ -98,6 +98,8 @@ def test_rules_of_one_request(viewer_app, tmp_path):
     assert [r["n_cells"] for r in fields] == [sum(len(_cells(w, 24.0, 2)) for w in WELLS_OF[r["group"]]) for r in fields]
     _assert_same(ctx, before)
 
+    # As on a dataset with spot counts, whose cutoffs say nothing of a mean intensity.
+    counts, ctx.state.channel.smfish_channels = ctx.state.channel.smfish_channels, {"mcherry"}
     for cells, settings, says in (
             ({"on_cutoffs": {"gfp": 3}}, {}, "on_cutoffs names gfp, and this request is of mcherry"),
             ({"on_cutoffs": {"mcherry": 3}}, {"plotting_on_cutoff": 90.0}, "both give the ON cutoff. Give one of them."),
@@ -108,6 +110,7 @@ def test_rules_of_one_request(viewer_app, tmp_path):
             ask(settings=settings, **cells)
         assert says in str(caught.value)
         _assert_same(ctx, before, says)
+    ctx.state.channel.smfish_channels = counts
     _let_saves_run_out()
     assert _files(gated) == files, "no request wrote anything"
 

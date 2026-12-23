@@ -4,20 +4,25 @@ The page has two sources (ARCHITECTURE.md, *smFISH*). Under *As measured* it dra
 spot threshold and counts. The run reduces the channel to one plane before the filter, so no LoG image of another plane
 exists: under a plane or a projection the page draws the raw input at that view, outlines dashed, and turns the spot tools
 off. The bar is the app's (:class:`review.core.z_bar_view.ZBar`, the one view the three single-frame viewers share); this
-module only builds it into the page, offers *Show* in a phone's Controls sheet, and hands a matplotlib wheel event to the
+module only builds it into the page, offers *Show* in a phone's Controls sheet, and turns a matplotlib wheel event into the
 bar's own Shift + wheel scrub.
 """
 
 from __future__ import annotations
 
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QWidget
 
 from review.core.z_bar_view import ZBar, add_phone_show, sync_phone_show
-from review.core.z_bar_view import scrub_from_scroll as scrub_bar
 from ui import theme
 
 BAR_KEY = "_smfish_z_bar"
 PHONE_SHOW_KEY = "_smfish_phone_show"
+
+#: One wheel notch, in the eighths of a degree Qt reports it in.
+_NOTCH = 120
+
 
 def build_z_bar(ctx, band, layout, parent: QWidget) -> ZBar:
     """The bar, in *layout* under the image and its toolbar: hidden until a field shows the dataset holds stacks, with
@@ -50,8 +55,24 @@ def sync_z_bar(ctx, *, stacks: bool, depth: int, measured_index: int | None, no_
     sync_phone_show(ctx.widgets.get_or_none(PHONE_SHOW_KEY), bar)
 
 
+def shift_held(event) -> bool:
+    """Whether a matplotlib scroll *event* was made with Shift held (``event.key``, else the Qt event behind it)."""
+    if str(getattr(event, "key", None) or "").lower() == "shift":
+        return True
+    gui = getattr(event, "guiEvent", None)
+    return bool(gui is not None and hasattr(gui, "modifiers") and gui.modifiers() & Qt.ShiftModifier)
+
+
 def scrub_from_scroll(ctx, event) -> None:
-    """Shift + wheel over the image: one plane a notch through the bar (``review.core.z_bar_view.scrub_from_scroll``)."""
+    """Shift + wheel over the image: one plane a notch through the bar (which clamps at the ends and ignores the wheel while it
+    is unavailable). The wheel event the bar reads is the Qt one behind *event* when there is one, otherwise one made from
+    the matplotlib step."""
     bar = ctx.widgets.get_or_none(BAR_KEY)
-    if bar is not None:
-        scrub_bar(bar, event)
+    if bar is None:
+        return
+    gui = getattr(event, "guiEvent", None)
+    if not (gui is not None and hasattr(gui, "angleDelta") and hasattr(gui, "modifiers")):
+        up = getattr(event, "button", "") == "up" or float(getattr(event, "step", 0) or 0) > 0
+        gui = QWheelEvent(QPointF(0, 0), QPointF(0, 0), QPoint(0, 0), QPoint(0, _NOTCH if up else -_NOTCH),
+                          Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
+    bar.scrub_from_wheel(gui)

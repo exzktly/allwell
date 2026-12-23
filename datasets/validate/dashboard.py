@@ -12,17 +12,10 @@ from __future__ import annotations
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from ui import theme
-from pipeline.completeness import HEALTH_STATES
-from pipeline.completeness import NEEDS_ATTENTION
+from pipeline.completeness import HEALTH_STATES as _WELL_STATES
+from pipeline.completeness import NEEDS_ATTENTION as _NEEDS_ATTENTION
 from widgets.plate_progress import PlateProgress, canon_well, status_dot
 from ui import text_roles
-
-#: ``short_stack`` is this plate's own state, not the pipeline's: a well whose (fov, timepoint) pairs are all present
-#: and some image of which holds fewer Z-planes than its record says. It is shown as a well that needs a look
-#: (``!`` and the warn colour) and never as ``partial``, which is a count of missing pairs.
-SHORT_STACK = "short_stack"
-_WELL_STATES = (*HEALTH_STATES, SHORT_STACK)
-_NEEDS_ATTENTION = (*NEEDS_ATTENTION, SHORT_STACK)
 
 
 class ValidateDashboard(PlateProgress):
@@ -32,7 +25,6 @@ class ValidateDashboard(PlateProgress):
         self._wells: list[str] = []
         self._well_state: dict[str, str] = {}
         self._well_missing_count: dict[str, int] = {}
-        self._well_short_count: dict[str, int] = {}
         super().__init__("Dataset Health", parent)
         self.setObjectName("ValidateDashboard")
 
@@ -41,7 +33,6 @@ class ValidateDashboard(PlateProgress):
         self._wells = []
         self._well_state = {}
         self._well_missing_count = {}
-        self._well_short_count = {}
         # Validate never reads _outcome itself, but it inherits the setters that
         # write it: leaving a previous run's value in place would make the first
         # dashboard to read it after a re-run see a stale terminal state.
@@ -71,13 +62,12 @@ class ValidateDashboard(PlateProgress):
         self.set_overall(0)
         self._refresh_rail()
 
-    def set_well_state(self, well_id: str, state: str, *, missing_count: int = 0, short_stacks: int = 0) -> None:
+    def set_well_state(self, well_id: str, state: str, *, missing_count: int = 0) -> None:
         w = canon_well(well_id)
         if not w or state not in _WELL_STATES:
             return
         self._well_state[w] = state
         self._well_missing_count[w] = missing_count
-        self._well_short_count[w] = short_stacks
         self._plate.setWellColor(w, self._well_color(w))
         # Terminal states carry a marker too, not just colour (accessibility
         # — colour alone is unreadable to anyone who can't distinguish
@@ -85,7 +75,7 @@ class ValidateDashboard(PlateProgress):
         marker = ("!" if state in _NEEDS_ATTENTION
                   else "✓" if state == "complete" else None)
         self._plate.setWellMarker(w, marker)
-        self.set_overall(sum(1 for s in self._well_state.values() if s in ("complete", SHORT_STACK)))
+        self.set_overall(sum(1 for s in self._well_state.values() if s == "complete"))
         self._refresh_rail()
 
     # ── internals ────────────────────────────────────────────────────────────
@@ -93,7 +83,7 @@ class ValidateDashboard(PlateProgress):
         state = self._well_state.get(w)
         if state == "complete":
             return theme.Colors.success
-        if state in ("partial", SHORT_STACK):
+        if state == "partial":
             return theme.Colors.warn
         if state == "csv_only":
             # Its own token, shared with Review Home's plate: the numbers are
@@ -114,9 +104,7 @@ class ValidateDashboard(PlateProgress):
             return f"{w or well_id}: not part of this dataset"
         if state == "partial":
             n = self._well_missing_count.get(w, 0)
-            return f"{w}: {n} (fov, timepoint) pair(s) missing" + self._short_suffix(w)
-        if state == SHORT_STACK:
-            return f"{w}: complete" + self._short_suffix(w)
+            return f"{w}: {n} (fov, timepoint) pair(s) missing"
         # `.get`, not `[]`: this is keyed on whatever
         # `pipeline.completeness.HEALTH_STATES` holds, and a state added there
         # and forgotten here raised `KeyError` out of a tooltip — a crash in a
@@ -129,16 +117,11 @@ class ValidateDashboard(PlateProgress):
         }.get(state, state)
         return f"{w}: {label}"
 
-    def _short_suffix(self, w: str) -> str:
-        n = self._well_short_count.get(w, 0)
-        return f" · {n} short Z-stack{'' if n == 1 else 's'}" if n else ""
-
     def _build_rail(self) -> None:
         self._clear(self._rail_lay)
         head = text_roles.eyebrow("Wells", self._rail_host)
         self._rail_lay.addWidget(head)
         counts = {state: sum(1 for s in self._well_state.values() if s == state) for state in _WELL_STATES}
-        counts["complete"] += counts[SHORT_STACK]       # complete, and marked: the rail has no row of its own
         for state, label in (
             ("complete", "Complete"), ("partial", "Partial"),
             ("missing", "No measurements"), ("no_output", "No output"),

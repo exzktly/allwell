@@ -6,9 +6,8 @@ tables and the observations are the run's (the data ``Plane`` of per-plane resul
 chip, which names what the wells were located on beside what is shown.
 
 The bar is offered on a dataset whose run recorded a Z handling that Review can show (``max``, ``mean``, ``best_focus``
-or ``plane``; a whole-volume run's frame is a later row's), and on one from before the ``z`` block whose raw tiles hold
-more than one page (measured on page 0, and a stack all the same), while the Array view draws its raw tiles. A dataset
-with no handling and 1-page tiles is 2-D: no bar, and its page is as it always was.
+or ``plane``; a whole-volume run's frame is a later row's), and while the Array view draws its raw tiles. A dataset with
+no handling is read at page 0 and has no stack to look through, so it has no bar and its page is as it always was.
 """
 
 from __future__ import annotations
@@ -16,8 +15,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from review.data.dataset_dims import measured_page, original_numbers, planes_of_record
 from review.domain.z_view import is_look_only, nanowell_chip_text
+from util.acquisition_record import dataset_z
 
 log = logging.getLogger("review")
 
@@ -38,40 +37,29 @@ class ZBarPlan:
     total: int | None = None
 
 
-def tile_depth(st) -> int:
-    """How many pages the page's raw tiles hold when the run recorded no Z handling (counted once, with the tile store's
-    source), else 0: a run that recorded a handling says its own ``planes_total``."""
-    store = getattr(st, "tile_store", None)
-    source = getattr(store, "source", None)
-    return int(getattr(source, "depth", 0) or 0)
-
-
-def has_z(data, pages: int = 0) -> bool:
-    """Whether the dataset's tiles are a stack the page can show a plane of: a run that recorded a Z handling the page can
-    show, or a run from before the ``z`` block whose tiles hold more than one page (*pages*, ``tile_depth(st)``), which
-    measured them on page 0 and is a stack all the same (Segmentation offers it a bar too). 1-page tiles with no
-    handling are a 2-D dataset: no bar."""
-    handling = (getattr(data, "z_block", None) or {}).get("handling")
-    return handling in SHOWN_HANDLINGS or (handling is None and pages > 1)
-
-
-def plan(data, pages: int = 0) -> ZBarPlan:
-    """The bar's plane count and numbering for *data* (``ZBarPlan()`` with no planes when it has no Z to show).
-
-    The depth is the run's ``planes_total``, or *pages* for a run with no handling. The numbering is the shared one
-    (:func:`review.data.dataset_dims.original_numbers`, ``planes_of_record``), and the page the run measured is
-    :func:`review.data.dataset_dims.measured_page` (§10.18 A19), which Segmentation, smFISH and the Playground use too."""
-    if not has_z(data, pages):
-        return ZBarPlan()
+def has_z(data) -> bool:
+    """Whether the dataset's run recorded a Z handling whose planes the page can show."""
     block = getattr(data, "z_block", None) or {}
-    handling = block.get("handling")
-    depth = int(block.get("planes_total") or 0) if handling else int(pages)
-    numbers = original_numbers(getattr(data, "z_kept", None), depth)
-    total = planes_of_record(getattr(data, "z_record", None))[1] if numbers is not None else None
-    if handling == "plane" and block.get("plane_index") is not None:
-        measured = measured_page(int(block["plane_index"]), depth, numbers)
-    else:
-        measured = 0 if handling is None else None        # a run with no handling measured page 0; best-focus: a different one per tile
+    return block.get("handling") in SHOWN_HANDLINGS
+
+
+def plan(data) -> ZBarPlan:
+    """The bar's plane count and numbering for *data* (``ZBarPlan()`` with no planes when it has no Z to show)."""
+    if not has_z(data):
+        return ZBarPlan()
+    block = data.z_block
+    depth = int(block.get("planes_total") or 0)
+    kept = getattr(data, "z_kept", None)
+    numbers = tuple(int(i) + 1 for i in kept) if kept and len(kept) == depth else None
+    total = None
+    if numbers is not None:
+        planes = dataset_z(getattr(data, "z_record", None)).get("z_planes")
+        total = planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None
+    measured = None
+    if block.get("handling") == "plane" and block.get("plane_index") is not None:
+        index = int(block["plane_index"])
+        measured = list(kept).index(index) if numbers is not None and index in kept else (None if numbers is not None
+                                                                                          else index)
     return ZBarPlan(depth, measured, numbers, total)
 
 
@@ -81,8 +69,8 @@ def shows_tiles(st) -> bool:
 
 
 def offered(st) -> bool:
-    """Whether the page offers the bar now: the raw tiles of a dataset that is a stack to look through."""
-    return st.data is not None and shows_tiles(st) and has_z(st.data, tile_depth(st))
+    """Whether the page offers the bar now: the raw tiles of a dataset with a Z handling to look through."""
+    return st.data is not None and has_z(st.data) and shows_tiles(st)
 
 
 def looking(st) -> bool:
@@ -96,10 +84,9 @@ def chip(st, channel: str) -> str:
     log; the picture itself fails in words on the figure)."""
     if not offered(st):
         return ""
-    shown = plan(st.data, tile_depth(st))
+    shown = plan(st.data)
     try:
-        return nanowell_chip_text(st.z_view, st.data.z_block, channel, numbers=shown.numbers, source_total=shown.total,
-                                  depth=shown.depth)
+        return nanowell_chip_text(st.z_view, st.data.z_block, channel, numbers=shown.numbers, source_total=shown.total)
     except (NotImplementedError, ValueError) as exc:
         log.warning("Nanowells: Z chip not drawn: %s", exc)
         return ""

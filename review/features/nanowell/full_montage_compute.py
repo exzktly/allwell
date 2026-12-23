@@ -74,9 +74,6 @@ class MontageSource:
     reason: str                                # and its reason, when it has one
     origin_method: str | None
     channel: str = ""                          # the fluorescence channel drawn; "" for the phase image
-    #: How many pages the tiles hold (counted on the first, from its TIFF header), 0 when not counted. Counted only for a
-    #: dataset whose run recorded no Z handling, which is the one that has no ``planes_total`` to say whether it is a stack.
-    depth: int = 0
 
     def extent_um(self) -> tuple[float, float, float, float]:
         """``(left, top, right, bottom)`` of every tile together, in the well frame."""
@@ -131,10 +128,9 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
         size = {"x": shape[1], "y": shape[0]}
     note = (f" {len(unfound)} tile(s) have no image in {archive.name} and are not drawn: {', '.join(unfound)}."
             if unfound else "")
-    depth = 0 if (getattr(data, "z_block", None) or {}).get("handling") else _tile_depth(archive, tiles[0].member)
     return MontageSource(well, timepoint, archive, px, tuple(tiles),
                          (float(size["x"]) * px, float(size["y"]) * px), str(block.get("status") or ""),
-                         str(block.get("reason") or "") + note, block.get("origin_method"), channel, depth), ""
+                         str(block.get("reason") or "") + note, block.get("origin_method"), channel), ""
 
 
 def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
@@ -149,19 +145,6 @@ def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
         return None
     return int(shape[0]), int(shape[1])
-
-
-def _tile_depth(archive: Path, member: str) -> int:
-    """How many pages one tile image holds, decoding no pixel; 1 for an image that cannot be read (the read says so itself)."""
-    import tifffile
-
-    from pipeline.zstack import page_count
-
-    try:
-        with zipfile.ZipFile(archive) as zf, zf.open(member) as handle:
-            return page_count(handle)
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
-        return 1
 
 
 def pyramid(image: np.ndarray) -> list[np.ndarray]:

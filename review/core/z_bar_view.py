@@ -38,8 +38,8 @@ import weakref
 from collections.abc import Callable
 
 import shiboken6
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
@@ -49,7 +49,7 @@ from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
 from widgets import form_registry, touch_glyph
-from widgets.step_scrubber import WHEEL_NOTCH, StepScrubber, WheelStepper
+from widgets.step_scrubber import StepScrubber, WheelStepper
 
 _logger = logging.getLogger("review")
 
@@ -144,29 +144,6 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
         follow(bar.view())
         bar.viewChosen.connect(follow)
     return item
-
-
-def shift_held(event) -> bool:
-    """Whether a matplotlib scroll *event* was made with Shift held (``event.key``, else the Qt event behind it)."""
-    if str(getattr(event, "key", None) or "").lower() == "shift":
-        return True
-    gui = getattr(event, "guiEvent", None)
-    return bool(gui is not None and hasattr(gui, "modifiers") and gui.modifiers() & Qt.ShiftModifier)
-
-
-def scrub_from_scroll(bar: "ZBar", event) -> bool:
-    """Shift + wheel over a matplotlib figure: one plane a notch through *bar* (which clamps at the ends and ignores the wheel
-    while it is unavailable). The wheel event the bar reads is the Qt one behind *event* when there is one, otherwise one made
-    from the matplotlib step, and only when Shift is held. ``True`` when the bar took the event. The one scrub every
-    matplotlib page shares (§10.18 A21)."""
-    gui = getattr(event, "guiEvent", None)
-    if not (gui is not None and hasattr(gui, "angleDelta") and hasattr(gui, "modifiers")):
-        if not shift_held(event):
-            return False
-        up = getattr(event, "button", "") == "up" or float(getattr(event, "step", 0) or 0) > 0
-        gui = QWheelEvent(QPointF(0, 0), QPointF(0, 0), QPoint(0, 0), QPoint(0, WHEEL_NOTCH if up else -WHEEL_NOTCH),
-                          Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
-    return bar.scrub_from_wheel(gui)
 
 
 def sync_phone_show(item, bar) -> None:

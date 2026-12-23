@@ -1339,10 +1339,6 @@ dataset can hold wells measured two ways. Home's notice then reads, for example,
 earlier version; the rest on max projection. To re-measure them, run again with Redo it.` **Show wells** selects exactly those
 wells on the plate. An image from one of them is labelled `Plane 1 of 11 · measured by an earlier version`. To measure them on the
 same setting as the rest, run again with *If a well already has output* set to *Redo it*.
-Pipeline info's *Measured on* row, the Plotting band's *Measured on* line, the note saved with a plot and the `#` header of a per-cell
-CSV export then add the count, for example `Measured on: max projection (11 planes); 12 wells on plane 1 (earlier version)`. Pipeline
-info counts the whole dataset; the other three count only the wells that plot draws, so a plot of re-run wells says nothing about it
-(Heat Map and Nanowells count the whole dataset).
 
 **Where a plot says what it was measured on.** For a dataset measured from Z-stacks, the Plotting band shows one line under its
 controls on every plot page, for example `Measured on: max projection (11 planes)`, `Measured on: best-focus plane of each field (11
@@ -8387,18 +8383,6 @@ on its own, so a track never crosses from one field to another. A well that fail
 record and in the log, and does not stop the run or stop the well being sealed. On the run dashboard a tracked run gains a
 **Tracking** row.
 
-#### Stacks: which image Tracking shows, and which it re-measures
-
-When the images are Z stacks, the Tracking page draws every frame of a track (the films, the strip and the editor) from the
-plane or projection the run measured, whatever the Z bar's choice is for the other pages, and says so: the editor's frame
-chip's tooltip and the inspector's frame summary say, for example, `As measured · max of 11 planes`, and the film page's note says the
-same once for the whole track. There is no Z control on the page: the track and its outlines belong to the measured image. A dataset of
-flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
-same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
-numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
-plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane or when the run measured the whole volume.
-
 #### The tracking files
 
 Each tracked well adds up to five files to `<output_dir>/tracks/`, named for the well. They are fetched from the host with
@@ -9412,20 +9396,6 @@ exact correction and segmentation code).
   image…** has no run to say which plane was measured, so it is opened as its
   **max projection**, and the status line names it ("`name.tif`: max projection
   of 11 planes"). A single-page file is read exactly as before.
-- **The Z bar** — on a stack, a bar under the image (**Show**, ‹ ›, a slider; keys
-  `,` and `.`, Shift + wheel over the image) chooses what the Playground works on:
-  *As measured* (the default), one plane, or the max or mean projection. The
-  Playground's live correction (**Correct up to**) and live segmentation
-  (**Segment**) run on **the frame shown**, whatever the run measured, and the
-  status line says so: "Tuning on plane 6 of 11; the run measured on max
-  projection." — so parameters tuned on one plane are not carried into a run that
-  measured another without your knowing. The run's own outlines (the pipeline
-  mask) belong to the measured frame, so on any other view they are drawn
-  **dashed**. A chip over the image's corner says what is shown against what
-  the run measured. A loose stack has no run: its **As measured** entry is greyed
-  ("A loose file has no run; it opens as its max projection."), and its chip reads
-  "Max of 11 planes · loose file, not measured". On a phone, **Show** is in the
-  controls panel.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the
@@ -11435,16 +11405,6 @@ What it does to the data:
   timepoint keeps its own acquisition record, so Analyze places each
   timepoint's tiles from its own geometry. A pixel size differing by more than
   1 % is flagged in the log, because it is almost always a different objective.
-  The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
-  exactly, with no tolerance:
-  datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
-  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). A step that either dataset does not
-  record is unknown, never a difference. Under the two dataset fields the page states what each holds
-  (*Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection*); a raw dataset with no acquisition record has
-  its depth read from the first image's header and says *(read from the images)*, and a dataset that was cut
-  with Subset is counted by the planes it holds. The merged acquisition record keeps each timepoint's own Z record,
-  and the merged dataset's saved Z settings leave blank any of the planes' range, stride, depth or step that the two
-  datasets do not share.
   The merge is verified on the images themselves: every shifted name, with the
   size and checksum of the original, must be present in the destination
   archive. When the datasets carry `in/acquisition.json`, the merged record is
@@ -11662,21 +11622,6 @@ say — the raw log says so and the findings are unaffected.
    are put on the force list when you complete the run.
    Tick **Show raw log** for the line-by-line record: one line per well as
    it's read, and a final line stating what the check concluded.
-   For a dataset with Z stacks, Validate also opens each image to count its
-   planes and compares the count with the acquisition record. An image with
-   fewer planes than its channel should have is listed as
-   `A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes`, and its well is marked `!` and
-   drawn amber on the plate, never green, with the count in the tooltip (a
-   well that is also missing fields stays as partial as it was). A record that disagrees with the archives (more planes than it
-   says, or stacks it says were kept stored as single planes) is an error.
-   When the dataset has no acquisition record the expected depth is the
-   most common depth of that channel across the whole dataset, and each
-   finding says so; this cannot see a plate whose images are all equally
-   short, and on a plate merged from two depths it flags the minority depth.
-   Images stored uncompressed are all checked; compressed ones are checked
-   only up to a limit, and the findings say how many were left unopened.
-   These findings are never repaired by **Apply repairs**: re-convert or
-   re-zip the source, because Validate does not invent planes.
 2. If any findings are metadata-only (the sidecar's timepoint/FOV lists don't
    match what's on disk, or stale cell overrides), **Apply repairs** fixes
    just that metadata. It never touches measurement CSVs or images — gating
@@ -11989,8 +11934,7 @@ so. A spacing recorded for only one of them is not a conflict; the merged record
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
-merged plate lists the wells of both, dataset 2's at their new positions. The merged plate's saved Z settings leave blank any of the planes' range, stride, depth or step that the two
-plates do not share, so they never state one plate's range for the other's wells.
+merged plate lists the wells of both, dataset 2's at their new positions.
 
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are

@@ -14,11 +14,11 @@ longest of them is wider than a phone.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QWidget
 
 from review.core.z_bar_view import ONE_PLANE, ZBar, add_phone_show, sync_phone_show
-from review.core.z_bar_view import scrub_from_scroll as scrub_bar
 from review.features.nanowell import z_bar_compute as zbc
 from ui import theme
 from widgets.status_chip import StatusChip
@@ -28,6 +28,10 @@ CHIP_KEY = "_nw_z_chip"
 PHONE_SHOW_KEY = "_nw_phone_show"
 REFRESH_KEY = "_nw_z_refresh"
 SCRUB_KEY = "_nw_z_scrub"
+
+#: One wheel notch, in the eighths of a degree Qt reports it in.
+_NOTCH = 120
+
 
 def build_z_bar(ctx, *, band, layout, page: QWidget, canvas, on_view, channel_of) -> ZBar:
     """The bar in *layout* under the figure, hidden until the page offers it, with the chip over *canvas*.
@@ -61,14 +65,11 @@ def build_z_bar(ctx, *, band, layout, page: QWidget, canvas, on_view, channel_of
 def sync_z_bar(ctx, st, bar: ZBar, chip: StatusChip, canvas, channel: str) -> None:
     """Put the bar and the chip in the state the page's data and view allow: both gone unless the raw tiles of a dataset with
     a Z handling are drawn; the bar disabled with its reason where the tiles hold one plane; and otherwise holding the
-    tiles' depth and the page's own view.
-
-    The state of the bar is written here, as it is in each viewer (``review_image.renderer.sync_z_bar``, smFISH's, the
-    Playground's); the one shared ``ZBar.sync`` is §10.18 A20, row H9d, and does not exist yet."""
+    tiles' depth and the page's own view."""
     offered = zbc.offered(st)
     bar.setVisible(offered)
     if offered:
-        shown = zbc.plan(st.data, zbc.tile_depth(st))      # the bar's state is set here until ZBar.sync exists (§10.18 A20, row H9d)
+        shown = zbc.plan(st.data)
         if shown.depth <= 1:
             bar.set_unavailable(ONE_PLANE)
         else:
@@ -94,7 +95,17 @@ def place_chip(chip: StatusChip, canvas) -> None:
 
 
 def scrub_from_scroll(ctx, event) -> bool:
-    """Shift + wheel over the figure while the bar is shown (``review.core.z_bar_view.scrub_from_scroll``); ``True`` when the
-    bar took the event, so the plain wheel (and any wheel while the bar is hidden) zooms."""
+    """Shift + wheel over the figure: one plane a notch through the bar, which clamps at the ends and ignores the wheel while
+    it is unavailable. Uses the Qt wheel event behind matplotlib's *event*, or one made from its step when the event has none.
+    ``True`` when the bar took the event."""
     bar = ctx.widgets.get_or_none(BAR_KEY)
-    return bar is not None and bar.isVisible() and scrub_bar(bar, event)
+    if bar is None or not bar.isVisible():
+        return False
+    gui = getattr(event, "guiEvent", None)
+    if not (gui is not None and hasattr(gui, "angleDelta") and hasattr(gui, "modifiers")):
+        if str(getattr(event, "key", None) or "").lower() != "shift":
+            return False
+        up = getattr(event, "button", "") == "up" or float(getattr(event, "step", 0) or 0) > 0
+        gui = QWheelEvent(QPointF(0, 0), QPointF(0, 0), QPoint(0, 0), QPoint(0, _NOTCH if up else -_NOTCH),
+                          Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
+    return bar.scrub_from_wheel(gui)

@@ -93,10 +93,26 @@ def _press_and_wait(qtbot, controller, card) -> None:
     qtbot.waitUntil(lambda: controller._worker is None, timeout=60_000)
 
 
+def _norm(value):
+    """The form reads every field back as text and an unset one as ``""``, while a preset holds typed values and
+    ``None``: bring both to one form so only a different *value* differs (``"10.0"`` and ``10.0`` are the same
+    setting; ``"10.0"`` and ``20.0`` are not)."""
+    if value is None or value == "" or value is False:
+        return ""                      # unset: an unticked flag puts nothing on the command line, as an empty field does
+    if value is True:
+        return True
+    if isinstance(value, (list, tuple)):
+        return [_norm(v) for v in value]
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
+
+
 def _arrived(qtbot, form, settings: dict) -> None:
     def check():   # a whole-volume restore is put back when the folder's Z scan answers, on a worker
         got = form._collect_run_options()
-        assert {key: got.get(key) for key in settings} == settings
+        assert {key: _norm(got.get(key)) for key in settings} == {key: _norm(v) for key, v in settings.items()}
     qtbot.waitUntil(check, timeout=15_000)
 
 

@@ -11051,8 +11051,10 @@ listed)`: the filenames are split with the schema and separator the run will use
 the result is the listed channels in their order, then whatever detection put in
 the list, then every other carried channel in first-seen order — compared
 case-insensitively because the pipeline writes each channel's columns under its
-lower-cased name, and never including the segmentation channel except under a
-label-free method. A listed channel the files lack is kept: the option only adds.
+lower-cased name, and never adding the segmentation channel except under a
+label-free method. A listed channel is kept, the segmentation channel among them
+when the form lists it for quantifying, and so is one the files lack: the option
+only adds.
 A schema with no `channel` field, or an input from which no channel can be read,
 raises `DetectionError` rather than running the listed channels as if the input
 had been checked, and the merged list is held against `channel_option_errors`.
@@ -22615,8 +22617,8 @@ the means: *Measure on* (`z_handling: max`), *Planes* (`z_range_index` unset),
 measured to leave the means exact, so they are not listed.
 `tests/test_demo_synthetic.py` runs the pipeline on it, shows each required
 setting changes the answer, and holds the renderer pixel for pixel against the
-test suite's own generator, which does not ship. Its pipeline flags are written
-by hand until the catalogue's preset exists (tracker rows D7 and D8).
+test suite's own generator, which does not ship. Its pipeline flags are the ones
+the app builds from the catalogue's synthetic preset.
 
 `check_compute.check_result(dataset_root, output_dir=None)` compares a run's
 per-cell CSVs (default `<root>/results`; the Sample Data page passes the folder an
@@ -22640,8 +22642,28 @@ decided before any verdict, and the settings and source before a failure.
 `catalogue.CATALOGUE` is the one list of samples (`synthetic`, `cho`,
 `tubhiswt`): title, what it exercises, size, source, the terms text and links
 shown beside the download (no acceptance tick), the credit, the
-`util/public_archives.py` record, and `preset`, the Analyze settings, `None`
-until measured on real data. The app downloads from the original host only.
+`util/public_archives.py` record, `preset` and `expected_objects`. The app
+downloads from the original host only.
+
+A preset is `{"execution_options": {...}}` in argparse keys, the shape the
+Datasets-to-Analyze hand-off restores onto the form, and states every setting
+that changes the answer, so earlier values on the form do not reach the run. All
+three use the classical segmenter. The synthetic one measures the maximum
+projection with no background, flat-field or top-hat correction. CHO's is a
+whole volume in 3-D with a 20 um nucleus diameter, tracked (`greedy`, the `ctc`
+model, a 9.5 minute step); the Z step and pixel size come from the stamped
+record. It is refused on a computer that cannot track. tubhiswt's takes `c1`
+(fluorescence) as the nuclear channel and `c0` (transmitted light) as Phase, at
+the maximum projection with `fft_bandpass` background and a 10 px high cutoff:
+the file states no pixel size, so without that denoise the unsmoothed classical
+segmenter returns thousands of specks, and with it one object per timepoint, the
+polar body (no distinct nucleus is visible at these stages).
+`expected_objects` records the objects per field at the first timepoint (CHO 10
+and 9, where the challenge annotates 10 and 4 nuclei and the other five of the
+second field touch the image edge; tubhiswt 1). `tests/test_demo_presets.py`
+drives each preset through the form and reads the argv back with the pipeline's
+parser; `tests/test_demo_public.py` (public-data lane) runs CHO and tubhiswt on
+the real archives. Both take the argv from `tests/_demo_argv.py`.
 
 `demo_data_compute` turns a verified archive into a dataset folder. The
 converters are passed in, so the package imports no other tool:
@@ -23642,7 +23664,10 @@ sidecar (`tests/test_only_wells_handoff.py`).
 `settings_source` (`DatasetsTab._open_in_analyze` → `AllWellApp._open_dataset_in_analyze` →
 `_announce_analyze_handoff`), a phrase such as `the sample “CHO nuclei”`, and the message reads "settings filled
 from …" instead. With no settings applied it says they were not loaded, whatever source was named
-(`tests/test_handoff_settings_source.py`). The Z volume method and scale of an applied setting reach the form
+(`tests/test_handoff_settings_source.py`). Settings with a source also untick both run-time detection boxes (*Detect schema & channels at
+run time* and *Also add channels found in the input at run time*): those settings name the schema and every channel,
+and either box, left ticked from earlier work, would replace them when Run is pressed or refuse the run
+(`tests/test_demo_presets.py`). The Z volume method and scale of an applied setting reach the form
 only when the input folder's scan answers (`_z_reapply_restore`), so a reader of the form waits for it.
 
 **A remote run needs telling twice.** The flag on the remote command line is not

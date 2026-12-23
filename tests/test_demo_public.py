@@ -67,7 +67,7 @@ def _run(qtbot, monkeypatch, sample_id, dataset) -> tuple[pd.DataFrame, Path]:
 
 
 def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
-    pytest.importorskip("analyze.tracking_section")     # CHO's preset tracks, which a build without Tracking cannot
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")     # CHO's preset tracks, which a build without Tracking cannot
     dataset = scratch_dir("demo-cho") / "cho"
     demo_data_compute.prepare_cho(require("cho"), dataset, il_apply.convert_to_new_destination)
     rows, out = _run(qtbot, monkeypatch, "cho", dataset)

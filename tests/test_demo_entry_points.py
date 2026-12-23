@@ -326,7 +326,7 @@ def test_the_strip_goes_when_another_dataset_is_loaded(qtbot, rig, tmp_path):
 
 
 def test_a_tracking_sample_says_before_the_run_that_it_needs_trackastra(qtbot, rig, monkeypatch):
-    UNSET = pytest.importorskip("analyze.tracking_section", reason="no Tracking in this build").UNSET_PROBLEM
+    UNSET = pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build").UNSET_PROBLEM
     datasets, form, _shell = rig
     monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
         dataclasses.replace(s, preset={"execution_options": {**s.preset["execution_options"], "track": "greedy"}})

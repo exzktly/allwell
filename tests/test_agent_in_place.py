@@ -510,6 +510,16 @@ def test_an_edit_whose_record_cannot_be_read_is_left_to_the_person(tmp_path):
         _cut(root)
 
 
+def test_an_edit_is_not_finished_over_an_unfinished_addition(tmp_path):
+    root = _raw(tmp_path / "plate", **ONE)
+    (root / IN_PLACE_MARKER).write_text(json.dumps({"schema": "", "separator": "_", "filter": {
+        "wells": ["A01"], "timepoints": None, "fovs": None, "channels": None}}))
+    assert _cut(root)["settings"]["finishes_an_interrupted_edit"]
+    crash_append(root / "in" / "A01.zip")
+    with pytest.raises(P.Refused, match="unfinished in-place addition.*plan_undo_addition"):
+        _cut(root)
+
+
 def test_an_addition_that_may_still_be_running_is_not_undone_for_an_agent(tmp_path):
     root = _raw(tmp_path / "plate", **ONE)
     crash_append(root / "in" / "A01.zip")

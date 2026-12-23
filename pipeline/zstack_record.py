@@ -714,6 +714,10 @@ def merge_threshold_estimates(cell_gating: dict, estimates: dict[str, tuple[floa
 #: planes and its overlay is a projection (``pipeline.output_images``). Every other run records ``None``.
 OUTPUTS_STACKS = "stacks"
 
+#: The sentence for the end-of-run Auto-threshold pass's skip of a whole-volume run, and for the Cell Gating button's refusal of a
+#: whole-volume dataset: the two say the same thing, so they are one string.
+AUTO_THRESHOLD_SKIPPED_FOR_VOLUME = "Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read."
+
 
 def outputs_are_stacks(output_dir) -> bool:
     """Whether the run that wrote *output_dir* was a whole-volume run, as its ``z`` block says (``outputs == "stacks"``).

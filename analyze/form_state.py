@@ -18,8 +18,6 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
-from analyze.domain.fields import positive_number
-
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
 #: The segmentation channel a fresh form names, and what a blank entry means.
@@ -137,14 +135,6 @@ class AnalyzeFormState:
     z_plane: str = ""
     z_range: tuple[int, int] | None = None
     z_step_every: str = ""
-    #: Whole volume: the Z step and the XY pixel size as typed (µm, blank for the acquisition record's), the 3-D or plane-linked
-    #: segmentation and the 3-D or per-plane smFISH filter as asked (``"3d"`` / ``"linked"``, ``"3d"`` / ``"per_plane"``).
-    #: ``z_record`` is not a setting but the acquisition record the input scan found, which the run's own volume rule is asked.
-    z_step_um: str = ""
-    pixel_size_um: str = ""
-    z_volume_method: str = "3d"
-    smfish_filter_z: str = "3d"
-    z_record: Any = None
     z_stacks: int | None = None
     z_projected: bool = False
     #: What the input scan found about a dataset a converter cut with only some of the acquired planes (also not settings):
@@ -187,47 +177,3 @@ class AnalyzeFormState:
         """The single channel flagged as the phase/brightfield image, or ``""``."""
         return next((c.name.strip() for c in self.channels if c.phase and c.name.strip()), "")
 
-
-    # ── Whole volume: what the Z card's rows read, so a predicate needs only the store ──
-
-    @property
-    def has_smfish(self) -> bool:
-        """Whether a channel is flagged smFISH (named): a whole-volume run then has a spot filter to choose."""
-        return bool(self.smfish_tokens())
-
-    @property
-    def z_step_typed(self) -> float | None:
-        """The Z step typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
-        return positive_number(self.z_step_um)
-
-    @property
-    def pixel_size_typed(self) -> float | None:
-        """The pixel size typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
-        return positive_number(self.pixel_size_um)
-
-    @property
-    def z_3d_blocked(self) -> str:
-        """Why a 3-D option cannot run on this form, in the card's words, or ``""`` when it can: the answer of the run's own
-        rule (``pipeline.zstack_volume.plan_volume``), asked in ``analyze.z_volume_rule.three_d_blocked``."""
-        from analyze.z_volume_rule import three_d_blocked
-
-        return three_d_blocked(self)
-
-    @property
-    def z_volume_method_shown(self) -> str:
-        """The volume method as the row shows it: a 3-D one asked for where the run cannot do it reads ``linked``, which is what
-        the run would do and record. The ask is kept, so a step typed afterwards brings the 3-D one back."""
-        return "linked" if self.z_3d_blocked else self.z_volume_method
-
-    @z_volume_method_shown.setter
-    def z_volume_method_shown(self, value: str) -> None:
-        self.z_volume_method = value
-
-    @property
-    def smfish_filter_z_shown(self) -> str:
-        """The smFISH filter as the row shows it (the counterpart of :attr:`z_volume_method_shown`)."""
-        return "per_plane" if self.z_3d_blocked else self.smfish_filter_z
-
-    @smfish_filter_z_shown.setter
-    def smfish_filter_z_shown(self, value: str) -> None:
-        self.smfish_filter_z = value

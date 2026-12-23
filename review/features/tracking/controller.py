@@ -1044,14 +1044,6 @@ def _reach_every_page(ctx, well: str) -> None:
     st.mask_bridges.append(bridge)
 
 
-def mask_landing_pending(ctx, well: str | None) -> bool:
-    """Whether a saved or withdrawn mask edit of *well* is still being re-measured (:func:`_reach_every_page`): until it
-    lands, the held frame of *well* carries the values projected from the edits as they stood before the save, so a value
-    read from it now could be one the save withdrew (the cell inspector waits for the landing, row U30)."""
-    st = _state(ctx)
-    return well is not None and st is not None and well in st.mask_latest
-
-
 def _land(ctx, well: str) -> None:
     """The window's thread, after the plan of *well* is built: re-project the well, then repaint what shows it.
 
@@ -1066,10 +1058,6 @@ def _land(ctx, well: str) -> None:
         return
     with swallow(f"re-projecting the mask edits of {well}", level=logging.WARNING):
         _mask_projector.refresh_well(ctx, well, keep_plan=True)
-    editor = ctx.widgets.get_or_none("_tr_editor")             # its inspector waited for this landing to read the rows
-    if editor is not None and shiboken6.isValid(editor) and getattr(editor, "well", None) == well:
-        with swallow(f"refreshing the editor's inspector after the mask edits of {well}", level=logging.WARNING):
-            editor.inspectionChanged.emit()
     with swallow(f"refreshing the Tracking page after the mask edits of {well}", level=logging.WARNING):
         tr_refresh_well(ctx, well)
     if window is None:

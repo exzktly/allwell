@@ -34,8 +34,8 @@ def save_to_pipeline_info(ctx) -> bool:
         seg_channel_token_of,
     )
     from review.domain.gating_state import (
+        COUNT_CUTOFF_BANKS,
         build_gating_block,
-        count_cutoff_values,
         save_gating_to_pipeline_info,
     )
     cg = state.cell_gating
@@ -60,7 +60,7 @@ def save_to_pipeline_info(ctx) -> bool:
         seg_channel_token=seg_channel_token_of(ctx),
         fov_selection=_sorted_or_none(cg.fov_selection),
         # Each count cutoff bank (the voxel count's, the 3-D spot count's) is its own keyword and its own sidecar row.
-        **count_cutoff_values(cg),
+        **{bank.values_attr: dict(getattr(cg, bank.values_attr)) for bank in COUNT_CUTOFF_BANKS},
     )
     save_gating_to_pipeline_info(state.dataset.data_dir, block)
     _note_sidecar_block(ctx)

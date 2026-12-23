@@ -5,7 +5,7 @@ Review keeps what it has read so a redraw does not read it again: the well rows
 threshold-free populations built from them (``review/data/population_store.py``,
 up to an eighth), the decoded image pixels (``review/data/image_discovery.py``,
 up to 15% of memory and at most 2 GiB) and the nanowell frames the Image Table
-read, and the Image Browser's kept edited label stacks (``review/data/volume_mask.py``). All of it grows with the dataset, and all of it used to be held for as
+read. All of it grows with the dataset, and all of it used to be held for as
 long as the dataset stayed open, whether or not anyone was looking at the
 window. On Windows memory a process holds and does not touch is moved to the
 page file, so a large plate left open in the background held gigabytes of page
@@ -96,7 +96,6 @@ def _drop_image_table_frames(ctx) -> int:
 
 def release_idle_memory(ctx) -> int:
     """Empty Review's dataset caches; return the bytes they held. See the module docstring."""
-    from review.data import volume_mask
     from review.data.image_repository import ImageRepository
 
     freed = 0
@@ -111,10 +110,6 @@ def release_idle_memory(ctx) -> int:
         freed += (getattr(state, "images", None) or ImageRepository).release_decoded()
     with swallow("idle release: image table frames"):
         freed += _drop_image_table_frames(ctx)
-    with swallow("idle release: edited label stacks"):
-        # Reached directly, not through volume_view: the Cell Browser and the Scatter popup fill this store too, and
-        # neither imports the Segmentation page's module. volume_mask is Qt-free and sits in review/data, which core may import.
-        freed += volume_mask.clear_edited()
     if freed:
         _logger.info("App idle for %g min: released %.0f MiB of cached data (%d well(s) of rows); "
                      "it is read back from disk when next needed", idle_minutes(), freed / 2**20, wells)

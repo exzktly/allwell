@@ -175,10 +175,6 @@ def _is_unstated_reason(reason) -> bool:
                                    and reason.endswith(" do not all state the same Z step"))
 
 
-#: How the reason of a cut whose kept planes have no one spacing begins (the planes follow in brackets).
-UNEVEN_KEPT_PLANES = "the kept planes are not evenly spaced"
-
-
 def effective_z_step(acquired_um, kept, *, unstated: str | None = None) -> "tuple[float | None, str | None]":
     """``(step, reason)``: the spacing between adjacent **stored** planes once only *kept* are stored.
 
@@ -201,7 +197,7 @@ def effective_z_step(acquired_um, kept, *, unstated: str | None = None) -> "tupl
         return None, "one plane kept"
     gaps = {b - a for a, b in zip(indices, indices[1:])}
     if len(gaps) != 1:
-        return None, f"{UNEVEN_KEPT_PLANES} ({plane_list(i + 1 for i in indices)})"
+        return None, f"the kept planes are not evenly spaced ({plane_list(i + 1 for i in indices)})"
     # Rounded, so that 0.3 µm kept every 3rd plane reads 0.9 and not 0.8999999999999999 in the JSON.
     return round(float(acquired_um) * gaps.pop(), 9), None
 

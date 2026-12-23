@@ -39,8 +39,8 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 
 from core import debug_flags as _debug_flags
+from pipeline.zstack_record import AUTO_THRESHOLD_SKIPPED_FOR_VOLUME, outputs_are_stacks
 from review.core.channel_state_controller import (
-    count_cutoff_tip,
     get_all_fluor_gates,
     ratio_label_for,
     refresh_thresh_frac_quick_edit,
@@ -54,11 +54,11 @@ from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import get_rows, held_wells_note, resolve_value_series
 from review.data.plate_scan import per_well
 from review.domain.gating_state import (
-    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, cutoff_bank, default_thresh_frac_on,
+    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, default_thresh_frac_on,
     fluor_gate_for, resolve_gate_key,
 )
 from review.data.dataset_dims import dataset_is_volume
-from review.domain.metric_registry import channel_supports_metric, metric_column_exists_here
+from review.domain.metric_registry import channel_supports_metric
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
 from review.features.home.cell_gating.gating_compute import (
@@ -73,7 +73,6 @@ from review.features.home.cell_gating.gating_compute import (
     _valid_values_for_channel,
     apply_fluor_gating,
     format_inclusion_counts,
-    gate_table_banks,
     gate_table_headers,
     format_inclusion_funnel,
     format_optimizer_result as _format_opt_result,
@@ -1119,11 +1118,13 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
         return
     from review.core import progress_jobs
 
-    service = cutoff_bank(kind).changed_service
+    handler = {"frac": cell_gating_on_threshold_frac_on_change,
+               "count": cell_gating_on_threshold_count_on_change,
+               "spots3d": cell_gating_on_threshold_spots3d_on_change}[kind]
     progress_jobs.run_in_background(
         ctx, title="Applying the ON cutoff",
         text="Redrawing the plots with the new cutoff…",
-        work=lambda _report: None, on_done=lambda _result: ctx.features.call(service, ctx),
+        work=lambda _report: None, on_done=lambda _result: handler(ctx),
         key=f"cell_gating.cutoff.{kind}",
     )
 
@@ -1291,7 +1292,6 @@ class _AutoThresholdWorker(QThread):
         try:
             from review.data.auto_threshold import compute_auto_thresholds
             from review.data.mask_source import edit_frame_mask
-            from review.data.dataset_dims import source_planes
             ctx = self._ctx
             result = compute_auto_thresholds(
                 self._out_dir,
@@ -1307,8 +1307,6 @@ class _AutoThresholdWorker(QThread):
                 # The cells sampled are the edited ones (tracker row M6). Reads files and the
                 # dataset's plain fields only, never a widget, so it is safe on this thread.
                 mask_edit=lambda well, fov, tp, labels: edit_frame_mask(ctx, well, fov, tp, labels),
-                # The planes the dataset's files hold, which name the pages of an input frame with no record of its own.
-                kept=source_planes(ctx)[0],
             )
 
         except Exception as exc:
@@ -1365,6 +1363,13 @@ def cell_gating_auto_threshold(ctx) -> None:
             ctx.notify.set_status(
                 "Auto-threshold: load a dataset first."
             )
+        except Exception:
+            swallowed()  # was: pass (silent except)
+        return
+    if outputs_are_stacks(out_dir):
+        # The estimate reads one plane of each image, which of a whole-volume run's stacks is plane 0: a number, and the wrong one.
+        try:
+            ctx.notify.set_status(AUTO_THRESHOLD_SKIPPED_FOR_VOLUME)
         except Exception:
             swallowed()  # was: pass (silent except)
         return
@@ -1890,43 +1895,40 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             # fact from "a cutoff I have not set", and an empty cell in a column
             # of editable cells reads as the second. The 3-D spot count's column
             # exists in a whole-volume dataset only.
-            # The grid column of each is its place among the headers (``gate_table_headers`` walks the same banks), so a
-            # further bank gets its column by being a row.
-            for column, bank in enumerate(gate_table_banks(kind, volume=volume), start=2):
-                _add_count_cutoff_cell(ctx, table, grid, r, column, channel, bank, gate_state)
+            for bank in COUNT_CUTOFF_BANKS:
+                if bank is SPOTS3D_BANK and not volume:
+                    continue
+                _add_count_cutoff_cell(ctx, table, grid, r, channel, bank, gate_state)
 
     inner_layout.addWidget(table)
 
 
-#: The words of one count bank's cell: the edit's tooltip, and what the em-dash says.
+#: The words of one count bank's cell: its column's grid position, the edit's tooltip, and what the em-dash says.
 _COUNT_CELL_TEXT = {
-    "count": ("A cell is ON when its spot count is above this. -1 counts every cell, including the ones carrying no spots.",
-             "This channel has no smFISH count column, so there is no count cutoff to set."),
-    "spots3d": ("A cell is ON when its 3-D spot count (connected spots, each counted once) is above this. -1 counts every "
+    "count": (2,
+              "A cell is ON when its spot count is above this. -1 counts every cell, including the ones carrying no spots.",
+              "This channel has no smFISH count column, so there is no count cutoff to set."),
+    "spots3d": (3,
+                "A cell is ON when its 3-D spot count (connected spots, each counted once) is above this. -1 counts every "
                 "cell, including the ones carrying no spots.",
                 "This channel has no 3-D spot count column, so there is no 3-D spot cutoff to set. Apply global threshold on "
                 "the smFISH page writes it."),
 }
 
 
-def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str, bank: CutoffBank, gate_state) -> None:
+def _add_count_cutoff_cell(ctx, table, grid, row: int, channel: str, bank: CutoffBank, gate_state) -> None:
     """One count bank's cutoff box of a Cell Gating row: an edit for a channel whose CSVs carry the bank's column
     (``<channel>_smfish_count`` or ``<channel>_smfish_spots3d``), an em-dash for any other."""
-    tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
-    if bank_counts_voxels(bank, dataset_is_volume(ctx)):
-        # In a whole-volume dataset ThreshCountOn cuts a cell's voxels, which the Plotting band's quick-edit says in this
-        # tooltip; a box naming "spot count" beside it would call one cutoff by two names.
-        tip = count_cutoff_tip(bank, True)
+    column, tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
     edits = getattr(ctx.runtime.cell_gating, bank.edits_attr)
     if channel_supports_metric(bank.metric_key, channel, ctx.state.channel):
         if channel not in edits:
             seeded = getattr(gate_state, bank.values_attr).setdefault(channel, bank.default(channel, ""))
             edit = QLineEdit(str(seeded), table)
             metrics.hold_chars_width(edit, _THRESH_EDIT_CHARS)
+            edit.setToolTip(tip)
             edit.editingFinished.connect(lambda _c=ctx, _k=bank.kind: _on_threshold_edit_finished(_c, _k))
             edits[channel] = edit
-        # Every build, not only the first: a cached edit meets a different dataset (2-D, then whole-volume) with its old words.
-        edits[channel].setToolTip(tip)
         edits[channel].setParent(table)
         grid.addWidget(edits[channel], row, column)
         return
@@ -1957,7 +1959,7 @@ def _drop_edits_without_a_row(ctx, kind: str, row_keys: set) -> None:
         maps = [(rt.thresh_frac_edits, row_keys)]
         for bank in COUNT_CUTOFF_BANKS:
             keep = ({ch for ch in row_keys if channel_supports_metric(bank.metric_key, ch, ctx.state.channel)}
-                    if metric_column_exists_here(bank.metric_key, dataset_is_volume(ctx)) else set())
+                    if bank is not SPOTS3D_BANK or dataset_is_volume(ctx) else set())
             maps.append((getattr(rt, bank.edits_attr), keep))
     for edits, keep in maps:
         for channel in [ch for ch in (edits or {}) if ch not in keep]:

@@ -439,6 +439,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
                                            "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
                                            "``review.features.tracking`` is absent",
+    "tests/test_zstack_card.py": "the one test that ticks Track cells beside a Z handling skips itself (``importorskip``) "
+                                 "when ``analyze.tracking_section`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }

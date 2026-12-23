@@ -811,7 +811,7 @@ def _why_undecodable(ctx, ref, z) -> str:
         # A Z read makes the door say a missing codec instead of answering ``None``: ask for page 0 that way, uncached.
         ImageRepository.array(ref, greyscale=True, z=z or ZRead("plane", 0), cache=False)
     except (ZReadError, MissingCodecError) as exc:
-        return getattr(exc, "sentence", str(exc))     # a ZReadError's sentence, not its log repr tail
+        return str(exc)
     except Exception as exc:                       # reported on the frame, not swallowed
         return f"{name} could not be read: {exc}"
     return f"{name} could not be decoded: the file may be corrupt or truncated"
@@ -828,7 +828,7 @@ def _decode_frame(ctx, ref, z) -> tuple:
         # ``z`` is ``None`` for the measured frame, which the door reads as page 0 (its default).
         arr = ctx.state.images.array(ref, greyscale=True, z=z)
     except (ZReadError, MissingCodecError) as exc:
-        return None, getattr(exc, "sentence", str(exc))
+        return None, str(exc)
     if arr is None:
         return None, _why_undecodable(ctx, ref, z)
     return arr, ""

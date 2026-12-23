@@ -404,7 +404,7 @@ def test_a_volume_run_writes_an_archive_and_its_well_reads_as_complete(tmp_path,
     messages = [r.getMessage() for r in caplog.records]
     for false in ("0 image(s)", "No image files found", "could not be estimated", "No wells", "no image archive written"):
         assert not [m for m in messages if false in m], f"a correct run said {false!r}"
-    assert not [m for m in messages if "Auto-threshold skipped" in m], "a volume run's thresholds are sampled, not skipped"
+    assert "Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read." in messages
     assert json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]["outputs"] == "stacks"
 
 

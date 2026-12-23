@@ -493,7 +493,7 @@ def _where_measured(handling: str | None, block: dict, record: dict | None, numb
 
 def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, stage: str | None = None,
               well: str | None = None, phase: bool = False, numbers: tuple[int, ...] | None = None,
-              source_total: int | None = None, depth: int | None = None, centre: bool = False) -> str:
+              source_total: int | None = None, depth: int | None = None) -> str:
     """The words of the chip on a viewer's image: what is shown, and what the run measured (§6.3, §6.4 rule 2).
 
     ``As measured · max of 11 planes``, ``As measured · best-focus plane 4 of 11``, ``As measured · plane 6 of 11``;
@@ -514,8 +514,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     plane (``phase_plane_index``), which the chip names as ``Plane 4 of 11 \u00b7 phase channel's best-focus plane``; a
     plane or projection the user chose is the same on every channel.
 
-    A plane or a projection of a whole-volume run is answered (``Plane 3 of 5 · measured as a whole volume``; *centre* marks the
-    plane as the one a cell's tile is centred on, ``Centre plane 3 of 5 · measured as a whole volume``); only *As measured*
+    A plane or a projection of a whole-volume run is answered (``Plane 3 of 5 · measured as a whole volume``); only *As measured*
     raises ``NotImplementedError`` for one, as :func:`resolve` does (a volume has no single measured image), and ``ValueError``
     for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
@@ -530,10 +529,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     if unmeasured:
         text = f"{_shown(view, total, numbers)} \u00b7 {NOT_MEASURED}{_where_measured(handling, block, field_record, numbers)}"
     elif handling == "volume" and view.kind != "measured":
-        head = _shown(view, total, numbers)
-        if centre and view.kind == "plane":
-            head = f"Centre {_lower_first(head)}"
-        text = f"{head} \u00b7 {VOLUME_TAIL}"        # a plane is the measured data; a projection is its look
+        text = f"{_shown(view, total, numbers)} \u00b7 {VOLUME_TAIL}"        # a plane is the measured data; a projection is its look
     elif page0 and not is_look_only(view):
         text = f"Plane {_number(0, numbers)}{_of(total)} \u00b7 {OLD_WELL_TAIL}"       # kept from an earlier version, which read page 0
     elif stacked_legacy and not is_look_only(view):

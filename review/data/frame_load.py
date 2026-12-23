@@ -58,8 +58,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import numpy as np
 
-    from review.data.image_discovery import ImgRef
-
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -602,7 +600,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         if plane is not None and isinstance(exc, ZReadError):
             # A plane the member does not hold (a stride or a cut left it out) is not a decode failure: say which.
             if frame_notes is not None:
-                frame_notes[(well, str(tp), str(fov))] = exc.sentence
+                frame_notes[(well, str(tp), str(fov))] = str(exc)
             logger.debug("frame_load: %r has no plane %s: %s", ref, plane, exc)
             return None
         # A corrupt/undecodable image renders as "no tile". Leave a breadcrumb
@@ -738,6 +736,8 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
 
     Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the decode door refuses
     (``review.domain.z_view.resolve``)."""
+    from review.data.dataset_dims import measured_page, source_numbering
+
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z") or {"handling": None}
     handling = z_block.get("handling")
@@ -749,48 +749,13 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
         # (``z_view.volume_default_plane``), which the Segmentation page makes the shown view.
         from review.domain.z_view import volume_default_plane
 
-        page, numbers, total = numbered_page(ctx, depth, volume_default_plane(z_block))
-        return FrameZ(depth, page, record, phase, numbers, total)
+        index = volume_default_plane(z_block)
+        numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+        return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
     measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
     index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
-    page, numbers, total = numbered_page(ctx, depth, index)
-    return FrameZ(depth, page, record, phase, numbers, total)
-
-
-def numbered_page(ctx, depth: int, index: int | None) -> tuple[int | None, tuple[int, ...] | None, int | None]:
-    """``(page, numbers, total)`` for acquisition plane *index* of a member holding *depth* pages: the numbering of a member a
-    converter cut (``dataset_dims.source_numbering``, asked only of a stack) and the page that plane is in it
-    (``dataset_dims.measured_page``), ``None`` for no plane or a plane the member does not hold. The one numbering step every
-    reader of a field's planes takes (:func:`resolve_frame`, :func:`plane_view`)."""
-    from review.data.dataset_dims import measured_page, source_numbering
-
     numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
-    return measured_page(index, depth, numbers), numbers, total
-
-
-def plane_view(ctx, cache: dict, well: str, chan_lower: str, fov, tp, plane: int) -> tuple[ZView | None, int]:
-    """``(view, depth)`` naming acquisition plane *plane* of *chan_lower*'s member the way the shared chip and label read it: a
-    plane view on the member's page of it (:func:`numbered_page`) and the member's page count. ``view`` is ``None`` when the
-    member does not hold the plane. What a whole-volume tile's token, the Scatter popup's chip and the tile's own plane ask."""
-    depth = member_depth(ctx, cache, well, str(chan_lower).strip().lower(), fov, tp) or 0
-    page = numbered_page(ctx, depth, int(plane))[0]
-    return (None if page is None else ZView("plane", page)), depth
-
-
-def mask_ref(cache: dict, well: str, tp, fov) -> ImgRef | None:
-    """The mask member of one field from the well's scan (``cache[(well, "__mask__", "raw")]``, which any channel's
-    :func:`load_well_channel` fills), found by :func:`match_image_ref` as the fluorescence lookup finds an image, or ``None``
-    (said in the log) when the well has no mask or none matches. The one lookup :func:`load_mask_array` and the whole-volume
-    tile's label stack share."""
-    mask_dict = cache.get((well, "__mask__", "raw"))
-    if not mask_dict:
-        return None
-    ref, kind = match_image_ref(mask_dict, fov, tp)
-    if ref is None:
-        logger.debug("frame_load: no mask for well=%r tp=%r fov=%r (%s)", well, tp, fov, kind or "no match")
-    elif kind != "exact":
-        logger.debug("frame_load: mask (%s, tp=%r, fov=%r) resolved via %s fallback", well, tp, fov, kind)
-    return ref
+    return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
 
 
 def dataset_has_z(ctx) -> bool:
@@ -878,7 +843,7 @@ def _field_words(ctx, view: ZView, make, *, well: str, fov, tp, channel: str, de
 
 
 def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
-               stage: str | None = None, frame=None, centre: bool = False) -> str:
+               stage: str | None = None, frame=None) -> str:
     """The words of the chip (or note) on one field's image, from everything that decides them (§10.18 A18): the dataset's ``z``
     block, the field's quality record, whether *channel* is the phase channel, the member's *depth*, and the numbering of a
     member a converter cut (``dataset_dims.source_numbering``: the acquisition's plane numbers and, only when the record states
@@ -886,15 +851,14 @@ def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str =
 
     *depth* is the member's page count, which a caller holding the file passes; without it the dataset's own
     (:func:`dataset_depth`). *frame* is a frame the viewer resolved already (:func:`resolve_frame`, or the viewer's own record of
-    it: anything with ``record``, ``phase``, ``numbers``, ``total``), so one field is resolved once. *centre* names a plane view of
-    a whole-volume run as the plane a cell's tile is centred on (``Centre plane 7 of 11 · measured as a whole volume``). ``""`` for a 2-D dataset, and
+    it: anything with ``record``, ``phase``, ``numbers``, ``total``), so one field is resolved once. ``""`` for a 2-D dataset, and
     for a ``z`` block the decode door refuses (a ``plane`` run with no plane, a whole-volume run), said once in the log.
     Every chip and note in Review is this call; ``review.domain.z_view.chip_text`` is its words."""
     from review.domain.z_view import chip_text
 
     def make(view, z_block, frame, depth):
         return chip_text(view, z_block=z_block, field_record=frame.record, stage=stage, well=well, phase=frame.phase,
-                         numbers=frame.numbers, source_total=frame.total, depth=depth, centre=centre)
+                         numbers=frame.numbers, source_total=frame.total, depth=depth)
 
     return _field_words(ctx, view, make, well=well, fov=fov, tp=tp, channel=channel, depth=depth, frame=frame)
 
@@ -985,9 +949,21 @@ def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None,
     FOV no longer quietly returns an arbitrary field's mask (which would draw
     one field's outlines over another field's pixels).
     """
-    ref = mask_ref(cache, well, tp, fov)
-    if ref is None:
+    mask_dict = cache.get((well, "__mask__", "raw"))
+    if not mask_dict:
         return None
+    ref, kind = match_image_ref(mask_dict, fov, tp)
+    if ref is None:
+        logger.debug(
+            "frame_load: no mask for well=%r tp=%r fov=%r (%s)",
+            well, tp, fov, kind or "no match",
+        )
+        return None
+    if kind != "exact":
+        logger.debug(
+            "frame_load: mask (%s, tp=%r, fov=%r) resolved via %s fallback",
+            well, tp, fov, kind,
+        )
     try:
         import numpy as _np
         from review.data.image_discovery import open_imgref_as_array
@@ -1000,7 +976,7 @@ def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None,
                 arr = plane_slice(ref, plane, source_planes(ctx)[0])
             except ZReadError as exc:
                 if frame_notes is not None:
-                    frame_notes[(well, str(tp), str(fov))] = exc.sentence
+                    frame_notes[(well, str(tp), str(fov))] = str(exc)
                 logger.debug("frame_load: mask (%s, tp=%r, fov=%r) has no plane %s: %s", well, tp, fov, plane, exc)
                 return None
         else:

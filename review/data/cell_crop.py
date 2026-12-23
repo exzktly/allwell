@@ -96,93 +96,29 @@ CELL_PAD_PX = 18
 # ── a whole-volume dataset: the cell's own centre plane ──────────────────────────────────────────────────────────────
 
 class VolumeSite(NamedTuple):
-    """Where a cell is cut in a whole-volume dataset, worked out once for every cell of its field (:func:`_field_sites`)."""
+    """Where a cell is cut in a whole-volume dataset: its centre *plane* (the acquisition plane index) and the label image of
+    that plane (the edited stack's page), whose slice of the cell is what the outline draws."""
 
-    #: The cell's centre plane, as an acquisition plane index (what the frame readers' ``plane=`` takes).
     plane: int
-    #: The padded ``(r0, c0, r1, c1)`` crop box (:data:`CELL_PAD_PX`): the cell's slice on its centre plane when it has pixels
-    #: there, else its footprint over every plane (a cell with a gap in Z can be centred on a plane it does not occupy).
-    box: tuple[int, int, int, int]
-    #: The centre plane's label image inside :attr:`box`, a copy (so the field's stack is not held for it), which the outline is
-    #: drawn from. Copied only for the cells a page or popup asked for (:func:`_build_sites`'s *want*), ``None`` for the rest, which
-    #: :func:`volume_site` fills from the stack when one is asked for later.
-    mask_crop: np.ndarray | None
-    #: Whether the cell has pixels on its centre plane; when it has none the outline is empty and the surfaces say so.
-    centred: bool
-    #: The field's ``(height, width)``, which a channel's image must match to be cut with this box.
-    shape: tuple[int, int]
-
-
-#: The one sentence both cell surfaces show for a cell with no pixels on its centre plane (the user's ruling, §8a Q113).
-NO_CENTRE_PIXELS_NOTE = "This cell has no pixels on its centre plane; outline not drawn."
-
-#: What :func:`_field_sites` keeps for a field with no label stack.
-_NO_STACK: tuple[tuple[int, int] | None, dict[int, VolumeSite]] = (None, {})
+    labels: np.ndarray
+    #: The image the cell's crop box is cut from: ``labels`` when the cell has pixels on its centre plane, else its footprint over
+    #: all planes (a cell with a gap in Z can be centred on a plane it does not occupy, and then the plane has no outline to draw).
+    box_labels: np.ndarray
 
 
 def _field_stack(ctx, cache: dict, well: str, fov, tp):
     """The field's edited label stack ``(labels, planes)`` (:func:`review.data.volume_mask.edited_stack`), ``None`` when the
-    field has no label stack or it does not decode. The mask members of a well are found as any channel's scan finds them
-    (``frame_load.mask_ref``), so a *cache* that holds none yet is filled by scanning the nuclear channel."""
-    from review.data.frame_load import load_well_channel, mask_ref
+    field has no label stack or it does not decode. The mask members of a well are found as any channel's scan finds them, so
+    a *cache* that holds none yet is filled by scanning the nuclear channel."""
+    from review.data.frame_load import load_well_channel, match_image_ref
     from review.data.volume_mask import edited_stack
 
     if not cache.get((well, "__mask__", "raw")):
         info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
         load_well_channel(ctx, cache, well, str(info.get("nuclear_token") or "").strip().lower())
-    ref = mask_ref(cache, well, tp, fov)
+    masks = cache.get((well, "__mask__", "raw"))
+    ref, _kind = match_image_ref(masks, fov, tp) if masks else (None, "")
     return None if ref is None else edited_stack(ctx, ref, well, fov, tp)
-
-
-def _padded(sl_y: slice, sl_x: slice, shape: tuple[int, int]) -> tuple[int, int, int, int]:
-    """:func:`bbox_for`'s padded box of an object's bounding slices."""
-    return (max(0, sl_y.start - CELL_PAD_PX), max(0, sl_x.start - CELL_PAD_PX),
-            min(shape[0], sl_y.stop + CELL_PAD_PX), min(shape[1], sl_x.stop + CELL_PAD_PX))
-
-
-def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int] = frozenset()
-                 ) -> tuple[tuple[int, int], dict[int, VolumeSite]]:
-    """``((height, width), {cell id: VolumeSite})`` for every cell of a field's label stack. Each cell's centre plane is one
-    pass over the voxels (``pipeline.zstack_cells.cell_centre_planes``), its box comes from ``scipy.ndimage.find_objects`` (of
-    the whole stack for a cell with no pixels on its centre plane, of that plane's page otherwise) and not from a per-cell
-    ``np.where`` over the frame. The label crop is copied out (so the table holds nothing of the stack) only for the cells in *want*:
-    measured on 1,500 cells of one field, a copy for every cell is 21 MiB a field, and a metric-sorted page of 50 tiles in 50
-    fields would hold about a GiB of crops no tile reads."""
-    from scipy import ndimage as ndi
-
-    from pipeline.zstack_cells import cell_centre_planes
-
-    shape = (int(stack.shape[1]), int(stack.shape[2]))
-    footprint = ndi.find_objects(stack)
-    pages: dict[int, list] = {}
-    sites: dict[int, VolumeSite] = {}
-    for cell, plane in cell_centre_planes(stack, planes).items():
-        page_no = planes.index(plane)
-        if page_no not in pages:
-            pages[page_no] = ndi.find_objects(stack[page_no])
-        here = pages[page_no][cell - 1] if cell - 1 < len(pages[page_no]) else None
-        on_plane = here is not None
-        sl_y, sl_x = (here if on_plane else footprint[cell - 1][1:])
-        box = _padded(sl_y, sl_x, shape)
-        crop = stack[page_no][box[0]:box[2], box[1]:box[3]].copy() if cell in want else None
-        sites[cell] = VolumeSite(plane, box, crop, on_plane, shape)
-    return shape, sites
-
-
-def _field_sites(ctx, cache: dict, well: str, fov, tp, want: frozenset[int] = frozenset()):
-    """``(shape, {cell id: VolumeSite})`` of a field, built on the first ask (label crops copied for the cells in *want*) and kept in *cache* (the caller's per-page frame
-    cache), so a page of tiles decodes a field's stack once, and a page that visits more fields than the bounded
-    ``volume_mask.edited_stack`` store holds (a metric-sorted page interleaves them) still does: the table, not the stack, is
-    what later tiles of the field read. ``(None, {})`` for a field with no label stack."""
-    from review.data.mask_source import mask_signature
-
-    key = (well, "__sites__", str(tp), str(fov), mask_signature(ctx, well))
-    table = cache.get(key)
-    if table is None:
-        found = _field_stack(ctx, cache, well, fov, tp)
-        table = _NO_STACK if found is None else _build_sites(*found, want)
-        cache[key] = table
-    return table
 
 
 def volume_plane_for(ctx, well: str, fov, tp, nucleus_id: int, *, cache: dict | None = None) -> int | None:
@@ -192,47 +128,54 @@ def volume_plane_for(ctx, well: str, fov, tp, nucleus_id: int, *, cache: dict | 
     stack, and a label the stack does not hold.
 
     The Scatter popup (:func:`load_cell`) and the Cell Browser (``compose_cell_rgb``) both ask this, so the two surfaces cannot
-    show one cell on two planes. Every cell of the field is worked out on the first ask (:func:`_field_sites`). Measured on an
-    11 x 2048 x 2048 ``int32`` stack (185 MB) of 1,500 cells three planes deep: the stack decodes in 0.4 to 0.9 s, all 1,500
+    show one cell on two planes. The centre plane of **every** cell of the field is worked out on the first ask and kept in
+    *cache* (the caller's per-page frame cache), so a page of tiles decodes a field's stack once, not once per tile. Measured on
+    an 11 x 2048 x 2048 ``int32`` stack (185 MB) of 1,500 cells three planes deep: the stack decodes in 0.4 to 0.9 s, all 1,500
     centre planes come from one pass in 0.6 s, and the per-cell ``cell_centre_plane`` takes 0.3 s a call (about 8 minutes for
     the same 1,500 tiles). The stack itself is the bounded, shared ``volume_mask.edited_stack`` store."""
     from review.data.volume_mask import is_volume
+    from pipeline.zstack_cells import cell_centre_planes
+    from review.data.mask_source import mask_signature
 
     if not is_volume(ctx):
         return None
-    site = _field_sites(ctx, {} if cache is None else cache, well, fov, tp)[1].get(int(nucleus_id))
-    return None if site is None else site.plane
-
-
-def _no_mask_sentence(well: str, fov, tp) -> str:
-    """The one sentence for a field with no segmentation mask, said by every path that cannot locate a cell."""
-    return f"No segmentation mask was found for {well}, field {fov}, timepoint {tp}, so the cell cannot be located."
-
-
-def volume_site(ctx, cache: dict, well: str, fov, tp, nucleus_id: int, *, want=(), crop: bool = True
-                ) -> tuple[VolumeSite | None, str]:
-    """``(site, "")`` for a cell of a whole-volume dataset, or ``(None, sentence)`` saying why it cannot be located: the field
-    has no label stack, or the stack does not hold the nucleus.
-
-    *want* is every nucleus id the caller will cut from this field (a page's descriptors of it): the field's table, built on the
-    first ask, copies a label crop for those and the asked cell only. With *crop* (the default) the site returned has its
-    ``mask_crop``; a cell outside *want* whose field table is already built is cut again from the field's stack. A caller that
-    only reads the plane or the note passes ``crop=False``."""
-    nucleus_id = int(nucleus_id)
-    shape, sites = _field_sites(ctx, cache, well, fov, tp, frozenset(int(c) for c in want) | {nucleus_id})
-    if shape is None:
-        return None, _no_mask_sentence(well, fov, tp)
-    site = sites.get(nucleus_id)
-    if site is None:
-        return None, f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}."
-    if crop and site.mask_crop is None:
+    cache = {} if cache is None else cache
+    key = (well, "__centre_planes__", str(tp), str(fov), mask_signature(ctx, well))
+    table = cache.get(key)
+    if table is None:
         found = _field_stack(ctx, cache, well, fov, tp)
-        if found is None:
-            return None, _no_mask_sentence(well, fov, tp)
-        stack, planes = found
-        box = site.box
-        site = sites[nucleus_id] = site._replace(mask_crop=stack[planes.index(site.plane)][box[0]:box[2], box[1]:box[3]].copy())
-    return site, ""
+        table = {} if found is None else cell_centre_planes(found[0], found[1])
+        cache[key] = table
+    return table.get(int(nucleus_id))
+
+
+def volume_site(ctx, cache: dict, well: str, fov, tp, nucleus_id: int) -> tuple[VolumeSite | None, str]:
+    """``(site, "")`` for a cell of a whole-volume dataset, or ``(None, sentence)`` saying why it cannot be located: the field
+    has no label stack, or the stack does not hold the nucleus."""
+    found = _field_stack(ctx, cache, well, fov, tp)
+    if found is None:
+        return None, (f"No segmentation mask was found for {well}, field {fov}, "
+                      f"timepoint {tp}, so the cell cannot be located.")
+    plane = volume_plane_for(ctx, well, fov, tp, nucleus_id, cache=cache)
+    if plane is None:
+        return None, f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}."
+    stack, planes = found
+    page = stack[planes.index(plane)]
+    box = page if (page == nucleus_id).any() else np.where((stack == nucleus_id).any(axis=0), int(nucleus_id), 0)
+    return VolumeSite(plane, page, box), ""
+
+
+def volume_tile_view(ctx, cache: dict, well: str, fov, tp, channel: str, plane: int) -> tuple[ZView | None, int | None]:
+    """``(view, depth)`` that name acquisition plane *plane* of *channel*'s member as the shared chip and label read it: a plane
+    view on the member's page of it (``frame_load.resolve_frame``'s numbering of a cut file), and the member's page count.
+    ``view`` is ``None`` when the member does not hold the plane."""
+    from review.data.dataset_dims import measured_page, source_numbering
+    from review.data.frame_load import member_depth
+
+    depth = member_depth(ctx, cache, well, str(channel).strip().lower(), fov, tp) or 0
+    numbers = source_numbering(ctx, depth)[0] if depth > 1 else None
+    page = measured_page(int(plane), depth, numbers)
+    return (None if page is None else ZView("plane", page)), depth
 
 
 class CellCrops:
@@ -246,11 +189,9 @@ class CellCrops:
     sentence instead of an empty frame.
     """
 
-    __slots__ = ("crops", "missing", "outline", "problem", "note")
+    __slots__ = ("crops", "missing", "outline", "problem")
 
-    def __init__(self, crops=None, missing=None, outline=None, problem: str = "", note: str = "") -> None:
-        #: A sentence the surface adds under the image (:data:`NO_CENTRE_PIXELS_NOTE`); ``""`` for most cells.
-        self.note = note
+    def __init__(self, crops=None, missing=None, outline=None, problem: str = "") -> None:
         self.crops: dict[str, np.ndarray] = dict(crops or {})
         self.missing: dict[str, str] = dict(missing or {})
         self.outline = outline
@@ -268,7 +209,7 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
     here, as this argument. In a whole-volume dataset, which has no single measured image, the measured image of a cell is its
     own centre plane (:func:`volume_plane_for`): every channel is read at that plane and the outline is the cell's slice on it,
     so the pixels and the outline are one plane. *cache* is the frame cache a caller cutting several cells from one field shares
-    (the field's label stack is decoded once per cache, not per cell, and its cells' boxes are found once); a caller with one cell passes none.
+    (the field's label stack is decoded once per cache, not per cell); a caller with one cell passes none.
 
     Every frame comes through :mod:`review.data.frame_load`, addressed by well,
     field and timepoint — the resolver the Image Table and the Cell Browser use,
@@ -283,7 +224,6 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
     scan_misses: set = set()
     notes: dict = {} if frame_notes is None else frame_notes
     plane = None
-    site = None
     if is_volume(ctx):
         site, why = volume_site(ctx, cache, well, fov, tp, int(nucleus_id))
         if site is None:
@@ -293,20 +233,20 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
                                    use_tophat=use_tophat, scan_misses=scan_misses,
                                    z_view=z_view, frame_notes=notes, plane=plane)
               for ch in channels}
-    if site is not None:
-        shape, box, mask_crop = site.shape, site.box, site.mask_crop
+    if plane is not None:
+        mask = site.labels
     else:
         mask = load_mask_array(ctx, cache, well, tp, fov)
-        if mask is not None:
-            # Where the cell sits is where the saved mask corrections put it (``review.data.mask_source``).
-            mask = edit_frame_mask(ctx, well, fov, tp, mask)
-        if mask is None:
-            return CellCrops(problem=_no_mask_sentence(well, fov, tp))
-        box = bbox_for(mask, int(nucleus_id), CELL_PAD_PX)
-        if box is None:
-            return CellCrops(problem=f"Nucleus {nucleus_id} is not in the segmentation mask of "
-                                     f"{well}, field {fov}, timepoint {tp}.")
-        shape, mask_crop = mask.shape[:2], mask[box[0]:box[2], box[1]:box[3]]
+    if mask is not None and plane is None:
+        # Where the cell sits is where the saved mask corrections put it (``review.data.mask_source``).
+        mask = edit_frame_mask(ctx, well, fov, tp, mask)
+    if mask is None:
+        return CellCrops(problem=f"No segmentation mask was found for {well}, field {fov}, "
+                                 f"timepoint {tp}, so the cell cannot be located.")
+    box = bbox_for(site.box_labels if plane is not None else mask, int(nucleus_id), CELL_PAD_PX)
+    if box is None:
+        return CellCrops(problem=f"Nucleus {nucleus_id} is not in the segmentation mask of "
+                                 f"{well}, field {fov}, timepoint {tp}.")
     r0, c0, r1, c1 = box
     crops: dict[str, np.ndarray] = {}
     missing: dict[str, str] = {}
@@ -315,10 +255,10 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
             missing[ch] = notes.get((well, tp, fov)) or f"no {ch} image for this field and timepoint"
             continue
         arr = np.asarray(arr)
-        if arr.ndim != 2 or arr.shape[:2] != tuple(shape):
+        if arr.ndim != 2 or arr.shape[:2] != mask.shape[:2]:
             missing[ch] = (f"the {ch} image is {arr.shape[1]}×{arr.shape[0]} and the mask "
-                           f"{shape[1]}×{shape[0]}, so the cell cannot be cut from it")
+                           f"{mask.shape[1]}×{mask.shape[0]}, so the cell cannot be cut from it")
             continue
         crops[ch] = arr[r0:r1, c0:c1].astype(np.float32)
-    return CellCrops(crops=crops, missing=missing, outline=outline(mask_crop, int(nucleus_id)),
-                     note="" if site is None or site.centred else NO_CENTRE_PIXELS_NOTE)
+    return CellCrops(crops=crops, missing=missing,
+                     outline=outline(mask[r0:r1, c0:c1], int(nucleus_id)))

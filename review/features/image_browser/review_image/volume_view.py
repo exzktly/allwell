@@ -32,7 +32,7 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
         try:
             arr = plane_slice(mask_ref, shown_plane(zf.read), kept)
         except ZReadError as exc:
-            return None, None, exc.sentence
+            return None, None, str(exc)
         return (arr, None, "") if arr is not None else (None, None, why_undecodable(ctx, mask_ref, None))
     found = footprints(mask_ref, kept)
     if found is None:

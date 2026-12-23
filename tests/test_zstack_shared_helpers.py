@@ -2225,7 +2225,7 @@ def test_a_whole_volume_run_draws_no_chip_instead_of_raising(_cut):
     renderer.update_z_chip(ctx, SimpleNamespace(record=None, phase=False, numbers=None, total=None, depth=5),
                            well="A01", fov_raw="1", tp_raw="24h")
     assert chip.text() == ""
-    assert measured_chips(ctx, SimpleNamespace(well="A01", fov="1", tp="24h", nucleus_id=1), ["GFP"]) == {"GFP": ""}
+    assert measured_chips(ctx, SimpleNamespace(well="A01", fov="1", tp="24h"), ["GFP"]) == {"GFP": ""}
 
 
 @pytest.fixture

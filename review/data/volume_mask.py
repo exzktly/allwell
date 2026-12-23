@@ -117,12 +117,9 @@ _EDITED: OrderedDict[tuple, tuple[np.ndarray, tuple[int, ...]]] = OrderedDict()
 _EDITED_MAX = 4
 
 
-def clear_edited() -> int:
-    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them,
-    and the idle-memory release calls it to give the memory back); return the bytes they held."""
-    held = sum(int(stack.nbytes) for stack, _planes in _EDITED.values())
+def clear_edited() -> None:
+    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them)."""
     _EDITED.clear()
-    return held
 
 
 def edited_stack(ctx, mask_ref, well: str, fov, tp) -> tuple[np.ndarray, tuple[int, ...]] | None:

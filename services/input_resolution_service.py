@@ -222,12 +222,6 @@ class ZProbe:
     #: The acquisition record as read (``None`` when absent or unreadable): what the form asks the run's own volume rule
     #: (:func:`pipeline.zstack_volume.plan_volume`) about the scale. Not part of a probe's identity.
     record: dict | None = field(default=None, compare=False, repr=False)
-    #: ``(rows, columns)`` of one plane of that member, from the same header read: what a Cellpose volume's time is counted in
-    #: (its network tiles). ``None`` when *member_bytes* is.
-    plane_shape: tuple[int, int] | None = None
-    #: The free memory in bytes of each NVIDIA GPU this computer has, read once with the scan (it runs ``nvidia-smi``, so it is not
-    #: read where the form paints): what a Cellpose volume's preflight caps the wells in parallel by. Empty when there is none.
-    gpu_free: tuple[int, ...] = ()
 
     @property
     def has_stacks(self) -> bool:
@@ -298,17 +292,8 @@ def _archive_depth(archive: Path) -> tuple[int | None, bool]:
     return (first.depth if first.is_tiff else None), first.unread > 0
 
 
-def _gpu_free() -> tuple[int, ...]:
-    """Each visible GPU's free bytes (``nvidia-smi``, so only from the scan, which is off the interface thread)."""
-    from pipeline.parallelism import visible_gpu_free_bytes
-
-    return tuple(visible_gpu_free_bytes())
-
-
-def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3, read_gpus: bool = False) -> ZProbe:
+def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
     """Whether *input_dir*'s wells hold Z stacks, and how deep. Reads files: never call it on the GUI thread.
-    *read_gpus* (off by default, ``True`` only from the Analyze input scan's worker) also asks the driver for each GPU's free memory
-    (``nvidia-smi``, up to 10 s), and only when stacks were found; the callers on the interface thread (``detect_layout``) never pay for it.
 
     *input_dir* is the folder of well archives, or the dataset folder holding ``in/``. The acquisition record is
     read first; unless it says the stacks were projected at import, one image per channel of up to
@@ -338,17 +323,14 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3, read_gpus: bool = 
                 if deepest is None or depth > deepest[0]:
                     deepest = (depth, archive)
     planes = max(depths) if depths else record_planes
-    member_bytes = plane_shape = None
+    member_bytes = None
     if deepest is not None and deepest[0] > 1:
-        from pipeline.zstack_volume import group_shape
+        from pipeline.zstack import ZSpec
+        from pipeline.zstack_volume import group_bytes
 
-        shape = group_shape(deepest[1])      # the run's own header read, every page, one channel
-        if shape is not None:
-            rows, cols, dtype, depth = shape
-            plane_shape, member_bytes = (rows, cols), rows * cols * dtype.itemsize * depth
+        member_bytes = group_bytes(deepest[1], 1, ZSpec())      # the run's own header read, every page, one channel
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
-                  record_planes, partly, member_bytes, record, plane_shape,
-                  _gpu_free() if read_gpus and planes and planes > 1 else ())
+                  record_planes, partly, member_bytes, record)
 
 
 def _wells(count: int) -> str:

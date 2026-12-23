@@ -243,7 +243,7 @@ class MaskStore:
             self._put(written_key(key, before, image, lowhigh, max_size_fraction), timepoint, labels)
             return labels
 
-        for name in ("accepts_range", "accepts_size_cap", "is_volume"):
+        for name in ("accepts_range", "accepts_size_cap"):
             if hasattr(segment, name):
                 setattr(call, name, getattr(segment, name))
         many = getattr(segment, "segment_many", None)

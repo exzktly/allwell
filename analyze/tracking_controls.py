@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import options, row_check, row_choice, row_text
-from util.track_models import MODEL_LABELS, MODELS
+from pipeline.tracking import MODEL_LABELS, MODELS
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec

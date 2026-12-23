@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from pipeline.cli_args import (
-    Z_VOLUME_WITH_NANOWELL, build_parser, settings_key_from_argv, z_options_from_args)
+    Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, build_parser, settings_key_from_argv, z_options_from_args)
 
 #: ``--background sliding_disk`` is named because the keys below were recorded when that was the flag-less default; a run
 #: with no flag is robust_mesh now, which is another configuration (``tests/test_background_default_is_one_value.py``).
@@ -84,12 +84,10 @@ def test_planes_and_volume_are_refused_with_their_sentences():
     with pytest.raises(Refused) as planes:
         _parsed("--z_handling", "planes")
     assert str(planes.value) == "Each plane separately is not available yet."
-    # Cellpose measures a volume: its native 3-D and its stitched planes are both accepted, and neither is refused for a want
-    # of a scale here (the run falls back to the stitched planes and records it when the scale is missing).
-    for method in ("cellpose", "cellpose_labelfree"):
-        for choice in (None, "3d", "linked"):
-            flags = ["--segmentation_method", method] + ([] if choice is None else ["--z_volume_method", choice])
-            assert _parsed("--z_handling", "volume", *flags).z_volume_method == choice
+    for flags in (("--segmentation_method", "cellpose"), ("--segmentation_method", "cellpose_labelfree")):
+        with pytest.raises(Refused) as volume:
+            _parsed("--z_handling", "volume", *flags)
+        assert str(volume.value) == Z_VOLUME_NOT_BUILT
     # StarDist and the classical segmenter measure a volume by plane linking, which needs no refusal.
     assert _parsed("--z_handling", "volume").z_handling == "volume"
     assert _parsed("--z_handling", "volume", "--segmentation_method", "classical_threshold").z_handling == "volume"
@@ -133,12 +131,9 @@ def test_each_z_flag_changes_the_digest_alone():
     assert len(set(keys.values())) == len(keys)
 
 
-def test_settings_key_from_argv_applies_the_z_validation(tmp_path):
+def test_settings_key_from_argv_applies_the_z_validation():
     assert settings_key_from_argv([*BASE, "--z_handling", "plane"]) is None
-    here = ["--input_dir", str(tmp_path), "--output_dir", str(tmp_path / "out"), "--background", "sliding_disk",
-            "--z_handling", "volume"]
-    assert settings_key_from_argv([*here, "--segmentation_method", "cellpose"])           # Cellpose measures a volume now
-    assert settings_key_from_argv([*here, "--segmentation_method", "stardist_nuclei", "--z_volume_method", "3d"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "volume", "--segmentation_method", "cellpose"]) is None
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--nanowell_format", "100um",
                                    "--phase_token", "BF"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"])

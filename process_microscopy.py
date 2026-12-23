@@ -887,11 +887,16 @@ def _segment_image_group(
         # The 'cellpose_labelfree' preset is identical mechanics: main() already
         # remapped the nuclear slot onto the phase channel, and forces cpsam, so
         # nir_corr is the phase image and the params are the brightfield preset.
+        nucleus_image = None
+        nuc_tok = str(cellpose_nuclei_channel or "").strip().lower()
+        if nuc_tok:
+            lowered = [t.lower() for t in fluor_tokens]
+            if nuc_tok in lowered:
+                nucleus_image = fluor_raws[lowered.index(nuc_tok)]
         # Deferred import so a StarDist-only build (Cellpose profiled out) can
         # omit pipeline/cellpose.py entirely; the error only surfaces here, when
         # a Cellpose method is actually selected.
-        from pipeline.cellpose import _segment_cellpose, nucleus_channel
-        nucleus_image = nucleus_channel(cellpose_nuclei_channel, fluor_tokens, fluor_raws)
+        from pipeline.cellpose import _segment_cellpose
         labels = _segment_cellpose(
             nir_corr, model_type=cellpose_model, diameter=cellpose_diameter,
             flow_threshold=cellpose_flow_threshold,

@@ -62,8 +62,9 @@ def test_whole_volume_is_offered_under_every_plane(tab, qtbot, tmp_path):
     assert "Each plane separately" not in texts
     index, _item = _option(combo, "volume")
     assert combo.itemData(index, 3) == (
-        "Segments and measures each cell as one 3-D object. The classical segmenter, the seeded watershed and Cellpose can "
-        "do it in 3-D; StarDist segments each plane and joins the pieces that overlap.")
+        "Segments and measures each cell as one 3-D object. The classical segmenter and the seeded watershed can do it in "
+        "3-D; StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a Cellpose method is "
+        "not yet available.")
 
 
 def test_the_z_step_row_shows_only_under_whole_volume(tab, qtbot, tmp_path):
@@ -79,7 +80,7 @@ def test_the_z_step_row_shows_only_under_whole_volume(tab, qtbot, tmp_path):
     assert not _row_of(tab._z_range_control).isHidden() and not _row_of(tab._z_step_edit).isHidden()
 
 
-def test_volume_method_shows_for_classical_seeded_and_cellpose(tab, qtbot, tmp_path):
+def test_volume_method_shows_for_classical_and_seeded_only(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     row = _row_of(tab._z_volume_method_combo)
     _choose(tab, "volume")
@@ -89,7 +90,7 @@ def test_volume_method_shows_for_classical_seeded_and_cellpose(tab, qtbot, tmp_p
         _method(tab, method)
         shown[method] = not row.isHidden()
     assert shown == {"stardist_nuclei": False, "stardist_seeded_watershed_cell": True, "classical_threshold": True,
-                     "cellpose": True, "cellpose_labelfree": True}
+                     "cellpose": False, "cellpose_labelfree": False}
     _method(tab, "classical_threshold")
     _choose(tab, "mean")
     assert row.isHidden()
@@ -203,85 +204,25 @@ def test_a_cut_dataset_with_uneven_kept_planes_is_linked_whatever_is_typed(tab, 
     assert _z_args(_argv(tab))[:4] == ["--z_handling", "volume", "--z_volume_method", "linked"]
 
 
-def _labels(combo) -> list[tuple[object, str]]:
-    return [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())]
-
-
-def test_cellpose_offers_native_3d_first_and_stitched_planes_and_runs_with_no_problem(tab, qtbot, tmp_path):
-    """Whole volume with Cellpose is no longer refused; the row reads Cellpose's own words, native 3-D being the default."""
-    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325)
-    _method(tab, "cellpose")
-    _choose(tab, "volume")
-    assert _problems(tab) == []
-    combo = tab._z_volume_method_combo
-    assert _labels(combo) == [("3d", "Native 3-D"), ("linked", "Each plane, stitched")]
-    assert combo.currentData() == "3d"
-    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "3d"]
-    combo.setCurrentIndex(combo.findData("linked"))              # the alternative, chosen by hand
-    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "linked"]
-    _method(tab, "classical_threshold")                          # another engine keeps its own words
-    assert _labels(tab._z_volume_method_combo) == [("3d", "3-D watershed"), ("linked", "Each plane, linked")]
-
-
-def test_cellpose_without_a_step_greys_native_3d_with_the_reason_and_runs_stitched(tab, qtbot, tmp_path):
-    """No Z step: native 3-D is greyed, the row shows and sends the stitched planes (which need no scale), nothing is refused."""
+def test_cellpose_always_says_whole_volume_is_not_available_and_never_asks_for_a_scale(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     _method(tab, "cellpose")
     _choose(tab, "volume")
-    combo = tab._z_volume_method_combo
-    index, item = _option(combo, "3d")
-    assert not item.isEnabled()
-    assert combo.itemData(index, 3) == "Needs the Z step and pixel size."
-    assert combo.currentData() == "linked"
-    assert _problems(tab) == []
-    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "linked"]
+    assert _problems(tab) == ["Whole volume is not available yet."]          # with no Z step and no pixel size
     tab._z_step_um_edit.setText("0.5")
+    assert _problems(tab) == ["Whole volume is not available yet."]
     tab._z_pixel_size_um_edit.setText("0.325")
-    assert combo.currentData() == "3d"
-    assert _z_args(_argv(tab))[:4] == ["--z_handling", "volume", "--z_volume_method", "3d"]
+    assert _problems(tab) == ["Whole volume is not available yet."]          # until the 3-D Cellpose path exists
+    _method(tab, "classical_threshold")
+    assert _problems(tab) == []
 
 
-def test_the_card_says_what_a_cellpose_volume_costs_and_follows_the_choice(tab, qtbot, tmp_path):
-    """The cost line under the card is the preflight's: Cellpose's time and memory from the measurement, per the row's choice."""
-    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325)
-    _method(tab, "cellpose")
-    _choose(tab, "volume")
-    assert "Cellpose in 3-D takes about" in tab._z_cost_lbl.text()
-    combo = tab._z_volume_method_combo
-    combo.setCurrentIndex(combo.findData("linked"))
-    text = tab._z_cost_lbl.text()
-    assert "Cellpose on each plane, stitched, takes about" in text and "Cellpose in 3-D" not in text
-
-
-def test_the_card_never_runs_nvidia_smi_on_the_interface_thread(tab, qtbot, tmp_path, monkeypatch):
-    """Cellpose with Whole volume fills the cost lines from what the input scan read (the GPU count and free memory ride on the
-    probe), so nothing on the interface thread asks the driver: ``run_bounded`` (``nvidia-smi``) is never called."""
-    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325)
-    asked: list = []
-
-    def refuse(argv, *a, **k):
-        asked.append(list(argv))
-        raise AssertionError(f"{argv[0]} ran on the interface thread")
-
-    monkeypatch.setattr("pipeline.parallelism.run_bounded", refuse)
-    _method(tab, "cellpose")
-    _choose(tab, "volume")
-    combo = tab._z_volume_method_combo
-    combo.setCurrentIndex(combo.findData("linked"))
-    combo.setCurrentIndex(combo.findData("3d"))
-    assert asked == []
-    assert "Cellpose in 3-D takes about" in tab._z_cost_lbl.text()
-
-
-def test_cellpose_on_uneven_kept_planes_is_stitched_with_the_planes_reason(tab, qtbot, tmp_path):
+def test_cellpose_on_uneven_kept_planes_says_the_same_sentence(tab, qtbot, tmp_path):
     _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325, depth=3, z_planes=11, z_import="kept",
               z_plane_indices_kept=[0, 1, 4])
     _method(tab, "cellpose")
     _choose(tab, "volume")
-    combo = tab._z_volume_method_combo
-    assert combo.itemData(_option(combo, "3d")[0], 3) == "The kept planes are not evenly spaced."
-    assert combo.currentData() == "linked"
-    assert _problems(tab) == []
+    assert _problems(tab) == ["Whole volume is not available yet."]
 
 
 def test_uneven_kept_planes_with_no_step_say_so_and_do_not_ask_for_a_step(tab, qtbot, tmp_path):
@@ -441,7 +382,7 @@ def test_the_card_shows_the_cost_lines_for_the_form_as_it_reads(tab, qtbot, tmp_
 
     monkeypatch.setattr(section, "memory_available", lambda: 10**10)
     monkeypatch.setattr(parallelism, "volume_worker_cap", lambda *a, **k: 1)
-    monkeypatch.setattr(parallelism, "plan_parallelism", lambda args, log, **_: SimpleNamespace(workers=8))
+    monkeypatch.setattr(parallelism, "plan_parallelism", lambda args, log: SimpleNamespace(workers=8))
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     assert tab._z_cost_lbl.isHidden()

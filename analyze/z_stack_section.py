@@ -27,7 +27,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 from analyze import z_stack_controls as zc
 from analyze.z_cost import volume_cost_report
 from analyze.z_volume_rule import range_text, whole_number
-from pipeline.cli_args import Z_VOLUME_WITH_NANOWELL
+from pipeline.cli_args import Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL
 from pipeline.nanowell_parallel import memory_available
 from pipeline.zstack import plane_index, plane_number
 from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note
@@ -336,17 +336,19 @@ class ZStackSection:
     def _z_cost_lines(self) -> list[str]:
         """The whole-volume cost sentences (memory held, wells in parallel, output size) for the form as it reads now."""
         from pipeline.parallelism import plan_parallelism
+        from util.settings_digest import CELLPOSE_METHODS
 
         state = self._form_state
         method = self._seg_method()
+        if method in CELLPOSE_METHODS:
+            return []                       # no 3-D path to cost yet, and the run problem says so
         channels = quantified_channel_tokens(state.fluor_tokens(), nuclear_token=state.nuclear_token,
                                              segmentation_method=method, cytoplasm_token=state.cytoplasm_token)
         opts = {**self._z_option_values(), "segmentation_method": method, "z_volume_method": state.z_volume_method_shown,
-                "channels": max(1, len(channels)), "cellpose_diameter": state.cellpose_diameter}
+                "channels": max(1, len(channels))}
         asked = SimpleNamespace(tf_threads=_whole_number(state.tf_threads) or 0, workers=_whole_number(state.workers) or 0,
                                 cpu_only=state.cpu_only, segmentation_method=method)
-        probe_gpus = tuple(getattr(self._z_probe, "gpu_free", ()) or ())
-        workers = plan_parallelism(asked, _QUIET, n_gpu=len(probe_gpus)).workers
+        workers = plan_parallelism(asked, _QUIET).workers
         problems, warnings = volume_cost_report(self._z_probe, opts, available=memory_available(), cpu_workers=workers,
                                                 this_computer=state.remote_name is None)
         return [*problems, *warnings]
@@ -488,14 +490,18 @@ class ZStackSection:
         return "\n".join(problems) or None
 
     def _z_volume_problems(self) -> list[str]:
-        """What stops a whole-volume run: a Z step or pixel size that is not a length, and nanowell mode, which has no
-        volume path yet."""
+        """What stops a whole-volume run: a Z step or pixel size that is not a length, a Cellpose method (whose 3-D path does not
+        exist yet, so it asks for no scale), and nanowell mode, which has no volume path yet."""
+        from util.settings_digest import CELLPOSE_METHODS
+
         state = self._form_state
         problems: list[str] = []
         for text, typed, bad in ((state.z_step_um, state.z_step_typed, zc.Z_STEP_BAD),
                                  (state.pixel_size_um, state.pixel_size_typed, zc.PIXEL_SIZE_BAD)):
             if text.strip() and typed is None:
                 problems.append(bad)
+        if self._seg_method() in CELLPOSE_METHODS:
+            problems.append(Z_VOLUME_NOT_BUILT)
         if state.nanowell_on:
             problems.append(Z_VOLUME_WITH_NANOWELL)
         return problems
@@ -593,10 +599,7 @@ class ZStackSection:
         why = self._form_state.z_3d_blocked if self._z_depth() is not None else ""   # no scan yet: nothing is known to be missing
         if d.get("z_handling") != "volume" or not why:
             return []
-        from util.settings_digest import CELLPOSE_METHODS
-
-        three_d = "native 3-D" if self._seg_method() in CELLPOSE_METHODS else "3-D watershed"
-        asked = [word for word, key, value in ((three_d, "z_volume_method", "3d"),
+        asked = [word for word, key, value in (("3-D watershed", "z_volume_method", "3d"),
                                                ("3-D smFISH filter", "smfish_filter_z", "3d")) if d.get(key) == value]
         if not asked:
             return []

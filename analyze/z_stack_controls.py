@@ -52,8 +52,9 @@ PROJECTED = "This dataset was projected when it was converted."
 BEST_FOCUS_TIP = ("For each field and timepoint, the sharpest plane of the segmentation channel. Fields and frames "
                   "may sit at different depths.")
 STEP_TIP = "Measure every 2nd, 3rd… plane of the range. Applies to every choice of Measure on."
-VOLUME_TIP = ("Segments and measures each cell as one 3-D object. The classical segmenter, the seeded watershed and "
-              "Cellpose can do it in 3-D; StarDist segments each plane and joins the pieces that overlap.")
+VOLUME_TIP = ("Segments and measures each cell as one 3-D object. The classical segmenter and the seeded watershed can do "
+              "it in 3-D; StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a "
+              "Cellpose method is not yet available.")
 Z_STEP_TIP = ("The distance between adjacent planes of the stored images, in micrometres. Blank uses the one the "
               "acquisition record holds.")
 PIXEL_SIZE_TIP = ("The width of one pixel of the stored images, in micrometres. Blank uses the one the acquisition "
@@ -62,10 +63,6 @@ Z_STEP_BAD = "Z step must be a number of micrometres greater than zero, or blank
 PIXEL_SIZE_BAD = "Pixel size must be a number of micrometres greater than zero, or blank."
 
 _Z = k.card("Z stack")
-
-#: What the volume-segmentation row's two values read for a Cellpose method (the classical segmenter's and the seeded watershed's
-#: are "3-D watershed" and "Each plane, linked"): its own 3-D mode, and each plane segmented with the masks stitched.
-CELLPOSE_VOLUME_WORDS = ("Native 3-D", "Each plane, stitched")
 
 
 def _depth(store) -> int | None:
@@ -98,8 +95,8 @@ def _whole_volume(store) -> bool:
 
 
 def _volume_method_applies(store) -> bool:
-    """Whether the engine in use takes a choice of volume method: the classical segmenter, the seeded watershed and Cellpose
-    (StarDist is always plane-linked)."""
+    """Whether the engine in use takes a choice of volume method: the classical segmenter and the seeded watershed (Cellpose
+    is always 3-D and StarDist always plane-linked)."""
     from pipeline.zstack_volume import BUILT_3D
 
     return store.read("analyze.seg_method") in BUILT_3D
@@ -192,17 +189,11 @@ STEP = replace(row_text(
 
 
 
-def _step_choice(three_d: str, other: str, three_d_label: str, other_label: str,
-                 cellpose_labels: tuple[str, str] | None = None):
-    """The options of a 3-D-or-not row: the 3-D one is greyed, with its reason, while the run could not do it. A Cellpose
-    method's own words (*cellpose_labels*, the 3-D label then the other's) replace the two given when one is the engine."""
-    from util.settings_digest import CELLPOSE_METHODS
-
+def _step_choice(three_d: str, other: str, three_d_label: str, other_label: str):
+    """The options of a 3-D-or-not row: the 3-D one is greyed, with its reason, while the run could not do it."""
     def options(store) -> list[Option]:
         why = three_d_blocked(store)
-        labels = cellpose_labels if cellpose_labels and store.read("analyze.seg_method") in CELLPOSE_METHODS else (
-            three_d_label, other_label)
-        return [Option(three_d, labels[0], enabled=not why, tip=why), Option(other, labels[1])]
+        return [Option(three_d, three_d_label, enabled=not why, tip=why), Option(other, other_label)]
     return options
 
 
@@ -216,10 +207,9 @@ PIXEL_SIZE = replace(row_text(
 #: The row binds the value as shown (``z_volume_method_shown``): ``linked`` while the run could not do the 3-D one.
 VOLUME_METHOD = row_choice(
     "analyze_z_volume_method", "Volume segmentation", "analyze.z_volume_method_shown", _Z,
-    _step_choice("3d", "linked", "3-D watershed", "Each plane, linked", cellpose_labels=CELLPOSE_VOLUME_WORDS),
+    _step_choice("3d", "linked", "3-D watershed", "Each plane, linked"),
     tooltip="How the cells are segmented in a whole volume: as one 3-D watershed, or plane by plane with the pieces that "
-            "overlap joined into one cell. Cellpose does it in its own 3-D mode, which is much slower, or on each plane "
-            "with the masks stitched.", visible=_whole_volume_and_method, disabled=_no_stacks)
+            "overlap joined into one cell.", visible=_whole_volume_and_method, disabled=_no_stacks)
 SMFISH_FILTER = row_choice(
     "analyze_smfish_filter_z", "smFISH filter", "analyze.smfish_filter_z_shown", _Z,
     _step_choice("3d", "per_plane", "3-D", "Each plane"),

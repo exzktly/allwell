@@ -896,37 +896,6 @@ def _level_interiors(image: np.ndarray, pixel_size_um: float, geometries) -> np.
     return out
 
 
-def _percentile_range(finite) -> tuple[float, float] | None:
-    """The 1st-99th percentiles (``SEGMENTER_PERCENTILES``) of *finite* pixels, which is what a segmenter given them
-    would scale by; ``None`` when there is none."""
-    finite = np.asarray(finite)
-    if not finite.size:
-        return None
-    return tuple(float(v) for v in np.percentile(finite, SEGMENTER_PERCENTILES))
-
-
-def segmenter_scale_stack(stack, locating: int, pixel_size_um: float, geometries, scale: str = "levelled"):
-    """``(the stack the volume segmenter is given, the (lo, hi) range every plane is scaled by)`` under *scale*.
-
-    The range is the **locating plane's** (:func:`segmenter_scale` of ``stack[locating]``), used for every plane: the
-    nanowells' interiors, and so the range their cells occupy, are read on the one plane the wells were located on, so
-    a plane out of focus is shown the range the sharp one sets rather than stretching its own haze across it. Each
-    plane is otherwise transformed exactly as a 2-D tile is under *scale* (levelled by its own nanowells' floors, rims
-    and lattice set flat): the transform is per plane, only the range is shared. ``tile`` has no transform, and its
-    range is the locating plane's 1st-99th percentiles, which is what a segmenter given the tile would use. ``None``
-    only when the locating plane has no finite pixel."""
-    stack = np.asarray(stack)
-    seen_locating, lowhigh = segmenter_scale(stack[locating], pixel_size_um, geometries, scale)
-    if lowhigh is None:
-        finite = np.asarray(seen_locating, dtype=np.float64)
-        finite = finite[np.isfinite(finite)]
-        lowhigh = _percentile_range(finite)
-    out = np.empty(stack.shape, dtype=np.float32)
-    for z in range(len(stack)):
-        out[z] = seen_locating if z == locating else segmenter_scale(stack[z], pixel_size_um, geometries, scale)[0]
-    return out, lowhigh
-
-
 @dataclass(frozen=True)
 class SegmenterView:
     """One site as the segmenter receives it, on the 0-1 scale it normalises the whole tile to.
@@ -1038,46 +1007,6 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
     return segment
 
 
-def cellpose_volume_segmenter(diameter_px: float, plan, **options):
-    """The 3-D counterpart of :func:`cellpose_segmenter`: a segmenter for :func:`segment_sites` / :func:`segment_tile` that
-    labels a ``(Z, Y, X)`` crop stack with ``pipeline.cellpose.segment_volume`` (``is_volume``). *plan* is the run's
-    ``pipeline.zstack_volume.VolumePlan``: its scale gives the anisotropy and its ``volume_method`` whether Cellpose
-    follows flows in three axes (``"3d"``) or stitches planes. *diameter_px* is the cell size in X and Y, as the 2-D
-    segmenter's, and *options* are the 2-D segmenter's (the model and the thresholds).
-
-    The range the crops are scaled by (``lowhigh``, the locating plane's, :func:`segmenter_scale_stack`) and the size
-    cap (``max_size_fraction``) are passed to the engine as the 2-D segmenter passes them to Cellpose. It keeps
-    :func:`cellpose_segmenter`'s attributes, and its ``cache_identity`` adds the anisotropy and whether the labelling is
-    native 3-D to what the 2-D one holds, so the kept masks (``pipeline.nanowell_masks``) never answer a 3-D crop with a
-    2-D, a stitched or another scale's labels."""
-    from pipeline import cellpose
-
-    scale = plan.scale
-    native_3d = plan.volume_method == "3d"
-    two_d = cellpose_segmenter(diameter_px, **options)
-
-    named = {"model_type": options["model_type"]} if options.get("model_type") else {}
-
-    def segment(stack, lowhigh=None, max_size_fraction=None):
-        return cellpose.segment_volume(np.asarray(stack), anisotropy=scale.anisotropy, native_3d=native_3d, **named,
-                                       diameter=diameter_px, flow_threshold=options.get("flow_threshold", 0.4),
-                                       cellprob_threshold=options.get("cellprob_threshold", 0.0), lowhigh=lowhigh,
-                                       max_size_fraction=max_size_fraction)
-
-    def segment_many(stacks, lowhigh, max_size_fraction=None):
-        return [segment(stack, lowhigh, max_size_fraction) for stack in stacks]
-
-    def cache_identity() -> str:
-        return json.dumps({"volume": True, "anisotropy": scale.anisotropy, "native_3d": native_3d, "z_um": scale.z_um,
-                           "x_um": scale.x_um, "plane": two_d.cache_identity()}, sort_keys=True, default=str)
-    segment.accepts_range = True
-    segment.accepts_size_cap = True
-    segment.is_volume = True
-    segment.segment_many = segment_many
-    segment.cache_identity = cache_identity
-    return segment
-
-
 #: What the segmenter is given (``NanowellSettings.segment_on``). ``raw``: the tile as it was imaged, which is what
 #: Cellpose's models — Cellpose-SAM's among them — were trained on; a cell on a rim is still not counted, because
 #: :func:`count_cells` keeps only a centroid inside a nanowell's interior. ``rim``: the rim-suppressed tile
@@ -1120,19 +1049,19 @@ def segment_sites(image, pixel_size_um: float, geometries, segmenter, *, reach: 
     tile's nanowells it is. *lowhigh*, when given, is the range to scale by in place of the tile's
     (:func:`segmenter_scale`)."""
     image = np.asarray(image)
-    _agree_dimensions(image, segmenter)
-    h, w = image.shape[-2:]
+    h, w = image.shape
+    finite = image[np.isfinite(image)]
     if not getattr(segmenter, "accepts_range", False):
         lowhigh = None
-    elif lowhigh is None:
-        lowhigh = _percentile_range(image[np.isfinite(image)])
-    placed = [(g, win) for g in geometries if (win := crop_window(g, pixel_size_um, image.shape, reach)) is not None]
+    elif lowhigh is None and finite.size:
+        lowhigh = tuple(float(v) for v in np.percentile(finite, SEGMENTER_PERCENTILES))
+    placed = [(g, win) for g in geometries if (win := crop_window(g, pixel_size_um, (h, w), reach)) is not None]
     many = getattr(segmenter, "segment_many", None) if lowhigh is not None else None
     batch = CROP_BATCH if many is not None else 1
     # A crop is a nanowell's whole world, so an object filling it is a cell, not an outlier to drop by area
     # (Cellpose drops a mask over 40 % of its image by default: a nanowell-filling object was counted empty).
     whole = {"max_size_fraction": 1.0} if getattr(segmenter, "accepts_size_cap", False) else {}
-    out = np.zeros(image.shape, dtype=np.int64)
+    out = np.zeros((h, w), dtype=np.int64)
     next_id = 0
     for start in range(0, len(placed), batch):
         chunk = placed[start:start + batch]
@@ -1166,7 +1095,7 @@ def _own_labels(labels, win, own, geometries, pixel_size_um: float):
     if not others or not labels.any():
         return labels
     ids, centroids = _label_centroids(labels)
-    inside = _first_site_within(centroids, others, pixel_size_um, INTERIOR_FRACTION, (win[-1].start, win[-2].start))
+    inside = _first_site_within(centroids, others, pixel_size_um, INTERIOR_FRACTION, (win[1].start, win[0].start))
     drop = [label for label, site in zip(ids, inside) if site is not None]
     if drop:
         labels = np.where(np.isin(labels, drop), 0, labels)
@@ -1175,11 +1104,7 @@ def _own_labels(labels, win, own, geometries, pixel_size_um: float):
 
 def crop_window(g, pixel_size_um: float, shape, reach: float = CROP_REACH) -> tuple[slice, slice] | None:
     """The ``(rows, cols)`` of a tile of *shape* that :func:`segment_sites` crops around site *g*, clipped to the
-    tile; ``None`` when nothing of it is inside. A ``(Z, Y, X)`` *shape* (a Whole volume run) gives
-    ``(slice(None), rows, cols)``: a nanowell is cropped in X and Y only, and every plane of the run is kept."""
-    if len(shape) == 3:
-        window = crop_window(g, pixel_size_um, shape[1:], reach)
-        return None if window is None else (slice(None), *window)
+    tile; ``None`` when nothing of it is inside."""
     h, w = shape
     cx, cy = g.centre_um[0] / pixel_size_um - 0.5, g.centre_um[1] / pixel_size_um - 0.5
     half = reach * g.radius_um / pixel_size_um
@@ -1188,21 +1113,10 @@ def crop_window(g, pixel_size_um: float, shape, reach: float = CROP_REACH) -> tu
     return (slice(y0, y1), slice(x0, x1)) if x1 > x0 and y1 > y0 else None
 
 
-def _agree_dimensions(image, segmenter) -> None:
-    """Refuse a segmenter and an image of different dimensions: a volume segmenter (``is_volume``) takes a ``(Z, Y, X)``
-    image and a plane segmenter a ``(Y, X)`` one. Each handed the other's would label something other than what was
-    asked, or fail somewhere far from the cause."""
-    volume = bool(getattr(segmenter, "is_volume", False))
-    if volume != (image.ndim == 3):
-        raise ValueError(f"A {'volume' if volume else 'plane'} segmenter was given a {image.ndim}-dimensional image "
-                         f"of shape {image.shape}; it takes a {'(Z, Y, X) stack' if volume else '(Y, X) plane'}.")
-
-
 def segment_tile(rim_image, segmenter, *, lowhigh: tuple[float, float] | None = None) -> np.ndarray:
     """One segmenter call on the whole tile. *lowhigh*, when given and the segmenter takes a range, is the range it
     scales by (:func:`segmenter_scale`); otherwise it scales the tile by the tile's own percentiles, as Cellpose
     does."""
-    _agree_dimensions(np.asarray(rim_image), segmenter)
     use_range = lowhigh is not None and getattr(segmenter, "accepts_range", False)
     labels = np.asarray(segmenter(rim_image, lowhigh=lowhigh) if use_range else segmenter(rim_image))
     if labels.shape != np.asarray(rim_image).shape:
@@ -1213,19 +1127,16 @@ def segment_tile(rim_image, segmenter, *, lowhigh: tuple[float, float] | None = 
 def _label_sums(labels) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     """Per object of *labels*, from one pass over its pixels: ``(ids, counts, sum_y, sum_x)``, the positive labels
     present (ascending) with each one's pixel count and the sums of its pixels' rows and columns. ``None`` for labels
-    that are not whole numbers, which nothing here counts by. A ``(Z, Y, X)`` label image (a Whole volume run) gives
-    each object's voxel count and the sums of its voxels' rows and columns, so its centroid is the voxel mean in
-    ``(y, x)`` and an object is one whatever planes it spans.
+    that are not whole numbers, which nothing here counts by.
 
     A centroid is a sum of whole-number coordinates over a count, both exact in float64 at any tile size, so the
     centroids this gives are ``ndimage.center_of_mass``'s and ``regionprops``'s to the last bit; what those cost is a
     ``np.unique`` sort of the whole tile, or a Python object per cell, which this does not."""
     labels = np.asarray(labels)
-    if labels.dtype.kind not in "iu" or labels.ndim not in (2, 3):
+    if labels.dtype.kind not in "iu" or labels.ndim != 2:
         return None
-    where = np.nonzero(labels > 0)               # a volume's voxels are counted whole: the sums are over (y, x)
-    ys, xs = where[-2], where[-1]
-    found = labels[where]
+    ys, xs = np.nonzero(labels > 0)
+    found = labels[ys, xs]
     if not found.size:
         return found, np.zeros(0, dtype=np.intp), np.zeros(0), np.zeros(0)
     if int(found.max()) <= 8 * labels.size:
@@ -1248,8 +1159,8 @@ def _label_centroids(labels):
         ids = ids[ids > 0]
         if not len(ids):
             return ids, np.empty((0, 2))
-        centres = np.array(ndimage.center_of_mass(np.ones_like(labels), labels, ids))        # ([z,] y, x)
-        return ids, centres[:, -2:][:, ::-1]
+        centres = np.array(ndimage.center_of_mass(np.ones_like(labels), labels, ids))        # (y, x)
+        return ids, centres[:, ::-1]
     ids, counts, sum_y, sum_x = sums
     if not len(ids):
         return ids, np.empty((0, 2))
@@ -1369,7 +1280,7 @@ def isolated_cell_area_um2(labels, pixel_size_um: float, counts: dict) -> float 
 
 def area_estimate(labels, pixel_size_um: float, geometries, counts: dict, *,
                   fraction: float = INTERIOR_FRACTION, tolerance: float = COUNT_DISAGREEMENT,
-                  isolated_area_um2: float | None = None, plane: int | None = None) -> dict[int, AreaEstimate]:
+                  isolated_area_um2: float | None = None) -> dict[int, AreaEstimate]:
     """The foreground-area count beside the segmented one, and whether they disagree.
 
     Each site's foreground area is the labelled area inside its interior; dividing by the median
@@ -1377,16 +1288,8 @@ def area_estimate(labels, pixel_size_um: float, geometries, counts: dict, *,
     when they differ by at least one cell and by more than *tolerance* of the larger: a clump
     segmented as one cell undercounts silently otherwise. With no isolated cell anywhere the area
     count and the flag are ``None``, not zero.
-
-    *labels* may be a ``(Z, Y, X)`` volume, and then *plane* (the position of the locating plane among the run's planes)
-    names the slice the area is read on: a Whole volume run's area estimate is the locating plane's (tracker §8a Q17), the
-    foreground and the isolated cells' sizes both read there, while ``counts`` stay the 3-D objects'.
     """
     labels = np.asarray(labels)
-    if labels.ndim == 3:
-        if plane is None:
-            raise ValueError("The area estimate of a volume is read on one plane: name it (the locating plane).")
-        labels = labels[plane]
     median_area = isolated_area_um2 if isolated_area_um2 is not None else isolated_cell_area_um2(
         labels, pixel_size_um, counts)
     by_index = {g.index: g for g in geometries}
@@ -1407,33 +1310,8 @@ def area_estimate(labels, pixel_size_um: float, geometries, counts: dict, *,
 
 
 # ── C6: per-cell records ─────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class VolumeMeasure:
-    """What a Whole volume run measures its cells against: the run's scale (``pipeline.zstack_volume.VolumeScale``), the
-    acquisition index of each measured plane (``indices``: what a cell's Z index is on), the physical spacing of one such
-    index (``z_index_um``, ``None`` when no Z step is stated) and the position of the locating plane among the planes
-    (``locating``: the plane the wells were located on, which confluence, focus and the area estimate are read on)."""
-    scale: object
-    indices: tuple
-    z_index_um: float | None
-    locating: int
-
-
-def volume_cell_columns(measure: VolumeMeasure | None) -> list[str]:
-    """The columns a Whole volume run's cell table adds, in the order they are written: the volume (µm³, or voxels without
-    a scale), the Z position (µm, or the acquisition plane index), the planes the cell spans and the flag for a cell
-    that touches the first or last plane. ``[]`` for a 2-D run, which writes none of them."""
-    if measure is None:
-        return []
-    from pipeline.shape_features import Z_END_COLUMN
-    from pipeline.zstack_quantify import volume_column_names
-
-    return [*volume_column_names(measure.scale, measure.z_index_um), Z_END_COLUMN]
-
-
 def cell_table(labels, pixel_size_um: float, geometries, counts: dict, addresses: dict, *,
-               tile_origin_um=(0.0, 0.0), intensity: dict | None = None, volume: VolumeMeasure | None = None,
-               footprints: dict | None = None) -> dict[str, list]:
+               tile_origin_um=(0.0, 0.0), intensity: dict | None = None) -> dict[str, list]:
     """One row per counted cell: its site, address, well-frame position, area and mean intensities.
 
     ``addresses`` maps a site index to its ``(q, r)`` or ``None`` (an unaddressed timepoint keeps
@@ -1441,17 +1319,10 @@ def cell_table(labels, pixel_size_um: float, geometries, counts: dict, addresses
     well's frame (the tile's origin plus the centroid). *intensity* maps a column name to an image
     the cells are measured on (the channels the pipeline quantifies today); its columns are
     ``mean_<name>``. Columns are lists, ready for a DataFrame.
-
-    *labels* may be a ``(Z, Y, X)`` volume (then *volume* says how it is measured, and *intensity*'s images are stacks).
-    A cell is one 3-D object: its position is the voxel mean, ``area_um2`` the area of its **footprint** (the pixels any
-    plane covers, from *footprints*, ``pipeline.zstack_cells.cell_footprints`` of *labels* when not given), its ``mean_``
-    columns the mean over its voxels, and the columns of :func:`volume_cell_columns` are added.
     """
     from scipy import ndimage
 
     labels = np.asarray(labels)
-    if (labels.ndim == 3) != (volume is not None):
-        raise ValueError("A volume's cell table needs its VolumeMeasure, and a plane's takes none.")
     sums = _label_sums(labels)
     if sums is None:
         raise TypeError(f"Labels must be whole numbers, not {labels.dtype}")
@@ -1460,8 +1331,6 @@ def cell_table(labels, pixel_size_um: float, geometries, counts: dict, addresses
                "label": []}
     for name in (intensity or {}):
         columns[f"mean_{name}"] = []
-    for name in volume_cell_columns(volume):
-        columns[name] = []
     # The counted cells present, by label, with ``regionprops``'s centroid and area (:func:`_label_sums`, exact).
     ids, sizes, sum_y, sum_x = sums
     rows = [k for k, label in enumerate(ids.tolist()) if label in site_of]
@@ -1470,7 +1339,6 @@ def cell_table(labels, pixel_size_um: float, geometries, counts: dict, addresses
     # per channel — that was ~18 ms a cell, a quarter of an hour a timepoint on a dense well (roll-up review X22).
     means = {name: ndimage.mean(np.asarray(image, dtype=np.float64), labels=labels, index=kept) if kept else []
              for name, image in (intensity or {}).items()}
-    extra = _volume_cell_values(labels, kept, sizes[rows], volume, footprints) if volume is not None else None
     for position, (k, label) in enumerate(zip(rows, kept)):
         index = site_of[label]
         address = addresses.get(index)
@@ -1480,30 +1348,11 @@ def cell_table(labels, pixel_size_um: float, geometries, counts: dict, addresses
         columns["address_r"].append(None if address is None else int(address[1]))
         columns["x_um"].append(float(tile_origin_um[0] + (cx + 0.5) * pixel_size_um))
         columns["y_um"].append(float(tile_origin_um[1] + (cy + 0.5) * pixel_size_um))
-        columns["area_um2"].append((float(sizes[k]) if extra is None else extra[position].pop("footprint_px"))
-                                   * pixel_size_um ** 2)
+        columns["area_um2"].append(float(sizes[k]) * pixel_size_um ** 2)
         columns["label"].append(label)
-        for name, value in ({} if extra is None else extra[position]).items():
-            columns.setdefault(name, []).append(value)
         for name in (intensity or {}):
             columns[f"mean_{name}"].append(float(means[name][position]))
     return columns
-
-
-def _volume_cell_values(labels, kept, voxels, volume: VolumeMeasure, footprints) -> list[dict]:
-    """One ``{column: value}`` per counted cell of the ``(Z, Y, X)`` *labels* (*kept*, ascending): the volume, Z position and
-    Z extent of ``pipeline.zstack_quantify.voxel_geometry_columns``, the first/last-plane flag, and ``footprint_px`` (the
-    footprint's pixel count, which the caller turns into ``area_um2`` and does not write)."""
-    import pipeline.shape_features as sfc
-    from pipeline.zstack_cells import cell_footprints
-    from pipeline.zstack_quantify import voxel_geometry_columns
-
-    footprints = cell_footprints(labels) if footprints is None else footprints
-    geometry = voxel_geometry_columns(labels, np.asarray(kept), voxels, scale=volume.scale,
-                                      z_index_um=volume.z_index_um, indices=volume.indices)
-    at_z_end = sfc.labels_touching_z_end(labels)
-    return [{"footprint_px": int(footprints[label][2].sum()), **geometry[k], sfc.Z_END_COLUMN: int(label in at_z_end)}
-            for k, label in enumerate(kept)]
 
 
 # ── C7: fluorescence ─────────────────────────────────────────────────────────
@@ -1517,16 +1366,8 @@ class SiteFluorescence:
 
 def site_floor_levels(image, pixel_size_um: float, geometries, *, fraction: float = INTERIOR_FRACTION) -> dict:
     """Per site index, the modal level (:func:`modal_level`) of its interior on *image*: the floor's, with or without
-    cells on it. A site under half on the image, or with a non-finite pixel in its interior, is left out.
-
-    On a ``(Z, Y, X)`` stack the level is found **per plane**, by this same function on each plane (defocus changes the
-    floor from plane to plane), and a site's value is the array of its planes' levels; a site left out of any plane is
-    left out whole, because levels for some of its planes would be subtracted from sums over all of them."""
+    cells on it. A site under half on the image, or with a non-finite pixel in its interior, is left out."""
     image = np.asarray(image, dtype=np.float64)
-    if image.ndim == 3:
-        planes = [site_floor_levels(plane, pixel_size_um, geometries, fraction=fraction) for plane in image]
-        return {g.index: np.array([levels[g.index] for levels in planes]) for g in geometries
-                if all(g.index in levels for levels in planes)}
     out = {}
     for g in geometries:
         ys, xs = _interior_pixels(image.shape, pixel_size_um, g, fraction)
@@ -1545,20 +1386,10 @@ def site_fluorescence(image, pixel_size_um: float, geometries, *, background: fl
     and every pixel of it is a number (``None`` otherwise), with or without a segmentation. With no image (a
     timepoint without the channel) every number is ``None``, not zero; with no *background* it and everything
     derived from it are ``None``.
-
-    On a ``(Z, Y, X)`` stack (a Whole volume run) *background* is one level per plane (a length-Z array: a scalar is
-    refused, since one level for every plane is a different measurement), and the site's integrated fluorescence is
-    the sum over every plane of that plane's interior sum less that plane's level times the interior's pixel count
-    (tracker §8a Q17: integrated over the whole volume). The mean is that over the interior's voxels, and the
-    ``background`` reported is the planes' mean level, which is the one level that gives the same two numbers. A site
-    whose interior is unusable on any plane is ``None`` whole: summing the planes that were usable would be reported as
-    if it were all of them.
     """
     if image is None:
         return [SiteFluorescence(g.index, None, None, None) for g in geometries]
     image = np.asarray(image, dtype=np.float64)
-    if image.ndim == 3:
-        return _stack_fluorescence(image, pixel_size_um, geometries, background, fraction)
     out = []
     for g in geometries:
         ys, xs = _interior_pixels(image.shape, pixel_size_um, g, fraction)
@@ -1569,24 +1400,6 @@ def site_fluorescence(image, pixel_size_um: float, geometries, *, background: fl
         else:
             out.append(SiteFluorescence(g.index, float(values.sum() - background * len(values)),
                                         float(values.mean() - background), background))
-    return out
-
-
-def _stack_fluorescence(stack, pixel_size_um: float, geometries, background, fraction: float) -> list[SiteFluorescence]:
-    """:func:`site_fluorescence` of a ``(Z, Y, X)`` *stack* (see there)."""
-    levels = None if background is None else np.asarray(background, dtype=np.float64)
-    if levels is not None and levels.shape != (len(stack),):
-        raise ValueError(f"A stack of {len(stack)} planes needs one background level per plane, not {levels.shape}.")
-    out = []
-    for g in geometries:
-        ys, xs = _interior_pixels(stack.shape[1:], pixel_size_um, g, fraction)
-        values = stack[:, ys, xs]                                          # (Z, interior pixels)
-        usable = _covered(len(ys), pixel_size_um, g, fraction) and np.isfinite(values).all()
-        if not usable or levels is None:
-            out.append(SiteFluorescence(g.index, None, None, None if levels is None else float(levels.mean())))
-            continue
-        integrated = float((values.sum(axis=1) - levels * len(ys)).sum())
-        out.append(SiteFluorescence(g.index, integrated, integrated / values.size, float(levels.mean())))
     return out
 
 

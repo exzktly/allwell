@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pipeline.nanowell_outlines import OUTLINE_COLUMN, encode_footprint_outlines, encode_outlines, extend_aligned
+from pipeline.nanowell_outlines import OUTLINE_COLUMN, encode_outlines, extend_aligned
 
 if TYPE_CHECKING:
     from pipeline.tile_grid import GridPlan
@@ -152,10 +152,6 @@ class NanowellSettings:
     #: roster, and by Test detection; never part of the reuse key, which holds the setting (``key``), while the
     #: checkpoint key holds the diameter used (review F21b).
     diameter_override_um: float | None = None
-    #: A Whole volume run's plan (``pipeline.zstack_volume.VolumePlan``: the scale, the Z spacing of an acquisition plane),
-    #: ``None`` for any other run. It decides that the count is made on a ``(Z, Y, X)`` stack by a 3-D segmenter, and is
-    #: part of the reuse key.
-    volume_plan: object | None = None
 
     def __post_init__(self):
         if (self.plate_format == CUSTOM_FORMAT) != (self.custom is not None):
@@ -222,12 +218,6 @@ class NanowellSettings:
         if self.fluor_background != FLUOR_BACKGROUND_FLOOR:  # the floor is what every earlier run measured above
             key["fluor_background"] = self.fluor_background
         key.update(self._thresholds())                     # Cellpose's own thresholds are every earlier run's
-        if self.volume_plan is not None:                   # a volume run measures other things at its own scale
-            scale = self.volume_plan.scale
-            # Each is a reason a volume's numbers differ: the Z spacing and the XY pixel sizes set every voxel's volume and the
-            # segmenter's anisotropy, and the acquisition-index step sets the Z position a cell is given.
-            key["volume"] = {"z_um": scale.z_um, "y_um": scale.y_um, "x_um": scale.x_um,
-                             "z_index_um": self.volume_plan.z_index_um}
         return key
 
     def _thresholds(self) -> dict:
@@ -1199,13 +1189,6 @@ def _site_levels(located, images, template, fitted: dict, geoms, pitch_um: float
     return out, no_gain, nanowells
 
 
-def _median_level(levels):
-    """The median of floor levels: a float of floats, and of a Whole volume run's per-plane levels (arrays of one length)
-    the median plane by plane, an array."""
-    levels = list(levels)
-    return float(np.median(levels)) if np.ndim(levels[0]) == 0 else np.median(np.stack(levels), axis=0)
-
-
 def _normalise(located, images, template, by_tile, geoms, channels, pitch_um: float) -> Normalisation:
     """Each site's ``(offset, gain)``, the timepoint's texture threshold and fluorescence backgrounds (``MEASURE_VERSION``
     5), none of which needs an empty nanowell (tracker L1).
@@ -1243,10 +1226,10 @@ def _normalise(located, images, template, by_tile, geoms, channels, pitch_um: fl
             image = load(owner)
             levels = {} if image is None else nm.site_floor_levels(image, px, floor_sites)
             if levels:
-                floors[channel][owner] = _median_level(levels.values())
+                floors[channel][owner] = float(np.median(list(levels.values())))
     out.threshold, cell_share = nm.threshold_from_departures(departures)
     out.tile_backgrounds = {c: v for c, v in floors.items() if v}
-    out.backgrounds = {c: _median_level(v.values()) for c, v in out.tile_backgrounds.items()}
+    out.backgrounds = {c: float(np.median(list(v.values()))) for c, v in out.tile_backgrounds.items()}
     offsets = [o for i, (o, _) in out.levels.items() if i in nanowells]
     out.block = {"measure_version": nm.MEASURE_VERSION,
                  "offset": "per nanowell" if identifiable else "not identifiable",
@@ -1259,8 +1242,7 @@ def _normalise(located, images, template, by_tile, geoms, channels, pitch_um: fl
                  "texture_threshold": out.threshold, "cell_share": cell_share,
                  # The well's floor level per fluorescence channel: what an empty reference well saves for the
                  # wells measured above it (``pipeline.nanowell_reference``, ``fluor_background="empty_well"``).
-                 # (a Whole volume run's is the planes' mean level: one number, as the reference well saves it)
-                 "fluorescence_floor": {c: float(np.mean(v)) for c, v in out.backgrounds.items()}}
+                 "fluorescence_floor": dict(out.backgrounds)}
     if not identifiable:
         out.notes.append("The template's floor and surround are too alike to tell an offset from a gain: each "
                          "nanowell is corrected for brightness only")
@@ -1382,49 +1364,8 @@ def _segmenter_rim(settings: NanowellSettings, fit_sites, rim, reference_rim) ->
     return image, SEGMENT_TEMPLATE_REFERENCE, ""
 
 
-RIM_NOT_APPLIED_NOTE = ("Whole volume: the cell count is made on the stack as imaged, not divided by the empty-nanowell "
-                        "template, which exists on the plane the wells were located on only")
-SEAM_NOT_MEASURED_NOTE = "fused sites are not yet measured in a Whole volume run"
-
-
-@dataclass(frozen=True)
-class VolumeInputs:
-    """What a timepoint's tiles are measured on in a Whole volume run: ``phase(tile)`` the tile's phase stack
-    ``(Z, Y, X)`` and ``planes(tile)`` its ``(the acquisition index of each plane, the position of the plane the tile was
-    located on)``. The 2-D ``images`` stay the locating plane, which is what confluence, focus and the rim read."""
-    phase: Callable
-    planes: Callable
-
-
-@dataclass
-class _VolumeTile:
-    """One tile's volume, ready to segment: the stack the segmenter is given, the one range every plane is scaled by, the
-    locating plane's view of it (what the 2-D parts read), and how its cells are measured."""
-    seen: np.ndarray
-    lowhigh: tuple | None
-    locating_seen: np.ndarray
-    measure: object                       # a ``nanowell_measure.VolumeMeasure``
-
-
-def _volume_tile(owner, volume: VolumeInputs, settings: NanowellSettings, px: float, fit_sites) -> _VolumeTile:
-    """The tile *owner* as the volume segmenter is given it: the stack as imaged (the rim is not divided out: its template
-    is the locating plane's alone), each plane levelled and masked as ``settings.segment_scale`` says and all scaled by the
-    locating plane's range (:func:`pipeline.nanowell_measure.segmenter_scale_stack`)."""
-    from pipeline import nanowell_measure as nm
-
-    stack, planes = volume.phase(owner), volume.planes(owner)
-    if stack is None or planes is None:
-        raise ValueError(f"Tile {owner} has no phase stack to measure in a Whole volume run.")
-    indices, locating = planes
-    seen, lowhigh = nm.segmenter_scale_stack(stack, locating, px, fit_sites, settings.segment_scale)
-    plan = settings.volume_plan
-    return _VolumeTile(seen, lowhigh, seen[locating],
-                       nm.VolumeMeasure(plan.scale, tuple(indices), plan.z_index_um, locating))
-
-
 def _tile_contents(owner, indices, located, images, settings, geoms, addresses, template, segment, channels,
-                   kind=None, norm: "Normalisation | None" = None, on_segmented=None, keep=None,
-                   volume: VolumeInputs | None = None):
+                   kind=None, norm: "Normalisation | None" = None, on_segmented=None, keep=None):
     """Counts, confluence, area estimate, fluorescence and focus for the sites one tile owns, and its cell rows.
 
     *segment* ``None`` counts no cells: every site keeps its confluence (texture, no segmentation), fluorescence and
@@ -1449,40 +1390,30 @@ def _tile_contents(owner, indices, located, images, settings, geoms, addresses, 
     reference_rim = _reference_rim(owner, indices, located, images, geoms, template, norm)
     confluence = _tile_confluence(fit_sites, px, template, norm, rim, reference_rim)
     # The rim-removed input is divided by the reference's empty nanowell too, where it has one for every site.
-    if volume is None:
-        seg_rim, seg_template, own_why = _segmenter_rim(settings, fit_sites, rim, reference_rim)
-        if own_why and reference_rim is not None:
-            notes.append(f"Tile {owner}'s rim-removed segmenter input is divided by the well's own template: {own_why}")
-        # Each site as the segmenter receives it, written beside its count so a zero the segmenter could not have
-        # avoided (cells a few per cent of the tile's range) is told apart from an empty nanowell.
-        # Scaled (and, under the nanowells scale, rims and lattice blanked) as the segmenter is given it.
-        seen, lowhigh = nm.segmenter_scale(nm.segmenter_input(images[owner], seg_rim, settings.segment_on), px,
-                                           fit_sites, settings.segment_scale)
-        vol = None
-    else:
-        vol = _volume_tile(owner, volume, settings, px, fit_sites)
-        seen, lowhigh, seg_template = vol.locating_seen, vol.lowhigh, None
+    seg_rim, seg_template, own_why = _segmenter_rim(settings, fit_sites, rim, reference_rim)
+    if own_why and reference_rim is not None:
+        notes.append(f"Tile {owner}'s rim-removed segmenter input is divided by the well's own template: {own_why}")
+    # Each site as the segmenter receives it, written beside its count so a zero the segmenter could not have
+    # avoided (cells a few per cent of the tile's range) is told apart from an empty nanowell.
+    # Scaled (and, under the nanowells scale, rims and lattice blanked) as the segmenter is given it.
+    seen, lowhigh = nm.segmenter_scale(nm.segmenter_input(images[owner], seg_rim, settings.segment_on), px, fit_sites,
+                                       settings.segment_scale)
     view = nm.segmenter_view(seen, px, fit_sites, lowhigh=lowhigh)
     channel_images = {c: img for c, f in (channels or {}).items() if (img := f(owner)) is not None}
-    if vol is not None:
-        _agree_planes(owner, channel_images, len(vol.seen))
     counts = area = None
     table: dict = {}
     if segment is not None:
         tick = on_segmented or (lambda _n: None)
-        whole = seen if vol is None else vol.seen              # a volume is segmented as a stack, planes and all
         if settings.segment_scope == "nanowells":
-            labels = nm.segment_sites(whole, px, fit_sites, segment, on_site=lambda: tick(1), lowhigh=lowhigh)
+            labels = nm.segment_sites(seen, px, fit_sites, segment, on_site=lambda: tick(1), lowhigh=lowhigh)
         else:
-            labels = nm.segment_tile(whole, segment, lowhigh=lowhigh)
+            labels = nm.segment_tile(seen, segment, lowhigh=lowhigh)
             tick(len(fit_sites))
         counts = nm.count_cells(labels, px, fit_sites, owned={g.index for g in fit_sites})
-        # The kept crop is the locating plane's, 2-D as Review reads it.
-        _keep_crops(keep, seen, labels if vol is None else labels[vol.measure.locating], px, fit_sites, addresses,
-                    lowhigh, counts)
-        area = nm.area_estimate(labels, px, fit_sites, counts, plane=None if vol is None else vol.measure.locating)
+        _keep_crops(keep, seen, labels, px, fit_sites, addresses, lowhigh, counts)
+        area = nm.area_estimate(labels, px, fit_sites, counts)
         table = _cell_rows(labels, px, fit_sites, counts, addresses, owner, (left, top), channel_images, channels,
-                           kind, None if vol is None else vol.measure)
+                           kind)
     # A tile none of whose nanowells gave a floor level takes the well's (named in the timepoint's notes).
     fluorescence = {c: {f.index: f for f in nm.site_fluorescence(
         img, px, fit_sites, background=norm.tile_backgrounds.get(c, {}).get(owner, norm.backgrounds.get(c)))}
@@ -1496,17 +1427,6 @@ def _tile_contents(owner, indices, located, images, settings, geoms, addresses, 
                           "level": norm.levels.get(g.index), "view": view[g.index],
                           "seg_template": seg_template if segment is not None else None} for g in fit_sites}
     return contents, table, notes
-
-
-def _agree_planes(owner, channel_images: dict, planes: int) -> None:
-    """Refuse a tile whose fluorescence channel holds another number of planes than its phase stack: a cell's voxels would
-    be read on planes that are not its own. Named, never cropped to fit (``pipeline.zstack_volume.load_volume`` says the
-    same of a field group)."""
-    for channel, image in channel_images.items():
-        if np.ndim(image) != 3 or len(image) != planes:
-            raise ValueError(f"{channel} on tile {owner} holds {len(image) if np.ndim(image) == 3 else 1} plane(s) and "
-                             f"the phase channel holds {planes}: a Whole volume run needs every channel to hold the "
-                             "same planes.")
 
 
 def _keep_crops(keep, seen, labels, px, fit_sites, addresses, lowhigh=None, counts=None) -> None:
@@ -1557,21 +1477,12 @@ def _renumber_seam_cells(cells: dict, seam_rows: list[int]) -> None:
         labels[k] = top[fovs[k]]
 
 
-def _cell_rows(labels, px, fit_sites, counts, addresses, owner, origin, channel_images, channels, kind,
-               volume=None) -> dict:
-    """The cell table for the cells one tile's segmentation counted, in the well's columns. With *volume* (a
-    ``nanowell_measure.VolumeMeasure``) *labels* is the tile's ``(Z, Y, X)`` label image and each cell is one 3-D object:
-    its outline is its footprint."""
+def _cell_rows(labels, px, fit_sites, counts, addresses, owner, origin, channel_images, channels, kind) -> dict:
+    """The cell table for the cells one tile's segmentation counted, in the well's columns."""
     from pipeline import nanowell_measure as nm
 
-    footprints = None
-    if volume is not None:
-        from pipeline.zstack_cells import cell_footprints
-
-        footprints = cell_footprints(labels)
     table = nm.cell_table(labels, px, fit_sites, counts, {g.index: addresses[g.index] for g in fit_sites},
-                          tile_origin_um=origin, intensity=channel_images or None, volume=volume,
-                          footprints=footprints)
+                          tile_origin_um=origin, intensity=channel_images or None)
     n = len(table["label"])
     table["fov"] = [owner] * n
     for channel in (channels or {}):
@@ -1582,8 +1493,7 @@ def _cell_rows(labels, px, fit_sites, counts, addresses, owner, origin, channel_
     table["nw_ring"] = [lattice_ring(q, r, kind) for q, r in located_at]
     table["nw_label"] = [None if q is None else f"{q}_{r}" for q, r in located_at]
     # Each cell's pixels, placed in the well frame, for Review to outline it on a crop (``pipeline.nanowell_outlines``).
-    table[OUTLINE_COLUMN] = (encode_outlines(labels, table["label"], px, origin) if volume is None
-                             else encode_footprint_outlines(footprints, table["label"], px, origin))
+    table[OUTLINE_COLUMN] = encode_outlines(labels, table["label"], px, origin)
     return table
 
 
@@ -1622,13 +1532,8 @@ def _site_row(timepoint, i, address, g, v, c, got, state, owner, detected, fused
 def measure_timepoint(located: Located, images: dict, settings: NanowellSettings, array_radius_um: float | None, *,
                       segmenter=None, channels: dict | None = None, earliest_template=None,
                       roster=None, count_cells: bool = True, on_segmented=None, inspect: dict | None = None,
-                      prepared: "_Prepared | None" = None, confluence_reference=None,
-                      volume: VolumeInputs | None = None) -> Measured:
+                      prepared: "_Prepared | None" = None, confluence_reference=None) -> Measured:
     """Rows for every roster site of a located timepoint, and the cells inside them.
-
-    *volume*, for a Whole volume run (``settings.volume_plan`` set), is the tiles' phase stacks and planes
-    (:class:`VolumeInputs`), and *channels* then answer with ``(Z, Y, X)`` stacks: the count is made on the stack by a 3-D
-    segmenter, each cell is one 3-D object, and *images* stay the one plane the wells were located on.
 
     *confluence_reference* is what its confluence is read against (``pipeline.nanowell_reference.Reference``,
     :func:`_confluence_basis`); ``None`` reads the timepoint against itself, which is right only for the empty
@@ -1652,8 +1557,7 @@ def measure_timepoint(located: Located, images: dict, settings: NanowellSettings
     if prepared is None:
         prepared = _prepare_timepoint(located, images, settings, array_radius_um, segmenter=segmenter,
                                       channels=channels, earliest_template=earliest_template, roster=roster,
-                                      count_cells=count_cells, confluence_reference=confluence_reference,
-                                      volume=volume)
+                                      count_cells=count_cells, confluence_reference=confluence_reference)
     return _finish_timepoint(prepared, on_segmented=on_segmented, inspect=inspect)
 
 
@@ -1690,14 +1594,11 @@ class _Prepared:
     stack_planes: int = 0
     #: Bytes a pixel of those planes in the files (``run_well`` sets it; 2 is ``_STACK_PIXEL_BYTES``, defined below).
     stack_itemsize: int = 2
-    #: The tiles' phase stacks and planes in a Whole volume run (:class:`VolumeInputs`); ``None`` for any other.
-    volume: VolumeInputs | None = None
 
 
 def _prepare_timepoint(located: Located, images: dict, settings: NanowellSettings, array_radius_um: float | None, *,
                        segmenter=None, channels: dict | None = None, earliest_template=None, roster=None,
-                       count_cells: bool = True, confluence_reference=None, mask_store=None,
-                       volume: VolumeInputs | None = None) -> _Prepared:
+                       count_cells: bool = True, confluence_reference=None, mask_store=None) -> _Prepared:
     """The first half of :func:`measure_timepoint`: everything before any tile's contents are measured. With
     *mask_store* (``pipeline.nanowell_masks.MaskStore``) the segmenter answers from the masks an earlier run made of
     exactly the same input, and segments only what it has not seen."""
@@ -1725,10 +1626,7 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
     kind = located.fit.kind if located.fit is not None else None
     # The fused sites are given an image to be counted on (an edge site its holding tile, a blend site a seam tile
     # blended from every tile covering it), so a nanowell on a seam has a count like any other (pipeline.nanowell_seams).
-    located, images, channels, report, seams = _with_seam_tiles(located, images, channels, report, centres, settings,
-                                                                volume=volume is not None)
-    if volume is not None:
-        out.notes += _volume_notes(settings, report.blend_indices)
+    located, images, channels, report, seams = _with_seam_tiles(located, images, channels, report, centres, settings)
     geoms, by_tile = _owned_geometries(located, images, settings, centres, report)
     # The format check's second half, which needs fitted nanowells and so could not run while locating (the montage
     # is too coarse to fit them): the sites fitted here at full resolution against the setting's diameter. A
@@ -1752,7 +1650,8 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
                         "_object": template}
         if template.source != nm.SOURCE_EARLIEST:                  # its own: what flag_template_drift compares
             out.template["floor_ratio"] = nm.floor_ratio(template)
-    segment = (segmenter or _production_segmenter(settings, px, volume)) if count_cells else None
+    segment = (segmenter or nm.cellpose_segmenter(settings.segmenter_diameter_px(px), **settings.segmenter_options())
+               ) if count_cells else None
     if segment is not None and mask_store is not None:
         segment = mask_store.wrap(segment, located.timepoint)
     norm = None
@@ -1764,8 +1663,7 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
         out.template["normalisation"] = norm.block
         out.notes += norm.notes
         if settings.fluor_background == FLUOR_BACKGROUND_EMPTY_WELL:
-            out.notes += _empty_well_backgrounds(norm, confluence_reference, located.timepoint, channels,
-                                                 volume=volume is not None)
+            out.notes += _empty_well_backgrounds(norm, confluence_reference, located.timepoint, channels)
         else:
             for channel, well_level in norm.backgrounds.items():
                 borrowed = sorted(t for t in by_tile
@@ -1775,33 +1673,10 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
                                      f"({', '.join(borrowed)}): their fluorescence background is the well's")
     return _Prepared(located, images, settings, channels, out, addressed, addresses, points_m, detected, report, fused,
                      kind, geoms, by_tile, visibility, coverage, template, segment, norm,
-                     cellpose=segmenter is None and count_cells, reported=seams.reported, volume=volume)
+                     cellpose=segmenter is None and count_cells, reported=seams.reported)
 
 
-def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeInputs | None):
-    """The segmenter a run counts with when none is handed in: Cellpose's label-free path on a plane, its 3-D counterpart
-    (``nanowell_measure.cellpose_volume_segmenter``) on a volume."""
-    from pipeline import nanowell_measure as nm
-
-    if volume is None:
-        return nm.cellpose_segmenter(settings.segmenter_diameter_px(px), **settings.segmenter_options())
-    if settings.volume_plan is None:
-        raise ValueError("A Whole volume run's nanowell settings carry no volume plan, so there is no scale to segment at.")
-    return nm.cellpose_volume_segmenter(settings.segmenter_diameter_px(px), settings.volume_plan,
-                                        **settings.segmenter_options())
-
-
-def _volume_notes(settings: NanowellSettings, blend_indices) -> list[str]:
-    """What a timepoint of a Whole volume run says it did not do as a 2-D run does, for its notes (Details and the run
-    log): the rim is not divided out of the segmenter's input when the run asked for that, and the nanowells on a seam
-    between tiles are not measured."""
-    notes = [RIM_NOT_APPLIED_NOTE] if settings.segment_on == "rim" else []
-    if blend_indices:
-        notes.append(f"{len(blend_indices)} nanowell(s) lie on a seam between tiles: {SEAM_NOT_MEASURED_NOTE}")
-    return notes
-
-
-def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels, *, volume: bool = False) -> list[str]:
+def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels) -> list[str]:
     """Replace *norm*'s fluorescence backgrounds with the empty reference well's floor level at *timepoint*, one level
     per channel for every tile, and return the notes saying where there is none.
 
@@ -1817,28 +1692,21 @@ def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels,
     levels, why = reference.fluor_at(timepoint)
     notes, backgrounds = [], {}
     for channel in (channels or {}):
-        level, reason = levels.get(channel), why
-        if volume and level is not None:
-            # One level for a whole image is not a level per plane, and one level for every plane is another measurement.
-            level, reason = None, "a Whole volume run needs a floor level for each plane, which the empty well's one level is not"
+        level = levels.get(channel)
         backgrounds[channel] = level
         if level is None:
-            reason = reason or f"the empty reference well has no {channel} floor level there"
+            reason = why or f"the empty reference well has no {channel} floor level there"
             notes.append(f"{nref.FLUOR_NOTE_PREFIX} {channel}: {reason}")
     norm.backgrounds = backgrounds
     return notes
 
 
 def _with_seam_tiles(located: Located, images: dict, channels: dict | None, report, centres,
-                     settings: NanowellSettings, *, volume: bool = False):
+                     settings: NanowellSettings):
     """``(located, images, channels, report, seams)`` with every fused site given an owner it can be counted on:
     the seam tiles' positions and images added beside the real tiles', the channels answering a seam tile id with
     that channel blended the same way, and *report*'s owners naming the new owners (``pipeline.nanowell_seams``).
-    Nothing changes when no site is fused.
-
-    In a Whole volume run (*volume*) only the edge sites get an owner (the tile that holds them): blending a seam tile
-    needs the stacks blended plane by plane, which is not built, and a nanowell on a seam is left without an owner, so its
-    row has no count rather than a count from one tile's part of it. *report* keeps naming the blend sites."""
+    Nothing changes when no site is fused."""
     from pipeline import nanowell_measure as nm
     from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_tiles
 
@@ -1849,8 +1717,7 @@ def _with_seam_tiles(located: Located, images: dict, channels: dict | None, repo
     diameter = located.diameter_um or settings.diameter_um
     rectangles = rectangles_of(located.plan, located.positions)
     surround = nm.template_half(diameter / 2 / px) * px + 0.5 * pitch
-    seams = seam_tiles(replace(report, blend_indices=()) if volume else report, centres, rectangles, images, diameter,
-                       pitch, surround, px)
+    seams = seam_tiles(report, centres, rectangles, images, diameter, pitch, surround, px)
     if seams.positions:
         located = replace(located, positions={**located.positions, **seams.positions})
         images = {**images, **seams.images}
@@ -1884,8 +1751,7 @@ def _finish_timepoint(prep: _Prepared, *, on_segmented=None, inspect: dict | Non
         owner, indices = item
         own_keep = None if keep is None else (keep[0], {})
         got, table, notes = _tile_contents(owner, indices, located, images, settings, geoms, addresses, template,
-                                           tile_segment, channels, kind, norm, on_segmented=tick, keep=own_keep,
-                                           volume=prep.volume)
+                                           tile_segment, channels, kind, norm, on_segmented=tick, keep=own_keep)
         if is_seam_tile(owner) and "fov" in table:      # a cell names the real tile its nanowell's row names
             table["fov"] = [prep.reported.get(i, owner) for i in table["site_index"]]
         return got, table, notes, own_keep
@@ -2090,12 +1956,6 @@ def _say(note, text: str) -> None:
     """*text* to *note*, when there is one."""
     if note is not None:
         note(text)
-
-
-def _say_volume_rim(note, settings: NanowellSettings, volume) -> None:
-    """Once per well, in the run log, that a Whole volume run asked to segment on the rim-divided image does not."""
-    if volume is not None and settings.segment_on == "rim":
-        _say(note, RIM_NOT_APPLIED_NOTE)
 
 
 def _measuring_text(prepared: _Prepared, ahead: bool, threads: int) -> str:
@@ -3027,14 +2887,6 @@ def _stamped(located: Located, timepoint, geometry) -> Located:
     return located
 
 
-def _volume_inputs(source, timepoint: str) -> VolumeInputs | None:
-    """What a Whole volume run measures *timepoint* from: *source*'s (``nanowell_tiles.VolumeSource``) reads at that
-    timepoint, ``None`` for any other run."""
-    if source is None:
-        return None
-    return VolumeInputs(lambda tile: source.load(timepoint, tile), lambda tile: source.planes(timepoint, tile))
-
-
 def run_well(well: str, record: dict, timepoints, load_phase, settings: NanowellSettings, *,
              segmenter=None, channels: dict | None = None, plate_rigid: dict | None = None,
              expected_shape=None, fixed_radius_um: float | None = None, checkpoint=None,
@@ -3043,7 +2895,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
              manual_anchors: Mapping = MappingProxyType({}), progress=None, site_progress=None,
              note=None, kept_layouts: dict | None = None, release=None, confluence_reference=None,
              mask_store=None, given_located: Mapping | None = None, keep_located=_keep_nothing,
-             geometry=None, stack_itemsize: int = _STACK_PIXEL_BYTES, volume=None) -> WellOutcome:
+             geometry=None, stack_itemsize: int = _STACK_PIXEL_BYTES) -> WellOutcome:
     """Locate every timepoint, agree on one array radius, then measure each against it.
 
     *load_phase* is ``f(timepoint, tile_id) -> image | None``; *channels* maps a fluorescence name to
@@ -3087,9 +2939,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     stack's sharpest phase plane) while measuring reads *load_phase*, and ``geometry.stamp`` writes the rule and each
     tile's plane into the located grid block, which is what ``located.npz`` and the grid record keep.
     *stack_itemsize* is the bytes a pixel of the tiles' files hold (``WellTiles.itemsize``), which the thread limits' memory
-    counts for a Z stack (:func:`_stack_bytes`). *volume*, for a Whole volume run, is a
-    ``pipeline.nanowell_tiles.VolumeSource``: each tile's phase stack and planes, which the measuring reads in place of the
-    one plane (*channels* then answer with stacks).
+    counts for a Z stack (:func:`_stack_bytes`).
     """
     from pipeline.nanowell_parallel import ahead as nanowell_ahead
     from pipeline.nanowell_parallel import gpu_in_use, ordered_results, thread_budget
@@ -3098,7 +2948,6 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     timepoints = list(timepoints)
     steps = _Steps(progress, len(timepoints), site_progress, note, settings, cellpose=segmenter is None)
     threads = thread_budget()
-    _say_volume_rim(note, settings, volume)
 
     def located_for(tp, preferred=None, stem=""):
         images = _images_for(record, well, tp, _locating_loader(load_phase, geometry))
@@ -3195,10 +3044,9 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     def prepare(tp, earliest_now):
         images = _images_for(record, well, tp, load_phase)
         loaders = {name: (lambda tile, _f=f, _tp=tp: _f(_tp, tile)) for name, f in (channels or {}).items()}
-        inputs = _volume_inputs(volume, tp)
         prepared = _prepare_timepoint(outcome.located[tp], images, settings, radius_um, segmenter=segmenter,
                                       channels=loaders, earliest_template=earliest_now, roster=roster,
-                                      confluence_reference=confluence_reference, mask_store=mask_store, volume=inputs)
+                                      confluence_reference=confluence_reference, mask_store=mask_store)
         prepared.stack_planes = _stack_planes(record, tp)
         prepared.stack_itemsize = stack_itemsize
         return prepared

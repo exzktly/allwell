@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import tracking_controls as tc
 from analyze.domain.fields import positive_number
-from util.track_models import volume_model_note
+from pipeline.tracking import volume_model_note
 
 SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
                 "already have output.")
@@ -60,7 +60,7 @@ class AnalyzeTrackingSectionMixin:
         sec.layout().addWidget(note)
 
     def _sync_track_volume_note(self) -> None:
-        """Show :func:`util.track_models.volume_model_note` for the chosen model while a tracked run would measure a Whole
+        """Show :func:`pipeline.tracking.volume_model_note` for the chosen model while a tracked run would measure a Whole
         volume (the run's own options say so, so the note and the run cannot differ)."""
         state = self._form_state
         tracked = bool(self._tracking_option_values()["track"])

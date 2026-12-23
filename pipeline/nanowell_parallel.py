@@ -338,7 +338,7 @@ def serialised(segment, lock=None):
         with lock:
             return segment(*args, **kwargs)
 
-    for name in ("accepts_range", "accepts_size_cap", "is_volume"):
+    for name in ("accepts_range", "accepts_size_cap"):
         if hasattr(segment, name):
             setattr(call, name, getattr(segment, name))
     many = getattr(segment, "segment_many", None)

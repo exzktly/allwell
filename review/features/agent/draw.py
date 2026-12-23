@@ -30,7 +30,7 @@ from review.domain.time_rescale import figure_timepoints_label, rescale_for, sta
 from util.timepoint import hours_label
 
 from ._cell_rules import for_this_request
-from ._cutoffs import leave_out_starting_cutoffs, with_given_cutoffs
+from ._cutoffs import leave_out_starting_cutoffs
 from ._draw_filters import in_force
 from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
@@ -102,7 +102,7 @@ def drawing(ctx, params: DrawPlot) -> Iterator[Drawing]:
     with for_this_request(ctx, params.cells, [c for c in (params.channel, params.channel_y) if c]), held_view(ctx, params.kind):
         groups = [] if spec.no_groups else _groups(ctx, params)
         plan = _Plan(params, timepoints, groups, variables.get(params.variable, ""))
-        block = with_given_cutoffs(ctx, _saved_gates(ctx))
+        block = _saved_gates(ctx)
         taken_off = make_neutral(ctx)
         _describe(ctx, plan)
         record = _made_up_record(ctx, plan, block)

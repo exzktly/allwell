@@ -31,6 +31,7 @@ import copy
 import logging
 import time
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -1122,7 +1123,8 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
     stands over the GUI-thread redraw it causes, so every edit on the panel
     reads the same way, and two waiting cutoff edits collapse to one.
     """
-    if not _threshold_edits_changed(ctx, kind):
+    newly_set = kind == "frac" and _note_cutoffs_set(ctx)
+    if not (_threshold_edits_changed(ctx, kind) or newly_set):
         return
     if kind == "fluor":
         cell_gating_on_gating_change(ctx)
@@ -1136,6 +1138,25 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
         work=lambda _report: None, on_done=lambda _result: ctx.features.call(service, ctx),
         key=f"cell_gating.cutoff.{kind}",
     )
+
+
+def _note_cutoffs_set(ctx) -> bool:
+    """Record every ON cutoff box that a person typed in, or pressed Enter in, as holding their own cutoff. ``True`` when one
+    was not theirs before.
+
+    A box that was only passed through is not counted, nor one the app wrote: ``isModified`` is false until a key is
+    pressed in it, ``setText`` clears it, and Enter sets it (:func:`_build_threshold_grid`). So a person who wants the very
+    number the channel starts at confirms it with Enter, and the file then has it (``build_gating_block``).
+    """
+    edits, own = ctx.runtime.cell_gating.thresh_frac_edits or {}, ctx.state.cell_gating.own_cutoffs
+    try:
+        for edit in edits.values():
+            float(edit.text())
+    except ValueError:
+        return False            # nothing is applied while a box holds no number
+    before = set(own)
+    own |= {channel for channel, edit in edits.items() if edit.isModified()}
+    return own != before
 
 
 def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
@@ -1429,6 +1450,7 @@ def cell_gating_auto_threshold(ctx) -> None:
                 continue
             try:
                 edit.setText(f"{float(thr):.2f}")
+                ctx.state.cell_gating.own_cutoffs.add(ch)
                 written.append(f"{ch.upper()}={float(thr):.2f}")
             except Exception:
                 swallowed()  # silent except
@@ -1731,6 +1753,7 @@ def _apply_optimized_threshold(ctx, _status, *, channel_key, well_a, well_b,
         _status(f"Optimize ThreshFracOn: no ThreshFracOn field for {channel_key}.")
         return
     edit.setText(f"{result.threshold:.6g}")
+    ctx.state.cell_gating.own_cutoffs.add(channel_key)
     cell_gating_on_threshold_frac_on_change(ctx)
     _status(f"Optimized {channel_key}{tp_note}: "
             f"{_format_opt_result(result, well_a, well_b)}")
@@ -1882,6 +1905,8 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                     channel, default_thresh_frac_on(channel, seg_tok))
                 edit = QLineEdit(str(seeded), table)
                 metrics.hold_chars_width(edit, _THRESH_EDIT_CHARS)
+                # Enter confirms the number that is there. Qt says it before ``editingFinished``.
+                edit.returnPressed.connect(partial(edit.setModified, True))
                 edit.editingFinished.connect(
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "frac"))
                 edits[channel] = edit

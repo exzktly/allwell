@@ -131,6 +131,7 @@ def _capture_gating_block(ctx) -> dict:
         use_scatter_thresh=cg.use_scatter_thresh,
         seg_channel_token=seg_channel_token_of(ctx),
         fov_selection=_sorted_or_none(cg.fov_selection),
+        own_cutoffs=cg.own_cutoffs,
         **count_cutoff_values(cg),
     )
     if not cg.starting_cutoffs:

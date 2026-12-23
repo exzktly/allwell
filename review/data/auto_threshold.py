@@ -611,6 +611,8 @@ def apply_auto_thresholds_to_pipeline_info(
         # one of the three sites that must pass the token.
         seg_channel_token=read_nuclear_token(out_dir),
         fov_selection=existing_fovs,
+        # What the file holds was set, and what this pass wrote is the pass's: neither is a value nobody chose.
+        own_cutoffs=existing_tfo,
         **carried_count_cutoffs,
     )
     save_gating_to_pipeline_info(out_dir, block)

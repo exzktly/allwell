@@ -42,7 +42,7 @@ from ._cell_rules import asked, for_this_request, said
 from ._cutoffs import own_cutoff, starting_cutoff
 from ._other_tests import answer as _other_test
 from ._stats_page import Chosen, Value, channel_entries, choose
-from .describe import _gates, _notices, _quality_filters, _selected_gates
+from .describe import _gates, _not_used_in_words, _notices, _quality_filters, _selected_gates, _unused_gates
 
 _test_labels, _test_spec, _per_cell, _replicates, _pair_tests, _adjust, _effects = lazy_names(
     "review.features.stats.controller", "test_labels", "test_spec", "collect_group_per_cell_values",
@@ -396,7 +396,8 @@ def _notes(ctx, settings: _Settings) -> list[str]:
     """What a reader must know before quoting the numbers."""
     out = [FIELDS_ARE_NOT_SAMPLES] if settings.use_fov else []
     if not _gates(ctx) and asked(ctx) is None:
-        out.append(NO_GATES)
+        unused = _unused_gates(ctx)
+        out.append(f"No gates were applied. {_not_used_in_words(unused)}" if unused else NO_GATES)
     if is_nanowell_run(ctx.state.dataset.pipeline_info):
         out.append(NOT_BY_NANOWELL)
     return out + _notices(ctx.state.dataset)

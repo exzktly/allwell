@@ -19,8 +19,8 @@ input/view:
 Keys are the Cell Gating row keys: bare fluor-channel names (``"gfp"``) and
 full ratio keys (``"ratio:<name>"``). An absent key means the default
 (FluorGating 0.0 = gate off; ThreshFracOn 50.0 for a readout channel and 0.0 for
-the nuclear one; ThreshCountOn -1.0) — encoded in the accessors, not here, so
-"never set" stays distinguishable from "set to the default value".
+the nuclear one; ThreshCountOn -1.0) — encoded in the accessors, not here.
+``own_cutoffs`` keeps "never set" distinguishable from "set to the default value".
 
 This is a **core** slice (a field on ``AppState``), like ``QcState``: the gate
 values feed the core channel/threshold layer consumed by every plot, stat, and
@@ -69,6 +69,9 @@ class CellGatingState:
 
     fluor_gates: dict[str, float] = field(default_factory=dict)
     thresh_frac_on: dict[str, float] = field(default_factory=dict)
+    #: The channels of ``thresh_frac_on`` whose cutoff a person set, or a file had. The Cell Gating page writes every channel's
+    #: starting value into ``thresh_frac_on`` when it is built, so this is what tells a cutoff set to that value from none.
+    own_cutoffs: set[str] = field(default_factory=set)
     thresh_count_on: dict[str, float] = field(default_factory=dict)
     thresh_spots3d_on: dict[str, float] = field(default_factory=dict)
     scatter_gates: list[dict] = field(default_factory=list)

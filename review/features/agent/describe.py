@@ -51,6 +51,7 @@ def describe(ctx, _params=None) -> dict:
         "groups": _groups(ctx, wells),
         "variables": _variables(ctx, wells),
         "gates": _gates(ctx),
+        "gates_not_used": _unused_gates(ctx),
         "quality_filters": _quality_filters(ctx),
         "cutoffs": _cutoffs(ctx),
         "replicate_unit": "field" if ctx.state.plot.use_fov_replicates else "well",
@@ -135,6 +136,19 @@ def _variables(ctx, wells: list[str]) -> list[dict]:
 def _selected_gates(gating, choices: set[str] | None) -> list[dict]:
     """The scatter gates a layer uses; ``None`` means every one (``CellGatingState``)."""
     return [g for g in gating.scatter_gates if choices is None or str(g.get("name") or "") in choices]
+
+
+def _unused_gates(ctx) -> list[str]:
+    """The names of the drawn gates that decide nothing: neither which cells count nor which are ON."""
+    gating = ctx.state.cell_gating
+    used = [g for on, choices in ((gating.use_scatter_gates, gating.gating_choices), (gating.use_scatter_thresh, gating.thresh_choices))
+            if on for g in _selected_gates(gating, choices)]
+    return [str(g.get("name") or "unnamed") for g in gating.scatter_gates if g not in used]
+
+
+def _not_used_in_words(names: list[str]) -> str:
+    return (f"{'Gate' if len(names) == 1 else 'Gates'} {', '.join(names)} {'is' if len(names) == 1 else 'are'} drawn on this dataset "
+            "and not used.")
 
 
 def _gates(ctx) -> list[dict]:

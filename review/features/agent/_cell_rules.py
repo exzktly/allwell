@@ -24,7 +24,7 @@ from review.domain.gating_state import (
 )
 from review.domain.viewer_state import resolve_pipeline_info_path
 
-from ._cutoffs import own_cutoff, starting_cutoff
+from ._cutoffs import own_cutoff
 from ._quality_page import put as put_quality
 from ._quality_page import spoken
 
@@ -42,8 +42,6 @@ class Asked:
 
     #: ``[{"rule", "channel", "value", "saved", "in_words"}]``.
     changes: list[dict] = field(default_factory=list)
-    #: The channels given an ON cutoff, by the key they are held under: one is in force whatever its number.
-    cut: set[str] = field(default_factory=set)
     #: Whether the dataset has gates or cutoffs of its own.
     saved: bool = False
     #: Whether this is a change of the dataset, not of one request.
@@ -100,10 +98,6 @@ def quality_of(ctx):
     return _params_of(ctx)
 
 
-def is_the_starting_cutoff(ctx, channel: str, value: float) -> bool:
-    return math.isclose(value, starting_cutoff(ctx, channel), abs_tol=1e-9)
-
-
 def _nothing_written(ctx):
     data_dir = ctx.state.dataset.data_dir
     if ctx.persistence is None or not data_dir:
@@ -154,8 +148,8 @@ def put(ctx, rules: CellRules, channels: list[str], *, to_keep: bool = False) ->
 
 def _has_any(ctx) -> bool:
     gating = ctx.state.cell_gating
-    return bool(any(v != DEFAULT_FLUOR_GATE for v in gating.fluor_gates.values()) or gating.use_scatter_gates
-                or gating.use_scatter_thresh or gating.fov_selection is not None
+    return bool(any(v != DEFAULT_FLUOR_GATE for v in gating.fluor_gates.values()) or gating.scatter_gates
+                or gating.fov_selection is not None
                 or any(own_cutoff(ctx, ch) is not None for ch in gating.thresh_frac_on)
                 or any(v != bank.default("") for bank in (COUNT_BANK, SPOTS3D_BANK)
                        for v in getattr(gating, bank.values_attr).values()))
@@ -213,10 +207,11 @@ def _put_cutoff(ctx, out: Asked, rule: str, bank, channel: str, value: float | N
         of, what = f"{channel} {bank.quantity}", f"{bank.quantity} cutoff"
     if value is None:
         held.pop(key, None)
+        gating.own_cutoffs -= {key} if bank is FRAC_BANK else set()
     else:
         held[key] = value
         if bank is FRAC_BANK:
-            out.cut.add(key)
+            gating.own_cutoffs.add(key)
     out.add(rule, value, saved,
             f"A cell is ON when its {of} is {CUT_SYMBOL} {value:g}." if value is not None else f"No {what} was applied for {channel}.",
             f"The dataset's saved {what} for {channel} is {saved:g}, and it is unchanged." if saved is not None else

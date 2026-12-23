@@ -961,7 +961,7 @@ class _LiveState:
 
         gating = ctx.state.cell_gating
         self.gating = {**_capture_gating_block(ctx), **build_gating_block(dict(gating.fluor_gates), {})}
-        # The block holds the drawn gates only while a layer uses them; the user's own stay drawn when none does.
+        # The block leaves out a layer's choice of gates while there is no gate to choose.
         self.drawn_gates = copy.deepcopy((gating.scatter_gates, gating.gating_choices, gating.thresh_choices))
         stats = ctx.state.feature_slice("stats")
         self.stats_groups = copy.deepcopy(getattr(stats, "groups", None)) \

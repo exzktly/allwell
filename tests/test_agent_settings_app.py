@@ -345,6 +345,11 @@ def test_a_figure_with_settings_is_saved_drawn_again_and_leaves_the_app_as_it_wa
     grid = draw(ctx, _request("Heat Map", grid_rows=1, grid_cols=2, hm_wells_row_0="B01+B02, A02", hm_label_row_0="mine"))
     assert [(sorted(r["wells"]), r["row"], r["column"]) for r in grid["drawn"]["values"]] == [(["B01", "B02"], 0, 0), (["A02"], 0, 1)]
     assert grid["drawn"]["layout"] == "Plate (default), changed"
+    # The plate takes no groups from a request, so what it averages over are the dataset's own: A02 is in one with B01.
+    alone, averaged, joined = ([(r["n"], r["value"]) for r in _ask(
+        ctx, "Heat Map", grid_rows=1, grid_cols=1, hm_wells_row_0=wells, **more)["values"]]
+        for wells, more in (("A02", {}), ("A02", {"repset_avg": True}), ("A02+B01", {})))
+    assert averaged == joined != alone
     _assert_same(ctx, before, "after settings of the other plots")
 
     _refusals(ctx, before)

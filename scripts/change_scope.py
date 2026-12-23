@@ -31,6 +31,7 @@ test reaching a document two imports away; CI runs the full fast lane on every
 push to ``main``, which is where such a miss is caught, as for the gated lanes.
 
     python scripts/change_scope.py [--base REF]   # prints the scope; the reason goes to stderr
+    python scripts/change_scope.py --harness-warning   # exit 4, warning on stderr, when harness meets feature code
     python scripts/change_scope.py --docs-tests   # prints the docs lane, one test file per line
 
 ``--base`` defaults to ``$ALLWELL_SCOPE_BASE``, else ``origin/main``. The
@@ -50,12 +51,23 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
 sys.path.insert(0, str(REPO / "scripts"))
-from _lanes import DOCS_ONLY_PATTERNS, VERSION_FILE  # noqa: E402
-from lane_needed import _imported_names, _module_file, changed_paths  # noqa: E402
+from _lanes import _HARNESS, DOCS_ONLY_PATTERNS, VERSION_FILE  # noqa: E402
+from lane_needed import (ALL, CONFTEST, LANES_FILE, PYPROJECT, Tree, _conftest_reaches,  # noqa: E402
+                         _fast_lanes_change, _imported_names, _module_file, _read, _source_at, affected_names,
+                         changed_paths, pytest_config_change)
 
 VERSION_ONLY = "version-only"
 DOCS_ONLY = "docs-only"
 CODE = "code"
+
+#: ``--harness-warning``'s exit status when the branch mixes harness and feature code: its own, so that a script
+#: that fails to load (1) is never read as the finding.
+MIXED = 4
+
+#: Paths that are tooling, tests or prose-adjacent rather than the app: a harness change normally comes with its own
+#: tests and scripts, and those do not make it a mixed branch.
+_NOT_FEATURE = ("scripts/", "tests/", ".github/", ".claude/")
+_NOT_FEATURE_FILES = (PYPROJECT, ".gitignore", VERSION_FILE)
 
 #: A changed line of version.py that a version-only change may contain.
 _VERSION_LINE = re.compile(r'^__version__ = "[^"]*"$')
@@ -196,11 +208,56 @@ def scope(base: str, root: Path = REPO) -> tuple[str, str]:
     return result, f"{len(other)} changed path(s) are code, e.g. {other[0]}"
 
 
+def is_harness_change(path: str, base: str, root: Path = REPO) -> bool:
+    """Whether the change to *path* runs a lane whole, by ``scripts/lane_needed.py``'s own rules: a harness pattern
+    (``tests/_lanes.py::_HARNESS``), a changed ``[tool.pytest]`` table, a conftest hook or autouse fixture (or a
+    conftest change that cannot be narrowed), or changed harness patterns in ``tests/_lanes.py``. A roster entry
+    added to ``_lanes.py``, or a ruff setting, is none of these."""
+    if any(re.search(pattern, path) for pattern in _HARNESS):
+        return True
+    if path not in (PYPROJECT, CONFTEST, LANES_FILE):
+        return False
+    old, new = _source_at(base, path, root), _read(root, path)
+    if path == PYPROJECT:
+        return bool(pytest_config_change(old, new))
+    if path == LANES_FILE:
+        return ALL in _fast_lanes_change(old, new)
+    return bool(_conftest_reaches(affected_names(old, new), Tree(root, [CONFTEST]), set())[0])
+
+
+def harness_mix(base: str, root: Path = REPO) -> tuple[list[str], list[str]] | None:
+    """``(harness files, feature files)`` when the branch changes both, else ``None`` (also when git cannot say)."""
+    harness: list[str] = []
+    feature: list[str] = []
+    for path in changed_paths(base, root) or []:
+        if is_harness_change(path, base, root):
+            harness.append(path)
+        elif not (path.startswith(_NOT_FEATURE) or path in _NOT_FEATURE_FILES or is_docs_path(path)):
+            feature.append(path)
+    return (harness, feature) if harness and feature else None
+
+
+def harness_warning(mix: tuple[list[str], list[str]]) -> str:
+    harness, feature = mix
+    more = f" and {len(feature) - 1} more" if len(feature) > 1 else ""
+    return (f"WARNING: this branch changes the test harness ({', '.join(harness)}) together with feature code "
+            f"({feature[0]}{more}). Every lane runs whole on this branch. Land the harness change on main first, "
+            "in its own pull request.")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default=os.environ.get("ALLWELL_SCOPE_BASE") or "origin/main")
     parser.add_argument("--docs-tests", action="store_true", help="print the docs lane and exit")
+    parser.add_argument("--harness-warning", action="store_true",
+                        help="warn on stderr, exit 4, when the branch changes harness and feature code")
     args = parser.parse_args(argv)
+    if args.harness_warning:
+        mix = harness_mix(args.base)
+        if mix is None:
+            return 0
+        print(f"scripts/test.sh: {harness_warning(mix)}", file=sys.stderr)
+        return MIXED
     if args.docs_tests:
         print("\n".join(docs_lane()))
         return 0

@@ -8,12 +8,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
+
 
 def sample_in(folder: Path) -> str | None:
     """The sample whose dataset *folder* is, by the answer key its making writes last."""
     from datasets.agent_sample import sample_of
 
     return sample_of(folder)
+
+
+def names_in(folder: Path) -> dict | None:
+    """The filename layout of the sample in *folder*. A sample has All-Well's own, and its names alone do not always say so."""
+    return {"schema": DEFAULT_SCHEMA, "separator": DEFAULT_SEP} if sample_in(folder) else None
 
 
 def suggested(sample_id: str | None) -> dict | None:

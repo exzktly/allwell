@@ -101,6 +101,9 @@ def _chain_of(job_id: str) -> list[JobSpec]:
     for spec in specs:
         links = []
         for source in begun[spec.id]["after"]:
+            if begun[spec.id]["app_job"] is None:       # no recipe can hold it, which is said below if it belongs to this chain
+                links.append(ChainLink(source, "", CHAIN_KIND))
+                continue
             made = begun[source]["makes"]["folder"] if source in begun else None
             keys = app_jobs.READS.get(spec.kind, ())
             # Which of its inputs that is: an analysis has one, and a tool names two datasets.

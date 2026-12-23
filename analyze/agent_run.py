@@ -300,8 +300,8 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
         raise Refused("Give either path, the folder of the dataset, or after_job, the job that is making it.")
     link = links.follow(request.after_job) if request.after_job is not None else None
     # A packed file's images get All-Well's own names. Loose images keep theirs, read as the person said.
-    schema = {"schema": link.makes["schema"], "separator": link.makes["separator"]} if link else None
     folder = link.folder if link else plans.absolute(request.path, "path")
+    schema = {"schema": link.makes["schema"], "separator": link.makes["separator"]} if link else samples.names_in(folder)
     if link is None or not link.waiting:
         refuse_unfinished_copy(folder)
     if link and link.waiting:

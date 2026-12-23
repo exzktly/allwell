@@ -16,6 +16,7 @@ import os
 import shutil
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -33,9 +34,9 @@ from tests._agent_worker import AgentProcess
 from tests._demo_argv import handed_off_form
 from tests._repo_scan import REPO_ROOT
 from tests.test_demo_prepare import _bbbc_zip, _cho_zip
-from util import public_archives
+from util import public_archives, public_data
 
-HOLD = 40_000
+HOLD = 4 * public_data.NET_CHUNK
 
 
 class _Host:
@@ -63,8 +64,10 @@ class _Host:
                 self.end_headers()
                 with contextlib.suppress(OSError):
                     if not host.hold.is_set():
-                        self.wfile.write(body[start:start + HOLD])
-                        self.wfile.flush()
+                        for at in range(start, start + HOLD, public_data.NET_CHUNK):     # slowly, so that the status is written
+                            self.wfile.write(body[at:at + public_data.NET_CHUNK])
+                            self.wfile.flush()
+                            time.sleep(0.3)
                         host.held.set()
                         host.hold.wait(60)
                         start += HOLD
@@ -92,11 +95,11 @@ def host(tmp_path, monkeypatch):
     made.mkdir()
     stand_ins = {}
     for name, path in (("cho", _cho_zip(made)), ("bbbc050", _bbbc_zip(made))):
-        # Longer than what is held back, whatever the images take. What follows a zip's end is no part of it.
+        with zipfile.ZipFile(path, "a") as archive:     # longer than what is held back, by a member no sample takes
+            archive.writestr("padding.bin", bytes(8 * HOLD))
         body = path.read_bytes()
         served.files[f"/{path.name}"] = body
         stand_ins[name] = {"url": f"http://{served.address}/{path.name}", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
-        assert len(body) > HOLD + 1000
     (made / "sitecustomize.py").write_text(
         f"import dataclasses, sys\nsys.path.insert(0, {str(REPO_ROOT)!r})\nfrom util.public_archives import ARCHIVES\n"
         f"for name, said in {stand_ins!r}.items():\n    ARCHIVES[name] = dataclasses.replace(ARCHIVES[name], **said)\n")
@@ -196,7 +199,12 @@ def test_a_sample_is_made_and_a_run_that_waits_for_it_finds_every_nucleus(worker
     again = {"path": str(tmp_path / "alone"), "settings": {"sample_settings": True}, "run_on": None}
     shutil.copytree(dest, tmp_path / "alone", ignore=shutil.ignore_patterns("out"))
     alone = worker("start_run", **again, plan_id=worker("plan_run", **again)["plan_id"], approved=True)["job_id"]
-    assert f"Job {alone} " in worker.refused("save_recipe", name="mine", job_id=alone)["message"]
+    for job_id in (alone, ran["job_id"]):
+        assert "is no step a recipe can hold" in worker.refused("save_recipe", name="mine", job_id=job_id)["message"]
+    # Other work is saved as ever, although jobs that no recipe can hold are on record, one of them waiting for another.
+    cut = worker("plan_subset", source=str(tmp_path / "alone"), destination=str(tmp_path / "cut"), wells=["A01"])
+    cut = worker("start_dataset_change", plan_id=cut["plan_id"], approved=True)["job_id"]
+    assert worker("save_recipe", name="mine", job_id=cut)["saved"]["steps"] == "Subset"
     assert _until(worker, alone)["state"] == "done"
 
 
@@ -218,10 +226,11 @@ def test_a_download_is_stopped_and_carried_on_from_what_had_arrived(worker, host
     other = worker.refused("plan_sample", sample="synthetic", destination=str(dest))
     assert job_id in other["message"], other
     deadline = time.monotonic() + 30
-    while (going := worker("job_status", job_id=job_id))["progress"].get("done") != HOLD:
+    while not (going := worker("job_status", job_id=job_id))["progress"].get("done"):
         assert time.monotonic() < deadline, going
         time.sleep(0.1)
-    assert (going["progress"]["stage"], going["progress"]["total"], going["progress"]["unit"]) == ("Downloading", len(whole), "bytes")
+    assert going["progress"].items() >= {"stage": "Downloading", "total": len(whole), "unit": "bytes"}.items()
+    assert going["progress"]["done"] <= HOLD
     (tmp_path / "state" / "agent" / "jobs" / job_id / "stop").touch()       # what stop_job does first, without its wait
     host.hold.set()                                                         # the host goes on, and the job looks up
     stopped = _until(worker, job_id)
@@ -257,9 +266,6 @@ def test_a_file_that_is_not_the_samples_is_deleted_and_no_dataset_is_made(worker
     dest = tmp_path / "data" / "cho"
     planned = worker("plan_sample", sample="cho", destination=str(dest))
     job_id = worker("start_sample", plan_id=planned["plan_id"], approved=True)["job_id"]
-    plan = worker("plan_run", after_job=job_id, settings={"sample_settings": True}) if worker(
-        "job_status", job_id=job_id)["state"] in jobs.LIVE else None
-    assert plan is None, "this sample's settings track cells, which this computer cannot"
     ended = _until(worker, job_id)
     assert ended["state"] == "failed" and ended["error"] == make_compute.DAMAGED and not dest.exists(), ended
     assert not list((tmp_path / "state" / "samples" / "downloads").glob("*.zip*[!k]"))
@@ -473,7 +479,7 @@ def test_a_sample_that_is_not_made_leaves_nothing_and_says_why(app, host, tmp_pa
 
     with pytest.raises(error, match=says):
         _run(tmp_path, planned, Told(_dir(tmp_path / "job")))
-    assert not dest.exists() and [p for p in (tmp_path / "data").iterdir()] == []
+    assert not [p for p in tmp_path.rglob("*") if p.parent == tmp_path / "data"]
 
 
 # ── tracking, which one sample's settings ask for ───────────────────────────

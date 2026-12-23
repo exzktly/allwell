@@ -507,11 +507,12 @@ def test_the_terms_and_links_are_on_the_card_with_no_tick(qtbot, page):
 def test_a_cancel_heard_while_the_plate_is_drawn_keeps_nothing(page):
     ctrl, *_ = page()
     dest = ctrl.samples_root() / "synthetic"
+    draw = ctrl._preparers()["synthetic"]
     with pytest.raises(demo_data_compute.PrepareCancelled):
-        ctrl._make_synthetic(None, dest, log=lambda _line: None, cancelled=lambda: True)
+        draw(None, dest, log=lambda _line: None, cancelled=lambda: True)
     assert not dest.exists()
     lines = []
-    ctrl._make_synthetic(None, dest, log=lines.append, cancelled=lambda: False)
+    draw(None, dest, log=lines.append, cancelled=lambda: False)
     assert (dest / "demo.json").is_file() and lines == [f"Drew the synthetic plate in {dest}"]
 
 

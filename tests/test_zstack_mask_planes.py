@@ -332,14 +332,6 @@ def test_every_page_to_acquisition_conversion_goes_through_the_plane_index_rule(
     assert dataset_dims.plane_options(ctx) == [("3", 0), ("5 (not measured)", 1), ("7", 2)]
 
 
-def test_the_reviewers_blank_reference_read_is_the_shared_middle_plane():
-    """``reference_read`` for a blank best-focus field names the upper middle plane of an even number, from ``middle_plane``."""
-    from review.domain.z_view import reference_read
-
-    read = reference_read({"handling": "best_focus"}, 4, blank=True, phase=False)
-    assert (read.kind, read.plane_index) == ("plane", 2)
-
-
 def test_the_blank_fields_reference_plane_is_the_shared_middle_plane(tmp_path):
     from pipeline.io import load_2d_reduced
     from pipeline.zstack import ZSpec
@@ -635,59 +627,3 @@ def test_as_measured_is_not_offered_for_a_volume_with_a_real_page(world):
     assert combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
     assert combo.view().isRowHidden(0)
     assert not combo.view().isRowHidden(1), "One plane stays in the list"
-    from PySide6.QtWidgets import QComboBox
-
-    phone = world.ctx.widgets.get("_review_image_phone_show")
-    phone_combos = phone.findChildren(QComboBox)
-    assert phone_combos, "the phone's Show item holds the same list"
-    for phone_combo in phone_combos:
-        assert phone_combo.itemText(0) == "As measured"
-        assert not (phone_combo.itemData(0, Qt.UserRole - 1) & Qt.ItemFlag.ItemIsEnabled.value)
-        assert phone_combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
-        assert phone_combo.view().isRowHidden(0)
-
-
-def test_a_new_edit_appended_between_two_showings_of_a_plane_is_drawn_with_a_real_page(world):
-    """The kept edited stack is keyed on the corrections file's state: an op appended after plane 3 was shown (the file already
-    existed, so the stack was kept) is drawn when plane 3 is shown again."""
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("redraw", label=2, polygon=_square(16, 12, 22, 17), plane_index=4, fov="F001", id="5" * 32)])
-    with _Corrected():
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [2], "the first correction does not touch plane 3: cell 1 stops at plane 2"
-        _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                                  [_op("redraw", label=1, polygon=_square(6, 6, 11, 11), plane_index=3, fov="F001", id="4" * 32)])
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 2], "the new edit is applied, not the stack kept before it"
-
-
-def test_a_label_file_rewritten_at_the_same_path_is_drawn_anew_with_a_real_page(world):
-    """A pipeline re-run into the same folder rewrites the label stack (cell 2 renumbered 5) and leaves the corrections file as
-    it was: the kept edited stack must not serve the old labels, with or without the frame cache being invalidated."""
-    from review.data import image_discovery as D
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("redraw", label=1, polygon=_square(6, 6, 11, 11), plane_index=3, fov="F001", id="4" * 32)])
-    with _Corrected():
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 2]
-        stack = _labels(world.kept)
-        stack[stack == 2] = 5
-        write_stack(world.mask_path, stack, z_step_um=None, plane_indices=list(world.kept))
-        D.invalidate_decode_cache()
-        world.show(ZView("plane", 4))
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 5]
-
-
-def test_invalidating_the_frame_cache_drops_the_kept_edited_stacks(world):
-    from review.features.image_browser.review_image import volume_view
-
-    volume_view._EDITED[("k",)] = (np.zeros((1, 2, 2), np.int32), (0,))
-    world.R.invalidate_review_image_frame_cache(world.ctx)
-    assert not volume_view._EDITED

@@ -21,7 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
-from pipeline.zstack import middle_plane
 from util.z_words import lower_first as _lower_first
 from util.z_words import plane_list, z_step_not_recorded
 
@@ -189,7 +188,7 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     if not planes:
         raise ValueError("No planes are left to read.")
     if handling == "best_focus":
-        return measured_read(ZRead("plane", middle_plane(planes)), kept)
+        return measured_read(ZRead("plane", planes[len(planes) // 2]), kept)
     return measured_read(ZRead(handling, planes=tuple(planes)), kept)
 
 
@@ -339,6 +338,7 @@ def volume_default_plane(z_block: dict | None) -> int | None:
     """The plane a whole-volume dataset opens on (§6.14 rule 1): the middle of the planes the run measured (the upper middle
     when their number is even, as §8 Q46 chooses a blank's), as an acquisition index; ``None`` when the block lists no
     planes, in which case the viewer opens on its first. Never restored from disk: a plane means nothing on another dataset."""
+    from pipeline.zstack import middle_plane
 
     block = z_block or {}
     planes = [int(i) for i in block.get("plane_indices") or ()]

@@ -1581,7 +1581,6 @@ def invalidate_review_image_frame_cache(ctx) -> None:
     ctx.state.review_image.frame_cache = None
     ctx.state.review_image.include_cache.clear()
     ctx.state.review_image.override_version += 1
-    volume_view.clear_edited()
     # The dataset-wide answers kept beside the frame cache (does it hold stacks, which planes do its files hold) are the
     # previous dataset's once the data is swapped. This runs before the on_dataset_loaded hooks, and smFISH's hook reads them
     # before Image Browser's own ``clear_caches`` runs, so they are dropped here, not only there.

@@ -18793,7 +18793,7 @@ its input.
   2-D frame handed plane-addressed edits comes back untouched with a stated problem. A plane is shown by taking its page of the
   edited stack, never by editing the page as a one-page volume, which would drop the other planes `split_check` and the cell's
   existence depend on: a redraw may grow a cell onto a plane it was not on, and an erase that cuts it is refused whichever plane
-  is shown. `volume_view.edit_mask` does that for Segmentation and keeps the edited stack per label file (its path, modification time and size), field, timepoint and corrections-file state, and drops it whenever the frame cache is invalidated
+  is shown. `volume_view.edit_mask` does that for Segmentation and keeps the edited stack per field and per corrections-file state
   (`mask_source.edit_frame_mask(..., plane_indices=)` is the seam). The file is written `format_version: 2` only
   when an operation carries a `plane_index` and `1` otherwise, so a dataset of 2-D images keeps a file an older build reads; a build
   that knows only format 1 refuses a format 2 file as one a newer All-Well wrote. `mask_signature(ctx, well, plane)` returns the

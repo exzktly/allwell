@@ -10,7 +10,6 @@ from collections import OrderedDict
 
 import numpy as np
 
-from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import cell_plane_span, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
@@ -50,18 +49,13 @@ _EDITED: OrderedDict[tuple, tuple[np.ndarray, tuple[int, ...]]] = OrderedDict()
 _EDITED_MAX = 4
 
 
-def clear_edited() -> None:
-    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them)."""
-    _EDITED.clear()
-
-
 def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
     """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.
 
     A plane of a whole volume is the page of the **edited whole stack**: the corrections are applied to every plane
     (``edit_frame_mask`` with the stack and each page's acquisition plane), because whether a redraw may grow a cell onto a plane
     or an erase would split a cell depends on the cell's other planes, and the page alone cannot say. The edited stack is kept
-    per field, per state of the label file (its modification time and size) and per corrections file state, so stepping the Z bar does not apply the corrections again. Anything else (a
+    per field and per corrections file state, so stepping the Z bar does not apply the corrections again. Anything else (a
     projection, a dataset of 2-D images, a stack that does not decode, a plane the stack does not hold) goes through the seam
     as it is."""
     if plane is None or mask_ref is None:
@@ -71,7 +65,7 @@ def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | Non
     signature = mask_signature(ctx, well)
     if signature is None:
         return labels                                  # no corrections file for the well: nothing to apply, nothing to keep
-    key = (getattr(mask_ref, "full_path_str", id(mask_ref)), source_stamp(mask_ref), str(well), str(fov), str(tp), signature)
+    key = (getattr(mask_ref, "full_path_str", id(mask_ref)), str(well), str(fov), str(tp), signature)
     found = _EDITED.get(key)
     if found is None:
         stack = stack_of(mask_ref, source_planes(ctx)[0])

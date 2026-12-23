@@ -156,7 +156,7 @@ def test_corrected_hours_are_said_beside_the_file_names_and_never_taken_for_them
 
 
 def test_wells_whose_earliest_timepoints_differ_are_named(ctx, monkeypatch):
-    real = nd._tables
+    real = nd.read_tables
 
     def later(ctx, wells):
         data = real(ctx, wells)
@@ -164,7 +164,7 @@ def test_wells_whose_earliest_timepoints_differ_are_named(ctx, monkeypatch):
         monkeypatch.setattr(type(data), "timepoints", lambda self, well=None: ["t_a", "t_d"] if well == "B01" else timepoints())
         return data
 
-    monkeypatch.setattr(nd, "_tables", later)
+    monkeypatch.setattr(nd, "read_tables", later)
     first = draw(ctx)["rules"]["first_timepoint"]
     assert first["h"] is None and first["by_well"]["B01"] == 5.0 and first["by_well"]["A01"] == 0.0
 
@@ -429,8 +429,8 @@ def test_what_a_person_saved_on_the_page_is_named_and_changes_nothing(ctx):
     before = copy.deepcopy(st.to_config())
     after, tested = draw(ctx), rare(ctx)
     shared = ["Baseline: t_a", "Moving average over 3 timepoints, centered", "Baseline window of 2 timepoints", "Fixed cohort",
-              "Control: Weak", "Exclude well: B01 (used here, because the request names them)", "Color by", "Split by"]
-    assert after.pop("saved_page_settings_not_applied") == [*shared, "Responding above: 12.0", "Show: violin"]
+              "Control: Weak", "Exclude well: B01 (used here, because the request names them)"]
+    assert after.pop("saved_page_settings_not_applied") == [*shared, "Color by", "Split by", "Responding above: 12.0", "Show: violin"]
     assert tested.pop("saved_page_settings_not_applied") == [*shared, "Responders lower", "Donor"]
     assert (after, tested) == (plain, test)
     assert st.to_config() == before, "a request changed the page"
@@ -578,7 +578,7 @@ def test_a_test_with_too_few_wells_says_it_cannot_decide(ctx):
 
 
 def test_the_direction_is_never_guessed_and_the_answer_says_that_the_other_was_not_tested(ctx):
-    with pytest.raises(Refused, match="needs direction"):
+    with pytest.raises(Refused, match="Name a direction"):
         answer(ctx, "test_nanowells", groups=TWO, control="Untreated", metric="n", timepoint_h=10)
     for direction, other in (("higher", "lower"), ("lower", "higher")):
         said = rare(ctx, direction=direction)["direction_is"]

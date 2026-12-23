@@ -67,13 +67,12 @@ FIELDS: dict[str, dict[str, str]] = {
 WITHHELD = {
     "axis_target": "it chooses which panel the other settings are for. Give those a value for each panel instead, as "
                    '{"1": 10, "2": 12}.',
+    "plotting_observations": "a plot drawn for an agent counts cells. draw_nanowells draws nanowells.",
+    **{f"{page}nw_{picker}": "it belongs to a plot of nanowells, and this one is of cells. draw_nanowells draws nanowells."
+       for page in ("", "agg_") for picker in ("x", "y", "subset", "baseline")},
 }
 #: Controls another row owes: ``{spec id: (row, what an agent is told)}``. Each row empties its own.
 OWED: dict[str, tuple[str, str]] = {
-    "plotting_observations": ("AG26", "a plot drawn for an agent counts cells. draw_nanowells draws nanowells."),
-    **{f"{page}nw_{picker}": ("AG26", "it belongs to a plot of nanowells, and this one is of cells. draw_nanowells draws "
-                                      "nanowells.")
-       for page in ("", "agg_") for picker in ("x", "y", "subset", "baseline")},
     "significance": ("AG27", "it draws the results of a test run on the Statistics page. compare_groups runs one and gives "
                              "its numbers."),
     "significance_label": ("AG27", "it words the brackets of a test run on the Statistics page. compare_groups runs one "

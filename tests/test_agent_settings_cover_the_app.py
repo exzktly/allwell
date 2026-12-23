@@ -27,7 +27,7 @@ pytest.importorskip("PySide6")
 #: Every page of the feature registry: the row that gives an agent its settings, or why no row does.
 PAGES = {
     **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"), "offered"),
-    "Nanowells": "AG26",
+    "Nanowells": "offered by the nanowell requests",
     "Statistics": "AG27",
     "Cell Gating": "AG27",
     "Home": "its settings are its sub-pages'",
@@ -60,7 +60,7 @@ WITHOUT_A_SPEC = {
         ("build_variable_pairing_row", "QComboBox"): "fills in the controls of every sample at once; fc_control_of gives them",
         ("_fill_within", "QCheckBox"): "the same"},
     "review.core.inspector_pages": {("_picker_for", "MultiSelect"): "adopted: a page's timepoints"},
-    "review.core.observation_band": {("build_observation_controls", "unlabelled"): "owed to AG26: a nanowell's Metric"},
+    "review.core.observation_band": {("build_observation_controls", "unlabelled"): "a nanowell's Metric, for a plot that counts nanowells: draw_nanowells takes it"},
     "review.core.population_band": {("build_population_controls", "unlabelled"):
                                     "owed to AG27: which size class counts, a quality filter (qc.set_population)"},
     "review.core.z_bar_view": {("add_phone_show", "unlabelled"): "which plane an image page shows"},
@@ -88,6 +88,9 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
                                  ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
 
 
+_NANOWELLS = "review.features.nanowell."
+
+
 def _offered_or_said() -> set[str]:
     """Every id a page of ``draw_plot`` takes its settings from; what is not offered of them has its reason there."""
     from importlib import import_module
@@ -109,8 +112,19 @@ def _offered_or_said() -> set[str]:
     return {spec.id for spec in specs if spec.valued}
 
 
+def _offered_on_nanowells() -> set[str]:
+    """Every id a nanowell request takes as a setting or by a field, and those it says a reason for withholding."""
+    from review.features.nanowell import _agent_page as asked
+    from review.features.nanowell import controls, display_range_view
+    from review.features.nanowell._layers_controls import colour_spec, layer_spec
+
+    specs = [*controls.SPECS, *(layer_spec(*layer) for layer in asked.tab_layers()), colour_spec(), display_range_view.DISPLAY_RANGE]
+    return {s.id for s in specs if s.valued and any(not asked.absent_from(view, s) for view in asked.KINDS.values())} | {
+        *asked.WITHHELD, asked.EXCLUDED.id}
+
+
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The modules that no roster names: those the six plots take their settings from."""
+    """The modules that no roster names: those the six plots and the nanowell pictures take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
     return {m: ids for m, ids in modules.items() if m not in listed}
 
@@ -121,11 +135,13 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
-    out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]]
-    offered = _offered_or_said()
+    offered, on_nanowells = _offered_or_said(), _offered_on_nanowells()
+    out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]
+           if not (m.startswith(_NANOWELLS) and i in on_nanowells)]
     for module, ids in _covered(modules).items():
         if module != "review.features.agent._settings_extra":      # an agent's own, offered by being there
-            out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in offered)]
+            by = on_nanowells if module.startswith(_NANOWELLS) else offered
+            out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in by)]
     return sorted(out)
 
 
@@ -157,7 +173,16 @@ def test_what_a_page_withholds_or_owes_is_a_control_it_has():
     has = _offered_or_said()
     named = {*pages.WITHHELD, *pages.OWED, *(name for said in pages.FIELDS.values() for name in said)}
     assert named - has == set()
-    assert {row for row, _why in pages.OWED.values()} <= {"AG26", "AG27", "AG28"}
+    assert {row for row, _why in pages.OWED.values()} <= {"AG27", "AG28"}
+
+
+def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
+    from review.features.nanowell import _agent_page as asked
+    from review.features.nanowell import controls
+
+    has = {s.id for s in controls.SPECS} | {"display_range_value"}
+    assert {*asked.WITHHELD, *(name for said in asked.FIELDS.values() for name in said)} - has == set()
+    assert {s.place.section for s in controls.SPECS} >= set().union(*asked.SECTIONS.values()) - {"Layers", "Wells", "Color & split"}
 
 
 def test_every_page_of_the_app_has_an_answer():

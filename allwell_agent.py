@@ -379,6 +379,8 @@ METHODS_HERE: dict[str, Callable | str] = {
     "draw_nanowells": "agent.draw_nanowells",
     "test_nanowells": "agent.test_nanowells",
     "nanowell_image": "agent.nanowell_image",
+    "nanowell_view": "agent.nanowell_view",
+    "save_nanowell_settings": "agent.save_nanowell_settings",
     "nanowell_test_design": _nanowell_test_design,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,

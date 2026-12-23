@@ -7,7 +7,9 @@ names alone, a few hundred words; asked for one it has everything about those.
 
 from __future__ import annotations
 
-from agent.protocol import DrawPlot, Group, ListSettings, Refused, jsonable
+from typing import get_args
+
+from agent.protocol import DrawPlot, Group, ListSettings, NanowellKind, Refused, jsonable
 from review.core.lazy import lazy
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
@@ -20,6 +22,11 @@ _numeric_variables = lazy("review.features.response.controller", "numeric_variab
 
 
 def list_settings(ctx, params: ListSettings) -> dict:
+    if params.kind in get_args(NanowellKind):
+        listed = ctx.features.query("agent.nanowell_settings", ctx, params, default=None)
+        if listed is None:
+            raise Refused("This build of All-Well has no Nanowells page.")
+        return listed
     channels = list(ctx.state.channel.fluor_channels)
     if not channels:
         raise Refused("This dataset has no channel to plot.")
@@ -31,13 +38,7 @@ def list_settings(ctx, params: ListSettings) -> dict:
             force.apply()
             d.page.ready()
         out = {"kind": params.kind, "channel": channel}
-        if params.group is None:
-            out |= {"groups": settings.groups(),
-                    "set_by_a_field": {name: said for name, said in settings.fields.items() if name in settings.every()},
-                    "note": "Ask again with one of these groups for its settings' values, choices, ranges and help."}
-        else:
-            out["settings"] = settings.in_group(params.group, force.defaults)
-        out["settings_in_force"] = force.said()
+        out |= settings.listed(params.group, force.defaults) | {"settings_in_force": force.said()}
     return jsonable(out)
 
 

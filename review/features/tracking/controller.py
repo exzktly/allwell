@@ -1066,7 +1066,7 @@ def _land(ctx, well: str) -> None:
         return
     with swallow(f"re-projecting the mask edits of {well}", level=logging.WARNING):
         _mask_projector.refresh_well(ctx, well, keep_plan=True)
-    editor = ctx.widgets.get_or_none("_tr_editor")             # its inspector may be holding a withdrawn edit's cells back for this landing
+    editor = ctx.widgets.get_or_none("_tr_editor")             # its inspector waited for this landing to read the rows
     if editor is not None and shiboken6.isValid(editor) and getattr(editor, "well", None) == well:
         with swallow(f"refreshing the editor's inspector after the mask edits of {well}", level=logging.WARNING):
             editor.inspectionChanged.emit()

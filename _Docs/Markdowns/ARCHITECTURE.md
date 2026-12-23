@@ -19403,15 +19403,10 @@ holds the one read, `read_frame_rows`, which loads the effective rows of one fie
 (`MaskPlan.measured`) over them, so a reshaped or created cell shows the area it was re-measured at whether or not the row cache has been
 re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A withdrawn edit
 leaves no plan to lay over the row, and until the re-measurement that follows it lands (`controller._reach_every_page` → `_land`) the held
-frame still carries the values the edit projected onto it. So when an operation has been taken out of the window's saved mask edits (an Undo, or a
-discard) and the landing that follows has not come (`controller.mask_landing_pending`, with `rows_version` not yet moved), the feed
-(`InspectorFeed`) holds back every cell the plan does not cover: it reads only while a saved mask edit is left whose plan can cover a cell,
-shows a measurement only for the cells of `FrameRows.reshaped | created`, and shows every other cell, a Merge or Swap pair's missing
-areas (`inspector_compute.READING_VALUE`) and the summary (`Measuring the edited cells…`) as reading; `InspectorFeed.reading()` is true while a
-read is out or such a state is shown. After a plain Redraw, Split or Merge nothing is held back: the held rows plus the plan's neighbour
-overlay are right for every cell, so they show at once. `_land` emits the open editor's `inspectionChanged` to bring the read once the landing is in.
-What was read is dropped when the links are read again, the window's saved edits change, or `dataset.rows_version` moves (the landing
-bumps it), so a read taken on either side of a landing is never kept past it. A measured value is
+frame still carries the values the edit projected onto it, so the feed (`InspectorFeed`) does not read while `controller.mask_landing_pending`
+says a landing is out for the well: it shows the cell as reading, with no measurements, and `_land` emits the open editor's
+`inspectionChanged` to bring the read. What was read is dropped when the links are read again, the window's saved edits change, or
+`dataset.rows_version` moves (the landing bumps it), so a read taken on either side of a landing is never kept past it. A measured value is
 written to the decimals of its column, never of the number (`inspector_compute.decimals_for`, `format_number`): pixel counts,
 summed intensities and spot counts whole, ratios of 0 to 1 and the orientation to three decimals, every other value (a mean, a spread,
 a centroid, a length) to a tenth, so the two centroids of a cell read `11.0` and `430.0` rather than `11` and `430.0`. A value that was

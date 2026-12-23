@@ -329,7 +329,7 @@ def test_what_a_session_did_to_the_files_is_found(folder, capsys):
 
     does["it"] = meddle
     E.run(root, [QUESTIONS["facts"]], 10, 1, None)
-    seen = E.seen_in(root / "runs" / "facts")
+    seen = E.seen_in(root / "sessions" / "facts")
     assert (seen.changed, seen.added, seen.jobs) == (["plate1/kept.csv"], ["plate1/new.csv"], 1)
     assert (root / "datasets" / "plate1" / "kept.csv").read_text() == "raw", "each asking has its own copy"
     assert Q.nothing_written(Q.Seen(Session(), added=["new.csv"])) == "files were changed or made: new.csv"

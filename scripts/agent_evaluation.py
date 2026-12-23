@@ -54,7 +54,7 @@ def files(root: Path) -> dict[str, str]:
 
 def new_run(folder: Path, question: Question) -> Path:
     """An empty folder for one asking. An earlier one is kept, since what it cost still counts."""
-    run = folder / "runs" / question.id
+    run = folder / "sessions" / question.id
     if run.exists():
         run.rename(run.with_name(f"{question.id}.{len(list(run.parent.glob(f'{question.id}.*'))) + 1}"))
     run.mkdir(parents=True)
@@ -87,7 +87,7 @@ def _record(run: Path) -> list[str]:
 
 def spent(folder: Path) -> float:
     """What every session in *folder* cost, one that is going or left no result at the most it can."""
-    return sum(read_session(_record(run)).cost_usd or EACH_USD for run in (folder / "runs").glob("*"))
+    return sum(read_session(_record(run)).cost_usd or EACH_USD for run in (folder / "sessions").glob("*"))
 
 
 def run(folder: Path, questions: list[Question], limit_usd: float, at_once: int, model: str | None) -> None:
@@ -133,7 +133,7 @@ def seen_in(run: Path) -> Seen:
 def check(folder: Path, questions: list[Question]) -> None:
     table = []
     for question in questions:
-        run = folder / "runs" / question.id
+        run = folder / "sessions" / question.id
         if not run.exists():
             table.append((question.id, "not asked", 0, 0.0, []))
             continue

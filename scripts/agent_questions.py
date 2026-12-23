@@ -19,6 +19,8 @@ from datetime import datetime
 from pathlib import Path
 
 from scripts.agent_session import REPO, Call, Session
+from services.subprocess_text import TEXT_UTF8
+from util.json_write import write_json_atomic
 
 # ── the datasets ────────────────────────────────────────────────────────────
 
@@ -74,7 +76,7 @@ def _plate5(folder: Path) -> None:
         [sys.executable, str(REPO / "process_microscopy.py"), "--input_dir", str(folder / "in"), "--output_dir",
          str(folder / "out"), "--nuclear_token", "NIR", "--fluor_tokens", "GFP", "--segmentation_method",
          "classical_threshold", "--filename_schema", "experiment:channel:well:fov:timepoint", "--filename_sep", "_"],
-        capture_output=True, text=True)
+        capture_output=True, **TEXT_UTF8)
     if not list((folder / "out").glob("errors/A02*.txt")) or not (folder / "out" / "measurements_A03.csv.gz").exists():
         sys.exit(f"plate5 was not measured as it should be:\n{ran.stdout[-2000:]}{ran.stderr[-2000:]}")
 
@@ -96,8 +98,8 @@ def _nanowells(folder: Path) -> None:
         cells["nucleus_id"] = range(1, len(cells) + 1)
         cells.to_csv(table, index=False)
     info = json.loads((out / "pipeline_info.json").read_text())
-    (out / "pipeline_info.json").write_text(json.dumps(
-        {**info, **_saved({"Untreated": sorted(CONTROL), "Drug": sorted(DRUG), "Weak": sorted(WEAK)})}))
+    write_json_atomic(out / "pipeline_info.json",
+                      {**info, **_saved({"Untreated": sorted(CONTROL), "Drug": sorted(DRUG), "Weak": sorted(WEAK)})})
     (folder.parent / "ds").rename(folder)
 
 

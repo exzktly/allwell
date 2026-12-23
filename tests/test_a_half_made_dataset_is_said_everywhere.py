@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent.protocol import PlanMergePlates
+from datasets import agent_change
 from datasets.concatenate import concatenate_compute as cc
 from datasets.core.dataset_paths import destination_clash
 from datasets.merge_plates import controls as merge_controls
@@ -111,6 +113,23 @@ def test_review_says_it_too(tmp_path):
     assert len(said) == 2
 
 
+def test_a_load_ends_with_it(tmp_path, monkeypatch):
+    """Through what the loader calls last, with the other reports silent."""
+    from review.core import idle_memory
+    from review.core import load_controller as loads
+
+    for other in ("_report_incomplete_wells", "_report_unusable_fov_labels", "_report_persistence_doc_state"):
+        monkeypatch.setattr(loads, other, lambda _ctx: None)
+    monkeypatch.setattr(idle_memory, "install", lambda _ctx: None)
+    said = []
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(data_dir=tmp_path / "out")), notify=SimpleNamespace(
+        set_status=said.append, toast=lambda text, **_how: None))
+    (tmp_path / "out").mkdir()
+    (tmp_path / ".aw_concat_in_progress").touch()
+    loads._say_loaded(ctx, SimpleNamespace(_set_status=said.append), 2, "plate", False)
+    assert said == ["Loaded 2 well(s) — plate", unfinished_note(tmp_path)]
+
+
 def test_every_tool_that_leaves_a_file_is_named_as_its_page_is():
     from datasets.import_loose.resume import IN_PROGRESS_MARKER as loose
     from datasets.tab import _FEATURES
@@ -185,7 +204,8 @@ def test_merging_two_plates_of_different_pixel_sizes_is_said(tmp_path, sizes, sa
     plan, log = build_plate_merge_plan(one, two, tmp_path / "merged"), []
     merge(plan, log=log.append)
     shown = z_preview(one, two)[2] or ""
-    for text in (plan.scale_warning, "\n".join(log), shown):
+    told = agent_change.plan(PlanMergePlates(str(one), str(two), str(tmp_path / "for_an_agent")))
+    for text in (plan.scale_warning, "\n".join(log), shown, " ".join(told["warnings"])):
         assert (says in text) if says else ("pixel sizes" not in text)
 
 

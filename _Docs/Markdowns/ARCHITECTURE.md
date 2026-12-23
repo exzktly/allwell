@@ -31745,6 +31745,22 @@ help while `qtbot` still holds the app).
    real pytest, serial, under xdist and killed with SIGKILL, and the watch over
    records that change under a stand-in clock.
 
+   A run also **says what it will cost before it starts**. The record's head line
+   carries `workers=N`, and `scripts/run_estimate.py`, called by
+   `scripts/test.sh` before pytest, turns the lane's finished runs into
+   worker-seconds per test (start to the `.results` file's last write) and
+   multiplies by the tests about to run: those of the selected or named files,
+   counted from recorded `.collected` lists, else the whole lane. It prefers
+   runs at the same worker count, adds a line past 45 minutes, says when there
+   is nothing to go on, and never stops a run. On a branch that changes the
+   harness together with feature code, `scripts/change_scope.py
+   --harness-warning` (exit 4) warns at the start of every run that every lane
+   runs whole, and `scripts/preflight.sh` fails unless
+   `ALLWELL_HARNESS_WITH_FEATURE=1`. Harness means what `lane_needed.py` runs a
+   lane whole for; `scripts/`, `tests/`, `.github/`, `.claude/`, documents,
+   `version.py` and `pyproject.toml` are not feature code.
+   `tests/test_runs_state_their_cost_first.py` holds both.
+
    A worker that crashes takes its file down with it ("node down: Not properly
    terminated"), and the controller can then hang at 99 % waiting on it, so a
    crash a serial run survives by luck is a stopped lane here. A crash is not

@@ -589,6 +589,8 @@ import os, signal
 from pathlib import Path
 from agent.job_process import Job
 from datasets import agent_change
+from datasets.subset import apply_raw
+apply_raw.pick_workers = lambda *a: 1       # one well at a time, so that the first to be done is A01
 class Dies(Job):
     def progress(self, **what):
         if what.get("done"):

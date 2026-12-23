@@ -95,7 +95,8 @@ class _Worked:
     def record(self) -> dict:
         """What the plan's id is a digest of."""
         return {"work": "run", "settings": self.spec.to_json()["opts"], "output": str(self.output),
-                "run_on": _target(self.host), "to_run": self.to_run, "kept": self.kept, "replaced": self.replaced,
+                "output_is_really": str(self.output.resolve()), "run_on": _target(self.host), "to_run": self.to_run,
+                "kept": self.kept, "replaced": self.replaced,
                 # The files of a dataset still being made are the conversion's to answer for: it has a plan of its own.
                 "files": {"after": self.after_job} if self.after_job else plans.identities(self.files)}
 
@@ -366,6 +367,18 @@ def _pipeline_script() -> Path:
     return script
 
 
+_OF_ONE = re.compile(r"(?P<about>\w+: )(?P<one>[A-H]\d\d at \S+): (?P<what>.+)", re.DOTALL)
+
+
+def _said_once(warnings: list[str]) -> list[str]:
+    """*warnings* with the ones that say the same of several wells and timepoints made one: a person reads them in a form."""
+    said: dict[tuple, list[str]] = {}
+    for text in warnings:
+        found = _OF_ONE.fullmatch(text)
+        said.setdefault((found["about"], found["what"]) if found else (text, None), []).append(found["one"] if found else "")
+    return [first if what is None else f"{first}{', '.join(ones)}: {what}" for (first, what), ones in said.items()]
+
+
 def _preflight(worked: _Worked) -> None:
     """What the form checks of a run's input before it lets it start, and what this computer lacks for it."""
     opts, method = worked.settled.opts, worked.settled.opts["segmentation_method"]
@@ -373,7 +386,7 @@ def _preflight(worked: _Worked) -> None:
         problems, warnings = nanowell_modules()[1].nanowell_input_report(str(worked.folder), opts)
         if problems:
             raise Refused(" ".join(problems))
-        worked.warnings += warnings
+        worked.warnings += _said_once(warnings)
     if worked.waiting:
         worked.warnings.append("The dataset is still being converted. The run waits for that and starts only if it ends whole; "
                                "everything here is checked again against the real files then.")
@@ -419,9 +432,12 @@ def plan(request: PlanRun) -> dict:
     return _answer(worked)
 
 
+_PLACES = ("output", "output_is_really", "run_on")
+
+
 def _what_changed(was: dict, now: dict) -> str:
     said = plans.settings_changed(was["settings"], now["settings"])
-    said += plans.settings_changed({k: was[k] for k in ("output", "run_on")}, {k: now[k] for k in ("output", "run_on")})
+    said += plans.settings_changed({k: was[k] for k in _PLACES}, {k: now[k] for k in _PLACES})
     said += plans.files_changed(was["files"], now["files"])
     for key, what in (("to_run", "the wells it would run"), ("kept", "the wells it would leave alone"),
                       ("replaced", "the wells whose results it would replace")):
@@ -451,11 +467,13 @@ def start(request: StartRun) -> dict:
                " If this job's process was killed, the remote side may still be working: planning and starting the same run "
                "again finds it and carries on from there. If it is not wanted, the person should look at the host's own "
                "queue (squeue) for it.")
-    return jobs.start(
+    begun = jobs.start(
         "run", dataclasses.asdict(request), writes=worked.output, after=worked.after_job if worked.waiting else None,
         title=f"Analyse {n} well{'' if n == 1 else 's'} of {worked.folder.name}{where}",
         if_it_stops="Wells already measured are whole and are kept. Look at the result and at run_errors for what is missing, "
                     "then call plan_run with the same settings: it keeps the finished wells and runs the rest." + goes_on)
+    # They may be more than the person was shown: a conversion that has ended since has images to say something about.
+    return {**begun, "warnings": worked.warnings}
 
 
 # ── the job ─────────────────────────────────────────────────────────────────
@@ -508,8 +526,10 @@ def _live(line: str) -> str:
 
 
 def _follow(runner: PipelineRunner, job: Job) -> list[str]:
-    """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order."""
-    tracker, reasons, stopping = ProgressTracker(), [], False
+    """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order.
+
+    ``attention`` in the progress names each well that failed or came out short, as soon as the run says so."""
+    tracker, reasons, attention, stopping = ProgressTracker(), [], [], False
     while True:
         if job.stop_asked() and not stopping:
             stopping = True
@@ -534,6 +554,23 @@ def _follow(runner: PipelineRunner, job: Job) -> list[str]:
         for event, what in tracker.parse(value):
             if event == "well_done":
                 job.progress(done=what[0])
+            elif event == "sched" and what[0] in _WAITS_FOR_SLURM:
+                job.progress(stage=_WAITS_FOR_SLURM[what[0]])
+            short = _came_short(event, what)
+            if short and short not in attention:
+                attention.append(short)
+                job.progress(attention=list(attention))
+
+
+#: The two ends of a wait in a cluster's queue, which can last hours in which nothing else is said.
+_WAITS_FOR_SLURM = {"waiting": "Waiting in the cluster's queue", "granted": "Running on the cluster"}
+
+
+def _came_short(event: str, what) -> str | None:
+    """A line of the run that a well failed or was measured only in part, in words."""
+    if event == "well_partial":
+        return f"{what[0]}: {what[1]}"
+    return f"{what[0]} failed" if event == "well_stage" and what[1] == "error" else None
 
 
 def _recorded(output: Path) -> dict | None:
@@ -550,10 +587,18 @@ def _measured(worked: _Worked, before: dict | None) -> dict:
     asked = [*worked.kept, *worked.to_run]
     whole = [w for w in asked if wells.get(w, {}).get("health") == "complete"]
     partial = [w for w in asked if w not in whole and wells.get(w, {}).get("covered_csv")]
-    failed = [w for w in asked if w not in whole and w not in partial] if own else []
+    # Without a record of this run, only what is not there at all is known. What is there may be from an earlier one.
+    there = {canonical_well_label(w) for w in wells_with_output(worked.output, worked.settled.opts["csv_prefix"])} \
+        if own is None and worked.output.is_dir() else set()
+    unjudged = [w for w in asked if w in there]
+    failed = [w for w in asked if w not in whole and w not in partial and w not in unjudged]
     reached = own is not None and not own["ended_early"]
     if own is None:
-        short = "The pipeline left no record of how complete this run was, so it cannot be called complete."
+        short = " ".join([
+            "The pipeline left no record of how complete this run was, so it cannot be called complete.",
+            *([f"Not measured: {', '.join(failed)}."] if failed else []),
+            *([f"Results are there for {', '.join(unjudged)}, but nothing says that they are whole or that this run made "
+               "them."] if unjudged else [])])
     elif partial or failed:
         short = "; ".join([*([f"measured only in part: {', '.join(partial)}"] if partial else []),
                            *([f"not measured: {', '.join(failed)}"] if failed else [])])
@@ -564,5 +609,6 @@ def _measured(worked: _Worked, before: dict | None) -> dict:
         short = None
     return {
         "folder_to_open": str(worked.folder), "wells_measured": whole, "partial_wells": partial, "failed_wells": failed,
+        "wells_not_judged": unjudged,
         "wells_kept": worked.kept, "error_records": own["errors"]["files"] if own else None, "reached_its_end": reached,
         "shortfall": short}

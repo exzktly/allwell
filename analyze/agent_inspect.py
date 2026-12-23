@@ -258,6 +258,10 @@ def _results(out: Path) -> dict:
             "says": "Results are beside these images. Whether they are whole is validate_dataset's question."}
 
 
+#: In place of the page's own words, which send a person to its Convert CZI page: the agent has a tool for it.
+CZI_PROBLEM = "These are Zeiss CZI files, which All-Well analyses only once plan_conversion has made a dataset of them."
+
+
 def _way_on(folder: Path, plan: InputPlan, stopped_by: str | None) -> dict:
     if plan.action == PACKED_CZI:
         return {"tool": "plan_conversion", "source": str(folder),
@@ -286,7 +290,7 @@ def inspect_input(request: InspectInput) -> dict:
         raise Refused(f"There is no folder {folder}." if not folder.exists() else
                       f"{folder} is one file, and not of a kind All-Well converts. Give the folder that holds the images.")
     answer = {"path": str(folder), "is": KINDS[plan.action], "can_be_analysed": False,
-              "problem": None if plan.runnable else plan.message}
+              "problem": None if plan.runnable else CZI_PROBLEM if plan.action == PACKED_CZI else plan.message}
     if plan.action == UNREADABLE:
         return {**answer, "way_on": _way_on(folder, plan, None)}
     answer["holds"] = _files(folder)

@@ -90,6 +90,32 @@ def test_grids_side_by_side_and_below_each_other_keep_their_own_titles(tmp_path)
     assert [u.text for u in got.not_used] == ["A", "HeLa", "D", "U2OS"]
 
 
+def test_a_title_over_a_grid_may_be_the_plates_and_the_answer_names_the_variable(tmp_path):
+    path = workbook(tmp_path / "map.xlsx", Treatment=lambda ws: grid(ws, 1, "Killing assay, plate 1", {"A": ["DMSO", "X"]}))
+    got = read(path)
+    assert list(values(got)) == ["Killing assay, plate 1"] and got.notes[0] == (
+        "What Treatment!A2:C3 shows is called 'Killing assay, plate 1' here, after the title above it, Treatment!A1. That can be a "
+        "title for the whole plate, and the sheet is named 'Treatment'. Ask the person what to call it, and give the answer in "
+        "rename.")
+    named = read(path, rename=[("killing assay, plate 1", " Treatment ")])
+    assert values(named) == {"Treatment": {"DMSO": "A01", "X": "A02"}} and named.sources[0].variable == "Treatment"
+    assert not any("rename" in note for note in named.notes)
+    # The sheet and the title agree, or the sheet's name says nothing: there is nothing to ask.
+    for sheet in ("Dose", "Plate 1"):
+        same = workbook(tmp_path / f"{sheet}.xlsx", **{sheet: lambda ws: grid(ws, 1, "Dose (nM)", {"A": [1, 2]})})
+        assert not any("rename" in note for note in read(same).notes), sheet
+
+
+def test_a_new_name_is_for_a_variable_there_is_and_no_other_has_it(tmp_path):
+    path = workbook(tmp_path / "map.xlsx", Dose=lambda ws: grid(ws, 1, None, {"A": [1, 2]}),
+                    Drug=lambda ws: grid(ws, 1, None, {"A": ["x", "y"]}))
+    assert list(values(read(path, rename=[("Dose", "Drug"), ("Drug", "Dose")]))) == ["Drug", "Dose"], "swapped"
+    for rename, says in (([("Clone", "x")], "no variable 'Clone' to rename"), ([("Dose", " ")], "needs a name"),
+                         ([("Dose", "drug")], "Two variables would be called 'drug'")):
+        with pytest.raises(PlateMapError, match=says):
+            read(path, rename=rename)
+
+
 def test_a_grid_nobody_named_is_said_to_be_nameless(tmp_path):
     def fill(ws):
         grid(ws, 1, None, {"A": ["x", "y"], "B": ["y", "y"]})
@@ -101,6 +127,7 @@ def test_a_grid_nobody_named_is_said_to_be_nameless(tmp_path):
     assert got.notes[:2] == (
         "What Plate 1!A2:C4 shows is not named in the file, so it is called 'Variable' here. Ask the person what it is.",
         "What Plate 1!A6:C8 shows is not named in the file, so it is called 'Variable 2' here. Ask the person what it is.")
+    assert not any("Variable 2" in note for note in read(tmp_path / "map.xlsx", rename=[("Variable 2", "Dose")]).notes)
     # A sheet with two grids names neither.
     two = workbook(tmp_path / "two.xlsx", Dose=lambda ws: (grid(ws, 1, None, {"A": [1, 2]}), grid(ws, 5, None, {"A": [3, 4]})))
     assert list(values(read(two))) == ["Variable", "Variable 2"]

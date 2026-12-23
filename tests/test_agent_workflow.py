@@ -151,7 +151,8 @@ def _save_the_groups(agent, folder: Path, out: Path) -> list[dict]:
 
 
 def _test_for_responders(agent, plate, counts: dict, groups: list[dict], hours: float) -> dict:
-    answer = agent.call("test_nanowells", groups=groups, control=painted.VEHICLE, metric="n", timepoint_h=hours)
+    answer = agent.call("test_nanowells", groups=groups, control=painted.VEHICLE, metric="n", direction="higher",
+                        timepoint_h=hours)
     assert not answer.is_error, answer.text
     drawn = answer.data["drawn"]
     assert len(answer.pictures) == len(drawn["pictures"]) and all(p.startswith(b"\x89PNG") for p in answer.pictures)

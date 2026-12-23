@@ -240,6 +240,8 @@ def test_a_folder_of_czi_files_is_pointed_to_the_conversion(tmp_path):
     got = _ask(tmp_path / "czi")
     assert got["is"] == "Zeiss CZI files" and got["can_be_analysed"] is False and got["holds"]["files"] == {".czi": 2}
     assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path / "czi"))
+    assert got["problem"] == ("These are Zeiss CZI files, which All-Well analyses only once plan_conversion has made a dataset of "
+                              "them.")
     assert "wells" not in got and "results" not in got, "none are known, which is not none"
     one = _ask(tmp_path / "czi" / "one.czi")
     assert one["way_on"]["source"].endswith("one.czi") and one["holds"]["files"] == {".czi": 1}

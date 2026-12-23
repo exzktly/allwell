@@ -87,6 +87,8 @@ def test_the_proposal_can_be_handed_back_as_a_request_and_makes_the_same_groups(
 
 def test_options_reach_the_reader_and_a_refusal_says_what_is_available(plate, tmp_path):
     assert [v["name"] for v in ask(None, plate, sheet="Drug")["proposal"]["variables"]] == ["Drug"]
+    named = ask(None, plate, rename=[{"name": "Drug", "new_name": "Compound"}])
+    assert [v["name"] for v in named["proposal"]["variables"]] == ["Dose", "Compound"] and "Compound" in named["wells"]["A01"]
     assert [v["name"] for v in ask(None, plate, leave_out=["Drug"])["proposal"]["variables"]] == ["Dose"]
     with pytest.raises(P.Refused, match="no sheet 'Plate'") as caught:
         ask(None, plate, sheet="Plate")

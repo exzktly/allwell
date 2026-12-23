@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from review.domain import sample_variables as sv
 from review.domain.plate_map_values import (
@@ -143,17 +143,23 @@ class _Reading:
     entries: dict[str, list[_Entry]] = field(default_factory=dict)
     sources: list[Source] = field(default_factory=list)
     not_used: list[Unused] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
+    #: By variable, what to ask about its name. Settled by naming it.
+    unsure: dict[str, str] = field(default_factory=dict)
 
-    def variable(self, heading: str, where: str, named_by: str) -> tuple[str, str]:
+    def variable(self, heading: str, where: str, named_by: str, or_else: str = "") -> tuple[str, str]:
         """``(name, unit)`` of the variable under *heading*; the same name twice is one variable."""
         name, unit = split_heading(heading)
         if not name:
             taken = {n.casefold() for n in self.entries}
             name = next(n for n in ("Variable", *(f"Variable {i}" for i in range(2, 999))) if n.casefold() not in taken)
-            self.notes.append(f"What {where} shows is not named in the file, so it is called {name!r} here. Ask the person "
-                              "what it is.")
+            or_else = ""
+            self.unsure[name] = (f"What {where} shows is not named in the file, so it is called {name!r} here. Ask the person "
+                                 "what it is.")
         name = next((n for n in self.entries if n.casefold() == name.casefold()), name)
+        if or_else and split_heading(or_else)[0].casefold() != name.casefold():
+            self.unsure[name] = (f"What {where} shows is called {name!r} here, after {named_by}. That can be a title for the whole "
+                                 f"plate, and the sheet is named {or_else!r}. Ask the person what to call it, and give the "
+                                 "answer in rename.")
         self.entries.setdefault(name, [])
         self.sources.append(Source(name, where, named_by))
         return name, unit
@@ -268,7 +274,10 @@ def _read_grids(sheet: Sheet, grids: list[_Grid], reading: _Reading) -> set[tupl
     for grid in grids:
         heading, named_by, at = _title(sheet, grid, used, len(grids) == 1)
         used |= at
-        name, unit = reading.variable(heading, _range(sheet, grid), named_by)
+        # A line above the grid's corner names its values or the plate, and a sheet that is named for them tells the two apart.
+        also = sheet.name if named_by.startswith("the title above") and len(grids) == 1 and not sheet.delimiter \
+            and not _SAYS_NOTHING.fullmatch(sheet.name) else ""
+        name, unit = reading.variable(heading, _range(sheet, grid), named_by, also)
         for r in grid.rows:
             for c in grid.columns:
                 if (r, c) in sheet.cells:
@@ -513,8 +522,10 @@ def _merged_notes(entries: Iterable[_Entry]) -> Iterator[str]:
             yield f"The merged cell {where} ({text!r}) was read as the value of each well it covers: {_some(held, 12)}."
 
 
-def understand(sheets: list[Sheet], *, leave_out: Iterable[str] = (), decimal_mark: str | None = None) -> PlateMap:
-    """What *sheets* say. *leave_out* names variables to ignore, such as a sample number that every well has its own of."""
+def understand(sheets: list[Sheet], *, leave_out: Iterable[str] = (), decimal_mark: str | None = None,
+               rename: Iterable[tuple[str, str]] = ()) -> PlateMap:
+    """What *sheets* say. *leave_out* names variables to ignore, such as a sample number that every well has its own of, and
+    *rename* gives others ``(the name read, the name it gets)``."""
     reading = _Reading()
     for sheet in sheets:
         if sheet.hidden:
@@ -531,13 +542,34 @@ def understand(sheets: list[Sheet], *, leave_out: Iterable[str] = (), decimal_ma
         if name.casefold() not in known:
             raise PlateMapError(f"There is no variable {name!r} to leave out.", list(reading.entries))
         reading.entries.pop(known[name.casefold()], None)
+        reading.unsure.pop(known[name.casefold()], None)
         reading.sources = [s for s in reading.sources if s.variable.casefold() != name.casefold()]
         reading.not_used.append(Unused(known[name.casefold()], "", "was left out as asked"))
+    _rename(reading, list(rename))
     return _assemble(reading, decimal_mark)
 
 
+def _rename(reading: _Reading, rename: list[tuple[str, str]]) -> None:
+    now = {n.casefold(): n for n in reading.entries}
+    to = {}
+    for old, new in rename:
+        if old.casefold() not in now:
+            raise PlateMapError(f"There is no variable {old!r} to rename.", list(reading.entries))
+        if not new.strip():
+            raise PlateMapError(f"{old!r} needs a name to be renamed to.")
+        to[now[old.casefold()]] = new.strip()
+    names = [to.get(n, n) for n in reading.entries]
+    twice = [n for n in names if [m.casefold() for m in names].count(n.casefold()) > 1]
+    if twice:
+        raise PlateMapError(f"Two variables would be called {twice[0]!r}.", list(reading.entries))
+    reading.entries = dict(zip(names, reading.entries.values()))
+    reading.sources = [replace(s, variable=to.get(s.variable, s.variable)) for s in reading.sources]
+    for old in to:
+        reading.unsure.pop(old, None)
+
+
 def _assemble(reading: _Reading, decimal_mark: str | None) -> PlateMap:
-    vset, notes, unreadable, seen = sv.VariableSet(), list(reading.notes), {}, set()
+    vset, notes, unreadable, seen = sv.VariableSet(), list(reading.unsure.values()), {}, set()
     for name, entries in reading.entries.items():
         good = []
         for e in entries:

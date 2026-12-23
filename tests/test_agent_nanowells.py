@@ -81,7 +81,7 @@ def draw(ctx, **asked) -> dict:
 
 def rare(ctx, **asked) -> dict:
     return answer(ctx, "test_nanowells",
-                  **{"groups": TWO, "control": "Untreated", "metric": "n", "timepoint_h": 10, **asked})["drawn"]
+                  **{"groups": TWO, "control": "Untreated", "metric": "n", "direction": "higher", "timepoint_h": 10, **asked})["drawn"]
 
 
 def refused(call, *args, **asked) -> str:
@@ -458,6 +458,21 @@ def test_a_test_with_too_few_wells_says_it_cannot_decide(ctx):
     assert tiny["exceedance"]["p"] is None and tiny["exceedance"]["says"]
 
 
+def test_the_direction_is_never_guessed_and_the_answer_says_that_the_other_was_not_tested(ctx):
+    with pytest.raises(Refused, match="needs direction"):
+        answer(ctx, "test_nanowells", groups=TWO, control="Untreated", metric="n", timepoint_h=10)
+    for direction, other in (("higher", "lower"), ("lower", "higher")):
+        said = rare(ctx, direction=direction)["direction_is"]
+        assert said.startswith(f"Only nanowells {direction} than the control's cutoff were counted. Whether a treatment has more "
+                               f"nanowells that are {other} was not tested")
+
+
+def test_the_design_asks_for_what_only_the_person_can_say():
+    question, = _design(4, [3])["needs_an_answer"]
+    assert (question["settings"], question["options"]) == (["direction"], ["higher", "lower"])
+    assert "tests one direction and says nothing of the other" in question["question"]
+
+
 def test_the_direction_is_the_one_asked_for(ctx):
     got = rare(ctx, direction="lower")
     assert got["direction"] == "lower" and got["treatments"][0]["cutoff"]["value"] == 8
@@ -507,7 +522,7 @@ def test_the_pictures_are_the_whole_figure_in_readable_parts(ctx, monkeypatch, t
     share = 2 if treatments == 2 else 1
     groups = [{"name": "Untreated", "wells": CONTROL[:4 if treatments == 2 else 2]},
               *({"name": f"T{i}", "wells": wells[i * share:(i + 1) * share]} for i in range(treatments))]
-    got = answer(ctx, "test_nanowells", groups=groups, control="Untreated", metric="n", timepoint_h=10)
+    got = answer(ctx, "test_nanowells", groups=groups, control="Untreated", metric="n", direction="higher", timepoint_h=10)
     pictures = [Image.open(io.BytesIO(base64.b64decode(b))) for b in [got["png"], *got["more_png"]]]
     shown = got["drawn"]["pictures"]
     assert [p["picture"] for p in shown] == [*range(1, len(pictures) + 1)]
@@ -541,7 +556,7 @@ def test_a_figure_of_no_values_is_refused_with_the_reason(qtbot, tmp_path):
 
 def test_the_control_is_never_guessed(ctx):
     with pytest.raises(Exception, match="control"):
-        answer(ctx, "test_nanowells", groups=TWO, metric="n", timepoint_h=10)
+        answer(ctx, "test_nanowells", groups=TWO, metric="n", direction="higher", timepoint_h=10)
     assert "Unknown control group 'untreated'" in refused(rare, ctx, control="untreated")
     assert "at least one treatment group" in refused(rare, ctx, groups=[GROUPS[1]])
 

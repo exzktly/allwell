@@ -54,13 +54,16 @@ class Job:
         self._lock = threading.Lock()
         self._progress: dict = {}
         self._written = 0.0
+        self._unwritten = False
         self._looked = 0.0
         self._stop = False
 
     def log(self, line: str) -> None:
         print(line.rstrip("\n"), flush=True)
+        self._catch_up()
 
     def stop_asked(self) -> bool:
+        self._catch_up()
         if not self._stop and time.monotonic() - self._looked >= _EVERY_S:
             self._looked = time.monotonic()
             self._stop = (self._folder / "stop").exists()
@@ -69,11 +72,16 @@ class Job:
     def progress(self, **what) -> None:
         """Change what the status shows: ``done``, ``total`` and ``unit``, and whatever else tells of the work.
 
-        A change within half a second of the last written waits for the next one, and the last of all is written when the
-        job ends."""
+        A change within half a second of the last written is written by whatever the job does next after that: another
+        change, a line of its log, a look at whether it should stop, or its end."""
         with self._lock:
             self._progress.update(what)
-            if time.monotonic() - self._written >= _EVERY_S:
+            self._unwritten = True
+        self._catch_up()
+
+    def _catch_up(self) -> None:
+        with self._lock:
+            if self._unwritten and time.monotonic() - self._written >= _EVERY_S:
                 self._write()
 
     def flush(self) -> None:
@@ -82,7 +90,7 @@ class Job:
                 self._write()
 
     def _write(self) -> None:
-        self._written = time.monotonic()
+        self._written, self._unwritten = time.monotonic(), False
         # Work is not given up because its progress could not be noted.
         try_write_json_atomic(self._folder / "progress.json", {**self._progress, "at": jobs.now()}, what="job progress",
                               durable=False)

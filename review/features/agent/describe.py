@@ -21,11 +21,12 @@ from review.core.channel_state_controller import (
 from review.data.data_loading import get_timepoints_with_rows
 from review.data.metric_labels import METRIC_LABEL_TO_KEY, SMFISH_SPOTS3D_SUFFIX, SMFISH_SUFFIX
 from review.domain.channel_roles import phase_channel
-from review.domain.dataset_name import dataset_display_name
+from review.domain.dataset_name import dataset_display_name, dataset_folder
 from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON
 from review.domain.qc_params import dataset_size_unit, is_nanowell_run
 from review.domain.sample_variables import unassigned_wells, wells_with_value
 from review.domain.size_classes import shape_column_label
+from util.fov import sort_key as fov_sort_key
 
 from ._cutoffs import own_cutoff, starting_cutoff
 
@@ -36,14 +37,15 @@ def describe(ctx, _params=None) -> dict:
     wells = sorted(dataset.well_paths)
     complete, note = _completeness(dataset.pipeline_info or {})
     return {
-        "path": str(dataset.data_dir),
+        "path": str(dataset_folder(dataset.data_dir)),
+        "results": str(dataset.data_dir),
         "name": dataset_display_name(dataset.data_dir),
         "open_in_a_window": open_windows.seen(dataset.data_dir),
         "wells": wells,
         "cells": sum(s.n_rows for s in dataset.summaries.values()),
         "channels": _channels(ctx),
         "timepoints_h": get_timepoints_with_rows(ctx),
-        "fields_per_well": {w: list(dataset.summaries[w].fovs) for w in wells},
+        "fields_per_well": {w: sorted(dataset.summaries[w].fovs, key=fov_sort_key) for w in wells},
         "groups": _groups(ctx, wells),
         "variables": _variables(ctx, wells),
         "gates": _gates(ctx),

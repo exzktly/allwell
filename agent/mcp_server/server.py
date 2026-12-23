@@ -631,6 +631,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
         The wells are the replicates. "verdicts" gives each treatment's verdict in All-Well's words; report it as it is.
         "cannot be decided with these wells" is neither a yes nor a no: there are too few wells, whatever the p-value.
+        So is "too few wells to detect rare responders": nothing was found, and these wells could not have shown it.
         "treatments" holds the counts past the cutoff per well, p, q, the p from relabeling the wells with the lowest it
         could be, the supporting tests and the caveats. The figure comes as several pictures, and save_plot
         keeps them as one figure by its "figure_id". Needs an open nanowell dataset.

@@ -366,8 +366,9 @@ def draw_exceedance(ax, unit) -> None:
 def draw_hc(ax, unit, *, heading: bool = True) -> None:
     """The HC curve over each well's nanowells, most extreme first: control wells (leave-one-out) in the secondary
     ink, treatment wells in their plate colours, a dot at each curve's peak. A treatment well with no curve (HC
-    undefined for it) is named in the title with why, rather than silently missing. *heading* off leaves the test's
-    name and p out of the title, for the page, whose row heading and caption say them."""
+    undefined for it) is named in the title, rather than silently missing: up to three by name, more by their number,
+    because a title of several lines leaves the curves no room. *heading* puts the test's name and p in the title, and
+    each reason a well has no score; the page leaves them to its row heading, its captions and its caveats."""
     _ground, _ink_colour, muted = _inks(ax)
     for w in unit.controls:
         h = unit.hc[w.key]
@@ -380,8 +381,7 @@ def draw_hc(ax, unit, *, heading: bool = True) -> None:
             ax.plot(h.curve_x, h.curve_y, color=colour, linewidth=1.3, gid=f"rare-hc-treated:{w.key}")
             ax.scatter([h.i_star / h.n], [h.value], color=colour, zorder=4, gid=f"rare-hc-istar:{w.key}")
         else:
-            missing.append(f"{w.key.split(':', 1)[-1]} ({h.reason.removeprefix('no HC score: ')})" if h.reason
-                           else w.key.split(":", 1)[-1])
+            missing.append(w.key.split(":", 1)[-1])
     ax.set_xlabel("share of the well's nanowells, most extreme first")
     ax.set_ylabel("excess score")
     perm = unit.hc_perm
@@ -392,8 +392,11 @@ def draw_hc(ax, unit, *, heading: bool = True) -> None:
     else:
         head = "Higher Criticism: no group p"
     sub = f"color: {unit.treatment} wells · grey: control"
-    lines = [*([head] if heading else []), sub,
-             *(textwrap.wrap(f"no HC score: {'; '.join(missing)}", 70) if missing else [])]
+    if heading:
+        lines = [head, sub, *(line for said in rx.unscored_wells(unit) for line in textwrap.wrap(said, 70))]
+    else:
+        named = ", ".join(missing) if len(missing) <= 3 else f"{len(missing)} of {len(unit.treated)} wells"
+        lines = [sub, *([f"no HC score: {named}"] if missing else [])]
     _title(ax, "\n".join(lines))
 
 
@@ -723,7 +726,7 @@ def columns_for(width_in: float) -> int:
     return max(1, min(MAX_COLUMNS, int((usable + _COLUMN_GAP_IN) // (COLUMN_MIN_IN + _COLUMN_GAP_IN))))
 
 
-def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped: str = "") -> float:
+def render_rare_page(fig, result, lines=(), *, lead=(), stamped: str = "") -> float:
     """The Statistics view's figure for the rare-responder tests, **one row per test**, and returns the height in
     inches it needs to hold all of it at the figure's width — the page grows the canvas to that and scrolls, so no
     comparison and no test is ever left off the figure.
@@ -738,7 +741,7 @@ def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped:
     per comparison, captioned with the comparison's name and p (gid ``nw-rare-comparison:<key>:<i>``; the axes'
     ``nw-rare-panel:<key>:<i>``, a shared panel's ``nw-rare-shared:<key>``), as many side
     by side as the width holds (:func:`columns_for`) and the rest wrapping below in the same row. Under the rows: each
-    comparison's caveats (marked ⚠), then *lines* and *note* (gid ``nw-rare-line``). *lead* — a control chosen by its
+    comparison's caveats (marked ⚠), then *lines* (gid ``nw-rare-line``). *lead* — a control chosen by its
     name, nanowells the run's flags left out — is drawn under the groups line instead: the figure scrolls, and what
     qualifies the whole result must not be below the fold.
 
@@ -856,7 +859,7 @@ def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped:
     y += _TEXT_PAD_IN
     caveats = [f"⚠ {rx.comparison_title(result, i).split(':', 1)[0]} ({u.label}): {c}"
                for i, u in enumerate(units) for c in rx.unit_text(result, u)["caveats"]]
-    for item in [*caveats, *lines, *([note] if note else [])]:
+    for item in [*caveats, *lines]:
         for part in _wrapped(fig, [item], content_w):
             _ink(fig.text(content_x, 1 - y / height, part, fontsize=_REPORT_PT, va="top", color=ink, gid="nw-rare-line"))
             y += step

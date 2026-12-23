@@ -8248,7 +8248,11 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   top 1%), against 0 of 240 control nanowells (0.0%) · 3 drug vs 4 control wells.* With 16 wells or fewer the verdict
   also needs the relabeling of the wells to agree, and when it does not, the same line says why (for example
   *cannot be decided with these wells — with 3 + 2 wells … relabeling gives p = 0.1, the lowest 3 + 2 wells allow
-  (1 in 10) … These wells cannot say more: add control wells, or test fewer groups*).
+  (1 in 10) … These wells cannot say more: add control wells, or test fewer groups*). When nothing was found and these
+  wells could not have shown it however strong the effect, the line says that instead of *not detected*: *too few wells
+  to detect rare responders — with 3 control and 2 treated wells no effect, however strong, can be called detected:
+  relabeling the wells gives p no lower than 0.1, and it has to be below 0.05*. The comparisons come in the order of
+  your groups.
 
   Then **one block per test**, each framed and headed by the test's name, whether it decides the verdict, what it
   asks, and every comparison's p. The bar down a block's left edge gives its role: blue for the test that decides,
@@ -8264,8 +8268,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   2. **Higher Criticism — supporting.** Every well's highest excess score on one plot, then one plot per comparison
      of each well's excess score over its nanowells, most extreme first. A well whose most extreme nanowells are all
      past all but a few control values gets **no HC score** — Higher Criticism leaves those out by definition — and
-     is marked so on both plots rather than left out; so does a well of fewer than 10 nanowells, which is too small
-     for Higher Criticism, and its mark says that instead. The group's HC p is then computed from its other wells, and
+     is named on both plots rather than left out; so is a well of fewer than 10 nanowells, which is too small
+     for Higher Criticism. A line under the blocks says which of the two it is. The group's HC p is then computed from its other wells, and
      says so: *p = 0.25 — from D01, D03; D02 has no HC score*. That p is still valid, but it says nothing about the
      unscored well, which is usually the strongest; the exceedance test is the one that counts it.
   3. **Shape test — supporting.** Every well's upper-tail Anderson–Darling score against the control wells, on one
@@ -13941,7 +13945,9 @@ which a treatment can be called *rare responders detected*:
    wells on either side it says *too few wells to test the group*. Wells from every plate are pooled, with a plate
    term in the regression, so the counts may be spread over plates.
 2. **At least one nanowell past the cutoff** in some well of the comparison. With none, the verdict is *not
-   detected* — or *cannot be decided* when the cutoff sits on a tie the treatment piles onto.
+   detected* — or *too few wells to detect rare responders* when these wells could not have given a *detected* at all
+   (the rows marked *none* in the table below, or too few for the regression), or *cannot be decided* when the cutoff
+   sits on a tie the treatment piles onto.
 3. **q < 0.05 after Benjamini–Hochberg across the m treatments tested** (for the same donor), which is raw
    p < 0.05 × rank / m. The regression's p has no floor, so with more than 16 wells any number of treatments can be
    tested; each one added raises the effect a hit needs.
@@ -13993,6 +13999,7 @@ estimate of ρ.
 | q < 0.05, 16 wells or fewer, the relabeling p at its floor and its q ≥ 0.05 | **cannot be decided with these wells** — the wells cannot say more |
 | q < 0.05, 16 wells or fewer, the relabeling q ≥ 0.05 above its floor | **rare responders not detected** — the relabeling did not confirm it |
 | otherwise, or no nanowell in any well past the cutoff | **rare responders not detected** |
+| either of the last two, with wells that could not have given a *detected* however strong the effect | **too few wells to detect rare responders** — with why |
 | no group p (fewer than 3 control or 2 treatment wells for its regression) while nanowells are past the cutoff | **cannot be decided with these wells** — with the wells it needs |
 | no nanowell past a cutoff that sits on a tie the treatment piles onto (below) | **cannot be decided with these wells** — because the control cutoff sits on a tie |
 | Fewer than 2 wells on a side | **too few wells to test the group** |
@@ -14137,6 +14144,7 @@ not run on the Statistics view; the view's report covers the analysis itself.
 | **anti-conservative** | Report, Fisher line | Ignores well-to-well variation; p too small; shown, never used |
 | **uncalibrated; i.i.d. assumption** | Report, Scholz–Stephens line | Textbook test over pooled nanowells; description only |
 | **rare responders detected / not detected** | Headline | The verdict, decided by the exceedance test alone |
+| **too few wells to detect rare responders** | Headline | Nothing was found, and these wells could not have shown it; not a "no" |
 | **too few wells to test the group** | Headline | Fewer than 2 wells on a side; no group-level result |
 | **⚠** | Under the panels | A caveat that limits the verdict |
 | **Review flagged crops**, **Show: Flagged (N)** | Statistics band, crops pop-out | The nanowells past the control cutoff as rows of crops over time, for review by eye |

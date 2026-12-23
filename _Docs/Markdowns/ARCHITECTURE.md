@@ -8004,7 +8004,9 @@ did not (`tests/test_a_capture_keeps_the_font_sizes.py`).
 `plot_style.follows_theme(artist, muted=…)` is the tag (`_aw_theme_ink`, defined
 in `widgets/plot_card.py` because the repaint that honours it is
 `setPlotTheme`'s), and `repaint_theme_ink` applies it over each axes and over the
-figure — a footnote written with `fig.text` belongs to no axes. Data colours are
+figure — a footnote written with `fig.text` belongs to no axes. A title set to the left or the right of an axes is an
+artist of its own, outside `ax.texts`, and is repainted too; so are a tagged line's markers where they were set outright
+in the outgoing ink, as the style pass sets them (`tests/test_a_saved_beeswarm_is_read_on_white.py`). Data colours are
 never tagged: repainting one would substitute the theme's ink for a value the
 plot is using to mean something, which is why the rule is an opt-in tag rather
 than a match on the outgoing colour. It is the mirror of `_aw_no_style_override`
@@ -17253,8 +17255,9 @@ the report as `(gid, text)` lines (`nw-stats-header`, `-omnibus`, `-sample`, `-p
 the timepoint through `summary_compute.timepoint_phrase` — its label with its hours beside it (`at t_a · 5 h`,
 `StatisticsResult.timepoint_h` from `DistributionModel.timepoint_h`), the label alone when the time is unknown or
 the label is the hours (`names_its_hours`) — because the band's Timepoint control names a timepoint by its hours
-alone, and a report naming only the label read as a different timepoint from the one chosen. The Distribution
-panel's title and the Rare responders notes (`_rare_controller.timepoint_hours`) use the same phrase. The renderer wraps
+alone, and a report naming only the label read as a different timepoint from the one chosen. The Rare responders notes
+(`_rare_controller.timepoint_hours`) use the same phrase. The Distribution panel's title says the hours alone
+(`timepoint_short`, *At 5 h*): it is read in a saved picture, where a label such as `t_a` beside them says nothing. The renderer wraps
 them to the figure's width, shrinks the type to at least `REPORT_MIN_PT` before leaving a line out (and counts any
 left out), and draws above them a box and dots per sample with its mean (with its 95% interval on groups), or each
 sample's cumulative curve on a Kolmogorov-Smirnov run, with a bracket and stars over each comparison whose quoted p
@@ -17428,15 +17431,23 @@ a tie hiding the treatment (`rare_design_compute.cutoff_on_tie`); `NOT_DETECTED`
 cutoff; `INSUFFICIENT` without two wells a side); Higher Criticism and
 the upper-tail shape test are supporting evidence that never changes it, so the verdict is not given two
 uncorrected chances. **Every sentence the figure says is built once, from the result's fields,** in
-`rare_export_compute`: `headline` (the verdict, then the counts past the cutoff in each condition and the wells
+`rare_export_compute`: `verdict` (the rule's words, except that a `NOT_DETECTED` from wells that could not have given a
+`DETECTED` however strong the effect is said as `TOO_FEW`, *too few wells to detect rare responders*, with why:
+`cannot_detect` asks `rare_reach_compute.reach` about the group alone, since a correction over more groups only raises
+its q; `Unit.interpretation` and the table's `interpretation` keep the rule's answer, and the exported table has a
+`verdict` column beside it), `headline` (that verdict, then the counts past the cutoff in each condition and the wells
 behind them), `deciding_line`, `supporting_line` (each p marked when it is its permutation floor, and what a
 supporting test finding what the deciding one did not usually means) and `caveats` — the permutation floor at or
 above the FDR, an exceedance regression with no control nanowell past the cutoff (ρ at its bound, so its p is
-effectively nanowell-level, with the floor of a whole-well test beside it), and nanowells beyond Higher
+effectively nanowell-level, with the floor of a whole-well test beside it), each treatment well with no Higher Criticism
+score and why (`unscored_wells`, one sentence a reason; the panel's title only names the wells, or counts more than
+three, because a title of several lines takes the curves' room), and nanowells beyond Higher
 Criticism's reach (HC+ drops p ≤ 1/n, which with a control pool larger than a well are the most extreme ones) —
 gathered by `unit_text`; `report_lines`, the Details report, uses the same test names (`NAME_A/B/C`).
 `_rare_render.render_rare_page` draws **one row per test**, so every plot on it belongs to exactly one test and
-says which. From the top: the groups tested, each with its wells, and the comparisons they make
+says which. The comparisons come in the order the page has the groups in (`RareParams.order`, which `compose` fills; a
+condition it does not name follows by name). The figure points to nothing on the page, because it is also read as a saved
+picture. From the top: the groups tested, each with its wells, and the comparisons they make
 (`rare_export_compute.groups_line`, gid `nw-rare-groups`); each comparison's name
 (`comparison_title`, *Comparison i of n: group vs control*, with *(Donor 2)* after it when split by donor; the
 groups line then lists each donor's control and groups, and `correction_line` says q is corrected within each donor)

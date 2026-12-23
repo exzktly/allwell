@@ -133,6 +133,13 @@ def test_a_rename_moves_the_key_the_value_and_the_single_control():
     }
 
 
+def test_a_rename_keeps_the_group_s_place_in_the_line_order():
+    """The set takes its old place, and an entry left under the new name from the other pooling mode gives way."""
+    ps = PlotState(line_order_rsets=["TREAT", "DMSO", "Vehicle", "Other"])
+    assert ps.rename_member("DMSO", "Vehicle") is True
+    assert ps.line_order_rsets == ["TREAT", "Vehicle", "Other"]
+
+
 def test_a_rename_leaves_a_well_reference_alone():
     """Wells are not renameable, and a group named like one must not drag a
     well reference along with it."""

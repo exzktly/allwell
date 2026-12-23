@@ -20,7 +20,9 @@ pytest.importorskip("PySide6")
 
 from agent.protocol import METHODS, Refused, encode_result, read_params  # noqa: E402
 from review.features.nanowell import _agent_data as nd  # noqa: E402
+from review.features.nanowell import rare_export_compute as rx  # noqa: E402
 from review.features.nanowell import subset_compute as ss  # noqa: E402
+from review.features.nanowell.rare_data_compute import RareParams  # noqa: E402
 from review.features.nanowell.rare_reach_compute import controls_needed, reach  # noqa: E402
 from tests._minimal_shell import load_dataset, minimal_shell  # noqa: E402
 from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset  # noqa: E402
@@ -487,7 +489,7 @@ def test_the_answer_is_the_pages_own(qtbot, plate, monkeypatch):
     for t in got["treatments"]:
         unit = units[t["name"]]
         assert (t["verdict"], t["exceedance"]["p"], t["exceedance"]["q"], t["relabeling"]["p"], t["cutoff"]["value"]) == (
-            unit.interpretation, *(None if v != v else v for v in (unit.primary.p, unit.q["exceedance"])),
+            rx.verdict(unit, RareParams()), *(None if v != v else v for v in (unit.primary.p, unit.q["exceedance"])),
             unit.primary.perm and unit.primary.perm.p, unit.thresholds["all"])
     assert got["treatments"][0]["relabeling"]["p"] and got["treatments"][1]["relabeling"]["p"] is None
     # Beside a second treatment, three wells alone are no longer enough: 1 in 35 twice over is above 0.05.

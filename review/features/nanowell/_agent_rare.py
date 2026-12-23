@@ -48,7 +48,7 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
     pictures, shows = _pictures(fig, params.dpi)
     drawn = {
         "kind": "Nanowells, Statistics, Rare responders", "deciding_test": "Exceedance test",
-        "verdicts": [{"treatment": unit.treatment, "verdict": unit.interpretation} for unit in result.units],
+        "verdicts": [{"treatment": unit.treatment, "verdict": rx.verdict(unit, result.prepared.params)} for unit in result.units],
         "metric": params.metric, "metric_is": result.prepared.value_label, "channel": channel,
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
         "direction": result.prepared.params.direction, "control": result.prepared.params.control,
@@ -159,7 +159,7 @@ def _treatment(result, unit) -> dict:
                 **dict.fromkeys((w.key for w in unit.controls), unit.control_name)}
     return {
         "name": unit.treatment, "against": unit.control_name, "donor": unit.family or None,
-        "verdict": unit.interpretation, "says": rx.unit_text(result, unit)["headline"],
+        "verdict": rx.verdict(unit, params), "says": rx.unit_text(result, unit)["headline"],
         "wells": {"treatment": len(unit.treated), "control": len(unit.controls)},
         "could_be_detected": _reach(result, unit),
         "cutoff": {"value": unit.sign * unit.thresholds["all"] if unit.thresholds else None,

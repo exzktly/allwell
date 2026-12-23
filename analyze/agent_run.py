@@ -36,6 +36,7 @@ from agent import app_jobs, jobs, links, open_windows, plans, samples
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, RunSettings, StartRun, need, read_params
 from agent.unfinished import refuse_unfinished_copy, unfinished_addition
+from analyze import tracking_hook
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
 from analyze.agent_run_settings import GRID, SAID, Dataset, Settled, by_origin, settle
 from analyze.nanowell_hook import nanowell_modules
@@ -288,8 +289,7 @@ def _promised_record(makes: dict) -> dict:
     record, pixel = new_record(), makes["pixel_size_um"]
     for token in makes["timepoints"]:
         record["timepoints"][token] = {**new_timepoint(), "pixel_size_um": {"x": pixel, "y": pixel},
-                                       "z_planes": makes["z_planes"], "z_step_um": makes.get("z_step_um"),
-                                       "z_import": "kept" if makes["z_planes"] > 1 else None}
+                                       "z_planes": makes["z_planes"], "z_step_um": makes.get("z_step_um")}
     return record
 
 
@@ -398,9 +398,7 @@ def _tracking_python(worked: _Worked) -> str:
     """What links cells on this computer, for a run here that tracks them, which is only a sample's own settings."""
     if worked.host is not None or not worked.settled.opts.get("track"):
         return ""
-    from analyze.tracking_local import saved_python     # it is there only in a build that can track
-
-    return saved_python()
+    return tracking_hook.tracking_python()
 
 
 def _preflight(worked: _Worked) -> None:

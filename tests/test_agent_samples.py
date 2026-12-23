@@ -14,6 +14,7 @@ import http.server
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 import zipfile
@@ -25,7 +26,7 @@ from agent import jobs, links, plans
 from agent import protocol as P
 from agent.job_process import Failed, Job, Stopped
 from agent.persons_files import APP_FOLDER_ENV
-from analyze import agent_run, agent_run_settings
+from analyze import agent_run, agent_run_settings, tracking_hook
 from datasets import agent_sample as A
 from datasets.demo_data import catalogue, make_compute
 from datasets.demo_data.check_compute import check_result, write_answer_key
@@ -170,7 +171,7 @@ def test_a_sample_is_made_and_a_run_that_waits_for_it_finds_every_nucleus(worker
     """Planned as the page suggests it, on the promise alone, and then held to the page's own check of the results."""
     dest = tmp_path / "data" / "synthetic"
     planned = worker("plan_sample", sample="synthetic", destination=str(dest))
-    assert planned["download"] is None and planned["terms"] is None and planned["disk_needed"]["download_bytes"] == 0
+    assert "track" not in planned["next"] and planned["download"] is None and planned["terms"] is None and planned["disk_needed"]["download_bytes"] == 0
     assert planned["makes"] == {"wells": ["A01", "A02", "B01", "B02"], "fields": 8, "channels": ["DAPI", "GFP"], "timepoints": 2,
                                 "z_planes": 5}
     assert planned["folders"]["writes"] == [str(dest)] and not dest.exists(), "nothing is unpacked beside one that is drawn"
@@ -220,6 +221,7 @@ def test_a_download_is_stopped_and_carried_on_from_what_had_arrived(worker, host
     assert planned["download"] == {
         "host": host.address, "address": f"http://{host.address}/Fluo-N3DH-CHO.zip", "from": "Cell Tracking Challenge",
         "bytes": len(whole), "bytes_already_here": 0, "kept_in": str(downloads)}
+    assert "They track cells" in planned["next"]
     assert planned["terms"] == catalogue.CHO_TERMS and planned["credit"] == catalogue.CHO_ATTRIBUTION
     assert planned["disk_needed"]["download_bytes"] == len(whole) + len(whole) // 10
     assert planned["folders"]["writes"] == [str(dest), str(dest.parent)] and host.asked == [], "a plan asks the host for nothing"
@@ -302,6 +304,8 @@ def test_every_sample_of_the_catalogue_is_what_it_promises(app, host, tmp_path, 
 @pytest.mark.parametrize("sample_id", [s.id for s in catalogue.CATALOGUE])
 def test_the_samples_own_settings_are_those_the_page_puts_on_the_form(app, host, tmp_path, qtbot, monkeypatch, sample_id):
     """The page's own hand-off fills a real Analyze form; the agent's run has what that form then collects."""
+    if sample_id == "cho":
+        pytest.importorskip("analyze.tracking_section")     # its settings track cells
     dest = tmp_path / "data" / sample_id
     planned = A.plan(P.PlanSample(sample_id, str(dest)))
     makes = A._checked(P.StartSample(planned["plan_id"])).makes()
@@ -316,7 +320,8 @@ def test_the_samples_own_settings_are_those_the_page_puts_on_the_form(app, host,
     promised = agent_run_settings.settle(P.RunSettings(sample_settings=True), agent_run._promised(makes), str(dest))
     assert promised.opts == collected
     origins = agent_run_settings.by_origin(settled, data, remote=False)
-    assert set(origins["from_the_sample"]) >= {"segmentation_method", "nuclear_token", "fluor_tokens", "z_handling", "background"}
+    assert set(origins["from_the_sample"]) >= {"segmentation_method", "nuclear_token", "fluor_tokens", "z_handling", "background",
+                                               "auto_threshold", "run_check"}
     assert set(origins["from_the_sample"]) <= set(catalogue.entry(sample_id).preset["execution_options"]) | {"auto_threshold", "run_check"}
 
 
@@ -327,6 +332,7 @@ def _data(**what) -> agent_run_settings.Dataset:
 
 
 def test_a_samples_settings_go_with_wells_and_with_nothing_else():
+    pytest.importorskip("analyze.tracking_section")
     data = _data(sample="cho", z_step_um=1.0)
     some = agent_run_settings.settle(P.RunSettings(sample_settings=True, wells=["A02"]), data, "/d")
     assert some.opts["only_wells"] == ["A02"] and some.origin["only_wells"] == "said" and some.opts["track"] == "greedy"
@@ -346,6 +352,16 @@ def test_a_setting_a_later_sample_has_and_the_run_would_drop_is_refused_by_name(
     monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
     with pytest.raises(P.Refused, match="z_plane_index 2 would not be in force"):
         agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
+
+
+def test_a_later_samples_choices_reach_the_run(monkeypatch):
+    """The three no sample of today makes, each the other way round from the form's default."""
+    pytest.importorskip("analyze.tracking_section")
+    later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(
+        nuclear_token="nuc", fluor_tokens=["nuc"], no_auto_threshold=True, no_run_check=True, track="greedy", track_no_drift=True))
+    monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
+    opts = agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d").opts
+    assert (opts["auto_threshold"], opts["run_check"], opts["track"], opts["track_no_drift"]) == (False, False, "greedy", True)
 
 
 def test_a_sample_added_to_the_catalogue_is_there_by_itself(app, tmp_path, monkeypatch):
@@ -430,7 +446,7 @@ def test_a_disk_without_room_is_refused_before_anything_is_asked_for(app, host, 
             A.plan(P.PlanSample("bbbc050", str(tmp_path / "new")))
 
 
-def test_a_folder_a_killed_job_left_is_named_and_left_as_it_is(app, host, tmp_path):
+def test_a_folder_a_killed_job_left_is_named_and_left_as_it_is(app, host, tmp_path, monkeypatch):
     dest = tmp_path / "data" / "cho"
     planned = A.plan(P.PlanSample("cho", str(dest)))
     job = _dir(jobs.jobs_dir() / "sample-1")
@@ -441,6 +457,16 @@ def test_a_folder_a_killed_job_left_is_named_and_left_as_it_is(app, host, tmp_pa
         with pytest.raises(P.Refused, match="holds what job sample-1 left when it was ended in the middle"):
             ask()
     assert _tree(dest) == {"in/A01.zip": b"half"} and jobs.every() == ["sample-1"]
+    with monkeypatch.context() as now:
+        # A job that ended well left a dataset, so what is there now is somebody's own.
+        now.setattr(jobs, "state", lambda _job_id: jobs.DONE)
+        with pytest.raises(P.Refused, match="already holds files"):
+            A.plan(P.PlanSample("cho", str(dest)))
+        # One that is at work is at work, and has not left anything.
+        now.setattr(jobs, "writing_in", lambda _folder: "sample-1")
+        for ask in (lambda: A.plan(P.PlanSample("cho", str(dest))), lambda: A.start(P.StartSample(planned["plan_id"], approved=True))):
+            with pytest.raises(P.Refused, match="Job sample-1 is already writing to that folder"):
+                ask()
     # What another folder holds is not that job's.
     (_dir(tmp_path / "data" / "mine") / "a").write_text("")
     with pytest.raises(P.Refused, match="already holds files"):
@@ -491,15 +517,16 @@ def test_a_sample_that_is_not_made_leaves_nothing_and_says_why(app, host, tmp_pa
 
 def _tracked(tmp_path, monkeypatch, python="", run_on=agent_run.HERE):
     """The plan of a run on CHO with its own settings, on a computer whose tracking is *python*."""
-    from analyze import tracking_local
-
-    monkeypatch.setattr(tracking_local, "saved_python", lambda: python)
+    pytest.importorskip("analyze.tracking_section")
+    monkeypatch.setattr(tracking_hook, "tracking_python", lambda: python)
     monkeypatch.setattr(agent_run, "load_remotes", lambda: {"hpc": RemoteHost(name="hpc", ssh_alias="login")})
     return P.PlanRun(str(tmp_path / "data" / "cho"), settings=P.RunSettings(sample_settings=True), run_on=run_on)
 
 
 def test_a_sample_that_tracks_is_not_run_here_without_tracking(app, host, tmp_path, monkeypatch):
     _run(tmp_path, A.plan(P.PlanSample("cho", str(tmp_path / "data" / "cho"))))
+    # A run on a host is planned without a look at this computer's own.
+    assert agent_run._tracking_python(agent_run._work_out(_tracked(tmp_path, monkeypatch, "/here", run_on="hpc"))) == ""
     with pytest.raises(P.Refused, match="Cell tracking cannot start: .*Only the person can do that, in All-Well"):
         agent_run.plan(_tracked(tmp_path, monkeypatch))
     assert agent_run.plan(_tracked(tmp_path, monkeypatch, run_on="hpc"))["settings"]["from_the_sample"]["track"] == "greedy"
@@ -524,3 +551,15 @@ def test_a_sample_that_tracks_is_not_run_here_without_tracking(app, host, tmp_pa
         agent_run.run(dataclasses.asdict(P.StartRun(planned["plan_id"], request.path, settings=request.settings, run_on=request.run_on,
                                                     approved=True)), Job(_dir(tmp_path / "job")))
     assert given["local_track_python"] == str(python)
+
+
+def test_this_computers_tracking_python_is_the_persons_own(monkeypatch):
+    """What the Analyze form reads, and nothing in a build without the feature, whether its profile or its files leave it out."""
+    local = pytest.importorskip("analyze.tracking_local")
+    monkeypatch.setattr(local, "saved_python", lambda: "/opt/tracking/python")
+    assert tracking_hook.tracking_python() == "/opt/tracking/python"
+    with monkeypatch.context() as thin:
+        thin.setattr(tracking_hook, "tracking_in_build", lambda: False)
+        assert tracking_hook.tracking_python() == ""
+    monkeypatch.setitem(sys.modules, "analyze.tracking_local", None)
+    assert tracking_hook.tracking_python() == ""

@@ -28279,7 +28279,8 @@ the page's (`datasets/demo_data/make_compute.py`), so a sample added to the cata
   a refusal by name (`agent_run_settings._as_the_sample`); `tests/test_agent_samples.py` compares the options with those of a
   real form the page has filled. The answer lists them under `from_the_sample`. Which sample a folder is comes from its
   `demo.json`, or from the job's promise (`SampleEntry.holds`) when a run is planned with `after_job`. CHO's preset tracks cells: on this
-  computer that needs the person's own tracking set-up, which the plan checks and the run hands to `PipelineRunner`.
+  computer that needs the person's own tracking set-up (read through `analyze/tracking_hook.py`), which the plan checks and the
+  run hands to `PipelineRunner`. A sample's file names are read by All-Well's own layout, which one channel alone does not show.
 - **Not offered:** deleting a sample and the page's check of a run against the answer key. No recipe can hold a sample, or a run with
   `sample_settings`: a recipe is for other files, which those settings do not fit.
 

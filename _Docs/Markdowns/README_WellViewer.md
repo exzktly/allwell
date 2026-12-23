@@ -11126,8 +11126,8 @@ Each card says what state the sample is in (**Not downloaded**, **Not made yet**
   (**Offline**), the download was damaged, or there is not enough space, with how much is needed and where.
 
 Only one sample is downloaded or prepared at a time; the other cards say so until it finishes. A sample whose
-suggested settings track cells says on its card, before anything runs, when tracking is not set up on this computer
-(Analyze ▸ Track cells), because Analyze refuses a tracked run it cannot do.
+suggested settings track cells says on its card, before anything runs, when tracking is not set up on this computer,
+because Analyze refuses a tracked run it cannot do.
 
 **After the run**, come back to the page: a sample with known answers (the synthetic plate) says whether the run
 found them — *Diagnostic passed: 64 of 64 nuclei found.* — or what it missed, and a run that did not finish, or was

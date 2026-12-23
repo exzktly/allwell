@@ -35,6 +35,13 @@ def note(journal: Path, text: str) -> int:
     return sum(line.startswith("start ") for line in journal.read_text(encoding="utf-8").splitlines())
 
 
+def greeting(version: str, params: list | None) -> str:
+    """A hello of this protocol's version from an app that knows *params*."""
+    hello = json.loads(protocol.hello(version, METHODS))
+    hello["hello"]["params"] = params
+    return json.dumps(hello) + "\n"
+
+
 def greet(how: str) -> None:
     if how == "silent":
         time.sleep(60)
@@ -44,6 +51,14 @@ def greet(how: str) -> None:
         say("Traceback (most recent call last):\n")
     elif how == "other-protocol":
         say(json.dumps({"hello": {"protocol": PROTOCOL_VERSION + 6, "app_version": "0", "methods": []}}) + "\n")
+    elif how == "older-protocol":
+        say(json.dumps({"hello": {"protocol": PROTOCOL_VERSION - 1, "app_version": "0", "methods": []}}) + "\n")
+    elif how == "knows-less":
+        say(greeting("1.0.0", [n for n in protocol.param_names() if n not in ("start_run", "draw_plot.groups.wells")]))
+    elif how == "knows-more":
+        say(greeting("20.0.0", [*protocol.param_names(), "draw_plot.colour", "zoom"]))
+    elif how == "says-no-params":
+        say(greeting("0.9.0", None))
     elif how == "no-hello":
         say(json.dumps({"id": 1, "ok": True, "result": {}}) + "\n")
     elif how == "few":

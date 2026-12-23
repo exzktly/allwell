@@ -25,6 +25,8 @@ import typing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+#: Raised when a param becomes required, goes, or changes its meaning. One that is added needs nothing: the hello carries
+#: every name (:func:`param_names`), and a server that sends one the app does not know says so instead of starting.
 PROTOCOL_VERSION = 1
 
 #: The caller can fix it: a name that does not exist, too few replicates, a folder that is no dataset.
@@ -729,6 +731,29 @@ def encode_error(id: int, kind: str, message: str, available: list | None = None
     return _line({"id": id, "ok": False, "error": error})
 
 
+def _names_in(hint, where: str) -> list[str]:
+    if dataclasses.is_dataclass(hint):
+        out = []
+        for name, inner in typing.get_type_hints(hint).items():
+            out += [f"{where}.{name}", *_names_in(inner, f"{where}.{name}")]
+        return out
+    return [name for inner in typing.get_args(hint) if not isinstance(inner, str) for name in _names_in(inner, where)]
+
+
+def param_names() -> list[str]:
+    """Every method and every name its params have, nested ones too: ``draw_plot``, ``draw_plot.groups.wells``."""
+    return sorted(name for method, cls in METHODS.items() for name in (method, *_names_in(cls, method)))
+
+
+def not_known_to(theirs) -> list[str]:
+    """What this side could send that a worker whose hello said *theirs* would refuse."""
+    return sorted(set(param_names()) - set(theirs if isinstance(theirs, list) else ()))
+
+
 def hello(app_version: str, methods) -> str:
-    """The worker's first line: what it speaks and which methods this build answers."""
-    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods)}})
+    """The worker's first line: what it speaks, which methods this build answers, and every name this version knows.
+
+    The last two differ on purpose. A build without the Nanowells page knows ``draw_nanowells`` and does not answer it;
+    an older app does not know it."""
+    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods),
+                            "params": param_names()}})

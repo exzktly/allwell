@@ -44,6 +44,8 @@ from util.state_dir import gui_state_dir
 
 REPO = Path(__file__).resolve().parents[1]
 JOBS_SUBDIR = "jobs"
+#: The launcher's word for a job's process, in the packaged app.
+FROZEN_SENTINEL = "--run-agent-job"
 
 STARTING, RUNNING, STOPPING = "starting", "running", "stopping"
 DONE, FAILED, STOPPED, DIED = "done", "failed", "stopped", "died"
@@ -135,6 +137,13 @@ def start(kind: str, instructions: dict, *, title: str, writes: Path, if_it_stop
     return status(job_id)
 
 
+def job_command(folder: Path) -> list[str]:
+    """What runs a job. In the packaged app ``sys.executable`` is the app and no Python, and ``-m`` would open its window."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, FROZEN_SENTINEL, str(folder)]
+    return [sys.executable, "-u", "-m", "agent.job_process", str(folder)]
+
+
 def _launch(folder: Path) -> subprocess.Popen:
     """The job's process: outside this worker's group, holding none of its pipes, its output in the job's log."""
     kwargs: dict = {}
@@ -144,7 +153,7 @@ def _launch(folder: Path) -> subprocess.Popen:
         kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                                    | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     with open(folder / "log.txt", "ab") as log:
-        process = subprocess.Popen([sys.executable, "-u", "-m", "agent.job_process", str(folder)], cwd=REPO,
+        process = subprocess.Popen(job_command(folder), cwd=REPO,
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, **kwargs)
     _started.append(process)
     return process

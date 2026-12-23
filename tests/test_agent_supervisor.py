@@ -86,7 +86,15 @@ def test_the_hello_says_what_the_worker_answers(tmp_path):
     ("silent", "it was stopped for taking longer than 2 s"),
     ("exit", "it stopped (exit code 4)"),
     ("garbage", "it wrote something that is not a reply: 'Traceback (most recent call last):'"),
-    ("other-protocol", "it speaks protocol 7 and this server speaks 1"),
+    ("other-protocol", "it is All-Well 0, which is newer than this server: it speaks protocol 7 and this server speaks 1. "
+                       "Install the server, or the extension, that came with 0"),
+    ("older-protocol", "it is All-Well 0, which is older than this server: it speaks protocol 0 and this server speaks 1. "
+                       "Install the newest All-Well"),
+    ("knows-less", "it is All-Well 1.0.0, which is older than this server: it does not know draw_plot.groups.wells, "
+                   "start_run. Install the newest All-Well, or use the server that came with 1.0.0."),
+    ("says-no-params", "it is All-Well 0.9.0, which is older than this server: it does not know compare_groups, "
+                       "compare_groups.channel, compare_groups.groups, compare_groups.groups.name, "
+                       "compare_groups.groups.wells and more. Install"),
     ("no-hello", "it did not say hello first"),
 ])
 def test_a_worker_that_does_not_greet_is_ended_and_reported(tmp_path, how, said):
@@ -98,6 +106,13 @@ def test_a_worker_that_does_not_greet_is_ended_and_reported(tmp_path, how, said)
         assert gone(rig.pids[0])
 
     run(tmp_path, scenario, hello=how, hello_limit_s=2 if how == "silent" else 20)
+
+
+def test_an_app_that_knows_more_than_the_server_is_used(tmp_path):
+    async def scenario(rig):
+        assert (await rig.worker.start()).app_version == "20.0.0"
+
+    run(tmp_path, scenario, hello="knows-more")
 
 
 def test_a_python_that_is_not_there_is_reported(tmp_path):

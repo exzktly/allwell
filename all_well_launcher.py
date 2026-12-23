@@ -23,6 +23,9 @@ This launcher ensures:
     identity audit (``python -m pipeline.nanowell_identity`` from source),
     and ``--run-square-calibration`` to the central square's threshold
     calibration (``python -m pipeline.nanowell_square_calibration``).
+    ``--run-agent-worker`` is the worker an AI agent's MCP server starts
+    (``python allwell_agent.py``), and ``--run-agent-job`` the process that
+    worker starts for a conversion or a run (``python -m agent.job_process``).
 
 When running from source (not bundled), sys._MEIPASS is not set, so
 modules are loaded from the repository root instead.
@@ -169,6 +172,22 @@ def _apply_baked_theme() -> None:
         os.environ.setdefault("ALLWELL_BUILD_THEME", name)
 
 
+def _run_agent_side(run) -> None:
+    """End this process with what *run* returned, or with 1 and a traceback in the log.
+
+    On Windows an exception that leaves a windowed build opens a message box and
+    waits for a click. Nobody is at the screen for an agent's process, so it
+    would neither end nor answer.
+    """
+    try:
+        code = run()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        code = 1
+    sys.exit(code)
+
+
 def _dispatch() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--run-pipeline":
         # Strip the sentinel so process_microscopy's argparse sees
@@ -271,6 +290,35 @@ def _dispatch() -> None:
         ensure_std_streams()
         from pipeline.nanowell_square_calibration import main as calibration_main
         sys.exit(calibration_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--run-agent-worker":
+        # The headless worker an AI agent works through (``python
+        # allwell_agent.py`` from source), which the MCP server starts
+        # (``agent.mcp_server.installed``). No ``ensure_std_streams`` here:
+        # standard output carries the protocol, and ``claim_streams`` takes
+        # both descriptors before anything can print to them.
+        _apply_baked_theme()
+
+        def worker():
+            from allwell_agent import main as worker_main
+            return worker_main()
+
+        _run_agent_side(worker)
+    if len(sys.argv) > 2 and sys.argv[1] == "--run-agent-job":
+        # One of that worker's jobs, a conversion or a run (``python -m
+        # agent.job_process <folder>`` from source; ``agent.jobs.job_command``
+        # builds both). Its output is the job's log, read while it runs, so a
+        # line is written when it ends and not when a buffer fills.
+        from util.frozen_io import ensure_std_streams
+        ensure_std_streams()
+
+        def job():
+            for stream in (sys.stdout, sys.stderr):
+                if stream is not None:
+                    stream.reconfigure(line_buffering=True)
+            from agent import job_process
+            return job_process.main(Path(sys.argv[2]))
+
+        _run_agent_side(job)
     _apply_baked_theme()
     from allwell import main
     main()

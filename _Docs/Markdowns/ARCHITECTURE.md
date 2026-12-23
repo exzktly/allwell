@@ -1811,7 +1811,7 @@ allwell/
 │                                  one JSON line per request (Saved Plots → *The agent worker*)
 ├── all_well_launcher.py         ← the module PyInstaller boots + the --run-pipeline / --run-zipper
 │                                  / --run-bootstrap / --run-report / --run-nanowell-preview / --run-identity
-│                                  / --run-square-calibration dispatch. A helper the *app* spawns is not an entry
+│                                  / --run-square-calibration / --run-agent-worker / --run-agent-job dispatch. A helper the *app* spawns is not an entry
 │                                  point in this sense and does not belong here — it lives in the package
 │                                  whose work it does (see pipeline/well_plate_zipper.py below)
 │
@@ -1834,7 +1834,9 @@ allwell/
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
-│                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
+│                                  (requirements-agent.txt): tools, allowed folders, worker supervision, finding the
+│                                  installed app (§6c)
+│   └── mcpb/                   ← what scripts/build_mcpb.py adds to it for Claude Desktop's extension (§6c)
 ├── analyze/                     ← Analyze pane: the form, the run controls, the live log.
 │   │                              Every module but `remote_dialog`, `well_scope` and `slurm_job_view` is a mixin of the one
 │   │                              `AnalyzeTab`; the split answers the line budgets in
@@ -5126,7 +5128,11 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   with the exception's type and message, its traceback goes to standard error, and the worker goes on.
 - **The streams.** `claim_streams` keeps the real input and output for the protocol before the app is imported, points
   descriptor 1 at standard error and descriptor 0 at nothing: a print from Python or C++ cannot land in a reply, and a
-  program the app starts cannot swallow a request.
+  program the app starts cannot swallow a request. It works on the descriptors, because a windowed build on Windows has no
+  `sys.stdin` or `sys.stdout` though the client's pipes are there; Python's streams are then rebuilt
+  (`util.frozen_io.ensure_std_streams`), and Windows' own standard handles are pointed the same way (`_tell_windows`),
+  because those are what a program started there inherits. Started with no input or output it says what it is and exits with 2.
+- **In the packaged app** the worker is `AllWell --run-agent-worker` (§6.3).
 - **Finishing a load.** The loop blocks on its input, so Qt's event loop does not run between requests, and
   `_load_path` returns while a gating pass it started is still on its thread: the rows are ungated and every plot is held
   (`core/plot_hold.py`) until that thread's last signal is delivered. `settle` (`review/core/headless_session.py`) runs the event loop until
@@ -21369,6 +21375,12 @@ own. The repair covers `sys.stdout` / `sys.stderr` only, so the bootstrap's
 log tee wraps that pair rather than the dunder pair, which stays None for the
 life of the process (`tests/test_bootstrap_frozen_dispatch.py`).
 
+`--run-agent-worker` and `--run-agent-job <folder>` are `allwell_agent.main` and
+`agent.job_process.main` (§6c), for an AI agent's client and for the worker. An
+exception that escapes one of them is printed and ends the process with 1
+(`_run_agent_side`): left to PyInstaller's windowed program it would open a
+message box, and the process would wait for a click nobody knows is wanted.
+
 ### 6.4 `services/`
 
 Small dependency-light service modules used by `analyze/tab.py`:
@@ -27532,8 +27544,8 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 
 ### The MCP server (`agent/mcp_server/`)
 
-`python -m agent.mcp_server --app-python <All-Well's python> --allow <folder> [--allow …] [--log-dir <folder>]`, run from
-the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
+`python -m agent.mcp_server [--app <installed All-Well> | --app-python <All-Well's python>] --allow <folder> [<folder> …]
+[--log-dir <folder>]`, run from the repository root or with it on `PYTHONPATH`. `--app-python` is for a copy of the source. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
@@ -27546,6 +27558,20 @@ three asks for approval: a change of groups can be put back from its answer, and
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
   does not greet properly ends the server with exit code 1 and the reason on standard error. No usable `--allow` is exit
   code 2.
+- **The app (`installed.py`).** `look_at` accepts the program, its folder or `AllWell.app`, links resolved, and reads the
+  version and build profile from the files PyInstaller leaves beside it, without starting it. `has_worker` is whether
+  this package is among those files: an app from before it would open its window on `--run-agent-worker`, so it is refused
+  as too old. With no `--app`, `find` looks in `usual_places` (macOS: both Applications folders; Windows:
+  `%LOCALAPPDATA%\Programs`, both Program Files, the home folder; Linux: `/opt`, `~/.local/opt`, `~/Applications`, the
+  home folder), one unpacked zip deep, and prefers an app that can do this, then a full build, then the newest. Downloads
+  and Desktop are left out because looking there makes macOS ask the person for permission. What was found is said on
+  standard error; so are the places when nothing was. An option left empty in Claude Desktop arrives as the literal
+  `${user_config.app}`, which `_given` takes for absent.
+- **Versions.** `hello` carries the protocol's number, the app's version, its methods and `params`, the name of every
+  method and param the app knows (`protocol.param_names`, dotted into nested ones). A worker refuses a param it does not
+  know, so a server that knows a name the app does not would fail on some later request; `supervisor._read_hello` refuses
+  such an app at the start and says it is older and what to install. An app that knows more is used.
+  `PROTOCOL_VERSION` is raised only when something both know changes its meaning or shape.
 - **Allowed folders (`paths.py`).** The path a tool is given, a folder or a plate map file, is resolved, links included, and must lie in an allowed
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
   exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
@@ -27608,11 +27634,27 @@ The worker leads its own process group on POSIX, so what it started is killed wi
 with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done. A job is outside that
 group on purpose.
 
+### The extension (`agent/mcpb/`, `scripts/build_mcpb.py`)
+
+`python scripts/build_mcpb.py` writes `dist/AllWell-<version>.mcpb`, an [MCP Bundle](https://github.com/modelcontextprotocol/mcpb)
+of the `uv` type: `agent/protocol.py`, `agent/mcp_server/`, the user manual at its path in the repository, and
+`agent/mcpb/`'s `start.py`, `pyproject.toml` and `uv.lock` at the top. The client's uv installs the packages, so one file
+serves every system. The manifest is `build_mcpb.manifest()`, of manifest version 0.4, the first with the `uv` type; its
+`user_config` asks for the allowed folders and, optionally, the app. The same tree gives the same bytes. The file is
+neither signed nor committed. The packages are `requirements-agent.txt`'s, and `tests/test_agent_mcpb.py` holds the two together.
+Claude Code runs the same bundle, unpacked, with the one line in the manual.
+
+**Approval needs a client that shows forms.** A client that declares no form elicitation is refused by both starts, and
+there is no other way to approve. Claude's documentation describes forms for remote servers and for Claude Code; it says
+nothing about an extension in Claude Desktop, where users have reported that none is declared.
+
 ### Jobs (`agent/jobs.py`, `agent/job_process.py`)
 
 Work that takes minutes or hours is a **job**: a process in a session of its own, so that it survives the worker that
-began it. `jobs.start` writes `job.json` and launches `python -m agent.job_process <folder>`; `job_process.KINDS` maps the
-job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. `job_status`
+began it. `jobs.start` writes `job.json` and launches `jobs.job_command`: `python -m agent.job_process <folder>`, or in the packaged app
+`AllWell --run-agent-job <folder>`. `job_process.KINDS` maps the
+job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. Given a folder
+that holds no job, the process says so on standard error and exits with 1, and makes and writes nothing. `job_status`
 and `stop_job` serve every kind and know nothing about any of them.
 
 Everything known about a job is a file in `agent/jobs/<job id>/` of the app's state folder: `job.json` (what was asked),
@@ -27819,7 +27861,9 @@ what was left out. Text that comes from files, such as an exception's message, i
 `test_agent_validate.py` and `test_agent_inspect.py` are beside it in the fast lane. `test_agent_run.py` runs the real pipeline on this computer, `test_agent_run_remote.py` on the stand-in Slurm
 cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendered nanowell plate (nanowell lane).
 `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
-`test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
+`test_agent_supervisor.py`, `test_agent_server_config.py`, `test_agent_mcpb.py` and `test_agent_frozen.py` (the launcher as a
+program, with and without standard streams, and a job through it; `tests/_installed_app.py` stands in for the packaged app)
+run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. It holds what is the same for every format, with CZI files;
 `test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_change.py` has the work
@@ -27849,7 +27893,8 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
 - `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
   middle of one, and a person who says no or cannot be asked.
 
-The CI job `agent` runs all three files when a change touches the agent's code or tests, and on every push to `main`.
+The CI job `agent` runs all three files, and the bundle's in the server's environment, where `jsonschema` can hold the
+manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
 `scripts/agent_workflow_trial.py` prepares the same plate for a language model to work on from a person's request, and
 checks what it made; it is no test, and its docstring says how it is run.
 

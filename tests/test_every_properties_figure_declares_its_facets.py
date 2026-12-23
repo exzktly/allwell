@@ -144,7 +144,8 @@ def test_every_section_names_a_facet_and_every_facet_gates_a_control():
 def _names_in_package(package: str) -> set[str]:
     names: set[str] = set()
     for path in (_FEATURES / package).rglob("*.py"):
-        if path.name in ("_style_facets.py", "_agent_data.py"):     # the declaration itself; an answer, on no figure
+        # The declaration itself, and an agent's answers and captions, which are words beside the figure.
+        if path.name == "_style_facets.py" or path.name.startswith("_agent_"):
             continue
         for node in ast.walk(parse_source(path)):
             if isinstance(node, ast.Name):

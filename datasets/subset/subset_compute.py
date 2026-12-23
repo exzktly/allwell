@@ -52,7 +52,7 @@ from datasets.core.member_names import discover_parsed_member
 from datasets.core.nanowell_tables import carried_nanowell_block, has_nanowell_tables, refuse_unusable_tables
 from datasets.core.dataset_paths import destination_clash, known_channel_tokens, refuse_unfinished_append
 from datasets.core.raw_dataset import is_raw_dataset, raw_paths
-from datasets.subset.archive_checks import ArchiveProblem, refuse_ambiguous_archives
+from datasets.subset.archive_checks import ArchiveProblem, refuse_ambiguous_archives, refuse_empty_stacks
 from datasets.subset.raw_compute import (
     RawSchemaError,
     RawSource,
@@ -428,7 +428,7 @@ def _edited_by_another(marker: dict) -> int | None:
 
 
 def _check_archives(src: DatasetPaths, wells: tuple[str, ...], filt: SubsetFilter, schema: PipelineSchema,
-                    channels: tuple[str, ...], *, in_place: bool) -> None:
+                    channels: tuple[str, ...], *, in_place: bool, resume: bool = False) -> None:
     """Refuse archives of *wells* that the filter cannot be carried out on whole: see :mod:`datasets.subset.archive_checks`."""
     def keeps(name: str) -> bool:
         return member_matches(name, schema=schema, channels=channels, filt=filt)
@@ -438,6 +438,8 @@ def _check_archives(src: DatasetPaths, wells: tuple[str, ...], filt: SubsetFilte
     archives = [(well, held[well]) for held in (inputs, results) for well in wells if well in held and held[well].is_file()]
     try:
         refuse_ambiguous_archives(archives, keeps, in_place=in_place, cuts_planes=filt.cuts_planes)
+        if filt.cuts_planes and not resume:     # what an interrupted edit has already cut holds what it is to hold
+            refuse_empty_stacks(archives, keeps, filt.plane_indices, in_place=in_place)
     except ArchiveProblem as exc:
         raise SubsetError(str(exc)) from exc
 
@@ -536,7 +538,7 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
 
     layout = load_schema(info) if source.fields else PipelineSchema()
     channels = tuple(info.get("fluor_tokens") or ())
-    _check_archives(src, wells_kept, filt, layout, channels, in_place=in_place)
+    _check_archives(src, wells_kept, filt, layout, channels, in_place=in_place, resume=resume)
     return SubsetPlan(
         src=src, dest=dest, schema=layout, channels=channels, filt=filt, wells_kept=wells_kept, merged_info={},
         dest_is_restart=dest_is_restart, raw_source=source, in_place=in_place, in_place_resume=resume,

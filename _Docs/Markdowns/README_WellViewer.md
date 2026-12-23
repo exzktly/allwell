@@ -12729,8 +12729,10 @@ Analyze has run on it. The page then shows three more things:
   offered for an analysed dataset, whose results would go on describing the
   images removed.
 
-An archive that holds two different images under one name is refused before anything is written, for a new folder as for an
-edit in place: only one of them would be kept, so take the wrong one out of the archive first.
+Two things are refused before anything is written, for a new folder as for an edit in place. An archive that holds two
+different images under one name: only one of them would be kept, so take the wrong one out of the archive first. And a
+choice of Z-planes that would leave some well's stack with no image, because that well was imaged at another depth: the
+message names the wells.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has

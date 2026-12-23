@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from datasets.core import zip_passthrough
 from datasets.core.containers import copy_container_members
 from datasets.subset.apply import execute_plan
 from datasets.subset.apply_raw import STAGING_SUFFIX
@@ -265,15 +266,64 @@ def test_a_stack_left_with_no_kept_plane_is_refused_naming_the_channel(tmp_path)
         build_subset_plan(src, tmp_path / "dest", SubsetFilter(plane_indices=frozenset({4, 5})))
 
 
-def test_a_shallower_well_than_the_sample_is_refused_at_run_time_and_the_source_is_unchanged(tmp_path):
+def _another_depth(src, well, planes, *, deflated=False):
+    out = io.BytesIO()
+    zstack.write_stack(out, np.stack([_source_plane(k) for k in planes]), z_step_um=None, plane_indices=planes)
+    how = zipfile.ZIP_DEFLATED if deflated else zipfile.ZIP_STORED
+    with zipfile.ZipFile(src / "in" / f"{well}.zip", "w", how) as archive:
+        archive.writestr(BF.format(well=well), _bf_bytes())
+        archive.writestr(GFP.format(well=well), out.getvalue())
+
+
+@pytest.mark.parametrize("deflated", [False, True], ids=["stored", "deflated"])
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_wells_whose_stacks_hold_no_kept_plane_are_named_before_anything_is_written(tmp_path, in_place, deflated):
+    """The planes are listed from the first archive. An edit in place that began could never have been finished."""
+    src = _raw(tmp_path / "src", wells=("A01", "A02", "B01", "B02"), record=False)
+    _another_depth(src, "A02", [0, 1], deflated=deflated)
+    _another_depth(src, "B02", [0, 3], deflated=deflated)     # a stack that was cut before: its own planes count, not its pages
+    before = _archive_bytes(src)
+
+    def plan(planes, **more):
+        return build_subset_plan(src, src if in_place else tmp_path / "dest", SubsetFilter(plane_indices=frozenset(planes), **more),
+                                 in_place=in_place)
+
+    advice = r"Keep a plane that each of them holds\. Nothing" if in_place else "holds, or leave these wells out. Nothing"
+    with pytest.raises(SubsetError, match=r"2 well\(s\) hold a Z stack that would be left with no image: A02, B02\. For example, "
+                                          r"E_GFP_A02_f0_0h.tif holds planes 1 to 2, and none of them is among the Z-planes to "
+                                          rf"keep \(planes 5 to 6\)\. .*{advice} was changed"):
+        plan({4, 5})
+    with pytest.raises(SubsetError, match=r"1 well\(s\) hold .*: B02\. .* holds planes 1, 4, "):
+        plan({1, 4})
+    assert _archive_bytes(src) == before and not (src / IN_PLACE_MARKER).exists() and not (tmp_path / "dest").exists()
+    # A well that is not kept, and a channel that goes, are not asked about.
+    assert plan({4, 5}, wells=frozenset({"A01", "B01"})).wells_kept == ("A01", "B01")
+    assert plan({4, 5}, channels=frozenset({"BF"})) and plan({3, 1})
+
+
+def test_the_planes_of_a_stored_stack_are_read_without_its_images(tmp_path, monkeypatch):
+    """A plate's planning reads every stack's header, so it may not read every image."""
+    src = _raw(tmp_path / "src", record=False)
+    big = np.zeros((6, 512, 512), np.uint16)
+    out = io.BytesIO()
+    zstack.write_stack(out, big, z_step_um=1.0)
+    for well in WELLS:
+        with zipfile.ZipFile(src / "in" / f"{well}.zip", "w") as archive:
+            archive.writestr(GFP.format(well=well), out.getvalue())
+    read = []
+    real = zip_passthrough._Window.readinto
+    monkeypatch.setattr(zip_passthrough._Window, "readinto", lambda self, b: read.append(real(self, b)) or read[-1])
+    build_subset_plan(src, tmp_path / "dest", SubsetFilter(plane_indices=frozenset({4})))
+    assert 0 < sum(read) < len(WELLS) * len(out.getvalue()) / 20
+
+
+def test_a_stack_whose_planes_cannot_be_read_stops_the_cut_before_it_begins(tmp_path):
     src = _raw(tmp_path / "src", record=False)
     with zipfile.ZipFile(src / "in" / "A02.zip", "w") as archive:
-        archive.writestr(GFP.format(well="A02"), _stack_bytes(range(2)))
-        archive.writestr(BF.format(well="A02"), _bf_bytes())
+        archive.writestr(GFP.format(well="A02"), b"no image")
     before = _archive_bytes(src)
-    plan = build_subset_plan(src, tmp_path / "dest", SubsetFilter(plane_indices=frozenset({4, 5})))
-    with pytest.raises(SubsetError, match="holds planes 1 to 2, and none of them is among the Z-planes to keep"):
-        execute_plan(plan, workers=1)
+    with pytest.raises(SubsetError, match="E_GFP_A02_f0_0h.tif in A02.zip can't be cut by Z-plane: .*Nothing was changed"):
+        build_subset_plan(src, src, SubsetFilter(plane_indices=frozenset({1})), in_place=True)
     assert _archive_bytes(src) == before
 
 

@@ -35,10 +35,11 @@ implementation uses, but they are private, so:
 from __future__ import annotations
 
 import contextlib
+import io
 import struct
 import zipfile
 
-__all__ = ["RawCopyUnsupported", "copy_member_raw", "member_is_raw_copyable"]
+__all__ = ["RawCopyUnsupported", "copy_member_raw", "member_is_raw_copyable", "open_member"]
 
 # Streamed in chunks rather than read whole: a member is one microscopy frame,
 # but nothing about this code should assume that, and the whole point of the
@@ -166,6 +167,42 @@ def _seek_to_member_data(src: zipfile.ZipFile, info: zipfile.ZipInfo) -> None:
         )
     name_len, extra_len = struct.unpack("<HH", header[_LOCAL_NAME_EXTRA_LENS])
     handle.seek(info.header_offset + _LOCAL_HEADER_SIZE + name_len + extra_len)
+
+
+class _Window(io.RawIOBase):
+    """*size* bytes of an open file from where it stands, as a file of their own."""
+
+    def __init__(self, handle, size: int) -> None:
+        self._handle, self._start, self._size, self._at = handle, handle.tell(), size, 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        self._at = max(0, offset + {io.SEEK_SET: 0, io.SEEK_CUR: self._at, io.SEEK_END: self._size}[whence])
+        return self._at
+
+    def readinto(self, buffer) -> int:
+        self._handle.seek(self._start + self._at)
+        data = self._handle.read(max(0, min(len(buffer), self._size - self._at)))
+        buffer[:len(data)] = data
+        self._at += len(data)
+        return len(data)
+
+
+def open_member(src: zipfile.ZipFile, info: zipfile.ZipInfo) -> io.BufferedIOBase:
+    """*info* as a binary file to seek in, which reads only what is asked for where the member is stored uncompressed.
+
+    ``ZipFile.open`` reads and drops everything up to where it seeks, so an image's header, wherever in the file it is, costs
+    the whole image there. Nothing here checks the member's CRC. One reader at a time: they share *src*'s own handle.
+    """
+    if info.compress_type != zipfile.ZIP_STORED or info.flag_bits & _FLAG_ENCRYPTED:
+        return io.BytesIO(src.read(info))
+    _seek_to_member_data(src, info)
+    return io.BufferedReader(_Window(src.fp, info.file_size))
 
 
 def copy_member_raw(

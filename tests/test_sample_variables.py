@@ -888,3 +888,5 @@ def test_a_value_that_is_no_number_is_shown_without_the_unit():
     vset, vid = _numeric_dose("DMSO", "0", "10")
     dose = vset.by_id(vid)
     assert [dose.display_label(v.id) for v in dose.values] == ["DMSO", "0 µM", "10 µM"]
+    text = sv.Variable("d", "Dose", sv.TEXT, "µM", (sv.VariableValue("a", "DMSO", None), sv.VariableValue("b", "10", None)))
+    assert [text.display_label(v.id) for v in text.values] == ["DMSO", "10 µM"]

@@ -487,3 +487,13 @@ def test_two_steps_of_a_watch_do_not_write_one_folder_and_results_are_not_writte
     (results / "x").touch()
     with pytest.raises(P.Refused, match="old/out is not empty"):
         watches._refuse_a_taken_place([], [results], [])
+
+
+def test_a_step_that_was_only_planned_is_no_job_to_follow_afterwards(tmp_path):
+    from agent import links
+
+    persons(tmp_path, CONVERT, SUBSET)
+    czi(tmp_path / "run8")
+    planned = plan(tmp_path)
+    with pytest.raises(P.Refused, match="There is no job"):
+        links.follow(planned["steps"][0]["job_id"])

@@ -59,8 +59,13 @@ def _chain(ask, tmp_path):
     planned = ask("plan_conversion", **convert)
     ids = [ask("start_conversion", **convert, plan_id=planned["plan_id"], approved=True)["job_id"]]
     planned = ask("plan_subset", source=convert["destination"], destination=str(tmp_path / "run7_A01"), wells=["A01"], after_jobs=ids)
-    assert planned["sources"][0]["wells"]["names"] == ["A01", "B02"] and planned["sources"][0]["made_by_job"] == ids[0]
-    assert planned["would_write"]["images"] is None and any("may be called otherwise" in w for w in planned["warnings"])
+    assert planned["sources"][0]["wells"]["names"] == ["A01", "B02"]
+    # A quick machine has the dataset whole by now, and then it is read and not taken from the job's promise.
+    if planned["sources"][0]["made_by_job"] is None:
+        assert ask("job_status", job_id=ids[0])["state"] == "done"
+    else:
+        assert planned["sources"][0]["made_by_job"] == ids[0] and planned["would_write"]["images"] is None
+        assert any("may be called otherwise" in w for w in planned["warnings"])
     ids.append(ask("start_dataset_change", plan_id=planned["plan_id"], approved=True)["job_id"])
     run = {"after_job": ids[1], "settings": SETTINGS}
     planned = ask("plan_run", **run)

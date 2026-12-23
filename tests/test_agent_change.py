@@ -516,7 +516,7 @@ def test_a_source_that_a_job_is_writing_is_refused(tmp_path, monkeypatch):
     plan = _cut(source, tmp_path / "new")
     monkeypatch.setattr(jobs, "writing_in", lambda folder: "run-1" if folder == source else None)
     for do in (lambda: _cut(source, tmp_path / "new"), lambda: A.start(P.StartDatasetChange(plan["plan_id"], True))):
-        with pytest.raises(P.Refused, match="Job run-1 is writing"):
+        with pytest.raises(P.Refused, match="Job run-1 writes in"):
             do()
 
 

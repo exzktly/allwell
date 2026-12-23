@@ -247,7 +247,7 @@ class Change(ABC):
     def refuse_if_written(folder: Path) -> None:
         writer = jobs.writing_in(folder)
         if writer:
-            raise Refused(f"Job {writer} is writing in {folder} now. Wait until it has ended (job_status).", [writer])
+            raise Refused(f"Job {writer} writes in {folder}, now or when its turn comes. Wait until it has ended (job_status).", [writer])
 
 
 class Copy(Change):

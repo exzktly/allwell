@@ -367,6 +367,41 @@ def test_in_place_never_deletes_the_later_of_two_files_with_one_name(tmp_path, f
     assert {p.name: p.read_bytes() for p in (src / "in").iterdir()} == before
 
 
+@pytest.mark.parametrize("filt", [{}, {"timepoint_labels": frozenset({"0h"})}])
+def test_a_copy_never_takes_the_earlier_of_two_files_with_one_name(tmp_path, filt):
+    """It took the first of them without a word, and every reader of the source sees the other one."""
+    src = _raw(tmp_path / "src")
+    name = _corrected(src)
+    with pytest.raises(SubsetError, match=f"Well A01's archive A01.zip holds two different files called '{name}'. The new dataset "
+                                          "would hold only one of them. Take one of the two out .* Nothing was changed"):
+        build_subset_plan(src, tmp_path / "new", SubsetFilter(**filt))
+    # A well that is not copied is not looked at, and neither is an image that is left out.
+    _run(src, tmp_path / "wells", SubsetFilter(wells=frozenset({"A02"})))
+    _run(src, tmp_path / "times", SubsetFilter(timepoint_labels=frozenset({"24h"})))
+    assert _members(tmp_path / "times", "A01") == _expected("A01", timepoints=("24h",))
+
+
+def test_a_copy_takes_an_image_that_is_there_twice_once(tmp_path):
+    src = _raw(tmp_path / "src")
+    with pytest.warns(UserWarning), zipfile.ZipFile(src / "in" / "A01.zip", "a") as archive:
+        archive.writestr(_name("A01", "0h", "f0", "GFP"), b"A01f0GFP0h")
+    _run(src, tmp_path / "new", SubsetFilter())
+    assert _members(tmp_path / "new", "A01") == _expected("A01")
+
+
+@pytest.mark.parametrize("archive", ["in/A01.zip", "out/A01_out.zip"])
+def test_a_copy_of_an_analysed_dataset_refuses_two_files_of_one_name_too(tmp_path, archive):
+    from tests.fixtures.dataset_builder import build_dataset
+    src = tmp_path / "src"
+    build_dataset(src, wells=["A01", "B02"], timepoints=["0h", "24h"])
+    with pytest.warns(UserWarning), zipfile.ZipFile(src / archive, "a") as held:
+        name = held.namelist()[0]
+        held.writestr(name, b"corrected")
+    with pytest.raises(SubsetError, match=f"{archive.split('/')[1]} holds two different files called '{name}'"):
+        build_subset_plan(src, tmp_path / "new", SubsetFilter())
+    assert build_subset_plan(src, tmp_path / "new", SubsetFilter(wells=frozenset({"B02"}))).wells_kept == ("B02",)
+
+
 # ── what takes an archive's place is read back first ──
 
 def _damaged(monkeypatch, damage, well="A01"):

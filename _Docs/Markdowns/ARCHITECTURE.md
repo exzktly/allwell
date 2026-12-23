@@ -24949,9 +24949,8 @@ stacks (`z_import == "kept"`) `z_plane_indices_kept` becomes what it held inters
 `z_step_reason` are recomputed from `z_step_acquired_um`, the source's own spacing, so a second cut composes with the
 first and a cut that removes nothing changes nothing. `raw_compute.resolve_raw_source` adds `available_plane_indices`,
 `plane_indices_by_channel` and `plane_indices_sampled` to `RawSource.info`: from the record when it states one depth for
-every timepoint, else from one member per channel of the first archive (a sample, so a plate whose wells differ in
-depth is judged by its first well; a well that turns out shallower is refused when it is reached, before anything is
-changed in it). `refuse_unheld_planes` refuses at plan time, by plane number, no plane ticked, a dataset holding no
+every timepoint, else from one member per channel of the first archive (a sample, so what the page offers is judged by the
+first well; a well that turns out shallower is refused when it is reached, before anything is changed in it). `refuse_unheld_planes` refuses at plan time, by plane number, no plane ticked, a dataset holding no
 stacks, a plane no member holds, and a channel the ticked planes would leave empty. The in-place marker gains a
 `plane_indices` key only when planes are cut, so a marker written without it is still read exactly (`from_json`
 accepts the four keys, or the four plus a non-empty list of non-negative integers), and the `.aw_converted` marker is
@@ -25017,10 +25016,12 @@ then builds the filter from the marker (`SubsetFilter.from_json`, which refuses 
 The marker also names the process that is at the edit (`subset_compute.this_process`: pid, start time, computer), and the
 planner refuses to finish an edit that a live process on this computer is still doing; a process that gives an edit up takes its
 name out. What a killed process was still writing (`__aw_tmp_*.subset-staging.pid*`) is removed with the staged archives when
-the edit is finished. **Two members of one name** are refused before the marker is written
-(`_refuse_ambiguous_archives`): `zipfile` gives every reader the later of them and `copy_container_members` keeps the first, so
-the rewrite would delete the image that is in use. Only an archive that is rewritten and members that stay count, and two
-members with the same bytes are one image. An archive that cannot be read is refused there too.
+the edit is finished. **Two members of one name** are refused while planning, in place and for a copy
+(`archive_checks.refuse_ambiguous_archives`): `zipfile` gives every reader the later of them and `copy_container_members` keeps
+the first, so a rewrite would delete the image that is in use and a copy would hold the other one. Members that stay count, in
+place only those of an archive that is rewritten, and an analysed source's `<WELL>_out.zip` is looked at as well; two members
+with the same bytes are one image. An archive that cannot be read is refused there too. (Concatenate and Merge plates fail such
+a well by its name collision, and Merge plates copies a well it does not rename whole.)
 Rebuilding the filter from the pickers could not work — the partly cut archives no longer match the record the
 pickers would otherwise be read from — and could not be safe, since any other filter deletes images that edit meant
 to keep; the planner's equality check against the marker refuses one regardless

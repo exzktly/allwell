@@ -288,6 +288,14 @@ def test_a_cut_archive_that_does_not_read_back_is_not_put_in_the_originals_place
     assert _ended(_begin(_cut(root))["job_id"])["state"] == "done" and len(_images(root)) == 8
 
 
+def test_two_images_of_one_name_stop_a_copy_for_an_agent_too(tmp_path):
+    root = _raw(tmp_path / "plate", **ONE)
+    with pytest.warns(UserWarning), zipfile.ZipFile(root / "in" / "A01.zip", "a") as archive:
+        archive.writestr(archive.namelist()[0], b"corrected")
+    with pytest.raises(P.Refused, match="holds two different files called .*The new dataset would hold only one of them"):
+        A.plan(P.PlanSubset(str(root), str(tmp_path / "new")))
+
+
 def test_an_addition_that_is_stopped_leaves_dataset_1_as_it_was(tmp_path, monkeypatch):
     one, two = _pair(tmp_path)
     before = _bytes(one)

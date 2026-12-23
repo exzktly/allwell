@@ -876,12 +876,22 @@ def _combine(answers: np.ndarray, match: str) -> np.ndarray:
     return np.where(yes, 1.0, np.where(no, 0.0, np.nan))
 
 
+def decisions(metrics: pd.DataFrame, subset: Subset, data=None) -> pd.Series:
+    """For each row, what *subset* decides about its nanowell: 1 in it, 0 out of it, NaN undecided for want of a value."""
+    if not subset.is_active() or not len(metrics):
+        return pd.Series(1.0, index=metrics.index)
+    _sites, codes, answers = _site_answers(metrics, subset, data)
+    return pd.Series(_combine(answers, subset.match)[codes], index=metrics.index)
+
+
+def combined(verdicts: pd.DataFrame) -> pd.Series:
+    """The verdict of passing every column of *verdicts*, each the :func:`decisions` of one subset."""
+    return pd.Series(_combine(verdicts.to_numpy(dtype=float), "all"), index=verdicts.index)
+
+
 def inside(metrics: pd.DataFrame, subset: Subset, data=None) -> pd.Series:
     """For each row, whether its nanowell is in *subset* (every row when it has no conditions)."""
-    if not subset.is_active() or not len(metrics):
-        return pd.Series(True, index=metrics.index)
-    _sites, codes, answers = _site_answers(metrics, subset, data)
-    return pd.Series(_combine(answers, subset.match)[codes] == 1, index=metrics.index)
+    return decisions(metrics, subset, data) == 1
 
 
 @dataclass

@@ -209,10 +209,15 @@ def treatments_lost(exclusions: pd.DataFrame | None, control: str, tested) -> li
     return out
 
 
+def design_allows(n_control: int, n_treated: int, params: RareParams) -> tuple[bool, bool]:
+    """Whether this many wells allow a group-level test at all, and the regression that decides the verdict."""
+    group = n_control >= params.min_wells_per_condition and n_treated >= params.min_wells_per_condition
+    return group, group and n_control >= params.min_controls_bb and n_treated >= params.min_treated_bb
+
+
 def _run_unit(plate, treatment, controls, treated, params: RareParams, family: str = "", control: str = "") -> Unit:
     n_c, n_t = len(controls), len(treated)
-    group = n_c >= params.min_wells_per_condition and n_t >= params.min_wells_per_condition
-    bb = group and n_c >= params.min_controls_bb and n_t >= params.min_treated_bb
+    group, bb = design_allows(n_c, n_t, params)
     unit = Unit(plate, treatment, controls, treated, group, bb, family=family, control_name=control)
     unit._primary_q = params.percentile
     if not group:

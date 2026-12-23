@@ -1462,6 +1462,8 @@ def _features() -> list[FeatureDescriptor]:
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
+            "agent.draw_nanowells": lambda: _import_attr("review.features.agent.nanowell_draw", "draw_nanowells"),
+            "agent.test_nanowells": lambda: _import_attr("review.features.agent.nanowell_rare", "rare_responders"),
         }),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(

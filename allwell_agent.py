@@ -242,6 +242,12 @@ def _start_conversion(_worker: Worker, params) -> dict:
     return start(params)
 
 
+def _nanowell_test_design(_worker: Worker, params) -> dict:
+    from review.features.agent.nanowell_rare import design
+
+    return design(params)
+
+
 def _job_status(_worker: Worker, params) -> dict:
     from agent import jobs
 
@@ -261,6 +267,9 @@ METHODS_HERE: dict[str, Callable | str] = {
     "draw_plot": "agent.draw_plot",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
+    "draw_nanowells": "agent.draw_nanowells",
+    "test_nanowells": "agent.test_nanowells",
+    "nanowell_test_design": _nanowell_test_design,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,
     "job_status": _job_status,

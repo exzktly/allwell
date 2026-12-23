@@ -60,6 +60,10 @@ def _half_a_copy(here):
     apply_raw.copy_container_members = replaced
 
 
+def _shortened(staged, *_args):
+    staged.write_bytes(staged.read_bytes()[:-30])
+
+
 def _is(name):
     return lambda path, *_a, **_k: path.name == name
 
@@ -69,6 +73,7 @@ POINTS = {
     "written down": lambda here: _before(apply_raw, "_sweep_staging", here),
     "half a copy": _half_a_copy,
     "copy whole": lambda here: _before(os, "replace", here, lambda src, *_a: str(src).endswith(apply_raw.STAGING_SUFFIX)),
+    "copy cut short": lambda _here: _after(apply_raw, "copy_container_members", _shortened),
     "one well cut": lambda here: _after(os, "replace", lambda *_a: here(), lambda src, *_a: str(src).endswith(apply_raw.STAGING_SUFFIX)),
     "all wells cut": lambda here: _before(apply_raw, "_carry_sidecars", here),
     "record cut": lambda here: _after(apply_raw, "write_record", lambda *_a: here()),

@@ -13,6 +13,7 @@ import zipfile
 import pytest
 
 from datasets.core.convert_marker import GAP_RECORD, DONE_MARKER, read_gap_notes, read_gap_record, read_gap_unreadable, write_gap_record
+from datasets.subset import apply_raw
 from datasets.subset.apply import execute_plan
 from datasets.subset.apply_raw import STAGING_SUFFIX
 from datasets.subset.raw_compute import FROM_INFERRED, FROM_RECORD, FROM_TYPED
@@ -364,6 +365,75 @@ def test_in_place_never_deletes_the_later_of_two_files_with_one_name(tmp_path, f
     with pytest.raises(SubsetError, match=f"A01.zip holds two different files called '{name}'.*Nothing was changed"):
         build_subset_plan(src, src, SubsetFilter(**filt), in_place=True)
     assert {p.name: p.read_bytes() for p in (src / "in").iterdir()} == before
+
+
+# ── what takes an archive's place is read back first ──
+
+def _damaged(monkeypatch, damage, well="A01"):
+    """*damage* is done to the file that is to take *well*'s place, once it has been written whole."""
+    real = apply_raw.copy_container_members
+
+    def damaging(dest, *args, **kwargs):
+        done = real(dest, *args, **kwargs)
+        if dest.name.startswith(f".{well}.zip"):
+            damage(dest)
+        return done
+    monkeypatch.setattr(apply_raw, "copy_container_members", damaging)
+
+
+def _flip(staged):
+    data = bytearray(staged.read_bytes())
+    data[data.index(b"A01f0GFP0h")] ^= 1        # inside an image: the archive opens and lists all it should
+    staged.write_bytes(data)
+
+
+def _cut_short(staged):
+    staged.write_bytes(staged.read_bytes()[:-30])
+
+
+def _another_image(staged):
+    """Whole in itself, with an image that is not the original's."""
+    with zipfile.ZipFile(staged) as archive:
+        held = {name: archive.read(name) for name in archive.namelist()}
+    with zipfile.ZipFile(staged, "w") as archive:
+        for name, data in held.items():
+            archive.writestr(name, b"other" if name == _name("A01", "0h", "f0", "GFP") else data)
+
+
+def _one_less(staged):
+    with zipfile.ZipFile(staged) as archive:
+        held = {name: archive.read(name) for name in archive.namelist()}
+    held.pop(_name("A01", "0h", "f0", "GFP"))
+    with zipfile.ZipFile(staged, "w") as archive:
+        for name, data in held.items():
+            archive.writestr(name, data)
+
+
+@pytest.mark.parametrize("damage", [_flip, _cut_short, _another_image, _one_less])
+def test_a_cut_archive_that_does_not_read_back_never_takes_the_originals_place(tmp_path, monkeypatch, damage):
+    src = _raw(tmp_path / "src")
+    original = (src / "in" / "A01.zip").read_bytes()
+    filt = SubsetFilter(timepoint_labels=frozenset({"0h"}), wells=frozenset({"A01", "A02"}))
+    with monkeypatch.context() as m:
+        _damaged(m, damage)
+        with pytest.raises(SubsetError, match="Well A01's archive A01.zip was not replaced and is as it was: .* did not read back "
+                                              r"whole \(.+\)\. .* Run the same edit again to finish it"):
+            _run(src, src, filt, in_place=True)
+    assert (src / "in" / "A01.zip").read_bytes() == original and (src / IN_PLACE_MARKER).exists()
+    assert not list((src / "in").glob(f"*{STAGING_SUFFIX}*"))
+    _run(src, src, filt, in_place=True)
+    assert _members(src, "A01") == _expected("A01", timepoints=("0h",)) and not (src / "in" / "B01.zip").exists()
+    with zipfile.ZipFile(src / "in" / "A01.zip") as archive:
+        assert archive.read(_name("A01", "0h", "f0", "GFP")) == b"A01f0GFP0h"
+    assert not (src / IN_PLACE_MARKER).exists()
+
+
+def test_an_archive_with_a_folder_entry_reads_back_as_whole(tmp_path):
+    src = _raw(tmp_path / "src")
+    with zipfile.ZipFile(src / "in" / "A01.zip", "a") as archive:
+        archive.writestr("sub/", b"")
+    _run(src, src, SubsetFilter(timepoint_labels=frozenset({"0h"})), in_place=True)
+    assert _members(src, "A01") == _expected("A01", timepoints=("0h",))
 
 
 def test_in_place_leaves_a_well_it_does_not_rewrite_as_it_is_whatever_its_names(tmp_path):

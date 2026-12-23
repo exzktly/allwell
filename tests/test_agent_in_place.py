@@ -277,6 +277,17 @@ def test_a_cut_that_is_stopped_says_what_it_leaves(tmp_path, monkeypatch):
     assert _ended(_begin(_cut(root))["job_id"])["state"] == "done" and _images(root) == _kept(before)
 
 
+def test_a_cut_archive_that_does_not_read_back_is_not_put_in_the_originals_place(tmp_path, monkeypatch):
+    root = _raw(tmp_path / "plate", **ONE)
+    before = _bytes(root)
+    ended = _through_a_job(monkeypatch, _cut(root, **CUT), "copy cut short")
+    said = json.dumps(ended)
+    assert ended["state"] == "failed" and "archive A01.zip was not replaced and is as it was" in said and "did not read back whole" in said
+    assert "call plan_subset with in_place and nothing chosen" in said
+    assert {name: data for name, data in _bytes(root).items() if not name.startswith(".aw_")} == before
+    assert _ended(_begin(_cut(root))["job_id"])["state"] == "done" and len(_images(root)) == 8
+
+
 def test_an_addition_that_is_stopped_leaves_dataset_1_as_it_was(tmp_path, monkeypatch):
     one, two = _pair(tmp_path)
     before = _bytes(one)

@@ -26,6 +26,7 @@ import io
 import os
 import threading
 import zipfile
+import zlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -41,6 +42,7 @@ from datasets.core.containers import (
 )
 from datasets.core.convert_marker import DONE_MARKER, read_gap_notes, read_gap_record, read_gap_unreadable, write_gap_record
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
+from datasets.subset.archive_checks import ArchiveProblem, read_back
 from datasets.subset.subset_compute import (
     IN_PLACE_MARKER,
     IN_PROGRESS_MARKER,
@@ -148,10 +150,11 @@ def _cut_in_place(plan: SubsetPlan, well: str, archive: Path, progress) -> tuple
     """Cut one archive of the source to the filter; ``(images kept, images removed)``."""
     try:
         with zipfile.ZipFile(archive) as zf:
-            names = [info.filename for info in zf.infolist()]
+            infos = zf.infolist()
     except (OSError, zipfile.BadZipFile) as exc:
         raise SubsetError(f"Well {well}'s archive {archive.name} can't be read ({exc}); nothing in it was "
                           "changed.") from exc
+    names = [info.filename for info in infos]
     keep = _keep_fn(plan)
     kept = [name for name in names if keep(archive, name) is not None]
     before, after = _images(names), _images(kept)
@@ -165,7 +168,24 @@ def _cut_in_place(plan: SubsetPlan, well: str, archive: Path, progress) -> tuple
         return 0, before
     staging = archive.with_name(f".{archive.name}{STAGING_SUFFIX}")
     staging.unlink(missing_ok=True)
-    copy_container_members(staging, [archive], keep, progress=progress, durable=True, rewrite=rewrite)
+    expected = {info.filename: (info.CRC, info.file_size) for info in infos
+                if info.filename in kept and not info.is_dir()}
+
+    def noted(container, name: str, data: bytes) -> bytes:
+        out = rewrite(container, name, data)
+        expected[name] = (zlib.crc32(out), len(out))
+        return out
+
+    copy_container_members(staging, [archive], keep, progress=progress, durable=True, verify=False,
+                           rewrite=noted if rewrite else None)
+    try:
+        read_back(staging, expected)        # nothing else holds these images once it has taken the archive's place
+    except ArchiveProblem as exc:
+        with swallow(f"remove the unusable {staging.name}"):
+            staging.unlink(missing_ok=True)
+        raise SubsetError(f"Well {well}'s archive {archive.name} was not replaced and is as it was: what was written to take its "
+                          f"place did not read back whole ({exc}). The disk may be failing or full. Run the same edit again to "
+                          "finish it.") from exc
     os.replace(staging, archive)
     return after, before - after
 

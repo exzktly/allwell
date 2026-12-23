@@ -24997,8 +24997,11 @@ plain copy that looks complete.
 
 **Editing in place** (`SubsetPlan.in_place`, in-only sources only — on an analysed one the `out/` tables would go on
 describing the images removed) cuts the source's own archives. Each kept well whose members are not all kept is
-copied, kept members only, to a hidden `.<WELL>.zip.subset-staging` in `in/` (`durable=True`) and renamed over the
-archive, so the space an edit needs at any moment is that of the wells being rewritten then — never a second copy
+copied, kept members only, to a hidden `.<WELL>.zip.subset-staging` in `in/` (`durable=True`), read back, and renamed over the
+archive. The reading back (`archive_checks.read_back`) goes through every file to its end and holds the archive to the
+original's own names, sizes and CRCs, and a cut stack to the bytes the cut made: what does not match is removed, the original
+stays, and the edit can be finished by running it again. It takes the place of `atomic_zip`'s own check (`verify=False`), which
+knows only what was written. So the space an edit needs at any moment is that of the wells being rewritten then — never a second copy
 of the dataset — and nothing removed is kept anywhere. A well every member of which is kept is not touched (unless planes are cut, above); one left
 with no image, and every well not chosen, is deleted. Folder-form wells (`in/<WELL>/`) are refused, and so is an
 edit that would remove nothing. `IN_PLACE_MARKER` (`.aw_subset_in_place`) is written first with the schema and the

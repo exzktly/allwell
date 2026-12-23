@@ -12717,8 +12717,9 @@ Analyze has run on it. The page then shows three more things:
   what you untick from this dataset's own archives — for example to delete a
   timepoint or a channel you don't need. There is no destination, and the
   button reads **Remove from dataset**. Each well's archive is rewritten on its
-  own and then swapped in, so the edit needs only that much free space, never
-  room for a second copy. Nothing removed is kept anywhere, and it cannot be
+  own, read back to its last image and then swapped in, so the edit needs only that much free space, never
+  room for a second copy. If what was written does not read back whole, the well keeps its old archive and the edit
+  stops; run it again to finish it. Nothing removed is kept anywhere, and it cannot be
   undone. A well left with no images, and any well you untick, is deleted. If
   the edit is interrupted (cancelled, or the app closed part-way), choosing the
   folder again shows a warning naming what that edit keeps, with its choices

@@ -277,6 +277,31 @@ def test_a_shallower_well_than_the_sample_is_refused_at_run_time_and_the_source_
     assert _archive_bytes(src) == before
 
 
+def test_a_cut_stack_that_does_not_read_back_leaves_the_original(tmp_path, monkeypatch):
+    """A cut image is not the original's bytes, so it is held to what the cut made of it."""
+    from datasets.subset import apply_raw
+    src = _raw(tmp_path / "src")
+    before, real = _archive_bytes(src), apply_raw.copy_container_members
+
+    def swapped(dest, *args, **kwargs):
+        done = real(dest, *args, **kwargs)
+        with zipfile.ZipFile(dest) as archive:
+            held = {name: archive.read(name) for name in archive.namelist()}
+        with zipfile.ZipFile(dest, "w") as archive:
+            for name, data in held.items():
+                archive.writestr(name, _stack_bytes([0, 1]) if "_GFP_" in name else data)
+        return done
+
+    filt = SubsetFilter(plane_indices=frozenset({1, 4}))
+    with monkeypatch.context() as m:
+        m.setattr(apply_raw, "copy_container_members", swapped)
+        with pytest.raises(SubsetError, match="was not replaced and is as it was: .*E_GFP_A.*is not in it as it should be"):
+            execute_plan(build_subset_plan(src, src, filt, in_place=True), workers=1)
+    assert _archive_bytes(src) == before
+    execute_plan(build_subset_plan(src, src, filt, in_place=True), workers=1)
+    assert zstack.read_plane_indices(_read(src, "A02", GFP)) == [1, 4]
+
+
 def test_a_plane_cut_does_not_touch_the_unreadable_column_of_the_short_well_record(tmp_path):
     from datasets.core.convert_marker import read_gap_unreadable, write_gap_record
     src = _raw(tmp_path / "src")

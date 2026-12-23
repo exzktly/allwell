@@ -25,7 +25,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
 | AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | doing | rulings R4, R5 |
-| AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | ruling R6 |
+| AG11 | Save groups and plots into the dataset | AG7, AG8 | doing | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | doing | ruling R7 |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
@@ -269,7 +269,7 @@ AG8 also adds the CI job for `tests/test_agent_mcp_server.py`: Python 3.11, `req
 
 ## 5. How the rows are built
 
-At most three Opus workers at once, each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating
+At most four Opus workers at once (raised from three by the user), each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating
 session reviews each result, merges it into `claude/inspiring-allen-ahgitm`, updates the row in the merge, and starts the
 next unblocked row. Rounds follow CLAUDE.md §6.2: the done-checklist below is applied before a worker reports.
 

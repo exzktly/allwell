@@ -429,3 +429,18 @@ def test_the_apps_dataset_menu_opens_sample_data(qtbot):
     menu.actions()[1].trigger()
     assert app._nb.currentIndex() == 2
     assert app._datasets.current_tool_name() == "Sample Data"
+
+
+def test_the_arrow_s_tooltip_names_both_lists_whichever_is_offered_last(qtbot):
+    """The queue's offer, made after the samples', once overwrote the tooltip that names both lists."""
+    import types
+
+    from analyze.run_spec import AnalyzeRunMixin
+
+    for order in (("sample", "queue"), ("queue", "sample")):
+        host = types.SimpleNamespace(_browse_lists=[], _browse_menu=None)
+        button = QToolButton()
+        host._browse_menu = (button, QMenu(button))
+        for which in order:
+            AnalyzeRunMixin._offer_browse_list(host, which, list, print, "", f"{which} tip", submenu=which == "sample")
+        assert button.toolTip() == "sample tip", order

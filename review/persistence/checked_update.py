@@ -50,7 +50,8 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
                 doc[key] = block
         return doc
 
-    # A save that is still pending may be aimed at this very file, and has to meet the suspension.
+    # A save still pending, or one the background writer has not done yet, may be aimed at this very file, and has to meet
+    # the suspension.
     ctx.persistence.flush_all()
     with writes_allowed(path):
         written = update_json_atomic(path, mutate, create_missing=create_missing)

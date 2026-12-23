@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -212,6 +213,44 @@ def test_a_file_that_marks_no_group_current_is_put_back_as_it_was(plate, marked)
     assert (plate / "pipeline_info.json").read_bytes() == original
 
 
+def test_a_mark_made_since_is_taken_off_by_the_before_that_had_none(plate):
+    unmarked = {**SAVED["sample_definitions"], "current_id": None}
+    (plate / "pipeline_info.json").write_text(json.dumps({**SAVED, "sample_definitions": unmarked}, indent=2))
+    original = (plate / "pipeline_info.json").read_bytes()
+    before = _ask(_ctx(plate), remove=["Ctrl"])["before"]
+    marked = _info(plate)
+    marked["sample_definitions"]["current_id"] = "m1"
+    (plate / "pipeline_info.json").write_text(json.dumps(marked, indent=2))
+    _ask(_ctx(plate), restore=before)
+    assert (plate / "pipeline_info.json").read_bytes() == original
+
+
+def test_a_part_that_was_not_asked_about_is_not_made_or_written_again(plate):
+    """Groups alone leave the variables' block as the file has it, a key of a later version included, or not there; and
+    the other way round."""
+    later = {**SAVED, "variables": {**SAVED["variables"], "a later version's": 1}}
+    (plate / "pipeline_info.json").write_text(json.dumps(later))
+    _ask(_ctx(plate), remove=["Mine"])
+    assert _info(plate)["variables"] == later["variables"]
+    bare = {k: v for k, v in SAVED.items() if k not in ("sample_definitions", "variables")}
+    (plate / "pipeline_info.json").write_text(json.dumps(bare))
+    _ask(_ctx(plate), add=[{"name": "n", "wells": ["A01"]}])
+    assert "variables" not in _info(plate)
+    (plate / "pipeline_info.json").write_text(json.dumps(bare))
+    _ask(_ctx(plate), plate_map={**MAP, "groups": []})
+    assert "sample_definitions" not in _info(plate) and len(_info(plate)["variables"]["variables"]) == 2
+
+
+def test_a_new_group_is_not_given_a_colour_the_person_uses(plate):
+    ctx = _ctx(plate)
+    _ask(ctx, add=[{"name": "n", "wells": ["C01"]}])
+    given = _info(plate)["sample_definitions"]["selections"][2]["color"]
+    theirs = {**SAVED["sample_definitions"], "selections": [MINE, {**CTRL, "color": given}]}
+    (plate / "pipeline_info.json").write_text(json.dumps({**SAVED, "sample_definitions": theirs}))
+    _ask(_ctx(plate), add=[{"name": "n", "wells": ["C01"]}])
+    assert _info(plate)["sample_definitions"]["selections"][2]["color"] not in (given, MINE["color"])
+
+
 def test_a_name_that_other_settings_still_use_is_told(plate):
     ctx = _ctx(plate)
     answer = _ask(ctx, remove=["Mine"], rename=[{"name": "Ctrl", "new_name": "C"}])
@@ -239,6 +278,8 @@ def test_a_name_that_other_settings_still_use_is_told(plate):
     ("There would be two groups called 'Ctrl'.", {"rename": [{"name": "Mine", "new_name": "Ctrl"}]}),
     ("Well B02 would be in both 'Mine' and 'n'", {"add": [{"name": "n", "wells": ["A01", "B02"]}]}),
     ("Well A02 would be in both 'Mine' and 'Ctrl'", {"replace": [{"name": "Ctrl", "wells": ["A02"]}]}),
+    ("Well B01 would be in both 'Ctrl' and 'Z'", {"replace": [{"name": "Mine", "wells": ["B01"]}],
+                                                  "rename": [{"name": "Mine", "new_name": "Z"}]}),
     ("Well A01 would be in both 'p' and 'q'", {"add": [{"name": "p", "wells": ["A01"]}, {"name": "q", "wells": ["A01"]}]}),
     ("No sample variable is called 'dose'. Saved variables: 'Dose', 'Line'.", {"remove_variables": ["dose"]}),
     ("The dataset already has a sample variable called 'dose'.", {"plate_map": {"groups": [], "variables": [
@@ -306,7 +347,13 @@ def test_a_dataset_that_cannot_hold_groups_says_so(plate):
         with pytest.raises(Refused, match="saved in an older form that this request cannot edit"):
             _ask(_ctx(plate), add=[{"name": "n", "wells": ["A01"]}])
         assert _files(plate) == files
+    # A block the loader could not read at all is the app's to leave alone, and so is it here.
+    (plate / "pipeline_info.json").write_text(json.dumps(SAVED))
     ctx = _ctx(plate)
+    ctx.state.selection.v2_writes_disabled = True
+    with pytest.raises(Refused, match="saved in an older form"):
+        _ask(ctx, remove=["Mine"])
+    ctx.state.selection.v2_writes_disabled = False
     (plate / "pipeline_info.json").unlink()
     with pytest.raises(Refused, match="has no pipeline_info.json"):
         _ask(ctx, add=[{"name": "n", "wells": ["A01"]}])
@@ -332,14 +379,39 @@ def test_only_the_one_file_passes_the_suspension(plate):
     assert _io.is_suspended(info)
 
 
-def test_a_save_that_was_waiting_does_not_land_with_it(plate):
-    """A debounced save of the same file, run while the file is open to this request, would write the window's state."""
-    ctx = _ctx(plate)
-    ctx.persistence.register("notes", save=lambda ctx: _io.update_json_atomic(
-        plate / "pipeline_info.json", lambda doc: {**doc, "after": "the window's"}))
-    ctx.persistence.schedule_save("notes")
+def test_a_save_that_was_waiting_does_not_land_with_it(plate, monkeypatch):
+    """The app's saves are written by a thread of their own, and one aimed at this file while it is open to this request
+    would put the window's state in it."""
+    ctx, info = _ctx(plate), plate / "pipeline_info.json"
+    opened, tried = threading.Event(), threading.Event()
+
+    def the_windows_save():
+        opened.wait(1)
+        try:
+            info.write_text("the window's") if not _io.is_suspended(info) else None
+        finally:
+            tried.set()
+
+    def write_slowly(*args, **kwargs):
+        opened.set()
+        assert tried.wait(5)
+        return _io.update_json_atomic(*args, **kwargs)
+
+    monkeypatch.setattr("review.persistence.checked_update.update_json_atomic", write_slowly)
+    ctx.persistence._enqueue("notes", the_windows_save)
     _ask(ctx, remove=["Mine"])
-    assert _info(plate)["after"] == [3, 1]
+    assert _info(plate)["after"] == [3, 1] and _names(plate) == [("Ctrl", ["B01"])]
+
+
+def test_a_far_well_that_only_a_variable_names_is_listed_too(plate):
+    drug = {"name": "Drug", "kind": "text", "unit": "", "values": [{"label": "X", "number": None, "wells": ["C02", "G07"]}]}
+    answer = _ask(_ctx(plate), plate_map={"variables": [drug], "groups": [{"name": "X", "wells": ["C02"]}]})
+    assert answer["wells_only_in_map"] == ["G07"]
+
+
+def test_a_setting_kept_under_the_groups_name_is_told_too(plate):
+    (plate / "persistence.json").write_text(json.dumps({"schema_version": 1, "view_state": {"colours": {"Mine": "#111111"}}}))
+    assert _ask(_ctx(plate), remove=["Mine"])["still_named_elsewhere"] == [{"group": "Mine", "in": ["view_state"]}]
 
 
 def test_the_proposal_a_map_gives_is_the_one_that_is_taken(plate, tmp_path):

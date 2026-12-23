@@ -7,7 +7,7 @@ as a plausible picture of something else.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from agent.protocol import DrawPlot, Refused, need
@@ -57,6 +57,8 @@ class Offered:
     wells: list[str]
     timepoints: list[float]
     variables: list[str]
+    #: Why an hour that is none of *timepoints* is known all the same, or ``""``.
+    known_hour: Callable[[float], str] = lambda _hours: ""
 
 
 def _unused(kind: str, param: str, why: str) -> Refused:
@@ -125,6 +127,8 @@ def check_names(params: DrawPlot, offered: Offered) -> list[float]:
     for asked in params.timepoints_h:
         hit = next((t for t in offered.timepoints if tp_close(t, asked)), None)
         if hit is None:
+            if why := offered.known_hour(asked):
+                raise Refused(why, list(offered.timepoints))
             need(asked, offered.timepoints, "timepoint")
         if hit in chosen:
             raise Refused(f"timepoints_h names {hours_label(asked)} more than once.")

@@ -24,6 +24,7 @@ from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
+from review.domain.time_rescale import figure_timepoints_label, rescale_for, stated, why_not_a_filename_hour
 from util.timepoint import hours_label
 
 from ._cutoffs import leave_out_starting_cutoffs
@@ -92,7 +93,8 @@ def drawing(ctx, params: DrawPlot) -> Iterator[Drawing]:
     variables = {v.name: v.id for v in _numeric_variables(ctx)} if spec.needs_variable else {}
     timepoints = check_names(params, Offered(
         channels=list(ctx.state.channel.fluor_channels), wells=sorted(ctx.state.dataset.well_paths or {}),
-        timepoints=plottable_timepoints(ctx), variables=sorted(variables)))
+        timepoints=plottable_timepoints(ctx), variables=sorted(variables),
+        known_hour=lambda h: why_not_a_filename_hour(h, plottable_timepoints(ctx), rescale_for(ctx.state.plot))))
     with held_view(ctx, params.kind):
         groups = [] if spec.no_groups else _groups(ctx, params)
         plan = _Plan(params, timepoints, groups, variables.get(params.variable, ""))
@@ -170,9 +172,10 @@ def _describe(ctx, plan: _Plan) -> None:
     names: set[str] = set()
     ids: set[str] = set()
     colors: set[str] = set()
-    sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
-                                     used_colors=colors, fallback_color_idx=i)
-                      for i, (name, wells) in enumerate(plan.groups)]
+    if not KINDS[params.kind].no_groups:        # the plate takes none from a request, and can average the dataset's own
+        sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
+                                         used_colors=colors, fallback_color_idx=i)
+                          for i, (name, wells) in enumerate(plan.groups)]
     sel.active_solo_wells, sel.current_selection_id = set(), None
     # The figure's footers count over the selected wells, so they are the wells drawn.
     sel.selected_wells = {w for _name, wells in plan.groups for w in wells}
@@ -189,7 +192,7 @@ def _describe(ctx, plan: _Plan) -> None:
             ctx.state.heatmap.active_layout_name = PLATE_LAYOUT
 
 
-def _tab_block(plan: _Plan, have: dict, *, as_set: bool) -> dict:
+def _tab_block(plan: _Plan, have: dict, *, as_set: bool = False) -> dict:
     """The plot's own view-state block: *have*, the page's block now, with the request laid over it. *as_set* leaves what a
     setting can say (which of its two pages Scatter Plot shows, and the property on each axis) as the page has it."""
     kind, params, tps = plan.params.kind, plan.params, plan.timepoints
@@ -256,7 +259,7 @@ def _render(ctx, record):
 
 # ── reading back ───────────────────────────────────────────────────────────
 
-def _compare(plan: _Plan, shown: Shown, settings: dict) -> None:
+def _compare(plan: _Plan, shown: Shown, settings: dict | None = None) -> None:
     """Refuse a figure that is not the one asked for, naming both. A setting can say how the groups are drawn: in what
     order, each well on its own, or by a sample variable in their place, whose wells need not be all of theirs."""
     params = plan.params
@@ -340,11 +343,21 @@ def _picture(ctx, params: DrawPlot) -> bytes:
     return buf.getvalue()
 
 
+def _time_correction(ctx, kind: str, timepoints: list[float]) -> dict | None:
+    """The correction in force on the figure, both hours of each timepoint, and which of them the figure prints."""
+    rescale = rescale_for(ctx.state.plot)
+    said = stated(timepoints, rescale)
+    if said is None:
+        return None
+    return {**said, "words_for_a_person": figure_timepoints_label(timepoints, rescale),
+            "figure_prints": "timepoint_h" if kind == "Scatter Plot" else "corrected_h"}
+
+
 def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> dict:
     rows = shown.values
     drawn = {
         "kind": kind, "channel": shown.channel, "metric": shown.metric, "observation": "cell", "nanowell_subset": None,
-        "timepoints_h": shown.timepoints,
+        "timepoints_h": shown.timepoints, "time_correction": _time_correction(ctx, kind, shown.timepoints),
         "groups": None if shown.groups is None else [{"name": n, "wells": w} for n, w in shown.groups],
         "replicate_unit": shown.replicate_unit,
         "spread": shown.spread, "normalization": shown.normalization, "saved_view_settings_not_applied": taken_off,

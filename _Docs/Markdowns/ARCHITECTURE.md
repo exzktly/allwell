@@ -5226,9 +5226,9 @@ never written. The picture is taken again from the card at the `dpi` asked for, 
    written meanwhile. The group-statistics memo is left alone: its keys carry the wells, gates and cutoffs, so a name
    that means other wells in the next request finds nothing of this one's. `runtime.reads` is absent for the length of the draw, so Distribution
    reads its wells before it returns rather than drawing "Reading … from disk".
-3. **Make neutral** (`make_neutral`), so that a figure asked for in the same words is the same figure. Each of these can be asked for in `settings`. Fold change, Group by, time rescale, nanowells as observations, the error-bar
+3. **Make neutral** (`make_neutral`), so that a figure asked for in the same words is the same figure. Each of these can be asked for in `settings`. Fold change, Group by, nanowells as observations, the error-bar
    choice, axis limits and the rest of a saved view come off the figure, and those that were on are named in
-   `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, and
+   `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, the correction of its hours, and
    its gates, cutoffs and exclusions, stated in `cells_counted` (`_draw_filters.in_force`). One observation is
    always a cell (`observation`), with no nanowell subset in force (`nanowell_subset`).
 4. **Draw**, then **read back** (`_draw_values.READERS`, one reader per plot) from the state the renderer read and the
@@ -5252,6 +5252,15 @@ rule for whose a cutoff is, and it goes by value: the Cell Gating page writes 50
 lists, so finding a cutoff there proves nothing. `describe` answers from it too, with `on_above: null` and the app's
 number apart, as `app_starts_at`.
 
+**A dataset's corrected hours are stated beside the ones its file names say.** Interval and Offset
+(`review/domain/time_rescale.py`) say when the images were taken, so `make_neutral` keeps them and the figure, its title and
+the saved description are in corrected hours with the app's marker. A request takes the hours of the file names everywhere. `open_dataset`, `draw_plot`,
+`compare_groups` and the two nanowell methods answer with `time_correction` (`time_rescale.stated`): `null`, or the correction in
+words and both hours of each timepoint. An hour that exists only as a corrected one is refused, naming the hour to ask for
+(`why_not_a_filename_hour`); it is never taken for the timepoint, since on some plates one number is both. The Statistics page, the Nanowells page and Scatter Plot print the
+filename's hour, so what `compare_groups` and `test_nanowells` say in words does too, and `figure_prints` says which a figure has. The correction leaves with
+its dataset (`forget_view`). `time_interval` and `time_shift` in `settings` replace it for one figure.
+
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
 filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. The request only names the
 plate layout, and `controller.active_layout` makes it when the list has none of that name, so a record of the figure
@@ -5267,7 +5276,7 @@ What an agent may set is **read off the control specs** (§8), on every request,
 `list_settings` lists them for one plot: a spec's id is the name, and its own label, help, kind, choices and range are what the
 agent reads. `draw_plot` takes `settings`, a mapping of those names to values, beside its own fields. A figure's `drawn` then has
 `settings_in_force`: each setting that is not at its default, its value, and who set it (`the request`, `the dataset`, or
-`All-Well`, for one that followed from another).
+`the app`, for one that followed from another).
 
 | Module | What it does |
 |---|---|
@@ -5349,7 +5358,7 @@ kinds `draw_plot` draws pass. Three things a record of the person's does not sta
 - `params["observations"]` and `params["pool_replicates"]`, which every plot reads and no view snapshot holds for it
   (`view_state._restore_what_a_member_is`).
 
-The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, not by
+The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, with the settings the request gave, not by
 `build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes
 only a plot with that mark. Both change the `saved_plots` section and nothing else of `persistence.json`; the pictures of
 a record that was refused are deleted.

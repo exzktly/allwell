@@ -46,6 +46,9 @@ beside any value or p-value. A null value was not measured or cannot be computed
 conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
 restarted or the open dataset changed: read them before you use the rest.
 
+"time_correction" in an answer means the file names do not say when the images were taken. Ask for the hours in
+timepoints_h as ever, and give the person corrected_h.
+
 On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
 draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
 nanowells at ring 21 or less with more than 5 starting cells; tell the person so, and lift that only when they ask for

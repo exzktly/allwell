@@ -223,7 +223,7 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     assert (empty["n"], empty["n_cells"], empty["value"], empty["cells_on"]) == (0, 0, None, None)
     assert drawn["observation"] == "cell" and drawn["nanowell_subset"] is None and drawn["normalization"] is None
     assert drawn["saved_view_settings_not_applied"] == [
-        "fold change vs control", "fold change vs a timepoint", "group by variable", "time rescale",
+        "fold change vs control", "fold change vs a timepoint", "group by variable",
         "nanowells as observations", "replicates drawn separately", "error-bar choice", "figure and axis settings"]
     counted = drawn["cells_counted"]
     assert counted["inclusion_floors"] == {"gfp": FLOOR} and counted["on_cutoff"] == CUTOFF and counted["saved"]

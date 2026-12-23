@@ -16,7 +16,7 @@ from dataclasses import fields
 from core.safe import swallow
 from review.core import background_read
 from review.domain.state_defaults import restore_defaults
-from review.domain.time_rescale import is_active, rescale_for
+from review.domain.time_rescale import CORRECTION_FIELDS
 from review.domain.viewer_state import resolve_pipeline_info_path
 
 #: The state slices a plot reads its settings from. ``dataset`` and ``qc`` are the data's own and stay as they are.
@@ -35,7 +35,6 @@ _TAKEN_OFF = (
     ("group by variable", lambda p: p.group_by_variable),
     ("color by variable", lambda p: p.colour_by_variable),
     ("split by variable", lambda p: p.split_by_variable or p.sub_split_by_variable),
-    ("time rescale", lambda p: is_active(rescale_for(p))),
     ("nanowells as observations", lambda p: p.observations != "cells"),
     ("replicates drawn separately", lambda p: not p.bar_pool_replicates),
     ("error-bar choice", lambda p: not p.use_sem or p.bar_err_kind != "sem" or p.bar_show_mode != "mean_spread"),
@@ -121,13 +120,14 @@ def _tell_controls(ctx) -> None:
 def make_neutral(ctx) -> list[str]:
     """Take the saved view off the figure; what was in force and is not any more, by name.
 
-    The dataset's own replicate unit is kept, and so are its gates and cutoffs, which are part of the data.
+    The dataset's own replicate unit is kept, and so are its gates and cutoffs, which are part of the data, and the
+    correction of its hours, which says when its images were taken.
     """
     plot = ctx.state.plot
     taken = [label for label, is_on in _TAKEN_OFF if is_on(plot)]
     if any(ctx.state.export_prefs.axis_prefs.values()):
         taken.append("figure and axis settings")
-    restore_defaults(plot, keep=frozenset({"use_fov_replicates", "held_for", "fc_dirty_scopes"}))
+    restore_defaults(plot, keep=CORRECTION_FIELDS | {"use_fov_replicates", "held_for", "fc_dirty_scopes"})
     ctx.state.export_prefs.axis_prefs = {}
     keep = {"bar": {"tp_selections"}, "distribution": {"tp_options"}, "heatmap": {"tp_values", "active_layout_name"},
             "response": {"tp_selections"}, "scatter": set()}

@@ -84,7 +84,7 @@ def _specs():
         ControlSpec(id="style", kind=k.CHOICE, label="Line", place=k.appearance("Axes"), bind="style",
                     options=[Option("-", "Solid"), Option("--", "Dashed")]),
         ControlSpec(id="shy", kind=k.NUMBER, label="Shy", place=show, bind="shy", minimum=0, maximum=9),
-        ControlSpec(id="go", kind=k.ACTION, label="Go", place=show),
+        ControlSpec(id="go", kind=k.ACTION, label="Go", place=show, button=k.QUIET, on_press=lambda _s: None),
         ControlSpec(id="day", kind=k.CHOICE, label="Day", place=k.data("What"), bind="days", options=[]),
         ControlSpec(id="secret", kind=k.SWITCH, label="Secret", place=show, bind="tight"),
         ControlSpec(id="elsewhere", kind=k.SWITCH, label="Elsewhere", place=show, bind="tight"),

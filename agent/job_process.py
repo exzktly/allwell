@@ -88,8 +88,8 @@ class Job:
                               durable=False)
 
 
-def _convert_czi(instructions: dict, job: Job) -> dict:
-    from datasets.czi_import.agent_conversion import run
+def _convert(instructions: dict, job: Job) -> dict:
+    from datasets.agent_conversion import run
 
     return run(instructions, job)
 
@@ -101,7 +101,7 @@ def _run_pipeline(instructions: dict, job: Job) -> dict:
 
 
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
-    "conversion": _convert_czi,
+    "conversion": _convert,
     "run": _run_pipeline,
 }
 

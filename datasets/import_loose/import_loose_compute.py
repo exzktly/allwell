@@ -22,6 +22,7 @@ from pathlib import Path
 
 from pipeline.zstack import page_count
 from util.aw_safe import swallow
+from util.image_exts import is_run_input_member
 from util.schema import parse_schema
 from util.well_token import canonical_well_label
 from util.z_words import depth_range, planes_phrase
@@ -427,7 +428,9 @@ def _walk(
 
     for entry in _iter_files(str(search_dir), recursive, classify=check_readable):
         fname = entry.name
-        if not fname.lower().endswith(_IMAGE_SUFFIXES):
+        # ``is_run_input_member`` leaves out the hidden twin (``._x.tif``) macOS writes beside every image on a USB
+        # stick or a network share: the zipper skips it, and it is no TIFF whatever its name ends in.
+        if not (is_run_input_member(fname) and fname.lower().endswith(_IMAGE_SUFFIXES)):
             continue
         examined += 1
         stem = os.path.splitext(fname)[0]

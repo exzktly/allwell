@@ -62,11 +62,11 @@ ALLOWED: dict[str, str] = {
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
         "preflight and run spec.",
-    "datasets/czi_import/agent_conversion.py":
-        "The CZI converter's half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
-        "calls it to plan and start a conversion and `agent/job_process.py` to run one. It is made of the converter's "
-        "own planning, executor and markers, so in `agent/` it would reach into this pane for nine of its imports, "
-        "and removing the tool would leave it behind.",
+    "datasets/agent_conversion.py":
+        "The converters' half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
+        "calls it to plan and start a conversion and `agent/job_process.py` to run one. It hands the work to each tool's "
+        "own `agent_conversion.py`, made of that tool's planning, executor and markers, so in `agent/` it would reach into "
+        "this pane for all of its imports.",
     "datasets/validate/agent_validate.py":
         "The Validate tool's half of the agent worker, as `agent_conversion.py` is the converter's: `allwell_agent.py` calls "
         "it, and it is that tool's own report with what to do about each kind of finding, so removing the tool must take it "

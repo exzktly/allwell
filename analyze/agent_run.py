@@ -1,7 +1,7 @@
 """An analysis run, asked for by an AI agent: what it would do, starting it, and the job that does it.
 
 The Analyze pane's own run behind three questions of the agent worker (``allwell_agent.py``), as
-``datasets/czi_import/agent_conversion.py`` is the converter's: the form's options (``analyze.agent_run_settings``), a
+``datasets/agent_conversion.py`` is the converters': the form's options (``analyze.agent_run_settings``), a
 ``services.run_spec.RunSpec`` of them, and ``services.pipeline_runner.PipelineRunner``, on this computer, on a host the
 person saved, or through its Slurm. No window is built. A run is planned, the person approves the plan in their own
 client, and what runs is what was approved: starting works everything out again and so does the job, and a plan's id is a
@@ -50,7 +50,6 @@ from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
 from util.acquisition_record import AcquisitionRecordError
-from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.well_token import canonical_well_label
 from util.zip_append import pending_refusal
 
@@ -255,14 +254,14 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall)
 
 
-def _followed(job_id: str) -> tuple[Path, dict | None]:
-    """The dataset the conversion *job_id* makes: its folder, and what it will hold while the conversion still runs."""
+def _followed(job_id: str) -> tuple[Path, dict, bool]:
+    """The dataset the conversion *job_id* makes: its folder, what it was to hold, and whether it is still being made."""
     begun = jobs.asked(job_id)
     if begun["kind"] != "conversion":
         raise Refused(f"Job {job_id} is not a conversion, so there is no dataset to wait for.")
     folder, state = Path(begun["writes"]), jobs.state(job_id)
     if state in jobs.LIVE:
-        return folder, begun["makes"]
+        return folder, begun["makes"], True
     ended = jobs.status(job_id)
     if state != jobs.DONE:
         raise Refused(f"The conversion {job_id} did not finish ({state}), so its dataset is not analysed. "
@@ -271,13 +270,13 @@ def _followed(job_id: str) -> tuple[Path, dict | None]:
         raise Refused(f"The conversion {job_id} ended short of some images, so its dataset is not analysed by itself. Show the "
                       "person what is missing (job_status); if they want it analysed as it is, plan the run with the "
                       f"folder's path, {folder}.")
-    return folder, None
+    return folder, begun["makes"], False
 
 
 def _promised(makes: dict) -> Dataset:
     # The converter writes the acquisition record; whether it places a nanowell plate's tiles is seen when it is there.
     return Dataset(
-        schema=DEFAULT_SCHEMA, separator=DEFAULT_SEP, channels=makes["channels"], wells=makes["wells"],
+        schema=makes["schema"], separator=makes["separator"], channels=makes["channels"], wells=makes["wells"],
         timepoints=makes["timepoints"], z_planes=makes["z_planes"], pixel_size_um=makes["pixel_size_um"],
         tiles_need_describing=makes["pixel_size_um"] is None)
 
@@ -289,8 +288,10 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
         raise Refused("Give either path, the folder of the dataset, or after_job, the conversion that is making it.")
     makes, schema = None, None
     if request.after_job is not None:
-        folder, makes = _followed(request.after_job)
-        schema = {"schema": DEFAULT_SCHEMA, "separator": DEFAULT_SEP}
+        folder, made, waiting = _followed(request.after_job)
+        # A packed file's images get All-Well's own names. Loose images keep theirs, read as the person said.
+        schema = {"schema": made["schema"], "separator": made["separator"]}
+        makes = made if waiting else None
     else:
         folder = plans.absolute(request.path, "path")
     if makes is not None:

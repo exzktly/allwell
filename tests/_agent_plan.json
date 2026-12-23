@@ -1,12 +1,14 @@
 {
   "plan_id": "b0bc8f9831760b06",
   "needs_an_answer": [],
-  "source": {"path": "", "files": {"count": 2, "names": ["run0.czi", "run1.czi"]}, "bytes": 41250000000},
+  "source": {"path": "", "format": "czi", "files": {"count": 2, "names": ["run0.czi", "run1.czi"]}, "bytes": 41250000000},
   "found": {
     "wells": ["B02", "A10", "A01"], "wells_named_by": "the files", "fields_per_well": {"B02": 2, "A10": 2, "A01": 2},
     "channels": ["DAPI", "GFP"], "timepoints": ["0h", "6h"], "z_planes": 1, "image_px": [2048, 2048],
     "metadata": "Pixel size: 0.65 um."
   },
+  "left_out": [],
+  "not_offered": [],
   "settings": {"z_import": null},
   "summary": "3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
   "timepoints_kept": ["0h", "6h"],

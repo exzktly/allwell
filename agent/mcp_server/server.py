@@ -902,6 +902,15 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
 
+    _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
+    _add_plate_map_and_what_is_saved(tool, ask, said)
+    return tools
+
+
+def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within: Callable, within_the_allowed: Callable,
+                          allowed: Allowed) -> None:
+    """The tools that plan a conversion, a change of datasets or a run, start it once it is approved, and follow it."""
+
     @tool
     async def plan_conversion(source: Source, destination: Destination,
                               settings: Settings = ConversionSettings()) -> Annotated[CallToolResult, Answer]:
@@ -1189,6 +1198,10 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     tool(stop_job, STOPS_WORK)
 
+
+def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callable) -> None:
+    """The tools that read a plate map, and those that write a report or change what the open dataset has saved."""
+
     @tool
     async def read_plate_map(
         path: Annotated[str, Field(description="The absolute path of the plate map file: an Excel workbook (.xlsx), or "
@@ -1316,8 +1329,6 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("remove_saved_plot", plot_id=plot_id))
 
     tool(remove_saved_plot, CHANGES_SAVED)
-
-    return tools
 
 
 def check_plate(path: Annotated[str, Field(description="The dataset folder.")]) -> str:

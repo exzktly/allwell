@@ -217,6 +217,8 @@ def _again(plan_id: str) -> tuple[dict, dict]:
 
 def start(request: StartWatch) -> dict:
     """Begin to watch. The approval covers what the watch will start, so without it there is the checked plan and no job."""
+    if request.approved:
+        jobs.refuse_if_started(plans.recall(request.plan_id, _WORK)["watch_job"])
     record, answer = _again(request.plan_id)
     if not request.approved:
         return answer

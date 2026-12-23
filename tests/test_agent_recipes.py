@@ -181,7 +181,9 @@ def test_what_was_planned_is_what_is_started(tmp_path):
         recipes.start(asked)
     (source / "more.czi").unlink()
     assert [job["job_id"] for job in recipes.start(asked)["started"]] == [step["job_id"] for step in planned["steps"]]
-    with pytest.raises(P.Refused):
+    # Said even when its own work has changed what it was planned on.
+    czi(source, "more.czi")
+    with pytest.raises(P.Refused, match="started before, as job conversion-"):
         recipes.start(asked)
     assert len(jobs.every()) == 2
 
@@ -201,6 +203,24 @@ def test_when_a_later_step_cannot_begin_the_earlier_ones_are_stopped(tmp_path, m
     with pytest.raises(P.Refused, match="Step 2 of 2 could not be started: No. The steps before it were asked to stop: conversion-"):
         recipes.start(P.StartRecipe(planned["plan_id"], approved=True))
     assert stopped == [planned["steps"][0]["job_id"]]
+
+
+def test_a_job_that_worked_in_place_is_not_saved_as_a_step(tmp_path):
+    asked = P.PlanSubset(str(tmp_path / "plate"), wells=["A01"], in_place=True)
+    job = jobs.start("dataset-change", {}, title="Cut plate", writes=tmp_path / "plate", if_it_stops=".",
+                     makes={"folder": str(tmp_path / "plate")}, app_job=app_jobs.of_change("subset", asked))["job_id"]
+    with pytest.raises(P.Refused, match="works in place"):
+        recipes.save("cut", job)
+    assert recipes.listed()["recipes"] == []
+
+
+@pytest.mark.parametrize("asked", [P.PlanSubset("/plate", in_place=True, after_jobs=["conversion-1"]),
+                                   P.PlanConcatenate("/plate", "/more", in_place=True, after_jobs=["conversion-1"])])
+def test_nothing_in_place_waits_for_a_job(asked):
+    from datasets import agent_change
+
+    with pytest.raises(P.Refused, match="in place cannot wait for a job"):
+        agent_change.plan(asked)
 
 
 def test_a_repair_is_no_step_of_a_recipe(tmp_path, monkeypatch):

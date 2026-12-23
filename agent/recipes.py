@@ -126,6 +126,8 @@ def save(name: str, job_id: str) -> dict:
         recipe = store.recipe_from_chain(name, _chain_of(job_id), job_id)
     except RecipeError as exc:
         raise Refused(str(exc)) from exc
+    for step in recipe.steps:
+        app_jobs.refuse_in_place(step.kind, step.spec)
     own = store.load_recipes(gui_state_dir())
     unread = _unread(gui_state_dir(), own)
     if unread:
@@ -194,6 +196,8 @@ def plan(request: PlanRecipe) -> dict:
 def start(request: StartRecipe) -> dict:
     """Begin every step. The recipe is the one that was planned, whatever has become of the saved one since."""
     was = plans.recall(request.plan_id, _WORK)
+    if request.approved:
+        jobs.refuse_if_started(was["jobs"][0])
     done, now = _work_out(was)
     if plans.plan_id(now) != request.plan_id:
         differs = [str(n) for n, (a, b) in enumerate(zip(was["plans"], [*now["plans"], *[None] * len(was["plans"])], strict=False), 1)

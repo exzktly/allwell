@@ -36,6 +36,9 @@ _LOOK = "run_errors says why. Then measure the wells again."
 
 #: What a person does about each kind of finding.
 WHAT_TO_DO: dict[str, str] = {
+    "unfinished_dataset": "Finish it with the tool that is named, or make the dataset again.",
+    "leftover_files": _APPLY,
+    "files_being_written": "Wait for what is working on the dataset, then check it again.",
     "well_spelling_collision": "Keep one file for the well, or merge them, so that it is spelled one way.",
     "phantom_csv": "Move the file out of the results folder if it is not All-Well's.",
     "mixed_csv_prefix": "Keep the tables of one run, or measure the plate again into a new folder.",

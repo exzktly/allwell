@@ -113,6 +113,13 @@ def new_id(kind: str) -> str:
     return f"{re.sub('[^a-z0-9]+', '-', kind.lower())}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
 
+def refuse_if_started(job_id: str) -> None:
+    """For a plan that fixed its job's id. Asked before the plan is checked again, since its own work changes what it reads."""
+    if (jobs_dir() / job_id).exists():
+        raise Refused(f"This was started before, as job {job_id}. Look at it with job_status. To do it again, plan it again.",
+                      [job_id])
+
+
 def start(kind: str, instructions: dict, *, title: str, writes: Path | None, if_it_stops: str, reads: Iterable[Path] = (),
           lane: str = LOCAL, after: Iterable[str] = (), makes: dict | None = None, app_job: dict | None = None,
           job_id: str | None = None) -> dict:
@@ -131,8 +138,8 @@ def start(kind: str, instructions: dict, *, title: str, writes: Path | None, if_
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
-        raise Refused(f"This was started before, as job {job_id}. Look at it with job_status. To do it again, plan it "
-                      "again.", [job_id]) from None
+        refuse_if_started(job_id)
+        raise
     write_json_atomic(folder / "job.json", {
         "kind": kind, "title": title, "writes": str(writes) if writes else None, "reads": [str(p) for p in reads],
         "lane": lane, "after": after,

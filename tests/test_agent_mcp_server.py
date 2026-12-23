@@ -858,7 +858,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
     watch = {"waits_for_new_files": False, "folder": ODD, "settled_after_quiet_minutes": 5, "gives_up_after_hours": 3,
              "recipe": "mine", "must_stay_running": "This computer has to stay on", "warnings": ["It is not there"],
              "folders": {"reads": [ODD, "/other"], "writes": [ODD + "/made"]},
-             "steps": [{"does": "Analyse", "on": ODD + "/made", "settings": [f"model: {ODD}/m", "channels: GFP, DAPI"],
+             "steps": [{"does": "Analyse", "on": ODD + "/made", "settings": [f"model: {ODD}/m", "flatfield: /flat, field/one", "channels: GFP, DAPI"],
                         "writes": ODD + "/made/out", "runs_on": {"kind": "ssh", "name": "bench", "host": "h"}}]}
     sample = _sample(ODD + "/new", kept_in=ODD)
     before = server.run_lines(runs["run"])
@@ -888,7 +888,17 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
             assert re.search(r'(^|[ (])"(/big)?$', before) and re.match(r'(/[\w./]*)?"[ .,!?)]', after), (which, before[-30:], after[:30])
         assert not re.search(r"""[^"]\.\.""", paragraph.replace("... which", "")), (which, "two stops")
     assert f'... which is really "/big{quoted}".' in forms["run"][1]
-    assert f'model: "{quoted}/m".' in forms["watch"][1], "a setting of a step is a folder too"
+    assert f'model: "{quoted}/m".' in forms["watch"][1] and 'flatfield: "/flat, field/one".' in forms["watch"][1], (
+        "a setting of a step is a folder too")
+    # A folder whose name begins with another's is not the other.
+    two = {"source": {"path": "/data/plate"}, "destination": {"path": "/data/plate 2, new"}}
+    assert server._quoting(["To: /data/plate 2, new"], two) == ['To: "/data/plate 2, new"']
+
+
+def test_a_note_in_a_recipe_calls_an_earlier_job_by_its_step():
+    plan, _form = _every_form()["recipe"]
+    plan["steps"][1]["plan"]["warnings"] = ["What job conversion-1 is still making could not be read, says conversion-1"]
+    assert "Note: What step 1 is still making could not be read, says step 1.\n" in server.recipe_question(plan)
 
 
 def test_there_is_no_form_when_even_the_folders_do_not_fit():

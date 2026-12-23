@@ -16,8 +16,7 @@ from __future__ import annotations
 import json
 import os
 import socket
-import zipfile
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,6 +52,7 @@ from datasets.core.member_names import discover_parsed_member
 from datasets.core.nanowell_tables import carried_nanowell_block, has_nanowell_tables, refuse_unusable_tables
 from datasets.core.dataset_paths import destination_clash, known_channel_tokens, refuse_unfinished_append
 from datasets.core.raw_dataset import is_raw_dataset, raw_paths
+from datasets.subset.archive_checks import ArchiveProblem, refuse_ambiguous_archives, refuse_empty_stacks
 from datasets.subset.raw_compute import (
     RawSchemaError,
     RawSource,
@@ -369,6 +369,7 @@ def build_subset_plan(
     wells_kept = tuple(sorted(all_wells if filt.wells is None else (all_wells & filt.wells)))
     if not wells_kept:
         raise SubsetError("No wells match the requested filter.")
+    _check_archives(src, wells_kept, filt, schema, channels, in_place=False)
 
     # ``run_report`` and ``run_check`` describe what one run made of the source's whole input — which wells and
     # which FOV-groups or timepoints it failed. Carried, a subset that left out a damaged last frame went on
@@ -426,33 +427,21 @@ def _edited_by_another(marker: dict) -> int | None:
     return pid if isinstance(pid, int) and pid != os.getpid() and still_running(pid, started) else None
 
 
-def _refuse_ambiguous_archives(src: DatasetPaths, wells: tuple[str, ...], keeps: Callable[[str], bool], *,
-                               cuts_planes: bool) -> None:
-    """Refuse an edit in place that would rewrite an archive holding one name twice with different contents.
+def _check_archives(src: DatasetPaths, wells: tuple[str, ...], filt: SubsetFilter, schema: PipelineSchema,
+                    channels: tuple[str, ...], *, in_place: bool, resume: bool = False) -> None:
+    """Refuse archives of *wells* that the filter cannot be carried out on whole: see :mod:`datasets.subset.archive_checks`."""
+    def keeps(name: str) -> bool:
+        return member_matches(name, schema=schema, channels=channels, filt=filt)
 
-    A zip can, and every reader then gives the later one. A rewrite writes each name once, so the other's bytes would be gone
-    for good without having been named among what is removed. Asked before the edit begins, since one that stops at such an
-    archive could never be finished. An archive that cannot be read is refused here for the same reason.
-    """
-    containers = in_containers(src)
-    for well in wells:
-        archive = containers[well]
-        try:
-            with zipfile.ZipFile(archive) as zf:
-                infos = [info for info in zf.infolist() if not info.is_dir()]
-        except (OSError, zipfile.BadZipFile) as exc:
-            raise SubsetError(f"Well {well}'s archive {archive.name} can't be read ({exc}). Nothing was changed.") from exc
-        kept = [info for info in infos if keeps(info.filename)]
-        if len(kept) == len(infos) and not cuts_planes:
-            continue        # it is not rewritten
-        seen: dict[str, tuple[int, int]] = {}
-        for info in kept:
-            content = (info.CRC, info.file_size)
-            if seen.setdefault(info.filename, content) != content:
-                raise SubsetError(
-                    f"Well {well}'s archive {archive.name} holds two different files called {info.filename!r}. Editing in "
-                    "place would keep one of them and delete the other for good. Take one of the two out of the archive "
-                    "first. Nothing was changed.")
+    inputs = in_containers(src)
+    results = {} if is_raw_dataset(src.root) else out_zips(src)
+    archives = [(well, held[well]) for held in (inputs, results) for well in wells if well in held and held[well].is_file()]
+    try:
+        refuse_ambiguous_archives(archives, keeps, in_place=in_place, cuts_planes=filt.cuts_planes)
+        if filt.cuts_planes and not resume:     # what an interrupted edit has already cut holds what it is to hold
+            refuse_empty_stacks(archives, keeps, filt.plane_indices, in_place=in_place)
+    except ArchiveProblem as exc:
+        raise SubsetError(str(exc)) from exc
 
 
 def describe_in_place_marker(marker: dict) -> str:
@@ -543,17 +532,15 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
                 "instead.")
         if not resume and len(wells_kept) == len(all_wells) and not filt.axes and not filt.cuts_planes:
             raise SubsetError("Nothing to remove: every well is chosen. Untick what the edit should delete.")
-        layout = load_schema(info) if source.fields else PipelineSchema()
-        _refuse_ambiguous_archives(
-            src, wells_kept, lambda name: member_matches(name, schema=layout, channels=tuple(info.get("fluor_tokens") or ()),
-                                                         filt=filt), cuts_planes=filt.cuts_planes)
         dest, dest_is_restart = src, False
     else:
         dest, dest_is_restart = _check_destination(src, dest_root)
 
+    layout = load_schema(info) if source.fields else PipelineSchema()
+    channels = tuple(info.get("fluor_tokens") or ())
+    _check_archives(src, wells_kept, filt, layout, channels, in_place=in_place, resume=resume)
     return SubsetPlan(
-        src=src, dest=dest, schema=load_schema(info) if source.fields else PipelineSchema(),
-        channels=tuple(info.get("fluor_tokens") or ()), filt=filt, wells_kept=wells_kept, merged_info={},
+        src=src, dest=dest, schema=layout, channels=channels, filt=filt, wells_kept=wells_kept, merged_info={},
         dest_is_restart=dest_is_restart, raw_source=source, in_place=in_place, in_place_resume=resume,
     )
 

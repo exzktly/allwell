@@ -17,6 +17,7 @@ from review.core.channel_state_controller import (
     seg_channel_token_of,
 )
 from review.core.lazy import lazy_names
+from review.data.observations import NANOWELLS
 from review.persistence import view_state
 
 from . import _describe
@@ -46,6 +47,8 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     # had since moved to another tab before the snapshot ran.
     if tab:
         params["active_centre_tab"] = tab
+
+    params.update(what_a_value_is(ctx, tab))
 
     # The bar / line / scatter plots are group-driven — their traces come from
     # the replicate-set *selections*, which ``view_state`` does NOT snapshot. Save
@@ -85,6 +88,26 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     # unchanged, so ``build_summary`` + older records still read cleanly).
     thresholds: dict[str, Any] = _safe(lambda: _capture_gating_block(ctx)) or {}
     return params, thresholds
+
+
+def what_a_value_is(ctx, tab: str) -> dict:
+    """What one value of *tab*'s figure stands for, which ``view_state.snapshot`` leaves out because a session starts with
+    cells and pooled wells: whether a group's wells are pooled, whether cells or nanowells were drawn, and which nanowell
+    metric. A record without them would be drawn again with whatever the window is set to by then.
+
+    *Observations* only for a plot that offers it, and as it was drawn: a dataset without nanowells draws cells whatever
+    the switch says. The metric is kept with the words the figure used, for the caption.
+    """
+    from review.core.observation_band import OWN_AXES_LEAVES, drawn_metric, effective_observations, leaf_observations
+
+    out: dict[str, Any] = {"pool_replicates": bool(ctx.state.plot.bar_pool_replicates)}
+    if NANOWELLS not in leaf_observations(ctx, tab):
+        return out
+    out["observations"] = effective_observations(ctx, tab)
+    # A page with axes of its own keeps its two metrics in its own block.
+    if out["observations"] == NANOWELLS and tab not in OWN_AXES_LEAVES and (metric := drawn_metric(ctx)) is not None:
+        out["nanowell_metric"], out["nanowell_metric_label"] = metric.key, metric.label
+    return out
 
 
 def _capture_gating_block(ctx) -> dict:

@@ -4866,6 +4866,17 @@ than the file, so the user's groups came back on screen while the last replayed
 record's sat in `pipeline_info.json` until some later edit happened to overwrite
 them.
 
+**What one value of the figure stands for is stated in every record** (`saved_plots.collect.what_a_value_is`): whether a
+group's wells are pooled (`params["pool_replicates"]`), and on a leaf that offers nanowells what *Observations* was in
+effect (`params["observations"]`) and which nanowell metric was drawn (`params["nanowell_metric"]`, with its label for the
+caption). `view_state.snapshot` leaves these out on purpose, because a saved view says nothing about them; every plot
+reads them, so a record without them would be redrawn with whatever the window is set to by then. The Scatter page keeps
+its two axes' nanowell metrics in its own block (`scatter/view_state_io._NANOWELL_KEYS`).
+`view_state._restore_what_a_member_is` applies what a record states and nothing else. A record that states no
+observations is drawn with the current choice, and `controller.unrecorded_observations_sentence` says so on the status
+line and under the figure in the report. `_LiveState` carries the same three choices, the count cutoffs and the drawn
+gates, so an export puts the user's own back. `tests/test_a_saved_plot_keeps_its_observations.py` holds it, page by page.
+
 Two other ways that restore can look like it did nothing. A tab that renders on
 demand rather than on every state change comes back with its controls restored
 and its picture untouched — that is the Image Table, which does not regenerate
@@ -5276,21 +5287,23 @@ value. The app moves a well out of its old group when it joins another; here tha
 it would change a group nobody named. A map's wells that the dataset lacks are left out of its groups and listed, and
 stay in its variables.
 `before` and `after` are both parts as the file holds them (`agent.protocol.SavedDefinitions`), and `before` passed back
-as `restore` gives the same bytes. The person's line order, fold-change control and other settings of `persistence.json`
-name groups by name and are not changed: `still_named_elsewhere` lists those left with a name no group has. After the write the
-app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+as `restore` gives the same bytes. The person's settings in `persistence.json` name groups by name, so a rename is
+followed there: `persistence/member_names.after_a_group_rename` rewrites the line order, the saved view's line order, bar
+order and fold-change control (the control map's keys and values both), the Nanowells page's control and the export
+groups' members, all of one request's renames at once so that two groups can swap. A name that is also a value of the
+variable the plots are grouped by is left alone, because there the setting means that value's member. `renamed_in_settings`
+lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
+with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
 **`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
 deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
 `panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
-kinds `draw_plot` draws pass. Three things a record of the person's does not state are stated in an agent's:
+kinds `draw_plot` draws pass. An agent's record states one thing that a person's does not:
 
 - `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
   it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
   next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
-- `params["observations"]` and `params["pool_replicates"]`, which every plot reads and no view snapshot holds for it
-  (`view_state._restore_what_a_member_is`).
 
 The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, not by
 `build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes
@@ -7348,6 +7361,12 @@ and ticking keeps the rest, exactly as the hand-built row did.
 The most control-dense tab in Review, and the one whose layout carries the most
 meaning, because it composes four gating layers that are easy to confuse. It is
 laid out as the two questions it answers, in the order the app applies them:
+
+The fields outlive a dataset, and committing any one of them reads all of them back (`_cell_gating_sync_gate_state`). So
+whatever fills them writes every field, a channel with no saved cutoff with the value it starts at
+(`_load_threshold_edits`, `cell_gating_apply_persisted_state`), and a load that finds no gating block still writes them
+(`persistence/cell_gating.load_from_pipeline_info`). A field left alone would hold the previous dataset's cutoff, and the
+next commit would put it into this one's file (`tests/test_cell_gating_fields_follow_the_dataset.py`).
 
 1. **Cell inclusion**, glossed by its hint as *which cells count at all*. The QC
    debris gate leads, labelled *always applied*: it composes with everything
@@ -29766,8 +29785,8 @@ alone, and the editor collects them under an unused section. A user who hides a
 group, or switches pooling off and back on, gets their pairing back instead of
 an emptied table. A **rename** is the one thing that rewrites them, and it has
 to rewrite all three places a group is named — the map's keys, the map's
-values, and `fc_control` — which is what `PlotState.rename_member` does, hooked
-into `core/selection_controller.sel_rename`. Rewriting only the keys leaves the
+values, and `fc_control` — which is what `PlotState.rename_member` does (with the line order, which names its members the
+same way), hooked into `core/selection_controller.sel_rename`. Rewriting only the keys leaves the
 map pointing at a control that no longer exists while the group sits on the
 plate under its new name. Because a legacy reference means "whatever this name
 resolves to right now", `sel_rename` resolves every reference to a concrete

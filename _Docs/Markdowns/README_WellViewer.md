@@ -10428,6 +10428,11 @@ rather than a single panel.
     is no longer available, the status line says how many of the saved
     comparisons could not be re-run, rather than leaving you a figure with fewer
     brackets than you saved and no reason given.
+  - **Pooling, Observations and the nanowell metric come back too.** A plot remembers whether each group's wells were
+    pooled, and on a dataset with nanowells whether it showed cells or nanowells and which nanowell metric, so changing
+    those controls later does not change what the saved plot draws. A plot saved before this was recorded is drawn with
+    what the controls are set to now, and the status line and the report say so: *It does not say whether it showed
+    cells or nanowells, so it is drawn with what Observations is set to now (cells). Save it again to keep the choice.*
   - A plot saved before its tab began recording its own settings can only
     restore the settings shared across tabs — channel, metric, wells, gating.
     The status line says so by name when it happens, because a silent partial

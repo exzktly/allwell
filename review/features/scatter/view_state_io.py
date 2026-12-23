@@ -8,7 +8,8 @@ service.
 
 The block's keys and spellings are the ones saved views have always carried (``ch_x``, ``metric_x``, ``ch_y``,
 ``metric_y``, ``timepoint``, ``agg_ch_x`` … ``agg_metric_y``, ``mode``, ``color_by_tp``, ``gates_hidden``,
-``apply_gates_to_points``, ``highlight_saved_cells``, ``tp_selections``, ``agg_tp_selections``). An axis key is written
+``apply_gates_to_points``, ``highlight_saved_cells``, ``tp_selections``, ``agg_tp_selections``), and the nanowell axes
+(``nw_x`` … ``agg_nw_y``). An axis key is written
 only for a page that is built, as it always was. The one widget read left is the hidden legacy timepoint combo
 (``_scatter_tp_cb``), whose text is the ``timepoint`` key: export code still reads that combo.
 """
@@ -28,6 +29,8 @@ _AXIS_KEYS = {f"{'agg_' if agg else ''}{kind}_{axis}": (kind, axis, agg)
               for agg in (False, True) for kind in ("ch", "metric") for axis in ("x", "y")}
 #: The key order a restore applies them in: a Property is judged against the channel restored just before it.
 _AXIS_ORDER = ("ch_x", "metric_x", "ch_y", "metric_y", "agg_ch_x", "agg_metric_x", "agg_ch_y", "agg_metric_y")
+#: The nanowell pickers' metrics, which the axes are under Observations: Nanowells. ``""`` is the page's default pair.
+_NANOWELL_KEYS = ("nw_x", "nw_y", "agg_nw_x", "agg_nw_y")
 
 
 def _built(ctx, agg: bool) -> bool:
@@ -71,6 +74,9 @@ def snapshot_scatter(ctx) -> dict:
         kind, axis, agg = _AXIS_KEYS[key]
         if _built(ctx, agg):
             out[key] = (_axes.axis_channel(ctx, axis, agg) if kind == "ch" else _axes.axis_metric_label(ctx, axis, agg))
+    st = ctx.state.feature_slice("scatter")
+    if st is not None:
+        out.update({key: str(getattr(st, key) or "") for key in _NANOWELL_KEYS if _built(ctx, key.startswith("agg_"))})
     tp = _combo_text(ctx, "_scatter_tp_cb")
     if tp is not None:
         out["timepoint"] = tp
@@ -85,6 +91,12 @@ def snapshot_scatter(ctx) -> dict:
         out["apply_gates_to_points"] = bool(_sc.apply_gates_to_points)
         _sets = getattr(ctx.state, "cell_sets", None)
         out["highlight_saved_cells"] = _sets.highlight if _sets is not None else None
+        store = getattr(ctx.widgets.get_or_none("_scatter_binder"), "store", None)
+        if store is not None and store.nanowells():
+            page = "aggregate" if _sc.mode == "aggregate" else "cells"
+            words = {o.value: o.label for o in store.nw_metric_options(page)}
+            # What the figure's two axes are called, for a saved plot's caption (x, then y).
+            out["nw_axis_labels"] = [words.get(key, key) for key in store.nw_axes(page)]
     # Per-timepoint multi-select checkboxes for each sub-tab (the dataset-wide timepoint filter the user can toggle).
     for key, sel in (
         ("tp_selections", ctx.runtime.scatter.tp_selections),
@@ -117,6 +129,9 @@ def apply_scatter(ctx, state: dict) -> None:
             hit = _match(str(state[key]), options)
             if hit is not None:         # what this dataset or build does not offer is left as it is
                 setattr(st, key, hit)
+        for key in _NANOWELL_KEYS:
+            if isinstance(state.get(key), str):     # one this dataset lacks draws as the default (``ScatterStore.nw_axes``)
+                setattr(st, key, state[key])
     if "timepoint" in state:
         combo = ctx.widgets.get_or_none("_scatter_tp_cb")
         if combo is not None:
@@ -171,7 +186,7 @@ def reset_scatter(ctx) -> None:
     """The page's axis choices back to the page's defaults (``""``); the hidden timepoint shim to its first entry."""
     st = ctx.state.feature_slice("scatter")
     if st is not None:
-        for key in _AXIS_ORDER:
+        for key in (*_AXIS_ORDER, *_NANOWELL_KEYS):
             setattr(st, key, "")
     combo = ctx.widgets.get_or_none("_scatter_tp_cb")
     if combo is not None:

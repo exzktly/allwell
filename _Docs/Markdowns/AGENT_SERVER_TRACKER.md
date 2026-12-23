@@ -42,6 +42,9 @@ as its code. Section 4 specifies each row under the same id.
 | AG26 | Every setting of the Nanowells page | AG25, AG14 | todo | ruling R8; Moving average (with centered), baseline window, Fixed cohort, violin smoothing, histogram bins, excluded wells and the Statistics view's other tests are the ones known to be missing |
 | AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
+| AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | todo | ruling R9 |
+| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | todo | ruling R9 |
+| AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -76,6 +79,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
 | R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. They are also the app's own default, on the Nanowells page and wherever its Subset is used (AG15). Ruled by the user. **The assistant's reading, not ruled:** a dataset whose page settings were already saved keeps them, so no figure already made changes; and the agent lifts the base rules only when the person asks for that outright, which the answer then says. |
 | R8 | Which of the app's settings may an agent adjust? | Every parameter available in the app itself. Ruled by the user, asked about Moving average and Fixed cohort and answered for all. A control left out is therefore a defect unless it holds no parameter (a zoom, a splitter, a page's scroll). It includes gates and cutoffs, which stay each dataset's own (R3). R4 still holds: raw input is never written, and replacing results is approved by the person. |
+| R9 | Which of the Datasets tools may an agent run? | All of them, not only Convert CZI. Ruled by the user. R4 binds each: raw input is never written over, and what replaces results is approved. Whether a tool's in-place mode, which rewrites the raw images' own archives, may be used at all is a question put to the user; until it is answered an agent is offered only the forms that write a new dataset. |
 
 ## 4. Specification
 
@@ -298,6 +302,21 @@ may set is derived from those, never from a second list written by hand.
   control changes it: compare with the app, not with the request.
 - Settings that are not control specs (the Subset editor, a gate drawn by hand, the arrangement of replicate sets) are
   enumerated by reading each page, and each has a request that covers it.
+
+### AG29 to AG31. The other Datasets tools
+
+Each tool gets the two steps of AG16: a plan that writes nothing, says what would be read, made, kept and replaced, asks
+what only the person knows and gives a `plan_id`; and a start the person approves on a form, which refuses when anything
+planned has changed. The work is a job (`agent/jobs.py`), done by the tool's own Qt-free `*_compute.py` and `apply.py`,
+with nothing copied from them. One pair of requests taking the tool's name and its settings (AG25's mechanism) is
+preferred to a pair per tool, so that a tool added to the app needs a line and not a new pair.
+
+- The guard: every tool of the Datasets pane, taken from the pane's own registry, is offered or exempt with a reason.
+- Sources are hashed before and after in a test for each tool, and a destination that is, holds or lies inside a source is
+  refused.
+- A result links onward as a conversion does: a run, or another of these tools, can wait for it.
+- Recipes and Watch folder start work later, with nobody there. The approval is given when one is set up, names all it
+  may do and where it may write, and work outside that is refused and reported.
 
 ## 5. How the rows are built
 

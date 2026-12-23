@@ -401,6 +401,13 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
+    "tests/test_demo_handoff.py": "reaches ``analyze.tracking_section`` in its one tracking test through "
+                                  "``pytest.importorskip``, which skips that test when the feature is absent",
+    "tests/test_demo_public.py": "the tracked CHO sample's test reaches ``analyze.tracking_section`` through "
+                                 "``pytest.importorskip``, which skips it when the feature is absent",
+    "tests/test_demo_presets.py": "the tests of the tracked CHO preset reach ``analyze.tracking_section`` through "
+                                  "``pytest.importorskip``, which skips them when the feature is absent; the form is "
+                                  "dirtied through its tracking controls only where it has them",
     "tests/test_cell_inspector_track.py": "reaches the tracking feature's ``collect`` and ``controller`` only through "
                                           "module-level ``pytest.importorskip``, which skips the whole file when the feature is absent",
     "tests/test_image_channels_are_one_list.py": "imports the track viewer's ``popup_channels`` inside one parametrised case, "
@@ -491,6 +498,9 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                           "skips the whole file when the feature is absent; the mask editor it drives is the feature's",
     "tests/test_zstack_tracking_phone.py": "``pytest.importorskip(\"review.features.tracking\", reason=\"the Tracking feature is not in this build\")`` at the top "
                                            "skips the whole file when the feature is absent; the page it builds at phone size is the feature's",
+    "tests/test_demo_entry_points.py": "the one test of the strip's tracking note reaches the real section through "
+    "``pytest.importorskip(\"analyze.tracking_section\")`` and skips when Tracking is not in the build; the others "
+    "read only form-state fields every build has",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }

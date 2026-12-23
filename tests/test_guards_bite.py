@@ -8587,6 +8587,19 @@ def test_repo_write_guard_clears_scratch_and_read_only_use(body):
     assert repo_writes(ast.parse(body)) == []
 
 
+def test_the_one_copy_of_an_archive_guard_fires_on_each_way_of_writing_one_again(tmp_path):
+    from tests import test_public_archives_are_written_once as guard
+    from util.public_archives import ARCHIVES
+
+    record = ARCHIVES["cho"]
+    for index, body in enumerate((f"URL = {record.url!r}\n", f"SHA = {record.sha256!r}\n",
+                                  f"SIZE = {record.size}\n", f"SIZE = {record.size:_}\n")):
+        bad = _write(tmp_path, f"copy_{index}.py", body)
+        assert len(guard.copies([bad], ARCHIVES)) == 1, body
+    clean = _write(tmp_path, "clean.py", "from util.public_archives import ARCHIVES\nSIZE = ARCHIVES['cho'].size\n")
+    assert guard.copies([clean], ARCHIVES) == []
+
+
 # ── trackers state their cost ───────────────────────────────────────────────
 
 _TRACKER = """# X

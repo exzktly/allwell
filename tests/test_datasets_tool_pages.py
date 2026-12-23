@@ -62,8 +62,8 @@ def test_the_rows_sit_in_cards_and_a_card_of_hidden_rows_hides(tab):
     assert not channels.isHidden()
 
 
-def test_the_rail_groups_the_tools_under_three_eyebrows(tab):
-    assert tab._nav.captions() == ["Combine", "Convert", "Maintain"]
+def test_the_rail_groups_the_tools_under_four_eyebrows(tab):
+    assert tab._nav.captions() == ["Get started", "Combine", "Convert", "Maintain"]
 
 
 def _browse_to(field, path) -> None:

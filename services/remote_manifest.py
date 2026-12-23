@@ -198,6 +198,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # servers sends this one file to the host by itself and runs it there. It is listed so that its source ships
     # in a packaged app, which reads it from here to send it, and because the manifest mirrors ``pipeline/``.
     "pipeline/zstack_measure.py",
+    # The public datasets' records and fetcher, which that script is sent with and tests read.
+    "util/public_archives.py",
+    "util/public_data.py",
     # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
     # it as `python -m pipeline.tracking` on the host.
     "pipeline/tracking.py",

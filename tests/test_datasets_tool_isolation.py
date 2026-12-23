@@ -29,14 +29,14 @@ DATASETS = REPO_ROOT / "datasets"
 def _tool_packages() -> list[str]:
     """Every registered tool's package name, plus the Job Queue that hosts them.
 
-    ``_FEATURES`` carries a ``kind`` per queueable tool; Job Queue is a page
+    ``_FEATURES`` carries a ``kind`` per queueable tool; ``demo_data`` has none, and Job Queue is a page
     with no ``kind`` of its own, so it is named here to keep it inside the rule
     rather than left as the one package allowed to reach anywhere.
     """
     from datasets.tab import _FEATURES
 
     kinds = {f.kind for f in _FEATURES if f.kind}
-    return sorted(kinds | {"job_queue"})
+    return sorted(kinds | {"job_queue", "demo_data"})
 
 
 def test_no_tool_imports_another_tool():

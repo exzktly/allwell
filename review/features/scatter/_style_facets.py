@@ -16,7 +16,7 @@ def style_facets() -> dict[str, FigureFacets]:
     """``{figure attribute: what it has}`` for every figure this feature draws that Properties opens on."""
     return {
         "_scatter_fig": FigureFacets(
-            has=UNIVERSAL | {"axis_limits", "scatter_density", "legend", "value_labels", "point_marks", "log_axes", "draw_order"},
+            has=UNIVERSAL | {"axis_limits", "scatter_density", "legend", "value_labels", "point_marks", "log_axes", "draw_order", "time_axis"},
             lacks={
                 "error_kinds": (
                     "No Error bars row here: nothing on this figure draws a spread."
@@ -57,18 +57,15 @@ def style_facets() -> dict[str, FigureFacets]:
                     "``show_threshold_line`` is read by the Line (CDF), Bar (Fraction) and Distribution renderers; not "
                     "by this one."
                 ),
-                "time_axis": (
-                    "This feature never reads the time rescale (``review.domain.time_rescale``), so Interval / Offset "
-                    "change nothing here."
-                ),
             },
             # Under Observations: Nanowells (``scatter/_observations``) a point is a nanowell, drawn solid.
             views={NANOWELLS: {
                 "scatter_density": "Nanowell points are drawn solid; density shading is the per-cell scatter's.",
+                "time_axis": "No timepoint is written on the nanowell scatter, so Interval / Offset would change nothing.",
             }},
         ),
         "_scatter_agg_fig": FigureFacets(
-            has=UNIVERSAL | {"axis_limits", "legend", "error_bars", "value_labels", "point_marks", "log_axes", "draw_order"},
+            has=UNIVERSAL | {"axis_limits", "legend", "error_bars", "value_labels", "point_marks", "log_axes", "draw_order", "time_axis"},
             lacks={
                 "error_kinds": (
                     "This figure's spread is read off ``use_sem`` alone, so it draws SEM or SD: offered None or 95% CI "
@@ -110,14 +107,11 @@ def style_facets() -> dict[str, FigureFacets]:
                     "``show_threshold_line`` is read by the Line (CDF), Bar (Fraction) and Distribution renderers; not "
                     "by this one."
                 ),
-                "time_axis": (
-                    "This feature never reads the time rescale (``review.domain.time_rescale``), so Interval / Offset "
-                    "change nothing here."
-                ),
             },
             # Under Observations: Nanowells each well is one point, the median over its nanowells, with no spread.
             views={NANOWELLS: {
                 "error_bars": "Each well is the median over its nanowells and draws no spread to choose.",
+                "time_axis": "No timepoint is written on the nanowell scatter, so Interval / Offset would change nothing.",
             }},
         ),
     }

@@ -14,7 +14,9 @@ from core.safe import swallowed
 from review.core.plot_annotations import value_label_settings
 from review.core.plot_style import apply_export_style_to_current, figure_prefs
 from review.features.scatter._annotations import note_sampled, note_value_labels_unavailable
+from review.domain.time_rescale import rescale_for
 from review.features.scatter._cell_rings import store_interaction_points
+from review.features.scatter._hours import note
 from review.features.scatter.collect import gate_filter_title_suffix
 from review.features.scatter.gating import (
     paint_gates, refresh_gate_selector, render_scatter_points,
@@ -169,7 +171,10 @@ def _render_scatter_faceted(ctx, scatter_data, col_x, col_y, tps_list) -> None:
     # the gate-filtered tag rides the one shared label at the foot of the stack.
     # It has to appear somewhere: the toggle changes which cells are plotted,
     # and a figure saved out of here must say so without the on-screen control.
-    axes[-1].set_xlabel(xlabel + gate_filter_title_suffix(ctx))
+    # So does what the time correction did to the hours of the keys and the gates' rows.
+    says_hours = color_by_tp or len(tps_list) > 1
+    correction = note(rescale_for(ctx.state.plot), " · hours: ") if says_hours else ""
+    axes[-1].set_xlabel(xlabel + gate_filter_title_suffix(ctx) + correction)
     paint_gates(ctx, gate_entries, cols=(col_x, col_y))
 
     # One note for the whole stack, on the top panel: the value-label overlay

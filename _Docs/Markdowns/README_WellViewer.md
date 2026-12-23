@@ -5822,13 +5822,16 @@ and what you picked from the timepoint list, so a downstream script reads the
 same numbers whatever these are set to.
 
 **A figure with no time axis names the corrected hour in its title.** The Heat
-Map, the Distribution tab, Response Curves and the Batch Export scatter figures
-all name their timepoints rather than drawing an axis of them, so the title is
+Map, the Distribution tab, Response Curves and the Scatter figures (the tab's and
+Batch Export's) all name their timepoints rather than drawing an axis of them, so the title is
 the only place the hour appears — which makes it the only place the correction
 can be stated, not a reason to leave it out. Each of those titles carries the
 whole correction beside the number, the way a corrected axis carries it in its
 axis label: `24 h, filename value × 4`. Set nothing and they read the
-plain `6 h` they always read.
+plain `6 h`. The key of a Scatter figure colored by time, the key of its per-well
+points and the percentages a gate shows per timepoint are in the same corrected
+hours. With one panel per group the figure has no title, so the correction stands
+at its foot, after the X label: `· hours: filename value × 4`.
 
 **Response Curves names its hours in four places, and all four move together.**
 That tab draws a curve per timepoint, so the hour appears in the title, in every
@@ -6877,7 +6880,9 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Needs** — a well selection, a channel, and a timepoint (**t (h)**).
 - **Controls** — **Mode** (*Histogram*, *Histogram + KDE*, *KDE only*, *CDF*,
   *Violin (per group)*, or *Histogram (per group)*); **Layout** (*Overlay* all
-  wells, or *Faceted (one per group)*); **Bins** count; the **Log x axis** / **Log y axis**
+  wells, or *Faceted (one per group)*); **Bins** count (2–5,000, default 40;
+  a saved view that asks for more is drawn with 5,000, and the log drawer says
+  so); the **Log x axis** / **Log y axis**
   switches; **Pool replicates**; the timepoint picker; the channel-wide
   threshold reference line.
 - **A log x axis and values at or below zero** — a logarithmic axis cannot show a value
@@ -10460,7 +10465,7 @@ rather than a single panel.
   under it name only what that figure used, so a figure of cell counts lists no
   channel. Timepoints are written as **Interval per timepoint** and **Offset**
   correct them, with the correction beside them (*98 h, filename value × 4 + 2*);
-  Nanowells, Scatter and Image Table figures print the filename's own hour, so
+  Nanowells and Image Table figures print the filename's own hour, so
   there the two differ and the note says why. Plots saved by earlier versions
   are described the same way.
 - **Clear all** asks first, and only clears if you say yes. If the

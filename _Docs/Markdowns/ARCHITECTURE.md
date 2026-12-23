@@ -5334,8 +5334,8 @@ number apart, as `app_starts_at`.
 the saved description are in corrected hours with the app's marker. A request takes the hours of the file names everywhere. `open_dataset`, `draw_plot`,
 `compare_groups` and the two nanowell methods answer with `time_correction` (`time_rescale.stated`): `null`, or the correction in
 words and both hours of each timepoint. An hour that exists only as a corrected one is refused, naming the hour to ask for
-(`why_not_a_filename_hour`); it is never taken for the timepoint, since on some plates one number is both. The Statistics page, the Nanowells page and Scatter Plot print the
-filename's hour, so what `compare_groups` and `test_nanowells` say in words does too, and `figure_prints` says which a figure has. The correction leaves with
+(`why_not_a_filename_hour`); it is never taken for the timepoint, since on some plates one number is both. The Statistics page and the Nanowells page print the
+filename's hour, so what `compare_groups` and `test_nanowells` say in words does too; `figure_prints` says that a drawn figure has the corrected one. The correction leaves with
 its dataset (`forget_view`). `time_interval` and `time_shift` in `settings` replace it for one figure.
 
 **The Heat Map takes no groups from a request and keeps the dataset's**, which its *Average by group* setting averages.
@@ -5688,7 +5688,7 @@ metric and its control (`nanowell/saved_words_compute.py`, behind a lazy proxy),
 timepoints and grouping. Channel and metric, fold change, error band, statistics replicates and cutoffs are printed only
 for a tab that uses them, and of the cutoff banks only the one its metric is judged by. `collect.build_summary` writes the
 caption, whose first line is `Tab: <tab>`. Every timepoint in either goes through `domain/time_rescale.py`, for the tabs
-that never read the correction too (Nanowells, Scatter, Image Table): their figures print the filename's hour, and the
+that never read the correction too (Nanowells, Image Table): their figures print the filename's hour, and the
 marker beside the corrected one (`98 h, filename value × 4 + 2`) says how the two relate. A plot nobody named is titled by its reader; a panel's save keeps the panel's
 title. `SavedPlot.from_dict` reads both again for a record stored under its tab's name or with a caption that starts
 `Tab: `, so records of earlier versions are described the same way in the gallery, on Home, in the PDF and in the deck. A

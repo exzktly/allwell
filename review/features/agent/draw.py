@@ -367,21 +367,21 @@ def _picture(ctx, params: DrawPlot) -> bytes:
     return buf.getvalue()
 
 
-def _time_correction(ctx, kind: str, timepoints: list[float]) -> dict | None:
+def _time_correction(ctx, timepoints: list[float]) -> dict | None:
     """The correction in force on the figure, both hours of each timepoint, and which of them the figure prints."""
     rescale = rescale_for(ctx.state.plot)
     said = stated(timepoints, rescale)
     if said is None:
         return None
     return {**said, "words_for_a_person": figure_timepoints_label(timepoints, rescale),
-            "figure_prints": "timepoint_h" if kind == "Scatter Plot" else "corrected_h"}
+            "figure_prints": "corrected_h"}
 
 
 def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> dict:
     rows = shown.values
     drawn = {
         "kind": kind, "channel": shown.channel, "metric": shown.metric, "observation": "cell", "nanowell_subset": None,
-        "timepoints_h": shown.timepoints, "time_correction": _time_correction(ctx, kind, shown.timepoints),
+        "timepoints_h": shown.timepoints, "time_correction": _time_correction(ctx, shown.timepoints),
         "groups": None if shown.groups is None else [{"name": n, "wells": w} for n, w in shown.groups],
         "replicate_unit": shown.replicate_unit,
         "spread": shown.spread, "normalization": shown.normalization, "saved_view_settings_not_applied": taken_off,

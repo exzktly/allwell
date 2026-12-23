@@ -161,34 +161,6 @@ def test_the_worker_reads_whole_stacks_in_a_volume_dataset(tmp_path, monkeypatch
     assert frame["mcherry_smfish_spots3d"].tolist() == ["1", "0"]
 
 
-def test_the_closing_message_names_a_shape_mismatch_as_its_own_reason(tmp_path):
-    """A pair skipped for stacks of different shapes is not "an image that could not be read": the message says which."""
-    from review.features.smfish.controller import make_classifier
-    from review.data.smfish_frames import fov_tp_extractor
-
-    good = _zero()
-    good[1:3, 5, 2] = 9.0
-    zip_path = _well(tmp_path, {"1": (good, _two_cells()), "2": (_zero(planes=4), _two_cells(planes=5))})
-    csv_path = tmp_path / "A01.csv"
-    pd.DataFrame({"well": ["A01"] * 4, "fov": ["1", "1", "2", "2"], "timepoint": ["24h"] * 4,
-                  "nucleus_id": ["1", "2", "1", "2"], "mcherry_smfish_count": [""] * 4}).to_csv(csv_path, index=False)
-
-    def run(volume_frames: bool) -> str:
-        done: list[str] = []
-        thread = worker.apply_global_threshold_async(
-            out_dir=tmp_path, well_to_zip={"A01": zip_path}, channel="mcherry", threshold=THRESHOLD,
-            classifier=make_classifier("_"), fov_tp_extractor=fov_tp_extractor({"fov_index": 3, "tp_index": 4}, "_"),
-            status_cb=lambda _m: None, done_cb=done.append, well_to_csv={"A01": csv_path}, volume=volume_frames)
-        thread.join(30)
-        return done[-1]
-
-    message = run(True)
-    assert "2 cell(s) were never counted" in message
-    assert "1 field(s) had an smFISH stack and a mask stack of different shapes" in message
-    assert worker._uncounted_sentence(0, 0) == "", "a run that counted every cell says nothing about uncounted ones"
-    assert "different shapes" not in worker._uncounted_sentence(3, 0), "a reason that did not happen is not named"
-
-
 def test_a_2d_dataset_writes_only_the_count_column_unchanged(tmp_path):
     from review.features.smfish.controller import make_classifier
     from review.data.smfish_frames import fov_tp_extractor
@@ -264,7 +236,7 @@ def test_the_spots3d_metric_is_offered_only_where_its_column_exists():
     only_count = _offered(_ctx(smfish=("mcherry", "gfp"), spots3d=("mcherry",)), "gfp")
     assert only_count["smFISH Count"].enabled and not only_count["smFISH Spots (3-D)"].enabled
     two_d = _offered(_ctx(spots3d=(), handling=None), "mcherry")
-    assert two_d["smFISH Count"].enabled and "smFISH Spots (3-D)" not in two_d, "a 2-D dataset's list does not carry it at all"
+    assert two_d["smFISH Count"].enabled and not two_d["smFISH Spots (3-D)"].enabled
 
 
 def test_the_count_label_says_voxels_in_a_volume_dataset():

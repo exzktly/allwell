@@ -8,10 +8,11 @@ The section ships with the Tracking feature; the form reaches it only through ``
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import tracking_controls as tc
-from analyze.domain.fields import positive_number
 
 SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
                 "already have output.")
@@ -23,6 +24,15 @@ NANOWELL_PROBLEM = "Nanowell runs are not tracked. Untick Track cells."
 INCREMENTAL_PROBLEM = ("A run that fills in what is missing is not tracked. Choose Redo it under If a well already "
                        "has output, or untick Track cells.")
 INTERVAL_PROBLEM = "Frame interval (min) must be a number greater than 0, or blank."
+
+
+def _positive_number(text: str) -> bool:
+    """Whether *text* reads as a finite number greater than 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        return False
+    return math.isfinite(value) and value > 0
 
 
 class AnalyzeTrackingSectionMixin:
@@ -71,7 +81,7 @@ class AnalyzeTrackingSectionMixin:
         if state.existing_output == "incremental":
             return INCREMENTAL_PROBLEM
         interval = state.track_interval_min.strip()
-        if interval and positive_number(interval) is None:
+        if interval and not _positive_number(interval):
             return INTERVAL_PROBLEM
         return None
 

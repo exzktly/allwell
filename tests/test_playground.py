@@ -504,18 +504,16 @@ def test_ctxbar_threshold_box_reflects_set_value(loaded_app):
     app = loaded_app
     from review.features.home.cell_gating.controller import cell_gating_on_threshold_frac_on_change
     from review.core.channel_state_controller import set_active_channel
-    from tests._summary_text import as_read
-    from widgets.summary_button import CHEVRON
     row = app._ctx.widgets.get("_plotting_thresh_frac_btn")
     set_active_channel(app._ctx, "gfp")
     app._cell_gating_thresh_frac_edits["gfp"].setText("123")
     cell_gating_on_threshold_frac_on_change(app._ctx)
-    assert as_read(row) == f"ON threshold: 123 {CHEVRON}" and row.text() == f"123 {CHEVRON}"
+    assert row.text().startswith("ON threshold: 123 ")
     assert _on_cutoff_box(app).value() == 123.0
     app._cell_gating_thresh_frac_edits["mcherry"].setText("77")
     cell_gating_on_threshold_frac_on_change(app._ctx)
     set_active_channel(app._ctx, "mcherry")
-    assert as_read(row) == f"ON threshold: 77 {CHEVRON}" and row.text() == f"77 {CHEVRON}"
+    assert row.text().startswith("ON threshold: 77 ")
     assert _on_cutoff_box(app).value() == 77.0
 
 
@@ -529,10 +527,7 @@ def test_ctxbar_threshold_box_loads_saved_value(viewer_app, mini_dataset):
     pinfo.write_text(json.dumps(info))
     viewer_app._load_path(mini_dataset)
     assert viewer_app._app_state.channel.active_channel == "gfp"
-    from tests._summary_text import as_read
-    from widgets.summary_button import CHEVRON
-    row = viewer_app._ctx.widgets.get("_plotting_thresh_frac_btn")
-    assert as_read(row) == f"ON threshold: 200 {CHEVRON}" and row.text() == f"200 {CHEVRON}"
+    assert viewer_app._ctx.widgets.get("_plotting_thresh_frac_btn").text().startswith("ON threshold: 200 ")
     assert _on_cutoff_box(viewer_app).value() == 200.0
 
 

@@ -41,8 +41,8 @@ __all__ = [
 
 @dataclass(frozen=True)
 class MaskSource:
-    """What a feature supplies: *edit* maps ``(ctx, well, fov, timepoint, original)`` (and, in a whole-volume dataset, a
-    ``plane_indices=`` keyword naming the acquisition plane of each page of a ``ZYX`` *original*) to the label image to draw (the *original* itself when nothing addresses the frame), and *signature* maps ``(ctx, well)`` to a hashable that
+    """What a feature supplies: *edit* maps ``(ctx, well, fov, timepoint, original)`` to the label image to draw
+    (the *original* itself when nothing addresses the frame), and *signature* maps ``(ctx, well)`` to a hashable that
     changes whenever *edit*'s answer for some frame of the well could (``None`` for "no corrections")."""
 
     edit: Callable
@@ -134,30 +134,18 @@ def has_mask_source() -> bool:
     return _SOURCE is not None
 
 
-def edit_frame_mask(ctx, well, fov, tp, original: np.ndarray | None,
-                    plane_indices: tuple[int, ...] | None = None) -> np.ndarray | None:
+def edit_frame_mask(ctx, well, fov, tp, original: np.ndarray | None) -> np.ndarray | None:
     """*original*, the label image of ``(well, fov, tp)``, as the registered source says it stands (read it, never
-    write it); *original* itself with no source, no ``ctx`` or no image.
-
-    In a whole-volume dataset *original* is the ``ZYX`` stack of the measured planes and *plane_indices* the **acquisition plane
-    index** of each page, so the source applies every correction to the whole volume (a page is then the plane's view of it);
-    ``None`` for every other dataset, which no source is then asked a second question of."""
+    write it); *original* itself with no source, no ``ctx`` or no image."""
     source = _SOURCE
     if source is None or ctx is None or original is None:
         return original
-    if plane_indices is None:
-        return source.edit(ctx, well, fov, tp, original)
-    return source.edit(ctx, well, fov, tp, original, plane_indices=tuple(int(i) for i in plane_indices))
+    return source.edit(ctx, well, fov, tp, original)
 
 
-def mask_signature(ctx, well, plane: int | None = None) -> Hashable | None:
-    """A hashable naming the corrections the well's masks carry now, for a cache key; ``None`` for none.
-
-    In a whole-volume dataset the key is also the plane (*plane*, the acquisition plane index of the slice drawn): two planes of one
-    field are two label images, so a cache keyed on the well's corrections alone would return plane 5's outlines for plane 6.
-    With a plane the answer is never ``None`` while a source is registered."""
+def mask_signature(ctx, well) -> Hashable | None:
+    """A hashable naming the corrections the well's masks carry now, for a cache key; ``None`` for none."""
     source = _SOURCE
     if source is None or ctx is None:
         return None
-    signature = source.signature(ctx, well)
-    return signature if plane is None else (signature, int(plane))
+    return source.signature(ctx, well)

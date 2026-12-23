@@ -22,7 +22,6 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from core.safe import swallowed
-from analyze.domain.fields import positive_number
 from analyze.storage_options import restore_storage_options
 from services.remote_batch_step import upload_ahead_mode
 
@@ -36,7 +35,11 @@ def _positive_or_none(value) -> object | None:
     write that failed) and the wrong one in a form, where an empty box and a
     typed zero are different statements.
     """
-    return value if positive_number(value) is not None else None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if f > 0 else None
 
 
 def recorded_elsewhere(d: dict, source: Path | None) -> bool:
@@ -233,8 +236,7 @@ class AnalyzePipelineInfoMixin:
         self._input_edit.setEnabled(True)
         if getattr(self, "_browse_btn", None) is not None:
             self._browse_btn.setEnabled(True)
-        with self.z_restore_sets_input():
-            self._input_edit.setText(str(in_dir))
+        self._input_edit.setText(str(in_dir))
 
     def _apply_pipeline_info(self, info: dict, *, source: Path | None = None,
                              set_input_path: bool = True) -> None:
@@ -404,7 +406,6 @@ class AnalyzePipelineInfoMixin:
         # Paths last, and only when the caller wants them — see the docstring.
         if set_input_path:
             self._apply_input_path(d, source)
-        self._z_restore_awaits_scan(set_input_path)
         for refresh in ("_refresh_output", "_refresh_schema_preview",
                         "_refresh_segmentation_hints"):
             fn = getattr(self, refresh, None)

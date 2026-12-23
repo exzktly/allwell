@@ -211,15 +211,8 @@ def effective_frame(
     *,
     schema: object = None,
     sep: object = None,
-    plane_indices: tuple[int, ...] | None = None,
 ) -> EffectiveFrame:
     """*original*, the label image of ``(well, fov, timepoint)``, with the saved mask edits of that frame applied.
-
-    In a whole-volume dataset *original* is a ``ZYX`` stack (*plane_indices*: the acquisition plane of each page, ``range(depth)``
-    when ``None``): the edits are applied to the whole volume, each pixel edit to the page of its ``plane_index``, and judged
-    against the whole cell (a redraw may grow a cell onto a plane it was not on; an erase that would split it is refused). A plane
-    is shown by taking its page of the result, never by editing the page alone, which would drop the other planes the rules
-    depend on. A 2-D frame that is handed edits addressed to planes is returned untouched with a ``problem``: it is no volume.
 
     *out_dir* is the dataset's output folder (the one holding ``tracks/`` and ``<WELL>_out.zip``). *schema* and
     *sep* are the dataset's filename schema and separator (``pipeline_info["schema"]`` / ``["separator"]``); ``None``
@@ -252,13 +245,7 @@ def effective_frame(
                 original, None, f"{archive.name} cannot be read ({err}), so the mask corrections to {well} are not applied."
             )
         checksum = NO_SUCH_FRAME if entry is None else entry.checksum
-    if original.ndim == 2 and any(op.get("plane_index") is not None for op in mine):
-        return EffectiveFrame(
-            original, None,
-            f"The mask corrections for {well} are made on planes of a volume, and this frame is one image, "
-            "so they are not applied.",
-        )
-    edited, report = apply_mask_edits(original, mine, checksum, plane_indices=plane_indices)
+    edited, report = apply_mask_edits(original, mine, checksum)
     return EffectiveFrame(edited, report)
 
 
@@ -271,11 +258,9 @@ def effective_mask(
     *,
     schema: object = None,
     sep: object = None,
-    plane_indices: tuple[int, ...] | None = None,
 ) -> np.ndarray:
     """The label image alone: :func:`effective_frame`'s ``mask``. Read it, never write it."""
-    return effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep,
-                           plane_indices=plane_indices).mask
+    return effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep).mask
 
 
 def load_effective_mask(ctx, cache, well, tp, fov, decode_errors: set | None = None) -> np.ndarray | None:

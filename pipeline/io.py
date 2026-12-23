@@ -57,7 +57,6 @@ from pipeline.zstack import (  # noqa: F401
     ZSpec,
     best_focus_index,
     colour_or_stack,
-    middle_plane,
     open_stack,
     plane_number,
     read_page0_2d,
@@ -333,7 +332,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
         chosen: int | None = None
         if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
             if phase or focus_index is None:
-                chosen = middle_plane(planes) if blank and not phase else held[best_focus_index(st, pages)]
+                chosen = planes[len(planes) // 2] if blank and not phase else held[best_focus_index(st, pages)]
             else:
                 chosen = focus_index
             spec = replace(spec, handling="best_focus")

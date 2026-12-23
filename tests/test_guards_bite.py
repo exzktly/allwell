@@ -1673,36 +1673,6 @@ def test_z_words_guard_lets_each_owner_call_the_words(owner):
     assert not z_words_offenders_in("def f(v, b):\n    return chip_text(v, z_block=b, field_record=None)\n", owner)
 
 
-STEP_WORDING_VIOLATIONS = {
-    "a_plain_string": 'text = "11 planes, 0.5 µm apart"\n',
-    "an_fstring_piece": 'def f(step):\n    return f"{step:g} µm apart"\n',
-    "a_concatenated_piece": 'def f(step):\n    return str(step) + " µm apart"\n',
-}
-STEP_WORDING_CLEAN = {
-    "the_helper_call": "from util.z_words import step_clause\ndef f(step):\n    return step_clause(step)\n",
-    "a_docstring_quoting_it": 'def f():\n    """Reads ``µm apart`` from the helper."""\n',
-    "another_unit": 'text = "120 µm across"\n',
-}
-
-
-@pytest.mark.parametrize("shape", sorted(STEP_WORDING_VIOLATIONS))
-def test_step_wording_guard_catches(shape):
-    from tests.test_zstack_shared_helpers import step_wording_offenders_in
-    assert step_wording_offenders_in(STEP_WORDING_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
-
-
-@pytest.mark.parametrize("shape", sorted(STEP_WORDING_CLEAN))
-def test_step_wording_guard_clears(shape):
-    from tests.test_zstack_shared_helpers import step_wording_offenders_in
-    found = step_wording_offenders_in(STEP_WORDING_CLEAN[shape], "probe.py")
-    assert not found, f"the guard fired on a legitimate {shape}: {found}"
-
-
-def test_step_wording_guard_lets_the_helper_own_the_words():
-    from tests.test_zstack_shared_helpers import step_wording_offenders_in
-    assert not step_wording_offenders_in('x = "0.5 µm apart"\n', "util/z_words.py")
-
-
 @pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_VIOLATIONS))
 def test_first_image_walk_guard_catches(shape):
     from tests.test_zstack_shared_helpers import first_image_walks

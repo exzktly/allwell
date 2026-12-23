@@ -34,10 +34,7 @@ from review.data.data_loading import (
     normalize_channel_tokens,
 )
 from review.domain.channel_roles import default_fluor_channel, order_fluor_channels
-from review.domain.gating_state import (
-    COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
-    resolve_gate_key,
-)
+from review.domain.gating_state import fluor_gate_for, fluor_gate_in_force, resolve_gate_key
 from review.domain.heatmap_metrics import (
     METRIC_MEAN_ALL, METRICS_NEEDING_CUTOFF,
 )
@@ -214,9 +211,9 @@ def _recalculate_threshold(ctx) -> None:
         # Both cutoff banks, not just the intensity one: a stale count edit that
         # survives the rebuild is copied back into the typed slice by the next
         # ``_cell_gating_sync_gate_state`` and then persisted, which destroys the
-        # saved ThreshCountOn (or ThreshSpots3DOn).
-        for bank in CUTOFF_BANKS:
-            ctx.features.call(bank.load_service, ctx)
+        # saved ThreshCountOn.
+        ctx.features.call("cell_gating.load_threshold_frac_on", ctx)
+        ctx.features.call("cell_gating.load_threshold_count_on", ctx)
 
 
 # ── Active channel switching ────────────────────────────────────────────────
@@ -277,7 +274,7 @@ def set_active_channel(ctx, channel: str) -> None:
             cb = ctx.widgets.get_or_none(cb_attr)
             if cb is None:
                 continue
-            idx = find_metric_item(cb, label)
+            idx = cb.findText(label)
             if idx < 0:
                 continue
             blocked = cb.blockSignals(True)
@@ -618,13 +615,13 @@ def sync_metric_combos(ctx, metric: str) -> None:
         if cb is None:
             continue
         try:
-            current = metric_combo_label(cb)
+            current = str(cb.currentText() or "")
         except Exception:
             swallowed()  # silent except
             continue
         if current == label:
             continue
-        idx = find_metric_item(cb, label)
+        idx = cb.findText(label)
         if idx < 0:
             continue
         blocked = cb.blockSignals(True)
@@ -700,21 +697,6 @@ def set_active_metric(ctx, metric: str) -> None:
 
 
 
-def metric_combo_label(cb) -> str:
-    """The stored Property label a metric combo holds: its current item's data (the label every saved selection and every
-    ``METRIC_LABEL_TO_KEY`` lookup uses) when it has one, else its text. A combo may show other words than the label (``smFISH
-    Count (voxels)`` in a whole-volume dataset), so what it shows is never what is looked up."""
-    data = cb.currentData()
-    return str(data if isinstance(data, str) and data else cb.currentText() or "")
-
-
-def find_metric_item(cb, label: str) -> int:
-    """The index of the item of metric combo *cb* that stands for the stored Property *label* (by data, else by text);
-    ``-1`` when it has none."""
-    idx = cb.findData(label)
-    return idx if idx >= 0 else cb.findText(label)
-
-
 def populate_metric_combo(
     ctx,
     cb,
@@ -750,14 +732,14 @@ def populate_metric_combo(
     # no god-object unwrap.
     channel = ctx.state.channel
     from review.data.metric_labels import (
-        METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, CALCULATED_VAL_LABEL,
-        FRACTION_LABEL, EVENTS_LABEL, listable_metric_labels, metric_display_label,
+        METRIC_ORDER, METRIC_KEY_TO_LABEL, CALCULATED_VAL_LABEL,
+        FRACTION_LABEL, EVENTS_LABEL,
     )
     mapped_key = channel.label_to_channel_key.get(channel_entry)
     is_ratio = bool(mapped_key and is_ratio_key(mapped_key))
     is_shape = bool(mapped_key and is_shape_column(mapped_key))
 
-    prev = metric_combo_label(cb)
+    prev = str(cb.currentText() or "")
     blocked = cb.blockSignals(True)
     try:
         cb.clear()
@@ -769,22 +751,18 @@ def populate_metric_combo(
             # it reads as inert rather than a one-item dropdown.
             cb.setEnabled(not is_shape)
             return
-        volume = dataset_is_volume(ctx)
-        items = listable_metric_labels(volume=volume)
+        items = list(METRIC_ORDER)
         if include_fraction:
             items += [FRACTION_LABEL, EVENTS_LABEL]
-        # Each item shows its words for this dataset (``smFISH Count (voxels)`` in a whole-volume run) and keeps the stored
-        # label as its data, which is what every reader of the combo resolves (``metric_combo_label``).
-        for label in items:
-            cb.addItem(metric_display_label(METRIC_LABEL_TO_KEY.get(label, ""), volume=volume) or label, label)
+        cb.addItems(items)
         cb.setEnabled(True)
         if prev in items:
-            cb.setCurrentIndex(find_metric_item(cb, prev))
+            cb.setCurrentText(prev)
         else:
             fallback = METRIC_KEY_TO_LABEL.get(
                 channel.active_metric, "Mean Intensity"
             )
-            idx = find_metric_item(cb, fallback)
+            idx = cb.findText(fallback)
             if idx >= 0:
                 cb.setCurrentIndex(idx)
         # Case-insensitive by way of the shared helper: the scatter and stats
@@ -794,7 +772,7 @@ def populate_metric_combo(
         # side. Each metric that exists only where its column does (the two
         # smFISH counts) is greyed for a channel without that column.
         for key in COLUMN_METRIC_CHANNELS:
-            idx = find_metric_item(cb, METRIC_KEY_TO_LABEL[key])
+            idx = cb.findText(METRIC_KEY_TO_LABEL[key])
             if idx < 0 or channel_supports_metric(key, smfish_channel or "", channel):
                 continue
             # Greyed through the combo's own item data (the flags a
@@ -819,11 +797,7 @@ def populate_metric_combo(
 HEADER_PREFIX = "header:"
 NO_CHANNEL = "—"
 SHAPE_HEADER = "Shape Features"
-NO_SMFISH_TIP = "This channel has no smFISH count column."
-#: What a greyed column-bound Property says, where it is not :data:`NO_SMFISH_TIP`: the 3-D spot count exists in a whole-volume
-#: dataset only once Apply global threshold has written it.
-NO_SPOTS3D_TIP = "This channel has no 3-D spot count column yet: Apply global threshold on the smFISH page writes it."
-NO_COLUMN_TIPS = {"smfish_spots3d": NO_SPOTS3D_TIP}
+NO_SMFISH_TIP = "This channel has no column for this smFISH count."
 NO_PROPERTY_CHOICE = "A calculated value has one property, so there is nothing to choose."
 
 
@@ -862,21 +836,20 @@ def metric_options(ctx, *, channel_entry: str, smfish_channel: str | None = None
     count of cells above the ON cutoff), with ``smFISH Count`` greyed — and saying why — for a channel that carries no
     count column."""
     from review.data.metric_labels import (
-        CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_LABEL_TO_KEY, listable_metric_labels,
-        metric_display_label)
+        CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_LABEL_TO_KEY, METRIC_ORDER, metric_display_label)
 
     channel = ctx.state.channel
     mapped = channel.label_to_channel_key.get(channel_entry)
     if mapped and (is_ratio_key(mapped) or is_shape_column(mapped)):
         return [Option(CALCULATED_VAL_LABEL, CALCULATED_VAL_LABEL)]
+    labels = list(METRIC_ORDER) + ([FRACTION_LABEL, EVENTS_LABEL] if include_fraction else [])
     volume = dataset_is_volume(ctx)
-    labels = listable_metric_labels(volume=volume) + ([FRACTION_LABEL, EVENTS_LABEL] if include_fraction else [])
     out = []
     for label in labels:
         key = METRIC_LABEL_TO_KEY.get(label, "")
         supported = channel_supports_metric(key, smfish_channel or "", channel)
         out.append(Option(label, metric_display_label(key, volume=volume) or label, enabled=supported,
-                          tip="" if supported else NO_COLUMN_TIPS.get(key, NO_SMFISH_TIP)))
+                          tip="" if supported else NO_SMFISH_TIP))
     return out
 
 
@@ -1202,41 +1175,25 @@ def get_thresh_frac_on(ctx, channel: str | None = None) -> float:
     return default_thresh_frac_on(channel, seg_channel_token_of(ctx))
 
 
-def _get_count_cutoff(ctx, bank: CutoffBank, channel: str | None = None) -> float:
-    """The ON cutoff of a count *bank* for a channel (the active one by default); the one reader behind
-    :func:`get_thresh_count_on` and :func:`get_thresh_spots3d_on`.
+def get_thresh_count_on(ctx, channel: str | None = None) -> float:
+    """Get ThreshCountOn — the ON cutoff for the integer *count* metrics.
 
-    A channel with no configured cutoff falls back to the bank's default, which sits below the minimum a tally can take so
-    every cell, including the zero-spot ones, is in the ON population.
+    A cell is "on" when its spot tally exceeds this. A channel with no configured
+    cutoff falls back to :func:`review.domain.gating_state.default_thresh_count_on`,
+    which sits below the minimum a tally can take so every cell — including the
+    zero-spot ones — is in the ON population.
 
-    Read defensively: this is reached from leaves whose unit tests stand the cell-gating slice up as a minimal namespace
-    carrying only the map they need.
+    Read defensively: this is reached from leaves whose unit tests stand the
+    cell-gating slice up as a minimal namespace carrying only the map they need.
     """
     if channel is None:
         channel = ctx.state.channel.active_channel
+    from review.domain.gating_state import default_thresh_count_on
     key = _gating_row_key(ctx, channel)
-    stored = getattr(ctx.state.cell_gating, bank.values_attr, None) or {}
-    if key in stored:
-        return float(stored[key])
-    return bank.default(channel, "")
-
-
-def get_thresh_count_on(ctx, channel: str | None = None) -> float:
-    """Get ThreshCountOn — the ON cutoff for the integer *count* metrics (the voxel count): a cell is "on" when its spot
-    tally exceeds this. See :func:`_get_count_cutoff`."""
-    return _get_count_cutoff(ctx, COUNT_BANK, channel)
-
-
-def get_thresh_spots3d_on(ctx, channel: str | None = None) -> float:
-    """Get ThreshSpots3DOn — the ON cutoff for the 3-D spot count (``<channel>_smfish_spots3d``), kept apart from
-    :func:`get_thresh_count_on` because a cell's voxels and the spots they form are tallies of different things. See
-    :func:`_get_count_cutoff`."""
-    return _get_count_cutoff(ctx, SPOTS3D_BANK, channel)
-
-
-def count_cutoff_for_metric(ctx, metric_key: str, channel: str | None = None) -> float:
-    """The count cutoff of *metric_key* (``smfish_spots3d`` reads its own; any other count metric reads ThreshCountOn)."""
-    return _get_count_cutoff(ctx, count_bank_for_metric(metric_key), channel)
+    tc = getattr(ctx.state.cell_gating, "thresh_count_on", None) or {}
+    if key in tc:
+        return float(tc[key])
+    return default_thresh_count_on(channel)
 
 
 def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> float:
@@ -1250,8 +1207,8 @@ def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> fl
     nothing at all.
 
     ``cutoff_kind_for_column`` classifies the column and this turns the answer
-    into a number: shape/morphology keeps every cell, counts read their own cutoff (ThreshCountOn for the voxel count,
-    ThreshSpots3DOn for the 3-D spot count), intensities read ThreshFracOn. ``tests/test_on_cutoff_sweep.py`` fails when a
+    into a number: shape/morphology keeps every cell, counts read ThreshCountOn,
+    intensities read ThreshFracOn. ``tests/test_on_cutoff_sweep.py`` fails when a
     path reaches for one of those accessors directly instead.
 
     ``channel`` defaults to the token carried by the column itself, so a caller
@@ -1275,8 +1232,7 @@ def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> fl
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
         channel = parts[0] if parts else ctx.state.channel.active_channel
     if kind == CUTOFF_COUNT:
-        from review.domain.metric_registry import count_metric_of_column
-        return count_cutoff_for_metric(ctx, count_metric_of_column(val_col), channel)
+        return get_thresh_count_on(ctx, channel)
     return get_thresh_frac_on(ctx, channel)
 
 
@@ -1363,12 +1319,16 @@ def set_thresh_frac_on(ctx, value, channel: str | None = None) -> None:
     # The Cell Gating tab is built lazily; materialize it so its edits dict exists.
     if not ensure_cell_gating_tab_built(ctx):
         return
-    _write_gating_edit(ctx, channel, value, kind="frac")
+    _write_gating_edit(ctx, channel, value, count=False)
 
 
-def _set_count_cutoff(ctx, bank: CutoffBank, value, channel: str | None = None) -> None:
-    """Set a count *bank*'s cutoff for a channel (the active one by default), through the same Cell Gating edit surface as
-    :func:`set_thresh_frac_on`. Only the channels that carry the bank's column have an edit, so this no-ops for any other."""
+def set_thresh_count_on(ctx, value, channel: str | None = None) -> None:
+    """Set ThreshCountOn for a channel (the active channel by default).
+
+    The count-metric half of :func:`set_thresh_frac_on`, writing through the same
+    Cell Gating edit surface. Only the smFISH channels carry a count edit, so
+    this no-ops for a channel that has none.
+    """
     if not ctx.state.dataset.data_dir:
         return
     if channel is None:
@@ -1377,22 +1337,10 @@ def _set_count_cutoff(ctx, bank: CutoffBank, value, channel: str | None = None) 
         return
     if not ensure_cell_gating_tab_built(ctx):
         return
-    _write_gating_edit(ctx, channel, value, kind=bank.kind)
+    _write_gating_edit(ctx, channel, value, count=True)
 
 
-def set_thresh_count_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshCountOn for a channel (the active channel by default): the count-metric half of
-    :func:`set_thresh_frac_on`. See :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, COUNT_BANK, value, channel)
-
-
-def set_thresh_spots3d_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshSpots3DOn for a channel (the active channel by default): the 3-D spot count's own cutoff. See
-    :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, SPOTS3D_BANK, value, channel)
-
-
-def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:
+def _write_gating_edit(ctx, channel: str, value, *, count: bool) -> None:
     """Push *value* through the Cell Gating edit for *channel* and fire its handler.
 
     The edit widget is the Cell Gating tab's, so pushing a value into it has to
@@ -1400,8 +1348,8 @@ def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:
     rather than an import: a build without the tab has no edits to find and
     returns above, and a build with it gets its handler run.
     """
-    bank = cutoff_bank(kind)
-    edits = getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}
+    runtime = ctx.runtime.cell_gating
+    edits = (runtime.thresh_count_edits if count else runtime.thresh_frac_edits) or {}
     edit = edits.get(resolve_gate_key(ctx.state.cell_gating, channel))
     if edit is None:
         return
@@ -1410,7 +1358,9 @@ def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:
         edit.setText(str(float(value)))
     finally:
         edit.blockSignals(blocked)
-    ctx.features.call(bank.changed_service, ctx)
+    ctx.features.call(
+        "cell_gating.threshold_count_on_changed" if count
+        else "cell_gating.threshold_frac_on_changed", ctx)
 
 
 def set_on_cutoff(ctx, value, channel: str | None = None) -> None:
@@ -1426,7 +1376,7 @@ def set_on_cutoff(ctx, value, channel: str | None = None) -> None:
     so the two cannot disagree about a channel that has no count cutoff to write.
     """
     if quick_edit_cutoff_is_count(ctx, channel):
-        _set_count_cutoff(ctx, count_bank_for_metric(ctx.state.channel.active_metric), value, channel)
+        set_thresh_count_on(ctx, value, channel)
     else:
         set_thresh_frac_on(ctx, value, channel)
 
@@ -1438,19 +1388,19 @@ def quick_edit_cutoff_is_count(ctx, channel: str | None = None) -> bool:
     active metric — a spot-count readout retargets them onto ThreshCountOn.
 
     ``channel`` matters for the one quick-edit that has its own channel picker.
-    A channel without the active count's column (``_smfish_count``, or ``_smfish_spots3d`` for the 3-D spot count, which has
-    its own cutoff) has no count cutoff and no Cell
+    A channel with no ``_smfish_count`` column has no count cutoff and no Cell
     Gating field to write through, so retargeting there would caption the box
     "ON spots", show a value it cannot store, and drop the user's edit on the
     floor. Such a channel keeps the intensity cutoff, which it does have.
     """
-    from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_metric_key
-    metric = ctx.state.channel.active_metric
-    if cutoff_kind_for_metric_key(metric) != CUTOFF_COUNT:
+    from review.domain.metric_registry import (
+        CUTOFF_COUNT, channel_supports_smfish, cutoff_kind_for_metric_key,
+    )
+    if cutoff_kind_for_metric_key(ctx.state.channel.active_metric) != CUTOFF_COUNT:
         return False
     if channel is None:
         return True
-    return channel_supports_metric(metric, channel, ctx.state.channel)
+    return channel_supports_smfish(channel, ctx.state.channel.smfish_channels)
 
 
 def quick_edit_cutoff(ctx, channel: str | None = None) -> float:
@@ -1459,9 +1409,8 @@ def quick_edit_cutoff(ctx, channel: str | None = None) -> float:
     the same predicate :func:`set_on_cutoff` writes by, so the number shown is
     the number written. The read half of the Plotting band's ON cutoff spec
     (``review/core/plotting_band.py``)."""
-    if quick_edit_cutoff_is_count(ctx, channel):
-        return float(count_cutoff_for_metric(ctx, ctx.state.channel.active_metric, channel))
-    return float(get_thresh_frac_on(ctx, channel))
+    count = quick_edit_cutoff_is_count(ctx, channel)
+    return float((get_thresh_count_on if count else get_thresh_frac_on)(ctx, channel))
 
 
 #: The ON-cutoff quick-edits' tooltip while they edit the spot-count cutoff (ThreshCountOn).
@@ -1471,12 +1420,6 @@ ON_COUNT_TIP = (
     "including the ones carrying no spots. Same value as the Cell Gating "
     "tab's ThreshCountOn."
 )
-#: The tooltip while they edit the voxel count's cutoff in a whole-volume dataset, where ThreshCountOn counts voxels.
-ON_VOXELS_TIP = (
-    "A cell is ON when its voxel count (the voxels of the cell above the smFISH threshold) is above this — drives the "
-    "fraction-on series and the binary overlay. -1 counts every cell, including the ones carrying no voxels. "
-    "Same value as the Cell Gating tab's ThreshCountOn, the voxel count's cutoff."
-)
 #: The ON-cutoff quick-edits' tooltip while they edit the intensity cutoff (ThreshFracOn).
 ON_INTENSITY_TIP = (
     "ON/OFF intensity threshold for the active channel — cells above it "
@@ -1485,46 +1428,8 @@ ON_INTENSITY_TIP = (
 )
 
 
-#: The tooltip while they edit the 3-D spot count's cutoff (ThreshSpots3DOn), a cutoff of its own beside the voxel count's.
-ON_SPOTS3D_TIP = (
-    "A cell is ON when its 3-D spot count (connected spots, each counted once) is above this — drives the "
-    "fraction-on series and the binary overlay. -1 counts every cell, including the ones carrying no spots. "
-    "Same value as the Cell Gating tab's ThreshSpots3DOn, which is separate from the voxel count's ThreshCountOn."
-)
-
-
-#: Each count bank's quick-edit tooltip by :attr:`CutoffBank.kind`: ``(its words, its words where it counts voxels)``.
-_QUICK_EDIT_COUNT_TIPS = {"count": (ON_COUNT_TIP, ON_VOXELS_TIP), "spots3d": (ON_SPOTS3D_TIP, ON_SPOTS3D_TIP)}
-
-
-def count_cutoff_tip(bank: CutoffBank, volume: bool) -> str:
-    """The Plotting band quick-edit's words for *bank*'s cutoff, in a dataset that is a whole-volume run when *volume*
-    (:data:`_QUICK_EDIT_COUNT_TIPS`): the one place the Cell Gating box and its header ask for the voxel wording, so a
-    further volume bank is not labelled ThreshCountOn."""
-    spots_tip, voxels_tip = _QUICK_EDIT_COUNT_TIPS[bank.kind]
-    return voxels_tip if bank_counts_voxels(bank, volume) else spots_tip
-
-
-def quick_edit_cutoff_tip(ctx, channel: str | None = None) -> str:
-    """The tooltip of an ON-cutoff quick-edit, by the cutoff it edits now (:func:`quick_edit_cutoff_is_count`)."""
-    if not quick_edit_cutoff_is_count(ctx, channel):
-        return ON_INTENSITY_TIP
-    bank = count_bank_for_metric(ctx.state.channel.active_metric)
-    return count_cutoff_tip(bank, quick_edit_cutoff_is_voxels(ctx, channel))
-
-
-def quick_edit_cutoff_is_voxels(ctx, channel: str | None = None) -> bool:
-    """True when a quick-edit is editing the voxel count's cutoff in a whole-volume dataset: the count it cuts is of voxels
-    there (Cell Gating heads it "voxel count"), so the box is captioned and explained as that and not as spots."""
-    return (quick_edit_cutoff_is_count(ctx, channel)
-            and bank_counts_voxels(count_bank_for_metric(ctx.state.channel.active_metric), dataset_is_volume(ctx)))
-
-
-def on_cutoff_caption(count: bool, *, voxels: bool = False) -> str:
-    """What an ON-cutoff quick-edit is called while it edits the count cutoff (*count*; *voxels* when that count is the
-    voxel count of a whole-volume dataset) or the intensity one."""
-    if count and voxels:
-        return "ON voxels"
+def on_cutoff_caption(count: bool) -> str:
+    """What an ON-cutoff quick-edit is called while it edits the count cutoff (*count*) or the intensity one."""
     return "ON spots" if count else "ON threshold"
 
 
@@ -1562,8 +1467,7 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
         if stepper is None:
             return
         count = quick_edit_cutoff_is_count(ctx, channel)
-        value = (count_cutoff_for_metric(ctx, ctx.state.channel.active_metric, channel) if count
-                 else get_thresh_frac_on(ctx, channel))
+        value = (get_thresh_count_on if count else get_thresh_frac_on)(ctx, channel)
         blocked = stepper.blockSignals(True)
         try:
             stepper.setRange(-1.0 if count else 0.0, 1e9)
@@ -1573,7 +1477,7 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
             # spots", so a suffix repeats in the one place the user is typing.
             stepper.setSuffix("")
             stepper.setValue(float(value))
-            stepper.setToolTip(quick_edit_cutoff_tip(ctx, channel))
+            stepper.setToolTip(ON_COUNT_TIP if count else ON_INTENSITY_TIP)
             # setRange / setDecimals / setSuffix each re-run Stepper._update_size,
             # which resets the width bounds — undoing the setFixedWidth its host
             # row applied at build time and reflowing the band. Re-pin it —
@@ -1584,7 +1488,7 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
             stepper.blockSignals(blocked)
         lbl = ctx.widgets.get_or_none(label_attr) if label_attr else None
         if lbl is not None:
-            lbl.setText(on_cutoff_caption(count, voxels=quick_edit_cutoff_is_voxels(ctx, channel)))
+            lbl.setText(on_cutoff_caption(count))
 
     # The Plotting band's quick-edit has no channel picker of its own — it edits
     # the app's ACTIVE channel; its binder re-reads it, its row and its page.
@@ -1654,7 +1558,7 @@ def on_metric_selected(ctx) -> None:
     and the set_active_metric handoff takes ``ctx``."""
     from review.data.metric_labels import METRIC_LABEL_TO_KEY
     metric_var = ctx.widgets.get_or_none("_metric_var")
-    metric_label = metric_combo_label(metric_var) if metric_var is not None else ""
+    metric_label = metric_var.currentText() if metric_var is not None else ""
     metric = METRIC_LABEL_TO_KEY.get(metric_label, "mean_intensity")
     set_active_metric(ctx, metric)
 

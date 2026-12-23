@@ -327,11 +327,6 @@ class ZReadError(ValueError):
     that was never captured.
     """
 
-    @property
-    def sentence(self) -> str:
-        """The message without the ``(read: ZRead(...))`` repr tail the door appends for the log: what a user-facing note says."""
-        return str(self).split(" (read: ", 1)[0]
-
 
 def _read_requested(stack, z: ZRead | None):
     """The array ``z`` asks of an opened TIFF: page 0 for ``None``, and every one-page member whatever ``z`` says."""

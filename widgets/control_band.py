@@ -703,19 +703,10 @@ class ControlBand(QWidget):
             slot.setSlotVisible(slot_name == name)
 
     def slotNameOf(self, widget: QWidget) -> str | None:  # noqa: N802 — Qt naming
-        """The name of the slot whose controls include *widget*, or ``None`` for a control the whole band shares.
-
-        A control the band draws inside a wrapper — a summary button under its caption (:class:`SummaryGroup`), a scope
-        group — is a control of the slot its wrapper was added to, so *widget* is looked up through its parents up to
-        the band. Asked only of the item the slot holds, a timepoint picker answered ``None`` ("the whole band shares
-        it") and a Data page it pushed was never dropped when Scatter changed mode.
-        """
-        node: QWidget | None = widget
-        while node is not None and node is not self:
-            for name, slot in self._slots.items():
-                if any(item is node for item in slot.items()):
-                    return name
-            node = node.parentWidget()
+        """The name of the slot whose controls include *widget*, or ``None`` for a control the whole band shares."""
+        for name, slot in self._slots.items():
+            if any(item is widget for item in slot.items()):
+                return name
         return None
 
     def current_slot(self) -> str | None:

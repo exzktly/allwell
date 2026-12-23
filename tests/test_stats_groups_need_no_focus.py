@@ -242,26 +242,23 @@ def test_a_single_statistics_pane_carries_its_own_editor(loaded_app):
 
 
 @pytest.mark.slow
-def test_the_rail_carries_no_picker_on_a_single_statistics_pane(loaded_app):
-    """Outside a split, Statistics has no claimant on the rail and its page
-    carries its own plate, so the rail shows no picker at all.
+def test_the_rail_keeps_the_shared_picker_on_a_single_statistics_pane(loaded_app):
+    """Outside a split, nothing is competing for the rail, so it goes on doing
+    what it does on every other page.
 
-    The page paints wells into comparison groups on a plate of its own and reads
-    nothing the rail selects, so a rail picker beside it was a second plate of
-    the same size selecting wells nothing on the page reads (design tracker P7,
-    commit a81fc2850, "Hide the rail well picker on Statistics and Batch
-    Export"). This test used to assert the opposite — one shared picker on the
-    rail — which was the behaviour before that commit.
+    The editor moved off the rail because one slot cannot carry two verbs at
+    once. With one pane there is no second claimant: the rail selects wells to
+    plot, as everywhere else, and the page's own map paints groups. Leaving it
+    empty was the alternative and read as an unfinished screen.
     """
     app = loaded_app
     app._notebook.setCurrentByName("Statistics")
     ctx = app._ctx
 
     shown = [p for p in _rail_plates(ctx) if not p.isHidden()]
-    assert shown == [], (
-        f"{len(shown)} pickers on the rail beside Statistics; expected none")
-    assert not ctx.widgets.get("_stats_map_plate").isHidden(), (
-        "the page's own plate is what paints groups, so it must be on screen")
+    assert len(shown) == 1, f"{len(shown)} pickers on the rail; expected one"
+    assert shown[0] is ctx.widgets.get("_sidebar_plate"), (
+        "the picker on the rail is not the shared plot selector")
 
 
 @pytest.mark.slow

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import NamedTuple
 
 import numpy as np
 
@@ -40,32 +39,17 @@ def read_image_arrays(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> tuple | Non
     return log_img, labels, sorted_vals
 
 
-class VolumeFrame(NamedTuple):
-    """What reading a whole-volume frame's two members gave: both stacks, or why neither is usable (*problem*, ``""`` when
-    both are)."""
-
-    image: np.ndarray | None
-    labels: np.ndarray | None
-    problem: str
-    #: True when the two stacks loaded and their shapes differ (a different failure from a member that could not be read).
-    shape_mismatch: bool = False
-
-
-def read_volume_frame(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> VolumeFrame:
-    """The whole stacks of a whole-volume frame's smFISH and label members, read through ``pipeline.zstack.read_stack`` (the
-    count of a 3-D cell is over every plane). The one reader the smFISH page's totals and the Apply global threshold worker
-    share, so they cannot disagree about what a frame is: a member that fails to load, or two stacks whose shapes differ
-    (a count over mismatched grids is a number that was never measured), come back with a *problem* naming which."""
+def read_volume_arrays(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> tuple | None:
+    """The whole stacks ``(smfish, labels)`` of a whole-volume frame, read through ``pipeline.zstack.read_stack`` (the count of
+    a 3-D cell is over every plane), or ``None`` when either fails to load or their shapes differ."""
     sm_raw = read_member_bytes(zip_path=sm_ref.zip_path, member=sm_ref.zip_member, logger=logger)
     mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
     if sm_raw is None or mk_raw is None:
-        return VolumeFrame(None, None, f"{sm_ref.zip_member if sm_raw is None else mk_ref.zip_member} could not be read")
+        return None
     from pipeline.zstack import read_stack
 
     image, labels = read_stack(sm_raw).astype(np.float32), read_stack(mk_raw)
-    if image.shape != labels.shape:
-        return VolumeFrame(None, None, f"the smFISH stack is {image.shape} but the labels are {labels.shape}", True)
-    return VolumeFrame(image, labels, "")
+    return (image, labels) if image.shape == labels.shape else None
 
 
 def read_labels(mk_ref: SmfishImgRef) -> np.ndarray | None:

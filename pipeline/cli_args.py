@@ -716,11 +716,6 @@ def build_parser() -> argparse.ArgumentParser:
 #: a tracked run (a V, K or N row deletes the case it covers).
 Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
 
-#: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
-#: Analyze card (the rows that build those paths delete them).
-Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
-Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
-
 #: The flags only a whole-volume run reads.
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um", "pixel_size_um")
 
@@ -783,11 +778,7 @@ def _check_volume(args, error) -> None:
     from pipeline.zstack_volume import BUILT_3D
     from util.settings_digest import CELLPOSE_METHODS
 
-    if args.nanowell_format is not None:
-        error(Z_VOLUME_WITH_NANOWELL)
-    if args.track is not None:
-        error(Z_VOLUME_WITH_TRACKING)
-    if args.segmentation_method in CELLPOSE_METHODS:
+    if args.segmentation_method in CELLPOSE_METHODS or args.nanowell_format is not None or args.track is not None:
         error(Z_VOLUME_NOT_BUILT)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "

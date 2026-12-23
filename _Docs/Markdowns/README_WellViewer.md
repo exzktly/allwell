@@ -1338,42 +1338,13 @@ on:
 - **Use every nth plane.** Blank means every plane; `2` takes every second plane of **Planes**, starting at its first.
   Hidden for **One plane**. When **Planes** or this box narrows the set, a line under the rows lists the planes that
   result (`6 of 11 planes: 1, 3, 5, 7, 9, 11`).
-- **Whole volume (3-D)**, under the caption **Every plane** in **Measure on**. Each cell is segmented and measured as one 3-D
-  object instead of on one image per field (`--z_handling volume`). **Planes** and **Use every nth plane** apply to it as to
-  the projections. The classical segmenter and the StarDist-seeded watershed offer a choice between a 3-D watershed and plane
-  linking, and StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a Cellpose method is
-  not yet available. Four rows appear only for it:
-  - **Z step (µm)** and **Pixel size (µm).** The distance between adjacent planes and the width of one pixel. Blank uses the
-    one the acquisition record holds (the box shows it greyed); typing one is for a dataset whose record holds none. A value
-    that is not a positive number is refused before the run starts, and a typed value is sent to the run beside the choice.
-  - **Volume segmentation**, only with the classical segmenter or the StarDist-seeded watershed: **3-D watershed** or **Each
-    plane, linked**. A 3-D watershed needs both the Z step and the pixel size, and one Z step that describes the planes
-    measured, so the card asks the run's own rule whether the run could do it. Where it could not, **3-D watershed** is greyed
-    with the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are
-    not evenly spaced.`, or `Needs more than one plane.`) and the row shows **Each plane, linked**, which is what the run
-    would do and record. Typing what is missing opens it.
-  - **smFISH filter**, only with an smFISH channel: **3-D** (the spot filter runs over the volume with the Z step and pixel
-    size) or **Each plane**, greyed and shown by the same rule.
-
-  Under a whole volume the card also says what the run will cost: `Whole volume holds 11 planes per image in memory.`,
-  `Wells in parallel reduced from 8 to 3 to fit memory.` when the memory this computer has cannot hold that many wells at
-  once (the run reduces them by the same rule), and about how large a field group's output is. A field group is sized by the
-  channels the run quantifies (the segmentation channel, the fluorescence channels, and under the seeded watershed the cytoplasm
-  channel, each counted once). For a run on a remote host the worker line is left out, because the host's memory and cores are
-  not this computer's. A whole volume with a Cellpose method is refused before the run with
-  `Whole volume is not available yet.`, whatever the Z step and pixel size hold, and the card never asks for them for it. A whole
-  volume with tracking (`Whole volume is not yet available with tracking.`) or in nanowell mode (`Whole volume is not yet
-  available in nanowell mode.`) is refused with its own sentence. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
-  Restoring a run's settings puts back only what a person had typed: a Z step or pixel size equal to the dataset's own record is
-  read from the record again, not copied into the box.
 
 A **Phase** channel measured on a projection or on the best-focus plane uses its own best-focus plane whatever
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
-contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
-is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
-segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose
-(`Whole volume is not available yet.`), a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
-(`Whole volume is not yet available with tracking.`), and refuses each plane separately outright (`Each plane separately is not
+contrast is not an image anyone reads. Whole volume (`--z_handling volume`) and each plane separately (`--z_handling planes`)
+are not offered on the card, which has no row for them. Whole volume runs from the command line with the classical
+segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose, a nanowell run and a tracked
+run (`Whole volume is not available yet.`), and refuses each plane separately outright (`Each plane separately is not
 available yet.`).
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
@@ -1393,17 +1364,13 @@ between wells.
 **smFISH counts in a whole-volume dataset.** *Apply global threshold* on the smFISH page counts each 3-D cell over all of its planes
 and writes two columns beside each other, because a spot seen on several planes can be counted two ways. `<channel>_smfish_count`
 is the number of **voxels** above the threshold inside the cell, so a spot that shows on three planes adds three. The Property
-list shows it as *smFISH Count (voxels)* (so do the Property lists of the other pages, Batch Export's among them).
-`<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
+list shows it as *smFISH Count (voxels)*. `<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
 voxels of a cell into connected spots (voxels that touch by a face, an edge or a corner are one spot) and counts each spot once;
 a spot that crosses from one cell into the next is cut at the boundary and counts in each cell. Neither number compares with a 2-D
 run's count, which is of pixels on one image, and a plot of either says so in its *Measured on* line. A cell whose image and
-label stacks differ in size is left blank in both columns and counted in the run's closing message, which names that
-reason apart from a missing or unreadable image. *smFISH Spots (3-D)* appears in a Property list only in a whole-volume
-dataset, and greyed for a channel whose files do not yet carry the column; a 2-D dataset's lists do not show it. The smFISH
-page itself still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and
-beside them the frame's two whole-cell totals as the columns will hold them (counted once per threshold, so a redraw that
-changes neither does not count again). A frame that cannot be counted says so in the title, with the reason.
+label stacks differ in size is left blank in both columns and counted in the run's closing message. The smFISH page itself
+still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and beside them the
+frame's two whole-cell totals as the columns will hold them.
 
 **What a whole-volume run writes as images.** The same `<well>_out.zip` as any run. Its `_labels` image and its
 corrected (`_tophat`) images are **stacks**: one page per plane the run measured, each file recording which plane of the
@@ -1411,10 +1378,9 @@ input each page is (so a run over a range of planes, or every second plane, says
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
 red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
 the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). A whole-volume run with smFISH channels also writes each
-channel's filtered stack as `_smfish` (one page per plane, the filter chosen by `--smfish_filter_z`), which the smFISH page counts on. The end-of-run default for *Fraction on* is
-estimated for a whole-volume run from its stacks read whole: each sampled cell is a 3-D cell's mean over its voxels, the
-number its CSV holds, and the log line says the cells are counted per 3-D cell. Cell Gating's *Auto-threshold* button reads
-such a dataset the same way, so the two give the same default.
+channel's filtered stack as `_smfish` (one page per plane, the filter chosen by `--smfish_filter_z`), which the smFISH page counts on. The end-of-run default for *Fraction on* is not
+estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
+*Auto-threshold* button says the same on such a dataset and estimates nothing.
 
 A whole-volume plate measured by an earlier build of this work wrote no image archive for its wells. A remote Resume or
 re-run sends such a well whole and it gains its masks. A local Resume (incremental) that finds the well's CSV keeps it as up
@@ -2068,7 +2034,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
-    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
+    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the
@@ -4252,14 +4218,6 @@ choice applies once, when the menu closes.
   of cells with more than N spots"; the mean, the fraction-on panel and the
   events panel all follow it.
 
-  A **whole-volume** dataset adds a third column, `ON > (ThreshSpots3DOn, 3-D spot count)`, for the channels whose files
-  carry the 3-D spot count (see *smFISH counts in a whole-volume dataset*), and its count column is headed *voxel count*.
-  The voxels of a cell and the spots they form are different tallies, so each count is cut by **its own** number: the
-  voxel count by ThreshCountOn, the 3-D spot count by ThreshSpots3DOn, whichever the other is set to. ThreshSpots3DOn also
-  starts at **-1**. The Plotting band's *ON threshold* box edits the one that belongs to the selected Property (captioned
-  *ON voxels* for the voxel count of a whole-volume dataset, *ON spots* for the 3-D spot count), and a
-  2-D dataset shows no such column.
-
 Each question has **its own table** directly under it, with a row per
 fluorescence channel and ratio metric. They are kept apart on purpose: the
 numbers have the same shape but answer different questions — the inclusion floor
@@ -4280,8 +4238,6 @@ Two helpers sit beside the fraction-on section:
   background pixels, to derive sensible ON cutoffs for every channel at once.
   Cells are sampled from the masks as you have edited them in the track editor,
   so a deleted or redrawn cell counts as it now stands.
-  On a whole-volume dataset each cell is sampled once, as a 3-D cell: its mean over
-  every voxel of the measured planes, not its mean on one plane.
 - **Optimize ON cutoff…** — opens the optimizer in its own window (which you can
   leave open while you read the CDFs behind it). Pick two wells and a timepoint,
   and it applies the cutoff that best separates them, opening a validation graph
@@ -8604,7 +8560,7 @@ flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads 
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane.
 
 #### The tracking files
 
@@ -9047,16 +9003,6 @@ neighbouring planes are then read ahead so stepping is quick. When a plane canno
 showing another image: the plane the channel does not have, a file that is corrupt or truncated, a compression this
 installation cannot decode, a field whose input folder is missing (`Planes need the dataset's in/ folder.`), or a field stored as one
 page (the bar is greyed with that reason).
-
-**A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
-measured* image to return to: a plane is the measured data. **Show: Plane** draws that plane's cells with solid outlines, and
-**Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys
-those controls with `Switch Show to Plane to edit.` A plane the run did not measure has no outlines and reads `not measured (run
-used planes 3 to 9)`. **Stage** can be Raw or Corrected in every view. The chip ends `measured as a whole volume`. Arming Delete
-says which plane you are editing (`Editing plane N of M`), and deleting a cell reports how many planes it spanned. A correction is
-checked against the whole volume, whichever plane you are looking at: an edit that would leave a cell in two separate pieces is
-refused with the cell named, and a plane shows the cell as the volume leaves it (a redraw can grow a cell onto a plane it was not on).
-Your corrections remember which plane each drawing was made on, and a dataset of 2-D images keeps the file format it always had.
 
 **A plane the run did not measure.** A run that measured a range or every *n*th plane, or one plane, or a best-focus plane, left
 the other planes of the file unmeasured: they are in the file and you can step to them, but no cell was ever segmented on them.
@@ -9591,13 +9537,6 @@ actually looks like at the single-cell level.
   best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
   its crop from the same measured image and states it on the first line under the picture, in the same words as
   an image's corner chip, for example "As measured · best-focus plane 4 of 11".
-  On a dataset measured as a whole volume there is no single measured image, so each cell is shown on its own centre plane (the plane its
-  middle sits on, the same plane its focus was measured on): the count line says "Tiles show each cell's centre plane.", a
-  tile's tooltip ends with the plane as `Z:center 6/11`, and the Scatter cell popup's first line reads, for example, "Centre plane 7 of 11 ·
-  measured as a whole volume". The outline is the cell's slice on that plane, and saved mask corrections are followed. A cell
-  with a gap in Z can be centred on a plane it has no pixels on (it occupies planes 3 and 7, so its middle is plane 5). Its tile
-  is still cut where the cell is, from its footprint over all planes, but there is no slice to outline, so no outline is drawn,
-  and the tile's tooltip and the Scatter cell popup both say "This cell has no pixels on its centre plane; outline not drawn."
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

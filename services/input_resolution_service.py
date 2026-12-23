@@ -10,12 +10,11 @@ pipeline refuses on (``pipeline.input_layout.non_zip_input``).
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
-from util.z_words import step_clause
 from util.well_token import canonical_well_label, is_well_archive, well_archives
 from util.aw_safe import swallowed
 from pipeline.zstack_record import handling_phrase
@@ -216,12 +215,6 @@ class ZProbe:
     #: Archives in which a TIFF channel of the sample could not be read although another gave a reading (or none was
     #: needed): the depth is then a lower bound, and a flat reading may hide a stack.
     partly_unread: int = 0
-    #: The bytes of one whole member (every page, in its own pixel type) of the deepest sampled archive, read from its header:
-    #: what the form's whole-volume cost line sizes a field group from. ``None`` when no member could be read.
-    member_bytes: int | None = None
-    #: The acquisition record as read (``None`` when absent or unreadable): what the form asks the run's own volume rule
-    #: (:func:`pipeline.zstack_volume.plan_volume`) about the scale. Not part of a probe's identity.
-    record: dict | None = field(default=None, compare=False, repr=False)
 
     @property
     def has_stacks(self) -> bool:
@@ -232,29 +225,20 @@ class ZProbe:
 _NO_PROBE = ZProbe(None, 0, False, None, None)
 
 
-def _dataset_record(input_dir: Path) -> tuple[dict | None, bool]:
-    """``(record, unreadable)``: the dataset's acquisition record, ``None`` when it is absent or unreadable, *unreadable* set only
-    for a record that is there and could not be read."""
-    from util.acquisition_record import read_record
-
-    dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
-    try:
-        return (read_record(dataset) or None), False
-    except Exception:
-        swallowed("reading the acquisition record for the Z probe")
-        return None, True
-
-
-def _z_of_record(record: dict | None, unreadable: bool) -> tuple[int | None, float | None, str | None, bool, tuple[int, ...] | None, bool]:
+def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool, tuple[int, ...] | None, bool]:
     """``(z_planes, z_step_um, z_import, unreadable, planes_kept, planes_subset)`` from the dataset's acquisition record.
 
     The first three are ``None`` when the record is absent or unreadable; *unreadable* is set only for a record that
     is there and could not be read. *planes_kept* is the kept acquisition indices where every timepoint agrees, and
     *planes_subset* is whether any timepoint kept only some planes.
     """
-    from util.acquisition_record import dataset_z
+    from util.acquisition_record import dataset_z, read_record
 
-    if unreadable:
+    dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
+    try:
+        record = read_record(dataset)
+    except Exception:
+        swallowed("reading the acquisition record for the Z probe")
         return None, None, None, True, None, False
     if not record:
         return None, None, None, False, None, False
@@ -266,11 +250,6 @@ def _z_of_record(record: dict | None, unreadable: bool) -> tuple[int | None, flo
     return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
             float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
             imported if imported in ("kept", "max_projection") else None, False, kept, subset)
-
-
-def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool, tuple[int, ...] | None, bool]:
-    """:func:`_z_of_record` of the record in *input_dir*'s dataset."""
-    return _z_of_record(*_dataset_record(input_dir))
 
 
 def _archive_depth(archive: Path) -> tuple[int | None, bool]:
@@ -302,8 +281,7 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
     """
     input_dir = Path(input_dir)
     try:
-        record, record_bad = _dataset_record(input_dir)
-        record_planes, step, imported, record_bad, kept, subset = _z_of_record(record, record_bad)
+        record_planes, step, imported, record_bad, kept, subset = _record_z(input_dir)
         sub = input_dir / "in"
         archives = well_archives(input_dir) or (well_archives(sub) if sub.is_dir() else [])
     except OSError:
@@ -311,7 +289,6 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
         return _NO_PROBE
     depths: list[int] = []
     unreadable = partly = 0
-    deepest: tuple[int, Path] | None = None
     if imported != "max_projection":
         for archive in archives[:max(0, sample_wells)]:
             depth, partly_unread = _archive_depth(archive)
@@ -320,17 +297,9 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
                 unreadable += 1
             elif depth is not None:
                 depths.append(depth)
-                if deepest is None or depth > deepest[0]:
-                    deepest = (depth, archive)
     planes = max(depths) if depths else record_planes
-    member_bytes = None
-    if deepest is not None and deepest[0] > 1:
-        from pipeline.zstack import ZSpec
-        from pipeline.zstack_volume import group_bytes
-
-        member_bytes = group_bytes(deepest[1], 1, ZSpec())      # the run's own header read, every page, one channel
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
-                  record_planes, partly, member_bytes, record)
+                  record_planes, partly)
 
 
 def _wells(count: int) -> str:
@@ -351,7 +320,8 @@ def z_probe_sentence(probe: ZProbe | None) -> str:
         text = f"Z stacks: {handling_phrase('max')} at import" + (f" ({n} planes)" if n and n > 1 else "")
     elif n and n > 1:
         text = f"Z stacks: {n} planes"
-        text += step_clause(probe.z_step_um)
+        if probe.z_step_um:
+            text += f", {probe.z_step_um:g} µm apart"
         if probe.mixed:
             text += "; wells differ in depth"
     elif probe.unreadable and not probe.sampled:

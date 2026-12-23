@@ -301,59 +301,6 @@ def test_the_undo_link_beside_an_edit_to_a_cell_withdraws_that_cells_operations_
     assert [op["id"] for op in rig.mask_ops()] == [redraw_op["id"]]
 
 
-def test_after_undo_the_inspector_never_keeps_the_withdrawn_area_whichever_worker_lands_first(rig, monkeypatch):
-    """The read of the rows and the re-measurement that follows the Undo run on two workers. Until the re-measurement lands,
-    the well's held frame still carries the area the redraw projected onto it (36) and no plan is left to say otherwise, so
-    a read that wins the race reads 36. Here the re-measurement is held until such a read has returned (or, when the
-    inspector does not read while it waits, until the frame is on show), which is the order CI met by chance. While it is
-    held the inspector says it is reading and shows no area (never the withdrawn 36), and once it lands the cell settles at
-    the file's 25."""
-    from review.features.tracking import _inspector_reads as reads
-    from review.features.tracking import _mask_projector
-
-    rig.redraw_8()
-    (redraw_op,) = rig.mask_ops()
-    rig.pick(8, 5)
-    assert rig.inspector.value_text("Area (px)") == "36"
-    release = threading.Event()
-    real_read, real_prepare = reads.read_frame_rows, _mask_projector.prepare
-
-    def read_then_release(*args):
-        rows = real_read(*args)
-        release.set()                                                  # the read has returned before the landing starts
-        return rows
-
-    def held_prepare(ctx, well):
-        assert release.wait(10), "the re-measurement was never released"
-        return real_prepare(ctx, well)
-
-    monkeypatch.setattr(reads, "read_frame_rows", read_then_release)
-    monkeypatch.setattr(_mask_projector, "prepare", held_prepare)
-    rig.press(f"InspectorUndo_{redraw_op['id']}")
-    rig.settle(5)
-    rig.qtbot.waitUntil(lambda: not rig.feed._busy and rig.inspector.state().edits == (), timeout=10000)
-    waiting = rig.inspector.state()                                    # held: the inspector says it is reading, and no area
-    assert waiting.reading and rig.feed.reading() and "Area (px)" not in rig.inspector._values
-    release.set()
-    rig.qtbot.waitUntil(lambda: not controller.mask_landing_pending(rig.editor.ctx, "A01"), timeout=10000)
-    state = rig.ready()
-    assert state.label == 8 and state.status == () and rig.inspector.value_text("Area (px)") == "25"
-
-
-def test_the_rows_read_are_dropped_when_the_held_rows_change(rig):
-    """The inspector reads a cell's measurements from the well's held frame, so a change of that frame (``rows_version``,
-    which a mask edit's landing bumps) drops what was read: the next refresh shows the frame's new value, not the old."""
-    rig.pick(8, 5)
-    assert rig.inspector.value_text("Area (px)") == "25"
-    dataset = rig.editor.ctx.state.dataset
-    frame = dataset.cache["A01"]
-    frame.loc[frame["area_px"] == 25, "area_px"] = 27                   # every 5 x 5 cell of the held frame now reads 27
-    dataset.note_rows_changed()
-    rig.editor.inspectionChanged.emit()
-    rig.ready()
-    assert rig.inspector.value_text("Area (px)") == "27"
-
-
 def test_a_cell_with_no_edits_says_so_and_has_no_undo_link(rig):
     state = rig.pick(3, 7)
     assert state.edits == () and "None in this window." in rig.inspector.texts()

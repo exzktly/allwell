@@ -71,12 +71,6 @@ ALLOWED: dict[str, str] = {
         "each: a stage-1 run writes one plane per field, so plane 0 is the whole image (tracker R9). The pair is "
         "the measured frame by construction, whatever the Z bar shows."
     ),
-    "review/features/smfish/controller.py::read_volume_frame": (
-        "Reads the whole stacks of the run's measured smFISH and label members, every plane, because the count of a 3-D cell "
-        "is over the whole cell (tracker row V9): the page's two whole-cell totals and the Apply global threshold worker "
-        "both go through it, so they count the same frame. The pair is the measured frame by construction, whatever "
-        "plane the Z bar shows."
-    ),
     "review/features/smfish/controller.py::read_labels": (
         "Reads the label member of the run's own output archive, plane 0, which is the whole of it (a run writes "
         "one plane per field); the same measured mask :func:`read_image_arrays` pairs with the LoG image."

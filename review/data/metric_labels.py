@@ -48,30 +48,12 @@ SMFISH_SPOTS3D_NOTE = "Connected spots in each 3-D cell, each counted once."
 _VOLUME_METRIC_NOTES = {"smfish_count": SMFISH_COUNT_VOLUME_NOTE, "smfish_spots3d": SMFISH_SPOTS3D_NOTE}
 
 
-#: The prefix of the aggregate scatter's stat string (``"smFISH Count MCHERRY"``) for each metric that has a column of its own.
-#: Free of parentheses on purpose: the scatter's parser splits a trailing ``" (…)"`` off a stat string as the intensity property,
-#: so a prefix written ``smFISH Spots (3-D)`` would be read as the property ``3-D)`` and name a column that does not exist.
-COLUMN_METRIC_STAT_PREFIX = {"smfish_count": "smFISH Count", "smfish_spots3d": "smFISH Spots 3D"}
-
-
-def listable_metric_labels(*, volume: bool) -> list[str]:
-    """The Property labels a list offers (:data:`METRIC_ORDER`): in a dataset that is not a whole-volume run the metrics a
-    volume run alone writes (:data:`review.domain.metric_registry.VOLUME_ONLY_METRICS`) are left out, not greyed, since no
-    channel of such a dataset could ever carry their column."""
-    from review.domain.metric_registry import metric_column_exists_here
-
-    return [label for label in METRIC_ORDER if metric_column_exists_here(METRIC_LABEL_TO_KEY.get(label, ""), volume)]
-
-
 def metric_display_label(metric_key: str, *, volume: bool = False) -> str:
     """The words a Property list shows for *metric_key*; ``""`` for a key that is not a metric. In a whole-volume dataset
     ``smFISH Count`` reads ``smFISH Count (voxels)``, since its cells are 3-D and it counts voxels there. The metric's own
     label (:data:`METRIC_KEY_TO_LABEL`, what saved selections and :data:`METRIC_LABEL_TO_KEY` hold) is never changed."""
-    from review.domain.gating_state import COUNT_CUTOFF_BANKS, bank_counts_voxels
-
     label = METRIC_KEY_TO_LABEL.get(metric_key, "")
-    bank = next((b for b in COUNT_CUTOFF_BANKS if b.metric_key == metric_key), None)
-    return f"{label} (voxels)" if bank is not None and bank_counts_voxels(bank, volume) else label
+    return f"{label} (voxels)" if volume and metric_key == "smfish_count" else label
 
 
 def volume_metric_note(metric_key: str, *, volume: bool) -> str:

@@ -48,10 +48,6 @@ class CellGatingState:
       (an integer, a handful per cell). One value cannot serve both, and the
       intensity cutoff sits above the whole range a tally can occupy.
 
-    ``thresh_spots3d_on`` — the same for the 3-D spot count a whole-volume run writes beside the voxel count, default -1.0.
-      Its own row because a cell's voxels and the spots they form are tallies of different things: neither is judged against
-      the other's cutoff.
-
     Scatter-gate configuration (Epic-cellgating — persisted config that used to
     live as loose ``app._scatter_gates`` / ``app._cell_gating_*`` god-object
     attributes, read via ``ctx.runtime`` stamps):
@@ -70,7 +66,6 @@ class CellGatingState:
     fluor_gates: dict[str, float] = field(default_factory=dict)
     thresh_frac_on: dict[str, float] = field(default_factory=dict)
     thresh_count_on: dict[str, float] = field(default_factory=dict)
-    thresh_spots3d_on: dict[str, float] = field(default_factory=dict)
     scatter_gates: list[dict] = field(default_factory=list)
     use_scatter_gates: bool = False
     use_scatter_thresh: bool = False

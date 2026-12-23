@@ -81,13 +81,13 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Hidden per-tab metric combo — back-compat shim only. The global
     # Plotting band's ``_plotting_metric_cb`` is the single visible
     # source of truth for the active intensity property.
-    from review.data.metric_labels import listable_metric_labels
+    from review.data.metric_labels import METRIC_ORDER as _METRIC_ORDER
     metric_frame = reg.register("_metric_selector_frame_bar", QWidget(bar_ctrl))
     mf_l = QHBoxLayout(metric_frame)
     mf_l.setContentsMargins(0, 0, 0, 0)
     mf_l.addWidget(QLabel("Property", metric_frame))
     metric_cb = reg.register("_metric_cb_bar", QComboBox(metric_frame))
-    metric_cb.addItems(listable_metric_labels(volume=False))   # before a dataset is open nothing is volume; the load repopulates
+    metric_cb.addItems(_METRIC_ORDER)
     metric_cb.currentIndexChanged.connect(lambda _i: on_metric_selected(ctx))
     mf_l.addWidget(metric_cb)
     metric_frame.hide()

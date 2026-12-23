@@ -112,8 +112,7 @@ def test_the_card_shows_on_a_stack_input_at_max(tab, qtbot, tmp_path):
     assert not _card(tab).isHidden()
     assert tab._z_handling_combo.currentData() == "max"
     assert [tab._z_handling_combo.itemText(i) for i in range(tab._z_handling_combo.count())] == [
-        "One image per stack", "Max projection", "Mean projection", "Best-focus plane", "One plane",
-        "Every plane", "Whole volume (3-D)"]
+        "One image per stack", "Max projection", "Mean projection", "Best-focus plane", "One plane"]
     assert (tab._z_range_control.low.value(), tab._z_range_control.high.value()) == (1, DEPTH)
     assert tab._z_range_control.high.maximum() == DEPTH
     assert tab._z_plane_edit.placeholderText() == "1 to 11"
@@ -349,14 +348,6 @@ def test_a_reversed_range_and_a_bad_stride_are_problems(tab, qtbot, tmp_path):
 
 def test_z_with_tracking_is_not_a_run_problem(tab, qtbot, tmp_path):
     """The tracking step reads a stack as the run reduced it, so Track cells beside a Z handling is a valid run."""
-    # The form has a Track cells control only when the profile ships Tracking and its section file is on disk; a
-    # profile without Tracking keeps the file but builds the form without the section, so an import is no test.
-    from analyze.tracking_hook import tracking_in_build
-    from tests._track_section import require_section
-
-    if not tracking_in_build():
-        pytest.skip("the Tracking feature is not in this build")
-    require_section()
     _land(tab, qtbot, tmp_path)
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
@@ -446,7 +437,7 @@ def test_a_plane_index_that_is_not_an_integer_is_said(tab, qtbot, tmp_path):
     assert tab._z_restore_lbl.text() == "The recorded plane ('x') is not a plane index, so no plane is set."
 
 
-@pytest.mark.parametrize("handling, what", [("planes", "each plane separately")])
+@pytest.mark.parametrize("handling, what", [("volume", "whole volume (3-D)"), ("planes", "each plane separately")])
 def test_a_handling_the_card_does_not_offer_is_said(tab, qtbot, tmp_path, handling, what):
     _land(tab, qtbot, tmp_path)
     _choose(tab, "mean")

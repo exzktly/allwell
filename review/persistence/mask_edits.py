@@ -1,7 +1,7 @@
 """The mask edits file: ``<out_dir>/tracks/<WELL>_mask_corrections.json``.
 
 The sibling of the track corrections file (``review/persistence/track_edits.py``), with the same envelope --
-``{"format_version": 1, "ops": [...]}`` (2 for a file holding a volume edit, below) -- the same two errors (:class:`EditsFormatTooNew`,
+``{"format_version": 1, "ops": [...]}`` -- the same two errors (:class:`EditsFormatTooNew`,
 :class:`EditsUnreadable`, imported from it, so one ``except`` serves both files), the same atomic and durable
 write, and the same guarantees: the file is held as parsed dictionaries and every rewrite writes each one back
 unchanged and in order, so an operation, a key of one, or a top-level key that a later All-Well wrote survives an
@@ -14,16 +14,6 @@ operation is gone.
 Each operation is one of ``add``, ``redraw``, ``delete``, ``merge``, ``paint`` (``review/domain/mask_edits.py``
 specifies them and applies them) and carries ``id``, ``fov``, ``timepoint``, ``frames``, ``source``, ``batch`` and
 ``written_at``; a kind this version does not know is stored as given.
-
-**Format 2 and the plane.** In a whole-volume dataset a cell is a 3-D object, and a pixel edit is made on one plane of it, so an
-operation may carry ``plane_index``: the **acquisition** (original) plane index it was made on (an integer, 0-based: §10.1's
-rule that a record stores indices and a person reads numbers; never a page of the label stack, which is found through the
-stack's own plane list). ``add``, ``redraw`` and ``paint`` (the pixel operations) carry it in a volume dataset, and ``delete``
-may (absent, it removes the cell from every plane); ``merge`` never does. The file is written as ``format_version: 2``
-**only when it holds an operation with a ``plane_index``**, so a dataset of 2-D masks keeps a file an older build still reads,
-and an older build handed a volume dataset's file refuses it as too new (:class:`EditsFormatTooNew`) instead of applying its
-pixel edits to the wrong plane. A version-1 file reads exactly as before. Removing the last plane-addressed operation (undo)
-writes the file back at version 1.
 
 The name deliberately does not end the way the track corrections file's does, so no listing for one can find the
 other, and the guard that holds the corrections file to its one write path never has to tell the two apart.
@@ -60,7 +50,6 @@ from util.well_token import canonical_well_label
 
 __all__ = [
     "MASK_EDITS_FORMAT_VERSION",
-    "PLAIN_FORMAT_VERSION",
     "EditsFormatTooNew",
     "EditsUnreadable",
     "append_ops",
@@ -71,9 +60,7 @@ __all__ = [
     "remove_ops",
 ]
 
-MASK_EDITS_FORMAT_VERSION = 2
-#: The version a file with no plane-addressed operation is written at, which every build that knows the file reads.
-PLAIN_FORMAT_VERSION = 1
+MASK_EDITS_FORMAT_VERSION = 1
 _SUFFIX = "_mask_corrections.json"
 _MARKS = "label_high_water"  # {fov: {timepoint: largest label ever written}}, raised by append_ops, never lowered
 
@@ -99,7 +86,7 @@ def mask_edits_path(out_dir: Path, well: str) -> Path:
 def _read_doc(path: Path) -> dict:
     """The parsed file, or the empty document when there is none. Raises the two errors the module defines."""
     if not path.exists():
-        return {"format_version": PLAIN_FORMAT_VERSION, "ops": []}
+        return {"format_version": MASK_EDITS_FORMAT_VERSION, "ops": []}
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -135,10 +122,6 @@ _NEEDS = {
 
 def _check_op(op: object) -> None:
     ok = isinstance(op, dict) and isinstance(op.get("op"), str)
-    plane = op.get("plane_index") if isinstance(op, dict) else None
-    if plane is not None and (isinstance(plane, bool) or not isinstance(plane, (int, np.integer)) or plane < 0
-                              or op.get("op") == "merge"):
-        raise ValueError("an operation's plane_index is the 0-based plane it was made on (an integer; a merge has none)")
     if ok and op["op"] in _NEEDS:
         ok = (
             all(op.get(k) is not None for k in _NEEDS[op["op"]])
@@ -175,13 +158,7 @@ def _plain(value: object) -> object:
     return value
 
 
-def _written_version(ops: Iterable[Mapping]) -> int:
-    """The format version a file holding *ops* is written at: 2 when one addresses a plane, else 1 (see the module docstring)."""
-    return MASK_EDITS_FORMAT_VERSION if any(op.get("plane_index") is not None for op in ops) else PLAIN_FORMAT_VERSION
-
-
 def _write(path: Path, doc: dict) -> None:
-    doc["format_version"] = _written_version(doc["ops"])
     atomic_write_json(path, doc)
     _fsync_dir(path.parent)
 

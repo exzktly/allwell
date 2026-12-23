@@ -40,12 +40,6 @@ class _FakeCombo:
             return self._items[self._index]
         return ""
 
-    def currentData(self):
-        return None  # a plain-text item carries no stored label
-
-    def findData(self, _label) -> int:
-        return -1
-
     def findText(self, text: str) -> int:
         try:
             return self._items.index(text)

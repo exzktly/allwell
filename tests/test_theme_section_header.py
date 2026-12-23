@@ -15,7 +15,6 @@ def test_a_section_header_title_draws_as_a_section_heading(qapp):
     from review.core.ui_helpers import build_section_header
     from ui import theme
 
-    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     try:
         host = QWidget()
@@ -25,4 +24,4 @@ def test_a_section_header_title_draws_as_a_section_heading(qapp):
         assert title.font().pixelSize() == theme.Typography.h3_size
         assert title.font().weight() == QFont.Weight.DemiBold
     finally:
-        qapp.setStyleSheet(before)
+        qapp.setStyleSheet("")

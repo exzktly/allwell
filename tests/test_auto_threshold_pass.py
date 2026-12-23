@@ -494,11 +494,9 @@ def _batched_that_will_skip_every_well(tmp_path, argv):
         z.write_bytes(b"PK")
         zips.append(z)
         (out_dir / f"measurements_{well}.csv").write_text("cell_id\n1\n")
-        (out_dir / f"{well}_out.zip").write_bytes(b"PK")   # a full run's finished well holds its archive too
     p._zipped = types.SimpleNamespace(well_zips=zips, incremental=False)
     p._local_output_dir = out_dir
     p._pipeline_argv = argv
-    p._output_filter = "full"           # set by __init__, which this stub skips: a full run, so each well has its archive
     p._batch_size = 2
     p._line_q = queue.Queue()
     p._log = lambda _m: None

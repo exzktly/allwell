@@ -55,7 +55,6 @@ each of its guards has a case in ``tests/test_guards_bite.py``.
 from __future__ import annotations
 
 import re
-import zlib
 
 #: A test that builds a real ``ReviewApp``: ``slow``, in no fast lane, and in no roster that lists it as a fast file.
 FULL_APP_FIXTURES = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
@@ -600,29 +599,3 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     ),
 }
 
-
-
-#: How many jobs CI splits its fast lane across. One job ran out of its 20-minute cap: the lane alone takes about
-#: 13 minutes on a runner, and installing Qt's system libraries took from under a minute to ten, so a slow mirror
-#: left the lane too little time. Each job runs the files ``shard_of`` gives it (``ALLWELL_SHARD=k/N``, read by
-#: the collection hook in ``tests/conftest.py``).
-FAST_LANE_SHARDS = 2
-
-
-def shard_of(name: str, shards: int) -> int:
-    """The shard, 1 to ``shards``, that runs the test file named ``name`` (its basename).
-
-    Decided by a hash of the name alone, so a file stays in the same shard whatever else a branch adds or selects,
-    and every file is in exactly one. Over the fast lane's files the two halves measured 9,670 and 9,782 tests.
-    """
-    return zlib.crc32(name.encode("utf-8")) % shards + 1
-
-
-def parse_shard(value: str) -> tuple[int, int] | None:
-    """``"k/N"`` as ``(k, N)``; ``None`` for an empty value. Anything else is an error, never a silent whole lane."""
-    if not value:
-        return None
-    k, _, n = value.partition("/")
-    if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
-        raise ValueError(f"ALLWELL_SHARD must be k/N with 1 <= k <= N, got {value!r}")
-    return int(k), int(n)

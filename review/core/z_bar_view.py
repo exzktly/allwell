@@ -40,7 +40,7 @@ from collections.abc import Callable
 import shiboken6
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
 from review.domain.z_view import ZView
@@ -185,27 +185,6 @@ def scrub_from_scroll(bar: "ZBar", event) -> bool:
         gui = QWheelEvent(QPointF(0, 0), QPointF(0, 0), QPoint(0, 0), QPoint(0, WHEEL_NOTCH if up else -WHEEL_NOTCH),
                           Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
     return bar.scrub_from_wheel(gui)
-
-
-def sync_measured_entry(bar, phone_item, *, reason: str, hidden: bool = False) -> None:
-    """Whether *As measured* is a choice of *Show*: with a *reason* it is not, in the bar's combo and in the phone's. The entry is
-    greyed with the reason as its tooltip and, with *hidden*, also left out of the list (a whole-volume dataset has no single
-    measured image, so it is not offered at all); an empty *reason* offers it again. The one place a page takes it from."""
-    combos = [bar.show_combo]
-    if phone_item is not None and shiboken6.isValid(phone_item):
-        combos += phone_item.findChildren(QComboBox)
-    # Greyed through the combo's own item data (the flags a QStandardItemModel keeps at ``UserRole - 1``), never through a
-    # ``model().item()`` wrapper (``ui/controls/build.py``'s choice adapter says why).
-    on = int((Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled).value)
-    off = int(Qt.ItemFlag.ItemIsSelectable.value)
-    for combo in combos:
-        if combo.count() == 0:
-            continue
-        combo.setItemData(0, off if reason else on, Qt.UserRole - 1)
-        combo.setItemData(0, reason, Qt.ToolTipRole)
-        view = combo.view()
-        if view is not None and hasattr(view, "setRowHidden"):
-            view.setRowHidden(0, bool(reason and hidden))
 
 
 def sync_phone_show(item, bar) -> None:

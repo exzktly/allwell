@@ -82,7 +82,7 @@ def test_viewer_side_decode_failures_warn(tmp_path, monkeypatch, caplog):
 
     monkeypatch.setattr(vat, "_gather_via_zip", _fake_gather)
     # Every open fails → decode_failed == attempted for the channel.
-    monkeypatch.setattr(vat, "_open_image_at", lambda _ref, **_kw: None)
+    monkeypatch.setattr(vat, "_open_image_at", lambda _ref: None)
 
     with caplog.at_level(logging.WARNING, logger=vat.logger.name):
         vat.compute_auto_thresholds(

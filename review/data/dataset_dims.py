@@ -259,7 +259,7 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     out. A best-focus run measured a different plane in each field, so a plane is marked only when no field could have been measured
     on it: one outside the run's range or stride (``plane_indices``).
     """
-    from pipeline.zstack import plane_index, plane_number
+    from pipeline.zstack import plane_number
     from review.domain.z_view import NOT_MEASURED_SUFFIX, measured_planes
 
     info = ctx.state.dataset.pipeline_info or {}
@@ -275,7 +275,7 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     options = []
     for i in range(depth):
         label = str(numbers[i] if numbers is not None else plane_number(i))
-        if measured is not None and (plane_index(numbers[i]) if numbers is not None else i) not in measured:
+        if measured is not None and (numbers[i] - 1 if numbers is not None else i) not in measured:
             label += NOT_MEASURED_SUFFIX
         options.append((label, i))
     return options

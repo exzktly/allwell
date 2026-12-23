@@ -45,14 +45,6 @@ start1, length1, ...]``: each pair is a run of ``length`` set pixels beginning a
 index ``start`` of the frame, ``length >= 1``, runs ascending and not overlapping. The frame's own shape gives
 the geometry, so the encoding holds none. :func:`encode_rle` and :func:`decode_rle` are the pair.
 
-**A volume.** In a whole-volume dataset the label image is a ``ZYX`` stack of the measured planes (``plane_indices`` says
-which acquisition plane each page is, ``range(depth)`` when it says nothing) and a cell is one 3-D object. A pixel
-operation (``add``, ``redraw``, ``paint``) then carries ``plane_index``, the acquisition plane it was drawn on, and is applied
-to that page alone; a pixel operation with no plane, or on a plane the stack does not hold, is refused
-(:data:`REASON_NO_PLANE`, :data:`REASON_PLANE_NOT_HELD`) rather than guessed. ``delete`` with a ``plane_index`` erases the
-cell from that page; without one, and ``merge``, act on every plane. An operation that would leave a cell it touched in two
-pieces (:func:`split_check`) is refused with :func:`review.domain.z_view.split_refusal`'s sentence and changes nothing.
-
 An operation that cannot be applied is reported and changes nothing: ``unknown`` (a kind this version does not
 know), ``not_applicable`` with one of the ``REASON_*`` texts, or ``stale`` (the frame it was made on has
 changed since). The input array is never mutated.
@@ -81,9 +73,6 @@ __all__ = [
     "REASON_NO_LABEL",
     "REASON_NO_PIXELS",
     "REASON_BAD_MERGE",
-    "REASON_NO_PLANE",
-    "REASON_PLANE_NOT_HELD",
-    "split_check",
 ]
 
 REASON_MALFORMED = "the operation is missing a key or has a value of the wrong type"
@@ -91,8 +80,6 @@ REASON_LABEL_TAKEN = "the label is already a cell in this frame"
 REASON_NO_LABEL = "the cell is not in this frame"
 REASON_NO_PIXELS = "the shape covers no pixel of this frame"
 REASON_BAD_MERGE = "a merge needs two or more different cells, and `into` must be one of them"
-REASON_NO_PLANE = "the shape names no plane, and this frame is a stack of planes"
-REASON_PLANE_NOT_HELD = "the plane is not one this frame holds"
 
 _KINDS = ("add", "redraw", "delete", "merge", "paint")
 _REQUIRED = {
@@ -330,15 +317,11 @@ def next_label(
 
 
 class _Frame:
-    """The working label image of one :func:`apply_mask_edits` call and the effects it has recorded.
+    """The working label image of one :func:`apply_mask_edits` call and the effects it has recorded."""
 
-    A 2-D *mask* is one frame; a 3-D one is a ``ZYX`` stack whose page ``i`` holds acquisition plane ``plane_indices[i]``."""
-
-    def __init__(self, mask: np.ndarray, plane_indices: Sequence[int] | None = None) -> None:
+    def __init__(self, mask: np.ndarray) -> None:
         self.mask = mask.copy()
         self.limit = int(np.iinfo(mask.dtype).max) if np.issubdtype(mask.dtype, np.integer) else None
-        self.planes = tuple(int(i) for i in plane_indices) if plane_indices is not None else tuple(range(mask.shape[0])) \
-            if mask.ndim == 3 else None
 
     def has(self, label: int) -> bool:
         return bool((self.mask == label).any())
@@ -346,44 +329,13 @@ class _Frame:
     def fits(self, label: int) -> bool:
         return label > 0 and (self.limit is None or label <= self.limit)
 
-    def page(self, op: Mapping) -> np.ndarray | str:
-        """The 2-D image a pixel operation draws on: the frame itself for a 2-D one, else the page holding the operation's
-        ``plane_index`` (a view, so a write lands in the frame); a reason (:data:`REASON_NO_PLANE`,
-        :data:`REASON_PLANE_NOT_HELD`) when the operation has none or the stack does not hold it."""
-        if self.mask.ndim == 2:
-            return self.mask
-        plane = op.get("plane_index")
-        if not _is_int(plane):
-            return REASON_NO_PLANE
-        if int(plane) not in self.planes:
-            return REASON_PLANE_NOT_HELD
-        return self.mask[self.planes.index(int(plane))]
-
-    def take(self, label: int, pixels: np.ndarray, page: np.ndarray | None = None) -> tuple[list[int], list[int]]:
-        """Set *pixels* of *page* (the frame when ``None``) to *label*; return ``(reshaped, emptied)`` among the cells they
-        were taken from. A cell is emptied when no pixel of it is left anywhere in the frame."""
-        page = self.mask if page is None else page
-        victims = np.unique(page[pixels])
+    def take(self, label: int, pixels: np.ndarray) -> tuple[list[int], list[int]]:
+        """Set *pixels* to *label*; return ``(reshaped, emptied)`` among the cells they were taken from."""
+        victims = np.unique(self.mask[pixels])
         victims = [int(v) for v in victims if v not in (0, label)]
-        page[pixels] = label
+        self.mask[pixels] = label
         emptied = [v for v in victims if not self.has(v)]
         return [v for v in victims if v not in emptied], emptied
-
-
-def split_check(frame_after: np.ndarray, label: int) -> bool:
-    """Whether the voxels of *label* in *frame_after* are no longer one object: ``True`` when they fall in more than one
-    26-connected component (8-connected for a 2-D image), counting a voxel that touches another only at a corner as joined.
-
-    The check is on the label's own crop, so it costs the cell and not the volume. A label with no voxel is not split."""
-    from scipy import ndimage
-
-    where = np.argwhere(np.asarray(frame_after) == label)
-    if len(where) == 0:
-        return False
-    low, high = where.min(axis=0), where.max(axis=0) + 1
-    crop = np.asarray(frame_after)[tuple(slice(int(a), int(b)) for a, b in zip(low, high))] == label
-    _labelled, count = ndimage.label(crop, structure=np.ones((3,) * crop.ndim, dtype=bool))
-    return count > 1
 
 
 def _shape_pixels(kind: str, op: Mapping, shape: tuple[int, int]) -> np.ndarray | None:
@@ -396,36 +348,17 @@ def _shape_pixels(kind: str, op: Mapping, shape: tuple[int, int]) -> np.ndarray 
 
 def _draw(frame: _Frame, kind: str, op: Mapping, label: int) -> tuple[OpEffect | str, list[int]]:
     """Apply a shape operation. Returns ``(effect-or-reason, emptied)``; a reason string means refused."""
-    page = frame.page(op)
-    if isinstance(page, str):
-        return page, []
-    pixels = _shape_pixels(kind, op, page.shape)
+    pixels = _shape_pixels(kind, op, frame.mask.shape)
     if pixels is None:
         return REASON_MALFORMED, []
     if not pixels.any():
         return REASON_NO_PIXELS, []
     existed = frame.has(label)
-    page[page == label] = 0
-    reshaped, emptied = frame.take(label, pixels, page)
+    frame.mask[frame.mask == label] = 0
+    reshaped, emptied = frame.take(label, pixels)
     created = () if existed else (label,)
     own = (label,) if existed else ()
     return OpEffect(str(op.get("id")), created, tuple(sorted(reshaped + list(own))), tuple(sorted(emptied))), emptied
-
-
-def _delete(frame: _Frame, op: Mapping, label: int) -> OpEffect | str:
-    """``delete``: the cell's pixels become background, on every plane, or on the one the operation names (a volume only)."""
-    plane = op.get("plane_index")
-    if frame.mask.ndim == 3 and plane is not None:
-        page = frame.page(op)
-        if isinstance(page, str):
-            return page
-        if not (page == label).any():
-            return REASON_NO_LABEL
-        page[page == label] = 0
-        left = frame.has(label)
-        return OpEffect(str(op.get("id")), (), (label,) if left else (), () if left else (label,))
-    frame.mask[frame.mask == label] = 0
-    return OpEffect(str(op.get("id")), (), (), (label,))
 
 
 def _apply_one(frame: _Frame, kind: str, op: Mapping) -> tuple[OpEffect | str, list[int]]:
@@ -441,20 +374,9 @@ def _apply_one(frame: _Frame, kind: str, op: Mapping) -> tuple[OpEffect | str, l
     if kind in ("redraw", "delete") and not frame.has(label):
         return REASON_NO_LABEL, []
     if kind == "delete":
-        return _delete(frame, op, label), []
+        frame.mask[frame.mask == label] = 0
+        return OpEffect(str(op.get("id")), (), (), (label,)), []
     return _draw(frame, kind, op, label)
-
-
-def _refuse_a_split(frame: _Frame, before: np.ndarray) -> str | None:
-    """The sentence refusing the operation just applied to *frame* when it left a cell it touched in two pieces that were
-    not two before, else ``None``. The caller puts *before* back."""
-    from review.domain.z_view import split_refusal
-
-    moved = before != frame.mask
-    for label in sorted(set(np.unique(before[moved]).tolist()) | set(np.unique(frame.mask[moved]).tolist())):
-        if label and split_check(frame.mask, label) and not split_check(before, label):
-            return split_refusal(label)
-    return None
 
 
 def _merge(frame: _Frame, op: Mapping) -> OpEffect | str:
@@ -492,8 +414,6 @@ def apply_mask_edits(
     mask: np.ndarray,
     ops: Sequence[Mapping],
     frame_checksum: str | None,
-    *,
-    plane_indices: Sequence[int] | None = None,
 ) -> tuple[np.ndarray, MaskEditReport]:
     """The label image after *ops*, applied in list order, and a report of what each one did.
 
@@ -502,12 +422,8 @@ def apply_mask_edits(
     operations. *frame_checksum* is the archive's checksum text of this frame, which each operation's
     ``frames[timepoint]`` must equal or it is ``stale`` and changes nothing; ``None`` means the archive is
     not on this machine and no operation can be checked, so none is stale.
-
-    *mask* may also be a ``ZYX`` stack (a whole-volume dataset's labels): *plane_indices* then gives the acquisition plane of
-    each page (``range(depth)`` when ``None``), a pixel operation is applied to the page of its ``plane_index``, and an
-    operation that would split a cell is refused (see the module docstring, **A volume**).
     """
-    frame = _Frame(np.asarray(mask), plane_indices)
+    frame = _Frame(np.asarray(mask))
     applied: list[str] = []
     not_applicable: list[tuple[str, str]] = []
     stale: list[str] = []
@@ -527,14 +443,7 @@ def apply_mask_edits(
         if _is_stale(op, frame_checksum):
             stale.append(op_id)
             continue
-        volume_pixels = frame.mask.ndim == 3 and kind != "merge" and (kind != "delete" or op.get("plane_index") is not None)
-        before = frame.mask.copy() if volume_pixels else None
         result, gone = _apply_one(frame, kind, dict(op, id=op_id))
-        if before is not None and not isinstance(result, str):
-            split = _refuse_a_split(frame, before)
-            if split is not None:
-                frame.mask[...] = before
-                result, gone = split, []
         if isinstance(result, str):
             not_applicable.append((op_id, result))
             continue

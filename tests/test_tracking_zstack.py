@@ -341,15 +341,11 @@ def test_remeasure_maps_acquisition_indices_to_the_pages_a_cut_member_holds(tmp_
     assert all(np.array_equal(g, w) for g, w in zip(fluor_tophat, want_tophat))
 
 
-def test_remeasure_reads_a_whole_volume_run_as_stacks(tmp_path):
-    """A volume run is no longer refused: its field is read whole, as ``(Z, Y, X)`` (the measurement itself is
-    ``tests/test_zstack_tracking_review.py``'s)."""
+def test_remeasure_refuses_a_whole_volume_run(tmp_path):
     in_dir, out_dir, *_ = _make_run(tmp_path, _block("volume"))
-    got = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
-    assert not isinstance(got, rc.RemeasureResult), got.refusal
-    settings, _nuc, nir_corr, fluor_tophat = got
-    assert settings.volume is not None and nir_corr.shape == (DEPTH, *SHAPE)
-    assert all(f.shape == nir_corr.shape for f in fluor_tophat)
+    result = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
+    assert isinstance(result, rc.RemeasureResult)
+    assert result.refusal == "this run measured the whole volume, which re-measuring does not read"
 
 
 # ── the note on a cut dataset, a volume run and a stack from before Z handling ─────────────────────────────────

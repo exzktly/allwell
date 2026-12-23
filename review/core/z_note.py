@@ -48,5 +48,5 @@ def measured_on_line(ctx, wells=None) -> str:
     acquisition = getattr(dataset, "acquisition_record", None)
     counted = dict(getattr(dataset, "well_paths", None) or {}) if wells is None else {str(w): None for w in wells}
     line = measured_on_sentence(z if isinstance(z, dict) else None, acquisition, wells=counted)
-    note = volume_metric_note(getattr(getattr(ctx.state, "channel", None), "active_metric", ""), volume=is_volume_block(z))
+    note = volume_metric_note(getattr(ctx.state.channel, "active_metric", ""), volume=is_volume_block(z))
     return f"{line} {note}" if line and note else line

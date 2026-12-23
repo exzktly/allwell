@@ -1084,7 +1084,7 @@ def test_a_missing_plane_of_a_stack_is_named_on_the_frame(qtbot, tmp_path, monke
     monkeypatch.setattr(D, "_preview_open_imgref_as_array", fail_on_a_read)
     w.ctx.state.image_view.set_z_view(ZView("plane", 3))
     w.qtbot.waitUntil(lambda: not w.ctx.state.review_image.z_bridges, timeout=10000)
-    assert w.status == "Could not render review image (plane 4 is not in this member)."
+    assert w.status == "Could not render review image (plane 4 is not in this member (read: plane 3))."
 
 
 def test_the_phone_offers_show_in_the_controls_sheet(world):

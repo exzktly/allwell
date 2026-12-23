@@ -2806,7 +2806,7 @@ def main() -> None:
     # into ``cell_gating.thresh_frac_on``. See ``run_auto_threshold_pass`` for
     # the three modes. Stays inside the pipeline's own dependency set, so a run
     # produces thresholds even where ``review`` is not installed.
-    run_auto_threshold_pass(args, output_dir, fluor_tokens_for_quant, log)
+    run_auto_threshold_pass(args, output_dir, fluor_tokens_for_quant, log, volume=volume_plan is not None)
 
     # Completeness: read back what the run wrote and record whether it covers
     # its input, as the ``run_check`` block in the sidecar. Runs after

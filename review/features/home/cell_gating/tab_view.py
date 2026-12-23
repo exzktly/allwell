@@ -135,9 +135,6 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     # ``_smfish_count`` column has no count metric to cut, so an always-present
     # field would be dead furniture on most rows.
     reg.register("_cell_gating_thresh_count_edits", {})
-    # ThreshSpots3DOn edits: the 3-D spot count's own cutoff, present only in a whole-volume dataset and only for a channel
-    # whose CSVs carry ``_smfish_spots3d``.
-    reg.register("_cell_gating_thresh_spots3d_edits", {})
     ctx.runtime.cell_gating.fluor_data = {}
     ctx.runtime.cell_gating.ratio_data = {}
     ctx.runtime.cell_gating.ax = None

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QMenu, QScrollArea, QToolButton
 
+from analyze.domain.job_edit import _opts_as_pinfo_keys
 from datasets.demo_data import catalogue
 from datasets.demo_data.check_compute import write_answer_key
 from tests.fixtures.zstack_plate import render_plate
@@ -62,6 +63,25 @@ def _prepare(datasets, sample_id) -> str:
     render_plate(folder, z_step_um=1.0)          # the CHO settings' Z step: the record states it too
     write_answer_key(folder, sample=sample_id, expected=None)
     return str(folder)
+
+
+def _pin_stand_in(datasets, sample_id) -> None:
+    """Give the card *sample_id* the stand-in settings, whatever the catalogue's say: a case that turns on a Z step
+    stated equal to the record's needs one that is stated."""
+    controller = datasets._controllers["demo_data"]
+    controller._by_id[sample_id] = dataclasses.replace(
+        controller._by_id[sample_id], preset={"execution_options": dict(_STAND_IN[sample_id])})
+
+
+def _reads(got, wanted) -> bool:
+    """Whether the collected option *got* is the setting *wanted*: numbers come back as text, blanks as ``None``."""
+    if isinstance(wanted, bool) or isinstance(got, bool):
+        return bool(got) == bool(wanted)
+    got, wanted = ("" if got is None else got), ("" if wanted is None else wanted)
+    try:
+        return float(got) == float(wanted)
+    except (TypeError, ValueError):
+        return got == wanted
 
 
 def _root_menu(form) -> QMenu:
@@ -154,11 +174,10 @@ def test_a_prepared_sample_is_handed_to_analyze_with_its_settings(qtbot, rig, sa
     assert form._dashboard._status.text() == (
         f"Opened {sample_id} — settings filled from the sample “{sample.title}”.")
     _settled(qtbot, form)
-    got = form._collect_run_options()
+    got = _opts_as_pinfo_keys(form._collect_run_options())
     wanted = _settings(sample_id)
     record_states = {"z_step_um"}                                   # held as an empty box: the record's own value
-    assert {k: got.get(k) for k in wanted if k not in record_states} == {
-        k: v for k, v in wanted.items() if k not in record_states}
+    assert {k: (got.get(k), v) for k, v in wanted.items() if k not in record_states and not _reads(got.get(k), v)} == {}
     assert _lead(form) == f"Filled from the sample “{sample.title}”."
     assert form._sample_strip.action_button().text() == "Reset to sample"
 
@@ -210,6 +229,7 @@ def test_a_sample_with_no_settings_shows_no_strip(qtbot, rig, monkeypatch):
 def test_the_strip_counts_nothing_until_the_z_scan_has_answered(qtbot, rig):
     """CHO's volume settings are put back when the folder's Z scan answers: a baseline read before that would count
     the scan's own emptying of the Z step box as the reader's change."""
+    _pin_stand_in(rig[0], "cho")
     _handed_over(qtbot, rig, "cho")
     _datasets, form, _shell = rig
     assert not form._sample_strip.action_button().isEnabled()
@@ -242,6 +262,7 @@ def test_the_count_follows_edits_and_reset_puts_the_sample_back(qtbot, rig):
 
 
 def test_typing_the_value_the_record_states_is_not_a_change(qtbot, rig):
+    _pin_stand_in(rig[0], "cho")
     _handed_over(qtbot, rig, "cho")
     _datasets, form, _shell = rig
     _settled(qtbot, form)

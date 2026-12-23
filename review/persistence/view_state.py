@@ -14,6 +14,8 @@ for no user benefit.
 
 from __future__ import annotations
 
+import copy
+
 from review.domain.control_ref import ControlRef
 from review.domain.line_colors import LINE_COLOR_MODES
 from review.domain.response_colors import RESPONSE_COLOR_MODES
@@ -235,7 +237,7 @@ def _snapshot_axis_prefs(ctx) -> dict:
     missing from ``_FIG_PREF_KEY_MAP``), which is why the fallback also warns.
     """
     return {
-        str(k): dict(v)
+        str(k): copy.deepcopy(v)
         for k, v in (ctx.state.export_prefs.axis_prefs or {}).items()
         if isinstance(v, dict) and not str(k).startswith("fig:")
     }
@@ -402,13 +404,15 @@ def _restore_selected_wells(ctx, state: dict, failed: list[str]) -> None:
 
 
 def _restore_what_a_member_is(ctx, state: dict) -> None:
-    """The choices every plot reads and :func:`snapshot` does not hold: *Observations*, its nanowell *Metric*, and whether
-    a group's wells are pooled (which the Bar page's own block has, for its page). Only a state that says what they are
-    has them applied: a saved plot's record (``saved_plots/collect.py``, ``features/agent/draw.py``), which must not take
+    """The choices every plot reads and :func:`snapshot` does not hold: *Observations*, its nanowell *Metric*, whether a
+    group's wells are pooled and the kind of error bar (which the Bar page's own block has, for its page). Only a state
+    that says what they are has them applied: a saved plot's record (``saved_plots/collect.py``, ``features/agent/draw.py``), which must not take
     them from whatever the window shows. A saved view says nothing about them."""
     plot = ctx.state.plot
     if isinstance(state.get("pool_replicates"), bool):
         plot.bar_pool_replicates = state["pool_replicates"]
+    if state.get("err_kind") in ("none", "sem", "sd", "ci95"):
+        plot.bar_err_kind = state["err_kind"]
     if state.get("nanowell_metric"):
         plot.nanowell_metric = str(state["nanowell_metric"])
     if state.get("observations") in ("cells", "nanowells"):
@@ -666,7 +670,9 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     axis_in = state.get("export_axis_prefs")
     if isinstance(axis_in, dict):
         ctx.state.export_prefs.axis_prefs = {
-            str(k): dict(v) for k, v in axis_in.items() if isinstance(v, dict)
+            # Copied whole: a figure's panels are dicts within its own, and an edit made after a restore would otherwise
+            # be written into the saved plot it was restored from.
+            str(k): copy.deepcopy(v) for k, v in axis_in.items() if isinstance(v, dict)
         }
 
     # Active channel. Direct field assignment mirrors the active_metric path

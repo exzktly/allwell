@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.features.heatmap._phone import layout_opens_with_page
+from review.domain.heatmap_metrics import SIDEBAR_LAYOUT_NAME
 from review.features.heatmap.models import HeatmapLayout
 from core.safe import swallowed
 
@@ -64,10 +65,6 @@ from core.safe import swallowed
 from review.core.dnd import WELL_MIME  # shared drag/drop token
 from ui import theme
 from review.features.heatmap.controller import active_layout, refresh_controls
-
-#: The one layout this editor owns. Persisted under this name, so it stays
-#: ``"Sidebar"`` although the editor is drawn in the inspector.
-SIDEBAR_LAYOUT_NAME = "Sidebar"
 
 #: The band toggle's label, and the panel's title: one word for one thing.
 LAYOUT_BUTTON_TEXT = "Layout"

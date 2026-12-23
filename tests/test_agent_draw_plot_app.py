@@ -224,7 +224,7 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     assert (empty["n"], empty["n_cells"], empty["value"], empty["cells_on"]) == (0, 0, None, None)
     assert drawn["observation"] == "cell" and drawn["nanowell_subset"] is None and drawn["normalization"] is None
     assert drawn["saved_view_settings_not_applied"] == [
-        "fold change vs control", "fold change vs a timepoint", "group by variable", "time rescale",
+        "fold change vs control", "fold change vs a timepoint", "group by variable",
         "nanowells as observations", "replicates drawn separately", "error-bar choice", "figure and axis settings"]
     counted = drawn["cells_counted"]
     assert counted["inclusion_floors"] == {"gfp": FLOOR} and counted["on_cutoff"] == CUTOFF and counted["saved"]
@@ -365,7 +365,7 @@ def _refusals(ctx, ask, monkeypatch, before):
     from review.features.agent import draw
 
     real = draw._tab_block
-    monkeypatch.setattr(draw, "_tab_block", lambda plan, have: {**real(plan, have), "timepoint_selections": {"0": True}})
+    monkeypatch.setattr(draw, "_tab_block", lambda plan, have, **how: {**real(plan, have, **how), "timepoint_selections": {"0": True}})
     with pytest.raises(Refused, match="drew other timepoints: asked for 24 h, drew .*0 h"):
         ask("Bar Plots", groups=group, timepoints_h=[24.0])
     monkeypatch.setattr(draw, "_tab_block", real)

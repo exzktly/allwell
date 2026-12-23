@@ -75,7 +75,7 @@ def nanowell_image(ctx, params: NanowellImage) -> dict:
     plate = nd.judged(ctx, params, {"asked": list(dict.fromkeys(well for well, _q, _r in sites))})
     channel = _channel(plate.data, params.channel)
     rows = {site: _rows(plate, site) for site in sites}
-    times = _times(plate.data, params, rows)
+    times = _times(plate, params, rows)
     if (n := sum(map(len, times.values()))) > MAX_PANELS:
         raise Refused(f"That is {n} panels and a picture holds {MAX_PANELS}. Name fewer nanowells, or timepoints_h.")
     # Each timepoint is read on its own rows, so a nanowell is never shown at another's.
@@ -88,6 +88,7 @@ def nanowell_image(ctx, params: NanowellImage) -> dict:
     saved = st.display_ranges.get(channel.lower() or (plate.data.phase_token or PHASE).lower())
     drawn = {
         "image_of": channel or PHASE,
+        "time_correction": nd.time_correction(plate),
         "nanowells": [_nanowell(plate, site, rows[site], [(p, at) for p, at in placed if p.site == site]) for site in sites],
         "window": {"low": scale.lo, "high": scale.hi, "is": _window_said(scale, params)},
         "marks": _marks_said(ctx, panels) if params.marks else None,
@@ -148,17 +149,17 @@ def _rows(plate, site):
                   f"address, q from {q.min():g} to {q.max():g} and r from {r.min():g} to {r.max():g}, out to ring {ring.max():g}.")
 
 
-def _times(data, params: NanowellImage, rows: dict) -> dict:
+def _times(plate, params: NanowellImage, rows: dict) -> dict:
     """The timepoints shown of each nanowell: those asked for, or every one of its well."""
     held = {site: list(mine["timepoint"]) for site, mine in rows.items()}
     if not params.timepoints_h:
         return held
-    asked = [nd.timepoint_named(data, h) for h in params.timepoints_h]
+    asked = [nd.timepoint_named(plate.data, h, plate.rescale) for h in params.timepoints_h]
     if len(set(asked)) < len(asked):
         raise Refused("A timepoint is named more than once in timepoints_h.")
     for site, own in held.items():
         if lacking := [tp for tp in asked if tp not in own]:
-            raise Refused(f"{site[0]} was not imaged at {', '.join(_time(data, tp) for tp in lacking)}.")
+            raise Refused(f"{site[0]} was not imaged at {', '.join(_time(plate.data, tp) for tp in lacking)}.")
     return {site: asked for site in held}
 
 

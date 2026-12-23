@@ -7,7 +7,7 @@ with none saved is drawn without one (``CellGatingState.starting_cutoffs``).
 
 from __future__ import annotations
 
-from review.domain.gating_state import CUT_SYMBOL
+from review.domain.gating_state import CUT_SYMBOL, resolve_gate_key
 from review.domain.stats_compute import _thresh_on_col
 
 from ._cutoffs import own_cutoff
@@ -17,9 +17,15 @@ NONE_SAVED = "This dataset has no gates or cutoffs saved, so none were applied."
 
 
 def in_force(ctx, block: dict, channel: str) -> dict:
-    """*block* is the dataset's saved gating, as ``build_gating_block`` spells it."""
+    """*block* is the gating the figure was drawn with, as ``build_gating_block`` spells it: the dataset's saved one, with
+    what a setting changed for this figure."""
+    # A block also says that no starting cutoff was used, which is no gate a dataset has.
+    block = {key: value for key, value in block.items() if key != "starting_cutoffs"}
     floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
     cutoff = own_cutoff(ctx, channel)
+    if cutoff is None:
+        # One given for this figure is stated whatever its value; a dataset's file never holds the app's starting one.
+        cutoff = (block.get("thresh_frac_on") or {}).get(resolve_gate_key(ctx.state.cell_gating, channel))
     said = [f"A cell counts only when its {ch} is {CUT_SYMBOL} {value:g}." for ch, value in sorted(floors.items())]
     if block.get("use_scatter_gates"):
         said.append(f"Only cells inside the scatter gates count: {_gates(block, 'scatter_gate_choices_gating')}.")

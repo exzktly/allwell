@@ -172,7 +172,7 @@ def test_what_is_filed_says_what_it_shows_and_what_cannot_be_is_refused(viewer_a
         kept = _ask(ctx, "save_plot", SavePlot(figure, "Reporter by dose"))
         assert kept["description"].startswith(
             "Bar Plots: mean intensity of mcherry, at 24 h, 48 h, groups zeta (B02, B01); alpha (A02). "
-            "Shown: the mean, over the group's wells, of each well's mean of the ON cells; spread is the SEM of those well means. "
+            "Shown: the mean, over the group's wells, of each well's mean of the ON cells; spread is the SEM of those well values. "
             "A cell counts only when its gfp is > 165. A cell is ON when its mcherry is > 86.")
         entry = _doc(folder)["saved_plots"][-1]
         assert (entry["title"], entry["summary"], entry["saved_by"]) == ("Reporter by dose", kept["description"], "agent")

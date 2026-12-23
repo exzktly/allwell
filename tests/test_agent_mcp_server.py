@@ -68,6 +68,9 @@ RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
        "pixel_size_um": 0.5}
+#: One value of each type a setting takes: none may arrive as another (1.0 as true, "2" as 2).
+PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "bar_order": ["b", "a"],
+                 "y_lim_max": {"1": "2", "2": 4}}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 RULES = {"conditions": [{"field": "gate", "op": "in", "a": 1.5, "b": 2.5, "values": ["Mid"], "at": "every",
                          "at_timepoint_h": 6.5}], "match": "any", "lift_base_rules": True}
@@ -171,7 +174,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "run_errors": {"path": str(tmp_path / "data" / "plate"), "limit": 7},
         "inspect_input": {"path": str(tmp_path / "data")},
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
-                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None},
+                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None,
+                      "settings": PLOT_SETTINGS},
+        "list_settings": {"kind": "Line Graphs", "group": "Axes", "channel": "rfp", "settings": PLOT_SETTINGS},
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
                            "replicate_unit": "field", "statistic": "fraction_on"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,

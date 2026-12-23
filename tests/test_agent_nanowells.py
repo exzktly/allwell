@@ -141,6 +141,20 @@ def test_the_first_timepoint_asked_for_is_where_starting_cells_are_counted(ctx):
     assert got["rules"]["first_timepoint"]["h"] == 5.0
 
 
+def test_corrected_hours_are_said_beside_the_file_names_and_never_taken_for_them(ctx):
+    assert draw(ctx)["time_correction"] is None
+    ctx.state.plot.time_scale, ctx.state.plot.time_offset = 4.0, 2.0
+    for got in (draw(ctx), rare(ctx)):
+        said = got["time_correction"]
+        assert said["in_words"] == "filename value × 4 + 2"
+        assert {"timepoint_h": 10.0, "corrected_h": 42.0} in said["timepoints"]
+    assert refused(draw, ctx, timepoint_h=42).startswith("42 h is the corrected hour of 10 h (filename value × 4 + 2).")
+    assert "ask for 10" in refused(rare, ctx, timepoint_h=42)
+    assert "corrected hour of 5 h" in refused(draw, ctx, first_timepoint_h=22)
+    at = conditions({"field": "n", "op": "le", "a": 20, "at_timepoint_h": 22})
+    assert "corrected hour of 5 h" in refused(draw, ctx, rules=at)
+
+
 def test_wells_whose_earliest_timepoints_differ_are_named(ctx, monkeypatch):
     real = nd._tables
 

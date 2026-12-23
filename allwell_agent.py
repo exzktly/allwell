@@ -377,6 +377,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "run_errors": _run_errors,
     "inspect_input": _inspect_input,
     "draw_plot": "agent.draw_plot",
+    "list_settings": "agent.list_settings",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
     "draw_nanowells": "agent.draw_nanowells",

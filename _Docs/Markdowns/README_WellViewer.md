@@ -13661,6 +13661,15 @@ standard way of giving an assistant such as Claude a tool on your computer.
    Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
    again.
 
+**You can ask for a figure as you would set it up yourself.** On Bar Plots, Line Graphs, Distribution, Scatter Plot, Heat Map
+and Response Curves, Claude can set what the page's own controls and its Appearance tab set: *"as a violin plot"*, *"divide by
+the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for that one figure. It changes nothing in your
+own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
+settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
+
+If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
+and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
+
 **Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
 and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names

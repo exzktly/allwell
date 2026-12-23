@@ -52,6 +52,7 @@ from review.domain.time_rescale import (
 )
 from review.features.export import _pref_controls as pref_controls
 from review.features.export._pref_controls import PrefStore
+from review.features.export._text_checks import format_problem
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -594,6 +595,7 @@ SPECS: tuple[ControlSpec, ...] = (
                         "there is one cell, not a statistic."),
     ControlSpec(id="value_format", kind=k.TEXT, label="Value format", place=k.appearance("Overlays"),
                 bind="style.value_format", placeholder="auto", visible=_live("value_labels"),
+                extra={"problem": format_problem},
                 tooltip="printf-style format for the value labels — %.2f for two decimals, "
                         "%.1e for scientific notation, %d for a whole number. Leave blank "
                         "to pick a format from each value's magnitude. Both halves of a "

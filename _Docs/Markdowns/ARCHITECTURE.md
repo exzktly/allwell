@@ -2531,6 +2531,8 @@ review/
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
 │   ├── side_views_canvas.py          ← `hold_readable`: the floor a scrolling side-views canvas (Segmentation, the Playground) is held at, `side_views_figure.readable_height` of the figure's inputs, so a screen too short for the figure scrolls to the strips instead of drawing the XY image a ninth of its width
 │   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered; and `weakly`, how the Segmentation page's and the Playground's side-views callbacks hold their context
+│   ├── window_close.py              ← `save_before_close`: what a window with Review in it saves as it closes,
+│   │                                    shared by the app's window and the standalone viewer's
 │   ├── page_follow.py                ← `follow_timer` / `FOLLOW_MS`: the timer a view that shows something read at the Image Browser page's settings (the cell inspector card, the 3-D view window) compares them on while shown, at one shared interval
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
@@ -5334,7 +5336,8 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   (`tests/test_open_datasets.py`). It is `None` in the worker, the headless report and a bare `ReviewApp`.
 - **When.** `load_controller._announce_opening` records the incoming dataset before anything of it is read, beside the
   outgoing one, which the load still saves. After the load it is whatever is then open. The order matters: a save that sees
-  no window is one the window has yet to read. `closeEvent` removes the record after everything that could write has
+  no window is one the window has yet to read. `closeEvent`, of the app's window and of the standalone viewer's
+  (`review.runtime_app._OwnWindow`), removes the record after everything that could write has
   stopped. What remains is the moment between a save's check and its write.
 - **A record that cannot be written** is logged at WARNING and stops nothing.
 - **The worker reads the person's records**, not a folder of its own: `use_own_state_folder` passes the place on in
@@ -7451,10 +7454,13 @@ next commit would put it into this one's file (`tests/test_cell_gating_fields_fo
    problem — focus moves only after the close has drained the save queue — so
    the builder stamps `ctx.runtime.qc.commit_pending_cb`, which
    `ui_helpers.commit_pending_qc_bounds` calls from
-   `allwell._save_review_before_close` before `flush_all`, putting the typed
+   `core.window_close.save_before_close` before `flush_all`, putting the typed
    bound into state and queuing its save without a recompute or redraw
    (`tests/test_qc_bounds_apply_once.py`, which clicks a `NoFocus` tool button
-   and drives the close sequence).
+   and drives the close sequence). Both windows that can hold Review call it from their
+   `closeEvent`: the app's through `allwell._save_review_before_close`, and the standalone
+   viewer's (`python -m review.runtime_app`), which then tears the pane down
+   (`tests/test_the_standalone_viewer_saves_on_close.py`).
 
    Under the QC controls, also *always applied*, sits the **Fields of view**
    picker (`cell_gating/fov_view.py`, widgets only): a button naming what is

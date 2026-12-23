@@ -1,7 +1,7 @@
 """Test helper for the public-data lane: ask for a dataset, get its verified path or a skip.
 
-``scripts/fetch_public_data.py`` holds the manifest (URL, size, SHA-256) and does the downloading; this module
-is how a test reaches it. Only the files named in ``tests/_lanes.py::PUBLIC_DATA_FILES`` (and the offline test of
+``util/public_archives.py`` holds the records (URL, size, SHA-256) and ``util/public_data.py`` does the
+downloading; this module is how a test reaches them. Only the files named in ``tests/_lanes.py::PUBLIC_DATA_FILES`` (and the offline test of
 this helper, ``test_zstack_public_fetch.py``) may call :func:`require`: a test anywhere else that asked for a
 dataset would put a 108 MB download in a lane that is not gated on it.
 
@@ -10,43 +10,17 @@ and the cache does not already hold the dataset.
 """
 from __future__ import annotations
 
-import importlib.util
 import os
-import sys
 import tempfile
-import threading
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from tests._skip_or_fail import skip_or_fail
+from util import public_data
 
 REQUIRED_VAR = "ALLWELL_PUBLIC_DATA_REQUIRED"
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "fetch_public_data.py"
-
-
-_LOAD_LOCK = threading.Lock()
-
-
-def fetch_module():
-    """The one loaded ``scripts/fetch_public_data.py`` (registered, so its dataclass resolves its own module).
-
-    Loaded under a lock, so a second thread waits for the first to finish rather than receiving the half-built module
-    that ``sys.modules`` holds while ``exec_module`` runs; a load that raises is unregistered, so the next call
-    tries again instead of returning a module that never finished."""
-    with _LOAD_LOCK:
-        module = sys.modules.get("fetch_public_data")
-        if module is None:
-            spec = importlib.util.spec_from_file_location("fetch_public_data", _SCRIPT)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules["fetch_public_data"] = module
-            try:
-                spec.loader.exec_module(module)
-            except BaseException:
-                sys.modules.pop("fetch_public_data", None)
-                raise
-        return module
 
 
 def require(name: str) -> Path:
@@ -54,16 +28,18 @@ def require(name: str) -> Path:
 
     A network that refuses skips the test with the host and the error, or fails it when
     ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` (CI sets it: a lane that skips silently there reads as run and is not).
-    A cached or downloaded file whose size or hash is wrong always fails, and is deleted.
+    A cached or downloaded file whose size or hash is wrong always fails, and is deleted. So does a failure of the
+    cache folder itself (full, read-only, a file held open): that is this machine, not the network.
     """
-    fetcher = fetch_module()
     try:
-        return fetcher.fetch(name)
-    except fetcher.PublicDataUnavailable as exc:
+        return public_data.fetch(name)
+    except public_data.PublicDataUnavailable as exc:
         message = f"{name} not cached and the download failed: {exc}"
         skip_or_fail(message, REQUIRED_VAR)
-    except fetcher.PublicDataCorrupt as exc:
+    except public_data.PublicDataCorrupt as exc:
         pytest.fail(f"{name} is corrupt: {exc}")
+    except (public_data.PublicDataLocalError, public_data.PublicDataNoSpace) as exc:
+        pytest.fail(f"{name} could not be written to the cache: {type(exc).__name__}: {exc}")
 
 
 def scratch_dir(prefix: str) -> Path:

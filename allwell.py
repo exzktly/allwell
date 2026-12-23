@@ -560,6 +560,9 @@ class AllWellApp(QMainWindow):
             analyze_controller=self._analyze,
         )
         self._review.mountDatasetsPane(self._datasets)
+        if self._datasets.has_sample_datasets():
+            # The dataset menu's "Sample datasets…"; the key is ``app_shell_view.SAMPLE_DATASETS_KEY``.
+            self._review._ctx.widgets.register("_sample_datasets", self._datasets.show_sample_datasets)
         self._install_mode_bar_sync()
         # Noted from launch, so a recipe opening its result in Review can tell whether
         # someone is using the app before it moves the window.
@@ -2082,7 +2085,7 @@ class AllWellApp(QMainWindow):
     def _open_dataset_in_analyze(
         self, dataset_path: Path, pipeline_info: dict | None = None,
         *, incremental: bool = False, force_wells: list[str] | None = None,
-        only_wells: list[str] | None = None,
+        only_wells: list[str] | None = None, settings_source: str = "",
     ) -> None:
         """Point the Analyze pane at a dataset folder and switch to it.
 
@@ -2113,12 +2116,27 @@ class AllWellApp(QMainWindow):
         a section that is folded by default. A correct handoff therefore looked exactly like
         landing on an untouched Analyze tab. So the section is unfolded and the
         run dashboard states what was set up, naming the dataset.
+
+        *settings_source* says where *pipeline_info* came from when a caller made
+        it (a sample dataset's suggested settings) rather than reading the
+        dataset's sidecar; empty means the sidecar. Settings with a source also
+        untick both run-time detection boxes (*Detect schema & channels* and
+        *Also add channels found*), which would otherwise replace the channels
+        those settings name.
         """
         if self._analyze is None:
             return
         self._nb.setCurrentIndex(1)
         if pipeline_info and hasattr(self._analyze, "_apply_pipeline_info"):
             self._analyze._apply_pipeline_info(pipeline_info)
+        if pipeline_info and settings_source:
+            # Settings a caller made (a sample's suggested settings) name the schema and every channel, and run-time
+            # detection is not part of them: left ticked from earlier work, either box replaces those channels when
+            # Run is pressed, or refuses the run (CHO's files carry one channel, the segmentation one).
+            for name in ("_auto_detect_cb", "_add_detected_channels_cb"):
+                box = getattr(self._analyze, name, None)
+                if box is not None:
+                    box.setChecked(False)
         edit = getattr(self._analyze, "_input_edit", None)
         if edit is not None:
             edit.setEnabled(True)
@@ -2155,11 +2173,13 @@ class AllWellApp(QMainWindow):
         if callable(refresh):
             refresh()
         self._announce_analyze_handoff(
-            dataset_path, bool(pipeline_info), incremental, forced, only)
+            dataset_path, bool(pipeline_info), incremental, forced, only,
+            settings_source=settings_source)
 
     def _announce_analyze_handoff(
         self, dataset_path: Path, applied_settings: bool, incremental: bool,
         force_wells: list[str] | None = None, only_wells: list[str] | None = None,
+        *, settings_source: str = "",
     ) -> None:
         """State on the Analyze dashboard what the handoff just configured.
 
@@ -2169,8 +2189,10 @@ class AllWellApp(QMainWindow):
         form holding whatever was in it before.
         """
         bits = [f"Opened {dataset_path.name}"]
+        loaded = (f"settings filled from {settings_source}" if settings_source
+                  else "settings loaded from its pipeline_info.json")
         bits.append(
-            "settings loaded from its pipeline_info.json" if applied_settings
+            loaded if applied_settings
             else "settings NOT loaded — check the schema, channel tokens and "
                  "CSV prefix before running"
         )

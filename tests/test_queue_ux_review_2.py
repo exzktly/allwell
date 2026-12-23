@@ -9,6 +9,7 @@ from __future__ import annotations
 
 
 import pytest
+from PySide6.QtWidgets import QToolButton
 
 from services.job_queue import JobQueue, JobSpec, JobState
 
@@ -283,8 +284,9 @@ def test_p1_a_datasets_page_takes_a_queued_output_from_its_own_field(tab):
 
 def test_p1_analyze_takes_a_queued_output_from_beside_browse(tab):
     jq = tab._controllers["job_queue"]
-    button, _menu, sub, fill = tab.analyze._queued_output_menu
-    fill()
+    menu = tab.analyze.findChild(QToolButton, "QueuedOutputButton").menu()
+    menu.aboutToShow.emit()
+    sub = next(a.menu() for a in menu.actions() if a.text() == "Output of a queued job")
     next(a for a in sub.actions() if a.text().endswith("Convert day1")).trigger()
     assert tab.analyze._input_edit.text() == "/planned/day1"
     assert tab.analyze.has_pending_inputs()

@@ -95,8 +95,10 @@ def test_batch_export_draws_the_keys_the_page_starts_with(page):
     controller._finalize_line_axes(
         SimpleNamespace(**axes), any_ts=True, any_cdf=True, any_n=True, fov_active=False, fc_active=False,
         legend_kw={}, threshold=0.0, warn="red", muted_fg="grey", legend_visible=None)
+    first_look = {"mean": True, "frac": False, "n": False, "cdf": True}
+    assert {k: ax.get_legend().get_visible() for k, ax in axes.items()} == first_look
     apply_export_style_prefs(fig, dict(DEFAULT_EXPORT_STYLE_PREFS))
-    assert {k: ax.get_legend().get_visible() for k, ax in axes.items()} == {"mean": True, "frac": False, "n": False, "cdf": True}
+    assert {k: ax.get_legend().get_visible() for k, ax in axes.items()} == first_look
 
 
 def test_an_agent_sets_what_the_clicks_set(page):

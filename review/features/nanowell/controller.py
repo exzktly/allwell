@@ -2169,7 +2169,7 @@ def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, we
 
 
 def compose_extremes(ctx, st, fig, metrics, subset: ss.Subset, subset_label: str, *, metric: str, channel: str | None,
-                     well: str, note: str):
+                     well: str, note: str) -> ec.ExtremesModel | None:
     """*well*'s *N* largest and *N* smallest fold changes at the page's timepoint, each a row of crops over
     every timepoint (``extremes_compute``, ``renderer.render_extremes``), drawn into *fig* from *metrics*; the model, or
     ``None`` when *subset* keeps no nanowell. The crops of the nanowells not yet cut

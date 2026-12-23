@@ -154,7 +154,7 @@ def _channels(data, params: NanowellImage) -> list[str]:
     return channels
 
 
-def _size_classes(plate, params: NanowellImage):
+def _size_classes(plate, params: NanowellImage) -> SizeClassRule | None:
     """The dataset's size-class rule when its cells are to be drawn by it, or ``None``."""
     if not params.size_classes:
         return None

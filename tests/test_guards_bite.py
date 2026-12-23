@@ -8598,3 +8598,61 @@ def test_the_one_copy_of_an_archive_guard_fires_on_each_way_of_writing_one_again
         assert len(guard.copies([bad], ARCHIVES)) == 1, body
     clean = _write(tmp_path, "clean.py", "from util.public_archives import ARCHIVES\nSIZE = ARCHIVES['cho'].size\n")
     assert guard.copies([clean], ARCHIVES) == []
+
+
+# ── trackers state their cost ───────────────────────────────────────────────
+
+_TRACKER = """# X
+
+## Scope
+
+- Smallest: rows A1 and A2 only, 2 h
+- Full: every row, 5 h
+- Choice: full
+
+Estimate: 5 h
+**Critical path:** A1 → A2 → A3
+
+| Row | Item | Depends | State |
+|---|---|---|---|
+| A1 | a | — | todo |
+| A2 | b | A1 | todo |
+| A3 | c | A1, A2 | todo |
+| A4 | d | A1 | todo |
+"""
+
+
+@pytest.mark.parametrize(("old", "new", "said"), [
+    ("## Scope", "## Range", "no '## Scope' section"),
+    ("- Smallest: rows A1 and A2 only, 2 h\n", "", "no 'Smallest:' line"),
+    ("every row, 5 h", "every row", "'Full:' line has no wall-time estimate"),
+    ("- Choice: full\n", "", "no 'Choice:' line"),
+    ("Estimate: 5 h\n", "", "no 'Estimate:' line"),
+    ("Estimate: 5 h", "Estimate: soon", "'Estimate:' line has no wall time"),
+    ("**Critical path:** A1 → A2 → A3\n", "", "no 'Critical path:' line"),
+    ("A1 → A2 → A3", "A1 → A4", "longest chain the Depends column gives is A1 -> A2 -> A3"),
+    ("A1 → A2 → A3", "A1 → A4 → A3", "longest chain the Depends column gives is A1 -> A2 -> A3"),
+    ("| Item | Depends |", "| Item | Needs |", "no rows table with a 'Depends' column"),
+    ("| b | A1 |", "| b | Z9 |", "A2 depends on Z9, which is no row"),
+    ("| b | A1 |", "| b | A3 |", "has a cycle"),
+    ("| c | A1, A2 |", "| c | A1 to A2 |", "has a range"),
+], ids=["scope", "smallest", "full-time", "choice", "estimate", "estimate-time", "critical-path", "short-chain",
+        "not-a-chain", "depends-column", "unknown-row", "cycle", "range"])
+def test_tracker_guard_names_what_is_missing(monkeypatch, tmp_path, old, new, said):
+    assert _TRACKER.count(old) == 1
+    bad = _write(tmp_path, "NEW_TRACKER.md", _TRACKER.replace(old, new))
+    module = importlib.import_module("tests.test_trackers_state_their_cost")
+    monkeypatch.setattr(module, "tracker_files", lambda: [bad])
+    with pytest.raises(AssertionError) as caught:
+        module.test_every_tracker_states_its_cost()
+    assert "NEW_TRACKER.md: " in str(caught.value) and said in str(caught.value), str(caught.value)
+
+
+def test_tracker_guard_passes_a_complete_tracker_and_notices_a_stale_exemption(monkeypatch, tmp_path):
+    module = importlib.import_module("tests.test_trackers_state_their_cost")
+    good = _write(tmp_path, "NEW_TRACKER.md", _TRACKER)
+    monkeypatch.setattr(module, "tracker_files", lambda: [good])
+    module.test_every_tracker_states_its_cost()
+    monkeypatch.setattr(module, "EXEMPT", {"GONE_TRACKER.md": "predates the rule"})
+    with pytest.raises(AssertionError, match="GONE_TRACKER.md"):
+        module.test_every_exempt_tracker_still_exists()

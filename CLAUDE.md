@@ -237,6 +237,11 @@ rules 7–11 explain each.
    serially, which is what a `--durations` profile needs: a parallel run splits
    the timings across workers.
 
+**A run says what it will cost.** Before pytest starts, `scripts/test.sh` prints an estimate from the lane's recorded
+runs, with a second line past 45 minutes (`scripts/run_estimate.py`). On a branch that changes the harness together
+with feature code it also warns that every lane runs whole, and `scripts/preflight.sh` fails there unless
+`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request.
+
 **How long it actually takes**, so a run that is merely slow is not mistaken for
 one that is wedged:
 
@@ -1112,6 +1117,9 @@ a migration, a sweep:
 7. **Delete the tracker in the PR that closes its last row**, and say in the body
    that it is gone. A tracker left behind at zero outstanding becomes a stale
    document claiming work is owed.
+   **A tracker states its cost before the work starts**: a `## Scope` section with `Smallest:` and `Full:` versions,
+   each with a wall-time estimate, and the user's `Choice:`; an `Estimate:` line; a `Depends` column; and a
+   `Critical path:` line naming the longest chain of rows (`tests/test_trackers_state_their_cost.py`).
 8. **Once the user has asked for parallel workers on a tracker, keep them on
    it.** When a round of workers reports, merge it, and in the same turn start
    the next round on the rows that are now unblocked and do not share files —

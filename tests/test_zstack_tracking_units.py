@@ -825,8 +825,8 @@ def test_a_pixel_size_the_page_fell_back_to_does_not_make_the_record_s_lengths_3
     # finds a pixel size in the acquisition record and converts them, but they stay 2-D, and the record's reason ("3-D distances
     # need the pixel size…") is what it says. Before the fix ``distances_3d`` read True here, MSD went 3-D and the note
     # contradicted the page.
-    from review.data import track_store
-    from review.features.tracking import units_compute as uc
+    track_store = pytest.importorskip("review.data.track_store", reason="the Tracking feature is not in this build")
+    uc = pytest.importorskip("review.features.tracking.units_compute", reason="the Tracking feature is not in this build")
     from util.distances_3d_reason import reason_3d
 
     record = {"fields": {"1": {"status": "tracked", "shape_vox": [5, 64, 64]}},

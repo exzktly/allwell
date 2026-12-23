@@ -219,12 +219,15 @@ def test_an_empty_shared_slot_is_not_treated_as_missing(loaded_app):
     assert _panel_for(loaded_app, "bar")._groups == []
 
 
-def test_a_load_reads_the_variables_before_the_settings_that_name_their_values(loaded_app):
+def test_a_load_reads_the_variables_before_the_settings_that_name_their_values(loaded_app, tmp_path):
     """A dataset saved with the unit on every value: export groups and the draw order are read after the variables, and
     the page's comparison after the view. Nothing is written by the load."""
     import json
+    import shutil
 
-    folder = loaded_app._app_state.dataset.data_dir
+    # Another folder: leaving a dataset saves its view, which would write over what is laid out here.
+    folder = tmp_path / "saved_with_units"
+    shutil.copytree(loaded_app._app_state.dataset.data_dir, folder)
     info = json.loads((folder / "pipeline_info.json").read_text())
     info["variables"] = {"schema_version": 1, "assignments": {"dose": {"A01": "d0", "A02": "d0", "B01": "d1"}}, "variables": [
         {"id": "dose", "name": "Dose", "kind": "number", "unit": "µM", "values": [
@@ -236,9 +239,6 @@ def test_a_load_reads_the_variables_before_the_settings_that_name_their_values(l
         "export_groups": {"groups": [{"name": "G", "hidden": False, "members": names, "solo_wells": []}]},
         "nanowell": {"control": "DMSO µM"}, "view_state": {"schema_version": 1, "group_by_variable": "dose"}}))
     before = (folder / "persistence.json").read_bytes()
-    # As a window that had no dataset open: nothing here knows this plate's variables yet.
-    from review.domain.sample_variables import VariableSet
-    loaded_app._app_state.selection.variables = VariableSet()
     loaded_app._load_path(folder)
 
     assert loaded_app._app_state.plot.line_order_rsets == ["10 µM", "DMSO"]

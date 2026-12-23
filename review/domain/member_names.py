@@ -61,7 +61,7 @@ def _members(vset: VariableSet, wanted: set[str]) -> list[_Member]:
             for values, members in held.items():
                 for well in members:
                     value_id = vset.value_id_for(variable.id, well)
-                    if value_id and variable.value_by_id(value_id) is not None:
+                    if value_id:
                         crossed.setdefault((*values, value_id), []).append(well)
             onward = {}
             these = (*ids, variable.id)

@@ -121,8 +121,6 @@ def _page_name(ctx, name: str, grouping: str) -> str:
     if name in page:
         return page[name]
     now = _names(ctx, [name], grouping)
-    if name in now:
-        return name
     if len(now) > 1:
         _logger.warning("A saved comparison is against %r, which could now be any of %s, so it was left as it was.",
                         name, now)

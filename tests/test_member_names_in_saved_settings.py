@@ -95,7 +95,8 @@ VEHICLE = sv.VariableSet((_dose("DMSO", "10"), _text("vehicle", "DMSO", "water")
 def test_a_new_name_something_else_has_is_left_alone_and_logged(vset, groups, grouping, caplog):
     with caplog.at_level(logging.WARNING, logger="review"):
         assert _now(vset, ["DMSO µM", "10 µM", "DMSO"], groups=groups, grouping=grouping) == ["DMSO µM", "10 µM", "DMSO"]
-    assert "'DMSO µM'" in caplog.text and "left as it was" in caplog.text
+        assert _now(vset, ["DMSO µM"], groups=groups, grouping=grouping) == ["DMSO µM"]
+    assert caplog.text.count("'DMSO µM', which is now called 'DMSO'") == 2 and "left as it was" in caplog.text
 
 
 @pytest.mark.parametrize("vset, groups", [(VEHICLE, []), (PLATE, ["DMSO"])])
@@ -242,19 +243,24 @@ def test_an_export_group_keeps_its_member(opened):
     ctx = opened(export_groups=old, view_state=_view())
     ctx.state.plot.group_by_variable = "dose"
     export_groups.load_from_data_dir(ctx)
-    panel = _panel(ctx)
-    assert [(m.name, m.wells) for m in panel._groups[0].members] == [("100 µM", ["B02"]), ("DMSO", ["A01", "A02"])]
+    assert [(m.name, m.wells) for m in _panel(ctx)._groups[0].members] == [("100 µM", ["B02"]), ("DMSO", ["A01", "A02"])]
     assert _section(ctx, "export_groups") == old
 
-    # Saved without a panel having been opened, and by one: read as written either way.
-    for save in (lambda: export_groups.save_to_data_dir(ctx), panel._save_export_groups_now):
-        save()
-        ctx.state.selection.variables = sv.VariableSet(
-            (_dose("water", "10", "100"), _text("line", "DMSO")), PLATE.assignments)
+
+
+def test_export_groups_saved_without_being_opened_are_read_as_they_were_written(opened):
+    ctx = opened(groups=[("DMSO µM", ["A01"])], export_groups={"groups": [{"name": "G", "members": ["DMSO µM"]}]})
+
+    def members():
         ctx.state.dataset.persistence_doc = None
         export_groups.load_from_data_dir(ctx)
-        assert ctx.runtime.batch_export.export_groups_doc["groups"][0]["members"] == ["100 µM", "DMSO"]
-        ctx.state.selection.variables = PLATE
+        return ctx.runtime.batch_export.export_groups_doc["groups"][0]["members"]
+
+    assert members() == ["DMSO µM", "DMSO"]
+    export_groups.save_to_data_dir(ctx)
+    # Without the mark this would be read as the value alone, now that the person's group is gone.
+    ctx.state.selection.selections = []
+    assert members() == ["DMSO µM", "DMSO"]
 
 
 def test_an_export_group_saved_now_is_not_read_as_an_older_one(opened):
@@ -273,6 +279,9 @@ def test_an_export_group_saved_now_is_not_read_as_an_older_one(opened):
     ("dose", [], "10 µM", "10 µM"),
     # Pooled by the person's groups: theirs is what the page draws under that name.
     ("", [("DMSO µM", ["A01", "A02"])], "DMSO µM", "DMSO µM"),
+    ("dose", [("DMSO µM", ["A01", "A02"])], "DMSO µM", "DMSO"),
+    # Neither is drawn, and it was the name of both.
+    ("line", [("DMSO µM", ["A01", "A02"])], "DMSO µM", "DMSO µM"),
     # The page draws a well in no group by what it holds, with the well after it when another holds the same.
     ("", [], "DMSO µM · HeLa", "DMSO · HeLa"),
     ("", [], "DMSO µM · HeLa (A01)", "DMSO · HeLa (A01)"),
@@ -297,6 +306,13 @@ def test_the_nanowells_control(opened, grouping, groups, saved, now):
     ctx.state.dataset.persistence_doc = None
     nanowell.load_from_data_dir(ctx)
     assert st.control == "DMSO µM"
+
+
+def test_a_group_is_the_control_before_a_lone_well_that_was_called_the_same(opened):
+    ctx = opened(sv.VariableSet((_dose("DMSO", "10"),), {"dose": {"A01": "dose0", "B01": "dose1"}}),
+                 [("DMSO µM", ["B01"])], nanowell={"control": "DMSO µM"})
+    nanowell.load_from_data_dir(ctx)
+    assert ctx.state.feature_slice("nanowell").control == "DMSO µM"
 
 
 def test_a_control_that_could_be_either_of_two_is_left_alone(opened, caplog):

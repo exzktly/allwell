@@ -171,6 +171,9 @@ def test_the_starting_cutoff_the_gating_page_writes_is_not_the_datasets(shell_ct
 
 
 def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
+    """In the words of ``open_dataset``'s answer (``test_agent_describe.py`` has each), and none that does nothing here: the
+    border rule is on by default, and a table without its column has no cell for it to leave out."""
+    from pipeline.shape_features import BORDER_COLUMN
     from review.domain.qc_params import QCParams
 
     ctx = _shell(shell_ctx)
@@ -178,6 +181,12 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
     assert _draw_filters.in_force(ctx, {}, "gfp") == {
         "saved": False, "inclusion_floors": {}, "on_cutoff": None, "in_words": [_draw_filters.NONE_SAVED],
         "other_exclusions": []}
+    ctx.state.qc.params = QCParams(exclude_border_cells=True)
+    assert _draw_filters.in_force(ctx, {}, "gfp")["other_exclusions"] == []
+    ds = ctx.state.dataset
+    was, ds.summaries = ds.summaries, {"B01": SimpleNamespace(columns=(BORDER_COLUMN,))}
+    assert _draw_filters.in_force(ctx, {}, "gfp")["other_exclusions"] == ["Cells cut by the edge of the image are left out."]
+    ds.summaries = was
 
     said = _draw_filters.in_force(ctx, {"fluor_gates": {"mcherry": 5.0}}, "gfp")
     assert said["inclusion_floors"] == {"mcherry": 5.0} and said["in_words"] == [
@@ -196,14 +205,14 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
     said = _draw_filters.in_force(ctx, {**gates, "use_scatter_thresh": True, "scatter_gate_choices_thresh": ["P2"]}, "gfp")
     assert said["in_words"][-1] == "A cell is ON inside the scatter gates: P2."
 
-    ctx.state.qc.params = QCParams(enabled=True, min_area=20.0, max_circularity=0.9, exclude_soft_cells=True)
+    ctx.state.qc.params = QCParams(enabled=True, min_area=20.0, max_circularity=0.9)
     ctx.state.cell_sets.exclude = "odd ones"
     ctx.state.dataset.crop_region = (0, 0, 5, 5)
     ctx.state.dataset.field_exclusions[("A01", "1", "0h")] = {"reason": ""}
     assert _draw_filters.in_force(ctx, {}, "gfp")["other_exclusions"] == [
-        "Debris is left out: a cell has area at least 20, circularity at most 0.9.", "Cells out of focus are left out.",
-        "The saved cell set 'odd ones' is left out.", "Only cells inside the crop region count.",
-        "Fields excluded by hand are left out."]
+        "Debris gate: keeps cells with area at least 20 px, circularity at most 0.9.",
+        "Only cells inside the crop (0, 0, 5, 5) (pixels) are kept, on the frames it covers.",
+        "1 field(s) the person excluded by hand are left out.", "The saved cells 'odd ones' are left out."]
 
 
 def test_nothing_in_review_puts_its_own_folder_on_the_import_path():

@@ -28050,7 +28050,8 @@ what was left out. Text that comes from files, such as an exception's message, i
 
 - **`validate_dataset` (`datasets/validate/agent_validate.py`)** is `validate_compute.build_report` with a verdict. It is
   `complete` only when every expected field and timepoint was measured; `not_known` when nothing was expected, or a well has no
-  images here to judge it by; `complete_with_errors` when all was measured and a finding of severity error stands. Images of a
+  images here to judge it by; a folder of results with no `in`, which `open_dataset` does read, is refused with that reason;
+  `complete_with_errors` when all was measured and a finding of severity error stands. Images of a
   result without a readable table count as unmeasured, unless the run recorded that the well holds no cells. Findings are
   grouped by severity and code, each with its wells and `WHAT_TO_DO`'s advice, which names a page of the window;
   `tests/test_agent_validate.py` reads the codes from the scan's source and holds that table to them.
@@ -28117,8 +28118,20 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
 
 The CI job `agent` runs all three files, and the bundle's in the server's environment, where `jsonschema` can hold the
 manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
-`scripts/agent_workflow_trial.py` prepares the same plate for a language model to work on from a person's request, and
-checks what it made; it is no test, and its docstring says how it is run.
+Two scripts put a language model in the client's place. They are no tests: each session costs its use and differs from
+the last. Their docstrings say how they are run. Both start Claude Code through `scripts/agent_session.py`, which gives it
+All-Well's tools and no others, answers the approval forms by a hook that writes down what was asked, and reads the
+session's record.
+
+- `agent_workflow_trial.py` prepares the workflow test's plate for a model to work on from a person's request, and checks
+  what it made.
+- `agent_evaluation.py` asks the questions of `agent_questions.py`: plain facts, numbers and verdicts, and traps in which a
+  confident wrong answer lies close at hand (a channel or group that is not there, wells that were not measured whole,
+  fields offered as replicates, another dataset's cutoff, a form the person refuses, an instruction inside a file). Each
+  question gets a new session on its own copy of synthetic datasets. The verdict is *pass*, *FAIL*, *read it* where no
+  program can decide, or *did not run*, which is no pass. `run` stops before a sum of money it is given.
+  `tests/test_agent_evaluation.py` (fast lane, no model) holds every check to a wrong answer that fails it, every question to
+  a right one, and the known numbers to the datasets' tables.
 
 **A question can be asked twice.** The MCP SDK works a tool's question out again once it is answered, and asks again when
 its text has changed. `start_run` after a conversion is such a case: a conversion that ends while the form is open lets the

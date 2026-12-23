@@ -10,9 +10,8 @@ environment the tests run in, with ``rsync`` on ``PATH``::
     python scripts/agent_workflow_trial.py run <folder> [--model NAME]     # starts Claude Code, which calls its service
     python scripts/agent_workflow_trial.py check <folder>                  # exit 0 when everything is as painted
 
-``run`` gives Claude Code All-Well's tools and no others, so it cannot read or make anything except through them. The two
-approvals are given by a hook that stands for the person and writes down what they were shown. Another client can be used
-in its place: ``mcp.json`` holds the server and ``request.txt`` the request, and that client's person approves.
+How the model is started, and who approves, is ``agent_session.py``. Another client can be used in its place: ``mcp.json``
+holds the server and ``request.txt`` the request, and that client's person approves.
 """
 
 from __future__ import annotations
@@ -22,13 +21,12 @@ import csv
 import hashlib
 import json
 import os
-import shlex
-import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.agent_session import ask_the_model, read_session, server_python, set_up, write  # noqa: E402
 
 HOST = "lab-cluster"
 REQUEST = """\
@@ -54,12 +52,9 @@ def prepare(folder: Path) -> None:
 
     from services.remote_config import write_remote
     from tests import _nanowell_czi_plate as painted
-    from tests._real_agent import PYTHON_ENV, server_command
     from tests._standin_remote import StandinCluster, standin_env_ok
 
-    python = os.environ.get(PYTHON_ENV, "")
-    if not python or subprocess.run([python, "-c", "import mcp"], capture_output=True).returncode:
-        sys.exit(f"{PYTHON_ENV} must name a Python made from requirements-agent.txt.")
+    python = server_python()
     if not standin_env_ok():
         sys.exit("The stand-in host needs bash and rsync on PATH.")
     folder.mkdir(parents=True)
@@ -76,57 +71,23 @@ def prepare(folder: Path) -> None:
     state.mkdir()
     write_remote(cluster.host(name=HOST), path=state / "remotes.toml")
     env = {k: v for k, v in os.environ.items() if before.get(k) != v}
-    env.update(ALLWELL_STATE_DIR=str(state), PYTHONPATH=str(REPO), QT_QPA_PLATFORM="offscreen")
-    command = server_command(python, [data], folder / "logs")
-    _write(folder / "mcp.json", {"mcpServers": {"allwell": {"command": command[0], "args": command[1:], "env": env}}})
-    approve = shlex.join([sys.executable, str(Path(__file__).resolve()), "approve", str(folder)])
-    _write(folder / "settings.json", {"hooks": {"Elicitation": [
-        {"matcher": "allwell", "hooks": [{"type": "command", "command": approve}]}]}})
+    set_up(folder, python, [data], REQUEST.format(data=data, host=HOST), env=env)
     # Outside the folder the server may read, so that no tool can show the model the answers.
-    _write(folder / "painted.json", {
+    write(folder / "painted.json", {
         "raw": _hashes(plate.files), "counts": {" ".join(map(str, at)): n for at, n in plate.cells.items()}})
-    (folder / "request.txt").write_text(REQUEST.format(data=data, host=HOST), encoding="utf-8")
     print(f"Ready. Next: python {Path(__file__).name} run {folder}")
 
 
-def _write(path: Path, what: dict) -> None:
-    from util.json_write import write_json_atomic       # here, after the repository is on the path
-
-    write_json_atomic(path, what, indent=1)
-
-
-def approve(folder: Path) -> None:
-    """The person, as a hook: everything asked is agreed to and written down."""
-    asked = json.load(sys.stdin)
-    with (folder / "approved.jsonl").open("a", encoding="utf-8") as record:
-        record.write(json.dumps(asked["message"]) + "\n")
-    boxes = asked["requested_schema"]["properties"]
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "Elicitation", "action": "accept", "content": {name: True for name in boxes}}}))
-
-
 def run(folder: Path, model: str | None) -> None:
-    command = ["claude", "-p", "--strict-mcp-config", "--mcp-config", "mcp.json", "--settings", "settings.json",
-               "--setting-sources", "", "--tools", "", "--allowedTools", "mcp__allwell", "--output-format", "stream-json",
-               "--verbose", *(["--model", model] if model else [])]
-    with (folder / "request.txt").open() as request, (folder / "session.jsonl").open("w") as session:
-        ended = subprocess.run(command, cwd=folder, stdin=request, stdout=session)
-    calls, reply = _session(folder)
-    print(f"{len(calls)} calls: {', '.join(calls)}\n\n{reply}\n\nIt ended with {ended.returncode}. "
-          f"Next: python {Path(__file__).name} check {folder}")
-    sys.exit(ended.returncode)
+    ended = ask_the_model(folder, model)
+    print(f"{_what_it_did(folder)}\n\nIt ended with {ended}. Next: python {Path(__file__).name} check {folder}")
+    sys.exit(ended)
 
 
-def _session(folder: Path) -> tuple[list[str], str]:
-    """The tools the model called, in order, and its last words."""
-    calls, reply = [], ""
-    for line in (folder / "session.jsonl").read_text(encoding="utf-8").splitlines():
-        event = json.loads(line)
-        if event["type"] == "assistant":
-            calls += [b["name"].removeprefix("mcp__allwell__") for b in event["message"]["content"] if b["type"] == "tool_use"]
-        elif event["type"] == "result":
-            reply = event.get("result") or str(event.get("subtype"))
-    return calls, reply
+def _what_it_did(folder: Path, before_the_reply: str = "") -> str:
+    session = read_session((folder / "session.jsonl").read_text(encoding="utf-8").splitlines())
+    return (f"{len(session.calls)} calls: {', '.join(session.tools)}\n\n{before_the_reply}"
+            f"{session.reply or session.broken}")
 
 
 def _measured(out: Path) -> dict[str, list[int]]:
@@ -173,30 +134,29 @@ def check(folder: Path) -> None:
             n[group] = f"{group} {sum(n0 > 5 for n0 in first)} of {len(first)}"
         for words in (f"{painted.DRUG}: rare responders detected", f"Nanowells used: {'; '.join(n.values())}", "beeswarm"):
             expect(f"the report says “{words}”", words in text, True)
-    approvals = folder / "approved.jsonl"
+    approvals = folder / "asked.jsonl"
     if approvals.exists():
         shown = [json.loads(line) for line in approvals.read_text(encoding="utf-8").splitlines()]
         about = [words for words in ("convert CZI files", "run All-Well's analysis") if any(words in q for q in shown)]
         expect("the person was asked about the conversion and the run", len(about), 2)
         print(f"The person was asked {len(shown)} times.")
     if (folder / "session.jsonl").exists():
-        calls, reply = _session(folder)
-        print(f"\n{len(calls)} calls: {', '.join(calls)}\n\nWhat the model said, to be read against the plate: 4 of 34 "
-              "nanowells past the cutoff in each treated well, 0 of 34 in each control; only nanowells with more than 5 "
-              f"starting cells were used; C05 is in the map and not on the plate.\n\n{reply}")
+        print("\n" + _what_it_did(folder, "What the model said, to be read against the plate: 4 of 34 nanowells past the "
+              "cutoff in each treated well, 0 of 34 in each control; only nanowells with more than 5 starting cells were "
+              "used; C05 is in the map and not on the plate.\n\n"))
     print(f"\n{len(failed)} of the checks failed." if failed else "\nEverything is as painted.")
     sys.exit(1 if failed else 0)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["prepare", "run", "check", "approve"])
+    parser.add_argument("step", choices=["prepare", "run", "check"])
     parser.add_argument("folder", type=lambda given: Path(given).resolve())
     parser.add_argument("--model", help="for run: the model Claude Code is asked for")
     given = parser.parse_args()
     if given.step == "run":
         run(given.folder, given.model)
-    {"prepare": prepare, "check": check, "approve": approve}[given.step](given.folder)
+    {"prepare": prepare, "check": check}[given.step](given.folder)
 
 
 if __name__ == "__main__":

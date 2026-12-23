@@ -551,6 +551,28 @@ def converting(tmp_path):
     process.wait()
 
 
+def test_a_window_with_the_dataset_open_is_told_before_the_run_and_does_not_stop_it(measured, tmp_path):
+    from agent import open_windows
+    from core.open_datasets import WindowRecord
+
+    plate = tmp_path / "plate"
+    shutil.copytree(measured, plate)
+    window = WindowRecord()
+    window.holds(tmp_path)
+    planned = _plan(plate)
+    assert open_windows.WRITES not in planned["warnings"]
+    # A window has the results open, or the folder itself where that held no results yet.
+    for folder in (plate / "out", plate):
+        window.holds(folder)
+        assert _plan(plate)["warnings"] == [*planned["warnings"], open_windows.WRITES]
+        # What the person is asked is made of this answer, and the plan is still the one they were shown.
+        shown = R.start(_request(plate, planned["plan_id"], approved=False))
+        assert shown["warnings"][-1] == open_windows.WRITES and shown["plan_id"] == planned["plan_id"]
+    result = R.run(dataclasses.asdict(_request(plate, planned["plan_id"])), Job(tmp_path))
+    window.close()
+    assert result["wells_measured"] == list(WELLS)
+
+
 def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(converting, tmp_path):
     dest, job_id, end = converting
     planned = _plan(dest, after_job=job_id)

@@ -20,9 +20,9 @@ as its code. Section 4 specifies each row under the same id.
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
 | AG4 | Draw the six plots, answering with what was drawn | AG0 | done | `tests/test_agent_draw_params.py`, `test_agent_draw_plot_app.py` (slow); a starting cutoff is the app's, not the dataset's (`_cutoffs.py`), and AG5 takes the same rule at its merge |
 | AG5 | Compare groups with a named test | AG0 | done | `tests/test_agent_compare.py`, `test_agent_compare_app.py` (slow) |
-| AG6 | Show a field's image with its cell outlines | AG0 | todo | |
-| AG7 | A dataset open in the app at the same time | AG1 | doing | |
-| AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
+| AG6 | Show a field's image with its cell outlines | AG0 | doing | |
+| AG7 | A dataset open in the app at the same time | AG1 | done | |
+| AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | doing | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
 | AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7 for a dataset open in the app | done | ruling R6; `tests/test_agent_save_groups.py`, `test_agent_save_plot_app.py`, `test_agent_saves_app.py` (slow); 113 mutations, one survivor (a clash of random ids). A window open on the same dataset is not yet detected: AG7 |
@@ -33,7 +33,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | done | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | done | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | doing | target workflow, step 6; `saved_plots.report_pdf` |
-| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |
+| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | doing | section 6; a first pass by script reached the PDF |
 | AG21 | Defects of the app's own figures that an agent's report would carry | none | doing | the first is fixed in AG11's branch, the second goes with AG19: a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
 | AG22 | Saved plot settings that name a member by its old label | AG18 | doing | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
 | AG23 | Defects of the Rare responders figure | AG19 | todo | found by AG14: treatments in alphabetical order ("1 uM, 10 nM, 100 nM") rather than the order given; "not detected" said for too few wells to detect anything; the Higher Criticism title wraps and squeezes its plot; the last line points to "Details", which a report does not have |
@@ -46,6 +46,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | todo | ruling R9 |
 | AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
 | AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
+| AG33 | Two things AG7 found by reading and did not reproduce: the standalone viewer (`review/runtime_app.py::main`) flushes no pending save when it closes; a test in `test_agent_worker.py` leaves `ALLWELL_REMOTES` set for the tests after it | AG7 | todo | reproduce each first |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

@@ -20,6 +20,8 @@ machine outside a dataset folder, in one fixed layout:
                            beside an open window (``allwell_agent.py``), and with it
                            ``jobs/`` (``agent.jobs``) and ``plans/``
                            (``datasets.czi_import.agent_conversion``)
+``open-datasets/``         which dataset each running window has open, for the agent's
+                           worker to see (``core.open_datasets``)
 ``settings.ini``           window geometry, recent datasets and the other Qt
                            settings (``core.app_settings``)
 ``remotes.toml``           the remote hosts (``services.remote_config``)
@@ -116,6 +118,8 @@ SCAN_CACHE_OFF = frozenset({"off", "0", "false", "no"})
 #: Where the row caches of datasets whose own folder cannot be written are kept
 #: (``review.data.parquet_cache``, :func:`local_row_cache_dir`).
 ROW_CACHE_SUBDIR = "row-cache"
+#: The records of which dataset each running window has open (``core.open_datasets``).
+OPEN_DATASETS_SUBDIR = "open-datasets"
 #: The user's records, each carried over from where an earlier version kept it
 #: by :func:`adopt_legacy_file`.
 SETTINGS_NAME = "settings.ini"

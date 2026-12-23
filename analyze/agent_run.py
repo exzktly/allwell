@@ -31,7 +31,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent import jobs, plans
+from agent import jobs, open_windows, plans
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, StartRun, need, read_params
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
@@ -293,7 +293,7 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
     host, where = _where(request.run_on)
     settled = settle(request.settings, data, str(folder))
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
-                     after_job=request.after_job, waiting=makes is not None, warnings=list(settled.warnings))
+                     after_job=request.after_job, waiting=makes is not None, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
     if input_dir.is_dir():
         worked.files = _keep_off_the_raw_images(input_dir, output_dir)
     alive = _earlier_run_still_alive(worked.spec) if not worked.waiting else None

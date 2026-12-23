@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable
 
-
+from core.open_datasets import WindowRecord
 from util.fov import sort_key as _fov_sort_key
 from review.domain.acquisition_time import read_acquisition_record
 from review.data.data_loading import parse_timepoint_hours
@@ -77,6 +77,9 @@ class DatasetState:
     # previous dataset's state. Not reset by :meth:`begin_load`, which runs
     # inside the load it describes.
     opening: Path | None = None
+    # Where a window tells other processes which dataset it has open (``core/open_datasets.py``), set by the window that
+    # holds this pane. ``None`` in the agent's worker and the headless report, which are no windows.
+    window_record: WindowRecord | None = None
     fov_tp_extractor: Callable[[str], tuple[str, str]] | None = None
     persistence_doc: object = None
 

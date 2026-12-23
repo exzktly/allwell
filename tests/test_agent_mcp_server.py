@@ -575,6 +575,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert "start_conversion and start_run write files, and only after the person has approved it" in said
     assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
+    assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 
 

@@ -647,6 +647,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af6a19f89e43f33e8` | P22 edge-pipeline measurement (Sonnet) |
 | `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
 | `agent-af78eb946d6188719` | Demo D7 presets measured |
+| `agent-af8412398a0df49a8` | Review D10 entry points + strip |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
 | `agent-afa7e790294c7d26a` | Implement R20 (seg sideways fit) |
 | `agent-afb40447fc65446db` | Re-review H13+R19+R21 round 2 |

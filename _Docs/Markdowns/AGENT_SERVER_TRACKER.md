@@ -27,7 +27,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7 for a dataset open in the app | done | ruling R6; `tests/test_agent_save_groups.py`, `test_agent_save_plot_app.py`, `test_agent_saves_app.py` (slow); 113 mutations, one survivor (a clash of random ids). A window open on the same dataset is not yet detected: AG7 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
-| AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | done | ruling R7; `tests/test_agent_nanowells.py`, `test_agent_nanowells_app.py` (slow); the synthetic plate's planted answer is reproduced (4 of 34 past the cutoff in each treated well, 0 of 102 in controls). Moving average and Fixed cohort are not offered: a question put to the user |
+| AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | done | ruling R7; `tests/test_agent_nanowells.py`, `test_agent_nanowells_app.py` (slow); the synthetic plate's planted answer is reproduced (4 of 34 past the cutoff in each treated well, 0 of 102 in controls). Moving average and Fixed cohort are not offered yet: AG26 |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG12) |
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | done | target workflow, step 2 |
@@ -38,6 +38,10 @@ as its code. Section 4 specifies each row under the same id.
 | AG22 | Saved plot settings that name a member by its old label | AG18 | doing | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
 | AG23 | Defects of the Rare responders figure | AG19 | todo | found by AG14: treatments in alphabetical order ("1 uM, 10 nM, 100 nM") rather than the order given; "not detected" said for too few wells to detect anything; the Higher Criticism title wraps and squeezes its plot; the last line points to "Details", which a report does not have |
 | AG24 | Defects of saved plots and Cell Gating found by AG11 | AG19 | todo | pooling, Observations and the nanowell metric are missing from a person's saved plots outside Bar Plots, so the current setting leaks into the replay; Cell Gating's text fields keep old cutoffs after a restore without any, and committing one writes them back; line order and the fold-change control do not follow an agent's group rename |
+| AG25 | Every setting of the app: the shared mechanism, and the six plots with their appearance | AG4, AG19 | todo | ruling R8 |
+| AG26 | Every setting of the Nanowells page | AG25, AG14 | todo | ruling R8; Moving average (with centered), baseline window, Fixed cohort, violin smoothing, histogram bins, excluded wells and the Statistics view's other tests are the ones known to be missing |
+| AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
+| AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -71,6 +75,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R5 | Where may an agent start runs? | On this computer, on a remote host and through Slurm. Ruled by the user. |
 | R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
 | R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. They are also the app's own default, on the Nanowells page and wherever its Subset is used (AG15). Ruled by the user. **The assistant's reading, not ruled:** a dataset whose page settings were already saved keeps them, so no figure already made changes; and the agent lifts the base rules only when the person asks for that outright, which the answer then says. |
+| R8 | Which of the app's settings may an agent adjust? | Every parameter available in the app itself. Ruled by the user, asked about Moving average and Fixed cohort and answered for all. A control left out is therefore a defect unless it holds no parameter (a zoom, a splitter, a page's scroll). It includes gates and cutoffs, which stay each dataset's own (R3). R4 still holds: raw input is never written, and replacing results is approved by the person. |
 
 ## 4. Specification
 
@@ -269,6 +274,30 @@ Specified in outline by the row table; each gets its section here before it is b
 
 AG8 also adds the CI job for `tests/test_agent_mcp_server.py`: Python 3.11, `requirements-agent.txt` with pytest, no Qt, run when
 `agent/**`, `requirements-agent.txt` or an agent test changes, and a variable that turns its skip into a failure.
+
+### AG25 to AG28. Every setting
+
+The app already holds its controls as data (`ui/controls/spec.py::ControlSpec`, some 400 in the pages' `controls.py`): an
+id, a kind, the state path it binds, its choices, range, help, and when it is offered or disabled and why. What an agent
+may set is derived from those, never from a second list written by hand.
+
+- One request lists the settings of a page, plot, run or conversion: the control's own name and help, its value now, its
+  choices or range, and the reason when it cannot be used now. A tool's own description stays short; an agent asks for the
+  list when the person's words need it.
+- The requests that draw, test, plan a run or plan a conversion take `settings`, by those names. A name that is unknown,
+  a value outside the choices or range, and a control that is hidden or disabled in that state are refused with the app's
+  reason, so no setting is accepted and then ignored. A setting that is given twice (as a field of the request and in
+  `settings`) with two values is refused.
+- A setting given with a request applies to that request alone and nothing is left changed behind it, as today. Saving one
+  for the dataset (a gate, a cutoff, a quality filter, a page's own setting) is a request of its own that answers with
+  before and after and can be put back, as `save_groups` does.
+- Every answer states the settings that were not the default, and where each came from. The nanowell base rules (R7) still
+  apply to whatever is set and are lifted only by asking for exactly that.
+- A guard walks every `ControlSpec` and fails for one that holds a value and is neither offered nor listed as an exemption
+  with its reason. For each setting one test sets it and sees the figure, result or command line change as the app's own
+  control changes it: compare with the app, not with the request.
+- Settings that are not control specs (the Subset editor, a gate drawn by hand, the arrangement of replicate sets) are
+  enumerated by reading each page, and each has a request that covers it.
 
 ## 5. How the rows are built
 

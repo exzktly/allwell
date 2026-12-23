@@ -12,8 +12,10 @@ import json
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from tests._agent_worker import AgentProcess
+from tests._pdf_pages import read_pdf
 from tests.fixtures.compare_dataset import build_compare_dataset
 from tests.test_agent_nanowells import CONTROL, COUNTS, DRUG, TWO
 from tests.test_nanowell_page import _write_nanowell_dataset
@@ -62,3 +64,31 @@ def test_the_worker_draws_and_tests_the_open_plates_nanowells(tmp_path):
         assert worker.ask("open_dataset", path=str(cells))["ok"]
         assert "This dataset has no nanowells" in worker.ask("draw_nanowells", **drawn)["error"]["message"]
     assert [_snapshot(p) for p in (plain, edge)] == before
+
+
+def test_a_beeswarm_and_an_exceedance_test_are_saved_and_printed_as_one_report(tmp_path):
+    """Draw, save both, print: every part of the test's figure is in the PDF, readable, and so is what it was drawn from."""
+    root = _write_nanowell_dataset(tmp_path / "plate", counts={w: COUNTS[w] for w in CONTROL + DRUG})
+    (root / "persistence.json").unlink()
+    drawn, dest = {"groups": TWO, "metric": "n", "timepoint_h": 10}, tmp_path / "report.pdf"
+    titles = ["Cell count at 10 h, drug and control", "Exceedance test at 10 h"]
+    with AgentProcess(tmp_path) as worker:
+        assert worker.ask("open_dataset", path=str(root))["ok"]
+        swarm = worker.ask("draw_nanowells", **drawn)["result"]
+        test = worker.ask("test_nanowells", **drawn, control="Untreated")["result"]
+        saved = [worker.ask("save_plot", figure_id=f["figure_id"], title=t)["result"] for f, t in zip((swarm, test), titles)]
+        assert [s["saved_as"] for s in saved] == ["picture", "picture"]
+        said = worker.ask("export_report", destination=str(dest), plots=[s["plot_id"] for s in saved])["result"]
+    assert said["all_drawn"] and [p["title"] for p in said["plots"]] == titles
+    assert [p["caption"] for p in said["plots"]] == [s["description"] for s in saved]
+    assert all(p["smallest_text_pt"] >= 5 for p in said["plots"]), said
+    pages = read_pdf(dest)
+    assert len(pages) == said["pages"] and all(page.holds_everything() for page in pages)
+    short, tall = said["plots"]
+    assert len(short["pages"]) == 1 and len(tall["pages"]) > 1
+    # The pieces are the whole picture: together as tall, at the page's scale, as the figure is.
+    pieces = [box for n in tall["pages"] for box in pages[n - 1].pictures]
+    with Image.open(next(f for f in saved[1]["files"] if f.endswith(".png"))) as image:
+        width, height = image.size
+    assert sum(h for *_xy, _w, h in pieces) / pieces[0][2] == pytest.approx(height / width, rel=0.01)
+    assert "Drug: rare responders detected" in " ".join(pages[n - 1].words() for n in tall["pages"])

@@ -2628,6 +2628,7 @@ review/
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
+│   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
@@ -2784,7 +2785,7 @@ review/
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
-│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py ← an AI agent's
+│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_keep.py ← an AI agent's
 │   │                 nanowell figure and Rare responders test
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
@@ -2806,7 +2807,9 @@ review/
 │   │                        Tracker round trip [removable, §6.2m];
 │   │                        _motile_launcher.py is a script run by path in another env, never imported
 │   ├── saved_plots/  controller.py, collect.py, state.py, tab_view.py,
-│   │                 _report.py (PDF), _deck.py + _pptx.py + _drawingml.py
+│   │                 _describe.py (a plot's title and caption, from the
+│   │                 settings its tab uses), _report.py (PDF) over _pages.py
+│   │                 (the page layout and its least text size), _deck.py + _pptx.py + _drawingml.py
 │   │                 + _svg_shapes.py (the PowerPoint export),
 │   │                 _render.py (draw one record for the headless report),
 │   │                 _cover.py (the headless report's cover: provenance,
@@ -2927,7 +2930,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5007,9 +5010,10 @@ dataset take about 7 s and 400 MB, no window is shown and no modal is raised.
 The alternative — a widget-free context driving collectors and renderers —
 would need Batch Export's orchestration lifted out of its panels first and
 would be a second definition of how every plot is drawn. The PDF is the
-gallery's own builder (`saved_plots.report_pdf`); the report names no
-feature and reaches all three through services, so a profile without Saved
-Plots gets an exit code and a sentence rather than an `ImportError`.
+gallery's own builder (`saved_plots.report_pdf`; its page layout is under
+*Exporting the gallery*); the report names no feature and reaches all three
+through services, so a profile without Saved Plots gets an exit code and a
+sentence rather than an `ImportError`.
 
 **A plot that is not drawn is a manifest entry with the reason**, and a plot
 drawn from fewer wells than it names carries a `note` saying which; neither is
@@ -5371,6 +5375,31 @@ with the kept nanowells' own. A group with nothing to show is refused; a well wi
 which the MCP server sends as further images), cut only between tests and above a row of comparisons (`_segments`, from the
 gids `_rare_render` gives its blocks and captions). `drawn["pictures"]` says what each shows.
 
+**Both figures can be saved** (`_agent_keep.keep_figure`): the answer's `figure_id` is what `save_plot` takes. The figure is
+kept whole, at 300 dpi and as a vector with its text as text, and filed as its picture (`panel_only`), since the page's own
+record holds neither the request's groups nor two sets of rules at once and so could not draw it again. The PDF report cuts
+the test's figure between its sections, as it does the page's. The description is written from `drawn`: the verdicts, the
+groups and wells, how many nanowells were used, the rules, and hours with the time correction beside them.
+
+#### The saved plots as a PDF, for an agent (`features/agent/export_report.py`)
+
+`agent.export_report(ctx, ExportReport)` writes saved plots to one PDF with the gallery's own call
+(`saved_plots.stored_report`), from the stored pictures: nothing is replayed and no state is touched. `plots` holds the
+ids `describe` lists under `saved_plots`; empty means all, in gallery order. The answer has the path, the page count, and
+for each plot its pages, title, caption, smallest text and, when it has no picture, the reason; `all_drawn` and
+`not_drawn` repeat the shortfall at the top level.
+
+- **Where it may write.** A `.pdf` in a folder that exists. Refused: a folder that holds raw images (an `in` beside an
+  `out`, or one with TIFF, CZI or ND2 files in it), and any file that is there unless All-Well wrote it as a report
+  (`_report.is_a_saved_plots_report` reads the PDF's own `Creator`) and `replace` is set. The MCP server checks the path
+  against its allowed folders first. The PDF is written beside its destination and moved into place whole.
+- **A new file needs no approval; replacing one does.** With `replace` and no `approved` the worker writes nothing and
+  answers with `would_replace`, which is what the server's form shows the person. When nothing is there to replace, no
+  question is asked and the server sends the request without `replace`, so a file that appears meanwhile is refused.
+
+`tests/test_agent_export_report.py` holds it on a stored dataset, `tests/test_agent_export_report_app.py` (slow lane) in
+the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests/test_agent_mcp_server.py` the question.
+
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 
 The gallery goes out whole, in one of two formats, from a single Export menu on
@@ -5387,10 +5416,40 @@ that walked the records as stored came out in exactly the reverse of the order
 the user had arranged, silently, since both are plausible orderings of the same
 plots. One function answers it so the two exports cannot drift apart.
 
-**PDF (`_report.py`)** is one page per plot: the captured raster snapshot
-embedded large under a header, with the parameter summary as a caption. It draws
-through matplotlib's `PdfPages`, so the text around the figure is vector and the
-figure itself is the picture the gallery holds.
+**PDF (`_report.py`, `_pages.py`)** gives each plot a page of its own, or several: its title, the captured raster
+snapshot, and its settings as a caption. It draws through matplotlib's `PdfPages`, so the text around the figure is
+vector (Type 42, so it can be searched and copied) and the figure is the picture the gallery holds, embedded at its own
+pixels. `controller.write_stored_report` is the one call, made by the Export menu and by an agent's `export_report`.
+`build_saved_plots_report` returns a `BuiltReport`: the page count, and for each plot its pages, title, caption, smallest
+text as printed, and the reason when it has no picture.
+
+- **A figure's text prints at 5 pt or more (`_pages.MIN_TEXT_PT`), or the page says what it prints at.** The sizes are
+  read from the plot's vector twin; without one the figure is laid out for the app's smallest text
+  (`theme.PlotType.micro`) and the size is reported as unknown. `plan` takes the first that keeps it: one page with the
+  caption, one page with the caption on the next, several pages. A page is turned sideways when the figure then prints
+  over 15% larger, up to its own size.
+- **A figure too tall for one page continues, cut only where nothing is drawn.** `empty_bands` finds the rows that hold
+  only background, and those that hold only the sides of a section's frame and its tint. A page ends in the tallest band that leaves
+  it nearly half full or more, between sections before inside one, and never just below a heading. All parts have one
+  scale. The Rare responders page, 22 in tall, is the figure this is for; its smallest text is `PlotType.micro`, so a
+  figure up to 11.7 in wide keeps 5 pt.
+- **A plot with no picture has its page and its title, with the reason in the picture's place**: missing, unreadable,
+  blank (one flat color), or copied from another dataset and not yet drawn. The status line counts them. A headless
+  redraw that comes out blank is `not_drawn` in the manifest by the same check (`_pages.unreadable`).
+- **Everything wraps by measured width** (`_pages.wrapped`), a word longer than a line included, and names are printed as
+  typed: `$` starts no mathematics.
+
+**A plot is titled and captioned by what it shows (`_describe.py`).** A record holds every tab's settings, of which its
+figure used few, so each tab has a reader there that names only those: a Nanowells figure by its view or test, its own
+metric and its control (`nanowell/saved_words_compute.py`, behind a lazy proxy), a bar chart by its measurement,
+timepoints and grouping. Channel and metric, fold change, error band, statistics replicates and cutoffs are printed only
+for a tab that uses them, and of the cutoff banks only the one its metric is judged by. `collect.build_summary` writes the
+caption, whose first line is `Tab: <tab>`. Every timepoint in either goes through `domain/time_rescale.py`, for the tabs
+that never read the correction too (Nanowells, Scatter, Image Table): their figures print the filename's hour, and the
+marker beside the corrected one (`98 h, filename value × 4 + 2`) says how the two relate. A plot nobody named is titled by its reader; a panel's save keeps the panel's
+title. `SavedPlot.from_dict` reads both again for a record stored under its tab's name or with a caption that starts
+`Tab: `, so records of earlier versions are described the same way in the gallery, on Home, in the PDF and in the deck. A
+person's title, and a caption written for one figure, are kept.
 
 **PowerPoint (`_deck.py`)** is one *slide* per plot, and the figure on it is not
 a picture — it is PowerPoint shapes. A bar arrives as a rectangle whose fill
@@ -19764,6 +19823,11 @@ import and checks every one of those surfaces, and the inverse with it present.
   contents with `core/threshold_note.ON_CUT_NOT_SET_NOTE`. In a figure drawn for an agent every channel with no stored
   cutoff is such a case (§5.2 *A plot for an agent*). A stored cutoff, including
   a deliberate 0, and a readout channel's non-zero default are drawn as before.
+- *"(above threshold)" is said only where a cutoff chose the cells.* `threshold_note.cut_applies(ctx, column)` is the one
+  answer: a gate is thresholding, or the column's own cutoff is a finite number that can leave a cell out. A shape, a spot
+  count at its starting cutoff and the segmentation channel have none. The titles of Bar Plots, Line Graphs, Response
+  Curves, the Heat Map (and its color bar) and their batch exports, the Statistics report and the per-cell CSV's header
+  all ask it; without a cutoff the report and the CSV say so in words.
 - *A status line belongs to the tab that wrote it.* `NotificationService.set_status` records the tab on screen as the
   line's owner and `tab_controller.on_tab_change` clears a line another tab wrote (`clear_unless_owned_by`), so an
   Image Table summary or a Line plot's nuclei count no longer stands under a tab it does not describe.
@@ -27346,6 +27410,7 @@ own environment. Every tool that reads a dataset is read-only: no file of it is 
 destructive; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
 three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
+`export_report` is marked destructive because it can replace an earlier report, and asks only then.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
@@ -27367,6 +27432,7 @@ three asks for approval: a change of groups can be put back from its answer, and
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
   question, so the question holds nothing that changes by itself, such as free space. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
+  `export_report` asks by the same means (`ask_before_replacing`), and only when `replace` is set and a report is there.
 - **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model.

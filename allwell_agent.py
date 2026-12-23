@@ -335,6 +335,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "job_status": _job_status,
     "stop_job": _stop_job,
     "read_plate_map": "agent.read_plate_map",
+    "export_report": "agent.export_report",
     "save_groups": "agent.save_groups",
     "save_plot": "agent.save_plot",
     "remove_saved_plot": "agent.remove_saved_plot",

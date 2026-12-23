@@ -46,9 +46,10 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "stop_job": (False, True),
-           "save_groups": (True, False), "save_plot": (False, False), "remove_saved_plot": (True, False)}
+            "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
-NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved")}
+NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True}
@@ -185,6 +186,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
                            "decimal_mark": ","},
+        "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
+                          "replace": True},
         "save_groups": {
             "add": GROUPS, "replace": [{"name": "Old", "wells": ["C01"]}], "remove": ["Gone"],
             "rename": [{"name": "a", "new_name": "b"}], "remove_variables": ["Dose"],
@@ -208,9 +211,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for starts in ("start_conversion", "start_run"):
-        started = [p.pop("approved") for m, p in got if m == starts]
-        assert started == [False] * (len(started) - 1) + [True] and len(started) >= 2
+    for method in ("start_conversion", "start_run", "export_report"):
+        approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
+        assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
@@ -569,6 +572,87 @@ def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_p
 
     talk(tmp_path, scenario)
     assert [r["method"] for r in asked(tmp_path)] == ["job_status", "shutdown"]
+
+
+# ── the report, and the person's approval to replace one ────────────────────
+
+def _exports(tmp_path) -> list[tuple]:
+    return [(r["params"].get("replace", False), r["params"].get("approved", False)) for r in asked(tmp_path)
+            if r["method"] == "export_report"]
+
+
+def _export(tmp_path, client_options, **arguments):
+    got = []
+
+    async def scenario(client):
+        got.append(await client.call_tool("export_report", arguments))
+
+    talk(tmp_path, scenario, client_options=client_options)
+    return got[0]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_new_report_is_written_without_a_question(tmp_path, mode):
+    """Also by a client that could not ask one."""
+    result = _export(tmp_path, {"mode": mode}, destination=str(tmp_path / "data" / "new.pdf"))
+    assert not result.is_error, words(result)
+    assert _exports(tmp_path) == [(False, False)]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_is_asked_before_a_report_is_replaced(tmp_path, mode):
+    seen = []
+    path = (tmp_path / "data").resolve() / "earlier.pdf"
+    result = _export(tmp_path, {"mode": mode, "elicitation_callback": _person(seen=seen)}, destination=str(path), replace=True)
+    assert not result.is_error, words(result)
+    assert [p.message for p in seen] == ["\n".join([
+        "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {path}",
+        "Written: 2026-05-01 10:00:00 (1.2 MB)", "With a report of 2 saved plot(s): GFP at 48 h, Dose?Written: never", "",
+        "The dataset and its saved plots are not changed."])]
+    assert _exports(tmp_path)[-1] == (True, True) and set(_exports(tmp_path)[:-1]) == {(True, False)}
+
+
+def test_replacing_where_nothing_is_asks_nothing_and_may_not_replace(tmp_path):
+    """What appears at the path in the meantime is not something the person agreed to lose."""
+    seen = []
+    result = _export(tmp_path, {"elicitation_callback": _person(seen=seen)}, destination=str(tmp_path / "data" / "new.pdf"),
+                     replace=True)
+    assert not result.is_error and seen == [], words(result)
+    assert _exports(tmp_path)[-1] == (False, False)
+
+
+@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"replace": False})])
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_anything_but_a_yes_replaces_nothing(tmp_path, person, mode):
+    result = _export(tmp_path, {"mode": mode, "elicitation_callback": _person(*person)},
+                     destination=str(tmp_path / "data" / "earlier.pdf"), replace=True)
+    assert result.is_error and "Nothing was written: the person did not approve" in words(result)
+    assert set(_exports(tmp_path)) == {(True, False)}
+
+
+def test_a_client_that_cannot_ask_replaces_nothing(tmp_path):
+    result = _export(tmp_path, {}, destination=str(tmp_path / "data" / "earlier.pdf"), replace=True)
+    assert result.is_error and "Write the report under a new name instead" in words(result)
+    assert _exports(tmp_path) == []
+
+
+@pytest.mark.parametrize("claim", [{"approved": True}, {"approval": {"action": "accept", "data": {"replace": True}}}])
+def test_an_agent_cannot_say_that_the_person_agreed_to_a_replacement(tmp_path, claim):
+    result = _export(tmp_path, {"elicitation_callback": _person()}, destination=str(tmp_path / "data" / "earlier.pdf"),
+                     replace=True, **claim)
+    assert result.is_error and next(iter(claim)) in words(result)
+    assert _exports(tmp_path) == []
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_a_report_stays_inside_the_allowed_folders(tmp_path, replace):
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "link").symlink_to(tmp_path / "secret")
+    for place in ("secret/r.pdf", "data/link/r.pdf"):
+        result = _export(tmp_path, {"elicitation_callback": _person()}, destination=str(tmp_path / place), replace=replace)
+        assert result.is_error and "is outside the folders" in words(result), place
+    assert _exports(tmp_path) == []
 
 
 def test_the_instructions_do_not_claim_that_nothing_is_written():

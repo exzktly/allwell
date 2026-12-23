@@ -16,6 +16,7 @@ import shiboken6
 
 from review.core.channel_state_controller import col_for_scatter_axis
 from review.core.csv_export import write_csv_rows
+from review.core.threshold_note import cut_applies
 from review.domain.numeric import is_number
 from core.safe import swallow
 from review.domain.sample_variables import NAME_JOIN, NUMBER
@@ -922,16 +923,17 @@ def _measurement_title(ctx, data) -> str:
         data,
         channel=response_channel(ctx),
         metric_label=response_metric_label(ctx),
-        metric_key=response_metric_key(ctx),
         draws_fraction=response_draws_fraction(ctx),
         use_sem=bool(getattr(ctx.state.plot, "use_sem", False)),
+        above_threshold=cut_applies(ctx, response_val_col(ctx)),
     )
 
 
 def response_measurement_title(data, *, channel: str, metric_label: str,
-                               metric_key: str, draws_fraction: bool,
-                               use_sem: bool) -> str:
-    """:func:`_measurement_title` with the tab's combos passed in.
+                               draws_fraction: bool,
+                               use_sem: bool, above_threshold: bool) -> str:
+    """:func:`_measurement_title` with the tab's combos passed in. *above_threshold* says whether a cutoff chooses
+    the cells the mean is of (``core.threshold_note.cut_applies`` for the column drawn).
 
     Batch Export renders these curves from its own Channel and Property
     controls and has no combos to read, so it calls this. One function rather
@@ -949,7 +951,7 @@ def response_measurement_title(data, *, channel: str, metric_label: str,
             channel, metric_label if metric_label in SYNTHETIC_METRIC_LABEL_TO_KEY
             else FRACTION_LABEL) if part)
     else:
-        qualifier = threshold_qualifier(metric_key)
+        qualifier = threshold_qualifier(above_threshold)
         measure = " ".join(
             part for part in (channel, metric_label) if part
         ) + qualifier

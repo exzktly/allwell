@@ -10439,14 +10439,28 @@ rather than a single panel.
     and the status line names how many were missed and which ones. The same
     line goes to the log drawer, where it stays after the status line has moved
     on.
+- **Titles and settings.** A plot is titled by what it shows, such as *Cell count
+  at 24 h by group, beeswarm* or *GFP Mean Intensity over time by well*, until
+  you **Rename** it; a single panel keeps the panel's own title. The settings
+  under it name only what that figure used, so a figure of cell counts lists no
+  channel. Timepoints are written as **Interval per timepoint** and **Offset**
+  correct them, with the correction beside them (*98 h, filename value × 4 + 2*);
+  Nanowells, Scatter and Image Table figures print the filename's own hour, so
+  there the two differ and the note says why. Plots saved by earlier versions
+  are described the same way.
 - **Clear all** asks first, and only clears if you say yes. If the
   confirmation cannot be shown at all, nothing is cleared — an answer that could
   not be obtained is not consent.
 - **Share ▾** — send the whole gallery, in the order the cards are arranged
   here, to a single file. Two formats:
-  - **PDF report** — a cover page plus one full-quality page per plot, each with
-    its parameter summary. The figure on the page is the picture that was
-    captured.
+  - **PDF report** — a cover page, then each plot with its title and the settings
+    it was drawn with. The figure is the picture that was captured, at full
+    quality. Its text prints at 5 points or larger: a wide figure turns its page
+    sideways, and one too tall for a page (the Nanowells Rare responders test, for
+    example) continues over as many pages as it needs, broken between its
+    sections. A figure whose text cannot be kept that large says so above it, with
+    the size it prints at. A plot whose picture is missing or blank keeps its page,
+    which says why, and the status line counts them.
   - **PowerPoint deck (editable figures)** — a cover slide plus one slide per
     plot, with each figure **redrawn as PowerPoint shapes**. Click a bar and you
     select that bar; its fill, its outline and its size are PowerPoint's to
@@ -10541,7 +10555,7 @@ writes:
 ```
 /reports/plate-01/
 ├── figures/01_<title>.png  (+ .svg)   ← one per plot that could be drawn
-├── report.pdf                         ← the drawn plots, one per page
+├── report.pdf                         ← the drawn plots, each on its own page or pages
 └── manifest.json                      ← every saved plot, drawn or not, and why
 ```
 

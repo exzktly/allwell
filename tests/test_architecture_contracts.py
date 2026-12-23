@@ -602,6 +602,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "draw.py",
     "compare.py",
     "plate_map.py",
+    "export_report.py",
     "save_groups.py",
     "save_plot.py",
 }

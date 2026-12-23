@@ -382,7 +382,7 @@ def test_the_response_axis_and_title_name_the_count():
         "GFP events above threshold (N)")
     title = response_measurement_title(
         data, channel="gfp", metric_label=EVENTS_LABEL,
-        metric_key=EVENTS_METRIC_KEY, draws_fraction=False, use_sem=True)
+        draws_fraction=False, use_sem=True, above_threshold=True)
     # Not "GFP Events above threshold (above threshold)", and not the fraction.
     assert title == "GFP Events above threshold ± SEM"
 

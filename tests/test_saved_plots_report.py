@@ -26,11 +26,12 @@ def test_report_writes_valid_multipage_pdf(tmp_path):
     paths = {"1": img, "2": tmp_path / "nope.png"}
     out = tmp_path / "report.pdf"
 
-    n = build_saved_plots_report(
+    built = build_saved_plots_report(
         recs, lambda r: paths[r.id], out,
         dataset_name="demo", summary_for=lambda r: r.summary)
 
-    assert n == 2
+    assert [p.pages for p in built.plots] == [(2,), (3,)] and built.pages == 3
+    assert [p.id for p in built.not_drawn()] == ["2"]
     assert out.exists()
     assert out.read_bytes()[:5] == b"%PDF-"
     assert out.stat().st_size > 1000
@@ -38,8 +39,8 @@ def test_report_writes_valid_multipage_pdf(tmp_path):
 
 def test_report_empty_records_still_writes_cover(tmp_path):
     out = tmp_path / "empty.pdf"
-    n = build_saved_plots_report([], lambda r: None, out, dataset_name="d")
-    assert n == 0
+    built = build_saved_plots_report([], lambda r: None, out, dataset_name="d")
+    assert built.plots == () and built.pages == 1
     assert out.read_bytes()[:5] == b"%PDF-"
 
 

@@ -33,6 +33,7 @@ import types
 
 import pytest
 
+from review.core.cell_gating_state import CellGatingState
 from review.features.heatmap import controller as HM
 from review.features.heatmap.models import HeatmapLayout
 
@@ -76,9 +77,7 @@ def title(monkeypatch):
                     time_scale=scale, time_offset=offset),
                 selection=types.SimpleNamespace(
                     selected_wells=set(), variables=None),
-                cell_gating=types.SimpleNamespace(
-                    use_scatter_thresh=False, use_scatter_gates=False,
-                    scatter_gates=[], thresh_choices=None, selected_gate=None),
+                cell_gating=CellGatingState(),
                 heatmap=types.SimpleNamespace(
                     tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=False,

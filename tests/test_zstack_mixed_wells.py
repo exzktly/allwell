@@ -32,8 +32,11 @@ def _ctx(z=Z, wells=PLATE, selected=()):
     if z is not None:
         info["z"] = z
     bus = types.SimpleNamespace(selection_changed=types.SimpleNamespace(emit=lambda *_: None))
+    from review.core.cell_gating_state import CellGatingState
+    from review.core.channel_state import ChannelState
     return types.SimpleNamespace(
         state=types.SimpleNamespace(
+            cell_gating=CellGatingState(), channel=ChannelState(),
             dataset=types.SimpleNamespace(data_dir="/data/plate", pipeline_info=info, well_paths=dict.fromkeys(wells, "x"),
                                           well_labels={}),
             selection=selection),

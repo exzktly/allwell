@@ -3038,7 +3038,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
 
         legend_kw = dict(fontsize=theme.PlotType.caption, framealpha=0.0, facecolor="none",
                          edgecolor=theme.CPub.spine, labelcolor=theme.CPub.text)
-        _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
+        _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
+        _ch = _ch_key.upper()
         from review.data.metric_labels import (
             METRIC_KEY_TO_LABEL as _MLB,
             threshold_qualifier, fraction_title,
@@ -3046,7 +3047,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         )
         _metric_key = self._selected_export_metric_key("_line_channel_cb")
         _metric_label = _MLB.get(_metric_key, "Mean Intensity")
-        _thr_q = threshold_qualifier(_metric_key)
+        from review.core.threshold_note import cut_applies
+        _thr_q = threshold_qualifier(cut_applies(self._ctx, _val_col, channel=self._resolved_channel_key(_ch_key)))
         _fov_active = bool(self._ctx.state.plot.use_fov_replicates)
         # The exported figure's title counts the controls the exported figure
         # used, not the tab's — the panel carries its own groups, so its member

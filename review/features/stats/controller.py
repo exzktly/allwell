@@ -89,6 +89,13 @@ _STAT_LABELS = {
 }
 
 
+def _statistic_words(statistic: str, cut: bool) -> str:
+    """How the report names *statistic*: a mean or a median "above threshold" is of all the cells when no cutoff
+    applies to the column tested (*cut*, ``core.threshold_note.cut_applies``)."""
+    label = _STAT_LABELS.get(statistic, statistic)
+    return label if cut or statistic not in ("mean", "median") else label.replace("(above threshold)", "(all cells)")
+
+
 #: The Statistic list's entries, in its order.
 STATISTIC_LABELS = tuple(_STAT_LABELS.values())
 
@@ -554,7 +561,7 @@ def _resolve_sample_units(is_ks: bool, use_fov: bool) -> str:
 
 
 def _build_header_lines(
-    *, test: str, channel_lbl: str, stat_lbl: str, threshold: float,
+    *, test: str, channel_lbl: str, stat_lbl: str, threshold: float, cut: bool,
     tp_str: str, is_ks: bool, use_fov: bool,
 ) -> list[str]:
     """Assemble the report header block (audit A5). Pure — takes resolved
@@ -564,7 +571,7 @@ def _build_header_lines(
         f"Test:       {test}",
         f"Channel:    {channel_lbl}",
         f"Statistic:  {stat_lbl}" if not is_ks else "Statistic:  per-cell distribution",
-        f"Threshold:  {threshold:.2f}",
+        f"Threshold:  {threshold:.2f}" if cut else "Threshold:  none (every included cell counts)",
         f"Timepoint:  {timepoint_label(tp_str)}",
         f"Samples:    {sample_units}",
         "",
@@ -877,7 +884,8 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
         statistic = "mean"
     use_fov = bool(app._use_fov_spread_active())
     channel_lbl = _channel_label_for_val_col(val_col)
-    stat_lbl = _STAT_LABELS.get(statistic, statistic)
+    cut = cut_applies(app._ctx, val_col)
+    stat_lbl = _statistic_words(statistic, cut)
     if is_ks and is_class_ratio_column(val_col):
         # A KS test compares two distributions of per-cell values, and a size-class ratio has none.
         _stats_refuse(app._ctx, class_ratio_not_per_cell(val_col))
@@ -932,7 +940,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     # mode is on, else per-well. Note it in the header.
     lines: list[str] = _build_header_lines(
         test=test, channel_lbl=channel_lbl, stat_lbl=stat_lbl,
-        threshold=threshold, tp_str=tp_str, is_ks=is_ks, use_fov=use_fov,
+        threshold=threshold, cut=cut, tp_str=tp_str, is_ks=is_ks, use_fov=use_fov,
     )
     lines += _format_group_summary_lines(group_vals)
 
@@ -1020,6 +1028,7 @@ from review.domain.plate_layout import WELL_COLORS
 from review.domain.batch_models import BarGroup
 from review.core.ui_helpers import ask_name_dialog as _ask_name_dialog, clear_layout as _clear_layout
 from review.core.channel_state_controller import on_cutoff_for_column, refresh_stats_property_combo, set_active_metric
+from review.core.threshold_note import cut_applies
 from core.safe import swallowed
 # A8 teardown: the stats group-editor controllers now take ``ctx`` and derive
 # the loaded / visible rep-sets and their rank colours through the pure DOMAIN

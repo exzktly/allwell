@@ -1762,3 +1762,18 @@ def test_the_bar_is_hidden_even_when_the_export_fails(qapp, tmp_path,
     assert ctx.widgets.get_or_none("_progress_bar").isHidden()
     assert any("failed" in m.lower() for m in ctx.said), \
         "the failure must reach the status line"
+
+
+def test_a_bold_label_keeps_its_size():
+    """Matplotlib writes bold as ``font: 700 10px``: with the 700 read as the size, a bold label covered the slide."""
+    from widgets.fig_clipboard import render_figure_svg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(4, 3))
+    fig.add_subplot()
+    fig.text(0.1, 0.8, "bold", fontsize=7.5, fontweight="bold")
+    fig.text(0.1, 0.2, "plain", fontsize=9)
+    svg = render_figure_svg(fig)
+    assert b"font: 700 7.5px" in svg
+    runs = {s.text: (round(s.size_pt, 2), s.weight) for s in parse_svg(svg).shapes if isinstance(s, TextShape)}
+    assert (runs["bold"], runs["plain"]) == ((7.5, "bold"), (9.0, "normal"))

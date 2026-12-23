@@ -5440,8 +5440,8 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_plot` and `remove_saved_plot` are refused, right before the
-write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
+that means or what could not be seen. `save_groups`, `save_plot`, `remove_saved_plot` and `save_nanowell_settings` are refused, right
+before the write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
 app lets a person run on the dataset they have open. A repair is the exception: it is planned with the warning and refused
 at its start and in its job, because the window saves its own copy of the files a repair writes. It is no part of a plan's id, so closing the window does not void a plan.

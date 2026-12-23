@@ -968,8 +968,6 @@ def build_merge_plan(ds1_root: Path | str, ds2_root: Path | str, dest_root: Path
     dest_root = Path(dest_root)
     dest = DatasetPaths(root=dest_root, in_dir=dest_root / "in", out_dir=dest_root / "out")
 
-    if dest.root in (ds1.root, ds2.root):
-        raise ConcatError("The destination must be a different folder from both datasets.")
     clash = destination_clash(dest.root, ds1.root, ds2.root)
     if clash:
         raise ConcatError(clash)

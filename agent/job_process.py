@@ -1,4 +1,5 @@
-"""The process one job runs in: ``python -m agent.job_process <the job's folder>``, started by ``agent.jobs`` alone.
+"""The process one job runs in: ``python -m agent.job_process <the job's folder>``, started by ``agent.jobs`` alone. In the
+packaged app it is the app itself with ``agent.jobs.FROZEN_SENTINEL``, through ``all_well_launcher.py``.
 
 It says who it is, does what ``job.json`` asks, and leaves ``result.json``. A kind of job is a function here and a line in
 :data:`KINDS`. The function takes the job's instructions and a :class:`Job` to report through, returns its result, and

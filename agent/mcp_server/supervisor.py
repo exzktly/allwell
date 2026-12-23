@@ -47,6 +47,7 @@ _POLL_S = 0.1
 _EXIT_GRACE_S = 1.0
 
 REPO = Path(__file__).resolve().parents[2]
+WORKER_SCRIPT = REPO / "allwell_agent.py"
 
 
 class WorkerError(Exception):
@@ -73,7 +74,7 @@ class Answer:
 
 
 def worker_command(app_python: str) -> list[str]:
-    return [app_python, str(REPO / "allwell_agent.py")]
+    return [app_python, str(WORKER_SCRIPT)]
 
 
 class Supervisor:
@@ -292,13 +293,24 @@ def _read_hello(line: bytes) -> Hello:
     hello = _read_json(line).get("hello")
     if not isinstance(hello, dict):
         raise _Lost("did not say hello first")
-    if hello.get("protocol") != PROTOCOL_VERSION:
-        raise _Lost(f"speaks protocol {hello.get('protocol')} and this server speaks {PROTOCOL_VERSION}; the two must "
-                    "come from the same copy of All-Well")
+    version, spoken = hello.get("app_version"), hello.get("protocol")
+    unknown = protocol.not_known_to(hello.get("params"))
+    if spoken != PROTOCOL_VERSION:
+        older = not isinstance(spoken, int) or spoken < PROTOCOL_VERSION
+        why = f"it speaks protocol {spoken} and this server speaks {PROTOCOL_VERSION}"
+    else:
+        # An app that knows more than this server is no obstacle: what it is not asked for is left at its default.
+        older, why = bool(unknown), f"it does not know {', '.join(unknown[:5])}{' and more' if unknown[5:] else ''}"
+    if older:
+        raise _Lost(f"is All-Well {version}, which is older than this server: {why}. Install the newest All-Well, or use "
+                    f"the server that came with {version}")
+    if spoken != PROTOCOL_VERSION:
+        raise _Lost(f"is All-Well {version}, which is newer than this server: {why}. Install the server, or the extension, "
+                    f"that came with {version}")
     methods = hello.get("methods")
     if not isinstance(methods, list):
         raise _Lost("did not say which methods it answers")
-    return Hello(str(hello.get("app_version")), tuple(map(str, methods)))
+    return Hello(str(version), tuple(map(str, methods)))
 
 
 def _read_reply(line: bytes, id: int) -> dict:

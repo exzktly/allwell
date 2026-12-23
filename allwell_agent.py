@@ -1,6 +1,6 @@
 """The headless worker an AI agent works through: it opens a dataset and answers questions about it.
 
-    python allwell_agent.py
+    python allwell_agent.py            the packaged app: AllWell --run-agent-worker
 
 It reads one request per line on standard input and writes one reply per line on standard output (``agent/protocol.py``),
 until the input ends or it is asked to shut down. A person's MCP configuration names it; the MCP server
@@ -14,7 +14,9 @@ and refused by name.
 
 **Standard output belongs to the protocol.** :func:`claim_streams` runs before the app is imported: it keeps the real
 output for replies and points descriptor 1 at standard error, so nothing printed from Python or C++ can land inside a
-reply. Standard input is kept the same way, so a program the app starts cannot swallow a request.
+reply. Standard input is kept the same way, so a program the app starts cannot swallow a request. The packaged app on
+Windows has no console, and Python then leaves ``sys.stdin``, ``sys.stdout`` and ``sys.stderr`` as ``None`` while the
+client's pipes are there, so the descriptors are used and never those objects.
 
 **The dataset is changed only by the requests that say so.** A write suspension over it
 (``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
@@ -66,15 +68,44 @@ class DialogRefused(Refused):
 
 # ── the process ──────────────────────────────────────────────────────────────
 def claim_streams() -> tuple:
-    """``(requests, replies)`` over the real standard input and output, which nothing else in this process then holds."""
-    sys.stdout.flush()
+    """``(requests, replies)`` over the real standard input and output, which nothing else in this process then holds.
+
+    Raises ``OSError`` when there is no input or no output, as when a person starts the packaged app this way by hand."""
+    from util.frozen_io import ensure_std_streams
+
+    if sys.stdout is not None:
+        sys.stdout.flush()
     requests = open(os.dup(0), encoding="utf-8", errors="replace")
     replies = open(os.dup(1), "w", encoding="utf-8", newline="\n")
     nothing = os.open(os.devnull, os.O_RDONLY)
     os.dup2(nothing, 0)
     os.close(nothing)
-    os.dup2(2, 1)
+    try:
+        os.dup2(2, 1)
+    except OSError:             # nobody listens to standard error either
+        silence = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(silence, 1)
+        os.dup2(silence, 2)
+        os.close(silence)
+    _tell_windows()
+    ensure_std_streams()
     return requests, replies
+
+
+def _tell_windows() -> None:
+    """Point Windows' own standard handles at what descriptors 0 to 2 are now.
+
+    Its C library does that itself for a console program and not for a windowed one, where they would go on naming the
+    two that were just closed; ``subprocess`` reads them for whatever it is not told, and fails on a closed one."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    import msvcrt
+
+    set_handle = ctypes.windll.kernel32.SetStdHandle
+    set_handle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    for descriptor, which in enumerate((-10, -11, -12)):        # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+        set_handle(which & 0xFFFFFFFF, msvcrt.get_osfhandle(descriptor))
 
 
 def use_own_state_folder() -> None:
@@ -390,7 +421,12 @@ def serve(requests, replies, worker: Worker) -> None:
 
 
 def main() -> int:
-    requests, replies = claim_streams()
+    try:
+        requests, replies = claim_streams()
+    except OSError:
+        print("This is the half of All-Well that an AI agent's MCP server starts. It does nothing by itself.",
+              file=sys.stderr)
+        return 2
     use_own_state_folder()
     try:
         serve(requests, replies, Worker())

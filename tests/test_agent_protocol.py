@@ -77,3 +77,13 @@ def test_the_contract_loads_on_the_standard_library_alone():
     done = subprocess.run([sys.executable, "-S", "-c", "import agent.protocol"], cwd=REPO_ROOT,
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_the_names_a_version_knows_reach_into_what_a_param_holds():
+    """Through a list, an optional and a list of a dataclass that holds a list of another."""
+    names = P.param_names()
+    assert {"draw_plot", "draw_plot.groups", "draw_plot.groups.name", "draw_plot.groups.wells", "shutdown"} <= set(names)
+    assert not [n for n in names if n.startswith("shutdown.")]
+    assert "start_run.settings.nuclear_token" in names and "save_groups.plate_map.variables.values.wells" in names
+    assert P.not_known_to([n for n in names if n != "draw_plot.groups"] + ["zoom"]) == ["draw_plot.groups"]
+    assert P.not_known_to(names) == [] and P.not_known_to(None) == names

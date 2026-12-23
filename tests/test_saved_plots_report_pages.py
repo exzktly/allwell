@@ -252,6 +252,16 @@ def test_a_figure_is_printed_smaller_for_fuller_pages_but_never_under_the_smalle
     assert (layout.scale < 1) is (len(rows) == 2)
 
 
+def test_a_figure_is_not_printed_smaller_for_a_page_that_is_only_a_little_fuller():
+    pixels = _strip((80, "ink"), (10, "gap"), (14, "ink"), (10, "gap"), (70, "ink"))
+    layout = _strip_planned(pixels, 6.0)
+    assert (layout.rows, layout.scale) == (((0, 85), (85, 184)), 1.0)
+
+
+def test_no_page_shows_only_the_empty_edge_of_a_figure():
+    assert _planned(_strip((60, "ink"), (10, "gap"), (25, "ink"), (10, "gap"))).rows == ((0, 65), (65, 105))
+
+
 def test_the_last_page_leaves_room_for_the_caption_where_that_saves_one():
     """The first gap is the better one to end a page in. Its last part leaves a tall caption no room, the second one's does."""
     pixels = _strip((75, "ink"), (10, "gap"), (13, "ink"), (4, "gap"), (68, "ink"))

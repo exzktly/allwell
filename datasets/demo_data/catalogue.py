@@ -23,7 +23,9 @@ objects per field a run of it found at the first timepoint, measured on the real
   across) finds 10 and 9 objects against the challenge's 10 and 4 nuclei.  All nine of sequence 02's include the
   four, matched; the other five touch the edge of the image (four are small fragments, one a nucleus the truth does
   not annotate), and no setting of the form drops edge objects from a volume run (the run records
-  ``qc_touches_border``).  With a 10 um diameter (the form's default) the counts are 12 and 9.  Tracking is on, with
+  ``qc_touches_border``).  Matched to the challenge's silver truth (intersection over union above 0.5), the run's
+  labels find 8 of sequence 01's 10 nuclei and all 4 of 02's.  With a 10 um diameter (the form's default) the counts
+  are 12 and 9, and 10 and 4 of the truth's nuclei are matched.  Tracking is on, with
   the challenge's 9.5 minute time step.
 * **tubhiswt**: c0 is transmitted light (a bright, structured background) and is the form's Phase channel; c1 is the
   fluorescence (dark background), diffuse over the embryo, with one compact bright body, the polar body.  Judged by

@@ -491,7 +491,8 @@ def add_detected_channels(spec: dict, listed: list[str] | None = None) -> tuple[
     because the pipeline writes each channel's columns under its lower-cased
     name and two spellings of one channel would write the same columns. The
     segmentation channel is never added to the fluorescent list, except under a
-    label-free method, where the phase channel it segments is quantified too.
+    label-free method, where the phase channel it segments is quantified too;
+    when the form lists it, it is kept like every other listed channel.
     A channel added this way is quantified only: it is given no smFISH or Phase
     role, which stay the form's to assign.
 
@@ -535,8 +536,10 @@ def add_detected_channels(spec: dict, listed: list[str] | None = None) -> tuple[
     current = [str(t).strip() for t in (opts.get("fluor_tokens") or [])]
     base = [str(t).strip() for t in (current if listed is None else listed)]
     merged: dict[str, str] = {}
+    # The listed channels are kept whole, the segmentation channel among them when the form lists it for
+    # quantifying: this option adds, it never removes.  Only what it adds skips the segmentation channel.
     for token in base:
-        if token and token.lower() not in skip:
+        if token:
             merged.setdefault(token.lower(), token)
     before = len(merged)
     # What full detection put in the list counts as found in the input too,

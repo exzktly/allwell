@@ -11050,8 +11050,10 @@ listed)`: the filenames are split with the schema and separator the run will use
 the result is the listed channels in their order, then whatever detection put in
 the list, then every other carried channel in first-seen order — compared
 case-insensitively because the pipeline writes each channel's columns under its
-lower-cased name, and never including the segmentation channel except under a
-label-free method. A listed channel the files lack is kept: the option only adds.
+lower-cased name, and never adding the segmentation channel except under a
+label-free method. A listed channel is kept, the segmentation channel among them
+when the form lists it for quantifying, and so is one the files lack: the option
+only adds.
 A schema with no `channel` field, or an input from which no channel can be read,
 raises `DetectionError` rather than running the listed channels as if the input
 had been checked, and the merged list is held against `channel_option_errors`.
@@ -23612,7 +23614,10 @@ sidecar (`tests/test_only_wells_handoff.py`).
 `settings_source` (`DatasetsTab._open_in_analyze` → `AllWellApp._open_dataset_in_analyze` →
 `_announce_analyze_handoff`), a phrase such as `the sample “CHO nuclei”`, and the message reads "settings filled
 from …" instead. With no settings applied it says they were not loaded, whatever source was named
-(`tests/test_handoff_settings_source.py`). The Z volume method and scale of an applied setting reach the form
+(`tests/test_handoff_settings_source.py`). Settings with a source also untick both run-time detection boxes (*Detect schema & channels at
+run time* and *Also add channels found in the input at run time*): those settings name the schema and every channel,
+and either box, left ticked from earlier work, would replace them when Run is pressed or refuse the run
+(`tests/test_demo_presets.py`). The Z volume method and scale of an applied setting reach the form
 only when the input folder's scan answers (`_z_reapply_restore`), so a reader of the form waits for it.
 
 **A remote run needs telling twice.** The flag on the remote command line is not

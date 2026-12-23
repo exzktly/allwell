@@ -42,7 +42,7 @@ from pathlib import Path
 import pytest
 
 from tests._layout_checks import Finding
-from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SIDE_STOP, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND, STRIP_STOP
+from tests._page_tour import OVER, PLANE_STOP, SAMPLE_STATES_STOP, SHEET_PAGES_SCREEN, SIDE_STOP, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND, STRIP_STOP
 from tests._page_datasets import DATASETS, TRACKED_KINDS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
@@ -239,6 +239,7 @@ def test_the_tour_reaches_every_page_the_screen_offers(rendered):
             assert page + SIDE_STOP in result, f"{kind} on {screen}: the tour never drew {page}'s side views"
     if kind == "mini":
         assert any(p.startswith("datasets/") for p in result) and any(p.startswith("analyze/") for p in result)
+        assert SAMPLE_STATES_STOP in result, f"{kind} on {screen}: the tour never showed Sample Data's working states"
     if screen == SHEET_PAGES_SCREEN:
         # Every top-level page whose Controls sheet opened had its other tabs or the pages behind its rows opened too,
         # unless its sheet has none (each with its reason in ``_page_tour.SHEETS_WITH_NOTHING_BEHIND``).

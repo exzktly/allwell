@@ -19,13 +19,15 @@ from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
 from widgets.lut_cmaps import resolve_channel_tint
-from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, display_window, normalise, outline, volume_site
+from review.data.cell_crop import NO_CENTRE_PIXELS_NOTE, bbox_for, display_window, normalise, outline, volume_site
 from review.data.frame_load import field_label, load_frame_array, load_mask_array, plane_view
 from review.data.mask_source import edit_frame_mask
 from review.data.volume_mask import is_volume
 from review.domain.z_view import ZView
 
 _logger = logging.getLogger("review")
+
+_CROP_PAD_PX = 18
 
 
 def _bbox_for(mask_arr, nucleus_id: int, pad: int) -> tuple | None:
@@ -47,8 +49,7 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
                      use_tophat: bool = False,
                      scan_misses: set | None = None,
                      extents: dict | None = None,
-                     frame_notes: dict | None = None,
-                     page_cells: dict | None = None) -> np.ndarray | None:
+                     frame_notes: dict | None = None) -> np.ndarray | None:
     """Multi-channel composite RGB (uint8) of one cell, or None if unrenderable.
 
     *cache* is a per-page dict so each FOV's mask + channel arrays load once.
@@ -69,9 +70,6 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     absent well/channel. Measured over ten cells against one absent channel:
     ten walks without it, one with, each walk emitting its own log line. The
     pixels are identical either way -- this is wall-clock and log noise.
-
-    *page_cells* maps ``(well, tp_token, fov)`` to the nucleus ids the page cuts from that field (see :func:`page_cells_of`): a
-    whole-volume field's table copies a label crop for those cells only.
     """
     lut_by_channel = lut_by_channel or {}
     tint_by_channel = tint_by_channel or {}
@@ -83,8 +81,7 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     # (``cell_crop.volume_plane_for``, the rule the Scatter popup uses too), and the outline is the cell's slice on it.
     site = None
     if is_volume(ctx):
-        want = (page_cells or {}).get((desc.well, str(desc.tp_token), str(desc.fov)), ())
-        site, why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid, want=want)
+        site, why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid)
         if site is None:
             if frame_notes is not None:
                 frame_notes[(desc.well, str(desc.tp_token), str(desc.fov))] = why     # the loader reports it as it does a missing plane
@@ -107,7 +104,7 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
             return None
         # The cell's outline and crop box follow the saved mask corrections (``review.data.mask_source``).
         mask_full = np.asarray(edit_frame_mask(ctx, desc.well, desc.fov, desc.tp_token, mask_full))
-        box = _bbox_for(mask_full, nid, CELL_PAD_PX)
+        box = _bbox_for(mask_full, nid, _CROP_PAD_PX)
         if box is None:
             return None
         shape, mask_crop = mask_full.shape[:2], mask_full[box[0]:box[2], box[1]:box[3]]
@@ -144,19 +141,6 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     return out
 
 
-def page_cells_of(descriptors: list[CellDescriptor]) -> dict[tuple[str, str, str], frozenset[int]]:
-    """``{(well, tp_token, fov): the nucleus ids of that field}`` for a page of descriptors: what :func:`compose_cell_rgb` is
-    told so a field's table copies a label crop for the page's own cells."""
-    out: dict[tuple[str, str, str], set[int]] = {}
-    for desc in descriptors:
-        try:
-            nid = int(float(desc.nucleus_id))
-        except (TypeError, ValueError):
-            continue
-        out.setdefault((desc.well, str(desc.tp_token), str(desc.fov)), set()).add(nid)
-    return {key: frozenset(ids) for key, ids in out.items()}
-
-
 def centre_plane_token(ctx, desc: CellDescriptor, channels: list[str], cache: dict) -> str:
     """The identity token of a whole-volume tile, ``Z:center 6/11`` (§6.16): the plane the cell is centred on
     (:func:`review.data.cell_crop.volume_site`, found already for the tile and kept in *cache*), numbered and counted as the
@@ -168,7 +152,7 @@ def centre_plane_token(ctx, desc: CellDescriptor, channels: list[str], cache: di
         nid = int(float(desc.nucleus_id))
     except (TypeError, ValueError):
         return ""
-    site, _why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid, crop=False)
+    site, _why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid)
     if site is None:
         return ""
     lower = str(channels[0]).strip().lower()
@@ -187,7 +171,7 @@ def centre_plane_note(ctx, desc: CellDescriptor, cache: dict) -> str:
         nid = int(float(desc.nucleus_id))
     except (TypeError, ValueError):
         return ""
-    site, _why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid, crop=False)
+    site, _why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid)
     return "" if site is None or site.centred else NO_CENTRE_PIXELS_NOTE
 
 
@@ -243,7 +227,6 @@ class CellImageLoader(QObject):
             unshown: dict[str, int] = {}  # sentence -> tiles left blank for it
             extents: dict = {}            # each channel's pixel extent over the page, for the Brightness slider
             n = 0
-            page_cells = page_cells_of(descriptors)
             for offset, desc in enumerate(descriptors):
                 # A newer page (or a dataset swap that bumped the gen) has
                 # superseded this run — stop compositing immediately instead
@@ -256,7 +239,7 @@ class CellImageLoader(QObject):
                                            show_boundaries, cache, lut_map,
                                            tint_map, use_tophat,
                                            scan_misses=scan_misses, extents=extents,
-                                           frame_notes=frame_notes, page_cells=page_cells)
+                                           frame_notes=frame_notes)
                     z_token = "" if rgb is None else centre_plane_token(self._ctx, desc, channels, cache)
                     z_note = "" if rgb is None else centre_plane_note(self._ctx, desc, cache)
                 except Exception:

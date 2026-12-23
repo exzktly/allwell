@@ -214,7 +214,7 @@ def test_compose_widens_the_page_s_extent_to_each_channel_s_crop(monkeypatch):
     frame[3:6, 3:6] = [[5, 6, 7], [8, 9, 10], [11, 12, 40]]
     mask = np.zeros((10, 10), dtype=np.int32)
     mask[3:6, 3:6] = 7
-    monkeypatch.setattr(w, "CELL_PAD_PX", 0)
+    monkeypatch.setattr(w, "_CROP_PAD_PX", 0)
     monkeypatch.setattr(w, "load_frame_array", lambda *_a, **_k: frame)
     monkeypatch.setattr(w, "load_mask_array", lambda *_a, **_k: mask)
     desc = CellDescriptor(well="A1", fov="1", tp_token="1", timepoint_h=0.0, filename="f", nucleus_id="7",

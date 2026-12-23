@@ -245,7 +245,8 @@ def test_the_pdf_cover_prints_the_provenance(tmp_path, drawn_text):
     cover = _cover(_history(tmp_path), [early, late],
                    {"early": ("drawn", ""), "late": ("drawn", "")})
     out = tmp_path / "r.pdf"
-    assert build_saved_plots_report([early, late], lambda r: None, out, cover=cover) == 2
+    built = build_saved_plots_report([early, late], lambda r: None, out, cover=cover)
+    assert [p.id for p in built.plots] == ["early", "late"]
     assert out.read_bytes()[:5] == b"%PDF-"
 
     cover_pages, plot_pages = drawn_text[:-2], drawn_text[-2:]

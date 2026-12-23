@@ -154,13 +154,16 @@ def split_metric_col(col: str) -> tuple[str, str, str] | None:
 # because the bar / line / heat-map data path filters cells by an ON cutoff —
 # ThreshFracOn for the intensity metrics, ThreshCountOn for the spot counts. A
 # cell is "on" when its value exceeds whichever applies, so the generic "above
-# threshold" wording is accurate for every metric. These helpers keep the ``metric_key``
-# param for API stability and in case a future metric needs distinct phrasing.
+# threshold" wording is accurate wherever a cutoff applies. Where none does (a
+# shape, a spot count at its starting cutoff, a channel whose cutoff nobody set)
+# the mean is of every included cell and the qualifier is left out:
+# ``core.threshold_note.cut_applies`` answers that for a column. The other helpers
+# keep the ``metric_key`` param in case a future metric needs distinct phrasing.
 
 
-def threshold_qualifier(metric_key: str) -> str:
-    """Suffix for the mean-axis title (' (above threshold)')."""
-    return " (above threshold)"
+def threshold_qualifier(applies: bool) -> str:
+    """Suffix for the mean-axis title: ``" (above threshold)"`` when a cutoff *applies* to the column drawn, else ``""``."""
+    return " (above threshold)" if applies else ""
 
 
 def fraction_title(metric_key: str) -> str:

@@ -634,11 +634,11 @@ def draw_beeswarm(
     ax_frac.set_ylabel("Fraction", fontsize=theme.PlotType.small, labelpad=5)
     from review.data.metric_labels import (
         METRIC_KEY_TO_LABEL as _MLB,
-        threshold_qualifier, fraction_title,
+        fraction_title,
     )
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
-    _thr_q = threshold_qualifier(ctx.state.channel.active_metric)
+    _thr_q = _threshold_words(ctx)
     _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar") if cell_scale else ""
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
@@ -1251,13 +1251,13 @@ def draw_grouped_bar_mode(
     _ch = ctx.state.channel.active_channel.upper()
     from review.data.metric_labels import (
         METRIC_KEY_TO_LABEL as _MLB,
-        threshold_qualifier, fraction_title,
+        fraction_title,
         events_per_fov_title, events_total_title,
     )
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
-    _thr_q = threshold_qualifier(_metric_key)
+    _thr_q = _threshold_words(ctx)
     _fc_suffix = (_fc.fold_change_suffix_for(ctx, "bar")
                   + _rel_suffix(ctx))
     _tp_suffix = timepoint_title(target_ts, tp_str)
@@ -1387,6 +1387,14 @@ def _style_bar_figure(ctx) -> None:
         apply_export_style_to_current(ctx, fig, canvas)
 
 
+def _threshold_words(ctx) -> str:
+    """The mean panel's " (above threshold)", only while a cutoff applies to the active column."""
+    from review.core.threshold_note import cut_applies
+    from review.data.metric_labels import threshold_qualifier
+
+    return threshold_qualifier(cut_applies(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel))
+
+
 def redraw_bars(ctx) -> None:
     """Top-level bar plot redraw (drives the Bar Plots tab)."""
     if plots_held(ctx):  # a load draws the visible tab once, at its end (core/plot_hold.py)
@@ -1425,13 +1433,13 @@ def redraw_bars(ctx) -> None:
     _ch = ctx.state.channel.active_channel.upper()
     from review.data.metric_labels import (
         METRIC_KEY_TO_LABEL as _MLB,
-        threshold_qualifier, fraction_title,
+        fraction_title,
         events_per_fov_title, events_total_title,
     )
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
-    _thr_q = threshold_qualifier(_metric_key)
+    _thr_q = _threshold_words(ctx)
     _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar")
     apply_ax_style(ax_mean,
                    f"{_ch} {_metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}",

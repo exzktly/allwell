@@ -9,8 +9,6 @@ gallery thumbnail.
 
 from __future__ import annotations
 
-from review.data.metric_labels import spread_label
-
 import logging
 from typing import Any
 
@@ -19,8 +17,9 @@ from review.core.channel_state_controller import (
     seg_channel_token_of,
 )
 from review.core.lazy import lazy_names
-from review.domain.gating_state import CUTOFF_BANKS
 from review.persistence import view_state
+
+from . import _describe
 
 logger = logging.getLogger(__name__)
 
@@ -257,7 +256,8 @@ def _fc_summary(fc: dict) -> str:
 
 
 def build_summary(tab: str, params: dict, thresholds: dict) -> str:
-    """A compact, human-readable description of the saved plot's settings."""
+    """A compact, human-readable description of what the saved plot shows: only the settings its figure used
+    (``_describe``), in the interface's own words."""
     lines: list[str] = [f"Tab: {tab}"]
 
     # Where the figure came from, when it was not the tab it names. A Batch
@@ -278,46 +278,28 @@ def build_summary(tab: str, params: dict, thresholds: dict) -> str:
         lines.append("Restore re-applies the group, not Batch Export's own "
                      "layout options.")
 
-    wells = params.get("selected_wells") or []
-    if wells:
-        shown = ", ".join(str(w) for w in wells[:8])
-        more = f" (+{len(wells) - 8})" if len(wells) > 8 else ""
-        lines.append(f"Wells ({len(wells)}): {shown}{more}")
-
-    ch = params.get("active_channel") or "?"
-    metric = params.get("active_metric") or "?"
-    lines.append(f"Channel · metric: {ch} · {metric}")
+    figure = _describe.read(tab, params)
+    if figure.samples:
+        lines += _describe.samples_lines(params)
+    measured = [_describe.measure_words(channel, metric) for channel, metric in dict.fromkeys(figure.measures)]
+    if len(measured) == 1 and measured[0]:
+        lines.append(f"Measurement: {measured[0]}")
+    lines += figure.lines
 
     z_line = params.get("z_measured_on")
     if z_line:
         lines.append(str(z_line))
-
     fc = params.get("fold_change") or {}
-    lines.append(f"Fold change: {_fc_summary(fc)}")
-
-    if params.get("use_sem") is not None:
-        band = spread_label(params.get("use_sem"))
+    if figure.fold_change and (fc.get("vs_control_on") or fc.get("vs_t0_on")):
+        lines.append(f"Fold change: {_fc_summary(fc)}")
+    if figure.band:
         fov = " · per-FOV" if params.get("use_fov_replicates") else ""
-        lines.append(f"Error band: {band}{fov}")
-
+        lines.append(f"Error band: {figure.band}{fov}")
     stats_cfg = params.get("stats")
-    if isinstance(stats_cfg, dict):
+    if figure.brackets and isinstance(stats_cfg, dict):
         unit = "per-FOV (FOV mode)" if stats_cfg.get("use_fov") else "per-well"
         lines.append(f"Stats replicates: {unit}")
-
-    tab_combos = (params.get("tabs") or {}).get(tab) or {}
-    if tab_combos:
-        pretty = ", ".join(f"{k}={v}" for k, v in tab_combos.items())
-        lines.append(f"Settings: {pretty}")
-
-    fg = thresholds.get("fluor_gates") or {}
-    if fg:
-        g = fg.get(ch)
-        if g is not None:
-            lines.append(f"FluorGating[{ch}]: {g:g}")
-    for bank in CUTOFF_BANKS:
-        value = (thresholds.get(bank.values_attr) or {}).get(ch)
-        if value is not None:
-            lines.append(f"{bank.label}[{ch}]: {value:g}")
+    if figure.gated:
+        lines += _describe.cutoff_lines(figure.measures, thresholds)
 
     return "\n".join(lines)

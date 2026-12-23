@@ -1,15 +1,16 @@
 """Assemble a multi-page PDF report from saved plots.
 
-Pure builder (no Qt, no app) so it's unit-testable: each saved plot becomes one
-full-page figure — its captured high-res snapshot embedded large, with a header
-(title · originating tab · timestamp) and the parameters that produced it as a
-caption — preceded by a cover page. Uses matplotlib's ``PdfPages`` (no extra
-deps); vector text over the embedded raster image.
+Pure builder (no Qt, no app) so it's unit-testable: each saved plot gets a page,
+or as many as its picture needs to stay readable (``_pages``) — its captured
+high-res snapshot, under its title and above the settings that produced it —
+preceded by a cover page. Uses matplotlib's ``PdfPages`` (no extra deps);
+vector text around the embedded raster image.
 """
 
 from __future__ import annotations
 
 import textwrap
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable, Iterable
@@ -17,23 +18,31 @@ from collections.abc import Callable, Iterable
 from ui import theme
 from widgets.rc_lock import rc_overrides
 
+from ._pages import PageWords, ReportedPlot, draw_plot, read_picture, wrapped
+from .state import undrawn_note
+
 # Letter page in inches.
 _PAGE_W, _PAGE_H = 8.5, 11.0
 _MARGIN = 0.6
 
+#: The report's heading when it is given none, and what every report's file says made it (:func:`is_a_saved_plots_report`).
+REPORT_TITLE = "Saved Plots Report"
+REPORT_CREATOR = "AllWell"
 
-def _cover_page(pdf, *, dataset_name: str, count: int) -> None:
+
+def _cover_page(pdf, *, title: str, dataset_name: str, count: int) -> None:
     from matplotlib.figure import Figure
 
     fig = Figure(figsize=(_PAGE_W, _PAGE_H), facecolor=theme.CPub.bg)
-    fig.text(0.5, 0.70, "Saved Plots Report", ha="center", va="center",
+    lines = wrapped(title, (_PAGE_W - 2 * _MARGIN) * 72, theme.ReportType.cover, bold=True)
+    fig.text(0.5, 0.60, "\n".join(lines), ha="center", va="bottom", parse_math=False,
              fontsize=theme.ReportType.cover, fontweight="bold", color=theme.CPub.text)
     sub = []
     if dataset_name:
-        sub.append(f"Dataset: {dataset_name}")
+        sub += wrapped(f"Dataset: {dataset_name}", (_PAGE_W - 2 * _MARGIN) * 72, theme.ReportType.subtitle)
     sub.append(f"{count} saved plot{'' if count == 1 else 's'}")
     sub.append("Generated " + datetime.now().strftime("%Y-%m-%d %H:%M"))
-    fig.text(0.5, 0.55, "\n".join(sub), ha="center", va="top", fontsize=theme.ReportType.subtitle,
+    fig.text(0.5, 0.55, "\n".join(sub), ha="center", va="top", parse_math=False, fontsize=theme.ReportType.subtitle,
              color=theme.CPub.text, linespacing=1.6)
     with rc_overrides():
         pdf.savefig(fig)
@@ -155,65 +164,33 @@ def _rich_cover(pdf, cover, *, count: int) -> None:
     flow.close()
 
 
-def _plot_page(pdf, rec, *, image_path: Path | None, summary: str,
-               since_saved: str = "") -> None:
-    import matplotlib.image as mpimg
-    from matplotlib.figure import Figure
+@dataclass(frozen=True)
+class BuiltReport:
+    """The PDF as written: its heading, how many pages it has, and each plot in order."""
 
-    fig = Figure(figsize=(_PAGE_W, _PAGE_H), facecolor=theme.CPub.bg)
+    title: str
+    pages: int
+    plots: tuple[ReportedPlot, ...]
 
-    # Header: title (left) + tab badge (right), then timestamp.
+    def not_drawn(self) -> list[ReportedPlot]:
+        return [plot for plot in self.plots if plot.reason]
+
+
+def _write_plot(pdf, rec, *, image_path, svg_path, caption: str, since_saved: str) -> ReportedPlot:
+    """One record's pages, starting at the PDF's next page."""
     title = getattr(rec, "title", "") or getattr(rec, "tab", "") or "Saved plot"
-    fig.text(_MARGIN / _PAGE_W, 0.955, title, ha="left", va="top",
-             fontsize=theme.ReportType.heading, fontweight="bold", color=theme.CPub.text)
     tab = getattr(rec, "tab", "") or ""
-    if tab:
-        fig.text(1 - _MARGIN / _PAGE_W, 0.955, tab, ha="right", va="top",
-                 fontsize=theme.PlotType.title, color=theme.CPub.text_muted)
-    created = getattr(rec, "created_at", "") or ""
-    if created:
-        fig.text(_MARGIN / _PAGE_W, 0.930, created.replace("T", "  "),
-                 ha="left", va="top", fontsize=theme.PlotType.body, color=theme.CPub.text_muted)
-
-    # What changed after the plot was saved, under the header: this page was
-    # redrawn from the dataset as it is now, which may not be what was saved.
-    img_top = 0.90
-    if since_saved:
-        lines = textwrap.wrap(since_saved, 110)
-        fig.text(_MARGIN / _PAGE_W, 0.912, "\n".join(lines), ha="left", va="top",
-                 fontsize=theme.PlotType.small, fontweight="bold", color=theme.CPub.text,
-                 linespacing=1.35)
-        img_top = 0.905 - 0.0145 * len(lines)
-
-    # Caption block height scales with the summary's line count.
-    n_lines = (summary.count("\n") + 1) if summary else 0
-    cap_h = min(0.28, 0.03 + 0.022 * n_lines) if n_lines else 0.0
-
-    # Image axis fills the page between the header and the caption.
-    img_bottom = _MARGIN / _PAGE_H + cap_h
-    ax = fig.add_axes([_MARGIN / _PAGE_W, img_bottom,
-                       1 - 2 * _MARGIN / _PAGE_W, img_top - img_bottom])
-    ax.axis("off")
-    drawn = False
-    if image_path is not None and Path(image_path).exists():
-        try:
-            ax.imshow(mpimg.imread(str(image_path)))
-            drawn = True
-        except Exception:
-            drawn = False
-    if not drawn:
-        from .state import undrawn_note
-        ax.text(0.5, 0.5, undrawn_note(rec) or "(image unavailable)",
-                ha="center", va="center", wrap=True,
-                fontsize=theme.PlotType.title, color=theme.CPub.text_faint, transform=ax.transAxes)
-
-    if summary:
-        fig.text(_MARGIN / _PAGE_W, _MARGIN / _PAGE_H + cap_h - 0.012, summary,
-                 ha="left", va="top", fontsize=theme.PlotType.small, family="monospace",
-                 color=theme.CPub.text, linespacing=1.4)
-
-    with rc_overrides():
-        pdf.savefig(fig)
+    created = (getattr(rec, "created_at", "") or "").replace("T", " ")
+    words = PageWords(title, " · ".join(part for part in (tab, f"saved {created}" if created else "") if part), caption,
+                      [since_saved] if since_saved else [])
+    picture, reason = read_picture(image_path, svg_path)
+    if picture is None:
+        # A plot copied from another dataset has no picture by design, and says so in the words every surface uses.
+        reason = undrawn_note(rec) or reason
+    first = pdf.get_pagecount() + 1
+    count, smallest = draw_plot(pdf, words, picture, reason)
+    return ReportedPlot(str(getattr(rec, "id", "")), title, tab, caption, tuple(range(first, first + count)),
+                        reason if picture is None else "", smallest)
 
 
 def build_saved_plots_report(
@@ -223,12 +200,15 @@ def build_saved_plots_report(
     *,
     dataset_name: str = "",
     summary_for: Callable[[object], str] | None = None,
+    vector_path_for: Callable[[object], Path | None] | None = None,
+    title: str = "",
     cover=None,
-) -> int:
-    """Write a multi-page PDF report to *out_path*. Returns the number of plot
-    pages written (excludes the cover). Raises on I/O errors.
+) -> BuiltReport:
+    """Write a multi-page PDF report to *out_path*: a cover, then each record on its own page or pages, laid out so its
+    text stays readable (``_pages``). Returns where each plot went and why any has no picture. Raises on I/O errors.
 
-    *cover*, a :class:`~._cover.ReportCover`, replaces the one-line title page
+    *vector_path_for* gives a record's vector twin, which says how small the figure's text is. *title* replaces the
+    cover's heading. *cover*, a :class:`~._cover.ReportCover`, replaces the one-line title page
     with the dataset's provenance, settings and completeness, and puts each
     plot's "changed since saved" sentence on its page. The headless report
     passes one; the gallery's own Export menu does not.
@@ -237,18 +217,22 @@ def build_saved_plots_report(
 
     recs = list(records)
     summary_for = summary_for or (lambda r: getattr(r, "summary", "") or "")
+    vector_path_for = vector_path_for or (lambda r: None)
+    title = title.strip() or REPORT_TITLE
 
-    with PdfPages(str(out_path), metadata={
-        "Title": "Saved Plots Report",
-        "Creator": "AllWell",
-    }) as pdf:
+    with PdfPages(str(out_path), metadata={"Title": title, "Creator": REPORT_CREATOR}) as pdf:
         if cover is None:
-            _cover_page(pdf, dataset_name=dataset_name, count=len(recs))
+            _cover_page(pdf, title=title, dataset_name=dataset_name, count=len(recs))
         else:
             _rich_cover(pdf, cover, count=len(recs))
         since = getattr(cover, "since_saved", None) or {}
-        for rec in recs:
-            _plot_page(pdf, rec, image_path=image_path_for(rec),
-                       summary=summary_for(rec),
-                       since_saved=since.get(getattr(rec, "id", ""), ""))
-    return len(recs)
+        plots = tuple(_write_plot(pdf, rec, image_path=image_path_for(rec), svg_path=vector_path_for(rec),
+                                  caption=summary_for(rec), since_saved=since.get(getattr(rec, "id", ""), ""))
+                      for rec in recs)
+        return BuiltReport(title, pdf.get_pagecount(), plots)
+
+
+def is_a_saved_plots_report(path: str | Path) -> bool:
+    """Whether the PDF at *path* is one :func:`build_saved_plots_report` wrote, read from what it says made it."""
+    data = Path(path).read_bytes()
+    return data.startswith(b"%PDF-") and f"/Creator ({REPORT_CREATOR})".encode() in data

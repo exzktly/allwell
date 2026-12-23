@@ -1049,7 +1049,8 @@ def redraw_line_plots(
     _ch = ctx.state.channel.active_channel.upper()
     _fc_suffix = _fc.fold_change_suffix_for(ctx, "line")
     from review.data.metric_labels import threshold_qualifier, fraction_title, events_per_fov_title, events_total_title
-    _thr_q = threshold_qualifier(ctx.state.channel.active_metric)
+    from review.core.threshold_note import cut_applies
+    _thr_q = threshold_qualifier(cut_applies(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel))
     apply_ax_style(ax_mean, f"{_ch} {metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}", metric_label + _fc_suffix)
     apply_ax_style(ax_frac, f"{fraction_title(ctx.state.channel.active_metric)}{_fc_suffix}", "Fraction" + _fc_suffix)
     _fov_active = ctx.state.plot.use_fov_replicates

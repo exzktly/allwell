@@ -257,7 +257,7 @@ def _write_pdf(ctx, drawn, manifest: Manifest, out_dir: Path, cover=None) -> Non
         "saved_plots.report_pdf", [rec for rec, _p in drawn],
         lambda r: paths.get(id(r)), out_dir / "report.pdf",
         dataset_name=Path(manifest.dataset).name,
-        summary_for=lambda r: r.summary, cover=cover, default=None)
+        vector_path_for=lambda r: paths[id(r)].with_suffix(".svg"), cover=cover, default=None)
     if built is not None:
         manifest.pdf = "report.pdf"
 

@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.lazy import lazy as _lazy
+from review.core.threshold_note import cut_applies
 from widgets.form_grid import FormGrid
 from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
@@ -548,8 +549,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
         parts = [grp.name, _measurement_title(
             data, channel=channel, metric_label=metric_label,
-            metric_key=metric_key, draws_fraction=draws_fraction,
-            use_sem=use_sem)]
+            draws_fraction=draws_fraction, use_sem=use_sem,
+            above_threshold=cut_applies(self._ctx, self._export_val_col_for("_response_channel_cb")))]
         # The same clause the tab's title carries, from the same helper — an
         # exported figure that named a different hour from the tab it came from
         # would be the disagreement this correction exists to remove.

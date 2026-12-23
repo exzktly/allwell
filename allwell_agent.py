@@ -272,6 +272,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "job_status": _job_status,
     "stop_job": _stop_job,
     "read_plate_map": "agent.read_plate_map",
+    "export_report": "agent.export_report",
     "shutdown": Worker.shutdown,
 }
 

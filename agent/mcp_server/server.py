@@ -31,7 +31,8 @@ from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. start_conversion
-writes files, and only after the person has approved it in their own client. No tool writes over raw image files.
+writes files, and only after the person has approved it in their own client. export_report writes one PDF of the saved
+plots, and asks the person before it replaces an earlier one. No tool writes over raw image files.
 
 To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
 elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
@@ -88,6 +89,12 @@ class Approval(BaseModel):
     """What the person fills in when asked."""
 
     convert: bool = Field(description="Yes, convert these files.")
+
+
+class ReplaceReport(BaseModel):
+    """What the person fills in when asked."""
+
+    replace: bool = Field(description="Yes, write over this report.")
 
 
 class Answer(BaseModel):
@@ -176,6 +183,20 @@ def approval_question(plan: dict) -> str:
         lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
     lines += [f"Note: {text}" for text in plan["warnings"]]
     lines += ["", "The CZI files themselves are not changed."]
+    return _one_line_each(lines)
+
+
+def replace_question(plan: dict) -> str:
+    """What the person reads before an earlier report is written over. Like the other, it says only what cannot move."""
+    there, plots = plan["would_replace"], plan["plots"]
+    return _one_line_each([
+        "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
+        f"Written: {there['written_at']} ({_size(there['bytes'])})",
+        f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}", "",
+        "The dataset and its saved plots are not changed."])
+
+
+def _one_line_each(lines: list[str]) -> str:
     return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
 
 
@@ -452,6 +473,44 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         question: ask the person rather than choose.
         """
         return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark))
+
+    async def ask_before_replacing(ctx: Context, destination: str, plots: list[str], title: str,
+                                   replace: bool) -> Elicit[ReplaceReport] | None:
+        if not replace:
+            return None
+        if not can_ask(ctx):
+            raise ToolError("Nothing was written. Replacing an earlier report needs the person's approval, and this client "
+                            "has no way to ask them (it does not support MCP elicitation). Write the report under a new "
+                            "name instead.")
+        plan = await ask("export_report", destination=destination, plots=plots, title=title, replace=True)
+        return Elicit(replace_question(plan), ReplaceReport) if plan["would_replace"] else None
+
+    async def export_report(
+        destination: Annotated[str, Field(description="The absolute path of the PDF file to write, ending in .pdf, in a "
+                                                      "folder that exists and holds no raw images.")],
+        plots: Annotated[list[str], Field(description="Ids from saved_plots in open_dataset's answer, in the order they "
+                                                      "should appear. Empty means all of them.")] = [],
+        title: Annotated[str, Field(description="The report's heading. Empty gives \"Saved Plots Report\".")] = "",
+        replace: Annotated[bool, Field(description="Write over an earlier All-Well report at this path. The person is "
+                                                   "asked first. No other file is ever written over.")] = False,
+        *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Write the open dataset's saved plots to one PDF: a cover, then each plot with its title and settings.
+
+        The plots are those saved in All-Well, as they looked when they were saved. The answer gives each plot's pages,
+        title and caption. If all_drawn is false, tell the person which plots not_drawn names and why; each has a page
+        saying so. The dataset and its saved plots are not changed. Needs an open dataset.
+        """
+        # Without a question there is nothing the person agreed to lose, so whatever is there by now stays.
+        agreed = isinstance(approval, AcceptedElicitation) and approval.data is not None
+        if not isinstance(approval, AcceptedElicitation) or agreed and not approval.data.replace:
+            raise ToolError("Nothing was written: the person did not approve replacing the earlier report. Ask them what "
+                            "they want before you try again.")
+        return said(await ask("export_report", destination=destination, plots=plots, title=title, replace=agreed,
+                              approved=agreed))
+
+    export_report.__annotations__["approval"] = Annotated[ElicitationResult[ReplaceReport], Resolve(ask_before_replacing)]
+    tool(export_report, STARTS_WRITING)
 
     return tools
 

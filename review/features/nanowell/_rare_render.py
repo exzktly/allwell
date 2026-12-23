@@ -34,6 +34,8 @@ from review.features.nanowell.renderer import (
 MAX_CROPS = 48
 _TITLE_PT = theme.PlotType.small
 _REPORT_PT = 6.5
+#: The smallest text of the page: the app's own floor for a figure's text, under which the PDF report cannot keep it readable.
+_SMALL_PT = theme.PlotType.micro
 _LEADING = 1.45
 
 
@@ -295,17 +297,17 @@ def _label_strata(ax, unit, strata, log_axis: bool, publication: bool, *, cutoff
             _paired(dot, ((pair[0], pair[0]), (pair[1], pair[1])))
         name = unit.treatment if stratum == ALL else _stratum_name(stratum)
         _ink(ax.annotate(name, (x, level), textcoords="offset points", xytext=(6, 0), va="center",
-                         fontsize=_TITLE_PT * 0.75, color=ink, gid=f"rare-ecdf-label:{stratum}"))
+                         fontsize=_SMALL_PT, color=ink, gid=f"rare-ecdf-label:{stratum}"))
     cuts = [c for c in (_cut_x(unit, s, log_axis) for s in strata) if np.isfinite(c)] if cutoff else []
     if cuts:
         # At the foot of the dashed line, clear of the stratum labels, which sit at mid-height.
         _ink(ax.annotate("control cutoff", (max(cuts) if unit.sign > 0 else min(cuts), 0.02), textcoords="offset points",
-                         xytext=(-3, 0), rotation=90, ha="right", va="bottom", fontsize=_TITLE_PT * 0.7, color=ink,
+                         xytext=(-3, 0), rotation=90, ha="right", va="bottom", fontsize=_SMALL_PT, color=ink,
                          gid="rare-cutoff-label"))
 
 
 #: Points a dot's count label takes above the dot: its 6 pt offset and one line of its type, with leading.
-_P_LABEL_PT = 6 + _TITLE_PT * 0.75 * 1.4
+_P_LABEL_PT = 6 + _SMALL_PT * 1.4
 
 
 def _headroom(ax, labelled) -> None:
@@ -342,7 +344,7 @@ def draw_exceedance(ax, unit) -> None:
     ax.scatter(xs[:len(controls)], ctrl_rates, color=muted, zorder=3, gid="rare-exceed-control")
     for x, c in zip(xs, controls):
         _ink(ax.annotate(f"{c.k}/{c.n}", (x, c.rate * 100), textcoords="offset points", xytext=(0, 6), ha="center",
-                         fontsize=_TITLE_PT * 0.7, color=muted, gid="rare-exceed-count"), muted=True)
+                         fontsize=_SMALL_PT, color=muted, gid="rare-exceed-count"), muted=True)
     outline = {mode: plot_tokens(mode)[1] for mode in ("screen", "publication")}
     for i, c in enumerate(treated):
         x, colour = len(controls) + i, _well_colour(c.key)
@@ -351,9 +353,9 @@ def draw_exceedance(ax, unit) -> None:
             gid=f"rare-exceed-treated:{c.key}")
         _paired(dot, ((colour, outline["screen"]), (colour, outline["publication"])))   # (faces, edges) per ground
         _ink(ax.annotate(f"{c.k}/{c.n}", (x, c.rate * 100), textcoords="offset points", xytext=(0, 6), ha="center",
-                         fontsize=_TITLE_PT * 0.75, color=ink, gid="rare-exceed-count"))
+                         fontsize=_SMALL_PT, color=ink, gid="rare-exceed-count"))
     ax.set_xticks(xs, [c.key.split(":", 1)[-1] for c in controls + treated], rotation=60,
-                  fontsize=_TITLE_PT * 0.75)
+                  fontsize=_SMALL_PT)
     ax.set_ylabel("% of the well's nanowells")
     rates = [c.rate * 100 for c in counts if np.isfinite(c.rate)]
     ax.set_ylim(0, max(1.0, max(rates, default=0) * 1.05))       # a share is never negative, and an all-zero plate
@@ -500,7 +502,7 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
                     labelled.append((x, value, label_of(unit, w)))
             else:
                 _ink(ax.annotate(missing, (x, 0), xycoords=("data", "axes fraction"), textcoords="offset points",
-                                 xytext=(0, 3), rotation=90, ha="center", va="bottom", fontsize=_TITLE_PT * 0.7,
+                                 xytext=(0, 3), rotation=90, ha="center", va="bottom", fontsize=_SMALL_PT,
                                  color=ink, gid=f"{gid}-missing:{w.key}"))
             xs.append(x)
             ticks.append(w.key.split(":", 1)[-1])
@@ -511,12 +513,12 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
     # about six characters) is wider than its well's slot, so it stands upright over its dot, a line's height wide;
     # the well names stand upright too rather than slanting into their neighbours.
     slot_pt = ax.get_position().width * ax.figure.get_figwidth() * 72 / max(x - 0.6, 1.0)
-    count_pt = _TITLE_PT * 0.65
+    count_pt = _SMALL_PT
     upright = slot_pt < count_pt * 0.55 * 6 + 2
     for xi, value, text in labelled:
         _ink(ax.annotate(text, (xi, value), textcoords="offset points", xytext=(0, 5), ha="center", va="bottom",
                          rotation=90 if upright else 0, fontsize=count_pt, color=ink, gid=f"{gid}-count"))
-    tick_pt = _TITLE_PT * 0.75
+    tick_pt = _SMALL_PT
     angle, align = (90, "center") if slot_pt < tick_pt * 2.5 else (60, "right")
     ax.set_xticks(xs, ticks, rotation=angle, ha=align, fontsize=tick_pt)
     # The page's style pass flattens x tick labels to the Properties angle unless the renderer records its own: the
@@ -915,7 +917,7 @@ def render_crops(fig, responders, load, *, max_crops: int = MAX_CROPS) -> None:
                          gid=f"rare-crop-missing:{row['well_key']}:{row['nanowell_id']}"), muted=True)
         else:
             ax.imshow(image, cmap="gray", gid=f"rare-crop:{row['well_key']}:{row['nanowell_id']}")
-        _title(ax, title, _TITLE_PT * 0.7)
+        _title(ax, title, _SMALL_PT)
     more = len(responders) - n
     _ink(fig.suptitle(f"Flagged nanowells for manual review ({len(responders)} flagged"
                       + (f"; {more} more not drawn" if more > 0 else "") + ")", fontsize=_TITLE_PT,

@@ -16,7 +16,8 @@ from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
 from review.persistence import view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
-from review.features.saved_plots._report import build_saved_plots_report
+from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
+from review.features.saved_plots._describe import derived_title
 from review.features.saved_plots.collect import build_summary, capture_params
 from review.features.saved_plots.state import (
     SavedPlot, SavedPlotsStore, get_store,
@@ -154,7 +155,7 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
 
     params = dict(params or {})
     thresholds = dict(thresholds or {})
-    title = (title or "").strip() or tab or "Plot"
+    title = (title or "").strip() or derived_title(tab, params) or "Plot"
     pid = _fresh_plot_id(store)
     rec = SavedPlot(
         id=pid,
@@ -800,8 +801,23 @@ def _records_to_export(ctx) -> SavedPlotsStore | None:
     return store
 
 
+def _report_counts(built) -> str:
+    """``3 plots, 5 pages``, and how many of the plots have no picture in it."""
+    count, missing = len(built.plots), len(built.not_drawn())
+    text = f"{count} plot{'' if count == 1 else 's'}, {built.pages} pages"
+    return text + (f"; {missing} could not be drawn, each named on its page" if missing else "")
+
+
+def write_stored_report(ctx, records, out_path, *, title: str = "") -> BuiltReport:
+    """Write *records*' stored pictures to one PDF at *out_path*: the Export menu's report, and an AI agent's."""
+    store = get_store(ctx)
+    return build_saved_plots_report(
+        records, lambda r: store.image_path(ctx, r), out_path, dataset_name=_dataset_name(ctx), title=title,
+        vector_path_for=lambda r: store.vector_path(ctx, r))
+
+
 def export_report_pdf(ctx) -> None:
-    """Export all saved plots as a multi-page PDF report (cover + one page each)."""
+    """Export all saved plots as a multi-page PDF report: a cover, then each plot on a page of its own or several."""
     store = _records_to_export(ctx)
     if store is None:
         return
@@ -814,14 +830,8 @@ def export_report_pdf(ctx) -> None:
             file_filter="PDF document (*.pdf)")
         if not dest:
             return
-        n = build_saved_plots_report(
-            gallery_order(store),
-            lambda r: store.image_path(ctx, r),
-            dest,
-            dataset_name=_dataset_name(ctx),
-            summary_for=lambda r: r.summary,
-        )
-        ctx.notify.set_status(f"Saved Plots report → {Path(dest).name} ({n} plots)")
+        built = write_stored_report(ctx, gallery_order(store), dest)
+        ctx.notify.set_status(f"Saved Plots report → {Path(dest).name} ({_report_counts(built)})")
     except Exception as exc:  # surface to the user
         _logger.debug("saved_plots: report export failed", exc_info=True)
         ctx.notify.set_status(f"Report export failed: {exc}")

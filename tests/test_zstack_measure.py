@@ -356,19 +356,3 @@ def test_closing_the_window_while_a_run_is_going_cancels_it(qtbot, isolated_conf
     assert made.cancelled
     release.set()
     qtbot.waitUntil(lambda: dlg._state.has_result, timeout=5000)
-
-
-def test_a_long_summary_scrolls_inside_the_window_instead_of_growing_it(qtbot, isolated_config, monkeypatch):  # noqa: F811
-    """The user saw the results window run past the screen with no scroll: the summary was a word-wrapped QLabel,
-    and every sentence added to the window's minimum height. It is a scrolling ResultText now."""
-    _manage, dlg = _open_from_manage(qtbot, monkeypatch)
-    dlg.resize(760, 620)
-    dlg.show()
-    qtbot.waitExposed(dlg)
-    before = dlg.minimumSizeHint().height()
-    dlg._summary_lbl.setText("\n".join(f"Measurement sentence number {i}, long enough to wrap at this width "
-                                       "when the window is at its default size." for i in range(80)))
-    qtbot.wait(50)
-    assert dlg.minimumSizeHint().height() - before < 200, (before, dlg.minimumSizeHint().height())
-    assert dlg._summary_lbl.verticalScrollBar().maximum() > 0
-    assert dlg.height() <= 620

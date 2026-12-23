@@ -18,6 +18,7 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import (
     QDialog,
+    QLabel,
     QPlainTextEdit,
     QWidget,
 )
@@ -28,7 +29,6 @@ from services.scheduler_probe import ProbeResult, ProbeRun, summarize
 from ui import dialog_chrome, text_roles
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions
-from widgets.result_text import ResultText
 from widgets.card import Card
 
 
@@ -43,7 +43,7 @@ class SchedulerTestDialog(QDialog):
     def __init__(self, parent: QWidget | None, probe: ProbeRun, host_name: str) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Test scheduler — {host_name}")
-        dialog_chrome.size_within_screen(self, 720, 460)
+        self.resize(720, 460)
         self._probe = probe
         self._started = time.monotonic()
         self._granted = False
@@ -61,9 +61,9 @@ class SchedulerTestDialog(QDialog):
         self._log = QPlainTextEdit(card)
         self._log.setReadOnly(True)
         card.body().addWidget(self._log, 1)
-        # Scrolls rather than grows: a summary of a dozen sentences pushed the window past the screen.
-        self._summary_lbl = ResultText(card)
-        card.body().addWidget(self._summary_lbl, 1)
+        self._summary_lbl = QLabel("", card)
+        self._summary_lbl.setWordWrap(True)
+        card.body().addWidget(self._summary_lbl)
         layout.addWidget(card, 1)
         # reject, not close: shown as a page of the host form, this is a child
         # widget, and closing a child widget ends nothing (``done`` below).

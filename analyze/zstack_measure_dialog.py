@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QLabel,
     QPlainTextEdit,
     QWidget,
 )
@@ -31,7 +32,6 @@ from services.zstack_measure import MEASUREMENTS, MeasureResult, MeasureRun, rep
 from ui import dialog_chrome, text_roles
 from ui.controls.binding import Binder
 from ui.controls.build import render_check_list, render_foot
-from widgets.result_text import ResultText
 from widgets.card import Card
 
 HELP = ("Each measurement answers a question the Z-stack work depends on and that needs this server's GPU. They run "
@@ -57,7 +57,7 @@ class ZStackMeasureDialog(QDialog):
         self._which: list[str] = []
         self._started = 0.0
         self.setWindowTitle(f"Z-stack measurements — {self._host_name}")
-        dialog_chrome.size_within_screen(self, 760, 620)
+        self.resize(760, 620)
 
         self._state = dc.ZMeasureState()
         self._binder = Binder(dc.DialogStore(self._state, "zmeasure", {
@@ -76,9 +76,9 @@ class ZStackMeasureDialog(QDialog):
         self._log = QPlainTextEdit(card)
         self._log.setReadOnly(True)
         card.body().addWidget(self._log, 1)
-        # Scrolls rather than grows: a summary of a dozen sentences pushed the window past the screen.
-        self._summary_lbl = ResultText(card)
-        card.body().addWidget(self._summary_lbl, 1)
+        self._summary_lbl = QLabel("", card)
+        self._summary_lbl.setWordWrap(True)
+        card.body().addWidget(self._summary_lbl)
         layout.addWidget(card, 1)
 
         foot, bound = render_foot(self, [dc.ZMEASURE_COPY, dc.ZMEASURE_SAVE, dc.ZMEASURE_CLOSE, dc.ZMEASURE_RUN],

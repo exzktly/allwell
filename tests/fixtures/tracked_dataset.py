@@ -208,27 +208,6 @@ def _paint_volume(shape: tuple[int, int], depth: int, cells: list[_Cell], index:
     return stack
 
 
-def _frame(shape: tuple[int, int], cells: list[_Cell], index: int, drift_col: int, value, volume: "_Volume | None") -> np.ndarray:
-    """One frame painted with *value(cell)*: the 2-D image, or the volume's stack (the one painter dispatch)."""
-    if volume is None:
-        return _paint(shape, cells, index, drift_col, value)
-    return _paint_volume(shape, volume.depth, cells, index, drift_col, lambda cell, position: value(cell))
-
-
-def _encode(array: np.ndarray, volume: "_Volume | None") -> bytes:
-    """The member's bytes: a 2-D TIFF, or the volume's stack as a run writes it."""
-    return _tif(array) if volume is None else _stack_tif(array, volume)
-
-
-def _raw_image(mask: np.ndarray, i: int, volume: "_Volume | None") -> np.ndarray:
-    """The raw image of timepoint *i* where *mask* (a painted frame) is nonzero; a volume's planes differ by 10 each, so
-    reading the wrong plane changes the array."""
-    image = np.where(mask > 0, 1000 + 100 * i, 100).astype(np.uint16)
-    if volume is not None:
-        image = image + (10 * np.arange(volume.depth, dtype=np.uint16))[:, None, None]
-    return image
-
-
 def _stack_tif(stack: np.ndarray, volume: _Volume) -> bytes:
     """A ``ZYX`` stack as a whole-volume run writes it (``write_stack``), naming the planes it holds."""
     from pipeline.zstack import write_stack
@@ -363,29 +342,22 @@ def _expected_for(
     )
 
 
-def _planes_text(first: float, last: float) -> str:
-    """The Planes column's words for the acquisition indices *first* to *last*, which are voxel means and so may be
-    fractional. Each is rounded half up (``floor(x + 0.5)``) to the plane it lies on, and a plane number is its index plus
-    one (written here by the rule, not imported)."""
-    first_number, last_number = math.floor(first + 0.5) + 1, math.floor(last + 0.5) + 1
-    return f"{first_number}" if first_number == last_number else f"{first_number} to {last_number}"
+def _planes_text(first: int, last: int) -> str:
+    """The Planes column's words for the original indices *first* to *last*: plane numbers are indices plus one."""
+    return f"{first + 1}" if first == last else f"{first + 1} to {last + 1}"
 
 
 def _volume_answers(fov, cells, cell_at, segments, volume, pixel_size_um, volume_cells, volume_tracks) -> None:
     """Each cell's ``z_index`` and ``step_um`` and each track's planes, ``path_um`` and ``net_um``, by plain arithmetic.
 
-    ``z_index`` is the mean over the cell's voxels of their acquisition index: the box is ``Z_HALF`` positions each side of
-    its centre, every position holding the same 25 voxels, so it is the mean of ``plane_indices`` over those positions (the
-    same as the centre position's index on an even cut, and a fraction on an uneven one). A step is the distance to the cell's
+    ``z_index`` is the acquisition index of the cell's centre position. A step is the distance to the cell's
     predecessor (a daughter's first step runs from its mother): in micrometres through ``pixel_size_um`` (rows and
     columns) and ``volume.z_step_um`` (acquisition indices); with no Z step only the rows and columns count (the
     distance stays in XY), and with no pixel size there is no micrometre distance, so ``None``. A track's path is
     the sum of the steps of its cells after the first.
     """
-    def z_of(cell) -> float:
-        z = _zpos(cell.n, cell.index)
-        held = volume.plane_indices[z - Z_HALF : z + Z_HALF + 1]
-        return sum(held) / len(held)
+    def z_of(cell) -> int:
+        return volume.plane_indices[_zpos(cell.n, cell.index)]
 
     def distance(a, b) -> float | None:
         if pixel_size_um is None:
@@ -432,17 +404,28 @@ def _write_out_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, 
             for i in range(len(tokens)):
                 drift_col = 0 if position == 0 else -i
                 # the drift is [0, -i]: raw = corrected - drift = corrected + i
-                label = _frame(shape, cells, i, drift_col, lambda c: c.nucleus, volume)
+                if volume is None:
+                    label = _paint(shape, cells, i, drift_col, lambda c: c.nucleus)
+                else:
+                    label = _paint_volume(shape, volume.depth, cells, i, drift_col, lambda c, z: c.nucleus)
                 if i in present:
                     if altered and i == present[0]:
                         label[(BLOCK - 1, 0) if volume is None else (0, BLOCK - 1, 0)] = 99
                     stem = f"exp_DAPI_{well}_{fov}_{tokens[i]}"
-                    zout.writestr(stem + "_labels.tif", _encode(label, volume))
+                    zout.writestr(stem + "_labels.tif", _tif(label) if volume is None else _stack_tif(label, volume))
                 if with_images:
                     # a failed segmentation still has cells in the image: the gap's image shows the script's nuclei
-                    image = _raw_image(_frame(shape, whole[fov], i, drift_col, lambda c: 1, volume), i, volume)
+                    if volume is None:
+                        shown = _paint(shape, whole[fov], i, drift_col, lambda c: 1)
+                    else:
+                        shown = _paint_volume(shape, volume.depth, whole[fov], i, drift_col, lambda c, z: 1)
                     for channel in ("DAPI", "GFP"):
-                        zout.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}_tophat.tif", _encode(image, volume))
+                        image = np.where(shown > 0, 1000 + 100 * i, 100).astype(np.uint16)
+                        if volume is not None:
+                            # every plane differs, so reading the wrong plane changes the array
+                            image = image + (10 * np.arange(volume.depth, dtype=np.uint16))[:, None, None]
+                        data = _tif(image) if volume is None else _stack_tif(image, volume)
+                        zout.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}_tophat.tif", data)
 
 
 def _write_in_zip(path: Path, well: str, fovs: list[str], whole: dict[str, list[_Cell]], tokens: list[str],
@@ -452,9 +435,16 @@ def _write_in_zip(path: Path, well: str, fovs: list[str], whole: dict[str, list[
         for position, fov in enumerate(fovs):
             for i in range(len(tokens)):
                 drift_col = 0 if position == 0 else -i
-                image = _raw_image(_frame(shape, whole[fov], i, drift_col, lambda c: 1, volume), i, volume)
+                if volume is None:
+                    label = _paint(shape, whole[fov], i, drift_col, lambda c: 1)
+                else:
+                    label = _paint_volume(shape, volume.depth, whole[fov], i, drift_col, lambda c, z: 1)
+                image = np.where(label > 0, 1000 + 100 * i, 100).astype(np.uint16)
+                if volume is not None:
+                    image = image + (10 * np.arange(volume.depth, dtype=np.uint16))[:, None, None]
                 for channel in ("DAPI", "GFP"):
-                    zin.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}.tif", _encode(image, volume))
+                    zin.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}.tif",
+                                 _tif(image) if volume is None else _stack_tif(image, volume))
 
 
 def _volume_of(depth, z_step_um, plane_indices) -> _Volume | None:

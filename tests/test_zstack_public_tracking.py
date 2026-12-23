@@ -41,9 +41,9 @@ import pytest
 import tifffile
 
 from pipeline import tracking as trk
-from pipeline.cli_args import Z_VOLUME_WITH_TRACKING, build_parser, z_options_from_args
 from tests import _ctc_score as ctc
 from tests._public_data import require
+from tests.test_zstack_cli import Refused, _parsed
 from tests.test_zstack_public_cho import _Plate
 
 SHORT_TIMEPOINTS = 5
@@ -100,24 +100,11 @@ def _run_links(out: Path) -> tuple[set[tuple[tuple[int, int], tuple[int, int]]],
     return links, len(frame)
 
 
-class _Refused(Exception):
-    """What ``parser.error`` is replaced with here: the refusal's sentence."""
-
-
-def _refuse(message: str) -> None:
-    raise _Refused(message)
-
-
 def _require_volume_tracking() -> None:
-    """Skip, naming row K4, while the command line refuses a whole-volume run with tracking by exactly
-    ``pipeline.cli_args.Z_VOLUME_WITH_TRACKING``; any other refusal (a flag this test mistyped, a new rule) is re-raised."""
-    args = build_parser().parse_args(["--input_dir", "a", "--output_dir", "b", "--background", "sliding_disk",
-                                      "--z_handling", "volume", "--track", MODE])
+    """Skip, naming row K4, while the command line refuses a whole-volume run with tracking (``pipeline.cli_args``)."""
     try:
-        z_options_from_args(args, _refuse)
-    except _Refused as refusal:
-        if str(refusal) != Z_VOLUME_WITH_TRACKING:
-            raise
+        _parsed("--z_handling", "volume", "--track", MODE)
+    except Refused as refusal:
         pytest.skip(f"row K4 (the linker on 4-D input, gated on measurement M6) is not built: {refusal}")
 
 
@@ -142,7 +129,7 @@ def _measure(n: int, handling: str = HANDLING) -> dict:
     run_links, n_run_cells = _run_links(out)
     scores = ctc.link_scores(tracks, run_links, matches)
     matched = sum(len(m) for m in matches.values())
-    centroid_matched = None if volume else sum(len(m) for m in centroid.values())
+    centroid_matched = sum(len(m) for m in centroid.values())
     result = {
         "timepoints": n, "segmentation": SEGMENTATION, "handling": handling, "mode": MODE, "model": MODEL,
         "trackastra_version": record["provenance"]["trackastra_version"], "weights_hash": record["provenance"]["weights_hash"],
@@ -156,7 +143,7 @@ def _measure(n: int, handling: str = HANDLING) -> dict:
           f"Trackastra {result['trackastra_version']}; link precision is measured only between uniquely matched cells):")
     unit = "voxels" if volume else "pixels"
     print(f"  detection recall, challenge TRA rule (> half of the marker's {unit}): {matched}/{truth_cells} = {result['detection_recall']:.3f}")
-    if not volume:  # the centroid rule has no volume form: not computed, which is None and never 0
+    if not volume:
         print(f"  detection recall, centroid rule (looser): {centroid_matched}/{truth_cells} = {result['detection_recall_centroid_rule']:.3f}")
     print(f"  merged run objects (one object matched by several markers): {scores['n_merged']}; run cells per frame, median: {result['run_cells_per_frame_median']}")
     print(f"  link recall: {scores['n_reproduced']}/{scores['n_truth_links']} = {'n/a' if scores['recall'] is None else format(scores['recall'], '.3f')}")

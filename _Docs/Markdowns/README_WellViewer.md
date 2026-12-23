@@ -10467,7 +10467,9 @@ rather than a single panel.
     the size it prints at. A plot whose picture is missing or blank keeps its page,
     which says why, and the status line counts them.
   - **PowerPoint deck (editable figures)** — a cover slide plus one slide per
-    plot, with each figure **redrawn as PowerPoint shapes**. Click a bar and you
+    plot (a figure far too tall for a slide, the Nanowells Rare responders test
+    for example, continues over several, cut between its sections and titled
+    *(2 of 4)*), with each figure **redrawn as PowerPoint shapes**. Click a bar and you
     select that bar; its fill, its outline and its size are PowerPoint's to
     change. Axis labels, tick labels and titles are real text boxes you can
     retype. The whole figure is grouped, so it moves and resizes as one piece

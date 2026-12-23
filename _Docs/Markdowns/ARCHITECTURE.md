@@ -5464,7 +5464,7 @@ title. `SavedPlot.from_dict` reads both again for a record stored under its tab'
 `Tab: `, so records of earlier versions are described the same way in the gallery, on Home, in the PDF and in the deck. A
 person's title, and a caption written for one figure, are kept.
 
-**PowerPoint (`_deck.py`)** is one *slide* per plot, and the figure on it is not
+**PowerPoint (`_deck.py`)** is one *slide* per plot (several for a figure too tall for one), and the figure on it is not
 a picture — it is PowerPoint shapes. A bar arrives as a rectangle whose fill
 PowerPoint can change, an axis label as a text box that can be retyped, a marker
 as a curve. The whole figure sits in one `grpSp` group, so it moves and scales as
@@ -5472,15 +5472,25 @@ a unit while a double-click still reaches the shapes inside it. That is the poin
 of the format: restyling a figure for a talk or a thesis stops requiring a
 round-trip through All-Well or Illustrator.
 
-Four modules, in the order the data moves through them:
+Six modules, in the order the data moves through them:
 
 | Module | Does |
 | --- | --- |
 | `_svg_shapes.py` | Reads a Matplotlib SVG into a flat, ordered list of `PathShape` / `TextShape` / `ImageShape` in absolute user-space points. Applies the transform stack, inherits styles down the tree, expands `<use>` references into real geometry, splits mathtext back into positioned runs, and clips to rectangular `<clipPath>`s. Not a general SVG reader — it handles the subset Matplotlib emits and records anything else in `Drawing.unsupported`. |
 | `_drawingml.py` | Turns those shapes into DrawingML. The only module that knows about EMUs (12,700 per point) and hundredths-of-a-point font sizes. `Placement.fit` letterboxes a figure into a target box on the slide. |
 | `_pptx.py` | Writes the Open Packaging container — the zip of XML parts, their relationships, one slide master, one blank layout, one theme. No `python-pptx`: the parts a deck of plain slides needs are small and fixed, so the export adds nothing to the runtime stack. |
+| `_slide_parts.py` | Cuts a figure too tall for one slide into the parts its slides show. |
 | `_align.py` | Turns the recorded plotting areas of a whole gallery into the one anchor box every slide places its figure's axes in. Pure arithmetic. |
 | `_deck.py` | Lays out the slide (title, source-tab badge, timestamp, parameter column) and decides how each plot reaches it. |
+
+**A figure too tall for a slide continues over several (`_slide_parts.py`).** The Rare responders figure is two to three
+times as high as it is wide, and fitted whole to one slide its text came out under 2 points. When cutting it prints it at
+least `MIN_GAIN` (1.5) times larger, `_place_continued` gives each part a slide of its own, titled *(2 of 4)*, all at one
+scale. The cuts are the PDF's (`_pages.plan`), read off the saved picture where it is empty from edge to edge, and
+applied to the capture's shapes: a section's frame, its tint and the page's ground are clipped at the cut, everything
+else lies on one side of it. A capture whose proportions are not the picture's is not cut; the picture's own parts are
+placed and the slide says so. Such a figure takes no part in the anchor box below. A figure with nowhere to cut stays on
+one slide (`tests/test_a_tall_figure_continues_over_slides.py`).
 
 **Vector capture is taken at save time, not at export time.** A gallery record
 holds parameters and a PNG, never a figure, so nothing downstream can reconstruct

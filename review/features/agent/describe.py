@@ -153,7 +153,6 @@ def _cutoffs(ctx) -> list[dict]:
     gating, channel = ctx.state.cell_gating, ctx.state.channel
     by_gate = [str(g.get("name") or "") for g in _selected_gates(gating, gating.thresh_choices)] \
         if gating.use_scatter_thresh else []
-    phase = phase_channel(ctx.state.dataset.pipeline_info or {})
     out = []
     for name in channel.fluor_channels:
         row = {"channel": name, "on_above": own_cutoff(ctx, name)}

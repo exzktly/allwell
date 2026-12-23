@@ -17,6 +17,7 @@ import hashlib
 import os
 import signal
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(300),
               pytest.mark.skipif(not Path("/proc/self/task").exists(), reason="finds the worker through /proc")]
 
 GROUPS = [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}]
-AT = {"groups": GROUPS, "channel": "gfp", "timepoint_h": 24}
+AT = {"groups": GROUPS, "channel": "gfp", "timepoint_h": 24, "replicate_unit": "well"}
+DRAWN = {"kind": "Bar Plots", "groups": GROUPS, "channel": "gfp", "timepoints_h": [24]}
 WELCH = "t-test (Welch, unequal var)"
 
 
@@ -43,9 +45,13 @@ def _files(root: Path) -> dict:
 
 
 def _the_worker_dies(agent: RealAgent) -> None:
+    """Between requests: the server has collected it. A request sent sooner is one that was not answered, as in the next."""
     worker = agent.worker()
     os.kill(worker, signal.SIGKILL)
-    assert gone(worker)
+    deadline = time.monotonic() + 10
+    while Path(f"/proc/{worker}").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
 def _the_worker_dies_answering(agent: RealAgent, tool: str, **arguments) -> str:
@@ -65,7 +71,7 @@ def test_a_dataset_is_read_and_survives_the_worker(tmp_path):
     before = _files(data)
     a, b = (list(by_hand(data, wells).values()) for wells in (CTRL, DRUG))
     with RealAgent(tmp_path, [tmp_path / "data"]) as agent:
-        assert "No dataset is open. Call open_dataset" in agent.refused("draw_plot", kind="Bar Plots", **AT)
+        assert "No dataset is open. Call open_dataset" in agent.refused("draw_plot", **DRAWN)
         assert f"{other} is outside the folders" in agent.refused("open_dataset", path=str(other))
         opened = agent.do("open_dataset", path=str(data))
         assert (opened["wells"], opened["timepoints_h"]) == (sorted(LEVEL), [0.0, 24.0, 48.0])
@@ -76,15 +82,16 @@ def test_a_dataset_is_read_and_survives_the_worker(tmp_path):
         # The app's own refusals, with the names that do exist.
         said = agent.refused("compare_groups", **{**AT, "channel": "yfp"}, test=WELCH)
         assert "yfp" in said and "Available: gfp, mcherry, dapi" in said
-        said = agent.refused("draw_plot", kind="Bar Plots", **{**AT, "groups": [{"name": "Ctrl", "wells": ["A01", "H12"]}]})
+        said = agent.refused("draw_plot", **{**DRAWN, "groups": [{"name": "Ctrl", "wells": ["A01", "H12"]}]})
         assert "H12" in said and f"Available: {', '.join(sorted(LEVEL))}" in said
 
         compared = agent.do("compare_groups", **AT, test=WELCH)
         assert compared["comparisons"][0]["p"] == pytest.approx(float(scipy.stats.ttest_ind(a, b, equal_var=False).pvalue))
-        drawn = agent.call("draw_plot", kind="Bar Plots", **AT)
+        drawn = agent.call("draw_plot", **DRAWN)
         (picture,) = drawn.pictures
         assert picture.startswith(b"\x89PNG") and len(picture) > 5000
-        assert [g["mean"] for g in drawn.data["drawn"]["groups"]] == pytest.approx([sum(a) / len(a), sum(b) / len(b)])
+        assert [(v["group"], v["n"]) for v in drawn.data["drawn"]["values"]] == [("Ctrl", 3), ("Drug", 2)], "B03 has no cells at 24 h"
+        assert [v["value"] for v in drawn.data["drawn"]["values"]] == pytest.approx([sum(a) / len(a), sum(b) / len(b)])
 
         _the_worker_dies(agent)
         again = agent.do("compare_groups", **AT, test=WELCH)

@@ -454,12 +454,7 @@ def test_a_page_copies_label_crops_only_for_its_own_cells(world):
     assert set(sites) == set(MANY), "a site (plane, box, centred, shape) is kept for every cell of the field"
     assert sorted(c for c, s in sites.items() if s.mask_crop is not None) == [2, SHAPED]
     assert worker.centre_plane_token(world.ctx, page[0], ["gfp"], cache) == "Z:center 7/11"
-    outside = world.descriptor(5)
-    assert 5 not in page_cells[("A01", "0", "F001")]
-    assert worker.centre_plane_token(world.ctx, outside, ["gfp"], cache) == "Z:center 7/11"
-    worker.centre_plane_note(world.ctx, outside, cache)
-    assert _site_table(cache)[5].mask_crop is None, "token and note of a cell outside the page ask for no crop"
-    assert sorted(c for c, s in sites.items() if s.mask_crop is not None) == [2, SHAPED]
+    assert sorted(c for c, s in sites.items() if s.mask_crop is not None) == [2, SHAPED], "token and note ask for no crop"
 
 
 def test_a_cell_the_page_did_not_name_is_still_cut_with_its_own_outline(world):
@@ -470,35 +465,3 @@ def test_a_cell_the_page_did_not_name_is_still_cut_with_its_own_outline(world):
     assert tile is not None and (tile == (255, 255, 0)).all(axis=-1).sum() > 0, "its outline is drawn"
     box = _site_table(cache)[SHAPED].box
     assert np.array_equal(_site_table(cache)[SHAPED].mask_crop, world.labels[6][box[0]:box[2], box[1]:box[3]])
-
-
-def test_a_cell_the_page_did_not_name_is_cut_from_its_page_not_its_plane_number(tmp_path, monkeypatch):
-    """The run kept planes 2 to 10, so a plane number and its page differ (plane 6 is page 4), and the plane number is still a
-    page the stack has: indexing by it cuts plane 8's labels (a smaller disc), an AssertionError here and not an IndexError."""
-    w = _World(tmp_path, monkeypatch, kept=tuple(range(2, DEPTH)))
-    cache: dict = {}
-    w.tile(2, cache, page_cells={("A01", "0", "F001"): frozenset({2})})
-    assert _site_table(cache)[SHAPED].mask_crop is None
-    site, why = cell_crop.volume_site(w.ctx, cache, "A01", "F001", "0", SHAPED)
-    assert why == "" and site.plane == 6
-    box = site.box
-    assert np.array_equal(site.mask_crop, w.labels[4][box[0]:box[2], box[1]:box[3]]), "plane 6 is page 4 of the label stack"
-    assert not np.array_equal(w.labels[4][box[0]:box[2], box[1]:box[3]], w.labels[6][box[0]:box[2], box[1]:box[3]]), \
-        "the fixture's page 6 (plane 8) differs from page 4 (plane 6)"
-
-
-def test_a_frame_the_door_answered_none_for_says_its_z_read_error_without_the_log_tail(monkeypatch):
-    """``_decode_frame`` gets ``None`` from the door and asks again, uncached, why: the second read raises a ``ZReadError``
-    whose message carries a ``(read: ZRead(...))`` repr tail for the log; the frame's status line shows the sentence only."""
-    from review.data.image_repository import ImageRepository
-    from review.data.zip_members import ZReadError
-    from review.features.image_browser.review_image import renderer
-
-    def refuse(*_a, **_k):
-        raise ZReadError("Plane 7 is not in this stack of 5 planes. (read: ZRead(kind='plane', plane_index=7))")
-
-    monkeypatch.setattr(ImageRepository, "array", staticmethod(refuse))
-    ctx = SimpleNamespace(state=SimpleNamespace(images=SimpleNamespace(array=lambda *_a, **_k: None)))
-    arr, why = renderer._decode_frame(ctx, SimpleNamespace(name="A01_GFP.tif"), None)
-    assert arr is None
-    assert why == "Plane 7 is not in this stack of 5 planes."

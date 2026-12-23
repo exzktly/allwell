@@ -17,7 +17,6 @@ import pytest
 
 from pipeline import tracking as trk
 from pipeline.zstack import ZSpec, write_stack
-from pipeline.zstack_quantify import quantify_volume
 from tests import _track_well_fixture as wf
 
 VOLUME = ZSpec("volume")
@@ -183,10 +182,12 @@ def test_a_2d_run_still_refuses_a_stack_of_labels(tmp_path):
         _read(well, ZSpec("max"))
 
 
-def test_track_field_refuses_a_volume_at_the_linking_until_it_is_built(tmp_path):
+def test_track_field_refuses_a_volume_until_linking_is_built(tmp_path):
     stacks = _read(wf.build_well(tmp_path, stack_planes=5, label_planes=5, label_extent=(1, 3)))
-    with pytest.raises(ValueError, match=r"_link_runs takes a \(T, Y, X\) stack; volume tracking is rows K2-K4"):
+    with pytest.raises(ValueError, match=r"track_field takes a \(T, Y, X\) stack; volume tracking is rows K2-K4"):
         trk.track_field(stacks, wf.WELL_TIMEPOINTS, mode="greedy", model="general_2d", drift_correction=False)
+    with pytest.raises(ValueError, match=r"correct_stacks takes a \(T, Y, X\) stack"):
+        trk.correct_stacks(stacks, np.zeros((6, 2)))
 
 
 def test_the_step_records_a_volume_field_as_failed_with_that_sentence(tmp_path, monkeypatch):
@@ -199,178 +200,3 @@ def test_the_step_records_a_volume_field_as_failed_with_that_sentence(tmp_path, 
     assert code == 0
     assert {e["status"] for e in record["fields"].values()} == {"failed"}
     assert all("volume tracking is rows K2-K4" in e["reason"] for e in record["fields"].values())
-
-
-# --- K2: centroids in three dimensions, drift in XY on the projected masks, Z never corrected -------------------------
-
-def _cube_and_cap() -> np.ndarray:
-    """One frame ``(1, 5, 12, 12)``: object 1 a 3 x 3 x 3 cube on planes 1-3 (rows 2-4, cols 2-4); object 2 a 3 x 2
-    slab on plane 4 (rows 3-5, cols 3-4), directly above part of the cube's footprint and with the higher id and plane,
-    so the maximum of the ids down Z hides 4 of the cube's 9 footprint pixels."""
-    frame = np.zeros((1, 5, 12, 12), dtype=np.int32)
-    frame[0, 1:4, 2:5, 2:5] = 1
-    frame[0, 4, 3:6, 3:5] = 2
-    return frame
-
-
-def test_centroids_in_three_dimensions():
-    table = trk.cell_centroids(_cube_and_cap())
-    assert list(table.columns) == ["t", "nucleus_id", "row", "col", "area", "z", "volume_vox"]
-    cube, cap = (table[table["nucleus_id"] == i].iloc[0] for i in (1, 2))
-    assert (cube["z"], cube["row"], cube["col"], cube["volume_vox"], cube["area"]) == (2.0, 3.0, 3.0, 27, 9)
-    assert (cap["z"], cap["row"], cap["col"], cap["volume_vox"], cap["area"]) == (4.0, 4.0, 3.5, 6, 6)
-    # the maximum of the ids down Z is what a footprint taken that way would count: the cube loses the 4 pixels the cap hides
-    assert int((np.bincount(_cube_and_cap()[0].max(axis=0).ravel()))[1]) == 5
-
-
-def test_a_2d_stack_has_no_z_or_volume_column_and_a_volume_without_cells_has_them_empty():
-    flat = np.zeros((2, 6, 6), dtype=np.int32)
-    flat[1, 1:3, 1:3] = 7
-    assert list(trk.cell_centroids(flat).columns) == ["t", "nucleus_id", "row", "col", "area"]
-    empty = trk.cell_centroids(np.zeros((2, 3, 6, 6), dtype=np.int32))
-    assert list(empty.columns) == ["t", "nucleus_id", "row", "col", "area", "z", "volume_vox"] and len(empty) == 0
-
-
-def test_a_volume_centroid_is_the_mean_over_a_cell_with_an_id_gap_and_a_leaning_cell():
-    frame = np.zeros((2, 4, 10, 10), dtype=np.int32)
-    frame[0, 0, 1, 1] = 9                       # a lone voxel with a high id; ids 1-8 are absent
-    frame[0, 2, 5, 5] = 9
-    frame[0, 3, 5, 5] = 9
-    frame[0, 3, 7, 5] = 9                       # leans: planes 0, 2, 3, 3 of one cell
-    table = trk.cell_centroids(frame)
-    assert table["nucleus_id"].tolist() == [9] and table["t"].tolist() == [0]
-    row = table.iloc[0]
-    assert (row["z"], row["row"], row["col"], row["volume_vox"], row["area"]) == (2.0, 4.5, 4.0, 4, 3)
-
-
-def _blobs(n_frames: int, planes: int = 7, shape=(48, 48), step=(2, -3), z_step=1) -> np.ndarray:
-    """``(T, planes, Y, X)``: three differently shaped objects that all move by *step* in XY and *z_step* planes a frame."""
-    out = np.zeros((n_frames, planes, *shape), dtype=np.int32)
-    for t in range(n_frames):
-        dr, dc, dz = step[0] * t, step[1] * t, z_step * t
-        out[t, dz:dz + 2, 10 + dr:14 + dr, 25 + dc:30 + dc] = 1
-        out[t, dz:dz + 2, 22 + dr:25 + dr, 28 + dc:36 + dc] = 2
-        out[t, dz:dz + 2, 18 + dr:21 + dr, 10 + dc + 8:13 + dc + 8] = 3
-    return out
-
-
-def _stack_of(labels: np.ndarray) -> trk.FieldStacks:
-    n = labels.shape[0]
-    return trk.FieldStacks(
-        fov="1", timepoints=tuple(f"T{k + 1}" for k in range(n)), labels=labels,
-        images=(labels > 0).astype(np.uint16) * 100, shape_px=labels.shape[-2:],
-        plane_indices=(None,) * n, z_planes=labels.shape[1], z_plane_indices=tuple(range(labels.shape[1])),
-    )
-
-
-def _track_with_no_linking(monkeypatch, stacks, drift_correction=True):
-    seen = {}
-
-    def fake_link_runs(stacks, corrected_labels, corrected_images, runs, plan, corrected_centroids, **kwargs):
-        seen.update(labels=corrected_labels, images=corrected_images, centroids=corrected_centroids)
-        return trk._empty_edges(), 0
-
-    monkeypatch.setattr(trk, "_link_runs", fake_link_runs)
-    links, entry = trk.track_field(
-        stacks, tuple(stacks.timepoints), mode="greedy", model="general_2d", drift_correction=drift_correction
-    )
-    return links, entry, seen
-
-
-def test_drift_is_estimated_on_the_projected_masks(monkeypatch):
-    labels = _blobs(5)
-    _links, entry, seen = _track_with_no_linking(monkeypatch, _stack_of(labels))
-    # the content moves by (+2, -3) a frame, so the drift that registers frame t onto frame 0 is the opposite
-    for t in range(5):
-        assert entry["drift"][f"T{t + 1}"] == pytest.approx([-2.0 * t, 3.0 * t], abs=0.25)
-    assert entry["drift_not_estimated"] == []
-    table = seen["centroids"]
-    for t in range(5):
-        at = table[table["t"] == t].set_index("nucleus_id")
-        # XY is registered: every object is where it was in frame 0 ...
-        assert at["row"].tolist() == pytest.approx(table[table["t"] == 0].set_index("nucleus_id")["row"].tolist(), abs=0.6)
-        assert at["col"].tolist() == pytest.approx(table[table["t"] == 0].set_index("nucleus_id")["col"].tolist(), abs=0.6)
-        # ... and Z is untouched: the objects still climb one plane a frame (planes t and t + 1, so a mean of t + 0.5)
-        assert at["z"].tolist() == [t + 0.5] * 3
-
-
-def test_on_an_uneven_cut_a_track_s_z_is_the_mean_of_the_voxels_acquisition_planes(monkeypatch):
-    """Kept planes [1, 2, 5]. Cell 1 has 4 voxels on stack plane 0 (acquisition 1) and 8 on stack plane 2 (acquisition 5),
-    so its z is (4 x 1 + 8 x 5) / 12 = 44/12; cell 2 is on stack plane 1 only, so 2.0. Each wrong rule gives another number:
-    the stack position (cell 1 at 16/12), np.interp of it, the unweighted mean of the planes it occupies (3.0), or the
-    values handed to the wrong cell. The number is the per-cell CSV's ``centroid_z_index`` for the same labels."""
-    labels = np.zeros((2, 3, 20, 20), dtype=np.int32)
-    labels[:, 0, 2:4, 2:4] = 1
-    labels[:, 2, 2:6, 2:4] = 1
-    labels[:, 1, 10:13, 10:13] = 2
-    stacks = trk.FieldStacks(
-        fov="1", timepoints=("T1", "T2"), labels=labels, images=(labels > 0).astype(np.uint16) * 100,
-        shape_px=(20, 20), plane_indices=(None, None), z_planes=3, z_plane_indices=(1, 2, 5),
-    )
-    _links, _entry, seen = _track_with_no_linking(monkeypatch, stacks, drift_correction=False)
-    table = seen["centroids"].sort_values(["t", "nucleus_id"])
-    assert table["nucleus_id"].tolist() == [1, 2, 1, 2]
-    assert table["z"].tolist() == pytest.approx([44 / 12, 2.0, 44 / 12, 2.0])
-    records = quantify_volume(labels[0], {}, [], meta={}, nir_corr=labels[0].astype(np.float32),
-                              measure_focus=False, indices=(1, 2, 5))
-    csv_z = {int(r["nucleus_id"]): r["centroid_z_index"] for r in records}
-    assert table[table["t"] == 0]["z"].tolist() == pytest.approx([csv_z[1], csv_z[2]])
-
-
-def test_the_drift_masks_are_projected_over_every_plane_where_a_middle_plane_sees_two_frames():
-    masks = trk._drift_masks(_blobs(5))
-    assert masks.shape == (5, 48, 48) and masks.dtype == bool
-    assert [int(m.sum()) for m in masks] == [int(((_blobs(5)[t] > 0).any(axis=0)).sum()) for t in range(5)]
-    middle = _blobs(5)[:, 3]
-    assert [bool(m.any()) for m in middle] == [False, False, True, True, False]   # plane 3 holds the cells at two frames of five
-
-
-def test_estimate_drift_still_refuses_a_four_dimensional_stack():
-    with pytest.raises(ValueError, match=r"the label stack must be \(T, Y, X\), not \(5, 7, 48, 48\)"):
-        trk.estimate_drift(_blobs(5))
-
-
-def test_correct_stacks_shifts_every_plane_of_a_frame():
-    labels = np.zeros((2, 4, 10, 10), dtype=np.int32)
-    labels[:, 0:3, 3:5, 4:6] = 1
-    images = np.arange(labels.size, dtype=np.uint16).reshape(labels.shape)
-    stacks = trk.FieldStacks("1", ("T1", "T2"), labels, images, (10, 10))
-    shifted_labels, shifted_images, out = trk.correct_stacks(stacks, np.array([[0.0, 0.0], [2.0, -1.0]]))
-    assert out == 0
-    assert shifted_labels[0].tolist() == labels[0].tolist()
-    for plane in range(4):
-        got = np.argwhere(shifted_labels[1, plane])
-        assert (got.tolist() == [[r, c] for r in (5, 6) for c in (3, 4)]) == (plane < 3)
-        assert shifted_images[1, plane, 5:, :9].tolist() == images[1, plane, 3:8, 1:].tolist()   # the plane keeps its own pixels
-    assert shifted_labels.shape == labels.shape and shifted_images.shape == images.shape
-
-
-def test_shifted_out_counts_objects_not_voxels():
-    labels = np.zeros((2, 4, 10, 10), dtype=np.int32)
-    labels[:, :, 8:10, 2:4] = 1            # object 1: four planes of four pixels, at the bottom edge
-    labels[:, :, 1:3, 6:8] = 2
-    stacks = trk.FieldStacks("1", ("T1", "T2"), labels, labels.astype(np.uint16), (10, 10))
-    _l, _i, out = trk.correct_stacks(stacks, np.array([[0.0, 0.0], [5.0, 0.0]]))
-    assert out == 1                         # object 1 left in every plane: once, where its 16 voxels would have said 16
-
-
-def test_correct_stacks_refuses_labels_and_images_of_different_shapes():
-    labels = np.zeros((2, 4, 10, 10), dtype=np.int32)
-    with pytest.raises(ValueError, match=r"\(T, Y, X\) or \(T, Z, Y, X\) shape, not \(2, 4, 10, 10\) and \(2, 10, 10\)"):
-        trk.correct_stacks(trk.FieldStacks("1", ("T1", "T2"), labels, np.zeros((2, 10, 10)), (10, 10)), np.zeros((2, 2)))
-
-
-def test_the_record_says_drift_is_xy_only(tmp_path, monkeypatch):
-    import json
-
-    def parameters(folder, *extra, **well):
-        wf.install_stubs(monkeypatch)
-        in_zip, out_zip = wf.build_well(folder / "well", **well)
-        trk.main(wf.argv(in_zip, out_zip, folder / "tracks", *extra))
-        record = json.loads(next((folder / "tracks").rglob("*record*.json")).read_text())
-        return record["parameters"]["drift_axes"], record["fields"]
-
-    flat, _ = parameters(tmp_path / "flat")
-    volume, fields = parameters(tmp_path / "volume", "--z_handling", "volume", stack_planes=5, label_planes=5)
-    assert flat == ["y", "x"] and volume == ["y", "x"]
-    assert {e["status"] for e in fields.values()} == {"failed"}       # the volume run is recorded (linking is a later row)

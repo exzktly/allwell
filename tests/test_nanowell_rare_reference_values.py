@@ -165,7 +165,8 @@ def _unit_of(controls, treated):
 
 
 def test_with_more_wells_a_spread_estimated_at_zero_is_what_the_wells_say():
-    many = _unit_of([10] * 9, [24, 25] * 4)
+    # One well more than SMALL_SAMPLE_WELLS, in the split with the fewest relabelings to go through (680, not 24,310).
+    many = _unit_of([10] * 14, [24, 25, 24])
     assert many.primary.rho_zero and _p_of(many) == f"p = {rx._num(many.primary.p)}"
 
 

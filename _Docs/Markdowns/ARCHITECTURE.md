@@ -5388,7 +5388,7 @@ text as printed, and the reason when it has no picture.
   caption, one page with the caption on the next, several pages. A page is turned sideways when the figure then prints
   over 15% larger, up to its own size.
 - **A figure too tall for one page continues, cut only where nothing is drawn.** `empty_bands` finds the rows that hold
-  only background, and those that hold only the sides of a section's frame. A page ends in the tallest band that leaves
+  only background, and those that hold only the sides of a section's frame and its tint. A page ends in the tallest band that leaves
   it nearly half full or more, between sections before inside one, and never just below a heading. All parts have one
   scale. The Rare responders page, 22 in tall, is the figure this is for; its smallest text is `PlotType.micro`, so a
   figure up to 11.7 in wide keeps 5 pt.

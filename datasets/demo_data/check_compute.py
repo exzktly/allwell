@@ -55,11 +55,16 @@ class CheckReport:
 
 
 def write_answer_key(dataset_root: str | Path, *, sample: str, expected: dict | None, note: str = "",
-                     renderer_version: int | None = None) -> Path:
-    """Write ``<dataset_root>/demo.json``; *expected* is ``None`` for a sample with no known answer."""
+                     renderer_version: int | None = None, source: dict | None = None) -> Path:
+    """Write ``<dataset_root>/demo.json``; *expected* is ``None`` for a sample with no known answer.
+
+    *source* records where a downloaded sample came from (archive hash, terms, credit); the check ignores it."""
     path = Path(dataset_root) / ANSWER_KEY_NAME
-    write_json_atomic(path, {"format_version": FORMAT_VERSION, "sample": sample,
-                             "renderer_version": renderer_version, "note": note, "expected": expected})
+    payload = {"format_version": FORMAT_VERSION, "sample": sample,
+               "renderer_version": renderer_version, "note": note, "expected": expected}
+    if source is not None:
+        payload["source"] = source
+    write_json_atomic(path, payload)
     return path
 
 

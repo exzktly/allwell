@@ -1933,7 +1933,8 @@ allwell/
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
-│   ├── demo_data/              ← sample datasets: the offline synthetic plate and the check of a
+│   ├── demo_data/              ← sample datasets: the catalogue and terms, the offline synthetic
+│   │                              plate, the CHO and tubhiswt conversions, and the check of a
 │   │                              run against a sample's answer key (Qt-free; §6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
@@ -22633,6 +22634,41 @@ folder on this computer, or a measured channel the run did not write). An input
 folder that does not exist on this computer, such as a remote worker's staging
 path, is not taken as another dataset. Only `passed` is a pass; `partial` is
 decided before any verdict, and the settings and source before a failure.
+
+`catalogue.CATALOGUE` is the one list of samples (`synthetic`, `cho`,
+`tubhiswt`): title, what it exercises, size, source, the terms text and links
+shown beside the download (no acceptance tick), the credit, the
+`util/public_archives.py` record, and `preset`, the Analyze settings, `None`
+until measured on real data. The app downloads from the original host only.
+
+`demo_data_compute` turns a verified archive into a dataset folder. The
+converters are passed in, so the package imports no other tool:
+`prepare_cho(archive, dest, convert_loose)` extracts the first ten timepoints of
+both sequences as fields `f0` and `f1` of well `A01`
+(`ctc_nuc_A01_f0_t000.tif`, ...), converts with Zip Loose Folder's
+`convert_to_new_destination`, and calls `stamp_scale(dest, 0.202, 1.0)`.
+`prepare_tubhiswt(archive, dest, convert_ome, ConversionParams)` extracts all
+86 files and converts from `tubhiswt_C0_TP0.ome.tif` with
+`TUBHISWT_SETTINGS` (one well, time on the `T` axis, planes kept, `t0`..`t9`).
+Both refuse a destination that holds anything, take `log` and `cancelled`, write
+`demo.json` last (`expected: null`, plus a `source` block with the archive hash,
+terms and credit), remove the extracted files either way, and remove what they
+wrote into the destination on a failure or a cancel (`PrepareCancelled`; a
+missing member is `PrepareError`). The extracted files sit in a
+`.sample-source-*` folder beside the destination that names its owning process
+(`core.process.write_owner`); each prepare first removes any such folder, named
+exactly as this module names them and not a link, whose owner on this host has
+ended, so a killed prepare's copy does not stay, and one whose owner is running,
+unknown or on another host is kept. After Convert OME-TIFF, the `source` of its
+`.aw_converted` marker is rewritten to the archive's name, since the extracted
+copy it read is removed. `stamp_scale` writes the pixel size into every
+timepoint of `in/acquisition.json`, and the plane spacing into those that hold
+stacks, making the record from the well archives when there is none: Zip Loose
+writes none, and CHO's pixel size is only in a TIFF tag, so without it a
+whole-volume run would seed in pixels; every name in the archives must follow
+the default schema (`PrepareError` otherwise). tubhiswt's files state no scale.
+The record has no field for an interval between timepoints (only an absolute
+`started_at`), so CHO's stated 9.5 min time step is not written.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own

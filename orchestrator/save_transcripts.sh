@@ -40,3 +40,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012qFvb5fYpGtEmFmfb11pUm"
   git push -q origin HEAD:zstack/agent-transcripts && echo "pushed $n: $(git rev-parse --short HEAD)"
 fi
+
+# Test-run records go to GitHub on every pass too (wip/test-reports).
+bash /tmp/claude-0/s/965629431244/scratchpad/save_test_reports.sh

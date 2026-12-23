@@ -32,6 +32,7 @@ from tests.test_agent_change import _analysed, _bytes, _members, _raw, _run, own
 from tests.test_agent_change import _through_the_worker
 from util import zip_append
 from util.acquisition_record import read_record, validate_against_archives
+from util.process_identity import pid_alive
 
 ONE = {"wells": ("A01", "B02", "C03"), "timepoints": ("0h", "6h", "24h"), "pixel": 0.5}
 CUT = {"wells": ["A01", "B02"], "timepoints": ["0h", "24h"], "channels": ["GFP"]}
@@ -74,7 +75,14 @@ def _through_a_job(monkeypatch, plan, point: str, how: str = "kill") -> dict:
     script = Path(__file__).with_name("_in_place_job.py")
     with monkeypatch.context() as m:
         m.setattr(jobs, "job_command", lambda folder: [sys.executable, "-u", str(script), point, how, str(folder)])
-        return _ended(_begin(plan)["job_id"])
+        ended = _ended(_begin(plan)["job_id"])
+    # It is known to have died from its lock, which the system lets go of a moment before the process itself is gone.
+    pid, deadline = json.loads((jobs.jobs_dir() / ended["job_id"] / "process.json").read_text())["pid"], time.monotonic() + 20
+    while pid_alive(pid):
+        assert time.monotonic() < deadline
+        jobs.state(ended["job_id"])         # collects a job that this process started
+        time.sleep(0.02)
+    return ended
 
 
 def _pair(tmp_path):

@@ -5,7 +5,12 @@ Loose Folder's ``convert_to_new_destination`` for CHO, Convert OME-TIFF's ``conv
 for tubhiswt.  Only the first :data:`TIMEPOINTS` timepoints are converted.
 
 A destination that already holds anything is refused.  A failure or a cancel removes what the call wrote, so a
-half-converted dataset never stands as a sample.  The extracted source files are removed either way.
+half-converted dataset never stands as a sample.  The extracted source files are removed either way; they sit in a
+``.sample-source-*`` folder beside *dest* that names its owning process (``core.process``), and a later prepare into
+the same parent removes any such folder whose owner is no longer running (a prepare that was killed).
+
+Convert OME-TIFF's ``.aw_converted`` marker names the file it read, which here is the extracted copy that is then
+removed, so its ``source`` is rewritten to the archive the copy came from.
 
 CHO's TIFFs carry their pixel size only in a TIFF tag and Zip Loose writes none into the acquisition record, so
 :func:`stamp_scale` writes it, with the Z step, into ``in/acquisition.json`` (:data:`CHO_UM_PER_PX`,
@@ -13,6 +18,7 @@ CHO's TIFFs carry their pixel size only in a TIFF tag and Zip Loose writes none 
 """
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import zipfile
@@ -20,6 +26,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from core.process import OWNER_FILE, owner_alive, write_owner
+from datasets.core.convert_marker import read_done_marker, write_done_marker
 from datasets.demo_data.catalogue import entry
 from datasets.demo_data.check_compute import write_answer_key
 from pipeline.zstack import stack_header
@@ -45,6 +53,9 @@ TUBHISWT_SETTINGS = dict(grid_rows=1, grid_cols=1, fovs_per_well=1, frame_order=
                          z_import="kept", timepoint_subset=tuple(f"t{t}" for t in range(TIMEPOINTS)))
 
 _NO_START = "The sample's files state no acquisition time"
+#: The scratch folders this module makes beside a destination (``tempfile.mkdtemp``'s eight-character suffix).
+SOURCE_PREFIX = ".sample-source-"
+_SOURCE_NAME = re.compile(re.escape(SOURCE_PREFIX) + r"[a-z0-9_]{8}")
 
 
 class PrepareCancelled(Exception):
@@ -84,6 +95,7 @@ def prepare_tubhiswt(archive: str | Path, dest: str | Path, convert_ome: Callabl
     with _new_dataset(dest, asked) as source:
         _extract(Path(archive), members, source, asked)
         convert_ome(source / TUBHISWT_FIRST, dest, params_type(**TUBHISWT_SETTINGS), log=log, is_cancelled=asked)
+        _name_the_archive(dest, Path(archive))
         _finish(dest, "tubhiswt", asked)
     return dest
 
@@ -112,7 +124,10 @@ def _record_from_archives(dest: Path, source_name: str | None) -> dict:
             for name in archive.namelist():
                 if not is_run_input_member(name):
                     continue
-                parts = dict(zip(fields, Path(name).stem.split(DEFAULT_SEP)))
+                tokens = Path(name).stem.split(DEFAULT_SEP)
+                if len(tokens) != len(fields):
+                    raise PrepareError(f"{name} in {path.name} is not named {DEFAULT_SCHEMA}")
+                parts = dict(zip(fields, tokens))
                 rows, cols, _dtype, depth = stack_header(archive.read(name))
                 tile = (canonical_well_label(parts["well"]), parts["fov"], parts["timepoint"])
                 seen.setdefault(tile, set()).add((rows, cols, depth))
@@ -140,6 +155,15 @@ def _agreed(values):
     return next(iter(values)) if len(values) == 1 else None
 
 
+def _name_the_archive(dest: Path, archive: Path) -> None:
+    """Point the converter's done marker at *archive*, not at the extracted copy that is about to be removed."""
+    marker = read_done_marker(dest)
+    if marker is None:
+        return
+    marker.update(source=archive.name, source_size=None, source_mtime_ns=None)
+    write_done_marker(dest, marker)
+
+
 def _finish(dest: Path, sample_id: str, asked: Callable[[], bool]) -> None:
     """Write ``demo.json`` last, so a dataset that has one is whole."""
     if asked():
@@ -158,8 +182,10 @@ def _new_dataset(dest: Path, asked: Callable[[], bool]) -> Iterator[Path]:
     if existed and (not dest.is_dir() or any(dest.iterdir())):
         raise FileExistsError(f"{dest} already holds files; choose a new, empty folder")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    sweep_stale_sources(dest.parent)
     # A folder of our own around the source files: the delete layer refuses one directly in the home folder.
-    holder = Path(tempfile.mkdtemp(prefix=".sample-source-", dir=dest.parent))
+    holder = Path(tempfile.mkdtemp(prefix=SOURCE_PREFIX, dir=dest.parent))
+    write_owner(holder)
     source = holder / "source"
     source.mkdir()
     try:
@@ -171,8 +197,33 @@ def _new_dataset(dest: Path, asked: Callable[[], bool]) -> Iterator[Path]:
         raise
     finally:
         with swallow("removing the extracted sample source files"):
-            safe_rmtree(source, inside=holder)
-            holder.rmdir()
+            _remove_holder(holder)
+
+
+def sweep_stale_sources(parent: str | Path) -> list[Path]:
+    """Remove the ``.sample-source-*`` folders in *parent* left by a prepare that is no longer running.
+
+    Only a folder named exactly as this module names them, holding an owner file that names a process on this
+    host that has ended, is removed; one with no readable owner file, or a live or foreign owner, is kept.
+    """
+    removed = []
+    for holder in sorted(Path(parent).glob(SOURCE_PREFIX + "*")):
+        if not _SOURCE_NAME.fullmatch(holder.name) or holder.is_symlink() or not holder.is_dir():
+            continue
+        if owner_alive(holder) is not False:
+            continue
+        with swallow("removing a stale sample source folder"):
+            _remove_holder(holder)
+            removed.append(holder)
+    return removed
+
+
+def _remove_holder(holder: Path) -> None:
+    source = holder / "source"
+    if source.is_dir():
+        safe_rmtree(source, inside=holder)
+    (holder / OWNER_FILE).unlink(missing_ok=True)
+    holder.rmdir()
 
 
 def _take_back(dest: Path, existed: bool) -> None:

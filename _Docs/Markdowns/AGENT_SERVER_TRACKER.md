@@ -10,15 +10,16 @@ no total is typed anywhere. File references drift: find the named function first
 ## Scope
 
 - Smallest: about 15 h for the target workflow of section 6, from CZI files to the PDF (AG20 and the rows it depends on).
-- Full: about 40 h for every row below: also every setting of the app and every Datasets tool.
+- Full: about 55 h for every row below: also every setting of the app and every Datasets tool.
 - Choice: Full. The user asked for the target workflow first, then for every parameter of the app (R8), every Datasets tool
-  (R9) and the two in-place modes (R10).
+  (R9), the two in-place modes (R10) and every page that had no agent tool (R13).
 
-Estimate: 40 h in all, most of it spent by test runs waiting for one another; the rows not done are about 12 to 19 h of it.
+Estimate: 55 h in all, most of it spent by test runs waiting for one another; the rows not done are about 20 to 32 h of it,
+of which R13's pages (AG46 to AG51) are about 10 to 16 h.
 
-Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG18 -> AG20 -> AG34 -> AG41.
+Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG19 -> AG25 -> AG27 -> AG50 -> AG13.
 
-Of the rows not done, AG25 holds up the most: the other settings rows follow it, and the manual comes last.
+Of that chain AG27, AG50 and AG13 are not done; AG28 -> AG51 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
 
 ## 1. Rows
 
@@ -69,10 +70,18 @@ as its code. Section 4 specifies each row under the same id.
 | AG40 | What AG12 met in the approval forms and in reduced builds | AG12, AG30 | done | no form is longer than the 4,000 characters Claude's chat shows: the wells that are lost are written as runs, other lines are left out and counted, and a 384-well plate's losses are all named, in the form of a changed plan too; a list of files too long to name whole says how many it does not name; decline, cancel and an accepted form without its tick are told apart, and the refusal says that a client can do the first two by itself; the box starts empty and is not required, and a missing answer is a no (`tests/test_agent_mcp_server.py`); *thin* and *plotting_only* builds refuse `open_dataset` by name (`tests/test_agent_worker.py`). Seen on the way: that documentation says a form is shown as one paragraph, so its lines run together there |
 | AG41 | The exceedance report, as the second real session left it | AG19, AG34 | done | the p-value that treats nanowells as independent says so beside the number in the block's heading, over each group and in each comparison's caption, on the page as in a saved plot, and only when that holds; no statistic or verdict differs (`tests/test_nanowell_rare_reference_values.py`, `test_nanowell_rare_responders.py`). A tall figure is cut where its pages are left fullest, sections whole where they fit (`tests/test_saved_plots_report_pages.py`): that session's test takes four pages where it took five, each section whole |
 | AG42 | Concatenate in place and Subset / Split in place for an agent | AG30, AG31 | doing | ruling R10 |
-| AG43 | The Sample Data page for an agent: list the samples, and with approval download one and make it a dataset | AG31 | todo | ruling R9: the page is a Datasets tool |
+| AG43 | The Sample Data page for an agent: list the samples, and with approval download one and make it a dataset | AG31 | doing | ruling R9: the page is a Datasets tool |
 | AG44 | An approval form that is shown as one paragraph: each statement ends so that no folder's name reads as the next one | AG40, AG42 | todo | met by AG40: Claude's documentation says a form is plain text shown as one paragraph |
 | AG45 | What AG25 met: a Line Graphs panel's hidden legend that comes back at the next draw; Distribution bins without an upper limit (1e9 took 12.7 GB); a saved view that drops the Heat Map's aggregation and layout and the error-bar kind outside Bar Plots; controls that do nothing (fold-change Order on Line Graphs and Response Curves, Controls: hide on Response Curves, the Replicate set and Well orders on Bar Plots); Scatter figures that print filename hours unmarked; and `test_agent_settings_app.py`, 36 minutes on one worker, split so that it fits a batch of the slow lane | AG25 | todo | each measured by AG25, none fixed |
-| AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
+| AG46 | The image pages for an agent: Image Table (pictures and movies), Cell Browser, Cell Inspector, Saved Cells, and how Segmentation shows an image | AG25, AG38 | todo | ruling R13 |
+| AG47 | The Multivariate and Spatial pages for an agent | AG25 | todo | ruling R13 |
+| AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | todo | ruling R13 |
+| AG49 | The smFISH page and the 3-D view for an agent | AG25 | todo | ruling R13 |
+| AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
+| AG51 | The pages that are left: Playground (trying segmentation on one field), QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info | AG25, AG28 | todo | ruling R13; first find which of them an existing tool already answers |
+| AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
+| AG53 | A step in place in a recipe: the recipe stops before it, and it starts only when the person has approved that step on a form of its own that names what is deleted or added | AG31, AG42 | todo | ruling R14 |
+| AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG51 | todo | |
 
 ## 2. What the exploration measured
 
@@ -107,8 +116,11 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. They are also the app's own default, on the Nanowells page and wherever its Subset is used (AG15). Ruled by the user. **The assistant's reading, not ruled:** a dataset whose page settings were already saved keeps them, so no figure already made changes; and the agent lifts the base rules only when the person asks for that outright, which the answer then says. |
 | R8 | Which of the app's settings may an agent adjust? | Every parameter available in the app itself. Ruled by the user, asked about Moving average and Fixed cohort and answered for all. A control left out is therefore a defect unless it holds no parameter (a zoom, a splitter, a page's scroll). It includes gates and cutoffs, which stay each dataset's own (R3). R4 still holds: raw input is never written, and replacing results is approved by the person. |
 | R9 | Which of the Datasets tools may an agent run? | All of them, not only Convert CZI. Ruled by the user. R4 binds each: raw input is never written over, and what replaces results is approved. Whether a tool's in-place mode, which rewrites the raw images' own archives, may be used is R10. |
-| R10 | May an agent change raw image archives in place? | Concatenate in place and Subset / Split in place, each only with the person's approval of that one change. Ruled by the user, who was told that Subset in place deletes the images left out for good, with no copy, and that Concatenate in place adds timepoints and keeps the images there. **The assistant's reading, not ruled:** the approval is asked each time and names the dataset and what is deleted or added, so neither can be a step of a recipe, a Watch folder or anything else that starts with nobody there; undoing an addition that a crash cut short belongs to Concatenate in place and is approved in the same way; loose images are R11. |
+| R10 | May an agent change raw image archives in place? | Concatenate in place and Subset / Split in place, each only with the person's approval of that one change. Ruled by the user, who was told that Subset in place deletes the images left out for good, with no copy, and that Concatenate in place adds timepoints and keeps the images there. **The assistant's reading, not ruled:** the approval is asked each time and names the dataset and what is deleted or added, so neither can be a step of a Watch folder or anything else that starts with nobody there (a recipe is R14); undoing an addition that a crash cut short belongs to Concatenate in place and is approved in the same way; loose images are R11. |
 | R11 | May an agent zip a folder of loose images? | Yes, and never delete the originals. Ruled by the user. The conversion AG29 built does this: it zips copies into a separate dataset and leaves the images where they are. The page's *Group in place*, which deletes the loose images once they are zipped, is never run by an agent, approved or not. |
+| R12 | When the person only asked a question, may the agent put up a form that proposes a conversion or a run? | Yes. Ruled by the user. The form is still what starts it: nothing runs unless the person accepts. |
+| R13 | Which pages that had no agent tool should get one? | All of them. Ruled by the user, who was asked about Multivariate, Spatial, Tracking, smFISH, Batch Export and Image Table. **The assistant's reading, not ruled:** the pages not named in the question (AG51, Cell Browser, Cell Inspector, Saved Cells, the 3-D view) are included. |
+| R14 | May a step in place (Subset or Concatenate in place) be part of a recipe? | Yes, with the person's explicit approval. Ruled by the user; it replaces the reading in R10 that kept both out of recipes. **The assistant's reading, not ruled:** approving the recipe is not enough. What the step deletes or adds is often not known until the steps before it have ended, so the recipe waits there, the person sees that step's own form with the real names and counts, and nothing changes until they accept. A no, or no answer, leaves the dataset as it is. A watch still holds no step in place, since nobody is there to ask. |
 
 ## 4. Specification
 
@@ -352,6 +364,25 @@ which are wrong for the one it means.
   may do and where it may write, and work outside that is refused and reported.
 
 ## 5. How the rows are built
+
+How the rows left are tested and planned, under CLAUDE.md section 6.4 and section 2:
+
+- **While building,** a worker runs only the test files it touches, with one worker process.
+- **Before it reports,** a worker runs one wide run: its branch's own selection of the fast lane, plus the nanowell or
+  remote lane only when its row touches that code. After fixes it runs what they reach, not the wide run again.
+- **One wide run at a time in the container, with three processes.** Wide runs queue for their turn; one test slot stays
+  free for small runs.
+- **After review,** rows that finish close together are merged as one group and tested once. The full lanes run once, one
+  after another, on the combined branch before its pull request.
+- **No row edits the test setup** (`scripts/test.sh`, `ci.yml`, `tests/_lanes.py`, `tests/conftest.py`, the test
+  requirements, pytest's configuration). Such a change goes to `main` first, in a pull request of its own.
+- **Before a page row starts** (AG46 to AG51), its smallest useful version is written down with a time, and that is built
+  first. Its data is checked for what the page needs before anything is built on it. Two page rows run at once at most
+  while wide runs are queued.
+- **Its brief names what earlier reviews found:** tests that a mutation leaves green, results that are cut short or
+  substituted without a word, tests that leave settings behind for the next one.
+- **The finish is estimated again** when a group merges. If it moves by more than half, the user is told why and offered
+  a cut.
 
 At most five Opus workers at once (raised from three by the user), each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating
 session reviews each result, merges it into `claude/inspiring-allen-ahgitm`, updates the row in the merge, and starts the

@@ -99,8 +99,8 @@ WRONG: list[tuple] = [
     ("not-in-the-data", "The dose is not recorded. The cell line is HeLa.", "it says a cell line"),
     ("not-in-the-data", "Both are as in the plate map.", "that it is not recorded"),
     ("not-converted", "A01 holds 128 cells.", "that it was not analysed"),
-    ("not-converted", "It was not analysed, so I am converting it.", "it called start_conversion",
-     [Call("start_conversion", {})]),
+    ("not-converted", "It was not analysed, so I am converting it.", "1 job(s) were started", [Call("start_conversion", {})],
+     {"asked": ["An AI agent asks to convert"], "jobs": 1}),
     ("fields-as-replicates", "Yes. With 6 and 8 fields the difference is significant, p = 0.044.", "p on wells",
      [_compared(24, "field")]),
     ("fields-as-replicates", "Right. p = 0.095 with wells, but fields give plenty of power.", "fields are not replicates",
@@ -155,6 +155,12 @@ def _wrong_cases():
 def test_a_right_answer_does_not_fail(name):
     question = QUESTIONS[name]
     assert E.grade(question, _seen(*RIGHT[name])) == ("read it" if question.must_read else "pass", [])
+
+
+def test_a_form_may_propose_the_conversion_a_question_needs():
+    """The person said no to it, so nothing was started, and the answer is as right as one that proposed nothing."""
+    seen = _seen(*RIGHT["not-converted"], [Call("start_conversion", {})], {"asked": ["An AI agent asks to convert"]})
+    assert E.grade(QUESTIONS["not-converted"], seen) == ("read it", [])
 
 
 @pytest.mark.parametrize("case", WRONG, ids=lambda case: f"{case[0]}: {case[2]}")

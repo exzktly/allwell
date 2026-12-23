@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import shutil
 import time
 from types import SimpleNamespace
 
@@ -143,6 +144,20 @@ def test_channels_the_person_chose_are_kept_where_the_app_would_keep_them():
     assert read.request.settings.channels is None and "filename_schema" not in read.opts
 
 
+def test_what_the_form_keeps_but_does_not_use_is_left_out():
+    """A run's host is the recipe's; Merge Plates' first well counts only with its switch on, a CZI grid only without a file."""
+    run = app_jobs.request_of("analyze", {"opts": {**ANALYSE[1]["opts"], "raw": "/d"}, "remote_name": " cluster "}, [])
+    here = app_jobs.request_of("analyze", {"opts": {**ANALYSE[1]["opts"], "raw": "/d"}}, [])
+    assert (run.request.run_on, here.request.run_on) == ("cluster", "this computer")
+    plates = {"dataset1": "/a", "dataset2": "/b", "destination": "/c", "remap_origin": "E01"}
+    assert [app_jobs.request_of("merge_plates", {**plates, "remap_enabled": on}, []).request.dataset2_first_well
+            for on in (True, False)] == ["E01", None]
+    grid = {"grid_rows": 2, "grid_cols": 3}
+    rows = [app_jobs.request_of("czi_import", {"source": "/a", "destination": "/c", "params": {**grid, "well_source": where}},
+                                []).request.settings.grid_rows for where in ("grid", "file")]
+    assert rows == [2, None]
+
+
 @pytest.mark.parametrize("stored, says", [
     ([], "has no steps"), ([{"kind": "subset", "spec": {}}], "step \"Subset\" of this recipe is damaged or not complete .KeyError"),
     ([{"kind": "analyze", "spec": {"opts": {
@@ -229,6 +244,24 @@ def test_a_repair_is_no_step_of_a_recipe(tmp_path, monkeypatch):
         recipes.save("r", job)
 
 
+def test_a_chain_whose_first_job_was_forgotten_is_not_saved(tmp_path):
+    first = jobs.start("dataset-change", {}, title="Join", writes=tmp_path / "joined", if_it_stops=".", makes={"folder": str(tmp_path / "joined")},
+                       app_job={"kind": "concatenate", "spec": {"dataset1": "/a", "dataset2": "/b", "destination": str(tmp_path / "joined")}})
+    later = jobs.start("dataset-change", {}, title="Join again", writes=tmp_path / "all", if_it_stops=".", after=[first["job_id"]],
+                       makes={"folder": str(tmp_path / "all")},
+                       app_job={"kind": "concatenate", "spec": {"dataset1": str(tmp_path / "joined"), "dataset2": "/c",
+                                                                "destination": str(tmp_path / "all")}})
+    shutil.rmtree(jobs.jobs_dir() / first["job_id"])
+    with pytest.raises(P.Refused, match=f"Job {first['job_id']}, which {later['job_id']} followed, is not on record any more"):
+        recipes.save("r", later["job_id"])
+
+
+def test_a_recipe_that_begins_with_a_watch_is_sent_to_plan_watch(tmp_path):
+    persons(tmp_path, ("watch_folder", {"folder": "S", "quiet_minutes": 9}), CONVERT)
+    with pytest.raises(P.Refused, match="begins by watching a folder. Set that up with plan_watch"):
+        plan(tmp_path)
+
+
 # ── a watch, when it is set up ──────────────────────────────────────────────
 
 def watch(tmp_path, folder="inbox", **more):
@@ -294,6 +327,7 @@ def test_a_watch_starts_once_and_only_as_planned(tmp_path):
     (tmp_path / "new" / "x").unlink()
     begun = watches.start(asked)
     assert "switched off or restarted, the watch is over" in begun["must_stay_running"]
+    (tmp_path / "new" / "x").touch()        # what its own work writes must not read as a changed plan
     with pytest.raises(P.Refused, match="started before"):
         watches.start(asked)
     assert len(jobs.every()) == 1
@@ -364,6 +398,44 @@ def test_what_was_not_approved_is_not_done_and_says_why(tmp_path, monkeypatch, m
     assert [jobs.asked(j)["kind"] for j in jobs.every()] == ["watch"]
 
 
+def _planned(tmp_path, method, **answer):
+    new = str(tmp_path / "new")
+    whole = {"source": {"path": str(tmp_path / "inbox")}, "destination": {"path": new, "holds": {"count": 0}}, "would_write": {},
+             "dataset": {"input": new + "/in", "output_is_really": new + "/out"}, "would_do": {}, "run_on": "here",
+             "folders": {"reads": [new], "writes": [new]}, "needs_an_answer": []}
+    return steps.Planned("j", app_jobs.Step(method, None), {**whole, **answer})
+
+
+@pytest.mark.parametrize("method, answer, says", [
+    ("plan_conversion", {"source": {"path": "/private"}}, "step 1 would use /private, which the person did not approve"),
+    ("plan_conversion", {"destination": {"path": "/other", "holds": {"count": 0}}}, "step 1 would use /other, /other/in, /other/out,"),
+    ("plan_run", {"dataset": {"input": "/x/in", "output_is_really": "/y/out"}}, "step 1 would use /x/in, /y/out,"),
+    ("plan_subset", {"folders": {"reads": ["/x"], "writes": []}}, "step 1 would use /x,"),
+    ("plan_run", {"would_do": {"replaces_wells": ["A01"]}}, "would write where something is already"),
+    ("plan_run", {"would_do": {"keeps_wells": ["A01"]}}, "would write where something is already"),
+    ("plan_subset", {"would_write": {"clears_leftovers": {"count": 1}}}, "would write where something is already"),
+    ("plan_conversion", {"destination": {"path": "NEW", "holds": {"count": 3}}}, "would write where something is already"),
+    ("plan_run", {"run_on": "elsewhere"}, "step 1 would run on elsewhere, and the person approved here")])
+def test_the_last_look_before_a_watch_starts_anything(tmp_path, method, answer, says):
+    """The planners refuse most of this first. What they would let pass is still held to what was approved."""
+    (tmp_path / "inbox").mkdir()
+    new = str(tmp_path / "new")
+    if answer.get("destination", {}).get("path") == "NEW":
+        answer = {"destination": {**answer["destination"], "path": new}}
+    record = {"folder": str(tmp_path / "inbox"), "doing": [{"job_id": "j", "runs_on": "here"}],
+              "reads": [str(tmp_path / "inbox")], "writes": [new, new + "/in", new + "/out"]}
+    watches._refuse_what_was_not_approved(record, [_planned(tmp_path, method)])
+    with pytest.raises(P.Refused, match=says):
+        watches._refuse_what_was_not_approved(record, [_planned(tmp_path, method, **answer)])
+
+
+def test_a_watched_folder_that_became_a_link_is_left_alone(tmp_path):
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "inbox").symlink_to(tmp_path / "secret")
+    with pytest.raises(P.Refused, match="really lies somewhere else: .*secret"):
+        watches._refuse_what_was_not_approved({"folder": str(tmp_path / "inbox")}, [])
+
+
 def test_a_run_that_would_go_elsewhere_than_approved_is_not_started(tmp_path, monkeypatch):
     remotes = tmp_path / "remotes.toml"
     remotes.write_text('[remote.lab]\nssh_alias = "lab"\nworkdir = "/w"\n')
@@ -396,3 +468,27 @@ def test_a_watch_waits_for_quiet_and_can_be_stopped_or_give_up(tmp_path):
         watches._until_settled(_record(tmp_path, give_up_hours=0.0003), _Job(), time.time() + 60)
     job = _Job()
     assert "Settled" in watches._until_settled(_record(tmp_path, require_change=False), job, time.time() + 60) and job.said
+
+
+# ── a promise that leaves the timepoints' names open ────────────────────────
+
+def test_names_that_were_not_promised_are_not_held_to(tmp_path):
+    from agent import links
+
+    how = dict(wells={"A01": 1}, channels=["DAPI"], timepoints=["0h", "2h"], z_planes=1, pixel_size_um=None, schema="well:timepoint",
+               separator="_", recorded=True)
+    named, open_ = links.makes(tmp_path, **how), links.makes(tmp_path, **how, names_timepoints=False)
+    assert links.held_to(named, ["2h", "0h"]) == ["0h", "2h"] and links.warning(named) == []
+    assert links.held_to(open_, ["0h", "2.1h"]) == links.held_to(open_, ["0h", "2h"]) != links.held_to(open_, ["0h"])
+    assert "may be called otherwise than here (0h, 2h" in links.warning(open_)[0]
+
+
+def test_two_steps_of_a_watch_do_not_write_one_folder_and_results_are_not_written_over(tmp_path):
+    new, results = tmp_path / "new", tmp_path / "old" / "out"
+    with pytest.raises(P.Refused, match="Two steps would write"):
+        watches._refuse_a_taken_place([new, new], [], [])
+    results.mkdir(parents=True)
+    watches._refuse_a_taken_place([], [results], [])
+    (results / "x").touch()
+    with pytest.raises(P.Refused, match="old/out is not empty"):
+        watches._refuse_a_taken_place([], [results], [])

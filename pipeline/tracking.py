@@ -1672,7 +1672,7 @@ def z_provenance(z_spec, phase_plane: bool) -> dict:
 def z_spec_from_record(record: Mapping) -> tuple[object, bool]:
     """The :class:`pipeline.zstack.ZSpec` and the phase flag a record's ``provenance["z"]`` describes.
 
-    ``(None, False)`` for a record with no ``z`` (a well the launcher did not track) and for a run with no handling. The pair is what
+    ``(None, False)`` for a format-1 record (which has no ``z``) and for a run with no handling. The pair is what
     :func:`read_field_stacks` is given to read the frames as the step saw them, for a reader that shows them.
     """
     from pipeline.zstack import ZSpec
@@ -1787,6 +1787,11 @@ def track_well(
     frames = list_well_frames(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
+    if old_record is not None and old_record.get("format_version") != tt.RECORD_FORMAT_VERSION:
+        # Said, never silent: nothing in the record says what Z handling an earlier build read the frames under, so
+        # no field of it can be kept.
+        print(f"well {well}: its tracks are linked again once, because the tracking record's format changed "
+              f"(format {old_record.get('format_version')}, now {tt.RECORD_FORMAT_VERSION}).", file=sys.stderr)
     well_tps = list(frames.timepoints)
     fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
     listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}

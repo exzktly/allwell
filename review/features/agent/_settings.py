@@ -57,12 +57,17 @@ class InForce:
         if self.given.keys() == set(moved) and len(moved) == 1:
             self.idle = moved if done.png == plain_png else []
             return made, done
+        layout = self.page.grid.layout() if self.page.grid is not None else None
         for name in moved:
             if self._put_back(name) and render(record()).png == done.png:
                 self.idle.append(name)
-            # A replay of the figure's own record is the state it was drawn from, whatever putting one back moved.
+            # A replay of the figure's own record is the state it was drawn from, whatever putting one back moved; the
+            # Heat Map's grid is no part of a record.
+            if layout is not None:
+                self.page.grid.put(layout)
             done = render(made)
             self.page.ready()
+        self.page.settings.need_held(self.given)
         return made, done
 
     def _now(self, name: str) -> Any:

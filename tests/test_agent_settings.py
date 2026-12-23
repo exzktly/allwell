@@ -215,7 +215,7 @@ def test_a_value_is_given_as_the_app_says_it_or_as_it_holds_it():
     ({"limit": {"3": 1}}, "Unknown panel of limit '3'"),
     ({"gain": {"1": 1}}, "gain has one value for the whole figure, not one per panel."),
     ({"days": 1.0}, "days takes a list, not 1.0."),
-    ({"days": [9]}, "Unknown choice of days 9. Available: 1.0, 2.0, 3.0."),
+    ({"days": [9]}, "Unknown choice of days 9. Available: Day 1, Day 2, Day 3."),
     ({"order": "c"}, "order takes a list of names, first to last, not 'c'."),
     ({"order": ["c", "z"]}, "Unknown name in order 'z'"),
     ({"order": ["c", "c"]}, "order names one of them twice."),

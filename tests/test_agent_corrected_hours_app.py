@@ -8,6 +8,7 @@ corrected hour, every request goes on taking the file name's, and the next datas
 from __future__ import annotations
 
 import json
+from itertools import takewhile
 
 import pytest
 
@@ -33,7 +34,7 @@ def _request(kind, **more) -> DrawPlot:
     return DrawPlot(kind=kind, **{"channel": "mcherry", "groups": GROUPS, **REQUESTS[kind], **more})
 
 
-def _texts(ctx, request) -> str:
+def _texts(ctx, request) -> list[str]:
     """Everything written on the figure *request* draws."""
     from matplotlib.text import Text
 
@@ -42,14 +43,14 @@ def _texts(ctx, request) -> str:
     with drawing(ctx, request):
         figure = _card(ctx, request.kind).figure
         figure.canvas.draw()
-        return " | ".join(t.get_text() for t in figure.findobj(Text) if t.get_visible() and t.get_text().strip())
+        return [t.get_text() for t in figure.findobj(Text) if t.get_visible() and t.get_text().strip()]
 
 
 def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp_path):
     from review.core.headless_session import forget_view
 
     ctx = viewer_app._ctx
-    folder = _dataset(tmp_path / "corrected", gated=True)
+    folder = _dataset(tmp_path / "corrected", gated=False)
     (folder / "persistence.json").write_text(json.dumps({"view_state": {"time_scale": 4.0, "time_offset": 2.0}}))
     viewer_app._load_path(folder)
     assert (ctx.state.plot.time_scale, ctx.state.plot.time_offset) == (4.0, 2.0)
@@ -69,9 +70,12 @@ def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp
         assert drawn["timepoints_h"] == hours, kind
         assert said["timepoints"] == [{"timepoint_h": t, "corrected_h": AT.get(t, 2.0)} for t in hours], kind
         assert "time rescale" not in drawn["saved_view_settings_not_applied"]
-        written = _texts(ctx, _request(kind))
+        written = " | ".join(words := _texts(ctx, _request(kind)))
         if kind == "Scatter Plot":          # the app writes the file name's hour on this one; the words beside it tie them
             assert said["figure_prints"] == "timepoint_h" and "48 h" in written and "194" not in written
+        elif kind == "Line Graphs":         # an axis of time, whose marks are round hours and not the timepoints
+            axis = words[words.index("Time (hours, filename value × 4 + 2)") + 1:]
+            assert max(float(t) for t in takewhile(lambda t: t.lstrip("-").isdigit(), axis)) > 100, axis
         else:
             assert said["figure_prints"] == "corrected_h" and WORDS in written, (kind, written)
             assert "194" in written and "48 h" not in written, (kind, written)
@@ -114,8 +118,8 @@ def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp
 
     # The dataset opened next says nothing of its hours, so neither does anything drawn of it.
     forget_view(ctx)
-    viewer_app._load_path(_dataset(tmp_path / "plain", gated=True))
+    viewer_app._load_path(_dataset(tmp_path / "plain", gated=False))
     assert _ask(ctx, "describe", None)["time_correction"] is None
     assert _ask(ctx, "draw_plot", _request("Bar Plots"))["drawn"]["time_correction"] is None
-    written = _texts(ctx, _request("Bar Plots"))
+    written = " | ".join(_texts(ctx, _request("Bar Plots")))
     assert "48 h" in written and "194" not in written and "filename value" not in written

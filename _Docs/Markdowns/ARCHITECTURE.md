@@ -5261,6 +5261,8 @@ words and both hours of each timepoint. An hour that exists only as a corrected 
 filename's hour, so what `compare_groups` and `test_nanowells` say in words does too, and `figure_prints` says which a figure has. The correction leaves with
 its dataset (`forget_view`). `time_interval` and `time_shift` in `settings` replace it for one figure.
 
+**The Heat Map takes no groups from a request and keeps the dataset's**, which its *Average by group* setting averages.
+
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
 filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. The request only names the
 plate layout, and `controller.active_layout` makes it when the list has none of that name, so a record of the figure
@@ -5296,7 +5298,9 @@ field. A setting of an axis panel takes one value for them all, or a value for e
 
 **The figure is drawn twice.** First as the request without settings, which gives the defaults and the state a person would start
 from; then with them. The record of the second is made from the live state and replayed, and the settings are read again after the
-replay. So a setting that a saved view does not carry is refused rather than lost when the plot is saved. A setting that leaves the
+replay. One that the replay undoes is refused. The record holds what a saved view does and what the list below adds to it. It does not
+hold the Heat Map's grid (`grid_rows`, `grid_cols`, `hm_wells_row_*`, `hm_label_*`), which is a layout of the dataset's: such a figure
+is drawn, and `save_plot`, whose check draws the record on a page without it, keeps the picture and says why. A setting that leaves the
 picture as it was is said to: `changed_nothing`. Everything runs inside `held_view`, which puts the state back however it ends and has the
 pages' controls read it again. Nothing is saved: a cutoff given here is that figure's own.
 
@@ -5350,13 +5354,14 @@ app's own loaders read the blocks back. Groups in a v1 or mixed block are refuse
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
 deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
 `panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
-kinds `draw_plot` draws pass. Three things a record of the person's does not state are stated in an agent's:
+kinds `draw_plot` draws pass. What a record of the person's does not state is stated in an agent's:
 
 - `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
   it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
   next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
-- `params["observations"]` and `params["pool_replicates"]`, which every plot reads and no view snapshot holds for it
-  (`view_state._restore_what_a_member_is`).
+- `params["observations"]`, `params["pool_replicates"]` and `params["err_kind"]`, which every plot reads and no view snapshot
+  holds for it (`view_state._restore_what_a_member_is`).
+- the Heat Map block's `aggregation`, which the page keeps for the session only (`heatmap/view_state_io.apply_heatmap`).
 
 The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, with the settings the request gave, not by
 `build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes

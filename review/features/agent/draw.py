@@ -232,10 +232,13 @@ def _made_up_record(ctx, plan: _Plan, block: dict, page: Page | None = None):
                 active_metric=METRIC if page is None else ctx.state.channel.active_metric, active_centre_tab=kind,
                 active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections),
                 # Not in a view's snapshot, and read by every plot.
-                observations="cells", pool_replicates=page is None or bool(plot.bar_pool_replicates))
+                observations="cells", pool_replicates=page is None or bool(plot.bar_pool_replicates),
+                err_kind=str(plot.bar_err_kind or "sem"))
     if KINDS[kind].one_timepoint:
         snap["focus_timepoint"] = plan.timepoints[0]
     snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {}, as_set=page is not None)}
+    if kind == "Heat Map":
+        snap["tabs"][kind]["aggregation"] = ctx.state.heatmap.aggregation       # not in the page's own block either
     # The gates are the dataset's, and the figure leaves the app's starting ON cutoff out; its record has to say so.
     return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap,
                    thresholds={**block, "starting_cutoffs": False}, panel_only=False)

@@ -71,6 +71,9 @@ def held_view(ctx, kind: str) -> Iterator[None]:
     reads, tab = ctx.runtime.reads, current_centre_tab(ctx)
     page = ctx.features.get(kind).view_state_io
     block = page()[0](ctx) if page is not None else None
+    # A setting written through the page's own store asks for a save half a second later. What was owed before is written
+    # first, and what the figure asked for meets the suspension.
+    ctx.persistence.flush_all()
     with ctx.persistence.writes_suspended(*_dataset_files(ctx)):
         try:
             # A read still under way would draw over this figure when it ends; with no place to keep a new one, a
@@ -97,6 +100,7 @@ def held_view(ctx, kind: str) -> Iterator[None]:
                 notebook = getattr(ctx.window, "_notebook", None)
                 if notebook is not None and tab:
                     notebook.setCurrentByName(tab)
+            ctx.persistence.flush_all()
 
 
 #: The binders of the pages a request draws on.

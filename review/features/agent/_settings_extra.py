@@ -125,6 +125,13 @@ class HeatGrid:
         heat.layouts = [*(lay for lay in heat.layouts or [] if lay.name != SIDEBAR_LAYOUT_NAME), mine]
         self.ctx.state.heatmap.active_layout_name = SIDEBAR_LAYOUT_NAME
 
+    def layout(self):
+        """The grid as it is now, to be put back with :meth:`put`: a figure's record does not hold it."""
+        return copy.deepcopy(_active_layout(self.ctx))
+
+    def put(self, layout) -> None:
+        self._use(layout)
+
     @staticmethod
     def _content(layout) -> dict:
         return {key: value for key, value in layout.to_dict().items() if key != "name"}

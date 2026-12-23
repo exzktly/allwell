@@ -176,7 +176,8 @@ class Setting:
         if len(hits) > 1:
             raise Refused(f"{self.name} has {len(hits)} choices called {given!r}.")
         if not hits:
-            raise _unknown(f"choice of {self.name}", given, [str(_name_of(o)) for o in choices if o.enabled])
+            # By label, which is accepted too and says more where the value is an id; the listing has both.
+            raise _unknown(f"choice of {self.name}", given, [o.label or str(_name_of(o)) for o in choices if o.enabled])
         if not hits[0].enabled:
             raise Refused(f"{self.name} cannot be {given!r} now. {hits[0].tip}".strip())
         if refused := self.source.refuses(self.spec, hits[0].value):

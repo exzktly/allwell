@@ -160,3 +160,22 @@ def test_the_nanowells_excluded_button_draws_one_arrow(host):
     fill_excluded(button, ["A01", "A02"], ctx)
     assert button.text() == "Excluded (2)"
     assert _arrows(button) == 1 and draws_menu_indicator(button)
+
+
+def test_analyze_s_browse_arrow_with_samples_and_queued_jobs_draws_one_arrow(qtbot, monkeypatch):
+    """The arrow beside Analyze's Browse once it holds two submenus (*Sample dataset*, *Output of a queued job*),
+    a menu that exists only once a list is offered, so no page tour would see a second arrow on it."""
+    import analyze.run_footer
+    from analyze.tab import AnalyzeTab
+
+    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
+    tab = AnalyzeTab()
+    qtbot.addWidget(tab)
+    tab.offer_sample_datasets("Sample dataset", lambda: [("s", "Plate")], lambda _k: None, "none", "tip")
+    tab.offer_queued_outputs("Output of a queued job", lambda: [], lambda _k: None, "none", "tip")
+    tab.setStyleSheet(theme.qss())
+    button = tab.findChild(QToolButton, "QueuedOutputButton")
+    button.menu().aboutToShow.emit()
+    assert [a.text() for a in button.menu().actions()] == ["Sample dataset", "Output of a queued job"]
+    assert _arrows(button) == 1 and draws_menu_indicator(button)
+    assert not draws_two_carets(button)

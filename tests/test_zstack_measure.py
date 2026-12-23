@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import base64
 import gzip
+import io
 import json
 import re
+import shutil
+import subprocess
 import sys
 import types
 
@@ -125,21 +128,78 @@ def test_m2_gives_cellpose_the_stack_three_ways_and_writes_every_record(monkeypa
     assert (last["kind"], last["cases"], last["failed"]) == ("done", 4, 1)
 
 
-def test_the_script_imports_nothing_from_this_repository():
-    """It is sent to the host by itself, so a first-party import would fail there and nowhere here."""
+def test_the_script_imports_nothing_from_this_repository_but_the_files_sent_with_it():
+    """It is sent to the host with its companions only, so any other first-party import would fail there."""
     from tests._repo_scan import PACKAGE_ROOTS, parse_source, REPO_ROOT
     import ast
 
+    first_party = {str(root).split("/")[0] for root in PACKAGE_ROOTS} | {"process_microscopy", "version"}
     tree = parse_source(REPO_ROOT / zm.SCRIPT_FILE)
-    roots = set()
+    roots, imported = set(), set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             roots.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             roots.add((node.module or "").split(".")[0])
-    first_party = {str(root).split("/")[0] for root in PACKAGE_ROOTS} | {"process_microscopy", "version"}
-    assert roots & first_party == set()
+            if node.module in first_party:
+                imported.update(f"{node.module}/{alias.name}.py" for alias in node.names)
+    assert roots & first_party == {"util"}
+    assert imported <= set(zm.SCRIPT_COMPANIONS)
     assert "cellpose" in roots and "trackastra" in roots        # the scan does see the imports inside functions
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs sh")
+def test_the_copy_leaves_a_folder_the_script_can_fetch_from(tmp_path):
+    """The copy is run as the host would run it, then the script is imported from that folder alone."""
+    folder = tmp_path / "host folder"
+    folder.mkdir()
+    subprocess.run(["sh"], input=zm.copy_payload(str(folder)), text=True, check=True, timeout=60)
+    assert sorted(p.name for p in folder.iterdir()) == ["public_archives.py", "public_data.py", "zstack_measure.py"]
+    from tests._repo_scan import REPO_ROOT
+    for rel in (*zm.SCRIPT_COMPANIONS, zm.SCRIPT_FILE):
+        assert (folder / rel.split("/")[1]).read_bytes() == (REPO_ROOT / rel).read_bytes()
+    # A util package of another version importable on the host (an All-Well checkout on PYTHONPATH) must not win.
+    shadow = tmp_path / "shadow" / "util"
+    shadow.mkdir(parents=True)
+    (shadow / "__init__.py").write_text("")
+    for module in ("public_data", "public_archives"):
+        (shadow / f"{module}.py").write_text(f"raise RuntimeError('the host copy of {module} was imported')\n")
+    probe = (
+        "import sys, urllib.request; sys.path[:0] = [sys.argv[1], sys.argv[2]]\n"
+        "def refuse(*a, **k):\n"
+        "    raise OSError('refused by the probe')\n"
+        "urllib.request.urlopen = refuse\n"
+        "import zstack_measure\n"
+        "try:\n"
+        "    zstack_measure.load_cho(sys.argv[1] + '/data', 1)\n"
+        "except Exception as exc:\n"
+        "    print(type(exc).__module__, type(exc).__name__, exc)\n"
+    )
+    done = subprocess.run([sys.executable, "-E", "-c", probe, str(folder), str(shadow.parent)], cwd=folder, capture_output=True,
+                          text=True, check=True, timeout=120)
+    assert "public_data PublicDataUnavailable" in done.stdout and "refused by the probe" in done.stdout, done.stdout
+
+
+def test_load_cho_fetches_through_the_shared_records(tmp_path, monkeypatch):
+    """The archive it opens is the one the shared fetcher returns, asked for by name into the host's data folder."""
+    import zipfile
+
+    import tifffile
+
+    from util import public_data
+
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        for t in range(2):
+            buffer = io.BytesIO()
+            tifffile.imwrite(buffer, np.full((3, 8, 8), t, np.uint16), photometric="minisblack")
+            zf.writestr(f"x/01/t{t:03d}.tif", buffer.getvalue())
+    asked = []
+    monkeypatch.setattr(public_data, "check", lambda name, **kw: (archive, "not cached"))
+    monkeypatch.setattr(public_data, "fetch", lambda name, **kw: asked.append((name, kw["dest_dir"])) or archive)
+    images, labels = script.load_cho(str(tmp_path / "data"), 2)
+    assert asked == [("cho", str(tmp_path / "data"))]
+    assert images.shape == (2, 3, 8, 8) and images[1].max() == 1 and labels is None
 
 
 # ── the launch ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -147,8 +207,9 @@ def test_the_script_imports_nothing_from_this_repository():
 def test_the_script_is_sent_to_a_folder_of_its_own_and_launched_as_a_cellpose_run():
     run = zm.MeasureRun(HOST, ["m6", "m2"], quick=True)
     assert run.which == ["m2", "m6"]
-    assert _unpacked(run.copy_argv) == ('mkdir -p "$HOME"/.allwell-staging/zstack_measure && '
-                                        'cat > "$HOME"/.allwell-staging/zstack_measure/zstack_measure.py')
+    assert _unpacked(run.copy_argv) == 'mkdir -p "$HOME"/.allwell-staging/zstack_measure && sh'
+    assert 'cat > "$HOME"/.allwell-staging/zstack_measure/public_data.py <<' in run.copy_input
+    assert 'cat > "$HOME"/.allwell-staging/zstack_measure/zstack_measure.py <<' in run.copy_input
     assert "-tt" not in run.copy_argv and "-tt" in run.argv          # the copy reads stdin; the launch owns a terminal
     launch = _unpacked(run.argv)
     assert "srun --gres=gpu:1 --cpus-per-task=8" in launch           # through the scheduler, as a run goes
@@ -215,8 +276,8 @@ def test_a_run_sends_the_script_first_then_launches_and_reads_the_records_back(m
     result = run.run(seen.append)
 
     assert [e[0] for e in events] == ["copy", "launch"]
-    assert events[0][1] == run.copy_argv and events[0][2] == zm.script_source()
-    assert events[0][2].startswith('"""The Z-stack measurements that need a GPU')
+    assert events[0][1] == run.copy_argv and events[0][2] == run.copy_input
+    assert zm.script_source() in events[0][2]
     assert events[1][1] == run.argv
     assert seen[1:] == SCRIPTED
     assert zm.summarize(result) == (True, SENTENCES)

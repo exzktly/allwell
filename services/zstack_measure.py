@@ -6,7 +6,8 @@ servers' **Z-stack measurements…** button runs it on the selected host; this m
 
 Two ssh sessions, in order:
 
-1. **The file is sent**, on standard input, to ``<staging dir>/zstack_measure/zstack_measure.py``. Not through the
+1. **The file is sent**, on standard input, to ``<staging dir>/zstack_measure/zstack_measure.py``, with the two
+   files it imports for the public dataset written beside it. Not through the
    code sync: a measurement must not depend on which version of the app last ran on the host, and the folder holds
    nothing else, so the script's own directory cannot shadow a library it imports (run from ``pipeline/``,
    ``import cellpose`` finds ``pipeline/cellpose.py``).
@@ -31,6 +32,7 @@ import subprocess
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from pipeline import zstack_measure as script
 from services.remote_commands import _compose_remote_cmd, pack_for_login_shell
@@ -46,6 +48,10 @@ from util.bounded_run import run_bounded
 
 #: The script, relative to the repository root; it is in the upload manifest.
 SCRIPT_FILE = "pipeline/zstack_measure.py"
+#: The files the script imports, written beside it on the host (also in the upload manifest).
+SCRIPT_COMPANIONS = ("util/public_archives.py", "util/public_data.py")
+#: Ends each companion's text in the copy command; no line of one may be this.
+_END_OF_FILE = "ALLWELL_END_OF_FILE"
 #: Folder under the host's staging directory that holds the script, the downloaded dataset and ``results.json``.
 REMOTE_SUBDIR = "zstack_measure"
 #: The pipeline argv fragment that makes :func:`cellpose_env_selector` choose the Cellpose environment.
@@ -64,6 +70,15 @@ def script_source() -> str:
     """The measurement script's text, as it is sent. Read from the upload manifest's root, where a packaged app
     keeps the pipeline's source (the imported module there has no ``.py`` beside it)."""
     return (repo_root() / SCRIPT_FILE).read_text(encoding="utf-8")
+
+
+def copy_payload(folder: str) -> str:
+    """The shell script ``sh`` reads on the host: it writes :data:`SCRIPT_COMPANIONS` and the measurement script
+    into *folder*. On standard input, not in the command, whose length is bounded."""
+    sources = [(Path(rel).name, (repo_root() / rel).read_text(encoding="utf-8")) for rel in SCRIPT_COMPANIONS]
+    sources.append((Path(SCRIPT_FILE).name, script_source()))
+    return "".join(f"cat > {_remote_quote(f'{folder}/{name}')} <<'{_END_OF_FILE}' || exit 1\n{text}{_END_OF_FILE}\n"
+                   for name, text in sources)
 
 
 @dataclass
@@ -207,7 +222,8 @@ class MeasureRun:
         # Raises ValueError for a scheduler command a run would refuse, as the scheduler test does.
         self.argv = self._launch_argv(host.launch_command if launcher is None else launcher)
         self.copy_argv = host.ssh_argv(allocate_tty=False) + [pack_for_login_shell(
-            f"mkdir -p {_remote_quote(folder)} && cat > {_remote_quote(self.remote_script)}")]
+            f"mkdir -p {_remote_quote(folder)} && sh")]
+        self.copy_input = copy_payload(folder)
         self._claim_node = granted_node and launcher is None
         #: True once :meth:`run` has launched as a step of the host's granted node (the dialog says so).
         self.on_granted_node = False
@@ -224,7 +240,7 @@ class MeasureRun:
     def _send_script(self) -> str:
         """Put the script on the host; the reason it could not be, or ``""``."""
         try:
-            sent = run_bounded(self.copy_argv, input=script_source(), capture_output=True,
+            sent = run_bounded(self.copy_argv, input=self.copy_input, capture_output=True,
                                   timeout=COPY_TIMEOUT_S, **TEXT_UTF8)
         except subprocess.TimeoutExpired:
             return f"The host did not take the measurement script within {COPY_TIMEOUT_S} s."

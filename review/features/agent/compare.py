@@ -34,6 +34,7 @@ from review.domain.gating_state import default_thresh_frac_on
 from review.domain.qc_params import is_nanowell_run
 from review.domain.significance import p_phrase
 from review.domain.stats_compute import _thresh_on_col
+from util.timepoint import label as timepoint_label
 
 from .describe import _gates, _notices, _quality_filters, _selected_gates
 
@@ -190,7 +191,7 @@ def _group(ctx, group: BarGroup, settings: _Settings) -> dict:
         source = _source(rep.well, rep.fov, settings)
         seen.add((rep.well, rep.fov))
         if value is None:
-            none.append({**source, "why": f"none of its {rep.n_total} counted cells at {settings.timepoint:g} h is ON"})
+            none.append({**source, "why": f"none of its {rep.n_total} counted cells at {timepoint_label(settings.timepoint)} is ON"})
             continue
         row = {**source, "value": value, "cells": rep.n_total}
         if _on_applies(ctx, settings):
@@ -226,7 +227,7 @@ def _silent(ctx, well: str, seen: set[tuple[str, str]], settings: _Settings) -> 
 
 
 def _why_silent(rows: pd.DataFrame, settings: _Settings) -> str:
-    at = f"at {settings.timepoint:g} h"
+    at = f"at {timepoint_label(settings.timepoint)}"
     here = rows[tp_close_mask(pd.to_numeric(rows["timepoint_hours"], errors="coerce"), settings.timepoint)]
     if here.empty:
         return f"no cell was measured {at}"

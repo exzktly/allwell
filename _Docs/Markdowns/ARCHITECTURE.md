@@ -2642,6 +2642,10 @@ review/
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
+│   │                 save_cell_rules.py ← ``agent.save_cell_rules``: gates, cutoffs and quality filters into the open dataset
+│   │                 _cell_rules.py ← the same rules for one request; _drawn_gates.py: a gate's own edits;
+│   │                    _quality_page.py: the quality filters as settings
+│   │                 _stats_page.py, _other_tests.py ← what the Statistics page has beside its pairwise tests
 │   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
 │   │                 list_settings.py ← ``agent.list_settings``: every setting one of the plots has
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py, _draw_words.py
@@ -5149,7 +5153,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
   load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
   (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
-  `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below).
+  `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below); `save_cell_rules` passes it for two.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
   metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
@@ -5170,14 +5174,18 @@ nanowell run its saved subsets, the active one and the Baseline. What there is n
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
 not answered: that needs every well's site table.
 
-`agent.compare_groups` (`review/features/agent/compare.py`) tests named groups of wells against each other in one channel's
-mean intensity at one timepoint, with one of the Statistics page's pairwise tests (`stats.controller.test_labels("pairwise")`;
-the page's other tests are refused by name).
+`agent.compare_groups` (`review/features/agent/compare.py`) tests named groups of wells against each other in one channel, ratio
+or shape at one timepoint, with any test of the Statistics page (`stats.controller.test_labels()`). What a test needs beside its
+groups (Dunnett's control, the variable a paired test matches wells by, the two factors of a two-way ANOVA) and the channel's
+Property are the page's own controls, taken in `settings` by their spec ids (`_stats_page.py`). A test that is given none of what
+it needs is refused with the names there are: the page's pickers start on the first one, which nobody chose. The specs are read and
+written on the page's state with the page not told of it, and that state is put back before anything is computed.
+`stats.controller.other_test` runs Dunnett's, the paired and the two-way tests for the page's report and for the agent
+(`_other_tests.py`) alike. The Kolmogorov-Smirnov test takes two groups of one well, and the answer says that its samples are cells.
 
 - **The page's functions, not the page.** Samples come from `collect_group_replicates`, which `collect_group_values` reduces
   for the page; tests, adjustment, effect sizes and the test across three or more groups are the calls `run_stats` makes.
-  Every setting is an argument (`_Settings`) and no app state is written, so there is nothing to restore after an answer, a
-  refusal or a crash. The page's groups, timepoint, unit, channel, metric and past runs neither reach the answer nor move.
+  Every setting is an argument (`_Settings`), so the computation writes no app state. The page's groups, timepoint, unit, channel, metric and past runs neither reach the answer nor move.
 - **The cutoff is the dataset's or there is none.** A saved ON cutoff, or scatter gates that say which cells are ON, select
   the cells of a mean or median as on the page. A channel at the app's starting cutoff has none of its own and is cut nowhere:
   the mean is then the page's *Mean (all cells)*, the median has no counterpart there, and `fraction_on` is refused. The value
@@ -5230,6 +5238,38 @@ open dataset has; with no dataset open, `dataset` is `null` and a sentence says 
 A value's `label` there is without the unit, as `add_value` takes it, while `describe` and the answer's `wells` show it with
 the unit. Likely controls are suggested with the reason and never chosen. `tests/test_plate_map_values.py`,
 `test_plate_map.py` (real workbooks and text files) and `test_agent_plate_map.py` hold it.
+
+#### Which cells count, for one request (`features/agent/_cell_rules.py`)
+
+`draw_plot` and `compare_groups` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
+spot count, inclusion floors, which of the dataset's drawn gates say what counts and what is ON, the fields that count, and the
+quality filters. A rule left out stays as the dataset has it. `null` for a channel, and an empty list, mean none.
+
+`for_this_request` writes the rules on the state Cell Gating keeps, has the app's own passes apply them to the rows
+(`qc.controller.reproject_verdicts`, `cell_gating_recompute_now`), and puts both back however the request ends, with every write
+of the dataset suspended. Inside it the app is a dataset with those rules, so nothing that draws or tests knows of them. It goes
+outside `held_view`. Three things tell a request's rule from the dataset's:
+
+- `state.feature_slice("agent").asked` (`Asked`) holds what was changed, beside what the dataset has. Each change is answered under
+  `for_this_request` with `in_words`: what was applied, that it is for this request alone, and what the dataset has saved.
+- A cutoff given with a request is in force whatever its number. `_cutoffs.own_cutoff` reads the app's starting 50 as none except
+  for a channel in `Asked.cut`.
+- A rule that would change nothing in the answer is refused: a cutoff of a channel the request is not of, one of the wrong kind for the
+  value drawn or tested, a floor while drawn gates say what counts, a cutoff while they say what is ON, a cutoff given in `cells`
+  and in `settings`, a quality filter with nothing to judge.
+
+`share_of_cells_on` and `n_cells_on` in a figure's `values` are whole counts over all the row's cells, where `fraction_on` and
+`cells_on` are means over its replicates. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
+each group): the renderers note the counts on the bars they draw (`domain/column_histogram.note_counts`), and `counts_drawn` reads them
+back off the figure.
+
+**The quality filters** (`_quality_page.py`) are a `Settings` page like a plot's: the specs of `qc.controls`, and specs of this module's
+own for what the panel builds by hand (the nanowell focus rule, the size classes, the population). `QualityStore` writes them on
+`QCParams` with the panel's rules for units. `list_settings` lists them, the Statistics page's settings, and the gates and cutoffs, as
+the kinds *Quality filters*, *Statistics* and *Cell Gating*.
+
+`tests/test_agent_cell_rules.py`, `test_agent_quality_rules.py` and `test_agent_stats_page.py` count the cells from the CSVs;
+`test_agent_cell_rules_app.py` (slow lane) draws the figures.
 
 #### A plot for an agent (`features/agent/draw.py`)
 
@@ -5358,7 +5398,7 @@ of `OWED` in the roster.
 **Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
 plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
 
-#### What an agent saves (`features/agent/save_groups.py`, `save_plot.py`)
+#### What an agent saves (`features/agent/save_groups.py`, `save_cell_rules.py`, `save_plot.py`)
 
 **The one opening in the suspension.** `persistence/checked_update.replace_blocks` changes named top-level keys of one JSON
 file: it flushes the pending saves first, so that they meet the suspension, lets that one file through
@@ -5383,6 +5423,17 @@ groups' members, all of one request's renames at once so that two groups can swa
 variable the plots are grouped by is left alone, because there the setting means that value's member. `renamed_in_settings`
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+
+**`agent.save_cell_rules`** saves `cells` (the rules above) with the dataset, and adds, changes, renames and removes the gates drawn on
+the Scatter Plot (`_drawn_gates.py`). The rules are put on the app's state, and what is written is what the app would write of it:
+`persistence/cell_gating.live_block` for `cell_gating` in `pipeline_info.json`, `persistence/qc_params.payload` for `qc_params` in
+`persistence.json`. A block that did not change is not written. When the second file cannot be written, the first is put back. Then
+both are read again by the app's readers and applied to the rows. `before` and `after` are the two blocks as the files hold them
+(`SavedCellRules`), with the dataset they belong to: `restore` of another dataset's is refused, since gates and cutoffs are each
+dataset's own. A gate is a box on two measured values with its edges inside, and it holds in every well. A gate that is renamed keeps
+its use, and a layer whose last gate is removed is switched off and said to be. Two things the file cannot hold are refused:
+gates when no layer uses one, which the app leaves out of the block, and an ON cutoff that is the app's starting value, which reads
+as none. `tests/test_agent_save_cell_rules.py` opens the dataset again after each change and counts from the CSVs.
 
 **`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
@@ -5430,7 +5481,7 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_plot` and `remove_saved_plot` are refused, right before the
+that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_plot` and `remove_saved_plot` are refused, right before the
 write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
 app lets a person run on the dataset they have open. A repair is the exception: it is planned with the warning and refused
@@ -27661,7 +27712,7 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
-destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
+destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups`, `save_cell_rules` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
 three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.

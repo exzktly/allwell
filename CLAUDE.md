@@ -1229,6 +1229,54 @@ below answers one of those mistakes.
    rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
    reports and the record at the moment of writing.
 
+## 6.4 Build what was asked for, at the cost it is worth
+
+The request was "a quick way to download test or demo movies for a diagnostic run". It took more than twelve hours of
+wall time and a large share of the user's quota. The code that came out was correct, and almost none of the cost was
+in writing it. Every cost below was a choice made by the coordinating session, and each one is a rule now.
+
+1. **Offer the smallest version that does the job before planning a large one.** The user asked for a tracker
+   written "with the help of a UI expert and an expert software architect". The experts were briefed with no budget,
+   so they designed everything a full feature could hold, and all of it was then built: a resumable downloader with
+   cross-process locks, an offline renderer, an answer-key checker, three samples, licence research, presets measured
+   on real data, a page with nine card states, three entry points and an Analyze strip, in eleven rows. A one-page
+   version (one card per sample, download, open in Analyze) would have met the request in an hour or two. Before a
+   design is turned into rows, put the smallest workable version and the full design side by side, each with a
+   wall-time estimate, and let the user choose. An expert's design is a menu, not an order. When the user asks for an
+   expert's help, they are asking for a better plan, not for a bigger one.
+2. **Changes to the harness or CI go in their own small pull request, first.** The downloader row edited `ci.yml`,
+   `slow-lane.yml` and `tests/_lanes.py` (cache keys and a lane trigger). `scripts/lane_needed.py` answers ALL for a
+   harness file, so from then on every row branched from it ran the whole fast lane, about 23,000 tests, on every
+   round, and test selection saved nothing for the rest of the night. Land that kind of edit on `main` by itself
+   before the feature branches start, so the feature's rows are selected normally.
+3. **Count what a test round costs before choosing who runs it.** With `ALLWELL_TEST_WORKERS=1`, which keeps several
+   workers from running the container out of memory, a whole fast lane took 60 to 100 minutes. Several hit an agent's
+   90-minute shell limit and needed `ALLWELL_RESUME=1`. With four rows each taking a build round and a fix round, that
+   was most of the night spent on waiting, not on work. A row's worker runs its own selection (`scripts/test.sh` with
+   no file arguments, which selects when nothing in the harness changed), and the whole lane runs once, on the
+   integration branch, before the pull request. If the arithmetic says a row will spend more time testing than
+   building, say so in the plan.
+4. **Find out whether the data is fit before building around it.** The worm-embryo sample was downloaded, converted,
+   given a preset and wired to the page by three rows before a measurement showed it has no nuclei to count. The best
+   settings found the polar body. The replacement then took a research row and a build row of its own. For anything
+   whose value depends on its contents (a sample dataset, a fixture, a benchmark), run the ten-minute check of what it
+   contains first: download it, segment one frame, compare with the truth.
+5. **Rows that only run in a chain are a schedule, not parallel work.** D7 and D8 waited on D6, D10 on D8, and D11
+   arrived late. Six agents in flight did not shorten a critical path that ran through nearly every row. Order the
+   rows by what blocks what, build stand-ins (fake archives, stand-in presets) so the dependent rows start at once,
+   and say how long the critical path is before claiming parallel workers will speed it up.
+6. **Re-estimate out loud when the estimate moves.** The first plan had no wall-time figure at all, and the user
+   learned the cost from the clock. Give a figure with the plan. When the expected finish moves by more than half
+   again, stop and tell the user what moved it, and offer to cut scope, instead of folding the delay into the next
+   status table.
+7. **A first review that rejects every row means the build briefs are missing something.** Every row (D1/D2, D3/D4,
+   D6, D7, D8) was rejected once. The findings were real: a half-made sample that could never be prepared again, a
+   detection box that overrode the preset, tests that a mutation left green. §6.2's done-checklist was in every brief,
+   and the builders reported mutations they had run, but they never mutated the branches the reviewer later found
+   untested. After the second row rejected for the same kind of finding (tests a mutation leaves green), the brief for
+   the next row should have named that kind of finding explicitly, together with the reviewer's mutations to repeat.
+   Make the rest of the briefs say what the earlier reviews found.
+
 ## 7. Diagnosing a wrong number
 
 A plot that draws the wrong value — or quietly draws nothing — is almost never a

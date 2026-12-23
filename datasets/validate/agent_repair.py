@@ -28,6 +28,10 @@ from datasets.validate.validate_compute import DatasetReport, ValidateError, bui
 from util.aw_safe import swallowed
 
 
+def _repair(name: str, writes: list[str], does: str) -> dict:
+    return {"repair": name, "writes": writes, "does": does}
+
+
 def _repairs(report: DatasetReport) -> list[dict]:
     """What would be applied, each with the files it writes."""
     found = []
@@ -36,17 +40,17 @@ def _repairs(report: DatasetReport) -> list[dict]:
             ("fields", report.stale_available_fovs, report.missing_available_fovs)):
         if stale or missing:
             changes = [f"{verb} {listed(names)}" for verb, names in (("takes out", stale), ("adds", missing)) if names]
-            found.append({"repair": f"list_of_{word}", "writes": ["out/pipeline_info.json"], "does": (
-                f"Sets the dataset's list of {word} to what its images hold: {' and '.join(changes)}.")})
+            found.append(_repair(f"list_of_{word}", ["out/pipeline_info.json"], (
+                f"Sets the dataset's list of {word} to what its images hold: {' and '.join(changes)}.")))
     if report.stale_override_count:
-        found.append({"repair": "stale_exclusions", "writes": ["out/cell_overrides.json"], "does": (
+        found.append(_repair("stale_exclusions", ["out/cell_overrides.json"], (
             f"Drops {report.stale_override_count} saved inclusion or exclusion(s) of cells that were made on an earlier "
-            "segmentation. All-Well no longer applies them. This cannot be undone.")})
+            "segmentation. All-Well no longer applies them. This cannot be undone.")))
     if report.misaddressed_nanowell_wells:
         wells = report.misaddressed_nanowell_wells
-        found.append({"repair": "nanowell_addresses", "writes": ["out/nanowells/", "the measurement tables of these wells"], "does": (
+        found.append(_repair("nanowell_addresses", ["out/nanowells/", "the measurement tables of these wells"], (
             f"Renames the nanowells of timepoints that were addressed in another frame, in {len(wells)} well(s): "
-            f"{listed(wells)}. No measured value changes. The originals are kept in out/nanowells/{BACKUP_DIRNAME}/.")})
+            f"{listed(wells)}. No measured value changes. The originals are kept in out/nanowells/{BACKUP_DIRNAME}/.")))
     return found
 
 
@@ -69,8 +73,8 @@ class Repair(Change):
         raw, results = staging_files(paths_of(self.dataset))
         self.left_alone = [p.name for p in raw]
         if self.repairs and results:
-            self.repairs.append({"repair": "leftover_files", "writes": [f"out/{p.name}" for p in results], "does": (
-                f"Removes {len(results)} unfinished file(s) that a killed process left in out: {listed(p.name for p in results)}.")})
+            self.repairs.append(_repair("leftover_files", [f"out/{p.name}" for p in results], (
+                f"Removes {len(results)} unfinished file(s) that a killed process left in out: {listed(p.name for p in results)}.")))
 
     def _scan(self) -> DatasetReport:
         try:

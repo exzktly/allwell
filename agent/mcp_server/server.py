@@ -411,9 +411,18 @@ def _size(n: int) -> str:
     return f"{n:.0f} {unit}" if n >= 10 or unit == "bytes" else f"{n:.1f} {unit}"
 
 
+def _name(name: str) -> str:
+    """*name* as a list on a form has it. A file's is quoted, so that what follows it is not read as part of it."""
+    return _quote(name) if re.search(r"[/\\]|\.[A-Za-z_]\w*$|[^\w)]$", name) else name
+
+
+def _quote(name: str) -> str:
+    return '"' + name.replace('"', '\\"') + '"'
+
+
 def _some(names: list[str], total: int | None = None) -> str:
     total = len(names) if total is None else total
-    shown = names[:24]
+    shown = [_name(name) for name in names[:24]]
     return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
 
 
@@ -441,7 +450,7 @@ class _Line:
         if not self.names:
             return self.text
         names = list(self.names[:most])
-        words = self.text + ", ".join(_runs(names) if runs else names)
+        words = self.text + ", ".join(map(_name, _runs(names) if runs else names))
         if more := max(self.total, len(self.names)) - len(names):
             words += f" and {more} more{self.where}" + (", which this form has no room to name" if most is not None else "")
         return words
@@ -473,10 +482,43 @@ def _runs(names: list[str]) -> list[str]:
             *(n for n in names if n not in named)]
 
 
+#: What of a plan is sentences. Everything else in it that begins as a full path does is one.
+SENTENCES = frozenset({"asks", "last", "told", "explains", "warnings", "summary", "differences", "next", "notes", "title", "does"})
+
+
+def _places(plan: Any, key: str = "") -> set[str]:
+    """Every full path *plan* names."""
+    if isinstance(plan, str):
+        plan = plan.partition(": ")[2] if key == "settings" else plan       # a step of a watch: "source: /data/new"
+        return {plan} if key not in SENTENCES and re.match(r"/.|[A-Za-z]:[/\\]|\\\\", plan) else set()
+    if isinstance(plan, dict):
+        return {place for k, value in plan.items() for place in _places(value, k)}
+    return {place for value in plan for place in _places(value, key)} if isinstance(plan, list) else set()
+
+
+def _quoting(lines: list, plan: dict) -> list:
+    """*lines* with each path of *plan*, and what lies in one, in quotes. Claude shows a form as one paragraph
+    (its documentation, *Limits*), where nothing else says how far a folder's name goes."""
+    places = sorted(_places(plan), key=len, reverse=True)
+    if not places:
+        return lines
+    place = re.compile(rf"""(?<![\w"/\\])(?:{"|".join(map(re.escape, places))})(?:[/\\][\w-]+(?:\.[\w-]+)*)*(?![\w"/\\-]|\.\w)""")
+
+    def quoted(text: str) -> str:
+        return place.sub(lambda found: _quote(found[0]), text)
+
+    return [replace(line, text=quoted(line.text)) if isinstance(line, _Line) else quoted(line) for line in lines]
+
+
+def _statement(line: str) -> str:
+    """*line* with an end. Without one, what the next line says reads as more of it where a form is one paragraph."""
+    return line if not line or re.search(r"[.!?]\)?$", line) else line + "."
+
+
 def _joined(lines: list, **how) -> str:
     """The lines a person reads. A name can hold a line break or worse, and none may start a line of its own."""
-    return "\n".join("".join(c if c.isprintable() else "?" for c in (line.words(**how) if isinstance(line, _Line) else line))
-                     for line in lines)
+    return "\n".join(_statement("".join(c if c.isprintable() else "?" for c in (
+        line.words(**how) if isinstance(line, _Line) else line)).rstrip()) for line in lines)
 
 
 def _form(lines: list) -> str:
@@ -552,7 +594,7 @@ def approval_lines(plan: dict) -> list:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     if would["replaces_wells"]:
         lines.append(_lost("WILL BE WRITTEN OVER: ", would["replaces_wells"]))
-    return [*lines, *_left_out(plan), *_notes(plan), "", f"The {what} themselves are not changed."]
+    return _quoting([*lines, *_left_out(plan), *_notes(plan), "", f"The {what} themselves are not changed."], plan)
 
 
 def _left_out(plan: dict) -> list[_Line]:
@@ -597,7 +639,7 @@ def run_lines(plan: dict) -> list:
     replaced = would["replaces_wells"]
     lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
                  "Results that will be replaced: none")
-    return [*lines, *_notes(plan), "", "The raw images are only read."]
+    return _quoting([*lines, *_notes(plan), "", "The raw images are only read."], plan)
 
 
 def changed_question(before: list, now: list) -> str:
@@ -615,12 +657,12 @@ def changed_question(before: list, now: list) -> str:
 def replace_question(plan: dict) -> str:
     """What the person reads before an earlier report is written over. Like the others, it says only what cannot move."""
     there, plots = plan["would_replace"], plan["plots"]
-    return _form([
+    return _form(_quoting([
         "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
         f"Written: {there['written_at']} ({_size(there['bytes'])})",
         *_told([f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}"],
                "line on the new report's plots", 1), "",
-        "The dataset and its saved plots are not changed."])
+        "The dataset and its saved plots are not changed."], plan))
 
 
 def in_place_lines(plan: dict) -> list:
@@ -641,7 +683,7 @@ def change_question(plan: dict) -> str:
 def change_lines(plan: dict) -> list:
     """The lines of :func:`change_question`."""
     if plan.get("in_place"):
-        return in_place_lines(plan)
+        return _quoting(in_place_lines(plan), plan)
     if plan["tool"] == "repair":
         lines = ["An AI agent asks to repair the records of a dataset.", "", f"Dataset: {plan['dataset']}"]
         for repair in plan["repairs"]:
@@ -668,7 +710,7 @@ def change_lines(plan: dict) -> list:
             lines.append(_lost("WILL BE DELETED, left by an earlier attempt that did not finish: ", left["names"], left["count"],
                                ", all in its folders in and out"))
         last = "The datasets it is made from are only read."
-    return [*lines, *_notes(plan), "", last]
+    return _quoting([*lines, *_notes(plan), "", last], plan)
 
 
 def recipe_question(plan: dict) -> str:
@@ -683,8 +725,9 @@ def recipe_question(plan: dict) -> str:
             line = line.replace(f"job {job_id}", step).replace(job_id, step)
         return line
 
-    lines = [f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
-                      f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."]
+    lines = _quoting([f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
+                      f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."],
+                     plan)
     for n, step in enumerate(plan["steps"], 1):
         first, *others = asks.get(step["method"], change_lines)(step["plan"])
         lines += ["", f"STEP {n} OF {len(number)}. {called(first)}", *map(called, others)]
@@ -711,7 +754,7 @@ def watch_question(plan: dict) -> str:
               _lost("May write, and only where nothing is yet: ", plan["folders"]["writes"]),
               "YOU WILL NOT BE ASKED AGAIN. If anything would be otherwise, or needs an answer, nothing is started.",
               plan["must_stay_running"], *_notes(plan), "", "The files in the folder are only read."]
-    return _form(lines)
+    return _form(_quoting(lines, plan))
 
 
 class _JobsTold:

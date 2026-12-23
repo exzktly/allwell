@@ -13695,7 +13695,8 @@ and figures show the corrected one, as in your window. The Scatter Plot and the 
 **Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
 be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
-everything that would be replaced, deleted or written over. When it would be too long for Claude to show, it leaves out other
+everything that would be replaced, deleted or written over. Folders and files are in quotation marks, because Claude shows a
+form as one paragraph. When it would be too long for Claude to show, it leaves out other
 things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
 named. Whether Claude Desktop shows them for an extension is not documented, and people have
 reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and

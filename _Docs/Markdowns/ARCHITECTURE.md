@@ -27951,6 +27951,10 @@ three asks for approval: a change of groups can be put back from its answer, and
   refused. All-Well's answer names at most 100 unfinished files that are deleted; the form counts the others and says that
   they are in the folders `in` and `out`. Each question is a list of lines first (`run_lines`, `change_lines`), which is
   what a recipe's question joins into one form, step by step, under the one limit.
+- **A form that is one paragraph.** Claude's chat runs the lines of a form together, so each is a statement of its own:
+  `_statement` ends it with a full stop unless it ends in one, and `_quoting` puts every full path of the plan, with what
+  lies in it, in double quotes wherever a line has it. A file's name in a list is quoted by `_name`, a well's is not. The
+  stop is outside the quotes, so it is not read as part of a name. The line breaks stay for clients that show them.
 - **An answer that is no yes (`why_not_approved`).** The protocol tells apart *decline*, *cancel* and an accepted form
   without the tick, and the refusal says which it was. A client may decline or cancel without showing the form, and nothing
   tells that from the person doing it, so the refusal names both possibilities.

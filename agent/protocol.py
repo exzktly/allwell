@@ -94,7 +94,8 @@ class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
     ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
-    dataset's own setting, which the answer states.
+    dataset's own setting, which the answer states. ``settings`` is ``{name: value}`` for any of the plot's other
+    settings, by the names ``list_settings`` gives.
     """
 
     kind: PlotKind
@@ -105,6 +106,21 @@ class DrawPlot:
     channel_y: str | None = None
     variable: str | None = None
     dpi: int = 80
+    settings: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ListSettings:
+    """The settings of one plot: their names by group, or with ``group`` everything about those of one group.
+
+    They are read off the plot drawn on ``channel`` (``None``: the dataset's first) with ``settings`` in force, because
+    what a plot offers can depend on both.
+    """
+
+    kind: PlotKind
+    group: str | None = None
+    channel: str | None = None
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -437,6 +453,7 @@ METHODS: dict[str, type] = {
     "run_errors": RunErrors,
     "inspect_input": InspectInput,
     "draw_plot": DrawPlot,
+    "list_settings": ListSettings,
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
     "draw_nanowells": DrawNanowells,
@@ -459,7 +476,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "draw_nanowells",
+ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "read_plate_map", "save_groups", "save_plot",
                                     "remove_saved_plot"})
 

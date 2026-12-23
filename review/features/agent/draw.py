@@ -13,6 +13,8 @@ from __future__ import annotations
 import base64
 import copy
 import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 
@@ -26,10 +28,12 @@ from util.timepoint import hours_label
 
 from ._cutoffs import leave_out_starting_cutoffs
 from ._draw_filters import in_force
-from ._draw_params import KINDS, Offered, check_names, check_shape
+from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
 from ._draw_values import METRIC, READERS, Shown
 from ._figures import caption, keep
+from ._settings import InForce
+from ._settings_pages import Page, page_for
 from .state import DrawnFigure
 
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
@@ -39,12 +43,11 @@ _heat_layout = lazy("review.features.heatmap.controller", "active_layout")
 _heat_timepoints = lazy("review.features.heatmap.tab_view", "refresh_heatmap_timepoints")
 _dist_timepoints = lazy("review.features.distribution.controller", "refresh_timepoints")
 _bar_timepoints = lazy("review.features.barplot.controller", "update_bar_tp_menu")
+_scatter_card = lazy("review.features.scatter.view_state_io", "card_for_view")
 
 #: Rows of values in one answer. A full plate over twenty timepoints is 1,920; past this the rest are counted, not sent.
 MAX_ROWS = 400
 RECORD_ID = "agent-request"
-#: ``heatmap/models.PLATE_DEFAULT_NAME``: the layout Heat Map makes from the plate when it is the one named.
-_PLATE_LAYOUT = "Plate (default)"
 
 
 @dataclass(frozen=True)
@@ -57,8 +60,33 @@ class _Plan:
     variable_id: str = ""
 
 
-def draw_plot(ctx, params: DrawPlot) -> dict:
-    """The figure *params* asks for as ``png`` (base64), ``drawn`` and the ``figure_id`` it can be saved by, or :class:`Refused`."""
+@dataclass
+class Drawing:
+    """A figure drawn as its named fields ask, with the app's state held so its settings can be read and set."""
+
+    ctx: object
+    plan: _Plan
+    #: What of the person's saved view was taken off the figure, and the picture before any setting.
+    taken_off: list[str]
+    plain: object
+    record: object
+    page: Page
+
+    def record_as_set(self):
+        """A record of the page as its settings now are."""
+        block = _saved_gates(self.ctx)
+        # The block leaves out a cutoff that is the app's starting one, which here is one the request gave.
+        if cutoffs := dict(self.ctx.state.cell_gating.thresh_frac_on):
+            block["thresh_frac_on"] = cutoffs
+        return _made_up_record(self.ctx, self.plan, block, self.page)
+
+    def render(self, record):
+        return _render(self.ctx, record)
+
+
+@contextmanager
+def drawing(ctx, params: DrawPlot) -> Iterator[Drawing]:
+    """*params*' figure without its ``settings``, on the app until the block ends."""
     spec = check_shape(params)
     _need_kind(ctx, params.kind)
     variables = {v.name: v.id for v in _numeric_variables(ctx)} if spec.needs_variable else {}
@@ -72,12 +100,27 @@ def draw_plot(ctx, params: DrawPlot) -> dict:
         taken_off = make_neutral(ctx)
         _describe(ctx, plan)
         record = _made_up_record(ctx, plan, block)
-        saved = _render(ctx, record)
+        plain = _render(ctx, record)
+        yield Drawing(ctx, plan, taken_off, plain, record, page_for(ctx, params.kind, own_groups=bool(params.groups)))
+
+
+def draw_plot(ctx, params: DrawPlot) -> dict:
+    """The figure *params* asks for as ``png`` (base64), ``drawn`` and the ``figure_id`` it can be saved by, or :class:`Refused`."""
+    with drawing(ctx, params) as d:
+        record, saved, force = d.record, d.plain, None
+        if params.settings:
+            force = InForce.on(d.page, params.settings)
+            record, saved = force.draw(d.plain.png, d.record_as_set, d.render)
         shown = READERS[params.kind](ctx)
-        _compare(plan, shown)
+        _compare(d.plan, shown, params.settings)
         _refuse_empty(ctx, params.kind, shown)
         png = _picture(ctx, params)
-        drawn = _drawn(ctx, params.kind, shown, block, taken_off)
+        drawn = _drawn(ctx, params.kind, shown, record.thresholds, d.taken_off)
+        # Last, because reading the settings of a plain figure readies its page to have them set.
+        force = force or InForce.on(d.page, {})
+        drawn["settings_in_force"] = force.said()
+        if d.page.grid is not None:
+            drawn["layout"] = d.page.grid.name()
     figure = DrawnFigure(tab=params.kind, png=saved.png, svg=saved.svg, caption=caption(drawn), params=record.params,
                          thresholds=record.thresholds, draws_the_same=partial(_draws_the_same, saved.png, shown))
     return jsonable({"png": base64.b64encode(png).decode("ascii"), "drawn": drawn, "figure_id": keep(ctx, figure, drawn)})
@@ -143,11 +186,12 @@ def _describe(ctx, plan: _Plan) -> None:
         if not _heat_layout(ctx).cells:
             # The layout editor makes an empty layout and selects it on every dataset, so with none filled in the
             # plate itself is the layout.
-            ctx.state.heatmap.active_layout_name = _PLATE_LAYOUT
+            ctx.state.heatmap.active_layout_name = PLATE_LAYOUT
 
 
-def _tab_block(plan: _Plan, have: dict) -> dict:
-    """The plot's own view-state block: *have*, the page's block now, with the request laid over it."""
+def _tab_block(plan: _Plan, have: dict, *, as_set: bool) -> dict:
+    """The plot's own view-state block: *have*, the page's block now, with the request laid over it. *as_set* leaves what a
+    setting can say (which of its two pages Scatter Plot shows, and the property on each axis) as the page has it."""
     kind, params, tps = plan.params.kind, plan.params, plan.timepoints
     if kind == "Bar Plots":
         return {**have, "timepoint_selections": _picked(have.get("timepoint_selections"), tps, "{:.4g}")}
@@ -157,9 +201,12 @@ def _tab_block(plan: _Plan, have: dict) -> dict:
         # The block's own timepoint is applied after the shared one, and by value before by index.
         return {**have, "tp_value": tps[0]}
     if kind == "Scatter Plot":
-        return {**have, "mode": "cells", "ch_x": params.channel, "metric_x": "Mean Intensity",
-                "ch_y": params.channel_y, "metric_y": "Mean Intensity",
-                "tp_selections": _picked(have.get("tp_selections"), tps, "{:.1f}")}
+        # Its other page, one point per well, is described too, so a setting that turns to it finds the same request there.
+        asked = {f"{page}{name}": value for page in ("", "agg_") for name, value in (
+            ("ch_x", params.channel), ("ch_y", params.channel_y),
+            ("tp_selections", _picked(have.get(f"{page}tp_selections"), tps, "{:.1f}")))}
+        plain = {"mode": "cells", **{f"{page}metric_{axis}": "Mean Intensity" for page in ("", "agg_") for axis in "xy"}}
+        return {**have, **({} if as_set else plain), **asked}
     if kind == "Response Curves":
         return {**have, "x_variable_id": plan.variable_id,
                 "tp_selections": _picked(have.get("tp_selections"), tps, "{:g}")}
@@ -172,18 +219,20 @@ def _picked(offered, tps: list[float], spelling: str) -> dict[str, bool]:
     return {key: key in wanted for key in {*(offered or {}), *wanted}}
 
 
-def _made_up_record(ctx, plan: _Plan, block: dict):
+def _made_up_record(ctx, plan: _Plan, block: dict, page: Page | None = None):
+    """A saved plot of the request: as its named fields alone ask, or with *page* as the page's settings now are."""
     from review.persistence import view_state
 
-    kind = plan.params.kind
+    kind, plot = plan.params.kind, ctx.state.plot
     snap = copy.deepcopy(view_state.snapshot(ctx))
-    snap.update(active_channel=plan.params.channel, active_metric=METRIC, active_centre_tab=kind,
+    snap.update(active_channel=plan.params.channel,
+                active_metric=METRIC if page is None else ctx.state.channel.active_metric, active_centre_tab=kind,
                 active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections),
                 # Not in a view's snapshot, and read by every plot.
-                observations="cells", pool_replicates=True)
+                observations="cells", pool_replicates=page is None or bool(plot.bar_pool_replicates))
     if KINDS[kind].one_timepoint:
         snap["focus_timepoint"] = plan.timepoints[0]
-    snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {})}
+    snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {}, as_set=page is not None)}
     # The gates are the dataset's, and the figure leaves the app's starting ON cutoff out; its record has to say so.
     return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap,
                    thresholds={**block, "starting_cutoffs": False}, panel_only=False)
@@ -207,8 +256,9 @@ def _render(ctx, record):
 
 # ── reading back ───────────────────────────────────────────────────────────
 
-def _compare(plan: _Plan, shown: Shown) -> None:
-    """Refuse a figure that is not the one asked for, naming both."""
+def _compare(plan: _Plan, shown: Shown, settings: dict) -> None:
+    """Refuse a figure that is not the one asked for, naming both. A setting can say how the groups are drawn: in what
+    order, each well on its own, or by a sample variable in their place, whose wells need not be all of theirs."""
     params = plan.params
     pairs = [("channel", params.channel, shown.channel)]
     if params.channel_y is not None:
@@ -219,7 +269,12 @@ def _compare(plan: _Plan, shown: Shown) -> None:
         pairs.append(("replicate_unit", params.replicate_unit, shown.replicate_unit))
     if shown.groups is not None:
         # The app keeps a group's wells in its own order; which wells they are is what has to agree.
-        pairs.append(("groups", *([(name, sorted(wells)) for name, wells in gs] for gs in (plan.groups, shown.groups))))
+        asked, got = ([(name, sorted(wells)) for name, wells in gs] for gs in (plan.groups, shown.groups))
+        if settings:
+            asked, got = sorted(asked), sorted(got)
+        wells = [{w for _name, ws in gs for w in ws} for gs in (asked, got)]
+        if not (settings and (wells[0] == wells[1] or settings.get("group_by"))):
+            pairs.append(("groups", asked, got))
     for what, asked, got in pairs:
         if asked != got:
             raise Refused(f"The app drew {'other' if what == 'groups' else 'another'} {what}: asked for {asked!r}, drew {got!r}.")
@@ -242,9 +297,9 @@ def _refuse_empty(ctx, kind: str, shown: Shown) -> None:
 
 
 def _card(ctx, kind: str):
-    """The card *kind*'s figure is drawn on. Scatter Plot has two, and a request draws the per-cell one."""
+    """The card *kind*'s figure is drawn on. Scatter Plot has two, one for each kind of point."""
     if kind == "Scatter Plot":
-        return ctx.widgets.get_or_none("_scatter_card")
+        return _scatter_card(ctx, {"mode": ctx.state.scatter.mode})
     return (ctx.runtime.saved_plots.cards_by_tab or {}).get(kind)
 
 
@@ -288,12 +343,11 @@ def _picture(ctx, params: DrawPlot) -> bytes:
 def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> dict:
     rows = shown.values
     drawn = {
-        "kind": kind, "channel": shown.channel, "metric": METRIC, "observation": "cell", "nanowell_subset": None,
+        "kind": kind, "channel": shown.channel, "metric": shown.metric, "observation": "cell", "nanowell_subset": None,
         "timepoints_h": shown.timepoints,
         "groups": None if shown.groups is None else [{"name": n, "wells": w} for n, w in shown.groups],
         "replicate_unit": shown.replicate_unit,
-        "spread": None if shown.replicate_unit is None else "SEM",
-        "normalization": None, "saved_view_settings_not_applied": taken_off,
+        "spread": shown.spread, "normalization": shown.normalization, "saved_view_settings_not_applied": taken_off,
         "cells_counted": in_force(ctx, block, shown.channel),
         "value_is": shown.value_is, "values": rows[:MAX_ROWS], "values_cut": max(0, len(rows) - MAX_ROWS),
     }

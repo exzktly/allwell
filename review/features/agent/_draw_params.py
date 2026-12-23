@@ -16,6 +16,8 @@ from util.timepoint import hours_label
 
 #: The resolutions worth sending: below the first nothing reads, above the second one figure is tens of megabytes.
 DPI_RANGE = (30, 300)
+#: ``heatmap/models.PLATE_DEFAULT_NAME``: the layout Heat Map makes from the plate when it is the one named.
+PLATE_LAYOUT = "Plate (default)"
 
 
 def check_dpi(dpi: int) -> None:

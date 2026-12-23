@@ -49,6 +49,11 @@ nanowells at ring 21 or less with more than 5 starting cells; tell the person so
 it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
 the control if the person has not said.
 
+Each plot has many more settings than draw_plot's own arguments: what is measured, normalization, cutoffs, order, error
+bars, axes, colors, fonts. When the person's words need one, look it up with list_settings and give it in draw_plot's
+settings; never answer that a figure cannot be drawn another way without looking. A setting is for that one figure.
+"settings_in_force" in the answer says what was not the default and who set it: name those the person did not ask for.
+
 To make a dataset from CZI files, call plan_conversion, put its needs_an_answer questions to the person, then call
 start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status.
 
@@ -65,6 +70,10 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+#: A setting's value; a mapping gives one for each panel of the figure, by its number.
+SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
 
 
 class RenameGroup(BaseModel):
@@ -493,6 +502,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
                                                           "such as a dose, as open_dataset lists it.")] = None,
         dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
+                        '"y_lim_min": 0}. They apply to this figure alone.')] = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw one figure from the open dataset, as All-Well draws it, and return the picture with its numbers.
 
@@ -503,7 +515,24 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
-                             variable=variable, dpi=dpi)
+                             variable=variable, dpi=dpi, settings=settings)
+
+    @tool
+    async def list_settings(
+        kind: Annotated[PlotKind, Field(description="Which figure to list the settings of.")],
+        group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
+                                                       "range and help. Leave out to get every group's names.")] = None,
+        channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
+                                                         "on it. Leave out for the dataset's first.")] = None,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description="Settings to put in force first, to see what they reveal, hide or limit.")] = {},
+    ) -> Annotated[CallToolResult, Answer]:
+        """List what can be set on a figure: the names draw_plot takes in its settings.
+
+        Ask without a group first, then for the group that holds what the person's words need. A setting with "not_now"
+        cannot be set until the reason it gives is gone, usually by giving another setting with it. Needs an open dataset.
+        """
+        return said(await ask("list_settings", kind=kind, group=group, channel=channel, settings=settings))
 
     @tool
     async def compare_groups(

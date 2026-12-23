@@ -17,22 +17,29 @@ import numpy as np
 from domain.tp_match import tp_close, tp_close_mask
 from review.core.channel_state_controller import get_all_fluor_gates, get_fluor_gate, on_cut_not_set, on_cutoff_for_column
 from review.core.lazy import lazy, lazy_names
+from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY
+from review.domain.heatmap_metrics import METRIC_EVENTS, METRIC_FRACTION
 from review.domain.plate_layout import WELL_COLORS
-from review.domain.plot_members import plot_replicate_sets
+from review.domain.plot_members import member_wells, plot_replicate_sets, response_members
 from review.domain.stats_compute import group_replicate_stats
+
+from ._draw_words import channel_and_metric, normalization, spread, times, unit, value_is
 
 _bar_items = lazy("review.features.barplot.collect", "collect_bar_items_for_app")
 _bar_timepoints = lazy("review.features.barplot.renderer", "resolve_bar_timepoints")
 _line_series = lazy("review.features.lineplot.controller", "collect_line_series")
 _dist_cells, _dist_timepoint, _dist_label = lazy_names(
     "review.features.distribution.controller", "_collect_cells", "shown_timepoint", "_display_label_for")
-_scatter_cells = lazy("review.features.scatter.controller", "cells_to_draw")
+_dist_pooled = lazy("review.features.distribution._pooled", "pool_replicates")
+_scatter_cells, _scatter_stats = lazy_names("review.features.scatter.controller", "cells_to_draw", "scatter_agg_stats")
+_scatter_wells = lazy("review.features.scatter.collect", "collect_scatter_agg_data")
+_axis_channel, _axis_metric = lazy_names("review.features.scatter._axes", "axis_channel", "axis_metric_key")
 _heat_timepoint = lazy("review.features.heatmap.controller", "shown_timepoint")
-_response_data, _response_timepoints, _response_channel, _response_x, _response_empty = lazy_names(
-    "review.features.response.controller", "response_data", "timepoints_for", "response_channel_key",
+_response_data, _response_timepoints, _response_col, _response_metric, _response_x, _response_empty = lazy_names(
+    "review.features.response.controller", "response_data", "timepoints_for", "response_val_col", "response_metric_key",
     "selected_variable_id", "_empty_reason")
 
-#: The app's metric this service draws; the request has no other.
+#: The metric a plot is of until a setting says another.
 METRIC = "mean_intensity"
 
 
@@ -49,6 +56,10 @@ class Shown:
     values: list[dict]
     #: What a value and its spread are, in words.
     value_is: str
+    metric: str = METRIC
+    #: What the error bars are, ``None`` when none is drawn; and what the values were divided by.
+    spread: str | None = None
+    normalization: str | None = None
     channel_y: str | None = None
     variable: str | None = None
     #: The app's own sentence for a figure with nothing on it, where the kind has one of its own.
@@ -65,33 +76,32 @@ def number(value) -> float | None:
     return out if math.isfinite(out) else None
 
 
-def _channel_of(col: str) -> str:
-    return col[: -len(METRIC) - 1] if str(col).endswith(f"_{METRIC}") else str(col)
-
-
 def _members(ctx) -> list[tuple[str, list[str]]]:
     return [(rs.name, list(rs.wells)) for rs in plot_replicate_sets(ctx)]
 
 
-def _unit(ctx) -> str:
-    return "field" if ctx.state.plot.use_fov_replicates else "well"
+def _drawn_members(ctx, scope: str) -> list[tuple[str, list[str]]]:
+    """The members in the order they are drawn, which are single wells when their replicates are not pooled."""
+    return list(member_wells(ctx, scope).items())
 
 
-def _mean_is(ctx) -> str:
-    col = ctx.state.channel.active_val_col
-    cells = "every included cell" if on_cut_not_set(ctx, col) else "the ON cells"
-    return (f"the mean, over the group's {_unit(ctx)}s, of each {_unit(ctx)}'s mean of {cells}; "
-            f"spread is the SEM of those {_unit(ctx)} means")
+def _means(ctx, kind: str, col: str, scope: str = "", **words) -> dict:
+    """What every figure of replicate means says of its numbers."""
+    channel, metric = channel_and_metric(col)
+    return {"channel": channel, "metric": metric, "replicate_unit": unit(ctx), "spread": spread(ctx, kind)[0],
+            "normalization": normalization(ctx, scope) if scope else None, "value_is": value_is(ctx, kind, col, **words)}
 
 
 class _Replicates:
     """``n`` for each group and timepoint, from the producer the bars and lines reduce."""
 
-    def __init__(self, ctx) -> None:
+    def __init__(self, ctx, kind: str, col: str = "") -> None:
         self.ctx = ctx
-        self.col = ctx.state.channel.active_val_col
-        self.cutoff = on_cutoff_for_column(ctx, self.col, channel=ctx.state.channel.active_channel)
-        self.has_cut = not on_cut_not_set(ctx, self.col, channel=ctx.state.channel.active_channel)
+        self.col = col or ctx.state.channel.active_val_col
+        channel = None if col else ctx.state.channel.active_channel
+        self.cutoff = on_cutoff_for_column(ctx, self.col, channel=channel)
+        self.has_cut = not on_cut_not_set(ctx, self.col, channel=channel)
+        self.scale = spread(ctx, kind)[1]
         self.gates = get_all_fluor_gates(ctx)
 
     def at(self, wells, tp: float) -> list:
@@ -112,11 +122,11 @@ class _Replicates:
         if item is None:
             return row
         if item.has_mean:
-            row.update(value=number(item.mean), spread=number(item.spread))
+            row.update(value=number(item.mean), spread=times(number(item.spread), self.scale))
         if item.has_frac and self.has_cut:
             on, on_spread = _cells_on(item, self.ctx.state.plot.use_fov_replicates)
-            row.update(fraction_on=number(item.frac), fraction_on_spread=number(item.frac_spread),
-                       cells_on=number(on), cells_on_spread=number(on_spread))
+            row.update(fraction_on=number(item.frac), fraction_on_spread=times(number(item.frac_spread), self.scale),
+                       cells_on=number(on), cells_on_spread=times(number(on_spread), self.scale))
         return row
 
 
@@ -130,28 +140,34 @@ def _cells_on(item, per_field: bool) -> tuple:
 def bars(ctx) -> Shown:
     tps = [t for t, _label in _bar_timepoints(ctx)]
     _grouped, items, _band = _bar_items(ctx, tps)
-    reps, members, rows = _Replicates(ctx), _members(ctx), []
+    reps, members, rows = _Replicates(ctx, "Bar Plots"), _drawn_members(ctx, "bar"), []
     for name, wells in members:
         for tp in tps:
             item = next((i for i in items if i.key == name and tp_close(i.tp, tp)), None)
             rows.append(reps.row(name, wells, tp, item))
-    return Shown(channel=_channel_of(reps.col), timepoints=tps, groups=members, replicate_unit=_unit(ctx),
-                 values=rows, value_is=_mean_is(ctx))
+    said = _means(ctx, "Bar Plots", reps.col, "bar")
+    if cells := next((words for name, words in _CELL_BARS.items() if getattr(ctx.state.bar, name)), ""):
+        said["value_is"] = f"{cells}. The rows give, for the same cells, {said['value_is']}"
+    return Shown(timepoints=tps, groups=members, values=rows, **said)
+
+
+#: What Bar Plots draws of each group's cells in place of a bar, by the switch of its state that says so.
+_CELL_BARS = {"violin": "each group's cells as a violin", "swarm": "each group's cells as points",
+              "histogram": "each group's cells as a histogram"}
 
 
 def lines(ctx) -> Shown:
     from review.core.timepoint_sync import plottable_timepoints
 
-    reps = _Replicates(ctx)
+    reps = _Replicates(ctx, "Line Graphs")
     series, _band = _line_series(ctx, threshold=reps.cutoff, use_sem=bool(ctx.state.plot.use_sem), include_cdf=False)
     drawn = {s.key: s for s in series}
-    members, tps, rows = _members(ctx), plottable_timepoints(ctx), []
+    members, tps, rows = _drawn_members(ctx, "line"), plottable_timepoints(ctx), []
     for name, wells in members:
         points = drawn[name].points if name in drawn else []
         for tp in tps:
             rows.append(reps.row(name, wells, tp, next((p for p in points if tp_close(p.t, tp)), None)))
-    return Shown(channel=_channel_of(reps.col), timepoints=tps, groups=members, replicate_unit=_unit(ctx),
-                 values=rows, value_is=_mean_is(ctx))
+    return Shown(timepoints=tps, groups=members, values=rows, **_means(ctx, "Line Graphs", reps.col, "line"))
 
 
 def distribution(ctx) -> Shown:
@@ -161,6 +177,8 @@ def distribution(ctx) -> Shown:
         # The figure leaves a group with no cells out, so rows are matched by the label it draws.
         labels = [label for label, _color, _vals in groups]
         members, rows = _members(ctx), []
+        if not (pooled := _dist_pooled(ctx)):
+            members = [(w, [w]) for w in dict.fromkeys(w for _name, wells in members for w in wells)]
         for name, _wells in members:
             label = _dist_label(ctx, name)
             i = labels.index(label) if label in labels else None
@@ -169,8 +187,10 @@ def distribution(ctx) -> Shown:
     finally:
         if pool is not None:
             pool.close()
-    return Shown(channel=_channel_of(col), timepoints=[tp], groups=members, replicate_unit=None, values=rows,
-                 value_is="the distribution of the group's cells, its wells pooled")
+    channel, metric = channel_and_metric(col)
+    return Shown(channel=channel, metric=metric, timepoints=[tp], groups=members, replicate_unit=None, values=rows,
+                 value_is="the distribution of the group's cells, its wells pooled" if pooled else
+                 "the distribution of each well's cells")
 
 
 def _spread_of_cells(values, exact) -> dict:
@@ -188,11 +208,19 @@ def _spread_of_cells(values, exact) -> dict:
     return row
 
 
+def _scatter_metrics(channels, metrics) -> dict:
+    """The property on each axis, which is one word when it is the same on both."""
+    x, y = metrics
+    return {"channel": channels[0], "channel_y": channels[1], "metric": x if x == y else f"{x} against {y}"}
+
+
 def scatter(ctx) -> Shown:
+    if ctx.state.scatter.mode == "aggregate":
+        return _scatter_of_wells(ctx)
     cache = ctx.runtime.scatter.interaction_cache or {}
     col_x, col_y = str(cache.get("col_x") or ""), str(cache.get("col_y") or "")
     tps = [float(t) for t in cache.get("timepoints_h") or []]
-    ch_x, ch_y = _channel_of(col_x), _channel_of(col_y)
+    (ch_x, metric_x), (ch_y, metric_y) = channel_and_metric(col_x), channel_and_metric(col_y)
     members, rows, sampled = _members(ctx), [], {}
     data = {}
     if col_x and tps:
@@ -208,31 +236,54 @@ def scatter(ctx) -> Shown:
             rows.append({"group": name, "timepoint_h": tp, "points": int(here.sum()),
                          "x_median": number(np.median(x[here])) if here.any() else None,
                          "y_median": number(np.median(y[here])) if here.any() else None})
-    return Shown(channel=ch_x, channel_y=ch_y, timepoints=tps, groups=members, replicate_unit=None, values=rows,
+    return Shown(**_scatter_metrics((ch_x, ch_y), (metric_x, metric_y)), timepoints=tps, groups=members,
+                 replicate_unit=None, values=rows,
                  value_is="one point per cell; each row gives how many and their medians",
                  extra={"sampled": sampled} if sampled else {})
 
 
+def _scatter_of_wells(ctx) -> Shown:
+    """Scatter Plot with one point for each group and timepoint."""
+    chosen = ctx.runtime.scatter.agg_tp_selections or {}
+    tps = sorted(float(tp) for tp, on in chosen.items() if on)
+    stats = _scatter_stats(ctx)
+    data = _scatter_wells(ctx, *stats, tps, well_colors=WELL_COLORS)
+    members, rows = _members(ctx), []
+    for name, _wells in members:
+        for tp in tps:
+            at = data.get(f"{name}_tp{tp}") or {}
+            rows.append({"group": name, "timepoint_h": tp, **{
+                key: number((at.get(held) or [None])[0])
+                for key, held in (("value", "x"), ("value_y", "y"), ("spread", "x_err"), ("spread_y", "y_err"))}})
+    label, _scale = spread(ctx, "Scatter Plot")
+    return Shown(**_scatter_metrics([_axis_channel(ctx, axis, True).lower() for axis in "xy"],
+                                     [_axis_metric(ctx, axis, True) for axis in "xy"]), timepoints=tps, groups=members,
+                 replicate_unit=None, values=rows, spread=label,
+                 value_is=f"one point per group and timepoint: value is {stats[0]} (x) and value_y is {stats[1]} (y); "
+                          f"each spread is the {label} over the group's replicates")
+
+
 def heat_map(ctx) -> Shown:
     held, tp = ctx.runtime.heatmap, _heat_timepoint(ctx)
-    layout, array, spread = held.layout_active, held.array, held.spread
+    layout, array, errs = held.layout_active, held.array, held.spread
     rows = []
-    reps = _Replicates(ctx)
+    reps, what = _Replicates(ctx, "Heat Map"), ctx.state.heatmap.aggregation
+    label, _scale = spread(ctx, "Heat Map")
     for (r, c), wells in sorted(layout.cells.items()):
         value = number(array[r][c])
         n = reps.with_a_mean(wells, tp)
         rows.append({"wells": list(wells), "row": r, "column": c, "timepoint_h": tp, "n": n, "value": value,
-                     "spread": number(spread[r][c])})
-    return Shown(channel=_channel_of(reps.col), timepoints=[tp], groups=None, replicate_unit=_unit(ctx),
-                 values=rows, value_is=_mean_is(ctx).replace("the group's", "the square's"),
-                 extra={"layout": layout.name})
+                     "spread": number(errs[r][c]) if label else None})
+    return Shown(timepoints=[tp], groups=None, values=rows, extra={"layout": layout.name},
+                 **_means(ctx, "Heat Map", reps.col, of="the square's", what=what))
 
 
 def response(ctx) -> Shown:
     data = _response_data(ctx)
     vset, x_id = ctx.state.selection.variables, _response_x(ctx)
     variable = vset.by_id(x_id) if x_id else None
-    members, tps, reps, rows = _members(ctx), _response_timepoints(ctx), _Replicates(ctx), []
+    members = [(rs.name, list(rs.wells)) for rs in response_members(ctx)]
+    tps, reps, rows = _response_timepoints(ctx), _Replicates(ctx, "Response Curves", _response_col(ctx)), []
     for curve in data.curves:
         for p in curve.points:
             # ``p.n`` counts wells whatever the replicate unit is, so it is not the n of the spread.
@@ -248,10 +299,13 @@ def response(ctx) -> Shown:
     if data.omitted or data.non_numeric:
         extra["not_drawn"] = [{"group": m, "why": why} for m, why in data.omitted] + [
             {"group": m, "why": f"its {data.variable_name} is not a number"} for m in data.non_numeric]
-    return Shown(channel=_response_channel(ctx), timepoints=tps, groups=members,
-                 replicate_unit={"fov": "field"}.get(data.replicate_unit, data.replicate_unit), values=rows,
-                 value_is=_mean_is(ctx), variable=variable.name if variable is not None else None,
-                 empty=_response_empty(ctx, data), extra=extra)
+    what = {FRACTION_METRIC_KEY: METRIC_FRACTION, EVENTS_METRIC_KEY: METRIC_EVENTS}.get(_response_metric(ctx), "")
+    said = _means(ctx, "Response Curves", reps.col, "response", what=what) | {
+        "replicate_unit": {"fov": "field"}.get(data.replicate_unit, data.replicate_unit)}
+    if what:
+        said["metric"] = _response_metric(ctx)
+    return Shown(timepoints=tps, groups=members, values=rows, variable=variable.name if variable is not None else None,
+                 empty=_response_empty(ctx, data), extra=extra, **said)
 
 
 READERS: dict[str, Callable[[object], Shown]] = {

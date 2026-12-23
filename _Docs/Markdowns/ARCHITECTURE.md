@@ -2623,7 +2623,10 @@ review/
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
-│   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
+│   │                 list_settings.py ← ``agent.list_settings``: every setting one of the plots has
+│   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py, _draw_words.py
+│   │                 _settings_pages.py ← what a plot's settings are taken from; _settings_extra.py: those no spec
+│   │                    describes; _settings.py: a figure drawn with some
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
 │   │                 _per_cell_mode.py   ← Bars / Beeswarm / Violin / Histogram: one reader, one writer
@@ -5212,7 +5215,7 @@ never written. The picture is taken again from the card at the `dpi` asked for, 
    written meanwhile. The group-statistics memo is left alone: its keys carry the wells, gates and cutoffs, so a name
    that means other wells in the next request finds nothing of this one's. `runtime.reads` is absent for the length of the draw, so Distribution
    reads its wells before it returns rather than drawing "Reading … from disk".
-3. **Make neutral** (`make_neutral`). Fold change, Group by, time rescale, nanowells as observations, the error-bar
+3. **Make neutral** (`make_neutral`), so that a figure asked for in the same words is the same figure. Each of these can be asked for in `settings`. Fold change, Group by, time rescale, nanowells as observations, the error-bar
    choice, axis limits and the rest of a saved view come off the figure, and those that were on are named in
    `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, and
    its gates, cutoffs and exclusions, stated in `cells_counted` (`_draw_filters.in_force`). One observation is
@@ -5246,6 +5249,60 @@ replays on any dataset. Scatter Plot has two cards, and the request draws on the
 The answer carries a `figure_id`. The figure is kept in the worker (`_figures.keep`, the last `MAX_FIGURES` of the load that
 is open) with the 300-dpi picture and the vector of the replay, its record's parameters and gates, a description, and the
 check that its record still draws it. A request of another kind that draws hands its figure to the same function.
+
+#### Every setting, for an agent (`agent/settings.py`, `features/agent/_settings*.py`)
+
+What an agent may set is **read off the control specs** (§8), on every request, and written down nowhere else.
+`list_settings` lists them for one plot: a spec's id is the name, and its own label, help, kind, choices and range are what the
+agent reads. `draw_plot` takes `settings`, a mapping of those names to values, beside its own fields. A figure's `drawn` then has
+`settings_in_force`: each setting that is not at its default, its value, and who set it (`the request`, `the dataset`, or
+`All-Well`, for one that followed from another).
+
+| Module | What it does |
+|---|---|
+| `agent/settings.py` | `Source`: some specs, the store they are bound to, and what the page adds to them. `Settings`: every source of one page, listing, checking and applying. Qt-free; it knows no page |
+| `_settings_pages.py` | which sources each plot has (`page_for`), and the lists `FIELDS`, `WITHHELD` and `OWED` |
+| `_settings_extra.py` | the settings a person makes with a gesture or a hand-built widget, described as specs of their own |
+| `_settings.py` | `InForce`: a figure drawn as the request, then with its settings |
+| `list_settings.py` | the service. Without `group` it answers the groups and names; with one, each setting in full |
+
+**A value goes in through the app's own store**, so what depends on it follows as it does for a person. `Settings.apply` writes
+until a pass changes nothing, because one setting can reveal, limit or reset another; the order they are given in therefore does
+not matter. Then every one is read back. One the app did not keep, or two that undo each other, is a refusal and never a figure
+without it. The others are: an unknown name, with the nearest ones; a value outside the choices or the range, or that the control
+would replace by something else (`extra["problem"]`, for a limit, a log base or a number format typed as text); a control that is hidden or
+disabled on the figure as asked for, with the app's own reason; and a name that sets what a field of the request sets, naming the
+field. A setting of an axis panel takes one value for them all, or a value for each (`{"1": 40}`).
+
+**The figure is drawn twice.** First as the request without settings, which gives the defaults and the state a person would start
+from; then with them. The record of the second is made from the live state and replayed, and the settings are read again after the
+replay. So a setting that a saved view does not carry is refused rather than lost when the plot is saved. A setting that leaves the
+picture as it was is said to: `changed_nothing`. Everything runs inside `held_view`, which puts the state back however it ends and has the
+pages' controls read it again. Nothing is saved: a cutoff given here is that figure's own.
+
+**How this follows the app.**
+
+| Somebody… | An agent has it | What fails until then |
+|---|---|---|
+| adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
+| adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it |
+| builds an input on a plot's page by hand, with no spec | when it is made a spec, or described in `_settings_extra.py` | the same file, until it is one of them or its reason is in `WITHOUT_A_SPEC` |
+| adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
+| adds a Plotting leaf | when `PlotKind`, `KINDS` and `READERS` have the plot, and `_settings_pages.page_for` its sources | the same file (its leaves are the registry's) |
+| adds a statistical test to a page | when the request that runs that page's tests offers it; one that is a choice of a spec on an offered page is there at once | nothing by itself |
+
+What the guard cannot see, because nothing in the source says that it is a setting: a gesture on a figure, a value kept by a
+widget the app paints itself, and one that a menu's action writes. Give such a control a spec, or describe it in
+`_settings_extra.py`.
+
+**To offer another page**: build a `Settings` from one `Source` per store the page has. A `Source` wants the specs (a function, since
+they may follow the state), the store its binder has, and `why_hidden` in words where a spec has a `visible`. `FIELDS` maps a spec to the
+field of the request that sets it, and `WITHHELD` gives the reason for one that cannot be offered. Hold the state, `apply`, draw or
+start, read back, `not_default`. A store that can only be driven through its widgets is built with them, offscreen. Then take the page out
+of `OWED` in the roster.
+
+**Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
+plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
 
 #### What an agent saves (`features/agent/save_groups.py`, `save_plot.py`)
 

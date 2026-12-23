@@ -19,9 +19,11 @@ from review.domain.state_defaults import restore_defaults
 from review.domain.time_rescale import is_active, rescale_for
 from review.domain.viewer_state import resolve_pipeline_info_path
 
-#: The state slices a plot reads its settings from. ``dataset``, ``qc`` and ``cell_sets`` are the data's own and stay.
-_SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating",
+#: The state slices a plot reads its settings from. ``dataset`` and ``qc`` are the data's own and stay as they are.
+_SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets",
            "bar", "scatter", "distribution", "response", "heatmap", "stats")
+#: The fields held of a slice that is the data's own but for them: which saved cell set is highlighted, not the sets.
+_FIELDS = {"cell_sets": ("highlight", "missing_highlight")}
 #: Runtime values a plot reads besides the slices: ``(namespace, name)``.
 _RUNTIME = (("scatter", "tp_selections"), ("scatter", "agg_tp_selections"), ("heatmap", "layouts"),
             ("view_state", "pending"), ("view_state", "absent_wells"), ("view_state", "absent_solo"))
@@ -49,7 +51,7 @@ def _slices(ctx) -> dict[str, object]:
     return found
 
 
-_CORE = frozenset({"plot", "export_prefs", "channel", "selection", "cell_gating"})
+_CORE = frozenset({"plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets"})
 
 
 def _dataset_files(ctx) -> list:
@@ -64,7 +66,8 @@ def held_view(ctx, kind: str) -> Iterator[None]:
     from review.core.tab_controller import current_centre_tab
 
     slices = _slices(ctx)
-    kept = {name: {f.name: copy.deepcopy(getattr(s, f.name)) for f in fields(s)} for name, s in slices.items()}
+    kept = {name: {f.name: copy.deepcopy(getattr(s, f.name)) for f in fields(s)
+                   if f.name in _FIELDS.get(name, (f.name,))} for name, s in slices.items()}
     runtime = {(ns, name): copy.deepcopy(getattr(getattr(ctx.runtime, ns), name)) for ns, name in _RUNTIME}
     reads, tab = ctx.runtime.reads, current_centre_tab(ctx)
     page = ctx.features.get(kind).view_state_io
@@ -90,10 +93,29 @@ def held_view(ctx, kind: str) -> Iterator[None]:
             # The draw told the Statistics controls its own replicate unit, so they are told the restored one. The
             # statistics memo is keyed by wells, gates and cutoffs, so it needs nothing.
             note_group_visibility_changed(ctx)
+            _tell_controls(ctx)
             with swallow("agent plot: go back to the tab that was open"):
                 notebook = getattr(ctx.window, "_notebook", None)
                 if notebook is not None and tab:
                     notebook.setCurrentByName(tab)
+
+
+#: The binders of the pages a request draws on.
+_BINDERS = ("_plotting_binder", "_bar_binder", "_distribution_binder", "_scatter_binder", "_heatmap_binder", "_response_binder")
+
+
+def _tell_controls(ctx) -> None:
+    """Once the state is back, the pages' controls and their Appearance panels read it again. A panel keeps a copy of each
+    axis's preferences, which would otherwise put a request's on the figure at the person's next edit."""
+    for name in _BINDERS:
+        binder = ctx.widgets.get_or_none(name)
+        if binder is not None:
+            with swallow(f"agent plot: refresh {name}"):
+                binder.refresh()
+    for sidebar in (ctx.widgets.get_or_none("_export_style_sidebars") or {}).values():
+        with swallow("agent plot: give an Appearance panel its own values back"):
+            sidebar._resync_pref_fields()
+            sidebar._resync_plot_state_segments()
 
 
 def make_neutral(ctx) -> list[str]:

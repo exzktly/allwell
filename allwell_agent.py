@@ -296,6 +296,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
     "describe_dataset": "agent.describe",
     "draw_plot": "agent.draw_plot",
+    "list_settings": "agent.list_settings",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
     "draw_nanowells": "agent.draw_nanowells",

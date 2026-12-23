@@ -916,8 +916,9 @@ def cell_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = N
     A ``(T, Y, X)`` frame: ``row`` and ``col`` are the mean row and column of the mask's pixels, ``area`` its pixel
     count, each frame counted with ``np.bincount``, never cell by cell.
 
-    A ``(T, Z, Y, X)`` frame: ``row``, ``col`` and ``z`` are the means over the object's voxels (``z`` on the axis
-    the paragraph on *z_plane_indices* below names), ``volume_vox`` is its voxel count and ``area`` is its **XY
+    A ``(T, Z, Y, X)`` frame: ``row``, ``col`` and ``z`` are the means over the object's voxels and ``z`` is in
+    label-stack coordinates (the position on the stack's own Z axis, as :func:`pipeline.zstack_cells.cell_centroids_3d`
+    gives it, the one place a 3-D centroid is computed), ``volume_vox`` is its voxel count and ``area`` is its **XY
     footprint**: the number of ``(y, x)`` positions at which any plane holds it
     (:func:`pipeline.zstack_cells.cell_footprints`), which is what :func:`overlap_px` and the tiling are in. The
     footprint is counted per id. The maximum of the ids down Z (``labels.max(axis=0)``) is not one: where two

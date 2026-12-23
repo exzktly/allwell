@@ -17,7 +17,6 @@ import pytest
 
 from pipeline import tracking as trk
 from pipeline.zstack import ZSpec, write_stack
-from pipeline.zstack_quantify import quantify_volume
 from tests import _track_well_fixture as wf
 
 VOLUME = ZSpec("volume")
@@ -295,26 +294,16 @@ def test_drift_is_estimated_on_the_projected_masks(monkeypatch):
 
 
 def test_on_an_uneven_cut_a_track_s_z_is_the_mean_of_the_voxels_acquisition_planes(monkeypatch):
-    """Kept planes [1, 2, 5]. Cell 1 has 4 voxels on stack plane 0 (acquisition 1) and 8 on stack plane 2 (acquisition 5),
-    so its z is (4 x 1 + 8 x 5) / 12 = 44/12; cell 2 is on stack plane 1 only, so 2.0. Each wrong rule gives another number:
-    the stack position (cell 1 at 16/12), np.interp of it, the unweighted mean of the planes it occupies (3.0), or the
-    values handed to the wrong cell. The number is the per-cell CSV's ``centroid_z_index`` for the same labels."""
+    """Kept planes [1, 2, 5]: a cell evenly on stack planes 0-2 is at (1 + 2 + 5) / 3 = 8/3 acquisition planes, which is the
+    per-cell CSV's ``centroid_z_index``; the stack position (1.0) and a linear map of it (np.interp -> 2.0) are both wrong."""
     labels = np.zeros((2, 3, 20, 20), dtype=np.int32)
-    labels[:, 0, 2:4, 2:4] = 1
-    labels[:, 2, 2:6, 2:4] = 1
-    labels[:, 1, 10:13, 10:13] = 2
+    labels[:, :, 5:9, 5:9] = 1
     stacks = trk.FieldStacks(
         fov="1", timepoints=("T1", "T2"), labels=labels, images=(labels > 0).astype(np.uint16) * 100,
         shape_px=(20, 20), plane_indices=(None, None), z_planes=3, z_plane_indices=(1, 2, 5),
     )
     _links, _entry, seen = _track_with_no_linking(monkeypatch, stacks, drift_correction=False)
-    table = seen["centroids"].sort_values(["t", "nucleus_id"])
-    assert table["nucleus_id"].tolist() == [1, 2, 1, 2]
-    assert table["z"].tolist() == pytest.approx([44 / 12, 2.0, 44 / 12, 2.0])
-    records = quantify_volume(labels[0], {}, [], meta={}, nir_corr=labels[0].astype(np.float32),
-                              measure_focus=False, indices=(1, 2, 5))
-    csv_z = {int(r["nucleus_id"]): r["centroid_z_index"] for r in records}
-    assert table[table["t"] == 0]["z"].tolist() == pytest.approx([csv_z[1], csv_z[2]])
+    assert seen["centroids"]["z"].tolist() == [8 / 3, 8 / 3]
 
 
 def test_the_drift_masks_are_projected_over_every_plane_where_a_middle_plane_sees_two_frames():

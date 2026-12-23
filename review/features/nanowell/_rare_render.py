@@ -462,6 +462,27 @@ def _shared_controls(units) -> list:
     return list(seen.values())
 
 
+#: The size of a group's name over its wells, and how many lines of it a shared panel :data:`SHARED_IN` high has room for.
+_GROUP_PT, _GROUP_LINES = _TITLE_PT * 0.8, 4
+
+
+def _group_names(result, units, p_of, width_in: float) -> list[tuple[list[str], int, int]]:
+    """``(lines, first well, last well)`` of what stands over the control and each of *units* on axes *width_in* wide: the
+    group's name with its p from *p_of*, wrapped to its own width, so the names of narrow groups stack rather than run into
+    one another."""
+    # One donor's control per panel (:func:`well_dot_chunks`): the control the groups drawn here were tested against.
+    control = (units[0].control_name if units else "") or result.prepared.params.control
+    x = len(_shared_controls(units)) + 1
+    groups = [(control if "control" in control.lower() else f"{control} (control)", 0, x - 2)]
+    for unit in units:
+        groups.append((unit.label + (f"\n{p_of(unit)}" if p_of else ""), x, x + len(unit.treated) - 1))
+        x += len(unit.treated) + 1
+    per_slot_pt = width_in * 72 / max(x - 0.6, 1.0)
+    return [([part for line in name.split("\n")
+              for part in textwrap.wrap(line, max(6, int((last - first + 1.6) * per_slot_pt / (_GROUP_PT * 0.55))),
+                                        break_long_words=False)], first, last) for name, first, last in groups]
+
+
 def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None, missing: str = "no value",
                    p_of=None, units=None) -> None:
     """One dot per well for every comparison on one axes: the control wells once, as the grey band chance gives, then
@@ -486,13 +507,9 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
     ax.scatter(xs, ctrl, color=muted, zorder=3, gid=f"{gid}-control")
     ticks = [w.key.split(":", 1)[-1] for _u, w in controls]
     labelled = [(x, v, label_of(u, w)) for x, v, (u, w) in zip(xs, ctrl, controls)] if label_of else []
-    # One donor's control per panel (:func:`well_dot_chunks`): the control the groups drawn here were tested against.
-    control = (units[0].control_name if units else "") or result.prepared.params.control
-    groups = [(control if "control" in control.lower() else f"{control} (control)", 0, len(controls) - 1)]
     tops = list(finite)
     x = len(controls) + 1
     for unit in units:
-        start = x
         for w in unit.treated:
             value, colour = float(value_of(unit, w)), _well_colour(w.key)
             if math.isfinite(value):
@@ -510,7 +527,6 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
             xs.append(x)
             ticks.append(w.key.split(":", 1)[-1])
             x += 1
-        groups.append((unit.label + (f"\n{p_of(unit)}" if p_of else ""), start, x - 1))
         x += 1
     # Points of width each well has on the axes. Packed tightly (many wells on a phone), a count label ("15/150",
     # about six characters) is wider than its well's slot, so it stands upright over its dot, a line's height wide;
@@ -533,26 +549,20 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
     high = max(tops, default=1.0) or 1.0
     if low < 0:                                      # a negative score (an HC peak) keeps its whole dot on the axes
         low -= 0.06 * (high - low)
-    # Each group's name is wrapped to its own width on the axes, so the names of narrow groups on a phone's figure
-    # stack rather than run into one another; the dots get the height the tallest name leaves.
-    pt = _TITLE_PT * 0.8
-    per_slot_in = ax.get_position().width * ax.figure.get_figwidth() / max(x - 0.6, 1.0)
-    names = [[part for line in name.split("\n")
-              for part in textwrap.wrap(line, max(6, int((last - first + 1.6) * per_slot_in * 72 / (pt * 0.55))),
-                                        break_long_words=False)]
-             for name, first, last in groups]
-    tallest = max((len(n) for n in names), default=1)
+    # The dots get the height the tallest of the groups' names leaves.
+    names = _group_names(result, units, p_of, ax.get_position().width * ax.figure.get_figwidth())
+    tallest = max(len(lines) for lines, _first, _last in names)
     axes_in = max(ax.get_position().height * ax.figure.get_figheight(), 0.3)
     # Above the highest dot: its count label (upright, as long as its text; else one line) and the group names.
     longest = max((len(text) for _x, _v, text in labelled), default=0)
     label_pt = (longest * count_pt * 0.6 if upright else count_pt * 1.3) + 5 if labelled else 0
-    share = min(0.75, (pt * _LEADING * tallest + 8 + label_pt) / 72 / axes_in)
+    share = min(0.75, (_GROUP_PT * _LEADING * tallest + 8 + label_pt) / 72 / axes_in)
     ax.set_ylim(low, low + (high - low) * 1.08 / (1 - share))
-    for (_name, first, last), wrapped in zip(groups, names):
+    for wrapped, first, last in names:
         if first:
             ax.axvline(first - 1, color=muted, linewidth=0.6, alpha=0.6).set_gid(f"{gid}-rule")
         _ink(ax.text((first + last) / 2, 0.98, "\n".join(wrapped), transform=ax.get_xaxis_transform(), ha="center",
-                     va="top", fontsize=pt, fontweight="bold", color=ink, linespacing=_LEADING, gid=f"{gid}-group"))
+                     va="top", fontsize=_GROUP_PT, fontweight="bold", color=ink, linespacing=_LEADING, gid=f"{gid}-group"))
 
 
 #: The least width one well's slot may have on a shared panel, in points: a 9 pt label (the page's size) stood
@@ -821,14 +831,20 @@ def render_rare_page(fig, result, lines=(), *, lead=(), stamped: str = "") -> fl
             value_of, ylabel, title, gid, label_of, missing = SHARED_PANELS[key]
             # As many comparisons as the width holds at a readable spacing; the rest on another such panel below,
             # the control wells drawn again on each.
+            def p_of(unit, key=key):
+                return rx.test_p(unit, key, params, len(units), short=True)
+
             for j, run in enumerate(well_dot_chunks(units, (1.0 - left - right) * width)):
-                ax = axes(left, y, 1.0 - left - right, SHARED_IN)
+                # Higher by the lines a narrow group's name takes beyond the usual, or they lay on the dots' counts.
+                tallest = max(len(name) for name, *_wells in _group_names(result, run, p_of, (1.0 - left - right) * width))
+                shared_in = SHARED_IN + max(0, tallest - _GROUP_LINES) * _GROUP_PT * _LEADING / 72
+                ax = axes(left, y, 1.0 - left - right, shared_in)
                 ax.set_gid(f"nw-rare-shared:{key}" + (f":{j}" if j else ""))
                 _title(ax, title)
-                fit_title(ax, y, SHARED_IN)
+                fit_title(ax, y, shared_in)
                 draw_well_dots(ax, result, value_of, ylabel, gid, label_of=label_of, missing=missing,
-                               p_of=lambda u, k=key: rx.test_p(u, k, params, len(units), short=True), units=run)
-                y += SHARED_IN
+                               p_of=p_of, units=run)
+                y += shared_in
         draw = _small_panel(key, value_label, log_axis)
         if draw is not None:
             y += 0.12                                    # the captions clear the p line above them

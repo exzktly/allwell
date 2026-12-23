@@ -1359,15 +1359,19 @@ def leftover_files(paths) -> tuple[list[Path], list[Path]]:
 
 def _check_leftover_files(paths) -> tuple[list[Path], list[Finding]]:
     left, in_use = leftover_files(paths)
+
+    def names(files: list[Path]) -> str:
+        return ", ".join(p.relative_to(paths.root).as_posix() for p in files[:5]) + (", …" if len(files) > 5 else "")
+
     findings = []
-    for code, severity, files, says in (
-            ("leftover_files", "info", left, "{n} unfinished file(s) that a killed process left behind: {names}. Apply repairs "
-                                             "removes them. None of them is an image or a result."),
-            ("files_being_written", "warning", in_use, "{n} file(s) may be being written right now: {names}. If nothing is working "
-                                                       "on this dataset, check again in an hour.")):
-        if files:
-            names = ", ".join(p.relative_to(paths.root).as_posix() for p in files[:5]) + (", …" if len(files) > 5 else "")
-            findings.append(Finding(severity, code, says.format(n=len(files), names=names)))
+    if left:
+        findings.append(Finding("info", "leftover_files", (
+            f"{len(left)} unfinished file(s) that a killed process left behind: {names(left)}. Apply repairs removes them. None of "
+            "them is an image or a result.")))
+    if in_use:
+        findings.append(Finding("warning", "files_being_written", (
+            f"{len(in_use)} file(s) may be being written right now: {names(in_use)}. If nothing is working on this dataset, check "
+            "again in an hour.")))
     return left, findings
 
 

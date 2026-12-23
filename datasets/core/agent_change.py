@@ -336,6 +336,9 @@ class Copy(Change):
 
     def work_out(self, *, running: bool) -> None:
         request = self.request
+        if getattr(request, "in_place", False) and request.after_jobs:
+            raise Refused(f"{self.NAME} in place cannot wait for a job: it changes raw image files, and what it would change is "
+                          "not there to be seen and approved yet. Wait until the job has ended (job_status), and ask then.")
         if getattr(request, "in_place", False):
             raise Refused(IN_PLACE.format(tool=self.NAME, does=self.IN_PLACE_DOES))
         if request.destination is None:

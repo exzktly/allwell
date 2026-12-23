@@ -12157,6 +12157,23 @@ Like the OME-TIFF converter, an ND2 conversion writes `in/acquisition.json` with
 each position's stage coordinates, the pixel size when the file was calibrated,
 and the tile size — see the end of [Convert OME-TIFF](#convert-ome-tiff).
 
+### A dataset that a tool did not finish
+
+Cancelling a tool, or closing All-Well while one runs, can leave a dataset that
+holds some of its wells and not the others. All-Well says so wherever you use it:
+under the folder's field in Concatenate, Merge Plates and Subset, which do not take
+it as a source; as the first finding of **Validate & Repair**; under Analyze's input
+field; and when Review opens it. The sentence names the page that was writing it.
+
+- **To finish it**, go to that page and start the same work again with the same
+  destination.
+- **To make it again from nothing**, delete the folder, or choose another destination.
+- **If you know that every well is there** and can no longer run the tool, for example because the
+  source files are gone, delete the hidden file that the message names (it begins with
+  `.aw_`).
+
+A destination inside a source's `in` or `out` folder is refused by the same three tools.
+
 ### Concatenate datasets
 
 Use this when the *same plate* was imaged in two separate sessions and you want a
@@ -12496,7 +12513,9 @@ say — the raw log says so and the findings are unaffected.
    re-zip the source, because Validate does not invent planes.
 2. If any findings are metadata-only (the sidecar's timepoint/FOV lists don't
    match what's on disk, or stale cell overrides), **Apply repairs** fixes
-   just that metadata. It never touches measurement CSVs or images — gating
+   just that metadata. It also removes unfinished files that a killed run left
+   behind (named `__aw_tmp_…`): Validate lists them first, and one that may still
+   be being written is listed apart and kept. It never touches measurement CSVs or images — gating
    thresholds, sample definitions, and every other saved setting are
    preserved untouched. If it's greyed out despite findings being listed,
    hover it — the tooltip explains when a finding genuinely can't be
@@ -12816,7 +12835,8 @@ differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run o
 different plane ranges are not refused.
 
 The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
-so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
+so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Two plates that share no timepoint may have been imaged at different pixel sizes: they are merged, and
+the page and the log say so (*The two datasets were imaged at different pixel sizes (x: 0.5 and 1.3 µm per pixel). …*). Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the

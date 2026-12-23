@@ -43,10 +43,10 @@ def of_change(tool: str, request: Any) -> dict | None:
         spec = {"source": request.source, "destination": request.destination, "wells": request.wells,
                 "timepoint_labels": request.timepoints, "fovs": request.fovs, "channels": request.channels,
                 "plane_indices": request.z_plane_indices, "schema": request.filename_schema or "",
-                "separator": request.filename_separator or DEFAULT_SEP, "in_place": False}
+                "separator": request.filename_separator or DEFAULT_SEP, "in_place": request.in_place}
     elif tool == "concatenate":
         spec = {"dataset1": request.dataset1, "dataset2": request.dataset2, "destination": request.destination,
-                "gap": request.gap or "", "in_place": False}
+                "gap": request.gap or "", "in_place": request.in_place}
     elif tool == "merge_plates":
         spec = {"dataset1": request.dataset1, "dataset2": request.dataset2, "destination": request.destination,
                 "remap_enabled": request.dataset2_first_well is not None, "remap_origin": request.dataset2_first_well or ""}
@@ -81,10 +81,16 @@ def _refuse(kind: str, why: str) -> None:
                   "the recipe in All-Well, on the Job Queue page.")
 
 
+def refuse_in_place(kind: str, spec: dict) -> None:
+    """A stored step that changes raw archives is refused for a recipe and a watch, whatever an agent may ask for by itself."""
+    if spec.get("in_place"):
+        _refuse(kind, "it works in place, which changes raw image files. That is never a step of other work: it needs an "
+                      "approval of its own, from someone who sees what will change.")
+
+
 def request_of(kind: str, spec: dict, after: list[str]) -> Step:
     """The request for a step whose folders are filled in; *after* are the jobs that make what it reads."""
-    if spec.get("in_place"):
-        _refuse(kind, "it works in place, which changes raw image files, and an agent never does that.")
+    refuse_in_place(kind, spec)
     if kind in _FORMAT_OF:
         if after:
             _refuse(kind, "it converts what another step makes, and an agent's conversion starts from files that are there.")

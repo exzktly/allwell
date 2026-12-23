@@ -78,7 +78,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG47 | The Multivariate and Spatial pages for an agent | AG25 | todo | ruling R13 |
 | AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | todo | ruling R13 |
 | AG49 | The smFISH page and the 3-D view for an agent | AG25 | todo | ruling R13 |
-| AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
+| AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | doing | ruling R13 |
 | AG56 | The Playground for an agent: trying segmentation settings on one field before a run | AG25, AG28 | todo | rulings R13 and R16 |
 | AG51 | A later stage: the pages QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info for an agent | AG56 | todo | ruling R16: built after the current stage, and nothing in it waits for this row; first find which of the pages an existing tool already answers |
 | AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |

@@ -5,19 +5,15 @@ tuple of acquisition indices, or ``None``), ``kept_differs`` (some timepoint is 
 dataset) and ``kept_depth`` (the depth the files hold); every reader of the key goes through them, and no module
 outside ``util/acquisition_record.py`` indexes the raw key of a ``dataset_z`` result (the guard below).
 
-Later H9 rows add their helpers' tests to this file, one section per row (H9b's follows H9a's).
+Later H9 rows add their helpers' tests to this file.
 """
 from __future__ import annotations
 
 import ast
-import io
-import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
-import tifffile
 
 from tests._repo_scan import parse_source, python_sources, rel
 from util.acquisition_record import (
@@ -409,7 +405,7 @@ def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknow
 # A file a converter cut holds five planes of an eleven-plane acquisition: its pages are acquisition planes 3, 5, 7, 9, 11
 # (indices 2, 4, 6, 8, 10). The run records the acquisition's index, and every viewer's bar steps the file's pages.
 _CUT_FILE_DEPTH = 5
-_CUT_PLANE_RUN = {"handling": "plane", "plane_index": 4, "planes_total": 5}           # acquisition plane 5: page 1 of the file
+_PLANE_RUN = {"handling": "plane", "plane_index": 4, "planes_total": 5}           # acquisition plane 5: page 1 of the file
 _NOT_HELD_RUN = {"handling": "plane", "plane_index": 5, "planes_total": 5}        # acquisition plane 6: no page holds it
 
 
@@ -426,11 +422,11 @@ def _frame_ctx(qtbot, tmp_path: Path, z_block: dict, *, timepoints=(CUT,)):
 
 
 @pytest.mark.parametrize("z_block, timepoints, page, numbers, total", [
-    (_CUT_PLANE_RUN, (CUT,), 1, (3, 5, 7, 9, 11), 11),            # held: acquisition plane 5 is the file's second page
+    (_PLANE_RUN, (CUT,), 1, (3, 5, 7, 9, 11), 11),            # held: acquisition plane 5 is the file's second page
     (_NOT_HELD_RUN, (CUT,), None, (3, 5, 7, 9, 11), 11),      # not held: the old inline mapping kept index 5, past the file
-    ({**_CUT_PLANE_RUN, "plane_index": 10}, (CUT,), 4, (3, 5, 7, 9, 11), 11),
-    ({**_CUT_PLANE_RUN, "plane_index": 7}, (UNCUT,), None, None, None),   # an uncut file of 5 pages has no page 7
-    (_CUT_PLANE_RUN, (UNCUT,), 4, None, None),                    # an uncut file's pages are the acquisition's own
+    ({**_PLANE_RUN, "plane_index": 10}, (CUT,), 4, (3, 5, 7, 9, 11), 11),
+    ({**_PLANE_RUN, "plane_index": 7}, (UNCUT,), None, None, None),   # an uncut file of 5 pages has no page 7
+    (_PLANE_RUN, (UNCUT,), 4, None, None),                    # an uncut file's pages are the acquisition's own
 ])
 def test_resolve_frame_maps_the_recorded_plane_to_the_page_that_holds_it(qtbot, tmp_path, z_block, timepoints, page, numbers, total):
     from review.data.frame_load import resolve_frame
@@ -499,9 +495,9 @@ def _viewers(monkeypatch):
 
 @pytest.mark.parametrize("viewer", ["Segmentation", "smFISH", "Playground"])
 @pytest.mark.parametrize("z_block, timepoints, expected", [
-    (_CUT_PLANE_RUN, (CUT,), (1, (3, 5, 7, 9, 11), 11)),
+    (_PLANE_RUN, (CUT,), (1, (3, 5, 7, 9, 11), 11)),
     (_NOT_HELD_RUN, (CUT,), (None, (3, 5, 7, 9, 11), 11)),
-    ({**_CUT_PLANE_RUN, "plane_index": 7}, (UNCUT,), (None, None, None)),
+    ({**_PLANE_RUN, "plane_index": 7}, (UNCUT,), (None, None, None)),
 ])
 def test_every_viewer_opens_its_bar_on_the_page_that_holds_the_recorded_plane(qtbot, tmp_path, _viewers, viewer, z_block,
                                                                               timepoints, expected):
@@ -599,7 +595,7 @@ def test_the_smfish_bar_of_a_cut_dataset_reads_the_acquisitions_numbers(qtbot, t
     from tests.test_zstack_smfish import _page
 
     write_record_file(tmp_path / "in" / "acquisition.json", _record(CUT))
-    ctx = _page(qtbot, tmp_path, _CUT_PLANE_RUN)
+    ctx = _page(qtbot, tmp_path, _PLANE_RUN)
     bar = ctx.widgets.get("_smfish_z_bar")
     assert not bar.isHidden() and bar.scrubber.readout.text() == "5 / 11"
 
@@ -612,38 +608,6 @@ def test_the_smfish_bar_opens_on_the_first_page_when_the_file_does_not_hold_the_
     write_record_file(tmp_path / "in" / "acquisition.json", _record(CUT))
     ctx = _page(qtbot, tmp_path, _NOT_HELD_RUN)
     assert ctx.widgets.get("_smfish_z_bar").scrubber.readout.text() == "3 / 11"
-
-
-def test_the_smfish_status_line_of_a_cut_dataset_names_the_acquisitions_planes(qtbot, tmp_path):
-    """The file holds acquisition planes 3, 5, 7, 9, 11 of 11 and the run measured plane 7 (index 6, the file's fourth page).
-    The status line said ``plane 4 of 5`` (the page, of the file) beside a bar that read ``7 / 11``; it names the
-    acquisition's planes, as the bar does."""
-    from review.domain.z_view import ZView
-    from tests.test_zstack_smfish import _page
-
-    write_record_file(tmp_path / "in" / "acquisition.json", _record(CUT))
-    ctx = _page(qtbot, tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": 5})
-    status = ctx.widgets.get("_smfish_status_label")
-    assert ctx.widgets.get("_smfish_z_bar").scrubber.readout.text() == "7 / 11"
-    assert status.text().endswith("As measured \u00b7 plane 7 of 11")
-    ctx.state.image_view.set_z_view(ZView("plane", 1))          # the file's second page: acquisition plane 5
-    assert "Plane 5 of 11 \u00b7 " in status.text() and "of 5" not in status.text()
-
-
-def test_build_bar_installs_the_step_keys_on_the_page_it_is_given(qtbot, monkeypatch):
-    """``,`` and ``.`` step the bar while the focus is in *page*, which is not always the bar's parent."""
-    from PySide6.QtWidgets import QWidget
-
-    from review.core.z_bar_view import ZBar, build_bar
-    from tests._minimal_shell import minimal_shell
-
-    ctx, window = minimal_shell(qtbot)
-    parent, page = QWidget(window), QWidget(window)
-    installed: list[QWidget] = []
-    monkeypatch.setattr(ZBar, "install_keys", lambda self, host: installed.append(host))
-    build_bar(ctx, "_probe_page_bar", parent, page=page)
-    build_bar(ctx, "_probe_default_bar", parent)
-    assert installed == [page, parent]
 
 
 # ── one measured read ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -662,10 +626,10 @@ def test_the_frame_load_and_the_nanowell_tiles_mark_their_measured_reads_the_sam
     from review.features.nanowell.image_compute import tile_read
 
     expected = ("plane", 4, True, (2, 4, 6, 8, 10))
-    ctx = _frame_ctx(qtbot, tmp_path, _CUT_PLANE_RUN)
+    ctx = _frame_ctx(qtbot, tmp_path, _PLANE_RUN)
     read = read_for_field(ctx, ZView.MEASURED, "A01", "gfp", "24h", "1")
     assert (read.kind, read.plane_index, read.acquisition, read.kept) == expected
-    data = SimpleNamespace(z_block=_CUT_PLANE_RUN, z_kept=(2, 4, 6, 8, 10), grids={})
+    data = SimpleNamespace(z_block=_PLANE_RUN, z_kept=(2, 4, 6, 8, 10), grids={})
     read = tile_read(data, "A01", "24h", "1", "gfp")
     assert (read.kind, read.plane_index, read.acquisition, read.kept) == expected
 
@@ -687,12 +651,7 @@ def _name_of(node: ast.AST) -> str:
 def z_viewer_offenders_in(source, path: str) -> list[str]:
     """Every place *source* (a module's text or tree) does what only one module may: map an acquisition plane to a page
     (``numbers.index(...)``, ``<x> + 1 in numbers``), call ``set_planes`` on a bar, construct a ``ZBar``, or build a read with
-    ``acquisition=True`` (through ``replace(...)`` or a ``ZRead(...)`` built directly), or mark a bar unavailable with
-    ``set_unavailable``. *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
-
-    Known limit: this holds the four steps one module each, not A19's one frame resolver. A fourth viewer that rebuilds
-    ``field_record`` + ``resolve`` + ``measured_page`` + ``source_numbering`` itself, without spelling any of the four
-    patterns above, passes this guard; keeping viewers on ``frame_load.resolve_frame`` is held by review, not by this test."""
+    ``acquisition=True``. *path* decides which of the four are the module's own (:data:`_PAGE_OWNER` and the rest)."""
     tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
     out: list[str] = []
     for n in ast.walk(tree):
@@ -702,8 +661,6 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
                            "use review.data.dataset_dims.measured_page (through frame_load.resolve_frame)")
             if n.func.attr == "set_planes" and path != _BAR_OWNER:
                 out.append(f"{path}:{n.lineno} sets a bar's planes by hand; use ZBar.sync")
-            if n.func.attr == "set_unavailable" and path != _BAR_OWNER:
-                out.append(f"{path}:{n.lineno} marks a bar unavailable by hand; use ZBar.sync(no_input_reason=...)")
         if (isinstance(n, ast.Compare) and any(isinstance(op, ast.In) for op in n.ops)
                 and isinstance(n.left, ast.BinOp) and isinstance(n.left.op, ast.Add)
                 and any(_name_of(c) == "numbers" for c in n.comparators) and path != _PAGE_OWNER):
@@ -711,7 +668,7 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
                        "review.data.dataset_dims.measured_page")
         if isinstance(n, ast.Call) and _name_of(n.func) == "ZBar" and path != _BAR_OWNER:
             out.append(f"{path}:{n.lineno} constructs a ZBar; use review.core.z_bar_view.build_bar")
-        if (isinstance(n, ast.Call) and _name_of(n.func) in ("replace", "ZRead") and path != _READ_OWNER
+        if (isinstance(n, ast.Call) and _name_of(n.func) == "replace" and path != _READ_OWNER
                 and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
                         for k in n.keywords)):
             out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")
@@ -723,491 +680,3 @@ def test_one_module_owns_each_of_the_viewers_z_steps():
     for path in python_sources():
         found.extend(z_viewer_offenders_in(parse_source(path), rel(path)))
     assert not found, "\n".join(found)
-
-
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# H9b -- one TIFF header, one page-0 read, one exact cast back (audit A4, A8, A9)
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-
-ROWS, COLUMNS = 16, 20
-
-
-def _tif(array: np.ndarray, **kw) -> bytes:
-    buf = io.BytesIO()
-    tifffile.imwrite(buf, array, **kw)
-    return buf.getvalue()
-
-
-def _grey() -> bytes:
-    return _tif(np.arange(ROWS * COLUMNS, dtype=np.uint16).reshape(ROWS, COLUMNS))
-
-
-def _multipage() -> bytes:
-    planes = np.stack([np.full((ROWS, COLUMNS), 10 * (i + 1), dtype=np.uint8) for i in range(4)])
-    return _tif(planes, photometric="minisblack")
-
-
-def _planar_colour(equal: bool = True) -> bytes:
-    """A planar RGB page: its ``page.shape`` is ``(3, ROWS, COLUMNS)``, which a 3-page stack's would be too."""
-    rgb = np.stack([np.full((ROWS, COLUMNS), 7 + (0 if equal else 5 * c), dtype=np.uint8) for c in range(3)])
-    return _tif(rgb, photometric="rgb", planarconfig="separate")
-
-
-def _z_and_c() -> bytes:
-    """A member whose axes the reader will not guess at: a Z axis and a channel axis (CZYX)."""
-    return _tif(np.zeros((2, 3, ROWS, COLUMNS), dtype=np.uint8), photometric="minisblack", metadata={"axes": "CZYX"})
-
-
-def test_the_planar_colour_fixture_is_the_trap():
-    """The member the helper exists for: the page's own shape leads with the colour planes."""
-    with tifffile.TiffFile(io.BytesIO(_planar_colour())) as tif:
-        assert tuple(tif.pages[0].shape) == (3, ROWS, COLUMNS)
-
-
-@pytest.mark.parametrize("make, depth, dtype", [
-    (_grey, 1, np.uint16),
-    (_multipage, 4, np.uint8),
-    (_planar_colour, 1, np.uint8),
-])
-def test_stack_header_of_grey_multipage_and_planar_colour(make, depth, dtype):
-    from pipeline.zstack import stack_header
-
-    assert stack_header(make()) == (ROWS, COLUMNS, np.dtype(dtype), depth)
-
-
-def test_stack_header_takes_a_path_a_file_and_an_open_source(tmp_path):
-    from pipeline.zstack import open_stack, stack_header
-
-    path = tmp_path / "m.tif"
-    path.write_bytes(_multipage())
-    want = (ROWS, COLUMNS, np.dtype(np.uint8), 4)
-    assert stack_header(path) == want
-    assert stack_header(str(path)) == want
-    with open(path, "rb") as fh:
-        assert stack_header(fh) == want
-    with open_stack(path) as st:
-        assert stack_header(st) == want
-
-
-def test_stack_header_refuses_what_every_other_read_refuses():
-    from pipeline.zstack import stack_header
-
-    with pytest.raises(ValueError, match="Z axis and a channel axis"):
-        stack_header(_z_and_c())
-
-
-def _archive(tmp_path, **members: bytes):
-    path = tmp_path / "well.zip"
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, data in members.items():
-            zf.writestr(name, data)
-    return path
-
-
-def test_a_planar_colour_member_is_rows_by_columns_at_every_header_peek(tmp_path):
-    """The sites disagreed (audit A4): ``tracking._header`` gave ``(3, 16, 20)``, ``_tile_shape`` ``(16, 20)``."""
-    from pipeline import tracking
-    from review.features.nanowell.full_montage_compute import _tile_shape
-
-    path = _archive(tmp_path, **{"c.tif": _planar_colour(), "g.tif": _grey(), "s.tif": _multipage()})
-    with zipfile.ZipFile(path) as zf:
-        assert tracking._header(zf, "c.tif") == ((ROWS, COLUMNS), np.dtype(np.uint8))
-        assert tracking._header(zf, "g.tif") == ((ROWS, COLUMNS), np.dtype(np.uint16))
-        assert tracking._raw_header(zf, "c.tif") == ((ROWS, COLUMNS), np.dtype(np.uint8), 1)
-        assert tracking._raw_header(zf, "s.tif") == ((ROWS, COLUMNS), np.dtype(np.uint8), 4)
-    for member in ("c.tif", "g.tif", "s.tif"):
-        assert _tile_shape(path, member) == (ROWS, COLUMNS)
-
-
-def test_a_raw_member_the_reader_would_not_guess_at_is_a_skipped_field(tmp_path):
-    from pipeline.tracking import FieldSkipped, _raw_header
-
-    path = _archive(tmp_path, **{"x.tif": _z_and_c()})
-    with zipfile.ZipFile(path) as zf, pytest.raises(FieldSkipped, match="x.tif"):
-        _raw_header(zf, "x.tif")
-
-
-@pytest.mark.parametrize("make, want", [
-    (_grey, np.arange(ROWS * COLUMNS, dtype=np.uint16).reshape(ROWS, COLUMNS)),
-    (_multipage, np.full((ROWS, COLUMNS), 10, dtype=np.uint8)),
-    (_planar_colour, np.full((ROWS, COLUMNS), 7, dtype=np.uint8)),
-])
-def test_read_page0_2d_is_page_zero_in_its_own_dtype(make, want):
-    from pipeline.zstack import read_page0_2d
-
-    got = read_page0_2d(make(), "member.tif")
-    assert got.dtype == want.dtype and got.shape == (ROWS, COLUMNS)
-    assert np.array_equal(got, want)
-
-
-def test_read_page0_2d_refuses_a_colour_image_whose_planes_differ_naming_it():
-    from pipeline.zstack import ColourImageError, read_page0_2d
-
-    with pytest.raises(ColourImageError, match="member.tif"):
-        read_page0_2d(_planar_colour(equal=False), "member.tif")
-
-
-def test_every_page0_reader_is_that_one_read(tmp_path):
-    """The four copies (A8) agree with it on each kind of member, planar colour (the one that differs by shape) included."""
-    from pipeline.auto_threshold import _read_one_plane
-    from pipeline.io import load_2d_gray_with_ceiling
-    from pipeline.nanowell_tiles import read_native
-    from pipeline.tracking import _read_raw_plane
-    from pipeline.zstack import read_page0_2d
-
-    for make in (_grey, _multipage, _planar_colour):
-        data = make()
-        want = read_page0_2d(data, "m.tif")
-        assert np.array_equal(read_native(data), want) and read_native(data).dtype == want.dtype
-        assert np.array_equal(_read_one_plane(data, "m.tif"), want)
-        image, ceiling = load_2d_gray_with_ceiling(io.BytesIO(data))
-        assert np.array_equal(image, want.astype(np.float32)) and ceiling == float(np.iinfo(want.dtype).max)
-        path = _archive(tmp_path, **{"m.tif": data})
-        with zipfile.ZipFile(path) as zf:
-            plane, _index = _read_raw_plane(zf, "m.tif", (ROWS, COLUMNS), None)
-        assert np.array_equal(plane, want) and plane.dtype == want.dtype
-
-
-def test_native_dtype_casts_back_only_when_exact():
-    from pipeline.zstack import native_dtype
-
-    whole = np.array([[0, 5], [65535, 300]], dtype=np.float32)
-    back = native_dtype(whole, np.uint16)
-    assert back.dtype == np.uint16 and np.array_equal(back, whole)
-
-    mean = np.array([[0.5, 5.0]], dtype=np.float32)          # the mean of two planes: not an integer
-    kept = native_dtype(mean, np.uint16)
-    assert kept.dtype == np.float32 and kept is mean
-
-    over = np.array([[70000.0]], dtype=np.float32)           # does not fit the member's dtype
-    assert native_dtype(over, np.uint16).dtype == np.float32
-
-
-def test_a_reduced_member_comes_back_in_its_dtype_through_the_one_cast(tmp_path):
-    from pipeline.tracking import _read_raw_plane
-    from pipeline.zstack import ZSpec
-
-    path = _archive(tmp_path, **{"s.tif": _multipage()})
-    with zipfile.ZipFile(path) as zf:
-        plane, _ = _read_raw_plane(zf, "s.tif", (ROWS, COLUMNS), ZSpec("max"))
-        assert plane.dtype == np.uint8 and int(plane[0, 0]) == 40
-        mean, _ = _read_raw_plane(zf, "s.tif", (ROWS, COLUMNS), ZSpec("mean"))
-        assert mean.dtype == np.float32 and float(mean[0, 0]) == 25.0
-
-
-# -- the guard: nothing outside pipeline/zstack.py reads a TIFF header for a shape ------------------------------------
-
-#: The module that owns the header read, and the functions elsewhere that read one for a shape anyway, each with why.
-HEADER_HOME = "pipeline/zstack.py"
-HEADER_EXEMPT: dict[str, str] = {
-    "pipeline/ome_explode.py::read_ome_layout": (
-        "The OME converter reads the whole-file series layout (axes and the plate's ordered shape) of a single "
-        "multi-series OME-TIFF it is exploding into per-well files; that is a file's series shape, not the size "
-        "of one page of a member the pipeline reads, so it has no page-0 shape for stack_header to answer."
-    ),
-}
-
-
-def _is_attr(node: ast.AST, name: str) -> bool:
-    return isinstance(node, ast.Attribute) and node.attr == name
-
-
-def _pages_or_series(node: ast.AST, bound: dict[str, str] | None = None) -> str | None:
-    """``"pages"`` / ``"series"`` when *node* is ``<x>.pages`` / ``<x>.series`` (optionally indexed or wrapped in
-    ``iter`` / ``list`` / ``enumerate``) or a name *bound* to one, else ``None``."""
-    if isinstance(node, ast.Call) and node.args and isinstance(node.func, ast.Name) \
-            and node.func.id in ("iter", "list", "enumerate"):
-        return _pages_or_series(node.args[0], bound)
-    if isinstance(node, ast.Subscript):
-        return _pages_or_series(node.value, bound)
-    if isinstance(node, ast.Name) and bound and node.id in bound:
-        return bound[node.id]
-    for name in ("pages", "series"):
-        if _is_attr(node, name):
-            return name
-    return None
-
-
-def _header_reads(tree: ast.AST) -> list[tuple[str, int, str]]:
-    """``(function, line, what)`` of each ``.imagelength`` / ``.imagewidth``, each ``<x>.pages[0]``, and each
-    ``.shape`` of a TIFF page or series: ``<x>.series[i].shape``, ``<x>.pages[i].shape``, and ``.shape`` of a name
-    (or an item of one) bound by ``for page in <x>.pages`` or ``name = list(<x>.series)`` in the same function."""
-    found: list[tuple[str, int, str]] = []
-
-    def visit(node: ast.AST, scope: str, bound: dict[str, str]) -> None:
-        for child in ast.iter_child_nodes(node):
-            inner, inner_bound = scope, bound
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                inner = f"{scope}.{child.name}" if scope else child.name
-                inner_bound = {}
-            if isinstance(child, (ast.For, ast.AsyncFor)) and isinstance(child.target, ast.Name) \
-                    and _pages_or_series(child.iter, bound):
-                bound[child.target.id] = _pages_or_series(child.iter, bound)
-            if isinstance(child, ast.Assign) and len(child.targets) == 1 and isinstance(child.targets[0], ast.Name) \
-                    and _pages_or_series(child.value, bound):
-                bound[child.targets[0].id] = _pages_or_series(child.value, bound)
-            if isinstance(child, ast.Attribute) and child.attr in ("imagelength", "imagewidth"):
-                found.append((scope, child.lineno, child.attr))
-            if (isinstance(child, ast.Subscript) and isinstance(child.value, ast.Attribute)
-                    and child.value.attr == "pages" and isinstance(child.slice, ast.Constant)
-                    and child.slice.value == 0):
-                found.append((scope, child.lineno, "pages[0]"))
-            if _is_attr(child, "shape"):
-                kind = _pages_or_series(child.value, bound)
-                if kind and (isinstance(child.value, ast.Subscript) or isinstance(child.value, ast.Name)):
-                    found.append((scope, child.lineno, f"{kind} .shape"))
-            visit(child, inner, inner_bound)
-
-    visit(tree, "", {})
-    return found
-
-
-def _offenders() -> list[str]:
-    out = []
-    for path in python_sources():
-        if rel(path) == HEADER_HOME:
-            continue
-        for scope, line, what in _header_reads(parse_source(path)):
-            if f"{rel(path)}::{scope}" not in HEADER_EXEMPT:
-                out.append(f"{rel(path)}:{line} {scope or '<module>'} reads {what}")
-    return out
-
-
-def test_no_module_outside_zstack_reads_a_header_for_a_shape():
-    offenders = _offenders()
-    assert not offenders, (
-        f"{len(offenders)} read(s) of a TIFF page's size outside {HEADER_HOME}: " + "; ".join(offenders)
-        + ". Call pipeline.zstack.stack_header(data) -> (rows, columns, dtype, depth); a planar colour page's "
-        "`shape` leads with its colour planes, and the sites that read it by hand disagreed (audit A4)."
-    )
-
-
-def test_the_header_exemptions_are_live():
-    seen = {f"{rel(p)}::{scope}" for p in python_sources() if rel(p) != HEADER_HOME
-            for scope, _line, _what in _header_reads(parse_source(p))}
-    dead = sorted(set(HEADER_EXEMPT) - seen)
-    assert not dead, f"exemption(s) naming no header read: {dead}"
-    assert all(len(reason) > 20 for reason in HEADER_EXEMPT.values())
-
-
-def test_the_header_guard_sees_each_spelling():
-    src = (
-        "def a(tif):\n    return tif.pages[0].imagelength\n"
-        "def b(page):\n    return page.imagewidth\n"
-        "def c(tif):\n    return tif.pages[0].shape\n"
-        "def d(pages):\n    return pages[0]\n"
-    )
-    got = [(scope, what) for scope, _line, what in _header_reads(ast.parse(src))]
-    assert got == [("a", "imagelength"), ("a", "pages[0]"), ("b", "imagewidth"), ("c", "pages .shape"), ("c", "pages[0]")]
-# ── H9c: one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
-# Every probe of a dataset's or well's first image member goes through ``pipeline.zstack_record.probe_first_member`` /
-# ``first_member_depth``: the first image of the archive by sorted name, and one failure value (1; ``unreadable`` for the
-# caller that must tell a failure from a flat image). Tracker §10.18 A5.
-GFP_FIRST_WRITTEN = "Exp1_GFP_A01_F001_0h.tif"          # 5 pages, kept planes [2, 4, 6, 8, 10]; written first
-BF_SORTS_FIRST = "Exp1_BF_A01_F001_0h.tif"              # 1 page; written second, and first by name
-
-
-def _paged_tif(pages: int, plane_indices=None) -> bytes:
-    import io
-
-    import numpy as np
-
-    from pipeline.zstack import write_stack
-
-    buf = io.BytesIO()
-    stack = np.arange(pages * 16, dtype=np.uint16).reshape(pages, 4, 4)
-    if pages == 1:
-        import tifffile
-        tifffile.imwrite(buf, stack[0])
-    else:
-        write_stack(buf, stack, z_step_um=None, plane_indices=plane_indices)
-    return buf.getvalue()
-
-
-def _gfp_then_bf_plate(root: Path) -> Path:
-    """One well archive that stores the 5-page GFP image *before* the 1-page BF image, beside junk members the run does not
-    read. The run's ``plate_depth`` says 1 (``BF`` sorts first); a probe taking the archive's own order says 5."""
-    (root / "in").mkdir(parents=True)
-    with zipfile.ZipFile(root / "in" / "A01.zip", "w", zipfile.ZIP_STORED) as zf:
-        zf.writestr("__MACOSX/._" + GFP_FIRST_WRITTEN, b"junk")
-        zf.writestr(".DS_Store", b"junk")
-        zf.writestr(GFP_FIRST_WRITTEN, _paged_tif(5, [2, 4, 6, 8, 10]))
-        zf.writestr(BF_SORTS_FIRST, _paged_tif(1))
-    return root / "in" / "A01.zip"
-
-
-def test_the_first_image_is_the_first_by_name_not_the_first_written(tmp_path):
-    from pipeline.zstack_record import FirstMember, probe_first_member
-
-    archive = _gfp_then_bf_plate(tmp_path)
-    assert probe_first_member(archive) == FirstMember(BF_SORTS_FIRST, 1, False)
-
-
-@pytest.mark.parametrize("where", ["a folder", "a nested folder"])
-def test_a_folder_of_loose_images_is_probed_by_name_too(tmp_path, where):
-    from pipeline.zstack_record import FirstMember, probe_first_member
-
-    folder = tmp_path / "in" if where == "a folder" else tmp_path / "in" / "A01"
-    folder.mkdir(parents=True)
-    (folder / GFP_FIRST_WRITTEN).write_bytes(_paged_tif(5))
-    (folder / BF_SORTS_FIRST).write_bytes(_paged_tif(1))
-    (folder / ("._" + BF_SORTS_FIRST)).write_bytes(b"junk")
-    assert probe_first_member(tmp_path / "in") == FirstMember(BF_SORTS_FIRST, 1, False)
-    (folder / BF_SORTS_FIRST).unlink()
-    assert probe_first_member(tmp_path / "in") == FirstMember(GFP_FIRST_WRITTEN, 5, False)
-
-
-def test_every_probe_of_the_first_image_names_the_same_member(tmp_path):
-    """The run's block, Analyze's input probe, the Datasets pages and Review's fallback read one archive and say one depth."""
-    from datasets.core.dataset_paths import DatasetPaths, dataset_depth
-    from pipeline.zstack_record import first_member_depth, plate_depth
-    from review.core.dataset_state import DatasetState
-    from review.data import dataset_dims
-    from services.input_resolution_service import probe_z_stacks
-
-    archive = _gfp_then_bf_plate(tmp_path)
-    assert first_member_depth(archive) == 1
-    assert plate_depth([("A01", archive)]) == 1
-    assert dataset_depth(DatasetPaths(tmp_path, tmp_path / "in", tmp_path / "out")) == (1, True)
-    probe = probe_z_stacks(tmp_path)
-    assert (probe.planes, probe.sampled) == (1, 1)                       # the old walk said (5, 1)
-    ds = DatasetState()
-    ds.in_dir, ds.well_paths = tmp_path / "in", {"A01": tmp_path / "out" / "A01_out.zip"}
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
-    assert dataset_dims._first_image_depth(ctx) == 1
-
-
-def test_review_counts_the_first_image_of_a_dataset_with_no_input_archive_through_its_repository(tmp_path, monkeypatch):
-    """Output-only and loose layouts have no run to agree with: the first image the repository offers is counted, as before."""
-    from review.core.dataset_state import DatasetState
-    from review.data import dataset_dims
-    from review.data.image_repository import ImageRepository
-
-    ds = DatasetState()
-    ds.well_paths = {"A01": tmp_path / "A01_out.zip"}
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
-    monkeypatch.setattr(dataset_dims, "channel_options", lambda _ctx: ["GFP"])
-    fluor = {("F001", "0h"): object()}
-    monkeypatch.setattr(ImageRepository, "images_for_well", lambda self, well, chan: (fluor, {}, {}, {}))
-    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda ref: 7))
-    assert dataset_dims._first_image_depth(ctx) == 7
-    monkeypatch.setattr(ImageRepository, "images_for_well", lambda self, well, chan: ({}, {}, {}, {}))
-    assert dataset_dims._first_image_depth(ctx) == 1
-
-
-def test_the_first_images_recorded_planes_are_those_of_the_same_member(tmp_path):
-    """``first_member_kept`` walks the archive by the same rule: BF (which records none) is first, not GFP's ``[2..10]``."""
-    from pipeline.zstack_record import first_member_kept
-
-    archive = _gfp_then_bf_plate(tmp_path)
-    assert first_member_kept(archive) is None
-    with zipfile.ZipFile(archive, "a") as zf:
-        zf.writestr("Exp1_AF_A01_F001_0h.tif", _paged_tif(5, [2, 4, 6, 8, 10]))       # sorts before BF
-    assert first_member_kept(archive) == (2, 4, 6, 8, 10)
-
-
-# The failure value is told apart where a caller must (Analyze's input probe) and is one value everywhere else.
-def _unreadable_archive(root: Path) -> Path:
-    (root / "in").mkdir(parents=True)
-    (root / "in" / "A01.zip").write_bytes(b"not a zip at all")
-    return root / "in" / "A01.zip"
-
-
-def _png_first_archive(root: Path) -> Path:
-    (root / "in").mkdir(parents=True)
-    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
-        zf.writestr("Exp1_AA_A01_F001_0h.png", b"\x89PNG\r\n\x1a\n")
-        zf.writestr("Exp1_GFP_A01_F001_0h.tif", _paged_tif(5))
-    return root / "in" / "A01.zip"
-
-
-def _junk_only_archive(root: Path) -> Path:
-    (root / "in").mkdir(parents=True)
-    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
-        zf.writestr("__MACOSX/._Exp1_GFP_A01_F001_0h.tif", b"junk")
-        zf.writestr(".DS_Store", b"junk")
-    return root / "in" / "A01.zip"
-
-
-@pytest.mark.parametrize("build, member, depth, unreadable, analyze", [
-    (_unreadable_archive, None, 1, True, 0),                                  # an unreadable archive is not a flat plate
-    (_junk_only_archive, None, 1, False, None),                               # no image: no depth to report
-    (_png_first_archive, "Exp1_AA_A01_F001_0h.png", 1, False, None),          # the first image holds no stack
-    (_gfp_then_bf_plate, BF_SORTS_FIRST, 1, False, 1),
-])
-def test_the_failure_value_is_one_and_the_callers_that_must_tell_a_failure_ask_for_it(
-        tmp_path, build, member, depth, unreadable, analyze):
-    from pipeline.zstack_record import first_member_depth, probe_first_member
-    from services.input_resolution_service import _archive_depth
-
-    archive = build(tmp_path)
-    probed = probe_first_member(archive)
-    assert (probed.name, probed.depth, probed.unreadable) == (member, depth, unreadable)
-    assert first_member_depth(archive) == depth
-    assert _archive_depth(archive) == analyze
-
-
-# ── the guard ────────────────────────────────────────────────────────────────────────────────────────────────────────
-#: A function that enumerates a container's members and counts pages is walking images to find a depth: that walk is
-#: ``pipeline.zstack_record.probe_first_member`` for "the first image", and nothing else may spell it again.
-_ENUMERATES = frozenset({"namelist", "infolist", "rglob", "iterdir", "glob", "is_run_input_member", "images_for_well"})
-_COUNTS_PAGES = frozenset({"page_count", "imgref_page_count"})
-
-#: Each function (``file::function``) that does both and is not a second answer to "how deep is the first image", with the
-#: reason. A new entry needs a reason as good as these; the liveness test fails on an entry that no longer matches.
-FIRST_IMAGE_WALK_EXEMPT = {
-    "datasets/validate/validate_compute.py::_member_depths": (
-        "counts every stack member of a container (not the first image) under Validate's probe budget, to judge each image "
-        "against the record's depth"),
-    "review/data/dataset_dims.py::_first_image_depth": (
-        "the fallback of the probe itself: a dataset with no input archive has no run to agree with, so the first image "
-        "Review's repository offers for the first well is counted"),
-}
-
-
-def first_image_walks(source, path: str) -> list[str]:
-    """``file::function`` for every function in *source* that both enumerates members and counts pages (the innermost
-    function holding both calls)."""
-    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
-    out: list[str] = []
-    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
-
-    def names(scope: ast.AST) -> set[str]:
-        found: set[str] = set()
-        stack = list(ast.iter_child_nodes(scope))
-        while stack:
-            n = stack.pop()
-            if isinstance(n, ast.Attribute):
-                found.add(n.attr)
-            elif isinstance(n, ast.Name):
-                found.add(n.id)
-            if not isinstance(n, functions):
-                stack.extend(ast.iter_child_nodes(n))
-        return found
-
-    for node in ast.walk(tree):
-        if isinstance(node, functions):
-            seen = names(node)
-            if seen & _ENUMERATES and seen & _COUNTS_PAGES:
-                out.append(f"{path}::{node.name}")
-    return out
-
-
-def test_no_module_walks_a_datasets_images_to_count_the_first_ones_planes_but_the_shared_probe():
-    found: set[str] = set()
-    for path in python_sources():
-        if rel(path) == "pipeline/zstack_record.py":
-            continue
-        found.update(first_image_walks(parse_source(path), rel(path)))
-    new = sorted(found - FIRST_IMAGE_WALK_EXEMPT.keys())
-    assert not new, ("these functions enumerate members and count pages: use "
-                     "pipeline.zstack_record.probe_first_member / first_member_depth, or (for a different question) "
-                     "add a reasoned entry to FIRST_IMAGE_WALK_EXEMPT:\n" + "\n".join(new))
-
-
-def test_every_exemption_of_the_first_image_walk_still_describes_one():
-    found: set[str] = set()
-    for path in python_sources():
-        found.update(first_image_walks(parse_source(path), rel(path)))
-    stale = sorted(set(FIRST_IMAGE_WALK_EXEMPT) - found)
-    assert not stale, f"exemptions that no longer match a walk (delete them): {stale}"

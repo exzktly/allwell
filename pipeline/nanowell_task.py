@@ -355,8 +355,11 @@ def _pattern_record(well: str, zip_path, index: dict, pattern: dict) -> dict:
     Each timepoint's tile size is read from the header of one of its phase images in the archive, so a
     timepoint imaged at another size is placed with its own.
     """
+    import io
+
+    import tifffile
+
     from pipeline.nanowell_pattern_record import record_from_pattern
-    from pipeline.zstack import stack_header
 
     fields: dict[str, list] = {}
     first: dict[str, str] = {}
@@ -367,8 +370,9 @@ def _pattern_record(well: str, zip_path, index: dict, pattern: dict) -> dict:
     with zipfile.ZipFile(zip_path) as zf:
         members = {Path(name).name: name for name in zf.namelist()}
         for tp, name in first.items():
-            # The page's own size, which stack_header states once (a planar-colour page's `shape` leads with its planes).
-            height, width, _dtype, _depth = stack_header(zf.read(members[name]))
+            with tifffile.TiffFile(io.BytesIO(zf.read(members[name]))) as tif:
+                # The page's own size: a planar-colour page's `shape` leads with its colour planes.
+                height, width = tif.pages[0].imagelength, tif.pages[0].imagewidth
             sizes[tp] = (width, height)
     log.info("Well %s has no acquisition record: tiles placed from a %s grid, scan %s, %s%% overlap, %s um per "
              "pixel, fields in the order of their names", well, "x".join(map(str, pattern["grid"])),

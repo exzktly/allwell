@@ -286,28 +286,11 @@ def dataset_has_stacks(ctx) -> bool:
 
 
 def _first_image_depth(ctx) -> int:
-    """The page count of the dataset's first image, 1 when the dataset has none to count.
-
-    A dataset with an input archive for its first well is answered as the run answers it
-    (:func:`pipeline.zstack_record.first_member_depth`: the first image of that archive by name), so Review and the run's
-    ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
-    loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
-    """
-    from pathlib import Path
-
-    from pipeline.zstack_record import first_member_depth
-    from review.data.data_loading import extract_well_token
-    from review.data.image_discovery import find_plain_well_zips_in_dir
+    """The page count of the first image the first well offers, 1 when the dataset has none to count."""
     from review.data.image_repository import ImageRepository
 
-    in_dir = getattr(ctx.state.dataset, "in_dir", None)
-    wells = well_options(ctx)
-    if in_dir and Path(in_dir).is_dir() and wells:
-        archives = find_plain_well_zips_in_dir(Path(in_dir), extract_well_token(wells[0]) or wells[0])
-        if archives:
-            return first_member_depth(archives[0])
     repo = ImageRepository(ctx)
-    for well in wells:
+    for well in well_options(ctx):
         for chan in channel_options(ctx):
             if chan == NUC_SEG_TOKEN or base_channel(chan) != chan or is_nanowell_frame(chan):
                 continue

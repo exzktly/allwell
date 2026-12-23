@@ -9907,15 +9907,9 @@ answer returns through a queued `Signal` to `_on_z_probe`, which drops it when t
 it was started for, and otherwise stores the `ZProbe` as `self._z_probe` (read by the Z stack card) and appends
 the text `layout_readout(plan, probe)` builds (`z_probe_sentence` after the plan's message; the GUI composes nothing). An answer held for another folder is forgotten when the wanted folder changes, including when the field is cleared or names a pending job's output. The sentence is: `Z stacks: 11 planes, 0.5 µm apart`, or `Z stacks: max projection at import (11
 planes)` when the acquisition record says the stacks were projected at conversion. The probe reads
-`in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens the first image member
-of up to three well archives. That member is the one the run's own `planes_total` counts
-(`pipeline.zstack_record.probe_first_member`: the first by sorted name among the members `util.image_exts.is_run_input_member`
-accepts, never the order the archive was written in, so a `__MACOSX/` sidecar, `.DS_Store` or directory entry never stands
-for the plate and an archive written GFP-before-BF reads as BF's depth, as the run does). Every other probe of a plate's
-first image (the Datasets pages' depth, Review's fallback when `pipeline_info` has no `z` block and the dataset has an
-input archive, `first_member_kept`) goes through the same function, and `tests/test_zstack_shared_helpers.py` fails a new
-function that enumerates members and counts pages itself. Its one failure value is depth 1; `FirstMember.unreadable` is
-the flag for the caller that must tell a failure from a flat image, which is this probe: an unreadable member is skipped, never counted as one page, and `mixed`
+`in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens the first image member,
+chosen by `util.image_exts.is_run_input_member` so a `__MACOSX/` sidecar, `.DS_Store` or directory entry never stands
+for the plate, of up to three well archives; an unreadable member is skipped, never counted as one page, and `mixed`
 is set when the sampled depths disagree (the readout then says the wells differ in depth). A shortfall is stated, not read as flat: archives whose sampled member could not be read give `Z stacks: could not read a sample image`, and an unreadable `acquisition.json` adds that the Z step could not be read. A folder with no well
 archive answers `planes=None` rather than raising. Run-time detection applies the same probe:
 `run_detect.detect_layout` fills `DetectedLayout.z_planes` (left `None` for a plate projected at import), and
@@ -10570,7 +10564,7 @@ message.
 
 The conversion itself is `pipeline.ome_explode.explode_ome_tiff`. It reads the
 OME-XML for dimension order and channel names, **keeps every Z-plane** of an image as one
-multi-page member (or max-projects Z when asked, `z_import="max_projection"`; a kept plate run with `max` measures what the projected plate measures, `tests/test_zstack_oracle.py::test_kept_max_equals_projected[ome]`), maps each
+multi-page member (or max-projects Z when asked, `z_import="max_projection"`), maps each
 stage position to a 96-well label via `util.plate_grid`, and writes the planes
 named
 `<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif` **directly into per-well
@@ -11224,7 +11218,7 @@ maximum of `read_stack`. `explode_czi`'s `z_import` picks the path through
 member through `encode_stack` with its plane indices in the metadata, `"max_projection"`
 writes the one projected plane (the bytes it always wrote), and an unset choice resolves to
 `"kept"` for a stacked source and stays unset for a 2-D one, which writes no `z_import` key
-into its markers. A kept CZI run with `max` measures what the projected one measures, ragged channel depths included (`tests/test_zstack_oracle.py::test_kept_max_equals_projected`, `::test_ragged_czi_channels_agree_too`). The page, the destination check and `datasets/czi_import/apply.py` all
+into its markers. The page, the destination check and `datasets/czi_import/apply.py` all
 resolve through `czi_import_compute.resolved_params`, against the read of the source the page
 is on (the page resolves only while its scan key names the current source, and revalidates
 the destination field when a scan lands), so the marker holds what was done.
@@ -12150,7 +12144,7 @@ the same reason `read_projection` does (a view dies with the handle). `explode_n
 `"kept"` writes each image as one multi-page member through `encode_stack`,
 `"max_projection"` writes the one projected plane, and an unset choice resolves to
 `"kept"` for a stacked source and stays unset for a one-plane source, which writes the
-same bytes either way and so writes no `z_import` key into its markers. A kept ND2 plate run with `max` measures what the plate projected at import measures, a phase channel excepted, which takes its own best-focus plane and names it (`tests/test_zstack_oracle.py::test_kept_max_equals_projected`, `::test_a_phase_channel_does_not_follow_max`). The page, the
+same bytes either way and so writes no `z_import` key into its markers. The page, the
 destination check and `datasets/nd2_import/apply.py` all resolve through
 `nd2_import_compute.resolved_params`, so the marker holds what was done and the
 page's resume hint compares the value the run writes. The progress unit stays one
@@ -24916,10 +24910,7 @@ file rather than measuring something else. Three rules span a field group's memb
   read with `load_2d_reduced(..., phase=True)` under the run's spec (`estimate_thresholds_from_outputs(z_spec=)`).
   Archived `_tophat` and `_labels` members are 2-D and are read as before.
 - **Saturation is measured per plane, before the reduction** (`sat_frac_planes`, the largest over the considered
-  planes): the mean of a clipped and an unclipped plane is not at the ceiling and would read as unsaturated. **Under
-  `max` it is the saturated fraction of the projection itself**, the union of the planes' saturated pixels, because that
-  is the image measured and is what a plate max-projected at import reports, so the two kinds of plate agree
-  (`tests/test_zstack_oracle.py`).
+  planes): the mean of a clipped and an unclipped plane is not at the ceiling and would read as unsaturated.
 
 Blank (empty-well) frames, which the background and flat-field builders sample (`pipeline/empty_well.py`), are
 reduced by the same spec (`z_spec` and `phase_token` travel with the builders' keywords). A blank has no nuclei to
@@ -28083,7 +28074,7 @@ you're in before you type the command.
     rsync, the remote runner and its batches, Slurm, the bootstrap, the Remotes
     dialogs; about 100 s. Marked `remote_lane`; **`scripts/test.sh --remote`**.
   - **Public data** (`PUBLIC_DATA_FILES`): the Z-stack work's tests on two public
-    datasets (§10.9), today the archives' shape checks, the best-focus score on CHO, and the CHO dataset run end to end at each 2-D handling. Marked `public_data`;
+    datasets (§10.9), today the archives' shape checks and the best-focus score on CHO. Marked `public_data`;
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).
@@ -28925,8 +28916,6 @@ fixture or in app code, fails with the call named. The check does not reach a
 pipeline a test runs in a subprocess. `tests/test_zstack_planar_colour.py` holds the
 entry itself and the readers that must refuse a planar colour page.
 
-**The Z-stack oracle files run in the fast lane.** `tests/test_zstack_oracle.py` and `tests/test_zstack_known_answers.py` run the real pipeline in process on 64 x 64 plates, about 5 s a file, so they need no gated lane; §10.5 describes what they compare.
-
 ### 10.5 End-to-end segmentation tests (`tests/test_segmentation_e2e.py`)
 
 One test per segmentation method the Analyze dropdown offers — `stardist_nuclei`,
@@ -28992,8 +28981,6 @@ maximum, the mean and the best focus give five different numbers; BF has three p
 two) and its own sharp plane. `g` is chosen so that most means are not whole numbers and a five-plane sum overflows uint16, so a mean cast to the integer dtype or accumulated in uint16 is rejected. The answers are computed in the fixture with numpy from those values and a measured mean is held to them at relative 1e-6 (`zstack_plate.close`). They hold for
 a run whose measured intensity is the raw one: `--background none --flatfield none --no_tophat_fluor
 --no_tophat_nir` (`zstack_plate.RUN_FLAGS`).
-
-**The oracle.** `tests/test_zstack_oracle.py` converts one synthetic source per converter twice, keeping every plane and projecting at import, runs the kept plate with `--z_handling max` and the projected one with no Z flag through the real group function, the real classical segmenter and the auto-threshold pass, and requires the decompressed per-well CSVs, every `_labels` and `_tophat` member and the field-quality records (less `best_focus_plane_index`, `z_planes` and `phase_plane_index`, the keys a handling adds) to be equal byte for byte; a kept plate run with no flag must differ, so the comparison can fail. `tests/_zstack_oracle.py` holds what the oracle and the known-answers test share. Its sources are built from the rendered plate's own painters (`zstack_plate.dapi_stack`, `gfp_stack`, `bf_stack`) at 64 x 64 with seeded noise: the nuclear channel is sharp on a plane that differs between fields, saturates a different 2 x 2 patch on each plane (so the saturated fraction of one plane is 4 of 4096 and of the five-plane projection 20, which the oracle compares), and the brightfield is sharp on plane 4 in every field, never the nuclear plane. `write_nd2_source`, `write_czi_source` and `write_ome_source` write them through each converter's own fixture (the ND2 writer's `plate_value` is replaced by a function that returns an image, which it assigns into a `(height, width)` slice, so the writer is unchanged). `run_plate` runs `process_microscopy.main` in this process over `tests/_pipeline_plate.serial_well_pool` with the auto-threshold estimator seeded, so two runs of one plate estimate one threshold; the oracle compares those thresholds, and spies on the phase frame the pass reduces for the kept run and on the frame it then samples (both must be the brightfield's own plane, so a pass that reduces and then samples something else fails). `tests/test_zstack_known_answers.py` runs the rendered plate through `run_plate` under each handling and matches every nucleus by its centroid to `PlateAnswers`, and checks the `z` block, the best-focus plane per field and timepoint and the phase plane. Both files are in the fast lane: each case runs in under a second (about 5 s a file).
 
 ### 10.6 Environment bootstrap for remote sessions
 
@@ -29227,19 +29214,6 @@ download link of each.
   per change to the manifest, and a pull request that reaches no public-data test starts no download.
 - **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,
   dimensions, dtype, compression, OME sizes) by reading it with `zipfile` and `tifffile` directly.
-- **`tests/test_zstack_public_cho.py`** makes the CHO stacks an All-Well dataset (one well `A01`, the two sequences
-  as fields `f0` and `f1`, timepoints t000, t014 and t032; the 92-timepoint form is a `slow` case run by hand with `-m ""`) two
-  ways, through `datasets.import_loose.apply.convert_to_new_destination`: from the five-page files as they are
-  (kept byte for byte) and from one file per page (stacked, page *k* equal to source page *k*). Each dataset is run
-  through `process_microscopy.py` in a subprocess at `max`, `mean`, `best_focus` and `plane` (plane index 2), and each
-  run's decompressed per-well CSV and its `_labels` members must equal those of a plate of 2-D members that the test
-  builds from the source pixels with numpy (`stack.max(axis=0)`, page 2, the float64 mean cast to float32, the plane
-  the test's own score picks), run with no Z flag. The oracles never go through `pipeline.zstack`'s reducer, so a
-  reducer that read page 0 under every handling fails them. The best-focus oracle is the score
-  `pipeline.zstack.best_focus_index` documents, written out again in the test. The short form's timepoints are chosen so the sharpest plane differs by field
-  and timepoint (plane 3 at `f0` t014, plane 2 at `f1` t032, plane 0 at the other four frames), so a best focus that
-  always picks plane 0, or picks once per well, fails it; the full form chooses planes 0, 2, 3 and 4 across 184 frames
-  (the frames hold planes 0 to 4) and asserts more than one is chosen. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
 
 ## 11. How-to guides
 

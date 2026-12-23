@@ -337,11 +337,6 @@ class StackSource:
                 raise ValueError(_UNDECIDABLE)
         self.depth: int = self.shape[others[0]] if self.kind == "stack" else 1
 
-    def header(self) -> tuple[int, int, np.dtype, int]:
-        """``(rows, columns, dtype, depth)``: see :func:`stack_header`."""
-        page = self._tif.pages[0]
-        return int(page.imagelength), int(page.imagewidth), np.dtype(page.dtype), self.depth
-
     def plane(self, index: int) -> np.ndarray:
         """Plane ``index`` decoded alone (``YX``; ``YXS`` for a colour image's only plane)."""
         if not 0 <= index < self.depth:
@@ -420,47 +415,6 @@ def page_count(source) -> int:
         return source.depth
     with open_stack(source) as st:
         return st.depth
-
-
-def stack_header(source) -> tuple[int, int, np.dtype, int]:
-    """``(rows, columns, dtype, depth)`` of a TIFF from its headers; no pixel is decoded. The one header peek.
-
-    ``rows`` and ``columns`` are the page's own ``imagelength`` and ``imagewidth``, never ``page.shape``: a planar
-    colour page's ``shape`` leads with its colour planes (``(3, H, W)``), so a caller that took it would see a 3-row
-    image. ``depth`` is :func:`page_count`'s, so a colour image is 1 deep and a stack of colour pages is refused
-    (``ValueError``, the file's axes cannot be read as planes) here exactly as it is by every other read; a caller
-    that turns that into a skipped field does so around this call. *source* is what :func:`open_stack` takes, or an
-    open :class:`StackSource`.
-    """
-    if isinstance(source, StackSource):
-        return source.header()
-    with open_stack(source) as st:
-        return st.header()
-
-
-def read_page0_2d(source, name: object = "") -> np.ndarray:
-    """Page 0 of a TIFF member as one 2-D plane in the member's own dtype. The one page-0 read.
-
-    A grey member (a plane, or the first page of a stack, decoded alone) is returned as it is. A colour image whose
-    colour planes are equal is its grey plane, and one whose planes differ raises :class:`ColourImageError` naming
-    *name* (``pipeline.io.first_2d_plane``'s rule). *source* is what :func:`read_plane` takes.
-    """
-    plane = read_plane(source, 0)
-    if plane.ndim == 3:
-        from pipeline.io import first_2d_plane   # io imports this module: the rule lives there, the import is late
-
-        return first_2d_plane(plane, name, axes="YXS")
-    return plane
-
-
-def native_dtype(plane: np.ndarray, dtype) -> np.ndarray:
-    """*plane* (the float32 a reduction returns) cast back to the member's *dtype* when that loses nothing.
-
-    Exact for an integer plane up to 24 bits (every ``uint8`` and ``uint16`` value survives float32); a plane
-    whose values do not round-trip, such as a ``mean`` of two planes, comes back unchanged and never rounded.
-    """
-    cast = plane.astype(dtype)
-    return cast if np.array_equal(cast.astype(np.float32), plane) else plane
 
 
 def read_stack(source) -> np.ndarray:

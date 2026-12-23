@@ -582,7 +582,8 @@ def test_each_gate_sees_its_tests_helpers_and_the_files_its_tests_name():
     assert lane.path_reason("remote", "tests/test_nanowell_form.py") == ""
     for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data"):
         assert lane.path_reason(gate, "scripts/test.sh").startswith("lane surface"), gate
-        assert "process_microscopy.py" in lane.named_files(gate, tracked), gate
+        if gate != "public-data":   # its files read archives; the ones that run the pipeline (E2) join it later
+            assert "process_microscopy.py" in lane.named_files(gate, tracked), gate
         for path in ("startup/mpl_bootstrap.py", "services/acquisition_transport.py", "pipeline/czi_read.py",
                      "scripts/lane_needed.py", "scripts/change_scope.py"):
             assert lane.path_reason(gate, path) == "", (gate, path)

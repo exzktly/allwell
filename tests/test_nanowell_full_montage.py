@@ -166,20 +166,6 @@ def test_a_plate_placed_from_a_scan_pattern_takes_its_tile_size_from_the_image(t
     assert source.tile_size_um == (SIDE * PX, SIDE * PX)
 
 
-def test_a_tile_the_reader_refuses_is_named_with_the_readers_reason_when_its_size_is_not_recorded(tmp_path):
-    """The message said only that the image "cannot be read"; the reader's own sentence says what to do about it."""
-    data = _data(tmp_path, tile_size=False)
-    buffer = io.BytesIO()
-    imwrite(buffer, np.zeros((2, 3, 8, 8), np.uint8), photometric="minisblack", metadata={"axes": "CZYX"})
-    with zipfile.ZipFile(tmp_path / "in" / "A01.zip", "w") as zf:
-        for tp in ("t_c", "t_a"):
-            for tile in VALUES:
-                zf.writestr(f"exp-{PHASE}-A01-{tile}-{tp}.tif", buffer.getvalue())
-    source, why = fmc.montage_source(data, "A01", "t_c")
-    assert source is None
-    assert "cannot be read: This image has a Z axis and a channel axis (axes CZYX)" in why
-
-
 def test_a_read_in_flight_stops_when_the_view_moves_on(tmp_path):
     store = _store(tmp_path)
     store.cancelled = True

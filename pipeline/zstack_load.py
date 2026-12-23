@@ -11,8 +11,8 @@ the orchestrator:
   ``max``, ``mean`` and ``best_focus`` (a projection of brightfield is not an
   image anyone reads), and the named plane under ``plane``. The plane it took is
   recorded, so a reader of ``--phase_output reference`` can take the same one.
-* **Saturation is read per plane, before the reduction**, except under ``max``, where it is the projection's own
-  (see :class:`pipeline.io.ReducedFrame`).
+* **Saturation is read per plane, before the reduction** (see
+  :class:`pipeline.io.ReducedFrame`).
 
 With no handling asked every frame is page 0, exactly as the pipeline always read it.
 """

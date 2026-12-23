@@ -59,7 +59,6 @@ from pipeline.zstack import (  # noqa: F401
     colour_or_stack,
     open_stack,
     plane_number,
-    read_page0_2d,
     reduce_stack,
 )
 from pipeline import field_quality as _field_quality
@@ -184,10 +183,15 @@ def _load_page0(path) -> tuple[np.ndarray, float | None, int]:
     name = getattr(path, "name", path)
     with open_stack(path if hasattr(path, "read") else str(path)) as stack:
         depth, kind = stack.depth, stack.kind
-        img = read_page0_2d(stack, name)   # colour: equal planes, or ColourImageError
+        pixels = stack.plane(0)
     if kind == "stack":
         # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
         note_page0_read(Path(str(name)).name, int(depth))
+        img = pixels
+    elif kind == "plane":
+        img = pixels
+    else:
+        img = first_2d_plane(pixels, name, axes="YXS")  # colour: equal planes, or ColourImageError
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):
@@ -209,10 +213,8 @@ class ReducedFrame:
     planes is not its page; ``kept`` is the acquisition index of each page of the member, ``None`` when it holds every
     plane) when the handling names one (``plane``, ``best_focus``, or a
     phase channel's own best plane) and ``None`` for a projection or when no handling is asked; ``planes_total`` is
-    the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the fraction of pixels at the sensor ceiling:
-    for a maximum projection that of the projection itself (the union of the planes' saturated pixels), for every other
-    handling the largest per-plane fraction over the planes considered; ``None`` when no handling is asked or the type
-    has no ceiling.
+    the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the largest per-plane fraction of pixels at the
+    sensor ceiling over the planes considered, or ``None`` when no handling is asked or the type has no ceiling.
     """
 
     image: np.ndarray
@@ -252,9 +254,8 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
     * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
       middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
 
-    ``sat_frac_planes`` is measured on each considered plane before the reduction (the largest fraction), because the mean
-    of a clipped and an unclipped plane is not at the ceiling and would read as unsaturated; under ``max`` it is the
-    fraction of the projection, because a maximum is at the ceiling exactly where some plane is.
+    ``sat_frac_planes`` is measured on each considered plane before the reduction, because the mean of a clipped and
+    an unclipped plane is not at the ceiling and would read as unsaturated.
     """
     handling = getattr(z_spec, "handling", None)
     if handling is None:
@@ -268,7 +269,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
                     z_spec.planes(1)
                 except ValueError as exc:
                     raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-            plane0 = read_page0_2d(st, label)
+            plane0 = first_2d_plane(st.plane(0), label, axes="YXS")
             return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None,
                                 0 if handling == "plane" else None, 1)
         depth = st.depth
@@ -313,10 +314,6 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             image = reduce_stack(st, spec, focus_index=chosen)
         except ValueError as exc:
             raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-    if spec.handling == "max":
-        # A maximum is at the ceiling wherever *any* considered plane is, so what it reports is the saturated pixels of
-        # the projection itself (the union across planes): the same number a plate max-projected at import reports.
-        sat = _field_quality.saturated_fraction(image, dtype_max=ceiling)
     return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth,
                         spec.kept if spec.kept is not None and len(spec.kept) == depth else None)
 

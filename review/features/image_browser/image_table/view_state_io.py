@@ -14,7 +14,6 @@ from typing import Any
 from core.safe import swallowed
 from review.features.image_browser.image_table._output_controls import GENERATE_LABEL, is_movie
 from review.features.image_browser.image_table.builder_view import builder_refresh
-from review.features.image_browser.image_table.state import plane_token, plane_view
 # Module scope, like ``builder_refresh`` above: ``controller`` does not import this
 # module, so there is no cycle to work around and no reason to spend one of the
 # deferred-feature-import budget's slots (``test_deferred_imports``) on it.
@@ -231,6 +230,7 @@ def _clamp_restored_plane(ctx) -> None:
     """A pinned plane saved on a deeper stack than this dataset holds is pinned to the last plane, and the status line says
     so. On a dataset of 2-D images there is nothing to pin: the stored plane stays in the layout, unused."""
     from review.data.dataset_dims import plane_options
+    from review.features.image_browser.image_table.state import plane_token, plane_view
 
     held = ctx.state.image_table.fixed_vals
     view = plane_view(held.get("plane"))

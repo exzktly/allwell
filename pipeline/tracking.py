@@ -509,14 +509,12 @@ def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str
 
 
 def _header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.dtype]:
-    """A TIFF member's ``(rows, columns)`` and dtype from its header; no pixel is decoded."""
-    from pipeline.zstack import stack_header
+    """A TIFF member's shape and dtype from its header; no pixel is decoded."""
+    import tifffile
 
-    try:
-        rows, columns, dtype, _depth = stack_header(archive.read(member))
-    except ValueError as exc:        # a label member the reader would not guess at (axes it cannot read): say which
-        raise FieldSkipped(f"{member}: {exc}") from exc
-    return (rows, columns), dtype
+    with tifffile.TiffFile(io.BytesIO(archive.read(member))) as tif:
+        page = tif.pages[0]
+        return tuple(page.shape), np.dtype(page.dtype)
 
 
 def _read_2d(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> np.ndarray:
@@ -564,23 +562,30 @@ def _read_raw_plane(
     A plane or range beyond the member's depth is :class:`FieldSkipped`, naming the member and the depth; the shape
     check against the field's other frames follows.
     """
-    from pipeline.io import ColourImageError, PlaneRequestError, load_2d_reduced
+    from pipeline.io import ColourImageError, PlaneRequestError, first_2d_plane, load_2d_reduced
     from pipeline.tiff_codecs import MissingCodecError
-    from pipeline.zstack import native_dtype, page_count, read_page0_2d, stack_header
+    from pipeline.zstack import page_count, read_plane
 
     data = archive.read(member)
     index: int | None
     try:
         if z_spec is None or z_spec.handling is None:
-            plane = read_page0_2d(data, member)
+            plane = read_plane(data, 0)
+            if plane.ndim == 3:
+                plane = first_2d_plane(plane, member, axes="YXS")
             index = 0 if page_count(data) > 1 else None
         else:
-            dtype = stack_header(data)[2]
+            import tifffile
+
+            with tifffile.TiffFile(io.BytesIO(data)) as tif:
+                dtype = np.dtype(tif.pages[0].dtype)
             reduced = load_2d_reduced(io.BytesIO(data), z_spec, phase=phase, name=member)
             plane = reduced.image
             index = reduced.plane_index if reduced.planes_total > 1 else None
             if z_spec.handling != "mean" or reduced.plane_index is not None:
-                plane = native_dtype(plane, dtype)
+                cast = plane.astype(dtype)
+                if np.array_equal(cast.astype(np.float32), plane):
+                    plane = cast
     except MissingCodecError:
         raise                       # an install problem, said as one, not a field to skip
     except ColourImageError as exc:
@@ -614,14 +619,20 @@ def _size_text(n_bytes: int) -> str:
 
 
 def _raw_header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.dtype, int]:
-    """A raw member's ``(rows, columns)`` and dtype and its depth in planes, from its headers; no pixel is decoded."""
-    from pipeline.zstack import stack_header
+    """A raw member's first page's shape and dtype and its depth in planes, from its headers; no pixel is decoded."""
+    import tifffile
 
+    from pipeline.zstack import page_count
+
+    data = archive.read(member)
+    with tifffile.TiffFile(io.BytesIO(data)) as tif:
+        page = tif.pages[0]
+        shape, dtype = tuple(page.shape), np.dtype(page.dtype)
     try:
-        rows, columns, dtype, depth = stack_header(archive.read(member))
+        depth = page_count(data)
     except ValueError as exc:        # the reader would not guess at this file (axes it cannot read): say why
         raise FieldSkipped(f"{member}: {exc}") from exc
-    return (rows, columns), dtype, depth
+    return shape, dtype, depth
 
 
 def read_field_stacks(
@@ -642,9 +653,9 @@ def read_field_stacks(
     memory check counts the planes of the deepest member when a handling is set.
 
     Raises :class:`FieldSkipped` for a label image with no raw image, frames of two shapes, a frame that is not
-    2-D, a member the reader will not guess at (axes it cannot read, such as a Z axis beside a channel axis), a
-    plane or range the raw member does not have, and a field whose stacks would not fit (before any pixel is read).
-    A label member that cannot be decoded raises its own error.
+    2-D, a plane or range the raw member does not have, and a field whose stacks would not fit (before any pixel
+    is read). A label member that cannot be decoded
+    raises its own error.
     """
     members = frames.labels.get(fov)
     if not members:
@@ -653,10 +664,14 @@ def read_field_stacks(
     limit = stack_limit_bytes() if max_bytes is None else max_bytes
     with _open_archive(out_zip) as labels_zip, _open_archive(in_zip) as raw_zip:
         shape, _ = _header(labels_zip, members[0].member)
+        if len(shape) != 2:
+            raise FieldSkipped(f"{members[0].member} is not a 2-D image")
         itemsize = 0
         depth = 1
         for member in raw_members:
             raw_shape, raw_dtype, raw_depth = _raw_header(raw_zip, member)
+            if len(raw_shape) != 2:
+                raise FieldSkipped(f"{member} is not a 2-D image")
             if raw_shape != shape:
                 raise FieldSkipped(f"{member} is {raw_shape}, the field's other frames are {shape}")
             itemsize = max(itemsize, raw_dtype.itemsize)

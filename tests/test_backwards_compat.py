@@ -238,7 +238,7 @@ def test_a_projected_import_reads_as_two_d():
     # The old record cannot say it was projected, and nothing may claim it did: a 2-D source reads the same.
     assert z["z_import"] is None
     assert z["z_import"] != "max_projection"
-    assert z["z_planes"] is None and z["kept"] is None and z["agreed"] is True
+    assert z["z_planes"] is None and z["z_plane_indices_kept"] is None and z["agreed"] is True
     assert convert_marker.z_import_of(PROJECTED) is None
     pages = _first_pages(PROJECTED)
     assert len(pages) == 8                      # 2 wells x 2 timepoints x 2 channels

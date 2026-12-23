@@ -39,9 +39,9 @@ import numpy as np
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
 from pipeline.file_lock import exclusive_file_lock
-from pipeline.io import load_2d_reduced
+from pipeline.io import first_2d_plane, load_2d_reduced
 from pipeline.zip_members import ZipMemberReader
-from pipeline.zstack import ZSpec, read_page0_2d
+from pipeline.zstack import ZSpec, read_plane
 
 log = logging.getLogger("process_microscopy")
 
@@ -208,7 +208,10 @@ def read_native(source) -> np.ndarray:
     a tile is never a ``(Z, H, W)`` array in the detector's hands; a colour image whose planes are equal is its
     grey plane, and one whose planes differ is refused with :class:`pipeline.zstack.ColourImageError`.
     """
-    return read_page0_2d(source, getattr(source, "name", "a nanowell tile"))
+    plane = read_plane(source, 0)
+    if plane.ndim == 3:
+        return first_2d_plane(plane, getattr(source, "name", "a nanowell tile"), axes="YXS")
+    return plane
 
 
 # ── Geometry is split from measurement (a Z-stack run) ───────────────────────────────────────────────────────────────

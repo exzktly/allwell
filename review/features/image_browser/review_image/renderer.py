@@ -679,13 +679,13 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     info = state.dataset.pipeline_info or {}
     z_block = info.get("z") or {"handling": None}
     chan = str(state.channel.active_image_channel or "").strip().lower()
+    phase = chan == frame_load.phase_channel(info)
     # The planes are the raw member's, whatever Stage is chosen: the saved corrected image is one measured plane.
     raw_ref = resolve_ref_by_fov_tp(state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
                                     norm_timepoint=lambda t: norm_timepoint(ctx, t))
     depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
-    frame = frame_load.resolve_frame(ctx, well=well, fov=fov_raw, tp=tp_raw, chan_lower=chan, depth=depth)
+    frame = frame_load.resolve_frame(ctx, well=well, fov=fov_raw, tp=tp_raw, chan_lower=chan, depth=depth, phase=phase)
     record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
-    phase = frame.phase
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     placeholder = ""
     if read is False:

@@ -189,12 +189,12 @@ def _u16(a: np.ndarray) -> np.ndarray:
     return np.rint(a).astype(np.uint16)
 
 
-def dapi_stack(size, centres, depth, z0) -> np.ndarray:
+def _dapi_stack(size, centres, depth, z0) -> np.ndarray:
     base = _disc_image(size, centres, NUCLEUS_RADIUS, DAPI_BG, DAPI_PEAK)
     return np.stack([_u16(ndimage.gaussian_filter(base, _sigma(k, z0))) for k in range(depth)])
 
 
-def gfp_stack(size, centres, gs) -> np.ndarray:
+def _gfp_stack(size, centres, gs) -> np.ndarray:
     yy, xx = np.mgrid[0:size, 0:size]
     out = np.full((len(GFP_PROFILE), size, size), GFP_BG, dtype=np.uint16)
     for (cy, cx), g in zip(centres, gs):
@@ -204,7 +204,7 @@ def gfp_stack(size, centres, gs) -> np.ndarray:
     return out
 
 
-def bf_stack(size, centres, depth, focus) -> np.ndarray:
+def _bf_stack(size, centres, depth, focus) -> np.ndarray:
     yy, xx = np.mgrid[0:size, 0:size]
     base = np.full((size, size), BF_BG)
     for cy, cx in centres:
@@ -242,9 +242,9 @@ def render_plate(dest, *, wells=("A01", "B02"), fovs=2, timepoints=2, depths=Non
                 sigmas = tuple(_sigma(k, z0) for k in range(depths["DAPI"]))
                 fields[(well, fov, tp)] = FieldAnswer(well, fov, tp, z0, bz, nuclei, sigmas)
                 stem = f"_{well}_f{fov}_t{tp}.tif"
-                members["exp_DAPI" + stem] = dapi_stack(size, centres, depths["DAPI"], z0)
-                members["exp_GFP" + stem] = gfp_stack(size, centres, [n.g_cell for n in nuclei])
-                members["exp_BF" + stem] = bf_stack(size, centres, depths["BF"], bz)
+                members["exp_DAPI" + stem] = _dapi_stack(size, centres, depths["DAPI"], z0)
+                members["exp_GFP" + stem] = _gfp_stack(size, centres, [n.g_cell for n in nuclei])
+                members["exp_BF" + stem] = _bf_stack(size, centres, depths["BF"], bz)
         well_archive(dest / "in" / f"{well}.zip", members, compression=zipfile.ZIP_STORED, junk=False)
     _write_record(dest, wells, fovs, timepoints, depths, size, z_step_um)
     return PlateAnswers(dest, tuple(wells), fovs, timepoints, depths, size, z_step_um, fields)

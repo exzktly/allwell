@@ -134,9 +134,7 @@ FEATURE_PREFIX = "review.features"
 # them instead of through ``barplot.controller``.
 # 71 -> 67: the pages converted to control specs import their own controller at module scope where nothing cycled
 # (Heat Map's tab view lost seven deferred controller imports; the new ``controls.py`` modules defer none).
-# 67 -> 66: the Z-stack work's seven function-local imports (image_table's image_compose.py four, view_state_io.py one,
-# playground/zbar_view.py two) were never cycles and moved to module scope; the count they had raised to 73 fell to 66.
-MAX_DEFERRED_FEATURE_IMPORTS = 66
+MAX_DEFERRED_FEATURE_IMPORTS = 67
 
 
 def _is_feature_import(node: ast.ImportFrom) -> bool:

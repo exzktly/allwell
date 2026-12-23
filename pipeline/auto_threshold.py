@@ -27,8 +27,8 @@ from pathlib import Path
 import numpy as np
 from skimage.filters import threshold_otsu
 
-from pipeline.io import ColourImageError, load_2d_reduced
-from pipeline.zstack import read_page0_2d
+from pipeline.io import ColourImageError, first_2d_plane, load_2d_reduced
+from pipeline.zstack import read_plane
 from pipeline.threshold_optimize import round_stored_threshold
 from util.image_exts import is_group_image
 from util.well_token import canonical_well_label
@@ -278,7 +278,10 @@ def _read_one_plane(raw: bytes, name: str) -> np.ndarray:
     and a stack gives its first plane, decoded alone. Integer labels stay
     integer (no cast).
     """
-    return read_page0_2d(raw, name)           # colour: equal planes are the grey image, differing ones are refused
+    plane = read_plane(raw, 0)
+    if plane.ndim == 3:                       # colour: equal planes are the grey image, differing ones are refused
+        return first_2d_plane(plane, name, axes="YXS")
+    return plane
 
 
 def _archive_name(zf) -> str:

@@ -48,13 +48,6 @@ from review.data.frame_load import (  # noqa: F401
 from review.data.mask_source import edit_frame_mask
 from review.data.nanowell_images import display_token, is_metric_map, is_nanowell_frame
 from review.features.image_browser.image_table._colour_key import ColourKey, metric_map_background_rgb  # noqa: F401
-from review.features.image_browser.image_table.state import plane_view
-from review.features.image_browser.review_image.controller import (
-    MEASURED_PREFIX,
-    review_build_threshold_map,
-    review_norm_fov,
-)
-from review.features.image_browser.review_image.renderer import look_only_dash_mask
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +78,7 @@ def pinned_z_view(ctx):
     """
     from review.data.dataset_dims import dataset_has_stacks
     from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.state import plane_view
 
     held = pinned_plane_token(ctx)
     if not held or held == "measured":
@@ -105,6 +99,8 @@ def measured_mfi_suffix(ctx, suffix: str) -> str:
     value belongs to the image the run measured, not to the plane the pixel beside it was read from."""
     if not suffix or pinned_z_view(ctx).kind == "measured":
         return suffix
+    from review.features.image_browser.review_image.controller import MEASURED_PREFIX
+
     return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
 
 
@@ -320,6 +316,9 @@ def _export_binary_mask(ctx, cache, well, chan, tp, fov, binary_mode, crop_tool)
     if binary_mode == "threshold":
         above_by_nid: dict[int, bool] = {}
         try:
+            from review.features.image_browser.review_image.controller import (
+                review_build_threshold_map, review_norm_fov,
+            )
             # The CSV row keys are
             # normalised (timepoint "0h" -> "0", fov tokens), and gating is per
             # the cell's OWN channel. Passing the raw tp/fov + no channel (as
@@ -471,6 +470,7 @@ def _compose_image_table_rgb(
                 (center != padded[1:-1, 2:])
             )
             if look_only:
+                from review.features.image_browser.review_image.renderer import look_only_dash_mask
                 boundary = boundary & look_only_dash_mask(*boundary.shape)
             rgb[boundary] = [255, 255, 255]
 

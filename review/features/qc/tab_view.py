@@ -198,7 +198,6 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # verdict (``controller.set_size_classes``). Shown on every dataset; the title and sentence say whether it also
     # counts per nanowell (``size_class_view.refresh``).
     sc_row, sc_widgets = size_class_view.build_row(row, params, _GRID_INDENT, _FQ_TEXT_W)
-    sc_touched: set[str] = set()        # the class bounds typed in since the last apply (``_fields_params``)
     outer.addWidget(sc_row)
 
     # ── image quality, as reported by the run that produced this dataset ─────
@@ -349,7 +348,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         "focus_row": foc, "area_row_label": area_name_lbl, **nw_widgets, **sc_widgets,
     })
 
-    def _fields_params(notify: bool = False) -> QCParams:
+    def _fields_params() -> QCParams:
         """The six boxes as a normalised :class:`QCParams`.
 
         The bounds go through ``with_updates`` **as keyword arguments**, which
@@ -367,10 +366,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         # From the parameters in force rather than from the constructor's defaults: a field this panel's boxes do
         # not hold must survive an edit of one they do.
         current = get_qc_params(ctx)
-        # The size boxes typed in since the last apply count as committed even when the value is the one in force
-        # (``QCParams.restamp_size_unit``): retyping a pixel bound on a volume dataset says "this is a volume now".
-        touched = (store.editing & {"min_area", "max_area"}) | sc_touched
-        params, cleared = current.with_updates(
+        return current.with_updates(
             enabled=store.flag("enabled"),
             exclude_flagged_fields=store.flag("exclude_flagged_fields"),
             exclude_soft_cells=store.flag("exclude_soft_cells"),
@@ -385,11 +381,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
             min_circularity=store.text("min_circularity"),
             max_circularity=store.text("max_circularity"),
             size_classes=size_class_view.rule_from(sc_widgets),
-        ).restamp_size_unit(current, dataset_size_unit(ctx), touched)   # a bound just typed is in the unit this table is in
-        if cleared and notify:
-            ctx.notify.set_status(f"Cleared {', '.join(cleared)}: a gate or a rule holds one unit; type it again in "
-                                  f"{dataset_size_unit(ctx)} to keep it.")
-        return params
+        ).with_size_unit(current, dataset_size_unit(ctx))     # a bound just typed is in the unit this table is in
 
     def _update_status(counts: tuple[int, int] | None = None) -> None:
         """Repaint the flagged count — from *counts* when the apply measured it."""
@@ -419,11 +411,10 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
             _apply_params()
         finally:
             store.editing.clear()       # what was typed is in force now: the box reads back from the state
-            sc_touched.clear()
             binder.refresh()
 
     def _apply_params() -> None:
-        params = _fields_params(notify=True)
+        params = _fields_params()
         current = get_qc_params(ctx)
         if only_size_classes_differ(params, current):
             set_size_classes(ctx, params)
@@ -531,10 +522,6 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     for w in (*_edits, *size_class_view.edits(sc_widgets)):
         w.editingFinished.connect(lambda: _finish(_apply))
         w.textChanged.connect(lambda _t=None, _w=w: _arm_pause(_w))
-    # A size-class bound the user typed in (not one a refill set): it is committed even if the value is the one in force.
-    for name, box in sc_widgets.items():
-        if name.startswith(("size_min_", "size_max_")):
-            box.textEdited.connect(lambda _t=None, _n=name: sc_touched.add(_n))
 
     def _commit_for_close() -> None:
         """Put a bound still being typed into state and queue its save.
@@ -794,10 +781,6 @@ def qc_gate_refresh_widgets(win) -> None:
     _refresh_focus_status(win._ctx, w)
     _refresh_border_status(win._ctx, w)
     _refresh_size_row(win._ctx, w)
-    stale = binder.store.size_stale_reason() if binder is not None else None
-    if stale:
-        win._ctx.notify.set_status(f"{stale} They judge nothing until a value is typed in "
-                                   f"{dataset_size_unit(win._ctx)} or cleared.")
     nanowell_focus_view.refresh(win._ctx, w)
     if "size_classes_row" in w:
         size_class_view.fill(w, p.size_classes)

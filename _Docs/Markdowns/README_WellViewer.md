@@ -1329,13 +1329,8 @@ and a whole small round cell can have the same footprint. So on Cell Gating the 
 voxels, which have no scale). The footprint is still a column you can plot, as **Area**. `Volume`, `Z centre` and `Z extent`
 (`volume_um3` or `volume_vox`, `centroid_z_um` or `centroid_z_index`, `z_extent_planes`) appear in every property list
 beside the other shape columns; none is ticked by default in Multivariate. A bound typed in pixels (one seeded from the
-run's own QC settings, or saved before the volume run existed) is not applied to a volume: its box stays editable, shows the
-sentence `These bounds were set in pixels for a 2-D run.` in its tooltip and on the status line, and judges nothing until you
-type a value in it (which is then in the table's unit) or clear it. A gate or a set of size classes holds one unit: when your
-edit moves it to the table's unit, any bound you did not touch that was still in the old unit is cleared, and the status line
-names it, so a pixel maximum is never left beside a volume minimum. Editing solidity, circularity or a class's name changes no
-size bound and leaves the unit alone. If a Population is chosen from a rule still set in pixels, the figure's footer says the
-choice was not applied and every cell is drawn. A 2-D dataset is unchanged: area in pixels.
+run's own QC settings, or saved before the volume run existed) is not applied to a volume: its box is greyed with the
+sentence `These bounds were set in pixels for a 2-D run.` and it judges nothing. A 2-D dataset is unchanged: area in pixels.
 
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what

@@ -79,9 +79,8 @@ class SizeClass:
     def high(self) -> float:
         return math.inf if self.max_area is None else float(self.max_area)
 
-    def range_text(self, unit: str) -> str:
-        """``80–250 px``, ``≥ 350 px`` or ``≤ 60 px`` in the rule's *unit* (``SizeClassRule.unit_text``: ``px``, ``µm³`` or
-        ``voxels``) — required, so a caller that forgets the rule's unit fails rather than printing pixels."""
+    def range_text(self, unit: str = "px") -> str:
+        """``80–250 px``, ``≥ 350 px`` or ``≤ 60 px`` (``µm³`` or ``voxels`` in place of ``px`` for a volume run)."""
         if self.min_area is not None and self.max_area is not None:
             return f"{self.min_area:g}–{self.max_area:g} {unit}"
         if self.min_area is not None:
@@ -324,29 +323,35 @@ def diameter_um_from_volume(volume_um3: float) -> float:
     return (6.0 * float(volume_um3) / math.pi) ** (1.0 / 3.0)
 
 
-def _diameter_range(c: SizeClass, diameter) -> str:
-    """A class's range as diameters, ``≈ 4.2–7.8 µm`` / ``≈ ≥ 4.2 µm`` / ``≈ ≤ 7.8 µm``, each bound turned into one by
-    *diameter* (a function of the bound alone); ``""`` for a class with no bound."""
+def volume_diameter_text(c: SizeClass) -> str:
+    """A class's volume range as equivalent-sphere diameters, ``≈ 4.2–7.8 µm``. Never a circle: a volume has no
+    pixel size to take a circle from."""
     if c.min_area is not None and c.max_area is not None:
-        return f"≈ {diameter(c.min_area):.1f}–{diameter(c.max_area):.1f} µm"
+        return f"≈ {diameter_um_from_volume(c.min_area):.1f}–{diameter_um_from_volume(c.max_area):.1f} µm"
     if c.min_area is not None:
-        return f"≈ ≥ {diameter(c.min_area):.1f} µm"
+        return f"≈ ≥ {diameter_um_from_volume(c.min_area):.1f} µm"
     if c.max_area is not None:
-        return f"≈ ≤ {diameter(c.max_area):.1f} µm"
+        return f"≈ ≤ {diameter_um_from_volume(c.max_area):.1f} µm"
     return ""
 
 
 def diameter_text(c: SizeClass, pixel_um: float | None, unit: str = "px") -> str:
     """A class's range as equivalent-circle diameters, ``≈ 10.1–12.4 µm``; ``""`` without a pixel size. In ``µm³``
-    the range is read as equivalent-sphere diameters (never a circle: a volume has no pixel size to take one from);
-    in ``voxels`` there is no scale to give a diameter, so ``""``."""
+    the range is read as equivalent-sphere diameters (:func:`volume_diameter_text`); in ``voxels`` there is no scale to
+    give a diameter, so ``""``."""
     if unit == "µm³":
-        return _diameter_range(c, diameter_um_from_volume)
+        return volume_diameter_text(c)
     if unit == "voxels":
         return ""
     if pixel_um is None or not math.isfinite(pixel_um) or pixel_um <= 0:
         return ""
-    return _diameter_range(c, lambda area: diameter_um(area, pixel_um))
+    if c.min_area is not None and c.max_area is not None:
+        return f"≈ {diameter_um(c.min_area, pixel_um):.1f}–{diameter_um(c.max_area, pixel_um):.1f} µm"
+    if c.min_area is not None:
+        return f"≈ ≥ {diameter_um(c.min_area, pixel_um):.1f} µm"
+    if c.max_area is not None:
+        return f"≈ ≤ {diameter_um(c.max_area, pixel_um):.1f} µm"
+    return ""
 
 
 def clipped_by_gate(rule: SizeClassRule, gate_min: float | None, gate_max: float | None, unit: str = "px") -> str:

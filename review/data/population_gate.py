@@ -57,12 +57,9 @@ def _params(ctx):
 
 
 def _chosen(ctx):
-    """``(rule, class index)`` in force, or ``None`` (``QCParams.population_rule``): a rule typed in another unit than the
-    loaded dataset's size column counts as incomplete, as it classifies no cell and would leave every one out."""
-    from review.domain.qc_params import dataset_size_unit
-
+    """``(rule, class index)`` in force, or ``None`` (``QCParams.population_rule``)."""
     rule_of = getattr(_params(ctx), "population_rule", None)
-    return rule_of(dataset_size_unit(ctx)) if callable(rule_of) else None
+    return rule_of() if callable(rule_of) else None
 
 
 def _rule(ctx):

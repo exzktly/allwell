@@ -49,23 +49,12 @@ def population_line(ctx) -> str:
     """The footer clause naming the class every cell figure is drawn from — ``Population: T cells only (80–250 px;
     DCs left out)`` — or ``""`` while every cell counts."""
     params = _params(ctx)
-    if params is None:
-        return ""
-    from review.domain.qc_params import dataset_size_unit, size_unit_clause
-
-    unit = dataset_size_unit(ctx)
-    chosen = params.population_rule(unit)
+    chosen = params.population_rule() if params is not None else None
     if chosen is None:
-        saved = params.population_rule()
-        if saved is None:
-            return ""
-        # A class is chosen, but the rule was typed in another unit than this dataset's size column, so it classifies
-        # nothing here and restricts nothing: the figure says every cell is drawn, and why.
-        return (f"Population: {saved[0].labels[saved[1]]} is chosen but not applied — "
-                f"{size_unit_clause(saved[0].unit_text)}, so every cell is drawn")
+        return ""
     rule, k = chosen
     others = [label for i, label in enumerate(rule.labels) if i != k]
-    line = (f"Population: {rule.labels[k]} only ({rule.classes[k].range_text(rule.unit_text)}; "
+    line = (f"Population: {rule.labels[k]} only ({rule.classes[k].range_text()}; "
             f"{', '.join(others)} and cells in neither class left out)")
     from review.data.population_gate import unclassable_wells
 

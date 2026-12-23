@@ -40,7 +40,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from review.domain.qc_params import size_unit
 from review.domain.size_classes import PLACEHOLDERS, SizeClassRule, classify
 from review.domain.size_classes import area_column as _area_column
 
@@ -94,7 +93,7 @@ def _empty_counts() -> pd.DataFrame:
 
 
 def area_column(cells: pd.DataFrame) -> str | None:
-    """The size column the debris gate reads (``qc_params.SIZE_COLS``), so one number means one thing on the panel —
+    """The area column the debris gate reads (``qc_params.AREA_COLS``), so one number means one thing on the panel —
     ``size_classes.area_column``, the one rule the Segmentation outlines and the crops are coloured by too."""
     return _area_column(cells.columns)
 
@@ -105,8 +104,7 @@ def well_counts(well: str, cells: pd.DataFrame, included, rule: SizeClassRule | 
     the analysis's inclusion of each row, as ``cell_gate_compute.well_left_out`` takes them. Only cells with a
     nanowell address and a timepoint are counted, as only those are in a nanowell's count.
 
-    ``None`` when the well's cells **cannot** be classified — no rows, no size column, no address columns, or a rule typed
-    in another unit than that column's (``size_classes.classify_rows`` judges nothing then, and this says so too) — so
+    ``None`` when the well's cells **cannot** be classified — no rows, no area column, or no address columns — so
     :func:`apply` says so rather than counting them as cells in neither class. An empty frame is an answer: the
     well's cells were read and none fell in a class."""
     if rule is None or not rule.active():
@@ -115,8 +113,6 @@ def well_counts(well: str, cells: pd.DataFrame, included, rule: SizeClassRule | 
             or area_column(cells) is None):
         return None
     column = area_column(cells)
-    if rule.unit_text != size_unit(column):
-        return None
     rows = np.asarray(included, dtype=bool).copy()
     if "well" in cells.columns:
         rows &= cells["well"].astype(str).to_numpy() == str(well)

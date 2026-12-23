@@ -14949,16 +14949,8 @@ bound and the size classes read the first of these a table has. Only a whole-vol
 volume run is its volume. The bounds carry the unit they were typed in (`QCParams.size_unit`, `SizeClassRule.unit`; `None`
 reads as pixels, which every older save and every bound seeded from a run's `qc_options` is): a bound is applied only to a
 column of its own unit (`QCParams.size_bounds_apply`, `size_classes.classify_rows`), a typed bound is stamped with the
-loaded table's unit (`QCParams.restamp_size_unit`, `review.domain.qc_params.dataset_size_unit`), and a bound of another unit
-judges nothing but stays **editable**: its box shows the reason (`qc_params.size_unit_reason`) in its tooltip and on the
-status line, and typing a value or clearing one stamps the table's unit. `restamp_size_unit` re-stamps a gate or a rule only
-when a *size bound* was committed (its value moved, or the box was typed in, which retyping the same value is — the panel
-passes the names it saw typed) and never on a label-only edit or an edit of another bound; when the stamp moves the unit it
-clears every bound of that gate or rule that was not committed and was still in the old unit, so a gate or a rule never holds
-a mixed pair, and the panel reports what it cleared. A class chosen under Plotting ▸ Population from a rule in another unit is
-not applied (`QCParams.population_rule(unit)`, read by `population_gate._chosen`), and the figure's footer
-(`population_band.population_line`) says why; `nanowell.size_class_compute.well_counts` returns `None` for a rule whose unit is
-not its size column's. A volume range is printed as an equivalent-sphere diameter
+loaded table's unit (`QCParams.with_size_unit`, `qc.controller.dataset_size_unit`), and a bound of another unit is shown
+greyed with its reason and judges nothing. A volume range is printed as an equivalent-sphere diameter
 (`size_classes.diameter_um_from_volume`); the Cell Gating cell-area curve is footprint pixels and draws neither the bound
 nor the classes for a volume rule.
 

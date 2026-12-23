@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from review.domain.size_classes import SizeClass, SizeClassRule
+from review.domain.size_classes import SizeClassRule
 
 # CSV columns the gate reads. ``area`` is always present as the base ``area_px``
 # measurement (``shape_area`` too when shape features are selected); ``solidity``
@@ -58,34 +58,12 @@ def size_unit(column: str | None) -> str:
     return SIZE_UNITS.get(column, PIXEL_UNIT)
 
 
-def _set_in(unit_text: str) -> str:
-    """``set in pixels for a 2-D run`` / ``set in µm³ for another run``: where a bound in *unit_text* came from."""
-    return "set in pixels for a 2-D run" if unit_text == PIXEL_UNIT else f"set in {unit_text} for another run"
-
-
-def size_unit_reason(unit_text: str) -> str:
-    """Why the size bounds in *unit_text* judge nothing on a dataset measured in another unit: the sentence the gate's
-    boxes and the size-class rows give (``These bounds were set in pixels for a 2-D run.``)."""
-    return f"These bounds were {_set_in(unit_text)}."
-
-
-def size_unit_clause(unit_text: str) -> str:
-    """The same fact as a clause for a sentence of its own (``the size classes were set in pixels for a 2-D run``)."""
-    return f"the size classes were {_set_in(unit_text)}"
-
-
 def dataset_size_unit(ctx) -> str:
     """The unit the size bound and the size classes are judged in on the loaded dataset: ``µm³`` or ``voxels`` when its
     tables carry a volume column (a whole-volume run), else ``px`` — read from the channel list the load filled, which
     holds every shape column the tables have (``data_loading.detect_shape_features``)."""
     channel = getattr(getattr(ctx, "state", None), "channel", None)
     return size_unit(size_column(getattr(channel, "shape_features", None) or ()))
-
-
-def _text(v: float | None) -> str | None:
-    """A size bound as the panel's box shows it (``:g``, six significant digits); ``None`` stays ``None``. The panel
-    rebuilds every bound from that text, so two bounds are the same edit-wise when their texts are."""
-    return None if v is None else f"{v:g}"
 
 
 def _first_col(df, names) -> str | None:
@@ -267,77 +245,18 @@ class QCParams:
     #: would exclude or keep cells by accident, so it waits, shown disabled, until the user types a bound afresh.
     size_unit: str | None = None
 
-    def restamp_size_unit(self, current: QCParams, unit: str, touched=()) -> tuple[QCParams, list[str]]:
-        """``(parameters, cleared)``: these parameters with the unit of the gate's size bounds, and of the size-class rule,
-        stamped as *unit* (the table's size unit) wherever the user has just committed a **bound** — and left in the unit
-        they were set in everywhere else. ``px`` is stored as ``None``, which is what every older save reads as.
-
-        A bound counts as committed when its value differs from *current*'s, or its name is in *touched* (the box was
-        typed in, which retyping the value already in force is: ``min_area`` / ``max_area``, and ``size_min_<k>`` /
-        ``size_max_<k>`` for class *k*). A label-only edit, or an edit of any other bound (solidity, circularity), commits
-        no size bound and re-stamps nothing, so a bound set in pixels stays pixels there.
-
-        **One unit per gate and one per rule, never a mixed pair.** A stamp that moves the gate's unit (or the rule's)
-        clears every bound of it that was not committed and was still in the old unit, and names it in *cleared* (with where
-        it was set) — a
-        pixel maximum left beside a freshly typed volume minimum would be compared with micrometres cubed."""
-        touched = set(touched)
+    def with_size_unit(self, current: QCParams, unit: str) -> QCParams:
+        """These parameters with the unit of every size bound that differs from *current*'s stamped as *unit* (the table's
+        size unit) — a bound the user has just typed is in the unit they are looking at — and the others left in the
+        unit they were set in. ``px`` is stored as ``None``, which is what every older save reads as."""
         stamp = None if unit == PIXEL_UNIT else unit
-        cleared: list[str] = []
-        out = self
-        gate_names = ("min_area", "max_area")
-        # The panel rebuilds a bound from its box text, formatted with ``:g`` (six significant digits), so an untouched
-        # 1234567 comes back as 1234570. Bounds are therefore compared through that text, and a bound that was not
-        # committed keeps *current*'s exact value rather than the rounded one.
-        gate_committed = {n for n in gate_names
-                          if n in touched or _text(getattr(self, n)) != _text(getattr(current, n))}
-        if gate_committed:
-            changes: dict[str, Any] = {"size_unit": stamp}
-            moved_gate = (current.size_unit or PIXEL_UNIT) != unit
-            for name in gate_names:
-                if name in gate_committed:
-                    continue
-                kept = getattr(current, name)
-                changes[name] = kept
-                if moved_gate and kept is not None:
-                    changes[name] = None
-                    cleared.append(f"the gate's {'minimum' if name == 'min_area' else 'maximum'} "
-                                   f"({_set_in(current.size_unit or PIXEL_UNIT)})")
-            out = replace(out, **changes)
-        else:
-            out = replace(out, size_unit=current.size_unit,
-                          **{n: getattr(current, n) for n in gate_names})
-        rule, was = self.size_classes, current.size_classes
-        committed = {(k, part) for k, (a, b) in enumerate(zip(rule.classes, was.classes)) for part in ("min", "max")
-                     if _text(getattr(a, f"{part}_area")) != _text(getattr(b, f"{part}_area"))}
-        committed |= {(int(n.rsplit("_", 1)[1]), n.split("_")[1]) for n in touched
-                      if n.startswith(("size_min_", "size_max_"))}
-        if committed:
-            moved = was.unit_text != unit
-            rows = []
-            for k, c in enumerate(rule.classes):
-                old = was.classes[k] if k < len(was.classes) else None
-                lo, hi = c.min_area, c.max_area
-                for part in ("min", "max"):
-                    if (k, part) in committed:
-                        continue
-                    kept = getattr(old, f"{part}_area") if old is not None else getattr(c, f"{part}_area")
-                    if moved and kept is not None:
-                        cleared.append(f"{c.label or f'class {k + 1}'}'s {'minimum' if part == 'min' else 'maximum'} "
-                                       f"({_set_in(was.unit_text)})")
-                        kept = None
-                    lo, hi = (kept, hi) if part == "min" else (lo, kept)
-                rows.append(SizeClass(c.label, lo, hi))
-            rule = SizeClassRule(tuple(rows), unit=stamp)
-        else:
-            rule = SizeClassRule(tuple(SizeClass(c.label, o.min_area, o.max_area) for c, o in
-                                       zip(rule.classes, was.classes)) + tuple(rule.classes[len(was.classes):]),
-                                 unit=was.unit)
-        return replace(out, size_classes=rule), cleared
-
-    def with_size_unit(self, current: QCParams, unit: str, touched=()) -> QCParams:
-        """:meth:`restamp_size_unit`'s parameters alone."""
-        return self.restamp_size_unit(current, unit, touched)[0]
+        changed = (self.min_area, self.max_area) != (current.min_area, current.max_area)
+        rule = self.size_classes
+        if rule.classes != current.size_classes.classes:
+            rule = replace(rule, unit=stamp)
+        elif rule.unit != current.size_classes.unit:
+            rule = replace(rule, unit=current.size_classes.unit)
+        return replace(self, size_classes=rule, size_unit=stamp if changed else current.size_unit)
 
     def size_bounds_apply_in(self, unit: str) -> bool:
         """Whether the size bounds were set in *unit*."""
@@ -441,23 +360,17 @@ class QCParams:
             changes["population"] = _class_index(changes["population"])
         return replace(self, **changes)
 
-    def population_rule(self, unit: str | None = None) -> tuple[SizeClassRule, int] | None:
+    def population_rule(self) -> tuple[SizeClassRule, int] | None:
         """``(rule, class index)`` while :attr:`population` names a class of a complete size-class rule — the
-        analysis is then restricted to that class — else ``None``: every cell, whatever was chosen.
-
-        With *unit* (the loaded dataset's size unit, :func:`dataset_size_unit`) a rule set in another unit is treated as
-        incomplete too: it classifies nothing on this table (``size_classes.classify_rows``), so restricting to its class
-        would leave out every cell. Without it the choice is read as saved, which is what the Plotting band shows."""
+        analysis is then restricted to that class — else ``None``: every cell, whatever was chosen."""
         k = self.population
         if k is None or not self.size_classes.active() or not 0 <= k < len(self.size_classes.classes):
             return None
-        if unit is not None and self.size_classes.unit_text != unit:
-            return None
         return self.size_classes, k
 
-    def population_label(self, unit: str | None = None) -> str:
-        """The chosen class's label while the analysis is restricted to it, else ``""`` (*unit*: :meth:`population_rule`)."""
-        chosen = self.population_rule(unit)
+    def population_label(self) -> str:
+        """The chosen class's label while the analysis is restricted to it, else ``""``."""
+        chosen = self.population_rule()
         return chosen[0].labels[chosen[1]] if chosen is not None else ""
 
     def nanowell_focus_rule(self):

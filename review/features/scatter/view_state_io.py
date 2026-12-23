@@ -36,6 +36,12 @@ def _built(ctx, agg: bool) -> bool:
     return ctx.widgets.get_or_none("_scatter_agg_canvas" if agg else "_scatter_canvas") is not None
 
 
+def card_for_view(ctx, block: dict):
+    """The plot card a saved view's *block* is drawn on: each sub-tab has its own. A block that names none is the per-cell
+    page, which is the one the tab opens on."""
+    return ctx.widgets.get_or_none("_scatter_agg_card" if block.get("mode") == "aggregate" else "_scatter_card")
+
+
 def _combo_text(ctx, attr: str) -> str | None:
     w = ctx.widgets.get_or_none(attr)
     if w is None:

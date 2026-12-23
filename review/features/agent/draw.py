@@ -14,6 +14,7 @@ import base64
 import copy
 import io
 from dataclasses import dataclass
+from functools import partial
 
 from agent.protocol import DrawPlot, Refused, jsonable
 from domain.selections_format import make_selection
@@ -28,12 +29,13 @@ from ._draw_filters import in_force
 from ._draw_params import KINDS, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
 from ._draw_values import METRIC, READERS, Shown
+from ._figures import caption, keep
+from .state import DrawnFigure
 
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
 _store, _record = lazy_names("review.features.saved_plots.state", "get_store", "SavedPlot")
 _numeric_variables = lazy("review.features.response.controller", "numeric_variables")
-_heat_layout, _plate_layout = (lazy("review.features.heatmap.controller", "active_layout"),
-                               lazy("review.features.heatmap.models", "make_plate_layout"))
+_heat_layout = lazy("review.features.heatmap.controller", "active_layout")
 _heat_timepoints = lazy("review.features.heatmap.tab_view", "refresh_heatmap_timepoints")
 _dist_timepoints = lazy("review.features.distribution.controller", "refresh_timepoints")
 _bar_timepoints = lazy("review.features.barplot.controller", "update_bar_tp_menu")
@@ -41,6 +43,8 @@ _bar_timepoints = lazy("review.features.barplot.controller", "update_bar_tp_menu
 #: Rows of values in one answer. A full plate over twenty timepoints is 1,920; past this the rest are counted, not sent.
 MAX_ROWS = 400
 RECORD_ID = "agent-request"
+#: ``heatmap/models.PLATE_DEFAULT_NAME``: the layout Heat Map makes from the plate when it is the one named.
+_PLATE_LAYOUT = "Plate (default)"
 
 
 @dataclass(frozen=True)
@@ -54,7 +58,7 @@ class _Plan:
 
 
 def draw_plot(ctx, params: DrawPlot) -> dict:
-    """The figure *params* asks for as ``png`` (base64) and ``drawn``, or :class:`Refused`."""
+    """The figure *params* asks for as ``png`` (base64), ``drawn`` and the ``figure_id`` it can be saved by, or :class:`Refused`."""
     spec = check_shape(params)
     _need_kind(ctx, params.kind)
     variables = {v.name: v.id for v in _numeric_variables(ctx)} if spec.needs_variable else {}
@@ -67,13 +71,27 @@ def draw_plot(ctx, params: DrawPlot) -> dict:
         block = _saved_gates(ctx)
         taken_off = make_neutral(ctx)
         _describe(ctx, plan)
-        _render(ctx, _made_up_record(ctx, plan, block))
+        record = _made_up_record(ctx, plan, block)
+        saved = _render(ctx, record)
         shown = READERS[params.kind](ctx)
         _compare(plan, shown)
         _refuse_empty(ctx, params.kind, shown)
         png = _picture(ctx, params)
         drawn = _drawn(ctx, params.kind, shown, block, taken_off)
-    return jsonable({"png": base64.b64encode(png).decode("ascii"), "drawn": drawn})
+    figure = DrawnFigure(tab=params.kind, png=saved.png, svg=saved.svg, caption=caption(drawn), params=record.params,
+                         thresholds=record.thresholds, draws_the_same=partial(_draws_the_same, saved.png, shown))
+    return jsonable({"png": base64.b64encode(png).decode("ascii"), "drawn": drawn, "figure_id": keep(ctx, figure, drawn)})
+
+
+def _draws_the_same(png: bytes, shown: Shown, ctx, record) -> str:
+    """``""`` when *record* replayed on the dataset as it is now is the figure that read as *shown*, else what differs."""
+    try:
+        again = _render(ctx, record)
+    except RuntimeError as exc:
+        return f"All-Well could not redraw it from its settings ({exc})."
+    if jsonable(READERS[record.tab](ctx)) != jsonable(shown):
+        return "Redrawn from its settings it shows other values."
+    return "" if again.png == png else "Redrawn from its settings it shows the same values and looks different."
 
 
 def _need_kind(ctx, kind: str) -> None:
@@ -124,11 +142,8 @@ def _describe(ctx, plan: _Plan) -> None:
         _heat_timepoints(ctx, redraw=False)
         if not _heat_layout(ctx).cells:
             # The layout editor makes an empty layout and selects it on every dataset, so with none filled in the
-            # plate itself is the layout. The empty one stays in the list: the editor makes it again, and selects it,
-            # when it is missing.
-            plate = _plate_layout(ctx.state.dataset.well_paths or {})
-            ctx.runtime.heatmap.layouts = [plate, *(ctx.runtime.heatmap.layouts or [])]
-            ctx.state.heatmap.active_layout_name = plate.name
+            # plate itself is the layout.
+            ctx.state.heatmap.active_layout_name = _PLATE_LAYOUT
 
 
 def _tab_block(plan: _Plan, have: dict) -> dict:
@@ -163,16 +178,19 @@ def _made_up_record(ctx, plan: _Plan, block: dict):
     kind = plan.params.kind
     snap = copy.deepcopy(view_state.snapshot(ctx))
     snap.update(active_channel=plan.params.channel, active_metric=METRIC, active_centre_tab=kind,
-                active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections))
+                active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections),
+                # Not in a view's snapshot, and read by every plot.
+                observations="cells", pool_replicates=True)
     if KINDS[kind].one_timepoint:
         snap["focus_timepoint"] = plan.timepoints[0]
     snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {})}
-    return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap, thresholds=block,
-                   panel_only=False)
+    # The gates are the dataset's, and the figure leaves the app's starting ON cutoff out; its record has to say so.
+    return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap,
+                   thresholds={**block, "starting_cutoffs": False}, panel_only=False)
 
 
-def _render(ctx, record) -> None:
-    """Replay *record*, which is in the store only for as long as that takes."""
+def _render(ctx, record):
+    """Replay *record*, which is in the store only for as long as that takes; the picture and vector a report keeps."""
     store = _store(ctx)
     store.ensure_loaded(ctx)
     before = list(store.records)
@@ -184,6 +202,7 @@ def _render(ctx, record) -> None:
     if done.reason:
         # Not the caller's to fix: the names were checked, so this is the app failing to draw.
         raise RuntimeError(f"{record.tab}: {done.reason}")
+    return done
 
 
 # ── reading back ───────────────────────────────────────────────────────────
@@ -223,8 +242,7 @@ def _refuse_empty(ctx, kind: str, shown: Shown) -> None:
 
 
 def _card(ctx, kind: str):
-    """The card *kind*'s figure is drawn on. Scatter Plot has two, and the one saved plots know it by is the
-    per-group one, which a request never draws."""
+    """The card *kind*'s figure is drawn on. Scatter Plot has two, and a request draws the per-cell one."""
     if kind == "Scatter Plot":
         return ctx.widgets.get_or_none("_scatter_card")
     return (ctx.runtime.saved_plots.cards_by_tab or {}).get(kind)

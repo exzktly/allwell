@@ -206,9 +206,19 @@ def restore_gating_block(ctx, block) -> None:
     after saving (``build_gating_block`` / the block only carry non-default
     values), and the worker kick refreshes the Included flags every plot reads.
     Best-effort — a missing / empty / all-default block still resets + refreshes.
+
+    A block may say ``"starting_cutoffs": false``, which no sidecar does: the figure was drawn with a channel that has no
+    saved ON cutoff cut nowhere (an agent's figures), so it is redrawn that way. A block that does not say is a figure of
+    the app's own, which starts such a channel at its default.
     """
     from review.domain.gating_state import CUTOFF_BANKS
     cg = ctx.state.cell_gating
+    starting = not (isinstance(block, dict) and block.get("starting_cutoffs") is False)
+    if not starting:
+        # Building the page writes the starting value into the slice for every channel, so it comes before the clear.
+        from review.core.channel_state_controller import ensure_cell_gating_tab_built
+        ensure_cell_gating_tab_built(ctx)
+    cg.starting_cutoffs = starting
     previous = _fov_selection_of(ctx)
     cg.fluor_gates.clear()
     for bank in CUTOFF_BANKS:

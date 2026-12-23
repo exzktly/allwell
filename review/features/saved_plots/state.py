@@ -85,6 +85,9 @@ class SavedPlot:
     #: saved plot says so instead (:func:`undrawn_note`), until it is restored
     #: and drawn from this dataset's own data.
     copied_from: str = ""
+    #: ``"agent"`` for a plot an AI agent filed (``features/agent/save_plot.py``), ``""`` for one a person saved. An agent
+    #: may remove only its own.
+    saved_by: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -104,6 +107,7 @@ class SavedPlot:
             thresholds=dict(d.get("thresholds", {}) or {}),
             summary=str(d.get("summary", "")),
             copied_from=str(d.get("copied_from", "") or ""),
+            saved_by=str(d.get("saved_by", "") or ""),
         )
 
 

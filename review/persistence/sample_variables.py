@@ -171,7 +171,9 @@ def load_from_data_dir(ctx) -> None:
     dataset = ctx.state.dataset
     if not dataset.data_dir:
         return
-    ctx.state.selection.variables = from_block(read_block(dataset.data_dir))
+    block = read_block(dataset.data_dir)
+    ctx.state.selection.blocks_read[BLOCK_KEY] = block
+    ctx.state.selection.variables = from_block(block)
     # The one-step undo belongs to the plate that is going away. Carried across
     # a swap it would sit under a live Undo button offering the *previous*
     # dataset's variables — the same class of defect as the early return this

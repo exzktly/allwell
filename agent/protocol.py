@@ -300,6 +300,56 @@ class PlateMapProposal:
 
 
 @dataclass(frozen=True)
+class RenameGroup:
+    name: str
+    new_name: str
+
+
+@dataclass(frozen=True)
+class SavedDefinitions:
+    """A dataset's saved groups and sample variables as its file holds them: ``save_groups``' ``before`` and ``after``.
+    ``None`` is a part the file does not have, or for the current group one it does not name. Meant to be passed back
+    unchanged, so a group is not typed further: a key this build does not know has to survive the round trip."""
+
+    dataset: str
+    groups: list[dict] | None
+    current_group_id: str | None
+    variables: dict | None
+
+
+@dataclass(frozen=True)
+class SaveGroups:
+    """Changes to the open dataset's saved groups and sample variables, all made or none.
+
+    Every name is a group as it stands before the request, so two groups can swap names. ``plate_map`` is
+    ``read_plate_map``'s ``proposal``. ``restore`` is an earlier answer's ``before`` and goes with nothing else.
+    """
+
+    add: list[Group] = field(default_factory=list)
+    replace: list[Group] = field(default_factory=list)
+    remove: list[str] = field(default_factory=list)
+    rename: list[RenameGroup] = field(default_factory=list)
+    remove_variables: list[str] = field(default_factory=list)
+    plate_map: PlateMapProposal | None = None
+    restore: SavedDefinitions | None = None
+
+
+@dataclass(frozen=True)
+class SavePlot:
+    """File a figure drawn earlier in Saved Plots. ``figure_id`` is the one the answer that drew it carried."""
+
+    figure_id: str
+    title: str
+
+
+@dataclass(frozen=True)
+class RemoveSavedPlot:
+    """``plot_id`` is one :class:`SavePlot` answered with. A plot the person saved is refused."""
+
+    plot_id: str
+
+
+@dataclass(frozen=True)
 class Shutdown:
     pass
 
@@ -322,13 +372,17 @@ METHODS: dict[str, type] = {
     "job_status": JobStatus,
     "stop_job": StopJob,
     "read_plate_map": ReadPlateMap,
+    "save_groups": SaveGroups,
+    "save_plot": SavePlot,
+    "remove_saved_plot": RemoveSavedPlot,
     "shutdown": Shutdown,
 }
 
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "read_plate_map"})
+ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "read_plate_map",
+                                    "save_groups", "save_plot", "remove_saved_plot"})
 
 
 @dataclass(frozen=True)

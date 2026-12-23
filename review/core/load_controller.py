@@ -328,6 +328,7 @@ def _reset_gating_state(ctx) -> None:
     # until a pass runs on it.
     cg.applied_gating = None
     cg.sidecar_seen = None
+    cg.starting_cutoffs = True
     cg.notice_after_pass = None
     # The gate *values* leak the same way as the scatter-gate config: the
     # cell_gating loader merges them in additively and early-returns for a
@@ -366,6 +367,10 @@ def _reset_sample_definitions_state(ctx) -> None:
     sel = ctx.state.selection
     sel.selections = []
     sel.current_selection_id = None
+    # Set for a file whose groups could not be brought up to date, which says nothing about the next one: left on, no
+    # group of any dataset opened after it was saved.
+    sel.v2_writes_disabled = False
+    sel.blocks_read = {}
     sel.active_solo_wells.clear()
     sel.notes_text = ""
     # Sync every Notes editor so none keeps showing the previous dataset's text

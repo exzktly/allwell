@@ -124,6 +124,10 @@ COMPUTED_KEY_SUFFIXES: dict[str, tuple[str, str, str]] = {
         "review/features/saved_plots/controller.py", "restore_service_for",
         "Saved Plots' Restore hands a record to the feature that saved it, named from the record's tab, for the same "
         "reason as render_saved"),
+    ".card_for_view": (
+        "review/features/saved_plots/controller.py", "_card_for_tab",
+        "Saved Plots asks a tab that draws on several cards which one a record's view is drawn on, named from the record's "
+        "tab, for the same reason as render_saved"),
 }
 
 

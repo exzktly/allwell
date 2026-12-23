@@ -37,3 +37,12 @@ def test_no_absent_wells_when_all_present(loaded_app):
     snap = vs.snapshot(app._ctx)
     # Nothing spurious added; only real dataset wells.
     assert set(snap["selected_wells"]) <= {"A01", "A02", "B01", "B02"}
+
+
+def test_a_view_saved_with_nothing_selected_takes_the_selection_off(loaded_app):
+    """Heat Map outlines the selected wells, so a plot saved with none was redrawn with the outlines of the moment."""
+    ctx = loaded_app._ctx
+    for state, left in (({}, {"A01"}), ({"selected_wells": ["Z99"]}, {"A01"}), ({"selected_wells": []}, set())):
+        vs.restore(ctx, {"selected_wells": ["A01"]})
+        vs.restore(ctx, state)
+        assert ctx.state.selection.selected_wells == left, state

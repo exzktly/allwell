@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from domain.unfinished_dataset import refusal_as_source
 from pipeline.zstack import plane_number
 from pipeline.zstack_record import first_member_depth, handling_phrase
 from util.acquisition_record import dataset_z, read_record
@@ -111,9 +112,12 @@ def well_from_stem(stem: str) -> str | None:
 
 
 # ── dataset resolution + sidecar IO ──────────────────────────────────────────
-def resolve_dataset(root: Path | str, *, label: str) -> DatasetPaths:
+def resolve_dataset(root: Path | str, *, label: str, whole: bool = True) -> DatasetPaths:
     """Resolve *root* to a :class:`DatasetPaths`, or raise
     :class:`DatasetPathsError`.
+
+    A dataset that a tool has not finished writing is refused (:mod:`domain.unfinished_dataset`), because a copy of it
+    would be short of wells without a word. Validate passes ``whole=False``: it reports on such a dataset.
 
     A dataset is a folder holding both an ``in`` and an ``out`` subfolder — the
     same layout Review detects in ``load_controller.load_path``.
@@ -127,7 +131,29 @@ def resolve_dataset(root: Path | str, *, label: str) -> DatasetPaths:
             "'out' folder."
         )
     refuse_unfinished_append(in_dir, label=label, error_cls=DatasetPathsError)
+    unfinished = refusal_as_source(root) if whole else ""
+    if unfinished:
+        raise DatasetPathsError(f"{label} ({root}) can't be used. {unfinished}")
     return DatasetPaths(root=root, in_dir=in_dir, out_dir=out_dir)
+
+
+def destination_clash(dest: Path | str, *sources: Path | str) -> str:
+    """Why *dest* cannot be written while *sources* are read, or ``""``.
+
+    A destination that is a source, or lies in a source's ``in`` or ``out``, would put a second dataset among the images or
+    the results of the first. The folders are compared by what they are on the disk, so another spelling of the same place,
+    or a link to it, is seen as well. *dest* need not exist.
+    """
+    dest = Path(dest)
+    above = [p for p in dict.fromkeys((dest, *dest.parents, *dest.resolve().parents)) if p.is_dir()]
+    for source in map(Path, sources):
+        if dest == source or (dest.is_dir() and source.is_dir() and dest.samefile(source)):
+            return f"The destination must be a different folder from {source.name}, which is read."
+        for name in ("in", "out"):
+            held = source / name
+            if held.is_dir() and any(p.samefile(held) for p in above):
+                return f"The destination lies inside the '{name}' folder of {source.name}. Choose a folder outside it."
+    return ""
 
 
 def refuse_unfinished_append(in_dir: Path, *, label: str, error_cls: type[Exception]) -> None:

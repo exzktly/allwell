@@ -11,6 +11,7 @@ import csv
 import dataclasses
 import io
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -203,8 +204,9 @@ def _to_be_repaired(root):
     (root / "out" / "cell_overrides.json").write_text(json.dumps({"version": 2, "overrides": [
         {"well": "A01", "fov": "F001", "tp": "0", "nucleus_id": "1", "included": "0", "seg_fp": now},
         {"well": "A01", "fov": "F001", "tp": "0", "nucleus_id": "7", "included": "0", "seg_fp": "older"}]}))
-    (root / "in" / "__aw_tmp_A01.zip.pid1").write_bytes(b"half")
-    (root / "out" / "__aw_tmp_A01_out.zip.pid1").write_bytes(b"half")
+    for name in ("in/__aw_tmp_A01.zip.pid1", "out/__aw_tmp_A01_out.zip.pid1"):
+        (root / name).write_bytes(b"half")
+        os.utime(root / name, (time.time() - 48 * 3600,) * 2)      # younger ones may still be being written
     return root
 
 
@@ -491,7 +493,7 @@ def test_a_folder_that_was_not_finished_is_no_source(tmp_path, marker):
 
 def test_the_markers_are_the_tools_own():
     assert set(COPIES) == {concatenate_compute.IN_PROGRESS_MARKER, subset_compute.IN_PROGRESS_MARKER,
-                           merge_plates_compute.IN_PROGRESS_MARKER, subset_compute.IN_PLACE_MARKER}
+                           merge_plates_compute.IN_PROGRESS_MARKER}
     assert {c.MARKER for t, c in A.CHANGES.items() if t != "repair"} <= set(COPIES)
 
 
@@ -670,7 +672,7 @@ def test_a_dataset_with_nothing_to_repair_gives_no_plan_to_start(tmp_path):
     plan = A.plan(P.PlanRepair(str(root)))
     assert (plan["plan_id"], plan["repairs"], plan["summary"]) == (None, [], "nothing to repair") and _bytes(root) == before
     (root / ".aw_merge_in_progress").write_text("")
-    with pytest.raises(P.Refused, match="Merge plates was writing it"):
+    with pytest.raises(P.Refused, match="Merge Plates was writing it"):
         A.plan(P.PlanRepair(str(root)))
 
 

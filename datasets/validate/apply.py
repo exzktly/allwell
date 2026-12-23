@@ -41,7 +41,7 @@ from datasets.core.dataset_paths import (
     out_zips,
     resolve_dataset,
 )
-from datasets.validate.validate_compute import DatasetReport, _OVERRIDES_FILENAME
+from datasets.validate.validate_compute import DatasetReport, _OVERRIDES_FILENAME, leftover_files
 from datasets.validate.nanowell_relabel import BACKUP_DIRNAME, plan_dataset as plan_relabels, relabel_dataset
 from util.json_write import write_json_atomic
 from util.provenance_log import append_event
@@ -61,19 +61,15 @@ def _fov_sort_key(value: str):
     return (hours is None, hours or 0.0, value)
 
 
-def staging_files(paths) -> tuple[list[Path], list[Path]]:
-    """The leftover ``__aw_tmp_*`` staging files directly in ``in`` and in ``out``: a
-    kill mid-write leaves these behind (``util.zip_write.atomic_zip``)."""
-    raw, results = (sorted(folder.glob("__aw_tmp_*")) if folder.is_dir() else []
-                    for folder in (paths.in_dir, paths.out_dir))
-    return raw, results
+def _sweep_staging_files(paths, listed: tuple[str, ...], *, raw_folder: bool) -> int:
+    """Remove the leftover staging files that the report *listed*, those of ``in`` only when *raw_folder*.
 
-
-def _sweep_staging_files(paths, *, raw_folder: bool) -> int:
-    """Remove leftover staging files from ``out``, and from ``in`` when *raw_folder*."""
+    A kill mid-write leaves these behind (``util.zip_write.atomic_zip``). What may still be being written is not in the
+    list, and a file is judged again here, since another run can have begun since the scan."""
     removed = 0
-    raw, results = staging_files(paths)
-    for entry in [*(raw if raw_folder else []), *results]:
+    for entry in leftover_files(paths)[0]:
+        if entry.relative_to(paths.root).as_posix() not in listed or (entry.parent == paths.in_dir and not raw_folder):
+            continue
         try:
             entry.unlink()
             removed += 1
@@ -130,7 +126,7 @@ def apply_repairs(root: Path | str, report: DatasetReport,
     repair changes nothing in the folder of raw images.
     """
     say = progress or (lambda _text: None)
-    paths = resolve_dataset(root, label="dataset")
+    paths = resolve_dataset(root, label="dataset", whole=False)
     info_path = paths.out_dir / "pipeline_info.json"
     info = json.loads(info_path.read_text())
 
@@ -166,7 +162,7 @@ def apply_repairs(root: Path | str, report: DatasetReport,
     pruned = _prune_stale_overrides(paths)
     if pruned:
         say(f"Pruned {pruned} stale cell override(s).")
-    swept = _sweep_staging_files(paths, raw_folder=raw_folder)
+    swept = _sweep_staging_files(paths, report.leftover_files, raw_folder=raw_folder)
     if swept:
         say(f"Swept {swept} leftover staging file(s).")
     relabelled: list[str] = []

@@ -101,7 +101,7 @@ def block_from_report(
     *checked_at* defaults to now, formatted by the same helper the pipeline's
     record uses.
     """
-    paths = resolve_dataset(report.root, label="dataset")
+    paths = resolve_dataset(report.root, label="dataset", whole=False)
     info_path = paths.out_dir / _INFO_FILENAME
     try:
         info = json.loads(info_path.read_text())
@@ -143,7 +143,7 @@ def write_record(report: DatasetReport, *, checked_at: str = "", host: str = "")
     having written nothing is precisely how Home ends up empty after the user
     did what it asked.
     """
-    paths = resolve_dataset(report.root, label="dataset")
+    paths = resolve_dataset(report.root, label="dataset", whole=False)
     info_path = paths.out_dir / _INFO_FILENAME
     info = json.loads(info_path.read_text())
     if not isinstance(info, dict):

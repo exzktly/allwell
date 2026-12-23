@@ -20,7 +20,7 @@ from tests._datasets_worker import run_worker_to_completion
 from tests.test_reuse_is_keyed_completely import REUSE_CONTRACTS
 
 SCHEMA = "channel:well:fov"
-NOTE = ("The tool in Datasets that was writing this dataset has not finished, so some wells may be missing. Start it again "
+NOTE = ("Zip Loose Folder in Datasets was writing this dataset and has not finished, so some wells may be missing. Start it again "
         "there with the same settings to finish it.")
 
 

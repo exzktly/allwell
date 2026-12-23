@@ -91,7 +91,7 @@ class MergePlates(Copy):
         return sum(s.images for s in self.sources), self.bytes_read()
 
     def notes(self) -> list[str]:
-        return [self.plan.timepoint_warning, self.plan.z_warning, self.plan.blocks_warning]
+        return [self.plan.timepoint_warning, self.plan.scale_warning, self.plan.z_warning, self.plan.blocks_warning]
 
     def execute(self, **how: Any) -> str:
         return execute_plan(self.plan, **how)

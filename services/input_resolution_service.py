@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
+from domain.unfinished_dataset import unfinished_note
 from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
 from util.z_words import step_clause
@@ -395,11 +396,9 @@ def unfinished_dataset_note(input_dir: Path | None) -> str:
     Every tool that writes a dataset keeps a ``.aw_<tool>_in_progress`` file in its folder from before the first well to
     after the last. The archives that are there are whole, so nothing else on disk says that wells are missing.
     """
-    root = Path(input_dir).parent if input_dir is not None and Path(input_dir).name.lower() == "in" else None
-    if root is None or not any(root.glob(".aw_*_in_progress")):
+    if input_dir is None or Path(input_dir).name.lower() != "in":
         return ""
-    return ("The tool in Datasets that was writing this dataset has not finished, so some wells may be missing. Start it "
-            "again there with the same settings to finish it.")
+    return unfinished_note(Path(input_dir).parent)
 
 
 def layout_readout(plan: InputPlan, probe: ZProbe | None) -> str:

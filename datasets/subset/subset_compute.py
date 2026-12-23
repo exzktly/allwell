@@ -26,6 +26,7 @@ from domain.image_identity import (
     normalize_fov,
 )
 from domain.tp_match import tp_close
+from domain.unfinished_dataset import refusal_as_source
 from datasets.core.dataset_paths import (
     page0_wells_clause,
     make_dataset_api,
@@ -46,7 +47,7 @@ from datasets.core.containers import (
 )
 from datasets.core.member_names import discover_parsed_member
 from datasets.core.nanowell_tables import carried_nanowell_block, has_nanowell_tables, refuse_unusable_tables
-from datasets.core.dataset_paths import known_channel_tokens, refuse_unfinished_append
+from datasets.core.dataset_paths import destination_clash, known_channel_tokens, refuse_unfinished_append
 from datasets.core.raw_dataset import is_raw_dataset, raw_paths
 from datasets.subset.raw_compute import (
     RawSchemaError,
@@ -250,6 +251,9 @@ def _check_destination(src: DatasetPaths, dest_root: Path | str) -> tuple[Datase
         raise SubsetError(
             "The destination must be a different folder from the source dataset."
         )
+    clash = destination_clash(dest.root, src.root)
+    if clash:
+        raise SubsetError(clash)
     if destination_is_complete_dataset(dest):
         raise SubsetError(
             f"The destination ({dest.root}) already holds a finished dataset "
@@ -430,6 +434,9 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
     In place, a filter that keeps everything is refused too: it would rewrite nothing and say it had.
     """
     src = raw_paths(src_root)
+    unfinished = refusal_as_source(src.root, but_not=IN_PLACE_MARKER)
+    if unfinished:
+        raise SubsetError(f"The source dataset ({src.root}) can't be used. {unfinished}")
     refuse_unfinished_append(src.in_dir, label="The source dataset", error_cls=SubsetError)
     _refuse_well_collisions(src, "The source dataset")
     marker = read_in_place_marker(src.root)

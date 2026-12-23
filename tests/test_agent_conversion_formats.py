@@ -698,7 +698,7 @@ def test_a_stopped_conversion_of_loose_images_is_carried_on(tmp_path, monkeypatc
     kept = (dest / "in" / "A10.zip").stat().st_mtime_ns
 
     # Until it is finished, whoever reads the folder is told that it is not.
-    note = "The tool in Datasets that was writing this dataset has not finished, so some wells may be missing."
+    note = "Zip Loose Folder in Datasets was writing this dataset and has not finished, so some wells may be missing."
     looked = agent_inspect.inspect_input(P.InspectInput(str(dest)))
     assert any(i["what"].startswith(note) for i in looked["irregular"]) and not looked["nothing_irregular"]
     ask = P.PlanRun(str(dest), run_on="this computer", settings=P.RunSettings(

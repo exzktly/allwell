@@ -12,7 +12,6 @@ from __future__ import annotations
 import subprocess
 
 import pandas as pd
-import pytest
 
 from datasets.demo_data import demo_data_compute
 from datasets.demo_data.catalogue import entry

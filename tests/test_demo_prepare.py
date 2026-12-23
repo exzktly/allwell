@@ -318,7 +318,7 @@ def test_the_catalogue_names_each_sample_once_with_its_terms():
     assert (worm.terms, worm.attribution) == (TUBHISWT_TERMS_TEXT, TUBHISWT_ATTRIBUTION_TEXT)
     assert TUBHISWT_TERMS is worm.terms and worm.title == "Worm embryo (4-D, two channels)"
     assert [label for label, _url in worm.links] == ["Terms", "Licence", "Terms source"]
-    assert all(s.preset is None for s in CATALOGUE)     # measured on real data later
+    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 10), ("f1", 9)), (("f0", 1),)]
     assert entry("cho") is cho
     with pytest.raises(KeyError):
         entry("nope")

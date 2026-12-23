@@ -6,7 +6,6 @@ preset.  The datasets are small stand-ins shaped like the real ones (field and c
 """
 from __future__ import annotations
 
-import sys
 import zipfile
 
 import numpy as np

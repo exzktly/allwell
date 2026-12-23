@@ -68,10 +68,6 @@ def test_a_figure_with_settings_is_saved_drawn_again_and_leaves_the_app_as_it_wa
     # A panel of its own, the dataset's own grouping variable, and another grid of wells.
     limits = _ask(ctx, "Line Graphs", y_lim_max={"1": 400})
     assert _in_force(limits) == {"y_lim_max": {"1": 400}}
-    # The panels of Line Graphs that draw a key of their own: a right-click on each in the app.
-    unkeyed, keyed = draw(ctx, request("Line Graphs")), draw(ctx, request("Line Graphs", panel_keys=["frac", "n"]))
-    assert _in_force(keyed["drawn"]) == {"panel_keys": ["frac", "n"]} and keyed["png"] != unkeyed["png"]
-    assert keyed["drawn"]["values"] == unkeyed["drawn"]["values"]
     grouped = ctx.features.query("agent.draw_plot", ctx, DrawPlot(
         kind="Bar Plots", channel="mcherry", settings={"group_by": "line"}))["drawn"]
     assert {g["name"]: sorted(g["wells"]) for g in grouped["groups"]} == {"HeLa": ["A01", "A02"], "K562": ["B01", "B02"]}
@@ -99,7 +95,7 @@ def test_a_figure_with_settings_is_saved_drawn_again_and_leaves_the_app_as_it_wa
     assert _files(folder) == files
 
     # Filed as a plot that draws itself again, with what was set in its words: a grid of wells of its own too.
-    for answer in (ahead, turned, grid, keyed):
+    for answer in (ahead, turned, grid):
         saved = ctx.features.query("agent.save_plot", ctx, SavePlot(answer["figure_id"], "mine"))
         assert saved["saved_as"] == "plot", saved["saved_as_picture_because"]
         assert "Set for this figure:" in saved["description"]
@@ -126,6 +122,19 @@ def _refusals(ctx, before) -> None:
             _ask(ctx, kind, **settings)
         assert words in str(said.value), (kind, settings)
         _assert_same(ctx, before, f"after {settings} was refused")
+
+
+def test_the_panels_of_line_graphs_that_draw_a_key_are_a_request_s_to_choose(plate):
+    """A right-click on each panel in the app, and part of the plot that is saved."""
+    ctx, _folder = plate
+    before = _live(ctx)
+    draw = ctx.features.service("agent.draw_plot")
+    plain, keyed = draw(ctx, request("Line Graphs")), draw(ctx, request("Line Graphs", panel_keys=["frac", "n"]))
+    assert _in_force(keyed["drawn"]) == {"panel_keys": ["frac", "n"]} and keyed["png"] != plain["png"]
+    assert keyed["drawn"]["values"] == plain["drawn"]["values"]
+    _assert_same(ctx, before, "after the keys were chosen")
+    saved = ctx.features.query("agent.save_plot", ctx, SavePlot(keyed["figure_id"], "keys"))
+    assert saved["saved_as"] == "plot", saved["saved_as_picture_because"]
 
 
 def test_a_control_the_app_gains_is_one_an_agent_can_set(plate, monkeypatch):

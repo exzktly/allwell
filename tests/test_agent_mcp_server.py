@@ -70,7 +70,7 @@ RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
        "pixel_size_um": 0.5}
 #: One value of each type a setting takes: none may arrive as another (1.0 as true, "2" as 2).
-PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "bar_order": ["b", "a"],
+PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "line_order_rsets": ["b", "a"],
                  "y_lim_max": {"1": "2", "2": 4}}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 RULES = {"conditions": [{"field": "gate", "op": "in", "a": 1.5, "b": 2.5, "values": ["Mid"], "at": "every",

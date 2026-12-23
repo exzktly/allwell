@@ -428,8 +428,8 @@ def main() -> int:
     try:
         requests, replies = claim_streams()
     except OSError:
-        print("This is the half of All-Well that an AI agent's MCP server starts. It does nothing by itself.",
-              file=sys.stderr)
+        # To the descriptor, which is there by now. ``sys.stderr`` may be None, and print would then use standard output.
+        os.write(2, b"This is the half of All-Well that an AI agent's MCP server starts. It does nothing by itself.\n")
         return 2
     use_own_state_folder()
     try:

@@ -38,7 +38,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG22 | Saved plot settings that name a member by its old label | AG18 | doing | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
 | AG23 | Defects of the Rare responders figure | AG19 | todo | found by AG14: treatments in alphabetical order ("1 uM, 10 nM, 100 nM") rather than the order given; "not detected" said for too few wells to detect anything; the Higher Criticism title wraps and squeezes its plot; the last line points to "Details", which a report does not have |
 | AG24 | Defects of saved plots and Cell Gating found by AG11 | AG19 | todo | pooling, Observations and the nanowell metric are missing from a person's saved plots outside Bar Plots, so the current setting leaks into the replay; Cell Gating's text fields keep old cutoffs after a restore without any, and committing one writes them back; line order and the fold-change control do not follow an agent's group rename |
-| AG25 | Every setting of the app: the shared mechanism, and the six plots with their appearance | AG4, AG19 | todo | ruling R8 |
+| AG25 | Every setting of the app: the shared mechanism, and the six plots with their appearance | AG4, AG19 | doing | ruling R8 |
 | AG26 | Every setting of the Nanowells page | AG25, AG14 | todo | ruling R8; Moving average (with centered), baseline window, Fixed cohort, violin smoothing, histogram bins, excluded wells and the Statistics view's other tests are the ones known to be missing |
 | AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
@@ -301,7 +301,7 @@ may set is derived from those, never from a second list written by hand.
 
 ## 5. How the rows are built
 
-At most four Opus workers at once (raised from three by the user), each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating
+At most five Opus workers at once (raised from three by the user), each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating
 session reviews each result, merges it into `claude/inspiring-allen-ahgitm`, updates the row in the merge, and starts the
 next unblocked row. Rounds follow CLAUDE.md §6.2: the done-checklist below is applied before a worker reports.
 

@@ -1389,6 +1389,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
                        [*answer["folders"]["reads"], *answer["folders"]["writes"]])
             refuse_outside(folders)
         return plan
+
     @tool
     async def plan_recipe(
         name: RecipeName,
@@ -1452,8 +1453,6 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
         again with the answers. Ask them how long the pauses between timepoints are. Tell them what must_stay_running says.
         Otherwise plan_id is what start_watch takes. A watch works once.
         """
-        if destination is not None:
-            refuse_outside([destination, f"{destination}/in"])
         refuse_outside([folder])
         return said(await ask_of_watch(
             "plan_watch", folder=folder, recipe=recipe, convert=convert.model_dump(), run_on=run_on,
@@ -1480,6 +1479,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
     start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(ask_about_the_watch)]
     tool(start_watch, STARTS_WRITING)
+
 
 def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callable) -> None:
     """The tools that read a plate map, and those that write a report or change what the open dataset has saved."""

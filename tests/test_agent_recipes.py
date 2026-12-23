@@ -256,12 +256,6 @@ def test_a_chain_whose_first_job_was_forgotten_is_not_saved(tmp_path):
         recipes.save("r", later["job_id"])
 
 
-def test_a_recipe_that_begins_with_a_watch_is_sent_to_plan_watch(tmp_path):
-    persons(tmp_path, ("watch_folder", {"folder": "S", "quiet_minutes": 9}), CONVERT)
-    with pytest.raises(P.Refused, match="begins by watching a folder. Set that up with plan_watch"):
-        plan(tmp_path)
-
-
 # ── a watch, when it is set up ──────────────────────────────────────────────
 
 def watch(tmp_path, folder="inbox", **more):
@@ -308,12 +302,13 @@ def test_what_the_person_must_say_is_asked_when_the_watch_is_set_up(tmp_path):
 
 def test_a_watch_the_recipe_begins_with_says_how_to_watch(tmp_path):
     persons(tmp_path, ("watch_folder", {"folder": "S", "quiet_minutes": 9, "give_up_hours": 2, "require_change": False}), CONVERT, SUBSET)
-    with pytest.raises(P.Refused, match="plan_watch"):
+    with pytest.raises(P.Refused, match="begins by watching a folder. Set that up with plan_watch"):
         plan(tmp_path)
     planned = watch(tmp_path, recipe="mine", destination=None)
     assert [s["does"] for s in planned["steps"]] == ["Convert the files into a dataset", "Copy part of a dataset"]
     assert (planned["settled_after_quiet_minutes"], planned["gives_up_after_hours"], planned["waits_for_new_files"]) == (9, 2, False)
     assert watch(tmp_path, recipe="mine", destination=None, quiet_minutes=3)["settled_after_quiet_minutes"] == 3
+    assert watch(tmp_path, recipe="mine", destination=None, require_change=True)["waits_for_new_files"] is True
 
 
 def test_a_watch_starts_once_and_only_as_planned(tmp_path):

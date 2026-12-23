@@ -108,3 +108,24 @@ def test_the_replicates_panel_is_built_for_the_inspector_and_deleted_when_it_lea
     again = _open_replicates(page)
     assert again is not first and not again.isChecked(), "the rebuilt switch shows the state, not a default"
     assert [b.spec.id for b in binder.controls()].count("pool") == 1
+
+
+def test_the_bins_end_at_what_a_figure_can_show(page, caplog):
+    """The box says its limits and stops there, a saved view past them is brought back to the nearest one, and the figure has
+    that many bins. Never tried with a count that is dangerous: the limit is asserted before a number one past it is typed."""
+    from review.features.distribution import view_state_io as io
+
+    box, st = page.widgets.get("_distribution_bins_spin"), page.state.distribution
+    assert (box.minimum(), box.maximum()) == (2, 5000)
+    assert box.toolTip() == ("How many bins the histogram splits the figure's range into, from 2 to 5,000. "
+                             "More would be finer than the figure has pixels.")
+    box.setValue(5001)
+    assert st.bins == box.value() == 5000
+    st.mode = "Histogram"
+    for asked, held in ((5001, 5000), (1, 2), ("12", 12), (300, 300)):
+        caplog.clear()
+        io.apply_distribution(page, {"bins": asked, "mode": "Histogram"})
+        assert st.bins == box.value() == held
+        said = [r.getMessage() for r in caplog.records if "bins" in r.getMessage()]
+        assert said == (["Distribution: the saved view asks for 5001 bins, and the figure is drawn with 5000, the most it takes."]
+                        if asked == 5001 else [])

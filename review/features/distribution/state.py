@@ -13,12 +13,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+#: How few and how many bins the histogram takes. The most is finer than a figure has pixels across, at any size All-Well
+#: draws one; without an end a number typed by a slip takes the computer's memory (one array per series is that long).
+MIN_BINS, MAX_BINS = 2, 5000
+
 
 @dataclass
 class DistributionState:
     """Distribution feature-local display state.
 
-    ``bins`` — number of histogram bins. ``log_x`` / ``log_y`` — put the
+    ``bins`` — number of histogram bins, from ``MIN_BINS`` to ``MAX_BINS``. ``log_x`` / ``log_y`` — put the
     respective axis on a log scale. ``pool_replicates`` — with replicate sets
     active, draw each set as one series of its wells' pooled values (on) or
     each of its wells as its own series (off); no effect without sets.

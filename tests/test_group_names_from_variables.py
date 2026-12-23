@@ -210,6 +210,7 @@ def _ctx(wells, vset=None, *, size=2, pair_dir="row", iter_order="row"):
     ``test_quick_groups_names_every_set_it_creates`` starts from an empty
     selection list.
     """
+    from review.core.app_runtime import AppRuntime
     from review.core.selection_state import SelectionState
 
     selection = SelectionState()
@@ -219,11 +220,13 @@ def _ctx(wells, vset=None, *, size=2, pair_dir="row", iter_order="row"):
         dataset=SimpleNamespace(well_paths={w: w for w in wells},
                                 well_labels={}),
         selection=selection,
+        feature_slice=lambda _name: None,
     )
+    runtime = AppRuntime(store={})
+    runtime.groups.pair_dir, runtime.groups.iter_order, runtime.groups.rep_size = pair_dir, iter_order, size
     return SimpleNamespace(
         state=state,
-        runtime=SimpleNamespace(groups=SimpleNamespace(
-            pair_dir=pair_dir, iter_order=iter_order, rep_size=size)),
+        runtime=runtime,
         coordinator=_Coordinator(),
     )
 
@@ -353,8 +356,8 @@ def test_renaming_a_group_hands_the_name_back_to_the_heuristic():
     sel = ctx.state.selection.selections[0]
     # The real slice, not a stub of the two attributes this path happens to
     # touch: ``sel_rename`` walks the fold-change control references first, and
-    # a SimpleNamespace holding only ``rename_member`` tests a rename that no
-    # build performs (§7.8, face one).
+    # a SimpleNamespace holding only what it touches today tests a rename that
+    # no build performs (§7.8, face one).
     ctx.state.plot = PlotState()
     sel_rename(ctx, sel["id"], "3")
     assert "name_is_verbatim" not in sel

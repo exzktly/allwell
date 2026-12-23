@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from review.features.nanowell.summary_compute import timepoint_phrase, well_value
+from review.features.nanowell.summary_compute import timepoint_short, well_value
 from review.domain.stats_tests import (
     BOOTSTRAP_RESAMPLES, EffectSize, Omnibus, dunnett_vs_control, effect_size, omnibus, rank_sum_test,
     T_INTERVAL_BELOW_N,
@@ -470,7 +470,9 @@ def report_lines(result: StatisticsResult) -> list[tuple[str, str]]:
     line per sample, one per comparison, and the notes."""
     from review.domain.significance import p_phrase, significance_stars
 
-    at = (f" · at {timepoint_phrase(result.timepoint, result.timepoint_h)}" if result.timepoint
+    # By its hours alone, as the Distribution title and the Timepoint control say it: a saved picture is read without the
+    # run's own labels.
+    at = (f" · at {timepoint_short(result.timepoint, result.timepoint_h)}" if result.timepoint
           else " · one value per nanowell")
     lines = [(GID_HEADER, f"{result.test['label']} · {result.label}{at}"),
              (GID_HEADER, unit_sentence(result.unit, result.statistic))]

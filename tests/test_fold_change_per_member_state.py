@@ -10,16 +10,18 @@ failure mode that is invisible from the plot:
 * the mapping is a ``default_factory`` dict, because ``restore_defaults``
   builds a fresh instance and copies attributes across, so a bare mutable
   default would be one dict shared by every ``PlotState`` ever made;
-* a rename has to move through all three places a group is named, and moving
-  through fewer is worse than moving through none.
+* a rename has to move through all three places the mapping names a group, and
+  moving through fewer is worse than moving through none.
 """
 from __future__ import annotations
 
 from types import SimpleNamespace
 
+from review.core.app_runtime import AppRuntime
 from review.core.plot_state import PlotState
 from review.domain.control_ref import ControlRef
 from review.domain.state_defaults import restore_defaults
+from review.persistence import group_rename
 from review.persistence import view_state as vs
 
 
@@ -116,6 +118,18 @@ def test_none_leaves_each_field_alone():
 
 # ── rename ───────────────────────────────────────────────────────────────────
 
+# (``group_rename.follow``, on a plot that groups by no variable. What else a rename moves, and the control of the app
+# that starts it, are in ``tests/test_a_group_rename_is_followed.py``.)
+
+def _rename(ps, old, new):
+    """Whether a rename of the group *old* changed anything the plots hold."""
+    ctx = SimpleNamespace(
+        state=SimpleNamespace(plot=ps, selection=SimpleNamespace(selections=[]), feature_slice=lambda _name: None,
+                              dataset=SimpleNamespace(well_paths={})),
+        runtime=AppRuntime(store={}))
+    return bool(group_rename.follow(ctx, {old: new}))
+
+
 def test_a_rename_moves_the_key_the_value_and_the_single_control():
     """All three, or the plot half-follows the group and says nothing."""
     ps = PlotState(
@@ -125,7 +139,7 @@ def test_a_rename_moves_the_key_the_value_and_the_single_control():
             "TREAT": ControlRef.for_replicate_set("DMSO"),
         },
     )
-    assert ps.rename_member("DMSO", "Vehicle") is True
+    assert _rename(ps, "DMSO", "Vehicle") is True
     assert ps.fc_control == ControlRef.for_replicate_set("Vehicle")
     assert ps.fc_control_map == {
         "Vehicle": ControlRef.for_replicate_set("Vehicle"),
@@ -136,7 +150,7 @@ def test_a_rename_moves_the_key_the_value_and_the_single_control():
 def test_a_rename_keeps_the_group_s_place_in_the_line_order():
     """The set takes its old place, and an entry left under the new name from the other pooling mode gives way."""
     ps = PlotState(line_order_rsets=["TREAT", "DMSO", "Vehicle", "Other"])
-    assert ps.rename_member("DMSO", "Vehicle") is True
+    assert _rename(ps, "DMSO", "Vehicle") is True
     assert ps.line_order_rsets == ["TREAT", "Vehicle", "Other"]
 
 
@@ -147,30 +161,30 @@ def test_a_rename_leaves_a_well_reference_alone():
         fc_control=ControlRef.for_well("A01"),
         fc_control_map={"TREAT": ControlRef.for_well("A01")},
     )
-    assert ps.rename_member("A01", "DMSO") is False
+    assert _rename(ps, "A01", "DMSO") is False
     assert ps.fc_control == ControlRef.for_well("A01")
     assert ps.fc_control_map["TREAT"] == ControlRef.for_well("A01")
 
 
-def test_a_rename_leaves_an_unresolved_legacy_reference_alone():
-    """The caller resolves legacy references first; anything still legacy here
-    named nothing resolvable, and guessing would be worse than leaving it."""
+def test_a_rename_takes_a_legacy_reference_with_the_group_it_is_called_like():
+    """The caller resolves legacy references first. One still legacy that is called what the group was called can only
+    mean that group with none of its wells loaded, as a well of that name would have resolved it."""
     ps = PlotState(fc_control=ControlRef.legacy("DMSO"))
-    assert ps.rename_member("DMSO", "Vehicle") is False
-    assert ps.fc_control == ControlRef.legacy("DMSO")
+    assert _rename(ps, "DMSO", "Vehicle") is True
+    assert ps.fc_control == ControlRef.legacy("Vehicle")
 
 
 def test_a_rename_of_an_unrelated_group_changes_nothing():
     ps = PlotState(fc_control_map={"A": ControlRef.for_replicate_set("DMSO")})
-    assert ps.rename_member("Other", "Renamed") is False
+    assert _rename(ps, "Other", "Renamed") is False
     assert ps.fc_control_map == {"A": ControlRef.for_replicate_set("DMSO")}
 
 
 def test_a_no_op_rename_is_a_no_op():
     ps = PlotState(fc_control=ControlRef.for_replicate_set("DMSO"))
-    assert ps.rename_member("DMSO", "DMSO") is False
-    assert ps.rename_member("", "X") is False
-    assert ps.rename_member("DMSO", "") is False
+    assert _rename(ps, "DMSO", "DMSO") is False
+    assert _rename(ps, "", "X") is False
+    assert _rename(ps, "DMSO", "") is False
 
 
 def test_a_rename_onto_an_existing_key_does_not_duplicate_it():
@@ -180,7 +194,7 @@ def test_a_rename_onto_an_existing_key_does_not_duplicate_it():
         "DMSO": ControlRef.for_well("A01"),
         "Vehicle": ControlRef.for_well("B01"),
     })
-    ps.rename_member("DMSO", "Vehicle")
+    _rename(ps, "DMSO", "Vehicle")
     assert list(ps.fc_control_map) == ["Vehicle"]
 
 
@@ -264,8 +278,8 @@ def test_a_block_that_is_not_a_mapping_is_ignored():
 
 # ── the rename hook ──────────────────────────────────────────────────────────
 #
-# The rename controller is where the three-way rewrite has to be *called*, and
-# calling it is the half nothing else can check: ``rename_member`` can be
+# The rename controller is where the rewrite has to be *called*, and calling
+# it is the half nothing else can check: ``group_rename.follow`` can be
 # correct while the group is renamed straight past it.
 
 def _rename_ctx(plot, selections, well_paths):
@@ -274,8 +288,9 @@ def _rename_ctx(plot, selections, well_paths):
             plot=plot,
             selection=SimpleNamespace(selections=selections,
                                       current_selection_id=None),
-            dataset=SimpleNamespace(well_paths=well_paths),
+            dataset=SimpleNamespace(well_paths=well_paths), feature_slice=lambda _name: None,
         ),
+        runtime=AppRuntime(store={}), persistence=SimpleNamespace(schedule_save=lambda _name: None),
         coordinator=SimpleNamespace(rebuild_all=lambda: None),
     )
 

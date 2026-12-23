@@ -4859,7 +4859,8 @@ Give a **well** a human-readable name; it shows in every plot legend instead of
 the raw well token — or instead of the name the well's own variables would give
 it, since a label typed here is the one you asked for by hand and wins. A label pools nothing and changes no number — it is display
 only, and it names wells rather than groups: a group is renamed on the Replicates
-tab by typing over its name there. A label set here is what every legend names,
+tab by typing over its name there. Every setting that names the group follows the new name: the order of lines and bars,
+the fold-change controls, the Nanowells page's control and the groups of Batch Export. A label set here is what every legend names,
 [Line Graphs](#line-graphs)' included — where the on-screen legend stops after
 twelve traces and says how many it left out. **Add prefix** and **Add suffix**
 apply to the
@@ -6797,7 +6798,7 @@ cells it kept.
   `Timepoints: All 5 selected`) restricts the frames drawn.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
-  well), **Color by time** (one well → a single cloud's trajectory; several
+  well; kept with the dataset and in a saved plot), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-colored clouds don't
   overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
@@ -8151,8 +8152,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   latest by default), modelled on the Statistics tab. It compares exactly the dots the Distribution view draws
   *Along x: Wells*: the **Baseline**, **Subset**, **Fixed cohort**, **Moving average** and excluded wells all apply
   (the report states the cohort and the window when they are on), and every nanowell
-  left out is counted under its sample. The report's first line names the timepoint by its label and its hours
-  (*at t_a · 5 h*), so it can be matched to the Timepoint menu, which lists the hours. **Compare** chooses what one value is:
+  left out is counted under its sample. The report's first line names the timepoint by its hours
+  (*at 5 h*), as the Timepoint menu lists it. **Compare** chooses what one value is:
   - *Wells (nanowells as values)* — each well is a sample and its nanowells are the values. This says whether
     these wells' distributions differ. It says nothing about the conditions behind them, because the nanowells
     of one well share its medium and handling and are not independent replicates; the figure says so whenever

@@ -159,6 +159,32 @@ def test_the_scatter_s_two_nanowell_axes_come_back(scatter_ctx):
     assert store.nw_axes("cells") == default
 
 
+def test_a_scatter_of_stacked_panels_comes_back_stacked(scatter_ctx):
+    from review.features.saved_plots.controller import restore_saved_plot
+
+    ctx = scatter_ctx
+    ctx.state.plot.observations = "cells"
+    ctx.features.redraw(ctx, "Scatter Plot")
+    layout, fig = ctx.widgets.get("_scatter_layout_cb"), ctx.widgets.get("_scatter_fig")
+    overlaid = _save(ctx, "Scatter Plot", "overlaid")
+    assert len(fig.axes) == 1
+    layout.setCurrentText("Separate axes")
+    assert len(fig.axes) == 2, "one panel for each of the two wells"
+    stacked = _save(ctx, "Scatter Plot", "stacked")
+    restore_saved_plot(ctx, overlaid.id)
+    assert (len(fig.axes), layout.currentText()) == (1, "Overlay")
+    restore_saved_plot(ctx, stacked.id)
+    assert (len(fig.axes), layout.currentText()) == (2, "Separate axes")
+    # A plot saved before the layout was kept, and one with a layout this version does not know, leave it as it is.
+    for block in (overlaid.params["tabs"]["Scatter Plot"], stacked.params["tabs"]["Scatter Plot"]):
+        block.pop("layout")
+    restore_saved_plot(ctx, overlaid.id)
+    assert layout.currentText() == "Separate axes"
+    overlaid.params["tabs"]["Scatter Plot"]["layout"] = "Spiral"
+    restore_saved_plot(ctx, overlaid.id)
+    assert layout.currentText() == "Separate axes"
+
+
 def test_the_caption_names_the_nanowell_metric_and_not_the_cells_channel(qtbot, tmp_path):
     ctx = _line_page(qtbot, tmp_path)
     rec = _save(ctx, "Line Graphs", "")

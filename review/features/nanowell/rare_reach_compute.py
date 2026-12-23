@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from agent.plans import question
 from agent.protocol import NanowellTestDesign, Refused
 from review.features.nanowell import rare_exceedance_compute as ex
 from review.features.nanowell.rare_data_compute import RareParams
@@ -81,6 +82,11 @@ def controls_needed(treated: list[int], i: int, params: RareParams | None = None
     return next((n for n in range(1, ex.SMALL_SAMPLE_WELLS + 2) if reach(n, treated, params)[i].possible_alone), None)
 
 
+#: No number of wells answers it, and a test of the wrong one finds nothing without saying so.
+DIRECTION_QUESTION = ("Is a responding nanowell higher or lower than the control's in what is to be tested? test_nanowells tests one "
+                      "direction and says nothing of the other. In a cell count, growth is higher and killing is lower.")
+
+
 def design(params: NanowellTestDesign) -> dict:
     """Whether a "detected" verdict is possible with these numbers of wells. Reads no dataset."""
     if not params.treatment_wells:
@@ -90,6 +96,7 @@ def design(params: NanowellTestDesign) -> dict:
     return {"control_wells": params.control_wells,
             "treatments": [{"wells": n, **reach_said(params.control_wells, params.treatment_wells, i)}
                            for i, n in enumerate(params.treatment_wells)],
+            "needs_an_answer": [question(["direction"], DIRECTION_QUESTION, ["higher", "lower"])],
             "is": "From the numbers of wells alone: the best result the design allows, not a prediction."}
 
 

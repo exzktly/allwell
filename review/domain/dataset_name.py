@@ -26,6 +26,13 @@ _OUT_DIR = "out"
 _IN_DIR = "in"
 
 
+def dataset_folder(data_dir) -> Path:
+    """The folder a person calls the dataset that was loaded from *data_dir*: the one that holds ``in`` and ``out``, or
+    *data_dir* itself for a flat one."""
+    path = Path(data_dir)
+    return path.parent if path.name == _OUT_DIR and (path.parent / _IN_DIR).is_dir() else path
+
+
 def dataset_display_name(data_dir) -> str:
     """The name to show for the dataset loaded from *data_dir*.
 
@@ -41,7 +48,4 @@ def dataset_display_name(data_dir) -> str:
     """
     if data_dir is None:
         return ""
-    path = Path(data_dir)
-    if path.name == _OUT_DIR and (path.parent / _IN_DIR).is_dir():
-        return path.parent.name or str(path)
-    return path.name or str(path)
+    return dataset_folder(data_dir).name or str(Path(data_dir))

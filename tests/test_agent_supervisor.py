@@ -149,6 +149,23 @@ def test_a_broken_answer_is_reported_and_the_next_request_starts_over(tmp_path, 
                              ("draw_plot", "gfp")]
 
 
+@pytest.mark.parametrize("fate, again, answered", [
+    ("die-once", True, True), ("die-once", False, False), ("die-once-late", True, False), ("die", True, False),
+    ("garbage", True, False)])
+def test_a_request_that_reached_a_stopping_worker_is_sent_once_more(tmp_path, fate, again, answered):
+    """Only when it may be, only when the worker went by itself and at once, and only once."""
+    async def scenario(rig):
+        got = await rig.worker.call("draw_plot", {"kind": "Bar Plots", "channel": fate}, again=again)
+        assert (got.error is None) is answered
+        if answered:
+            assert got.notices == ["All-Well was started again, because it stopped (exit code 3) during draw_plot."]
+        else:
+            assert "draw_plot was not answered: All-Well " in str(got.error)
+
+    rig = run(tmp_path, scenario)
+    assert [m for m, _ in rig.asked if m == "draw_plot"] == ["draw_plot"] * (2 if again and fate in ("die-once", "die") else 1)
+
+
 @pytest.mark.parametrize("fate", ["die-leaving-a-child", "die-leaving-a-quiet-child"])
 def test_what_a_dead_worker_started_is_ended_with_it(tmp_path, fate):
     async def scenario(rig):

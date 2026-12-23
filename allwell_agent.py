@@ -305,7 +305,7 @@ def _nanowell_test_design(_worker: Worker, params) -> dict:
 def _job_status(_worker: Worker, params) -> dict:
     from agent import jobs
 
-    return jobs.status(params.job_id)
+    return jobs.listing() if params.job_id is None else jobs.status(params.job_id)
 
 
 def _stop_job(_worker: Worker, params) -> dict:

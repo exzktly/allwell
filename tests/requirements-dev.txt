@@ -80,3 +80,8 @@ duckdb==1.1.3
 #
 # Pinned to the same version the app declares, like the rest of this file.
 nd2==0.9.0
+
+# Excel workbooks, for the plate map reader (review/data/plate_map_file.py) and
+# for what writes the workbooks its tests read. Keep the version the same as
+# requirements.txt's wherever that names it.
+openpyxl==3.1.5

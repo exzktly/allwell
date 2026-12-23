@@ -33,7 +33,7 @@ SEP = "_"
 
 def _tif_bytes(seed: int) -> bytes:
     """A 64×64 frame with three bright square blobs on a dim background — enough
-    for the Li threshold + watershed (classical_threshold) to find a few objects."""
+    for Otsu + watershed (classical_threshold) to find a few objects."""
     rng = np.random.default_rng(seed)
     img = np.full((64, 64), 100, np.uint16)
     for cy, cx in [(16, 16), (16, 44), (44, 30)]:

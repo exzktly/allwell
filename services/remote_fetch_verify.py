@@ -12,9 +12,8 @@ CSV and its ``<well>_out.zip`` must each differ from the fingerprint taken befor
 so a well whose CSV listing or pull failed kept yesterday's rows, was stamped with today's settings marker, and was
 never recomputed again (tracker row A2).
 
-An unforced well of an incremental run is the one exception for the CSV (a forced well of one is placed whole and is
-held to the rule above): its fetch *merges* new rows into the local CSV, and a well whose new fields held no cells adds
-none, so an unchanged CSV is a legitimate outcome there. Its merge failures are
+An incremental run is the one exception for the CSV: its fetch *merges* new rows into the local CSV, and a well
+whose new fields held no cells adds none, so an unchanged CSV is a legitimate outcome there. Its merge failures are
 recorded instead, in ``_RemoteRun.fetch_shortfalls``, which this check also reads.
 """
 
@@ -87,7 +86,7 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     if any(p.stat().st_size == 0 for p in csvs):
         return [f"empty CSV for {well}"]
     missing: list[str] = []
-    if replace and not run.merges_into_local(well) and not any(artifact_changed(run, p) for p in csvs):
+    if replace and not run.incremental and not any(artifact_changed(run, p) for p in csvs):
         missing.append(f"the CSV for {well} was not replaced (same size and timestamp as before the run)")
     if run.output_filter is OutputFilter.FULL:
         out_zip = out_dir / f"{well}_out.zip"

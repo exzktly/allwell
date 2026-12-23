@@ -720,7 +720,7 @@ FIELD_WELLS = ("A01", "A02", "A03", "B01", "B02", "B03")
 
 
 def _blobs_tif(seed: int) -> bytes:
-    """A 64×64 frame with three bright blobs on a dim, noisy background: enough for the Li threshold + watershed."""
+    """A 64×64 frame with three bright blobs on a dim, noisy background: enough for Otsu + watershed."""
     import io
 
     import numpy as np

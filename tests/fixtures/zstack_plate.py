@@ -13,10 +13,9 @@ What each channel holds (96 px square by default):
   ``sigma = 0.5 + 1.5 * |k - z0|`` on every other plane ``k``.  ``z0`` is 3 or 4 and differs between the two
   fields of a well *and* moves by one plane between the two timepoints, so the best focus of a *well* (wrong,
   §8 Q10) and of a *field at a timepoint* (right) are different planes.
-* **GFP** (five planes) is a flat disc of radius 16 px at each nucleus — wider than any nuclear mask the
-  classical segmenter draws from any plane of the DAPI stack or any reduction of it (measured with its Li
-  threshold: at most 12.2 px from the centre, on the most blurred plane; it was 12 px wide when the threshold
-  was Otsu's, whose masks reached 10.6) — of value ``g_cell * f(k)`` with ``f = (1, 3, 7, 4, 2)``.
+* **GFP** (five planes) is a flat disc of radius 12 px at each nucleus — wider than any nuclear mask the
+  classical segmenter draws from any plane of the DAPI stack or any reduction of it (measured: at most 10.6 px
+  from the centre, on the most blurred plane) — of value ``g_cell * f(k)`` with ``f = (1, 3, 7, 4, 2)``.
   Because the disc is flat and covers the mask, each cell's mean GFP is exact whatever the mask's edge: maximum
   ``7 g``, mean ``3.4 g`` (not a whole number for most nuclei), plane *j* ``f(j) g``, best focus ``f(z0) g``,
   page 0 ``1 g``.  ``g_cell`` is ``4001 + 7 i`` for nucleus *i* of the plate, different for every nucleus;
@@ -82,7 +81,7 @@ def close(measured, expected) -> bool:
                                   np.asarray(expected, dtype=np.float64), rtol=TOLERANCE_REL, atol=0.0)))
 
 NUCLEUS_RADIUS = 6
-GFP_RADIUS = 16
+GFP_RADIUS = 12
 DAPI_BG, DAPI_PEAK = 80.0, 3000.0
 GFP_BG = 10
 BF_BG, BF_CELL, BF_RIM = 2200.0, 700.0, 2800.0

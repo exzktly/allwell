@@ -192,11 +192,6 @@ NOT_KEYED_ON: dict[str, str] = {
     "only_wells_absent_ok":  "whether a named well absent from one batch's input "
                              "is skipped or refused; it computes nothing",
     "incremental_prior_dir": "where reuse looks, not what is computed",
-    # The classical segmenter's choices, keyed through the derived ``classical_seeding`` block rather than as flags: the record
-    # states what the run used (a default that fell back, the pixel size the depth is scaled with), and that is what is keyed.
-    "classical_foreground":  "keyed through the derived classical_seeding block (its threshold entry)",
-    "classical_seeds":       "keyed through the derived classical_seeding block (its seeds entry and the entries that rule keys)",
-    "expected_nucleus_um":   "keyed through the derived classical_seeding block (the h_um entry it scales; unread by the spacing rule)",
     "nanowell_registration_carried": "marks the registration folder as one the app carried to a remote host "
                                      "rather than one a person named; it is read by the key of "
                                      "nanowell_registration_from (a carried folder is not keyed), never keyed "
@@ -466,78 +461,20 @@ def _blank_is_carried(opts) -> bool:
 #: ``pipeline.zstack_volume.run_classical_seeding`` sets on the run's namespace. Not a parser option and not in
 #: :data:`KEYED_ON`: it is *derived* (the record's pixel size is in no flag, and the seeding rule is a constant), and it counts
 #: only when the classical segmenter converted its seed spacing and smoothing from micrometres. A run with no pixel size keeps
-#: the 5 pixels it always had and adds nothing here, so its digest is the one an earlier build recorded; a run that did convert
-#: adds it to every digest :func:`legacy_settings_digests` offers too, so what an earlier build recorded for the same flags
-#: (labels seeded at 5 pixels) is not accepted as this run's. The block is hashed without its ``threshold`` entry, which is
-#: keyed on its own (:data:`_THRESHOLD_KEY`), so that the two differences read as what they are.
+#: the 5 pixels it always had and adds nothing, so its digest is the one an earlier build recorded; a run that did convert adds
+#: it to every digest :func:`legacy_settings_digests` offers too, so what an earlier build recorded for the same flags (labels
+#: seeded at 5 pixels) is not accepted as this run's.
 _SEEDING_KEY = "classical_seeding"
-
-#: The threshold method of a classical run (the block's ``threshold`` entry), keyed for every classical run, whatever its pixel
-#: size, **except** the one every earlier record was made with (``pipeline.classical_segment.LEGACY_FOREGROUND``, Otsu's): a record
-#: with no ``threshold`` entry, or no block, was made with Otsu, and so is a run that asks for ``otsu``; neither adds anything to
-#: the payload, so the Otsu build's digest is unchanged and the two are one measurement under one key. Another engine has no
-#: threshold to key.
-_THRESHOLD_KEY = "classical_threshold"
-
-#: The seed rule of a classical run (the block's ``seeds`` entry and the entries its registry entry declares keyed,
-#: ``pipeline.classical_segment.SeedMethod.keyed``), keyed unless it is the rule every earlier record was made with
-#: (``LEGACY_SEEDS``, ``spacing``): a record with no ``seeds`` entry is exactly one that states it, and neither adds anything to the
-#: payload, so the digest of every earlier record is what the earlier build recorded. What a rule keys is read from the registry,
-#: not listed here.
-_SEEDS_KEY = "classical_seeds"
-
-
-def _seed_entries() -> frozenset[str]:
-    """Every entry of the block that some seed rule derives (``SeedMethod.record_entries``) or that states why the rule was chosen:
-    none is keyed on its own (the keyed ones are put back by :func:`_classical_seeds`), and the seeding block is hashed without them."""
-    from pipeline.classical_segment import SEED_METHODS
-
-    return frozenset(e for m in SEED_METHODS.values() for e in m.record_entries) | {"seeds_reason"}
-
-
-def _is_classical(opts) -> bool:
-    try:
-        return opts.get("segmentation_method") == "classical_threshold"
-    except AttributeError:
-        return False
 
 
 def _classical_seeding(opts) -> dict | None:
-    """The :data:`_SEEDING_KEY` block of *opts* when it counts (a classical run seeded from micrometres), else ``None``;
-    without its ``threshold`` and seed-rule entries (:func:`_classical_threshold`, :func:`_classical_seeds`)."""
-    block = opts.get(_SEEDING_KEY) if _is_classical(opts) else None
-    if isinstance(block, dict) and block.get("basis") == "micrometres":
-        derived = _seed_entries() | {"threshold", "seeds"}
-        return {k: v for k, v in block.items() if k not in derived}
-    return None
-
-
-def _classical_threshold(opts) -> str | None:
-    """The threshold method a classical run in *opts* recorded (:data:`_THRESHOLD_KEY`), else ``None``: a record without the entry,
-    or one that states Otsu's, was made with the foreground the Otsu build's digest never carried, so it must add nothing here."""
-    if not _is_classical(opts):
+    """The :data:`_SEEDING_KEY` block of *opts* when it counts (a classical run seeded from micrometres), else ``None``."""
+    try:
+        block = opts.get(_SEEDING_KEY)
+        classical = opts.get("segmentation_method") == "classical_threshold"
+    except AttributeError:
         return None
-    from pipeline.classical_segment import LEGACY_FOREGROUND
-
-    block = opts.get(_SEEDING_KEY)
-    if isinstance(block, dict) and "threshold" in block and block["threshold"] != LEGACY_FOREGROUND:
-        return str(block["threshold"])
-    return None
-
-
-def _classical_seeds(opts) -> dict | None:
-    """The seed rule a classical run in *opts* recorded (:data:`_SEEDS_KEY`) with the entries its registry entry keys, else
-    ``None``: a record without a ``seeds`` entry was made with the ``spacing`` rule, which the earlier build's digest never carried."""
-    if not _is_classical(opts):
-        return None
-    from pipeline.classical_segment import LEGACY_SEEDS, SEED_METHODS
-
-    block = opts.get(_SEEDING_KEY)
-    if not isinstance(block, dict) or block.get("seeds", LEGACY_SEEDS) == LEGACY_SEEDS:
-        return None
-    rule = SEED_METHODS.get(block["seeds"])
-    keyed = ("seeds", *(rule.keyed if rule is not None else ()))
-    return {k: block[k] for k in keyed if k in block}
+    return block if classical and isinstance(block, dict) and block.get("basis") == "micrometres" else None
 
 
 def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
@@ -580,12 +517,6 @@ def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outs
     seeding = _classical_seeding(opts)
     if seeding is not None:
         payload[_SEEDING_KEY] = json.dumps(seeding, sort_keys=True, default=str)
-    threshold = _classical_threshold(opts)
-    if threshold is not None:
-        payload[_THRESHOLD_KEY] = json.dumps(threshold)
-    seeds = _classical_seeds(opts)
-    if seeds is not None:
-        payload[_SEEDS_KEY] = json.dumps(seeds, sort_keys=True)
     return payload
 
 
@@ -622,22 +553,10 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
 #: sentence says what a person changed (the acquisition record's pixel size appeared, went, or moved) and why it matters.
 SEEDING_DIFFERENCE_PHRASE = "the pixel size (the classical segmenter's seed spacing follows it)"
 
-#: What the threshold method is called in a "What differs" list: no flag names it (the segmenter's rule changed, and the sidecar
-#: records which rule a run used), so the sentence says what differs in plain words.
-THRESHOLD_DIFFERENCE_PHRASE = "the classical segmenter's threshold method"
-
-
-SEEDS_DIFFERENCE_PHRASE = "the classical segmenter's seed rule"
-
 
 def difference_phrase(key: str) -> str:
     """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
-    (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding and the threshold phrase
-    (:data:`THRESHOLD_DIFFERENCE_PHRASE`) for the derived threshold method, which have no flag."""
-    if key == _THRESHOLD_KEY:
-        return THRESHOLD_DIFFERENCE_PHRASE
-    if key == _SEEDS_KEY:
-        return SEEDS_DIFFERENCE_PHRASE
+    (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding, which has no flag."""
     return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
 
 

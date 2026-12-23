@@ -259,19 +259,14 @@ def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_m
     flags = (*_RUN, "--z_step_every", "2", "--z_step_um", "0.5", "--pixel_size_um", "0.65")
     assert run_main(monkeypatch, plate, extra=flags) == 0
     rows = _measurements(plate)
-    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); the disc of A is on page 2 only and B's on 0, 2 and 4
+    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); A shows on page 2 only, B on pages 0, 2 and 4
     assert rows["nucleus_id"].tolist() == [1, 2]
-    # The classical segmenter smooths by 0.6 um (1 pixel here) in each axis before it thresholds, so a mask is not equal to its
-    # disc: the volume is a whole number of voxels of 0.65 x 0.65 x 1.0 um, and a mask reaches a ring or two past the disc.
+    # The classical segmenter smooths by 0.6 um (1 pixel here) before it thresholds, so a mask is within a pixel of its disc and
+    # not equal to it: the volume is a whole number of voxels of 0.65 x 0.65 x 1.0 um, and that number is close to the disc's.
     voxels = rows["volume_um3"] / (0.65 * 0.65 * 1.0)
     assert voxels.tolist() == pytest.approx(voxels.round().tolist(), abs=1e-6)
-    # Measured: B is 201 pixels on each of its 3 measured planes (603; its disc is 145). A's disc is on one plane, but the Z
-    # smoothing carries its signal onto the planes either side, so its mask spans all 3 measured planes: 109, 145 and 109 pixels
-    # on pages 0, 2 and 4 (363; its disc is 109 pixels). Li's threshold on the smoothed signal is low, which is why the masks are
-    # wider than the discs (435 and 101 under Otsu, whose threshold lay at half the disc's height, and which kept A to its plane).
-    assert voxels.round().tolist() == [603, 363]
-    extent = "z_extent_um" if "z_extent_um" in rows else "z_extent_planes"
-    assert rows[extent].tolist() == ([3.0, 3.0] if extent == "z_extent_um" else [3, 3]), "A spans all 3 measured planes, as B does"
+    # Measured: B is 435 voxels (its disc, 145 pixels, over 3 measured planes) and A 101 (its disc is 109 pixels on one plane).
+    assert voxels.round().tolist() == [435, 101]
     assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
 
 
@@ -342,9 +337,7 @@ _SEEDED_RUN = ("--segmentation_method", "stardist_seeded_watershed_cell", "--cyt
 
 @pytest.mark.parametrize("record, key, run, groups", [
     (None, "linked", _RUN, 3.5),
-    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d_h_maxima", _RUN, 3.5),
-    # the same memory is 3.5 groups of the factor the run's own seed rule names: a spacing run is sized on 24, not on 40
-    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d_spacing", (*_RUN, "--classical_seeds", "spacing"), 3.5),
+    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d", _RUN, 3.5),
     # 3.99 groups of the seeded factor is 3 wells; the same memory is 4.3 groups of the classical 3-D factor (24), so a
     # seeded run sized on the classical engine's factor would read "8 to 4" and not "8 to 3".
     (_record(step=0.4, pixel=0.65, planes=5), "seeded_3d", _SEEDED_RUN, 3.99),
@@ -500,7 +493,7 @@ def _field_of_cells(depth: int, size: int) -> np.ndarray:
     return stack.astype(np.uint16)
 
 
-@pytest.mark.parametrize("method, tokens", [("linked", ["GFP", "RFP", "CY5"]), ("classical_3d_h_maxima", ["GFP"]), ("classical_3d_spacing", ["GFP"]), ("seeded_3d", ["GFP"]), ("seeded_linked", ["GFP"])])
+@pytest.mark.parametrize("method, tokens", [("linked", ["GFP", "RFP", "CY5"]), ("classical_3d", ["GFP"]), ("seeded_3d", ["GFP"]), ("seeded_linked", ["GFP"])])
 def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, tokens):
     """The constants are measurements: the peak Python-side memory of one volume group over the bytes of its input stacks,
     here for 11 planes at 256 x 256 (the 1024 x 1024 figures they were set from are in the constants' comment). The 3-D
@@ -524,7 +517,6 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
             schema=["experiment", "channel", "well", "fov", "timepoint"], sep="_",
             segmentation_method="stardist_seeded_watershed_cell" if seeded else "classical_threshold",
             cytoplasm_token="GFP" if seeded else "", z_spec=ZSpec("volume"), background_method="sliding_disk",
-            classical_seeds="spacing" if key == "classical_3d_spacing" else None,
             volume_plan=VolumePlan("linked" if key == "linked" else "3d", "per_plane", VolumeScale(0.5, 0.65, 0.65)))
         peak = tracemalloc.get_traced_memory()[1]
     finally:

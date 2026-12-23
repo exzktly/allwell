@@ -143,10 +143,7 @@ def test_a_volume_cell_re_measures_to_the_row_the_pipeline_wrote(tmp_path, step_
         for column in want:
             assert _same(got[column], want[column]), (column, got[column], want[column])
     assert "volume_um3" in result.rows[0] and "centroid_z_um" in result.rows[0]
-    # Which id the edge cell has depends on where its seed falls in the raster order of the volume (the last plane, for a
-    # column whose edge voxels are the highest), so read it from the labels rather than assuming it is 1.
-    edge = int(labels[DEPTH // 2, 12, 0])
-    assert edge in BOXES and {r["nucleus_id"]: r["qc_touches_border"] for r in result.rows} == {edge: 1, 3 - edge: 0}
+    assert result.rows[0]["qc_touches_border"] == 1 and result.rows[1]["qc_touches_border"] == 0
 
 
 def test_an_edited_volume_cell_is_measured_in_3d_on_the_effective_spacing(tmp_path):
@@ -160,15 +157,12 @@ def test_an_edited_volume_cell_is_measured_in_3d_on_the_effective_spacing(tmp_pa
     result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", edited, [2])
     assert not result.refused, result.refusal
     row = result.rows[0]
-    # The cell is a 6 x 6 box, and the classical segmenter's mask is the box grown by Li's low threshold on the smoothed image: 80
-    # pixels a plane (it was the 36 of the box under Otsu), so 3 planes of 80 are what the edited mask holds, counted from the mask.
-    assert [int((edited[z] == 2).sum()) for z in range(len(edited)) if (edited[z] == 2).any()] == [80, 80, 80]
-    voxels = 3 * 80
+    voxels = 3 * 6 * 6
     assert row["volume_um3"] == pytest.approx(voxels * PIXEL * PIXEL * (2 * Z_STEP))      # effective spacing, not 1.5
     assert row["z_extent_planes"] == 3
     # measured planes 0, 1, 2 are stored pages 0, 2, 4: the mean index is page 2, 2 x 1.5 um
     assert row["centroid_z_um"] == pytest.approx(2 * Z_STEP)
-    assert row["area_px"] == 80 and row["volume_um3"] != records[1]["volume_um3"]
+    assert row["area_px"] == 36 and row["volume_um3"] != records[1]["volume_um3"]
 
 
 def test_a_single_plane_label_image_is_refused_on_a_volume_run(tmp_path):

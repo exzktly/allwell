@@ -286,18 +286,6 @@ def _emit_focus_flags(args: list[str], opts: dict) -> None:
             args += ["--focus_min_z_setting", str(stamp)]
 
 
-def _emit_classical_flags(args: list[str], opts: dict, segmentation_method: str) -> None:
-    """The classical segmenter's foreground method, seed rule and nucleus diameter, sent for that method alone (no other reads them, and sending
-    them would only re-key its run). A blank or missing value is the parser's default."""
-    if segmentation_method != "classical_threshold":
-        return
-    for flag, key in (("--classical_foreground", "classical_foreground"), ("--classical_seeds", "classical_seeds"),
-                      ("--expected_nucleus_um", "expected_nucleus_um")):
-        value = str(opts.get(key) or "").strip()
-        if value:
-            args += [flag, value]
-
-
 def build_pipeline_args(
     pipeline: Path,
     input_dir: Path,
@@ -386,7 +374,6 @@ def build_pipeline_args(
         nuc = (opts.get("cellpose_nuclei_channel") or "").strip()
         if nuc:
             args += ["--cellpose_nuclei_channel", nuc]
-    _emit_classical_flags(args, opts, segmentation_method)
     _emit_num_flag(args, opts, "tophat_radius_nir", "--tophat_radius_nir", int)
     _emit_num_flag(args, opts, "tophat_radius_fluor", "--tophat_radius_fluor", int)
     _emit_num_flag(args, opts, "fft_small_nir", "--fft_small_nir", int)

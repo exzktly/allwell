@@ -9,11 +9,11 @@
 from __future__ import annotations
 
 import logging
+import types
 import zipfile
 from pathlib import Path
 
 import services.remote_runner as rr
-from tests._fake_remote import real_run
 from services import remote_fetch
 from services import remote_scratch
 
@@ -21,7 +21,7 @@ from services import remote_scratch
 def _bare_fetcher(dest, output_filter, incremental=False):
     f = object.__new__(remote_fetch.Fetcher)
     f.output_filter = output_filter
-    f.run = real_run(dest, incremental=incremental)
+    f.run = types.SimpleNamespace(local_output_dir=dest, incremental=incremental)
     f._log = lambda _m: None
     return f
 

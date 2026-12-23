@@ -43,8 +43,8 @@ def test_rules_of_one_request(viewer_app, tmp_path):
     _let_saves_run_out()
     before, files = _live(ctx), _files(gated)
 
-    def ask(kind="Bar Plots", settings=None, **cells):
-        params = {"channel": "mcherry", "groups": GROUPS, "timepoints_h": [24.0], "settings": settings or {}}
+    def ask(kind="Bar Plots", settings=None, hours=(24.0,), **cells):
+        params = {"channel": "mcherry", "groups": GROUPS, "timepoints_h": list(hours), "settings": settings or {}}
         return ctx.features.query("agent.draw_plot", ctx, DrawPlot(kind=kind, cells=CellRules(**cells) if cells else None, **params))
 
     own = ask()
@@ -78,6 +78,14 @@ def test_rules_of_one_request(viewer_app, tmp_path):
         assert len(bins["bin_edges"]) == 8 and bins["timepoint_h"] == 24.0 and "counted_in_a_sample" not in bins
         for name, wells in WELLS_OF.items():
             assert bins["cells_in_bin"][name] == _in_bins(bins["bin_edges"], [m for w in wells for _g, m in _cells(w, 24.0, floor=180.0)])
+    two = ask(settings={"show": "histogram", "bins": 7}, hours=(24.0, 48.0))["drawn"]["histograms"]
+    assert [h["timepoint_h"] for h in two] == [24.0, 48.0]
+    for h in two:
+        for name, wells in WELLS_OF.items():
+            assert h["cells_in_bin"][name] == _in_bins(h["bin_edges"], [m for w in wells for _g, m in _cells(w, h["timepoint_h"], floor=FLOOR)
+                                                                       if m > CUTOFF])
+    many = ask("Distribution", {"bins": 1500})["drawn"]["histograms"]
+    assert many == [{"not_listed": f"The figure has {1500 * len(GROUPS):d} bars; ask for fewer bins to get their counts."}]
     assert "histograms" not in ask("Distribution", {"mode": "KDE only"})["drawn"]
 
     # Quality filters and fields.
@@ -88,6 +96,7 @@ def test_rules_of_one_request(viewer_app, tmp_path):
     for cells, settings, says in (
             ({"on_cutoffs": {"gfp": 3}}, {}, "on_cutoffs names gfp, and this request is of mcherry"),
             ({"on_cutoffs": {"mcherry": 3}}, {"plotting_on_cutoff": 90.0}, "both give the ON cutoff. Give one of them."),
+            ({"spot_cutoffs": {"mcherry": 3}}, {}, "spot_cutoffs changes nothing on a figure of mean_intensity"),
             ({"gates_to_count": ["x"]}, {}, "Unknown scatter gate in gates_to_count 'x'"),
             ({"quality": {"qc_enabled": True}}, {}, "no bound is set")):
         with pytest.raises(Refused, match=".*") as caught:

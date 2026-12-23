@@ -68,6 +68,8 @@ def measured(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("ALLWELL_STATE_DIR", str(base / "state"))
         patch.setenv("ALLWELL_REMOTES", str(base / "none.toml"))
+        # A run without a scratch folder of its own takes the variable out of its process: put back here for the next file.
+        patch.setenv("ALLWELL_SCRATCH_DIR", str(base / "scratch"))
         inp, _out = field_plate(base, WELLS)
         _run(inp.parent, Job(base), wells=["A01", "A02"])
     return inp.parent
@@ -258,6 +260,11 @@ def test_the_pixel_size_is_the_records_and_one_that_cannot_be_read_is_refused(pl
     (plate / "in" / "acquisition.json").write_text("{")
     with pytest.raises(P.Refused, match="acquisition record .* cannot be read"):
         _plan(plate)
+
+
+def test_a_build_without_nanowells_plans_an_ordinary_plate(plate, monkeypatch):
+    monkeypatch.setattr("analyze.nanowell_hook.nanowells_in_build", lambda: False)
+    assert _plan(plate)["plan_id"]
 
 
 def test_a_plate_another_run_is_writing_is_refused(plate):

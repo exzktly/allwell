@@ -19,6 +19,7 @@ the stand-in to the real section's signatures, and builds the form both ways.
 from __future__ import annotations
 
 import logging
+from types import ModuleType
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ def nanowells_in_build() -> bool:
     return features is None or FEATURE in features
 
 
-def nanowell_modules():
+def nanowell_modules() -> tuple[ModuleType, ModuleType] | None:
     """``(nanowell_controls, nanowell_preflight)``, for an agent's run, which has no form; ``None`` in a build without the
     feature."""
     if not nanowells_in_build():

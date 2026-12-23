@@ -482,6 +482,7 @@ def test_the_rim_focus_filter_can_be_left_out_of_one_figure(ctx):
     assert plain["settings_in_force"] == []
     (row,) = got["settings_in_force"]
     assert (row["name"], row["value"], row["default"], row["from"]) == ("rim_focus", False, True, "the request")
+    assert "changed_nothing" not in row
     assert ctx.state.qc.params.exclude_soft_nanowells is True
     ctx.state.qc.params = ctx.state.qc.params.with_updates(exclude_soft_nanowells=False)
     dataset, same = counted()
@@ -533,6 +534,18 @@ def test_a_plane_and_a_projection_are_the_ones_asked_for(qtbot, stacks, kind):
     assert "Unknown plane 4. Available: 1, 2, 3." in refused(ask, plane=4)
     assert "not both" in refused(ask, plane=1, projection="max")
     assert "2" in str(ask(plane=2)["drawn"].get("z") or ask(plane=2)["drawn"].get("image"))
+
+
+def test_the_planes_are_counted_in_the_file_where_the_run_did_not_record_them(qtbot, stacks, tmp_path):
+    import shutil
+
+    copy = shutil.copytree(stacks, tmp_path / "copy")
+    info = copy / "out" / "pipeline_info.json"
+    info.write_text(json.dumps({k: v for k, v in json.loads(info.read_text()).items() if k != "z"}))
+    ctx = opened(qtbot, copy)
+    first, third = (picture(crops(ctx, NINE, plane=n, marks=False, window_low=0, window_high=12000)).mean() for n in (1, 3))
+    assert first < third
+    assert "Unknown plane 4. Available: 1, 2, 3." in refused(crops, ctx, NINE, plane=4)
 
 
 # ── the subsets saved on the page, on a crop ─────────────────────────────────

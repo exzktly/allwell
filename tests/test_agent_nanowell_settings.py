@@ -448,6 +448,14 @@ def test_each_picture_lists_its_own_settings(ctx, kind, has, has_not):
     assert {"metric", "channel"} <= set(got["set_by_a_field"]) and not names & set(got["set_by_a_field"])
 
 
+def test_a_build_without_the_page_lists_none_of_its_settings(ctx, monkeypatch):
+    monkeypatch.setattr(ctx.features, "query", lambda key, *_a, default=None, **_kw: default)
+    from agent.protocol import ListSettings
+    from review.features.agent.list_settings import list_settings
+
+    assert "has no Nanowells page" in refused(list_settings, ctx, ListSettings(kind="Nanowells"))
+
+
 def test_a_group_of_settings_gives_ranges_and_reasons(ctx):
     got = answer(ctx, "list_settings", kind="Nanowells", group="Smoothing")
     rows = {row["name"]: row for row in got["settings"]}

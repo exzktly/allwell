@@ -31022,6 +31022,11 @@ you're in before you type the command.
     `ALLWELL_GL_REQUIRED=1`, which CI's `pytest (GL)` job sets, makes that a failure.
     Marked `gl_lane`; **`scripts/test.sh --gl`**; about 40 s locally.
 
+  CI has one more job that is no lane: `agent`, for an AI agent's MCP server. The server's package needs an environment
+  of its own, made from `requirements-agent.txt`, so the job ends at its gate in a checkout without that file.
+  Elsewhere the gate is a list of paths in `.github/workflows/ci.yml`, because the import graph cannot follow tests
+  that start the server and the app as processes.
+
   `GATES` in the same module names one gate per lane — `nanowell-e2e`,
   `nanowell-features`, `remote`, `public-data` and `gl` — each with its roster and the harness paths
   that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`,

@@ -304,6 +304,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_dataset_carry.py": "Subset and Merge Plates carry a dataset's nanowell tables (tracker P10b, P10c), driven …",
     "test_nanowell_dataset_tools.py": "Subset, Merge Plates and Concatenate refuse nanowell results they cannot carry, by name; …",
     "test_agent_nanowell_saves.py": "What saving an AI agent's nanowell figure keeps: the whole picture and what was drawn",
+    "test_agent_nanowell_image.py": "The picture of a nanowell an AI agent asks for by its address, checked pixel by pixel",
     "test_agent_nanowells.py": "The nanowell figure and Rare responders test an AI agent asks for, and how many wells it takes",
     "test_a_saved_plot_keeps_its_observations.py": "Replaying a saved plot of nanowells or cells, whatever Observations is set to by then",
     "test_a_saved_beeswarm_is_read_on_white.py": "The saved Nanowells beeswarm: its heading and medians in dark ink, the hours alone in its heading",

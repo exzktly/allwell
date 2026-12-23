@@ -32,7 +32,8 @@ def fitted(shape: tuple[int, int], max_px: int) -> tuple[tuple[int, int], float]
     return (max(1, round(shape[0] * scale)), max(1, round(shape[1] * scale))), scale
 
 
-def _fit_gray(gray: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+def fit_gray(gray: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """*gray* at the picture's *size*: averaged down, or enlarged pixel by pixel."""
     how = Image.Resampling.BOX if size[0] < gray.shape[0] else Image.Resampling.NEAREST
     return np.asarray(Image.fromarray(gray, mode="L").resize((size[1], size[0]), how))
 
@@ -51,7 +52,7 @@ def fit_outline(outline: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 def compose(gray: np.ndarray, size: tuple[int, int], layers=(), *, dashed: bool = False, rings=(), points=()) -> np.ndarray:
     """The RGB picture. *layers* are ``(outline, ink)`` in image pixels, a later one over an earlier; *rings* are
     ``(x, y, radius, ink)`` and *points* ``(x, y, ink)``, both in picture pixels."""
-    rgb = np.stack([_fit_gray(gray, size)] * 3, axis=-1).copy()
+    rgb = np.stack([fit_gray(gray, size)] * 3, axis=-1).copy()
     keep = look_only_dash_mask(*size) if dashed else True
     for outline, ink in layers:
         rgb[fit_outline(outline, size) & keep] = ink

@@ -185,6 +185,32 @@ class NanowellTest:
 
 
 @dataclass(frozen=True)
+class NanowellAddress:
+    """One nanowell: its well, and its place in the array as the Nanowells page writes it, ``q,r``."""
+
+    well: str
+    q: int
+    r: int
+
+
+@dataclass(frozen=True)
+class NanowellImage:
+    """Nanowells by their addresses, each cut out of one channel's images. ``timepoints_h`` empty is every timepoint.
+    ``rules`` and ``first_timepoint_h`` decide nothing about the picture: the answer says whether each nanowell passes."""
+
+    nanowells: list[NanowellAddress]
+    channel: str
+    timepoints_h: list[float] = field(default_factory=list)
+    marks: bool = True
+    panel_px: int = 240
+    #: The brightness window of every panel, in the image's own units. ``None`` is the page's: the 1st and 99th percentile.
+    window_low: float | None = None
+    window_high: float | None = None
+    first_timepoint_h: float | None = None
+    rules: NanowellRules = field(default_factory=NanowellRules)
+
+
+@dataclass(frozen=True)
 class NanowellTestDesign:
     """Whether :class:`NanowellTest` could detect anything, from the well counts alone."""
 
@@ -479,6 +505,7 @@ METHODS: dict[str, type] = {
     "field_image": FieldImage,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
+    "nanowell_image": NanowellImage,
     "nanowell_test_design": NanowellTestDesign,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
@@ -499,8 +526,8 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "draw_nanowells",
-                                    "test_nanowells", "read_plate_map", "export_report", "save_groups", "save_plot",
-                                    "remove_saved_plot"})
+                                    "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
+                                    "save_plot", "remove_saved_plot"})
 
 
 @dataclass(frozen=True)

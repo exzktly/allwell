@@ -1355,6 +1355,7 @@ def _features() -> list[FeatureDescriptor]:
                       # What an AI agent asks of nanowells; a build without the page does not offer it.
                       "agent.draw_nanowells": lambda: _import_attr("review.features.nanowell._agent_draw", "draw_nanowells"),
                       "agent.test_nanowells": lambda: _import_attr("review.features.nanowell._agent_rare", "rare_responders"),
+                      "agent.nanowell_image": lambda: _import_attr("review.features.nanowell._agent_crop", "nanowell_image"),
                       "nanowell.test_design": lambda: _import_attr("review.features.nanowell.rare_reach_compute", "design"),
                       "nanowell.follow_qc_params": _svc_nanowell_follow_qc_params,
                       "observations.nanowell": _svc_nanowell_observations,

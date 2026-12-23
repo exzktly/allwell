@@ -143,7 +143,14 @@ class Crop:
     #: (``controller.gated_crops`` fills both).
     size_class: np.ndarray | None = None
     size_labels: tuple = ()
+    #: The nanowell's own rim, as ``(column, row, radius)`` in the crop's pixel indices, and how many micrometres a pixel
+    #: is. A crop that an edge of its image cuts short does not have its nanowell in its middle.
+    rim: tuple | None = None
+    um_per_px: float | None = None
 
+
+#: How far a crop reaches on each side of its nanowell's middle, in radii of the nanowell.
+CROP_PAD = 1.4
 
 _IMAGE_SUFFIXES = (".tif", ".tiff")
 
@@ -253,14 +260,22 @@ def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, add
             "outlines": crop_outlines(outlines, rows, left_um, top_um, um_per_px), "footprint": footprint}
 
 
-def site_crops(data, metrics, site, *, pad: float = 1.4, channel: str = "", view: ZView = ZView.MEASURED) -> dict:
+def _rim_in(row, left_um: float, top_um: float, um_per_px: float) -> dict:
+    """``Crop.rim`` and ``Crop.um_per_px`` of the nanowell *row* in a crop whose top-left pixel is at ``(left_um, top_um)``,
+    by the rule its cells are placed by (:func:`_cells_in`)."""
+    radius = float(row.get("radius_um") or math.nan)
+    rim = ((row["well_x_um"] - left_um) / um_per_px - 0.5, (row["well_y_um"] - top_um) / um_per_px - 0.5, radius / um_per_px)
+    return {"rim": rim if math.isfinite(radius) else None, "um_per_px": um_per_px}
+
+
+def site_crops(data, metrics, site, *, pad: float = CROP_PAD, channel: str = "", view: ZView = ZView.MEASURED) -> dict:
     """``timepoint -> Crop`` for the nanowell *site* ``(well, q, r)``, over every timepoint of its well, from the phase
     image or *channel*'s, read at *view* (:func:`crops_for_sites`)."""
     well, q, r = site
     return crops_for_sites(data, metrics, [(well, q, r)], pad=pad, channel=channel, view=view).get((well, q, r), {})
 
 
-def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = "", timepoints=None,
+def crops_for_sites(data, metrics, sites, *, pad: float = CROP_PAD, channel: str = "", timepoints=None,
                     view: ZView = ZView.MEASURED) -> dict:
     """``(well, q, r) -> {timepoint: Crop}`` for every nanowell in *sites*, each over every timepoint of its well — or
     only over *timepoints* when given — cut from the phase image or, with *channel*, from that fluorescence channel's
@@ -359,10 +374,10 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
                                                 if not owned else
                                                 (tile_held[2] if tile_held[0] == (tp, owner) else "")
                                                 or "the owner tile's image could not be found"))
-                crop = (Crop(image, "montage", note,
-                             **_cells_in(cells_at(tp), montage.origin_um[0] + cut[1] * montage.um_per_px,
-                                         montage.origin_um[1] + cut[2] * montage.um_per_px, montage.um_per_px,
-                                         image.shape, site[1:], outlines, is_volume(data)))
+                at_um = None if cut is None else (montage.origin_um[0] + cut[1] * montage.um_per_px,
+                                                  montage.origin_um[1] + cut[2] * montage.um_per_px, montage.um_per_px)
+                crop = (Crop(image, "montage", note, **_rim_in(row, *at_um),
+                             **_cells_in(cells_at(tp), *at_um, image.shape, site[1:], outlines, is_volume(data)))
                         if image is not None else Crop(None, "", "Off the montage."))
             crops[tp] = crop
     finally:
@@ -485,6 +500,6 @@ def _tile_crop(image, data, row, owner, half_um, cells=None, channel: str = "", 
     if cut is None:
         return None
     pixels, left, top = cut
-    return Crop(pixels, "tile", f"{owner}, full resolution", channel=channel,
-                **_cells_in(cells, float(tile["left_um"]) + left * scale, float(tile["top_um"]) + top * scale, scale,
-                            pixels.shape, (int(row["nw_q"]), int(row["nw_r"])), outlines, is_volume(data)))
+    at_um = (float(tile["left_um"]) + left * scale, float(tile["top_um"]) + top * scale, scale)
+    return Crop(pixels, "tile", f"{owner}, full resolution", channel=channel, **_rim_in(row, *at_um),
+                **_cells_in(cells, *at_um, pixels.shape, (int(row["nw_q"]), int(row["nw_r"])), outlines, is_volume(data)))

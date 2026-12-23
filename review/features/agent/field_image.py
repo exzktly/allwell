@@ -27,7 +27,7 @@ from review.core.frame_render import boundary_mask, lut_to_u8
 from review.core.lazy import lazy, lazy_names
 from review.data import frame_load, volume_mask
 from review.data.data_loading import get_rows, get_timepoints_with_rows
-from review.data.dataset_dims import dataset_scale, source_planes
+from review.data.dataset_dims import dataset_scale, measured_page, source_planes
 from review.data.image_repository import ImageRepository
 from review.data.mask_source import edit_notice_line
 from review.domain.qc_params import is_nanowell_run
@@ -50,6 +50,8 @@ _reasons, _frame_rows = lazy_names(f"{_SEGMENTATION}.collect", "review_build_exc
 
 #: Below the first a cell is a dot; above the second the answer is megabytes of what a model shrinks again.
 MAX_PX_RANGE = (100, 2000)
+#: How many nanowells of a field are named.
+MAX_NANOWELLS_LISTED = 150
 #: How many cells a list names. The count beside it is of all of them.
 MAX_LISTED = 40
 NEEDS_INPUT = "The planes of a Z stack are in the dataset's input images, and this field has none here."
@@ -116,7 +118,7 @@ def field_image(ctx, params: FieldImage) -> dict:
         "window": window,
         "picture": {"size_px": [size[1], size[0]], "picture_px_per_image_px": round(scale, 4),
                     "um_per_picture_px": None if pixel_um is None else round(pixel_um / scale, 5)},
-        "outlines": drawn.stated,
+        "outlines": drawn.stated, "nanowells_shown": _nanowells_shown(ctx, place, scale),
         "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
         "notes": [*notes, *images.shortfalls(), *_notices(ctx.state.dataset)],
     }}
@@ -291,7 +293,7 @@ def _view(params: FieldImage, frame, block: dict, volume: bool) -> ZView:
         middle = volume_default_plane(block)
         number = plane_number(middle) if middle is not None and plane_number(middle) in numbers else numbers[0]
     need(number, numbers, "plane")
-    return ZView("plane", numbers.index(number))
+    return ZView("plane", measured_page(number - 1, frame.depth, numbers))
 
 
 def _pixels(ctx, ref, look: _Look, place: _Place) -> np.ndarray:
@@ -490,6 +492,23 @@ def _nanowell_points(ctx, place: _Place, look: _Look, scale: float, cells: _Cell
         points=tuple((*at[c], _rgb(cells.inks[cells.kind(c)])) for c in order),
         stated={**stated, "colors": {**stated["colors"], "nanowell": _hex(ring)}, "nanowells": len(overlay.rims),
                 "measured_without_a_position": placed, "excluded_cells": cells.excluded(at)})
+
+
+def _nanowells_shown(ctx, place: _Place, scale: float) -> dict | None:
+    """The addresses of the nanowells measured on the field, each with where its middle is in the picture; ``None`` for a
+    dataset without nanowells."""
+    if not is_nanowell_run(ctx.state.dataset.pipeline_info):
+        return None
+    overlay = ctx.features.query("segmentation.nanowell_overlay", ctx, place.well, place.fov, place.tp, default=None)
+    if overlay is None or overlay.note:
+        return {"nanowells": None, "is": overlay.note if overlay is not None else "The nanowell tables could not be read."}
+    named = [(address, rim) for address, rim in zip(overlay.addresses, overlay.rims, strict=True) if address is not None]
+    listed = [{"q": q, "r": r, "x": round((x + 0.5) * scale), "y": round((y + 0.5) * scale)}
+              for (q, r), (x, y, _radius, _state) in named[:MAX_NANOWELLS_LISTED]]
+    return {"is": f"Each nanowell of {place.well} measured on this field, by the q and r nanowell_image takes, and where its "
+                  "middle is in the picture, in pixels. One that lies mostly on a neighboring field is listed there.",
+            "nanowells": len(overlay.rims), "without_an_address": len(overlay.rims) - len(named), "listed": listed,
+            "not_listed": len(named) - len(listed)}
 
 
 # ── the time ─────────────────────────────────────────────────────────────────

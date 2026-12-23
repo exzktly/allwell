@@ -2789,7 +2789,7 @@ review/
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
-│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_keep.py ← an AI agent's
+│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py ← an AI agent's
 │   │                 nanowell figure and Rare responders test
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
@@ -5377,7 +5377,10 @@ the picture with the page's own pixels.
   plane. `plane` is the number the app shows, which in a cut file is the acquisition's. A plane that was not measured has
   no outlines and says why; a projection, or a plane of a projected run, has dashed ones, as on the page. Outside a
   whole-volume run both are read from the raw stack.
-- **Nanowell runs.** One tile, its cells as dots and its nanowells as rings. The stitched montage is not offered.
+- **Nanowell runs.** One tile, its cells as dots and its nanowells as rings. `nanowells_shown` names the nanowells measured
+  on the tile by their `q` and `r`, with where each one's middle is in the picture, also when `outlines` is off
+  (`segmentation.nanowell_overlay`'s `addresses`). One that lies on two tiles is named on the one that owns it. The
+  stitched montage is not offered.
 - **Time.** `timepoint_h` is the time in the file's name, as for every agent question; `corrected_time` gives what the
   app's figures print where the dataset corrects it.
 
@@ -5427,11 +5430,45 @@ with the kept nanowells' own. A group with nothing to show is refused; a well wi
 which the MCP server sends as further images), cut only between tests and above a row of comparisons (`_segments`, from the
 gids `_rare_render` gives its blocks and captions). `drawn["pictures"]` says what each shows.
 
+**The nanowells past the cutoff are named.** Each treatment's `nanowells_past_cutoff` has the address, value, starting cells
+and tile of every nanowell its `by_well` counts, the treatment's before the control's and the furthest past first. They are
+taken from the values the test itself kept, each well against the cutoff it was counted by (a control well's is that of the
+other control wells, which `by_well` gives), and a well whose list is not as long as its count refuses the answer. The list
+is bounded (`MAX_LISTED`), with the whole number beside it.
+
 **Both figures can be saved** (`_agent_keep.keep_figure`): the answer's `figure_id` is what `save_plot` takes. The figure is
 kept whole, at 300 dpi and as a vector with its text as text, and filed as its picture (`panel_only`), since the page's own
 record holds neither the request's groups nor two sets of rules at once and so could not draw it again. The PDF report cuts
 the test's figure between its sections, as it does the page's. The description is written from `drawn`: the verdicts, the
 groups and wells, how many nanowells were used, the rules, and hours with the time correction beside them.
+
+#### One nanowell's image for an agent (`features/nanowell/_agent_crop.py`)
+
+`agent.nanowell_image(ctx, NanowellImage)` answers with one picture of up to 8 nanowells, asked for by well, `q` and `r`,
+in the phase image or one fluorescence channel, at named timepoints or at all of them, and with `drawn`. It is a method of
+its own rather than an address given to `field_image`: whoever has an address does not know the field, half of
+`field_image`'s arguments (stage, plane, outlines of a label map) mean nothing for a crop, and what is stated here
+belongs to a nanowell through time.
+
+- **Which pixels.** `image_compute.crops_for_sites`, the page's own, cuts each crop from the tile that owns the nanowell. A
+  crop at a tile's edge is short on that side; `Crop.rim` says where its nanowell is in it, so the panel is laid out as the
+  whole square with the missing side blank and the rim drawn through it, and `cut_off_at` names the sides. `on_a_seam` is the
+  site table's `fused`: the count was then made on joined tiles, and the picture shows the one that holds most of it.
+- **One window.** `renderer.crop_scale`, the page's rule: the 1st to the 99th percentile of all panels together, or
+  `window_low` and `window_high`. Phase crops cut from the run's 8-bit montage, where the input image is missing, keep a
+  window of their own, and the answer says that they do not compare.
+- **Marks.** The rim, and the nanowell's own cells: outlined where the run kept outlines, else dots, in `field_image`'s
+  colors. The page drops the dots of cells that Cell Gating leaves out; here they are drawn as excluded, with why. At a
+  timepoint where the nanowell has no count (a rim out of focus, for one) none of its cells is counted, so all are excluded.
+- **The rules decide nothing about the picture.** A nanowell that fails them is shown, and `rules` says for the base rules,
+  the dataset's and the request's whether it passes, what it fails and what has no value (`_agent_data.judged`,
+  `judgement`).
+- **What is refused.** An address the well does not have, a well none of whose nanowells has an address, a named timepoint
+  at which one has no picture, a nanowell with no picture at any. In a strip of every timepoint, one without a picture
+  keeps its place, empty, captioned and with the reason in `why_no_picture`. Nothing is drawn in place of what was asked.
+
+`tests/test_agent_nanowell_image.py` compares the panels pixel by pixel with `tests/fixtures/nanowell_address_dataset.py`,
+in which every nanowell has its own brightness in each channel, well, tile and timepoint.
 
 #### The saved plots as a PDF, for an agent (`features/agent/export_report.py`)
 

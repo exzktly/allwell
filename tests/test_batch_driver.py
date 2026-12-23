@@ -34,7 +34,6 @@ from services.remote_commands import (
     _compose_driver_cmd,
 )
 from services.remote_process import _BatchedRemoteProcess, _QueueLineIterator
-from services.remote_run_state import OutputFilter
 
 _ARGV = ["python", "process_microscopy.py", "--input_dir", "/r/run-x/in"]
 
@@ -540,7 +539,7 @@ def _batched(tmp_path, wells, batch_size=1):
     p._reader = None
     p._heartbeat = None
     p._run_id = "run-test"
-    p._output_filter = OutputFilter.CSV_ONLY    # a CSV alone is a finished well here (``finished_here(require_archive=False)``)
+    p._output_filter = None
     p._progress = None
     p._fetcher = types.SimpleNamespace(
         run=types.SimpleNamespace(well_count_total=0, fetched_wells=set(), nanowell=False),

@@ -225,8 +225,6 @@ def test_a_volume_well_an_earlier_build_left_without_an_archive_is_measured_agai
     assert "--incremental" not in command.split(), command
     assert "--output_dir" in command.split(), command
     new_out = command.split()[command.split().index("--output_dir") + 1]
-    # Holds by construction (the resume uploads only B02, so its address differs and re-attach never fires); it is
-    # not a guard of the finished-here rule, which the launch of B02 above is.
     assert new_out != remote_out and new_out.endswith("/out"), (new_out, remote_out)
 
 

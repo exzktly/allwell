@@ -92,26 +92,13 @@ def untracked_finished_wells(output_dir: Path, finished: Iterable[str], pipeline
 
 
 def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterable[str], *,
-                  extras: Sequence[str] = (), keep: Iterable[str] = (),
-                  require_archive: bool = True) -> list[str]:
+                  extras: Sequence[str] = (), keep: Iterable[str] = ()) -> list[str]:
     """The *wells* (canonical labels, in the order given) finished in *output_dir* under the run *pipeline_argv*
-    (the local argv, launcher and all) describes, with the host's *extras* appended; *keep* are never finished.
-
-    *require_archive* says whether a finished well must also hold its non-empty ``<well>_out.zip``. It is required
-    only where the run's fetch brings that archive back (the Fetcher's own rule: ``OutputFilter.FULL``, so callers
-    pass ``output_filter is OutputFilter.FULL``): a CSV-only run never fetches an archive, so demanding one called
-    every well it had finished unfinished and sent it to the host again. With ``False`` the output is the well's
-    non-empty CSV alone; the settings record, the completion seal, the coverage and Force are judged either way."""
+    (the local argv, launcher and all) describes, with the host's *extras* appended; *keep* are never finished."""
     from pipeline.cli_args import build_parser
     from pipeline.settings_record import well_settings_allow_reuse
     from pipeline.well_skip import _canonical_force_wells
-    from pipeline.well_skip import existing_csv_for_well, output_exists_for_well
-
-    def output_here(label: str) -> bool:
-        if require_archive:
-            return output_exists_for_well(output_dir, label, prefix)
-        csv_path = existing_csv_for_well(output_dir, label, prefix)
-        return csv_path.exists() and csv_path.stat().st_size > 0
+    from pipeline.well_skip import output_exists_for_well
 
     flags = _flags(pipeline_argv)
     try:
@@ -139,7 +126,7 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         label = canonical_well_label(well) or well
         if label in never or label in out:
             continue
-        if (output_here(label)
+        if (output_exists_for_well(output_dir, label, prefix)
                 and (well_settings_allow_reuse(output_dir, label, key)
                      or (page0_key and well_settings_allow_reuse(output_dir, label, page0_key)))
                 and _whole(records.get(label)) and covered(label)):

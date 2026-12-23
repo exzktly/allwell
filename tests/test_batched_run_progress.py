@@ -23,7 +23,6 @@ import pytest
 
 from services.pipeline_runner import ProgressTracker
 from services import remote_process
-from services.remote_run_state import OutputFilter
 
 TS = "2026-08-01 10:00:00  INFO      "
 WELLS = [f"{row}{col:02d}" for row in "ABCD" for col in range(1, 11)]  # 40
@@ -152,9 +151,6 @@ def _bare_batched(tmp_path: Path, wells: list[str]) -> remote_process._BatchedRe
     p._zipped = types.SimpleNamespace(well_zips=zips, incremental=False)
     p._local_output_dir = out_dir
     p._pipeline_argv = ["--csv_prefix", "measurements"]
-    # The real __init__ always sets it. CSV-only, so a well's CSV alone is its output (these tests are about the
-    # progress count, not the archive rule; ``test_a_remote_rerun_skips_finished_wells`` holds that).
-    p._output_filter = OutputFilter.CSV_ONLY
     p._batch_size = 2
     p._line_q = queue.Queue()
     p._log = lambda _m: None

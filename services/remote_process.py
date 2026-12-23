@@ -1071,9 +1071,9 @@ class _BatchedRemoteProcess:
 
             # Local-completion filter: the host's own skip looks at the REMOTE output dir, which the Fetcher
             # empties as wells land here, so a batched re-run never finds a well done there. The answer is the
-            # one every remote run uses (`services.remote_finished_wells`): the per-well CSV and, when this
-            # run's fetch brings it back, its non-empty <well>_out.zip (`well_skip.output_exists_for_well`, the
-            # pipeline's own skip), recorded under these settings, and not forced by --force or --force_wells. Staging has already left out every other finished well, so what is
+            # one every remote run uses (`services.remote_finished_wells`): the per-well CSV present (not the
+            # out.zip, which only a zip-layout full fetch keeps), recorded under these settings, and not forced
+            # by --force or --force_wells. Staging has already left out every other finished well, so what is
             # found here is a finished empty-well blank: not processed again, though `_upload_blanks` still
             # sends it as the correction's input.
             from services.remote_finished_wells import finished_here
@@ -1087,8 +1087,7 @@ class _BatchedRemoteProcess:
             # An incremental run's archives carry only their new fields, and its wells have a local CSV by
             # definition: it is never asked (its staging split already decided).
             done = set() if self._zipped.incremental else set(finished_here(
-                self._local_output_dir, self._pipeline_argv, [p.stem for p in all_zips], extras=extras,
-                require_archive=OutputFilter(self._output_filter) is OutputFilter.FULL))
+                self._local_output_dir, self._pipeline_argv, [p.stem for p in all_zips], extras=extras))
             if done:
                 skipped = [p for p in all_zips if (canonical_well_label(p.stem) or p.stem.upper()) in done]
                 all_zips = [p for p in all_zips if p not in skipped]

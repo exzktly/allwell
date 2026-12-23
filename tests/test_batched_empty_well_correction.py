@@ -306,7 +306,6 @@ import threading  # noqa: E402
 import types  # noqa: E402
 
 from services.remote_process import _BatchedRemoteProcess
-from services.remote_run_state import OutputFilter
 
 
 # The batch tests' fake driver: its `batch_finished` says what a real batch does before it reports.
@@ -341,7 +340,7 @@ def _batched(tmp_path, wells, batch_size=1):
     p._reader = None
     p._heartbeat = None
     p._run_id = "run-test"
-    p._output_filter = OutputFilter.CSV_ONLY
+    p._output_filter = None
     p._progress = None
     p._cancelled = []
     p._fetcher = types.SimpleNamespace(

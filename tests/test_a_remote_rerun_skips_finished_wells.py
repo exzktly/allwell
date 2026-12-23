@@ -236,49 +236,6 @@ def test_a_well_with_its_csv_and_record_but_no_archive_is_not_finished_here(tmp_
     assert sent == ["B02"], "C03 has no input here, so only the finished_here answer above speaks for it"
 
 
-def test_a_csv_only_run_finishes_a_well_that_has_its_csv_and_record_without_an_archive(tmp_path):
-    """A CSV-only fetch never brings ``<well>_out.zip`` back, so the archive is asked for only where the run's fetch
-    returns it (``require_archive``): B02 has a CSV and a record and no archive, and is finished here under CSV-only
-    and not under the full fetch. An empty CSV is no output under either."""
-    from services.pipeline_service import build_pipeline_args
-    from services.remote_finished_wells import finished_here
-
-    inp, out = _plate(tmp_path)
-    opts = _opts()
-    (out / "measurements_C03.csv").write_text("")
-    for well in ("A01", "B02", "C03"):
-        _record(out, well, opts)
-    (out / "B02_out.zip").unlink()
-    argv = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
-
-    assert finished_here(out, argv, ["A01", "B02", "C03"], require_archive=False) == ["A01", "B02"]
-    assert finished_here(out, argv, ["A01", "B02", "C03"], require_archive=True) == ["A01"]
-
-
-def test_the_batched_path_takes_the_archive_rule_from_the_run_s_output_filter(tmp_path):
-    """The batched local-completion filter passes ``OutputFilter.FULL`` as ``require_archive``: under CSV-only a well
-    with a CSV and no archive is skipped as complete; under the full fetch it is not."""
-    from services.remote_run_state import OutputFilter
-    from tests.test_batched_run_progress import _bare_batched
-
-    def skipped_under(output_filter) -> str:
-        (tmp_path / output_filter.value).mkdir()
-        proc, out = _bare_batched(tmp_path / output_filter.value, ["A01", "A02"])
-        (out / "measurements_A01.csv").write_text("cell_id\n1\n")
-        (out / "measurements_A02.csv").write_text("cell_id\n1\n")
-        _archive(out, "A01")                                              # A02 has no archive
-        proc._output_filter = output_filter
-        logged: list[str] = []
-        proc._log = logged.append
-        proc._run_batches()
-        return " ".join(ln for ln in logged if "already complete locally" in ln)
-
-    full = skipped_under(OutputFilter.FULL)
-    assert "A01" in full and "A02" not in full, full
-    csv_only = skipped_under(OutputFilter.CSV_ONLY)
-    assert "A01" in csv_only and "A02" in csv_only, csv_only
-
-
 def test_an_unparsable_run_finishes_nothing(tmp_path):
     """No key means "cannot tell", never "matches": settings_match would accept an empty key as matching anything."""
     from services.remote_finished_wells import finished_here

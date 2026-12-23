@@ -248,9 +248,9 @@ def test_manifest_covers_every_first_party_module_a_run_imports():
     first-party module it reaches, a whole-volume run's ``pipeline/zstack_volume.py`` / ``zstack_cells.py`` /
     ``zstack_quantify.py`` / ``zstack_link.py`` among them — is wholly in the manifest.
 
-    The guard above reads the ``pipeline/`` and ``util/`` directories whole; it does not follow an import out of a
-    module that is uploaded into one that is not, and a module in
-    another package (``domain/``, ``core/``) imported only from the volume path would pass it and abort a remote
+    The two guards above read the repo-root imports of ``process_microscopy`` alone and the ``pipeline/`` and ``util/``
+    directories whole; neither follows an import out of a module that is uploaded into one that is not, and a module in
+    another package (``domain/``, ``core/``) imported only from the volume path would pass both and abort a remote
     volume run with ``ModuleNotFoundError``."""
     from services.remote_runner import _REQUIRED_REMOTE_FILES
 

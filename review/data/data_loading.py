@@ -56,7 +56,7 @@ _STRING_COLS = TEXT_COLUMNS
 # in sync with the lower-case convention every downstream lookup uses.
 _METRIC_SUFFIXES = (
     "_mean_intensity", "_total_intensity", "_max_intensity",
-    "_min_intensity", "_std_intensity", "_smfish_count", "_smfish_spots3d",
+    "_min_intensity", "_std_intensity", "_smfish_count",
 )
 
 
@@ -442,18 +442,13 @@ def detect_fluor_channels(df: pd.DataFrame) -> list[str]:
                    if c.endswith(suffix) and len(c) > len(suffix)})
 
 
-def detect_smfish_channels(df: pd.DataFrame, suffix: str = "_smfish_count") -> list[str]:
-    """Return sorted channel prefixes that have a ``*<suffix>`` column (``*_smfish_count`` unless *suffix* says otherwise)."""
+def detect_smfish_channels(df: pd.DataFrame) -> list[str]:
+    """Return sorted channel prefixes that have a ``*_smfish_count`` column."""
     if df is None or df.empty:
         return []
+    suffix = "_smfish_count"
     return sorted({c[:-len(suffix)] for c in df.columns
                    if c.endswith(suffix) and len(c) > len(suffix)})
-
-
-def detect_smfish_spots3d_channels(df: pd.DataFrame) -> list[str]:
-    """Return sorted channel prefixes that have a ``*_smfish_spots3d`` column: the connected-spot count a whole-volume run's
-    smFISH counting writes beside ``*_smfish_count`` (row V9). Absent from every 2-D dataset."""
-    return detect_smfish_channels(df, "_smfish_spots3d")
 
 
 def detect_shape_features(df: pd.DataFrame) -> list[str]:

@@ -543,7 +543,6 @@ def apply_auto_thresholds_to_pipeline_info(
     Returns the dict of values that were actually written.
     """
     from review.domain.gating_state import (
-        COUNT_CUTOFF_BANKS,
         build_gating_block,
         read_gating_params,
         read_nuclear_token,
@@ -565,10 +564,9 @@ def apply_auto_thresholds_to_pipeline_info(
     existing_fluor = dict(existing.get("fluor_gates") or {})
     existing_tfo = dict(existing.get("thresh_frac_on") or {})
     # This pass rebuilds the block from named keys, so anything it does not read
-    # is dropped on write. The count cutoffs (voxels and 3-D spots) are nothing to do with an intensity
+    # is dropped on write. The count cutoffs are nothing to do with an intensity
     # sweep — carry them through untouched.
-    carried_count_cutoffs = {bank.values_attr: dict(existing.get(bank.values_attr) or {})
-                             for bank in COUNT_CUTOFF_BANKS}
+    existing_tco = dict(existing.get("thresh_count_on") or {})
     # The FOV selection likewise has nothing to do with the sweep.
     existing_fovs = existing.get("fov_selection")
     if not isinstance(existing_fovs, list):
@@ -610,8 +608,8 @@ def apply_auto_thresholds_to_pipeline_info(
         # though the user had chosen it. ARCHITECTURE §5.7 names this call as
         # one of the three sites that must pass the token.
         seg_channel_token=read_nuclear_token(out_dir),
+        thresh_count_on=existing_tco,
         fov_selection=existing_fovs,
-        **carried_count_cutoffs,
     )
     save_gating_to_pipeline_info(out_dir, block)
     return written

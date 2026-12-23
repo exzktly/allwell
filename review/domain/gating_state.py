@@ -12,7 +12,6 @@ Schema written under the ``cell_gating`` key:
         "fluor_gates":      {"gfp": 50.0, "mcherry": 0.0},
         "thresh_frac_on":   {"gfp": 60.0, "mcherry": 50.0},
         "thresh_count_on":  {"w3cy5": 4.0},
-        "thresh_spots3d_on": {"w3cy5": 2.0},
         "use_scatter_gates": true,
         "fov_selection":    ["1", "2", "3"],
         "scatter_gates":    [{"x0": .., "y0": .., "x1": .., "y1": ..,
@@ -25,10 +24,6 @@ Schema written under the ``cell_gating`` key:
 spot tallies). They are different rows because they are answers to questions on
 different scales — "how bright before a cell is ON" against "how many spots
 before a cell is ON" — and a single value cannot serve both.
-
-``thresh_spots3d_on`` is a third, for the connected-spot count a whole-volume run writes beside the voxel count. Both are
-tallies, but of different things (voxels in a cell against the spots they form), so neither is judged against the other's
-cutoff; a sidecar written before that column existed has no such row, and the default applies.
 
 ``fov_selection`` restricts every calculation to the listed fields of view
 (``review.data.fov_selection``); it is written only while a selection is set,
@@ -46,8 +41,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -125,92 +118,6 @@ def default_thresh_count_on(channel: str = "") -> float:
     return DEFAULT_THRESH_COUNT_ON
 
 
-def default_thresh_spots3d_on(channel: str = "") -> float:
-    """The ON cutoff the 3-D spot count (``<channel>_smfish_spots3d``) starts at: below the minimum a tally can take, as
-    :func:`default_thresh_count_on` is and for the same reason (a cell with no spot was measured and is in the ON population).
-    A separate function because it is a separate cutoff, kept in its own row, that happens to start at the same number."""
-    return DEFAULT_THRESH_COUNT_ON
-
-
-@dataclass(frozen=True)
-class CutoffBank:
-    """One column of ON cutoffs on the Cell Gating tab: the per-channel values the typed slice holds, the line-edits that
-    type them, and the feature services that apply and reload them.
-
-    The three banks (:data:`FRAC_BANK` for intensities, :data:`COUNT_BANK` for the voxel count, :data:`SPOTS3D_BANK` for the
-    3-D spot count) are the same machinery over different columns, so every site that walks "each cutoff" walks
-    :data:`CUTOFF_BANKS` instead of naming them. A further cutoff is still a row here *plus* the places that name a bank's
-    field by hand: its ``CellGatingState`` field, its ``build_gating_block`` keyword (and its entry in that function's
-    bank/values pairing), its tooltip words (``_COUNT_CELL_TEXT`` in the Cell Gating controller, the header tooltip in
-    ``gating_compute._COUNT_HEADER_TIPS``, the Plotting band's quick-edit tooltip in
-    ``channel_state_controller._QUICK_EDIT_COUNT_TIPS``), its key in ``pipeline.zstack_record.has_user_gating`` (written by
-    hand because the pipeline may not import this module), the feature-service functions and runtime-edits registration the
-    row names, and the metric it judges existing at all (``MetricDef``, ``COLUMN_METRIC_CHANNELS``, the ``ChannelState``
-    field, the detection in ``data_loading``, ``VOLUME_ONLY_METRICS`` / ``NO_COLUMN_TIPS`` as it needs). The header's column,
-    the box's grid column and whether the column exists in a dataset are derived from this table and the metric registry.
-    """
-
-    kind: str            # the key the edit handlers and the table walks go by
-    values_attr: str     # ``CellGatingState`` field: channel key -> cutoff
-    edits_attr: str      # the runtime's channel key -> QLineEdit map
-    label: str           # the sidecar-facing name, as the user reads it ("ThreshCountOn")
-    metric_key: str      # the count metric it judges (``""`` for the intensity bank)
-    default: Callable[[str, str], float]  # (channel, segmentation token) -> the value an unset channel starts at
-    changed_service: str  # the feature service that applies an edit of the bank
-    load_service: str     # the feature service that pushes the slice's values onto the bank's edits
-    quantity: str         # what the cutoff cuts, as a message names it ("intensity", "spot count", "3-D spot count")
-    volume_quantity: str = ""  # what it cuts in a whole-volume dataset when that differs from ``quantity`` (``""``: the same)
-
-
-FRAC_BANK = CutoffBank(
-    "frac", "thresh_frac_on", "thresh_frac_edits", "ThreshFracOn", "",
-    lambda channel, seg="": default_thresh_frac_on(channel, seg),
-    "cell_gating.threshold_frac_on_changed", "cell_gating.load_threshold_frac_on", "intensity")
-COUNT_BANK = CutoffBank(
-    "count", "thresh_count_on", "thresh_count_edits", "ThreshCountOn", "smfish_count",
-    lambda channel, seg="": default_thresh_count_on(channel),
-    "cell_gating.threshold_count_on_changed", "cell_gating.load_threshold_count_on", "spot count", "voxel count")
-SPOTS3D_BANK = CutoffBank(
-    "spots3d", "thresh_spots3d_on", "thresh_spots3d_edits", "ThreshSpots3DOn", "smfish_spots3d",
-    lambda channel, seg="": default_thresh_spots3d_on(channel),
-    "cell_gating.threshold_spots3d_on_changed", "cell_gating.load_threshold_spots3d_on", "3-D spot count")
-
-#: Every ON-cutoff bank, in the order the sidecar block lists them.
-CUTOFF_BANKS: tuple[CutoffBank, ...] = (FRAC_BANK, COUNT_BANK, SPOTS3D_BANK)
-#: The banks that cut a count metric (everything but the intensity one).
-COUNT_CUTOFF_BANKS: tuple[CutoffBank, ...] = tuple(b for b in CUTOFF_BANKS if b.metric_key)
-
-
-def bank_quantity(bank: CutoffBank, volume: bool) -> str:
-    """What *bank*'s cutoff cuts, as a header or a message names it, in a dataset that is a whole-volume run when *volume*:
-    ThreshCountOn cuts a cell's **voxels** there ("voxel count") and its spots in any other ("spot count"). The one rule the
-    Cell Gating header, the Plotting band's quick-edit, the Cell Gating box's tooltip and the scatter's cut-cells notice ask."""
-    return bank.volume_quantity if volume and bank.volume_quantity else bank.quantity
-
-
-def bank_counts_voxels(bank: CutoffBank, volume: bool) -> bool:
-    """Whether *bank*'s cutoff counts voxels (:func:`bank_quantity` is its :attr:`CutoffBank.volume_quantity`) here."""
-    return bool(volume and bank.volume_quantity)
-
-
-def cutoff_bank(kind: str) -> CutoffBank:
-    """The bank whose :attr:`CutoffBank.kind` is *kind*."""
-    return next(b for b in CUTOFF_BANKS if b.kind == kind)
-
-
-def count_cutoff_values(cell_gating) -> dict[str, dict[str, float]]:
-    """Every count bank's per-channel values as the keywords :func:`build_gating_block` takes them by
-    (``thresh_count_on=``, ``thresh_spots3d_on=``, ...), copied. The one place a sidecar writer and a saved plot's
-    snapshot turn the slice's count cutoffs into that block, so a further count bank reaches both by being a row."""
-    return {bank.values_attr: dict(getattr(cell_gating, bank.values_attr)) for bank in COUNT_CUTOFF_BANKS}
-
-
-def count_bank_for_metric(metric_key: str) -> CutoffBank:
-    """The bank the count metric *metric_key* is judged against: its own when it has one (``smfish_spots3d``), else the
-    voxel count's (any other count metric reads ThreshCountOn)."""
-    return next((b for b in COUNT_CUTOFF_BANKS if b.metric_key == metric_key), COUNT_BANK)
-
-
 # The sidecar lives at the dataset root even when the data dir is its
 # ``out/`` child, so save and load have to agree on the fallback.
 _resolve_pipeline_info_path = resolve_pipeline_info_path
@@ -234,7 +141,6 @@ def build_gating_block(
     seg_channel_token: str = "",
     thresh_count_on: dict[str, float] | None = None,
     fov_selection: list | None = None,
-    thresh_spots3d_on: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Snapshot non-default gating values as a JSON-friendly dict.
 
@@ -258,8 +164,6 @@ def build_gating_block(
     no such channel knowledge: :func:`default_thresh_count_on` answers the same
     for every channel.
 
-    ``thresh_spots3d_on`` is the same again for the 3-D spot count, in its own row (see the module docstring).
-
     ``fov_selection`` is the FOV labels every calculation is restricted to, or
     ``None`` for every field. ``None`` writes nothing; any list — an empty one
     included, which keeps no field at all — is written as given, sorted.
@@ -272,13 +176,19 @@ def build_gating_block(
     if fg_out:
         block["fluor_gates"] = fg_out
 
-    for bank, values in ((FRAC_BANK, thresh_frac_on), (COUNT_BANK, thresh_count_on), (SPOTS3D_BANK, thresh_spots3d_on)):
-        off_default = {
-            str(ch): float(val) for ch, val in (values or {}).items()
-            if not _is_default(val, bank.default(ch, seg_channel_token))
-        }
-        if off_default:
-            block[bank.values_attr] = off_default
+    tfo_out: dict[str, float] = {}
+    for ch, val in (thresh_frac_on or {}).items():
+        if not _is_default(val, default_thresh_frac_on(ch, seg_channel_token)):
+            tfo_out[str(ch)] = float(val)
+    if tfo_out:
+        block["thresh_frac_on"] = tfo_out
+
+    tco_out: dict[str, float] = {}
+    for ch, val in (thresh_count_on or {}).items():
+        if not _is_default(val, default_thresh_count_on(ch)):
+            tco_out[str(ch)] = float(val)
+    if tco_out:
+        block["thresh_count_on"] = tco_out
 
     if fov_selection is not None:
         from util.fov import sort_key as fov_sort_key
@@ -443,8 +353,7 @@ def resolve_gate_key(cell_gating, channel: str) -> str:
     # carrying only the map that leaf needs.
     known = list(getattr(cell_gating, "thresh_frac_on", None) or ())
     known += list(getattr(cell_gating, "fluor_gates", None) or ())
-    for bank in COUNT_CUTOFF_BANKS:
-        known += list(getattr(cell_gating, bank.values_attr, None) or ())
+    known += list(getattr(cell_gating, "thresh_count_on", None) or ())
     if channel in known:
         return channel
     candidate = f"ratio:{channel}"

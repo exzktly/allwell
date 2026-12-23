@@ -39,11 +39,7 @@ from pipeline.threshold_optimize import (  # noqa: F401 (re-export)
 )
 from review.data.data_loading import VERDICT_LAYERS, df_included_mask, resolve_value_series
 from domain.text_columns import fov_text, timepoint_text
-from review.domain.gating_state import (
-    COUNT_CUTOFF_BANKS, CUT_SYMBOL, CutoffBank, active_fluor_gates, bank_counts_voxels, bank_quantity,
-)
-from review.core.channel_state_controller import count_cutoff_tip
-from review.domain.metric_registry import metric_column_exists_here
+from review.domain.gating_state import CUT_SYMBOL, active_fluor_gates
 # The one gate predicate, below the features: the Scatter tab and the Cell
 # Browser ask the same function, so a cell is inside a gate everywhere or nowhere.
 from review.domain.gates import compute_gate_inclusion
@@ -186,12 +182,8 @@ def format_inclusion_counts(
     return text
 
 
-def gate_table_headers(kind: str, *, volume: bool = False) -> list[tuple[str, str]]:
+def gate_table_headers(kind: str) -> list[tuple[str, str]]:
     """``(header, tooltip)`` for each cutoff column of the Cell Gating table *kind* (``"include"`` or ``"on"``).
-
-    In a whole-volume dataset (*volume*) the count column is the voxel count, which its header says, and a third column holds
-    the 3-D spot count's own cutoff: the voxels of a cell and the spots they form are tallies of different things, so neither
-    is judged against the other's number.
 
     Column headers name the layer each column feeds and the measurement it is
     made against. The fraction-on table carries two, because an intensity
@@ -208,36 +200,15 @@ def gate_table_headers(kind: str, *, volume: bool = False) -> list[tuple[str, st
         return [(f"Include {CUT_SYMBOL}\n(FluorGating, per-cell MFI)",
                  "Cells whose mean fluorescence intensity in this channel is "
                  "at or below the floor are excluded from analysis entirely.")]
-    columns = [
+    return [
         (f"ON {CUT_SYMBOL}\n(ThreshFracOn, per-cell MFI)",
          "Included cells above this cut count as 'on' when the "
          "selected Property is an intensity. It removes no cells."),
+        (f"ON {CUT_SYMBOL}\n(ThreshCountOn, spot count)",
+         "Included cells above this count as 'on' when the selected "
+         "Property is an smFISH Count. -1 counts every cell, including the "
+         "ones carrying no spots."),
     ]
-    for bank in gate_table_banks(kind, volume=volume):
-        # Where the bank counts voxels the header says "voxel count", so its tooltip is the voxel wording too.
-        tip = count_cutoff_tip(bank, True) if bank_counts_voxels(bank, volume) else _COUNT_HEADER_TIPS[bank.kind]
-        columns.append((f"ON {CUT_SYMBOL}\n({bank.label}, {bank_quantity(bank, volume)})", tip))
-    return columns
-
-
-def gate_table_banks(kind: str, *, volume: bool = False) -> list[CutoffBank]:
-    """The count banks of the Cell Gating table *kind*, in column order: the bank at index ``i`` heads the table's grid
-    column ``i + 2`` (column 0 is the channel, column 1 the intensity cutoff). The one list the headers
-    (:func:`gate_table_headers`) and the boxes beneath them are both built from, so a header cannot sit over another
-    bank's box. Empty for the include table."""
-    if kind == "include":
-        return []
-    return [bank for bank in COUNT_CUTOFF_BANKS if metric_column_exists_here(bank.metric_key, volume)]
-
-
-#: The header tooltip of each count bank's column, by :attr:`CutoffBank.kind`.
-_COUNT_HEADER_TIPS = {
-    "count": ("Included cells above this count as 'on' when the selected "
-              "Property is an smFISH Count. -1 counts every cell, including the "
-              "ones carrying no spots."),
-    "spots3d": ("Included cells above this count as 'on' when the selected Property is smFISH Spots (3-D). It is "
-                "separate from the voxel count's cutoff. -1 counts every cell, including the ones carrying no spots."),
-}
 
 
 # ── Per-well fluorescence gating (GatingWorker core) ─────────────────────────

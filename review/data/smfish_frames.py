@@ -11,13 +11,9 @@ imports the other:
   image of a well's archive, exactly as the smFISH tab does;
 * :func:`fov_tp_extractor` builds the function that reads the field and timepoint out of a member name from the run's
   ``pipeline_info.json`` (``separator``, ``fov_index``, ``tp_index``);
-* :func:`spot_counts` and :func:`spot_counts_3d` are the counting rules (the second only for a whole-volume run): **a cell's count reads only its own pixels** (the pixels carrying its
+* :func:`spot_counts` is the counting rule itself: **a cell's count reads only its own pixels** (the pixels carrying its
   label, and the smFISH image there), so the count of a cell no edit touched is the same whichever label image the
   neighbours are drawn in. The overlay relies on that to leave the neighbours of an edit as the run counted them.
-
-In a whole-volume run both members are stacks and a cell is a 3-D object. :func:`spot_counts` then counts **voxels**
-above the threshold (a spot is counted once per plane it appears on), and :func:`spot_counts_3d` groups those voxels into
-connected spots and counts each spot once. Neither is comparable with a 2-D run's pixel count.
 
 Qt-free; no feature is imported, so the data layer stays below the features that use it.
 """
@@ -168,45 +164,3 @@ def spot_counts(smfish_image: np.ndarray, labels: np.ndarray, threshold: float) 
         return {}
     hit_counts = np.bincount(hits, minlength=int(present.max()) + 1)
     return {int(n): int(hit_counts[n]) for n in present}
-
-
-#: The connectivity :func:`spot_counts_3d` groups above-threshold voxels with: full connectivity, 26 neighbours in 3-D (8
-#: in 2-D, which is what a one-plane member read as ``YX`` gets: skimage refuses a connectivity above the array's rank). With anisotropic voxels (a Z step several times the pixel size) the planes of one spot touch diagonally as often
-#: as face to face, and face connectivity (6 neighbours) would split one spot into several.
-SPOT_CONNECTIVITY = 3
-
-
-def spot_counts_3d(smfish_stack: np.ndarray, labels_stack: np.ndarray, threshold: float) -> dict[int, int]:
-    """The connected spots above *threshold* inside each 3-D cell of *labels_stack*: ``{label: spots}`` for **every** label
-    present, ``0`` for a cell with no voxel above the threshold.
-
-    Voxels above the threshold inside a cell are grouped by :data:`SPOT_CONNECTIVITY` and each group is one spot. Two
-    different cells never join (the grouping runs on the label of each voxel, so a spot that crosses a cell's boundary is
-    cut there and each piece counts in its own cell). The shapes of the two stacks must match.
-    """
-    from scipy import ndimage as ndi
-    from skimage.measure import label as connected_components
-
-    img = np.asarray(smfish_stack, dtype=np.float32)
-    labels = np.asarray(labels_stack)
-    if img.shape != labels.shape:
-        raise ValueError(f"The smFISH image is {img.shape} but the labels are {labels.shape}; a count needs them to match.")
-    present = np.unique(labels[labels > 0]).astype(np.int64, copy=False)
-    if not present.size:
-        return {}
-    above = np.where((labels > 0) & (img > threshold), labels, 0)
-    spots = connected_components(above, connectivity=min(SPOT_CONNECTIVITY, above.ndim), background=0)
-    count = int(spots.max())
-    per_cell = np.zeros(int(present.max()) + 1, dtype=np.int64)
-    if count:
-        # One label of the cell holds each spot (a component is made of equal-valued voxels), read once per component.
-        owner = np.asarray(ndi.maximum(above, spots, index=np.arange(1, count + 1))).astype(np.int64)
-        per_cell += np.bincount(owner, minlength=per_cell.size)
-    return {int(n): int(per_cell[n]) for n in present}
-
-
-def whole_cell_totals(smfish_stack: np.ndarray, labels_stack: np.ndarray, threshold: float) -> tuple[int, int]:
-    """``(voxels, spots)`` over every cell of a whole-volume frame: the sum of :func:`spot_counts` and of
-    :func:`spot_counts_3d`, the two numbers the smFISH page shows for the frame, which the CSV columns hold per cell."""
-    return (sum(spot_counts(smfish_stack, labels_stack, threshold).values()),
-            sum(spot_counts_3d(smfish_stack, labels_stack, threshold).values()))

@@ -11,8 +11,7 @@ record is laid over the row of each reshaped or created cell, and a cell the pla
 blanked (a value from before the edit is never shown for a cell the edit changed). Applying the plan to a row the projector
 already wrote changes nothing, so for a saved edit the read is right on either side of the landing. A **withdrawn** edit is
 not: no plan is left to lay over the row, and until the landing the held row still carries what the withdrawn edit projected
-onto it. The caller shows only the plan-covered cells' values then (``InspectorFeed`` keeps the rows of ``reshaped | created`` while
-a withdrawal's landing is pending) and drops every read taken before the landing.
+onto it. The caller does not read then (``InspectorFeed`` waits on ``controller.mask_landing_pending``).
 
 **Not measured is not zero.** A cell the plan could not measure carries ``NaN`` in every measurement and the projector's reason
 in ``FrameRows.reasons``; a column the re-measurement could not produce at all (``MaskPlan.shortfalls``) is ``NaN`` with its

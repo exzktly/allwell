@@ -43,33 +43,14 @@ class ClassicalSeeding(NamedTuple):
     pixel_size_um: float | None
     seed_spacing_px: int
     smoothing_sigma_px: float
-    seed_reach_z_planes: int | None = None        # a whole-volume run only: the footprint's reach along Z, in planes
-    smoothing_sigma_z_px: float | None = None     # and the smoothing's sigma along Z, in planes
 
     def record(self) -> dict:
-        """The block the run states in ``pipeline_info.json`` (``classical_seeding``): which basis was used and each value.
-        A whole-volume run's block also states the Z reach in planes and the Z sigma (``seed_spacing_px`` and
-        ``smoothing_sigma_px`` are its XY values)."""
+        """The block the run states in ``pipeline_info.json`` (``classical_seeding``): which basis was used and each value."""
         um = self.basis == BASIS_MICROMETRES
-        block = {"basis": self.basis, "pixel_size_um": self.pixel_size_um,
-                 "seed_spacing_um": SEED_SPACING_UM if um else None,
-                 "smoothing_sigma_um": SMOOTHING_SIGMA_UM if um else None,
-                 "seed_spacing_px": self.seed_spacing_px, "smoothing_sigma_px": self.smoothing_sigma_px}
-        if self.seed_reach_z_planes is not None:
-            block["seed_reach_z_planes"] = self.seed_reach_z_planes
-            block["smoothing_sigma_z_px"] = self.smoothing_sigma_z_px
-        return block
-
-
-class _Px(NamedTuple):
-    spacing: int          # SEED_SPACING_UM in pixels, at least one
-    sigma: float          # SMOOTHING_SIGMA_UM in pixels
-
-
-def _px(um: float) -> _Px:
-    """The seed spacing and the smoothing sigma in pixels (or planes) of *um* micrometres each: the one conversion the 2-D path,
-    the 3-D footprint's reach, the 3-D smoothing and the run's record all use."""
-    return _Px(max(1, round(SEED_SPACING_UM / um)), SMOOTHING_SIGMA_UM / um)
+        return {"basis": self.basis, "pixel_size_um": self.pixel_size_um,
+                "seed_spacing_um": SEED_SPACING_UM if um else None,
+                "smoothing_sigma_um": SMOOTHING_SIGMA_UM if um else None,
+                "seed_spacing_px": self.seed_spacing_px, "smoothing_sigma_px": self.smoothing_sigma_px}
 
 
 def classical_seeding(pixel_size_um: float | None) -> ClassicalSeeding:
@@ -78,15 +59,8 @@ def classical_seeding(pixel_size_um: float | None) -> ClassicalSeeding:
     number), :data:`PEAK_MIN_DISTANCE_PX` and no smoothing, which is what the segmenter did before it read the pixel size."""
     if pixel_size_um is None or not (math.isfinite(pixel_size_um) and pixel_size_um > 0):
         return ClassicalSeeding(BASIS_PIXELS, None, PEAK_MIN_DISTANCE_PX, 0.0)
-    px = _px(pixel_size_um)
-    return ClassicalSeeding(BASIS_MICROMETRES, float(pixel_size_um), px.spacing, px.sigma)
-
-
-def classical_seeding_3d(scale) -> ClassicalSeeding:
-    """The seeding of a whole-volume run at *scale* (every length known): :func:`classical_seeding` for XY, with the footprint's
-    reach in planes and the smoothing's sigma along Z, the values :func:`segment_classical_3d` uses."""
-    z = _px(scale.z_um)
-    return classical_seeding(scale.x_um)._replace(seed_reach_z_planes=z.spacing, smoothing_sigma_z_px=z.sigma)
+    return ClassicalSeeding(BASIS_MICROMETRES, float(pixel_size_um), max(1, round(SEED_SPACING_UM / pixel_size_um)),
+                            SMOOTHING_SIGMA_UM / pixel_size_um)
 
 
 def _foreground(img: np.ndarray) -> np.ndarray:
@@ -141,7 +115,7 @@ def segment_classical(image: np.ndarray, pixel_size_um: float | None = None) -> 
 
 def _reach(scale) -> tuple[int, int, int]:
     """The footprint's ``(z, y, x)`` semi-axes in voxels: :data:`SEED_SPACING_UM` along each axis, at least one."""
-    return tuple(_px(um).spacing for um in (scale.z_um, scale.y_um, scale.x_um))
+    return tuple(max(1, round(SEED_SPACING_UM / um)) for um in (scale.z_um, scale.y_um, scale.x_um))
 
 
 def peak_footprint(scale) -> np.ndarray:
@@ -191,7 +165,7 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     vol = np.asarray(volume, dtype=np.float32)
     if vol.ndim != 3:
         raise ValueError(f"segment_classical_3d takes a ZYX volume, got shape {vol.shape}")
-    sigma = tuple(_px(um).sigma for um in (scale.z_um, scale.y_um, scale.x_um))
+    sigma = tuple(SMOOTHING_SIGMA_UM / um for um in (scale.z_um, scale.y_um, scale.x_um))
     mask = _foreground(ndi.gaussian_filter(vol, sigma, mode="nearest"))     # smoothed in micrometres, like the 2-D path's
     if not np.any(mask):
         return np.zeros(vol.shape, dtype=np.int32)

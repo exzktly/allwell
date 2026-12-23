@@ -457,26 +457,6 @@ def _blank_is_carried(opts) -> bool:
         return False
 
 
-#: The ``classical_seeding`` block of ``pipeline_info.json`` (``pipeline.classical_segment.ClassicalSeeding.record``), which
-#: ``pipeline.zstack_volume.run_classical_seeding`` sets on the run's namespace. Not a parser option and not in
-#: :data:`KEYED_ON`: it is *derived* (the record's pixel size is in no flag, and the seeding rule is a constant), and it counts
-#: only when the classical segmenter converted its seed spacing and smoothing from micrometres. A run with no pixel size keeps
-#: the 5 pixels it always had and adds nothing, so its digest is the one an earlier build recorded; a run that did convert adds
-#: it to every digest :func:`legacy_settings_digests` offers too, so what an earlier build recorded for the same flags (labels
-#: seeded at 5 pixels) is not accepted as this run's.
-_SEEDING_KEY = "classical_seeding"
-
-
-def _classical_seeding(opts) -> dict | None:
-    """The :data:`_SEEDING_KEY` block of *opts* when it counts (a classical run seeded from micrometres), else ``None``."""
-    try:
-        block = opts.get(_SEEDING_KEY)
-        classical = opts.get("segmentation_method") == "classical_threshold"
-    except AttributeError:
-        return None
-    return block if classical and isinstance(block, dict) and block.get("basis") == "micrometres" else None
-
-
 def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
              as_spelled: bool = False) -> dict[str, str]:
     """What *keys* contribute from *opts*, each as the text that is hashed: the one place the normalisation lives, so
@@ -514,9 +494,6 @@ def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outs
             payload[key] = json.dumps(value, sort_keys=True, default=str)
         except (TypeError, ValueError):
             payload[key] = repr(value)
-    seeding = _classical_seeding(opts)
-    if seeding is not None:
-        payload[_SEEDING_KEY] = json.dumps(seeding, sort_keys=True, default=str)
     return payload
 
 
@@ -542,22 +519,7 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
         return _payload(opts, KEYED_ON, skip_nanowell_outside_mode=True, skip_cellpose_outside_method=True)
 
     before, after = payload(recorded_opts), payload(current_opts)
-    differs = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
-    if "pixel_size_um" in differs:
-        # The flag itself differs (a volume run, whose plan fills it in): it is the whole story, the seeding follows it.
-        differs.discard(_SEEDING_KEY)
-    return sorted(differs)
-
-
-#: What the seeding is called in a "What differs" list: it is derived from the pixel size and no flag names it, so the
-#: sentence says what a person changed (the acquisition record's pixel size appeared, went, or moved) and why it matters.
-SEEDING_DIFFERENCE_PHRASE = "the pixel size (the classical segmenter's seed spacing follows it)"
-
-
-def difference_phrase(key: str) -> str:
-    """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
-    (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding, which has no flag."""
-    return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
+    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
 
 
 def settings_match(recorded: str, current: str) -> bool:

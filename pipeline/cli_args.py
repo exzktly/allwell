@@ -1034,16 +1034,17 @@ def apply_labelfree_preset(args) -> bool:
     return True
 
 
-def run_options_from_argv(argv) -> argparse.Namespace | None:
-    """The parsed options of a run given *argv* (its flags, from the first), normalised the way ``process_microscopy.main``
-    normalises them before it takes the run's settings key, or ``None`` when *argv* cannot be parsed or would be refused.
+def settings_key_from_argv(argv) -> str | None:
+    """The settings key ``process_microscopy.main`` computes for a run given *argv* (its flags, from the first),
+    or ``None`` when *argv* cannot be parsed or would be refused.
 
-    The label-free preset, the nanowell options (which pin the method and the nuclear slot), the Z options, and then what the run
-    derives from its input folder's acquisition record: the volume plan's scale and the classical segmenter's seeding
-    (``pipeline.zstack_volume.derive_run_settings``, read from ``--input_dir``, the caller's own folder). Every caller that asks
-    "was this made under these settings?" without running the pipeline reads its key from these options, so that it is the key
-    the pipeline records and not one over the flags as typed."""
-    import logging
+    The same normalisation, in the same order, so the key matches what the pipeline records beside each well
+    (``pipeline.settings_record``): the label-free preset, then the nanowell options (which pin the method and the
+    nuclear slot). It is what a caller outside the pipeline asks "was this well made under these settings?" with —
+    the remote runner, deciding which wells it need not upload. ``None`` must be read as "cannot tell", never passed
+    on as an empty key, which ``settings_match`` accepts as matching everything.
+    """
+    from util.settings_digest import settings_key_for
 
     def refuse(message: str) -> None:
         raise ValueError(message)
@@ -1055,26 +1056,4 @@ def run_options_from_argv(argv) -> argparse.Namespace | None:
         z_options_from_args(args, refuse)
     except (SystemExit, ValueError):
         return None
-    from pipeline.zstack_volume import derive_run_settings
-
-    quiet = logging.Logger("run_options_from_argv")
-    quiet.addHandler(logging.NullHandler())
-    derive_run_settings(args, args.input_dir, quiet)
-    return args
-
-
-def settings_key_from_argv(argv) -> str | None:
-    """The settings key ``process_microscopy.main`` computes for a run given *argv* (its flags, from the first),
-    or ``None`` when *argv* cannot be parsed or would be refused.
-
-    The same normalisation, in the same order, so the key matches what the pipeline records beside each well
-    (``pipeline.settings_record``): the label-free preset, then the nanowell options (which pin the method and the
-    nuclear slot), the Z options, and the volume plan's scale and the classical seeding read from ``--input_dir``'s acquisition
-    record (:func:`run_options_from_argv`). It is what a caller outside the pipeline asks "was this well made under these settings?" with —
-    the remote runner, deciding which wells it need not upload. ``None`` must be read as "cannot tell", never passed
-    on as an empty key, which ``settings_match`` accepts as matching everything.
-    """
-    from util.settings_digest import settings_key_for
-
-    args = run_options_from_argv(argv)
-    return settings_key_for(vars(args)) or None if args is not None else None
+    return settings_key_for(vars(args)) or None

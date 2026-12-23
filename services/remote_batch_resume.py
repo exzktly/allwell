@@ -571,20 +571,17 @@ def _blank_argv(proc) -> list[str]:
 
 def _settings_stamps(pipeline_argv: list[str]) -> tuple[str, ...]:
     """The settings stamps this run's checkpoint directories may carry — the current digest's and the earlier
-    builds' — derived the way the pipeline derives its settings key (``pipeline.cli_args.run_options_from_argv``), or ``()`` when the argv cannot be parsed."""
+    builds' — derived the way the pipeline derives its settings key, or ``()`` when the argv cannot be parsed."""
     import hashlib
 
-    from pipeline.cli_args import run_options_from_argv
+    from pipeline.cli_args import build_parser
     from util.settings_digest import settings_key_aliases, settings_key_for
 
     try:
         start = next(i for i, a in enumerate(pipeline_argv) if str(a).startswith("--"))
-    except StopIteration:
+        opts = vars(build_parser().parse_known_args([str(a) for a in pipeline_argv[start:]])[0])
+    except (StopIteration, SystemExit, ValueError):
         return ()
-    args = run_options_from_argv(pipeline_argv[start:])
-    if args is None:
-        return ()
-    opts = vars(args)
     return tuple(hashlib.blake2b(k.encode(), digest_size=4).hexdigest()
                  for k in settings_key_aliases(settings_key_for(opts)))
 

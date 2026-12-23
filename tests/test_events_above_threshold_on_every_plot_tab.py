@@ -55,7 +55,7 @@ def test_a_property_combo_that_offers_the_fraction_offers_the_events_too(qapp):
 
     ctx = SimpleNamespace(state=SimpleNamespace(channel=SimpleNamespace(
         label_to_channel_key={}, active_metric="mean_intensity",
-        smfish_channels=set()), dataset=SimpleNamespace(pipeline_info={})))
+        smfish_channels=set())))
     with_counts, without = QComboBox(), QComboBox()
     populate_metric_combo(ctx, with_counts, channel_entry="GFP",
                           include_fraction=True)

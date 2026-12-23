@@ -7,8 +7,6 @@ physical memory in caches for as long as a dataset stayed open.
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -154,39 +152,17 @@ def test_an_armed_release_does_not_keep_the_window_alive(qapp, monkeypatch):
 
 
 def test_an_idle_release_empties_the_image_browsers_kept_edited_stacks_and_counts_their_bytes():
-    """V5a: the edited label stacks (the Cell Browser and Scatter popup fill them too) are emptied by the release itself."""
-    from review.data import volume_mask
+    """V5a: the edited label stacks are the feature's cache, reached through a registered releaser, not an import."""
+    from review.features.image_browser.review_image import volume_view
 
     ctx = _filled_ctx()
     base = ctx.state.dataset.cache.held_bytes + 500 * 8 + 300 * 8 + 10 * 10 * 4
-    volume_mask._EDITED.clear()
-    volume_mask._EDITED[("k",)] = (np.zeros((3, 10, 10), np.int32), (0, 1, 2))
-    volume_mask._EDITED[("j",)] = (np.zeros((2, 10, 10), np.int32), (0, 1))
+    volume_view._EDITED.clear()
+    volume_view._EDITED[("k",)] = (np.zeros((3, 10, 10), np.int32), (0, 1, 2))
+    volume_view._EDITED[("j",)] = (np.zeros((2, 10, 10), np.int32), (0, 1))
     try:
         freed = idle_memory.release_idle_memory(ctx)
-        assert len(volume_mask._EDITED) == 0
+        assert len(volume_view._EDITED) == 0
         assert freed == base + (3 + 2) * 10 * 10 * 4
     finally:
-        volume_mask._EDITED.clear()
-
-
-def test_the_release_empties_the_edited_stacks_though_volume_view_was_never_imported():
-    """V5a round 2: the Cell Browser fills the store without the Segmentation page's module, so nothing may depend on it."""
-    import subprocess
-    import sys
-    code = (
-        "import sys, numpy as np\n"
-        "from review.data import volume_mask\n"
-        "from review.core import idle_memory\n"
-        "assert 'review.features.image_browser.review_image.volume_view' not in sys.modules\n"
-        "volume_mask._EDITED[('k',)] = (np.zeros((3, 10, 10), np.int32), (0, 1, 2))\n"
-        "from types import SimpleNamespace\n"
-        "import tests.test_idle_memory as t\n"
-        "freed = idle_memory.release_idle_memory(t._filled_ctx())\n"
-        "assert len(volume_mask._EDITED) == 0, len(volume_mask._EDITED)\n"
-        "assert freed >= 3 * 10 * 10 * 4\n"
-        "assert 'review.features.image_browser.review_image.volume_view' not in sys.modules\n"
-    )
-    root = Path(__file__).resolve().parents[1]
-    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
-    assert out.returncode == 0, out.stderr[-1500:]
+        volume_view._EDITED.clear()

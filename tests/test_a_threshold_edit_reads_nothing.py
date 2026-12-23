@@ -179,8 +179,7 @@ def test_the_store_is_bounded_by_bytes():
 #: the plain invalidation, or the redraw after it reads every well again.
 _THRESHOLD_ONLY_EDITS = {
     "review/features/home/cell_gating/controller.py": (
-        # ``_on_count_cutoff_change`` is the one handler behind ThreshCountOn's and ThreshSpots3DOn's.
-        "cell_gating_on_threshold_frac_on_change", "_on_count_cutoff_change"),
+        "cell_gating_on_threshold_frac_on_change", "cell_gating_on_threshold_count_on_change"),
     "review/core/plot_toggles.py": ("toggle_sem", "toggle_fov_replicates"),
 }
 

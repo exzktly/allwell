@@ -26,13 +26,6 @@ from util.timepoint import sort_key as tp_sort_key
 from review.data.frame_load import MONTAGE_TOKEN, NUC_SEG_TOKEN, base_channel, binary_variant, norm_token
 from review.data.nanowell_images import is_nanowell_frame
 from review.domain.viewer_state import parse_rc
-from review.domain.z_view import is_volume_block
-
-
-def dataset_is_volume(ctx) -> bool:
-    """Whether the open dataset is a whole-volume run: its ``z`` block says so (:func:`review.domain.z_view.is_volume_block`).
-    Its cells are 3-D objects, so a count of smFISH voxels or spots is of the whole cell and is not a 2-D run's pixel count."""
-    return is_volume_block((getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z"))
 
 
 def channel_options(ctx) -> list[str]:

@@ -1390,28 +1390,12 @@ cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** 
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
 
-**smFISH counts in a whole-volume dataset.** *Apply global threshold* on the smFISH page counts each 3-D cell over all of its planes
-and writes two columns beside each other, because a spot seen on several planes can be counted two ways. `<channel>_smfish_count`
-is the number of **voxels** above the threshold inside the cell, so a spot that shows on three planes adds three. The Property
-list shows it as *smFISH Count (voxels)* (so do the Property lists of the other pages, Batch Export's among them).
-`<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
-voxels of a cell into connected spots (voxels that touch by a face, an edge or a corner are one spot) and counts each spot once;
-a spot that crosses from one cell into the next is cut at the boundary and counts in each cell. Neither number compares with a 2-D
-run's count, which is of pixels on one image, and a plot of either says so in its *Measured on* line. A cell whose image and
-label stacks differ in size is left blank in both columns and counted in the run's closing message, which names that
-reason apart from a missing or unreadable image. *smFISH Spots (3-D)* appears in a Property list only in a whole-volume
-dataset, and greyed for a channel whose files do not yet carry the column; a 2-D dataset's lists do not show it. The smFISH
-page itself still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and
-beside them the frame's two whole-cell totals as the columns will hold them (counted once per threshold, so a redraw that
-changes neither does not count again). A frame that cannot be counted says so in the title, with the reason.
-
 **What a whole-volume run writes as images.** The same `<well>_out.zip` as any run. Its `_labels` image and its
 corrected (`_tophat`) images are **stacks**: one page per plane the run measured, each file recording which plane of the
 input each page is (so a run over a range of planes, or every second plane, says so) and the spacing between its planes in
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
 red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
-the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). A whole-volume run with smFISH channels also writes each
-channel's filtered stack as `_smfish` (one page per plane, the filter chosen by `--smfish_filter_z`), which the smFISH page counts on. The end-of-run default for *Fraction on* is
+the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is
 estimated for a whole-volume run from its stacks read whole: each sampled cell is a 3-D cell's mean over its voxels, the
 number its CSV holds, and the log line says the cells are counted per 3-D cell. Cell Gating's *Auto-threshold* button reads
 such a dataset the same way, so the two give the same default.
@@ -2850,16 +2834,13 @@ their project shows as "—".
 Trackastra on volumes over time (M6), the cost of one nanowell well as volumes (M8), and Cellpose on label-free
 phase crops as volumes (M10). Press **Run**. All-Well sends one small script to the server and starts it the way
 it starts a run, through the server's scheduler command and in the Cellpose environment, so it lands on the kind
-of node a run gets. If the server has a granted node (**Request a node** under the server list), the measurements
-run on that node instead of asking the scheduler for another: they wait their turn if a run is using it, keep it
-from being released while they run, and the status line says "(granted node)". The log shows what the server
-prints, and when it ends each case has one line: whether it ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
+of node a run gets. The log shows what the server prints, and when it ends each case has one line: whether it
+ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
 library refuses is listed with what the library said; that is a result, not a fault. **Copy results** and
 **Save results…** give the whole record as JSON. The first run downloads a public test stack (104 MB) to the
 server's staging folder; where the server cannot download it, rendered stacks are used and each line says so.
 Tick **Quick check** first to see in a minute or two that the launch, the environment and the GPU work; its times
-are not a plate's. Closing the window while it runs cancels the measurements and gives back a node the scheduler
-gave them; a granted node stays yours.
+are not a plate's. Closing the window while it runs cancels the job and gives the node back.
 
 **It only ever deletes All-Well's own run and dataset folders, and only yours.**
 Every deletion is checked twice, once in All-Well and again on the server at the
@@ -4260,14 +4241,6 @@ choice applies once, when the menu closes.
   a real measurement and not missing data. Raise it to N to plot "the fraction
   of cells with more than N spots"; the mean, the fraction-on panel and the
   events panel all follow it.
-
-  A **whole-volume** dataset adds a third column, `ON > (ThreshSpots3DOn, 3-D spot count)`, for the channels whose files
-  carry the 3-D spot count (see *smFISH counts in a whole-volume dataset*), and its count column is headed *voxel count*.
-  The voxels of a cell and the spots they form are different tallies, so each count is cut by **its own** number: the
-  voxel count by ThreshCountOn, the 3-D spot count by ThreshSpots3DOn, whichever the other is set to. ThreshSpots3DOn also
-  starts at **-1**. The Plotting band's *ON threshold* box edits the one that belongs to the selected Property (captioned
-  *ON voxels* for the voxel count of a whole-volume dataset, *ON spots* for the 3-D spot count), and a
-  2-D dataset shows no such column.
 
 Each question has **its own table** directly under it, with a row per
 fluorescence channel and ratio metric. They are kept apart on purpose: the
@@ -8613,7 +8586,7 @@ flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads 
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane.
 
 #### The tracking files
 
@@ -9600,13 +9573,6 @@ actually looks like at the single-cell level.
   best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
   its crop from the same measured image and states it on the first line under the picture, in the same words as
   an image's corner chip, for example "As measured · best-focus plane 4 of 11".
-  On a dataset measured as a whole volume there is no single measured image, so each cell is shown on its own centre plane (the plane its
-  middle sits on, the same plane its focus was measured on): the count line says "Tiles show each cell's centre plane.", a
-  tile's tooltip ends with the plane as `Z:center 6/11`, and the Scatter cell popup's first line reads, for example, "Centre plane 7 of 11 ·
-  measured as a whole volume". The outline is the cell's slice on that plane, and saved mask corrections are followed. A cell
-  with a gap in Z can be centred on a plane it has no pixels on (it occupies planes 3 and 7, so its middle is plane 5). Its tile
-  is still cut where the cell is, from its footprint over all planes, but there is no slice to outline, so no outline is drawn,
-  and the tile's tooltip and the Scatter cell popup both say "This cell has no pixels on its centre plane; outline not drawn."
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

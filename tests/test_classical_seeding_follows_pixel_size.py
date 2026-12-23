@@ -20,8 +20,7 @@ from scipy import ndimage as ndi
 
 from pipeline import classical_segment
 from pipeline.classical_segment import (
-    PEAK_MIN_DISTANCE_PX, SEED_SPACING_UM, SMOOTHING_SIGMA_UM, classical_seeding, classical_seeding_3d, segment_classical,
-    segment_classical_3d)
+    PEAK_MIN_DISTANCE_PX, SEED_SPACING_UM, SMOOTHING_SIGMA_UM, classical_seeding, segment_classical, segment_classical_3d)
 from pipeline.zstack_volume import VolumeScale, segment_volume
 from tests._pipeline_plate import run_main
 from tests.test_zstack_classical3d import _the_base_segment_classical
@@ -92,27 +91,6 @@ def test_the_record_states_the_basis_and_each_value():
         "seed_spacing_px": 5, "smoothing_sigma_px": 0.0}
 
 
-def test_a_volume_runs_record_also_states_the_z_reach_in_planes_and_the_z_sigma():
-    block = classical_seeding_3d(VolumeScale(2.5, PIXEL, PIXEL)).record()
-    assert block == classical_seeding(PIXEL).record() | {"seed_reach_z_planes": 3, "smoothing_sigma_z_px": pytest.approx(0.6 / 2.5)}
-    assert classical_seeding_3d(VolumeScale(0.5, PIXEL, PIXEL)).record()["seed_reach_z_planes"] == 16
-    assert "seed_reach_z_planes" not in classical_seeding(PIXEL).record(), "a plane run has no Z to state"
-
-
-def test_run_classical_seeding_states_the_z_values_for_a_3d_plan_and_xy_only_for_a_linked_one(tmp_path):
-    from argparse import Namespace
-
-    from pipeline.zstack_volume import VolumePlan, run_classical_seeding
-
-    args = Namespace(segmentation_method="classical_threshold", pixel_size_um=PIXEL, z_step_um=None)
-    scale = VolumeScale(2.5, PIXEL, PIXEL)
-    _, three_d = run_classical_seeding(args, tmp_path, VolumePlan("3d", None, scale))
-    assert (three_d["seed_reach_z_planes"], three_d["smoothing_sigma_z_px"]) == (3, pytest.approx(0.24))
-    assert args.classical_seeding == three_d, "the run's namespace, which its settings key reads, carries the same block"
-    _, linked = run_classical_seeding(args, tmp_path, VolumePlan("linked", None, scale))
-    assert "seed_reach_z_planes" not in linked and linked["seed_spacing_px"] == 40
-
-
 # ── the segmenter ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -142,17 +120,8 @@ def test_ordinary_nuclei_at_a_10x_pixel_size_are_still_split_where_they_touch():
 def test_a_volume_is_seeded_in_micrometres_too():
     volume = np.stack([_nuclei()] * 3)
     assert _count(segment_classical_3d(volume, VolumeScale(1.0, PIXEL, PIXEL))) == 2
-
-
-def test_the_volume_is_smoothed_per_axis_in_micrometres_not_isotropically_in_xy_pixels():
-    """Bright square on the even planes of an 8-plane stack, planes 4 um apart, pixels 0.2 um: sigma 0.6 um is 0.15 plane along Z,
-    so the odd planes stay empty, and 3 pixels in XY (the square's edge widens from 144 to 184 pixels). Smoothing every axis by
-    the XY pixels' 3 would spread the square over all eight planes (measured: 208, 184, 172 ... 32 pixels, one object)."""
-    volume = np.zeros((8, 24, 24), np.float32)
-    volume[::2, 6:18, 6:18] = 100
-    labels = segment_classical_3d(volume, VolumeScale(4.0, 0.2, 0.2))
-    assert [int((labels[z] > 0).sum()) for z in range(8)] == [184, 0, 184, 0, 184, 0, 184, 0]
-    assert _count(labels) == 4, "four bright planes 4 um apart are four objects"
+    sigma_ruled_out = np.stack([ndi.gaussian_filter(p.astype(np.float32), 0) for p in volume])
+    assert _count(segment_classical_3d(sigma_ruled_out, VolumeScale(1.0, PIXEL, PIXEL))) == 2
 
 
 def test_the_linked_path_hands_the_plane_segmenter_the_pixel_size():
@@ -225,76 +194,3 @@ def test_the_seeds_are_the_maxima_of_the_whole_footprint(scale):
     want = ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]
     assert want.max() > 3, "the fixture has several seeds"
     assert np.array_equal(classical_segment._seeds(distance, mask, scale), want)
-
-
-# ── reuse: the record's pixel size is part of what a run is ───────────────────────────────────────────────────────────
-
-
-def test_an_incremental_run_after_the_record_appeared_is_refused_and_adds_no_rows(tmp_path, monkeypatch, capsys):
-    """The probe: a classical run on a plate with no acquisition record (5 pixel seeding, 27 rows), then the record is written
-    (0.202 um) and the run repeated with --incremental. The second run would seed in micrometres and add 2-row wells beside the
-    27, under a sidecar that says micrometres; it is refused (exit 2) with the existing mixed-settings sentence, and the folder
-    is as the first run left it."""
-    plate = _plate(tmp_path, None)
-    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
-    csv = plate / "out" / "measurements_C01.csv.gz"
-    first = csv.read_bytes()
-    assert len(pd.read_csv(csv)) == 27
-    write_record(plate, _record(step=1.0, pixel=PIXEL, planes=1))
-    capsys.readouterr()
-    assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 2
-    err = " ".join(capsys.readouterr().err.split())
-    assert "Fill in what's missing cannot add to C01: it was measured with other settings" in err
-    assert "What differs: the pixel size (the classical segmenter's seed spacing follows it)." in err
-    assert csv.read_bytes() == first
-    info = json.loads((plate / "out" / "pipeline_info.json").read_text())
-    assert info["classical_seeding"]["basis"] == "pixels", "the sidecar still describes the 27 rows"
-
-
-def test_forcing_the_well_after_the_record_appeared_measures_it_again_in_micrometres(tmp_path, monkeypatch):
-    plate = _plate(tmp_path, None)
-    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
-    write_record(plate, _record(step=1.0, pixel=PIXEL, planes=1))
-    assert run_main(monkeypatch, plate, extra=(*_RUN, "--force_wells", "C01"), stand_in_overlay=False) == 0
-    assert len(pd.read_csv(plate / "out" / "measurements_C01.csv.gz")) == 2
-    assert json.loads((plate / "out" / "pipeline_info.json").read_text())["classical_seeding"]["basis"] == "micrometres"
-
-
-def test_a_run_with_the_same_record_fills_in_as_before(tmp_path, monkeypatch):
-    plate = _plate(tmp_path, _record(step=1.0, pixel=PIXEL, planes=1))
-    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
-    assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 0
-    assert len(pd.read_csv(plate / "out" / "measurements_C01.csv.gz")) == 2
-
-
-def _opts(seeding=None, method="classical_threshold"):
-    return {"segmentation_method": method, "nuclear_token": "DAPI", **({"classical_seeding": seeding} if seeding else {})}
-
-
-def test_the_settings_key_names_the_seeding_and_does_not_alias_what_an_earlier_build_recorded():
-    from util.settings_digest import legacy_settings_digests, settings_digest, settings_key_aliases, settings_key_for
-
-    micrometres = classical_seeding(PIXEL).record()
-    bare = _opts()
-    with_seeding = _opts(micrometres)
-    assert settings_digest(with_seeding) != settings_digest(bare)
-    # What a build that did not read the pixel size recorded for these flags is not accepted as this run's, current or legacy:
-    assert settings_digest(bare) not in settings_key_aliases(settings_key_for(with_seeding))
-    assert all(d not in legacy_settings_digests(bare) for d in settings_key_aliases(settings_key_for(with_seeding)))
-    # A different pixel size, or a different rule, is another run:
-    assert settings_digest(_opts(classical_seeding(0.325).record())) != settings_digest(with_seeding)
-    assert settings_digest(_opts({**micrometres, "seed_spacing_um": 6.0})) != settings_digest(with_seeding)
-
-
-def test_a_run_that_kept_five_pixels_has_the_key_an_earlier_build_recorded():
-    from util.settings_digest import settings_digest, settings_key_for
-
-    assert settings_digest(_opts(classical_seeding(None).record())) == settings_digest(_opts())
-    assert settings_key_for(_opts(classical_seeding(None).record())) == settings_key_for(_opts())
-
-
-def test_another_engine_ignores_the_seeding_block():
-    from util.settings_digest import settings_digest
-
-    assert settings_digest(_opts(classical_seeding(PIXEL).record(), method="stardist_nuclei")) == settings_digest(
-        _opts(method="stardist_nuclei"))

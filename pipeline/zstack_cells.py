@@ -64,43 +64,32 @@ def footprint_union(labels: np.ndarray) -> np.ndarray:
     return (np.asarray(labels) > 0).any(axis=0)
 
 
-def _voxels_of(labels: np.ndarray, ids: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """``(z, y, x, row)`` of every voxel of *labels* that belongs to one of *ids* (sorted, as ``np.unique`` gives), ``row`` being
-    the voxel's index into *ids*. The one place that maps voxels to rows: a label that is not in *ids* belongs to no row, because
-    without the membership test a subset of the stack's labels sends the others past the last row (or onto a neighbour's) and
-    the per-cell numbers are wrong or the call raises."""
-    z, y, x = np.nonzero(labels)
-    found = labels[z, y, x]
-    row = np.searchsorted(ids, found)
-    ours = (row < len(ids)) & (ids[np.minimum(row, len(ids) - 1)] == found)
-    return z[ours], y[ours], x[ours], row[ours]
-
-
 def cell_centroids_3d(labels: np.ndarray, ids: np.ndarray) -> np.ndarray:
-    """``(len(ids), 3)`` float64: each cell's voxel-mean ``(z, y, x)``, row ``i`` for ``ids[i]`` (*ids* sorted, as ``np.unique``
-    gives; the other cells of *labels* are left out, and an id with no voxel is NaN). ``z`` is on the measured axis."""
+    """``(len(ids), 3)`` float64: each cell's voxel-mean ``(z, y, x)``, row ``i`` for ``ids[i]`` (*ids* sorted, every label
+    of *labels* but 0, as ``np.unique`` gives). ``z`` is on the measured axis."""
     ids = np.asarray(ids)
     out = np.full((len(ids), 3), np.nan)
     if len(ids) == 0:
         return out
-    z, y, x, row = _voxels_of(labels, ids)
-    counts = np.bincount(row, minlength=len(ids))
+    z, y, x = np.nonzero(labels)
+    index = np.searchsorted(ids, labels[z, y, x])
+    counts = np.bincount(index, minlength=len(ids))
     for axis, coordinate in enumerate((z, y, x)):
-        out[:, axis] = np.bincount(row, weights=coordinate, minlength=len(ids)) / np.maximum(counts, 1)
-    out[counts == 0] = np.nan                # no voxel is no position, not position 0
+        out[:, axis] = np.bincount(index, weights=coordinate, minlength=len(ids)) / np.maximum(counts, 1)
     return out
 
 
 def z_extents(labels: np.ndarray, ids: np.ndarray) -> np.ndarray:
     """How many measured planes each of *ids* occupies: planes holding at least one of its voxels, which is not the span
-    between its first and last plane when a cell has a gap. An id with no voxel occupies 0 planes."""
+    between its first and last plane when a cell has a gap."""
     ids = np.asarray(ids)
     counts = np.zeros(len(ids), dtype=np.int64)
     if len(ids) == 0:
         return counts
-    z, _y, _x, row = _voxels_of(labels, ids)
-    pairs = np.unique(row.astype(np.int64) * max(len(labels), 1) + z)         # one entry per (cell, plane) it occupies
-    return np.bincount(pairs // max(len(labels), 1), minlength=len(ids)).astype(np.int64)
+    for plane in labels:
+        present = np.unique(plane)
+        counts[np.searchsorted(ids, present[present != 0])] += 1
+    return counts
 
 
 def measured_centre_plane(z_mean: float) -> int:
@@ -110,23 +99,13 @@ def measured_centre_plane(z_mean: float) -> int:
 
 
 def cell_centre_plane(labels_stack: np.ndarray, label: int, plane_indices: Sequence[int]) -> int:
-    """The plane cell *label* is centred on: its voxel-mean Z on the measured axis (:func:`measured_centre_plane`) mapped through
-    *plane_indices*, the number each measured plane goes by (the acquisition plane index the stacks a run writes are tagged with,
-    or a stored page when that is what the caller passes). The one rule Review's tiles and the per-cell focus of a volume run
-    share."""
+    """The stored page of cell *label*'s centre plane: its voxel-mean Z on the measured axis (:func:`measured_centre_plane`)
+    mapped through *plane_indices* (the page of each measured plane). The one rule Review's tiles and the per-cell focus of
+    a volume run share."""
     z_mean = float(cell_centroids_3d(labels_stack, np.array([label]))[0, 0])
     if np.isnan(z_mean):
         raise ValueError(f"Label {label} is not in this stack.")
     return int(plane_indices[measured_centre_plane(z_mean)])
-
-
-def cell_centre_planes(labels_stack: np.ndarray, plane_indices: Sequence[int]) -> dict[int, int]:
-    """:func:`cell_centre_plane` of **every** cell of *labels_stack*, ``{label: plane}``, from one pass over the voxels. A caller
-    that asks about many cells of one field (a page of tiles) takes this, since the per-cell function reads the whole stack
-    each call."""
-    ids = np.unique(labels_stack[labels_stack > 0])        # the labelled voxels only: sorting every voxel of the stack takes seconds
-    z_means = cell_centroids_3d(labels_stack, ids)[:, 0]
-    return {int(i): int(plane_indices[measured_centre_plane(float(z))]) for i, z in zip(ids, z_means)}
 
 
 def acquisition_position(labels: np.ndarray, ids: np.ndarray, indices: Sequence[int]) -> np.ndarray:
@@ -141,9 +120,8 @@ def acquisition_position(labels: np.ndarray, ids: np.ndarray, indices: Sequence[
     out = np.full(len(ids), np.nan)
     if len(ids) == 0:
         return out
-    z, _y, _x, row = _voxels_of(labels, ids)
-    counts = np.bincount(row, minlength=len(ids))
+    z, y, x = np.nonzero(labels)
+    index = np.searchsorted(ids, labels[z, y, x])
+    counts = np.bincount(index, minlength=len(ids))
     acquired = np.asarray(indices, dtype=np.float64)[z]
-    out = np.bincount(row, weights=acquired, minlength=len(ids)) / np.maximum(counts, 1)
-    out[counts == 0] = np.nan                # an id with no voxel has no position, not index 0
-    return out
+    return np.bincount(index, weights=acquired, minlength=len(ids)) / np.maximum(counts, 1)

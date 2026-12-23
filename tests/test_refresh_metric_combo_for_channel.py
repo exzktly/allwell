@@ -25,7 +25,6 @@ from review.core.channel_state_controller import (
 class _FakeCombo:
     def __init__(self) -> None:
         self.items: list[str] = []
-        self.data: list[str] = []
         self._cur = ""
 
     def currentText(self) -> str:
@@ -36,21 +35,12 @@ class _FakeCombo:
 
     def clear(self) -> None:
         self.items = []
-        self.data = []
 
-    def addItem(self, t, data=None) -> None:
+    def addItem(self, t) -> None:
         self.items.append(t)
-        self.data.append(data if data is not None else t)
-
-    def currentData(self):
-        return self.data[self.items.index(self._cur)] if self._cur in self.items else None
-
-    def findData(self, d) -> int:
-        return self.data.index(d) if d in self.data else -1
 
     def addItems(self, ts) -> None:
         self.items.extend(ts)
-        self.data.extend(ts)
 
     def setEnabled(self, _b) -> None:
         pass
@@ -79,7 +69,6 @@ class _Chan:
 
 class _State:
     channel = _Chan()
-    dataset = SimpleNamespace(pipeline_info={})  # a 2-D dataset: no ``z`` block
 
 
 def _make_ctx():

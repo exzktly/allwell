@@ -6,8 +6,7 @@ saved-plot note, never on the canvas.
 
 from __future__ import annotations
 
-from review.data.metric_labels import volume_metric_note
-from review.domain.z_view import is_volume_block, measured_on_sentence
+from review.domain.z_view import measured_on_sentence
 
 
 #: The leaves whose wells are not :func:`review.data.data_loading.plot_group_well_lists`'s: the plate heat map colours every
@@ -38,15 +37,9 @@ def measured_on_line(ctx, wells=None) -> str:
 
     *wells* is the wells the figure draws (:func:`figure_wells`): a dataset mixing wells an earlier version measured at page 0
     with re-run wells adds ``; 1 well on plane 1 (earlier version)`` only when the figure includes such a well. ``None`` counts
-    every well of the dataset.
-
-    In a whole-volume dataset, when the active Property is one of the smFISH counts, the line ends with the sentence that says
-    what that count is (:func:`review.data.metric_labels.volume_metric_note`), so a plot of voxels or of 3-D spots is never
-    read as a 2-D pixel count."""
+    every well of the dataset."""
     dataset = ctx.state.dataset
     z = (getattr(dataset, "pipeline_info", None) or {}).get("z")
     acquisition = getattr(dataset, "acquisition_record", None)
     counted = dict(getattr(dataset, "well_paths", None) or {}) if wells is None else {str(w): None for w in wells}
-    line = measured_on_sentence(z if isinstance(z, dict) else None, acquisition, wells=counted)
-    note = volume_metric_note(getattr(getattr(ctx.state, "channel", None), "active_metric", ""), volume=is_volume_block(z))
-    return f"{line} {note}" if line and note else line
+    return measured_on_sentence(z if isinstance(z, dict) else None, acquisition, wells=counted)

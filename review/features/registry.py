@@ -679,13 +679,6 @@ def _svc_cell_gating_load_threshold_count_on():
     return cell_gating_load_threshold_count_on
 
 
-def _svc_cell_gating_load_threshold_spots3d_on():
-    from review.features.home.cell_gating.controller import (
-        cell_gating_load_threshold_spots3d_on,
-    )
-    return cell_gating_load_threshold_spots3d_on
-
-
 def _svc_cell_gating_load_threshold_frac_on():
     from review.features.home.cell_gating.controller import (
         cell_gating_load_threshold_frac_on,
@@ -731,13 +724,6 @@ def _svc_cell_gating_threshold_count_on_changed():
         cell_gating_on_threshold_count_on_change,
     )
     return cell_gating_on_threshold_count_on_change
-
-
-def _svc_cell_gating_threshold_spots3d_on_changed():
-    from review.features.home.cell_gating.controller import (
-        cell_gating_on_threshold_spots3d_on_change,
-    )
-    return cell_gating_on_threshold_spots3d_on_change
 
 
 def _svc_cell_gating_threshold_frac_on_changed():
@@ -1573,8 +1559,6 @@ def _features() -> list[FeatureDescriptor]:
                               "cell_gating.show": _svc_cell_gating_show,
                               "cell_gating.threshold_count_on_changed":
                                   _svc_cell_gating_threshold_count_on_changed,
-                              "cell_gating.threshold_spots3d_on_changed":
-                                  _svc_cell_gating_threshold_spots3d_on_changed,
                               "cell_gating.threshold_frac_on_changed":
                                   _svc_cell_gating_threshold_frac_on_changed,
                               "cell_gating.load_cell_areas":
@@ -1584,8 +1568,6 @@ def _features() -> list[FeatureDescriptor]:
                                   "cell_gating_read_owed_cell_areas"),
                               "cell_gating.load_threshold_count_on":
                                   _svc_cell_gating_load_threshold_count_on,
-                              "cell_gating.load_threshold_spots3d_on":
-                                  _svc_cell_gating_load_threshold_spots3d_on,
                               "cell_gating.load_threshold_frac_on":
                                   _svc_cell_gating_load_threshold_frac_on,
                               "cell_gating.build_subtab":

@@ -42,7 +42,6 @@ from review.features.tracking import strip_compute
 
 #: What a measurement that was not made reads, wherever it is shown. Never ``0``: zero is a measurement.
 NOT_MEASURED = "not measured"
-READING_VALUE = "reading…"                  # a pair's area while the cell's row is held back until a landing
 #: The title of the section the per-channel statistics are kept folded in.
 MORE_TITLE = "Per-channel statistics"
 YES, NO = "yes", "no"
@@ -442,7 +441,7 @@ def build_cell(
     elif rows.error:
         notes.append(f"The measurements could not be read: {rows.error}")
     elif row is None:
-        notes.append(READING if reading else NO_ROW)
+        notes.append(NO_ROW)
     notes.extend(dict.fromkeys(m.reason for m in (*shown, *folded) if m.reason))
     edited = bool(links is not None and len(links) and "track_edited" in links.columns and track_id is not None
                   and links[(links["fov"].astype(str) == str(fov)) & (links["track_id"] == track_id)]["track_edited"].any())
@@ -569,15 +568,12 @@ def build_pair(
     tracks: Mapping[tuple[str, int], int],
     rows: FrameRows | None,
     merged_pixels: int,
-    *,
-    reading: bool = False,
 ) -> PairState:
     """The state for cells *labels* picked for *mode* (Swap or Merge) on *timepoint*.
 
     Each column's area is the effective row's ``area_px`` (:data:`NOT_MEASURED` when the row has none, never ``0``). A Swap's
     parents are read from the effective links and exchanged (``tc.plan_swap``); a Merge's merged area is the pixel count of the
-    cells together, *merged_pixels*, which is what the merged cell will measure. With *reading*, a cell whose row is held back
-    until a landing shows :data:`READING_VALUE` rather than :data:`NOT_MEASURED`.
+    cells together, *merged_pixels*, which is what the merged cell will measure.
     """
     cells = [(fov, timepoint, int(v)) for v in labels]
     parents = [strip_compute.parent_of(links, fov, timepoint, v) for v in labels]
@@ -594,7 +590,7 @@ def build_pair(
     for k, label in enumerate(labels):
         row = None if rows is None else rows.rows.get(int(label))
         area = as_number(None if row is None else row.get(AREA))
-        shown = (READING_VALUE if reading and row is None else NOT_MEASURED) if area is None else format_number(area, WHOLE)
+        shown = NOT_MEASURED if area is None else format_number(area, WHOLE)
         columns.append(PairColumn(
             label=int(label), track_id=tracks.get((str(timepoint), int(label))), link_state=link_states.get(int(label), states.NEITHER),
             area=shown, parent_now=_parent_words(parents[k]),

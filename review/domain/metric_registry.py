@@ -55,7 +55,6 @@ METRICS: tuple[MetricDef, ...] = (
     MetricDef("min_intensity",   "Min Intensity",   "intensity", False),
     MetricDef("std_intensity",   "Std Intensity",   "intensity", False),
     MetricDef("smfish_count",    "smFISH Count",    "count",     True),
-    MetricDef("smfish_spots3d",  "smFISH Spots (3-D)", "count",  True),
 )
 
 METRIC_BY_KEY: dict[str, MetricDef] = {m.key: m for m in METRICS}
@@ -202,55 +201,13 @@ def cutoff_kind_for_column(col: str) -> str:
     from review.domain.observation import is_nanowell_cell_column
     if is_nanowell_cell_column(col):
         return CUTOFF_NONE              # a nanowell metric has no ON cutoff
-    if count_metric_of_column(col):
-        return CUTOFF_COUNT
+    for m in METRICS:
+        if m.kind == "count" and col.endswith(f"_{m.key}"):
+            return CUTOFF_COUNT
     from pipeline.shape_features import is_shape_column
     if is_shape_column(col):
         return CUTOFF_NONE
     return CUTOFF_INTENSITY
-
-
-#: The metrics that exist only where a dataset's CSVs carry their column, each with the ``ChannelState`` attribute that
-#: lists the channels that do. Every other metric is offered for every channel. ``smfish_spots3d`` is written only for a
-#: whole-volume run (``review.features.smfish.worker``), so a 2-D dataset never offers it.
-COLUMN_METRIC_CHANNELS: dict[str, str] = {
-    "smfish_count": "smfish_channels",
-    "smfish_spots3d": "smfish_spots3d_channels",
-}
-
-
-def count_metric_of_column(col: str) -> str:
-    """The count metric whose column *col* is (``smfish_count`` or ``smfish_spots3d``), ``""`` for any other column.
-
-    Each count metric is judged against its own cutoff (the voxel count's ThreshCountOn and the 3-D spot count's
-    ThreshSpots3DOn): a cell's voxels and the spots they form are tallies of different things, so neither number is the
-    other's threshold. :func:`cutoff_kind_for_column` answers *what kind* of cutoff (:data:`CUTOFF_COUNT` for both); this
-    answers *which*."""
-    if not isinstance(col, str):
-        return ""
-    return next((m.key for m in METRICS if m.kind == "count" and col.endswith(f"_{m.key}")), "")
-
-
-#: The metrics only a whole-volume run writes. A Property list leaves them out of any other dataset (they are not greyed:
-#: nothing in a 2-D dataset could make them available).
-VOLUME_ONLY_METRICS = frozenset({"smfish_spots3d"})
-
-
-def metric_column_exists_here(metric_key: str, volume: bool) -> bool:
-    """Whether a dataset (a whole-volume one when *volume*) can carry *metric_key*'s column at all: a metric only a
-    whole-volume run writes (:data:`VOLUME_ONLY_METRICS`) has none in any other. The one rule the Property lists, the Cell
-    Gating table's headers and cells and the rebuild's dead-edit sweep ask."""
-    return volume or metric_key not in VOLUME_ONLY_METRICS
-
-
-def channel_supports_metric(metric_key: str, channel_entry: str, channel_state) -> bool:
-    """True when *metric_key* can be drawn for *channel_entry*: always for a metric that is not in
-    :data:`COLUMN_METRIC_CHANNELS`, else only when the dataset carries that metric's column for the channel (case-folded as
-    :func:`channel_supports_smfish` does). *channel_state* is ``ctx.state.channel``."""
-    attribute = COLUMN_METRIC_CHANNELS.get(metric_key)
-    if attribute is None:
-        return True
-    return channel_supports_smfish(channel_entry, getattr(channel_state, attribute, ()))
 
 
 def channel_supports_smfish(channel_entry: str, smfish_channels) -> bool:

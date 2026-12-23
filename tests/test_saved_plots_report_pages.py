@@ -52,7 +52,7 @@ def _report(tmp_path, records, pictures, **how):
                                      vector_path_for=lambda r: (pictures.get(r.id) or (None, None))[1], **how)
     pages = read_pdf(out)
     assert len(pages) == built.pages and all(page.holds_everything() for page in pages)
-    assert all(y + h <= page.height - MARGIN + 1 for page in pages for _x, y, _w, h in page.pictures)
+    assert all(y >= MARGIN - 1 for page in pages for _x, y, _w, _h in page.pictures), "past the bottom margin"
     return built, pages
 
 

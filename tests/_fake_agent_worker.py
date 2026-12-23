@@ -115,6 +115,9 @@ def main() -> None:
             result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),
                                  "output_is_really": str((folder / "out").resolve())}
             result["after_job"] = request.params.after_job
+        if request.method == "inspect_input" and (Path(request.params.path) / "in").is_dir():
+            folder = Path(request.params.path)
+            result["dataset"] = {"input": str(folder / "in"), "output": str(folder / "out")}
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id

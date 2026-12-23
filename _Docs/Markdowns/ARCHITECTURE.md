@@ -1829,6 +1829,7 @@ allwell/
 │   ├── jobs.py                 ← long work as a process of its own that outlives the worker: start, status, stop,
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
+│   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
@@ -1841,6 +1842,7 @@ allwell/
 │   ├── form.py                 ← form builders + _collect_run_options
 │   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
 │   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
+│   ├── agent_inspect.py        ← a folder of raw images told to an AI agent, and what `agent_run` reads of one (§6c)
 │   ├── form_chrome.py          ← form chrome (sections, rows, entries, ⓘ markers)
 │   ├── domain/                 ← the pane's Qt-free half: nothing here imports PySide6,
 │   │   │                          so it is testable without building a window
@@ -27417,7 +27419,42 @@ and not guessed, an id that is a digest, everything worked out again at the star
   its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
   and other wells than planned are refused.
 
-**Tests.** `test_agent_run.py` runs the real pipeline on this computer, `test_agent_run_remote.py` on the stand-in Slurm
+### Looking at a folder (`validate_dataset`, `run_errors`, `inspect_input`)
+
+Three questions about a folder that need no dataset open. None writes, so none leaves the completeness record Validate's
+page does, and none builds the window. Each answer says what it did not look at, and its lists are cut with the count of
+what was left out. Text that comes from files, such as an exception's message, is named under `quoted` as data.
+
+- **`validate_dataset` (`datasets/validate/agent_validate.py`)** is `validate_compute.build_report` with a verdict. It is
+  `complete` only when every expected field and timepoint was measured; `not_known` when nothing was expected, or a well has no
+  images here to judge it by; `complete_with_errors` when all was measured and a finding of severity error stands. Images of a
+  result without a readable table count as unmeasured, unless the run recorded that the well holds no cells. Findings are
+  grouped by severity and code, each with its wells and `WHAT_TO_DO`'s advice, which names a page of the window;
+  `tests/test_agent_validate.py` reads the codes from the scan's source and holds that table to them.
+- **`run_errors` (`agent/run_errors.py`)** groups the records in `out/errors` by cause: the same exception, raised in the
+  same line, with the same words once names and numbers are taken out. Every entry says which run it `belongs_to`. The last
+  run is the one of the completeness record's `run_check`, or of the run journal when that was opened later, which is so
+  after a run that was killed or never got going. A record is that run's when it was written after its start or carries the
+  run id of one that was; the header's own time counts, not the file's. A note a download left belongs to no run, a record its well's
+  later whole result has answered is `resolved` (`error_records.current_records`, given `completeness.whole_since`, as the
+  triage list does), and where no run's start is known the answer is `not known`. No errors folder, an empty one and one that
+  cannot be read are three answers. `wells_not_whole` lists the completeness record's short wells, the ones without an
+  error record first, and `wells_the_app_recorded` those the journal calls failed or not brought back. The dataset's folder,
+  a host's folders, home folders and the way to program files are shortened, and `quoted` says which.
+- **`inspect_input` (`analyze/agent_inspect.py`)** is the Analyze page's readout of an input folder
+  (`plan_input_layout`, `read_names`, `probe_z_stacks`) with the names behind it. `agent_run` takes `image_of`,
+  `pixel_size_um` and `tiles_need_describing` from here, so a plan and an inspection read one folder alike. `irregular` names
+  each unevenness with its wells: a missing channel or timepoint, another number of fields, single images missing, names
+  that do not fit, images of another well, archives that cannot be opened, stacks of different depth, a record that
+  disagrees. `can_be_analysed` and `problem` are what `plan_run` would say of the folder itself, and `way_on` names the tool that takes it further:
+  `plan_conversion` for CZI files, none where the person must convert it in the window. Names do not show whether a plate
+  has nanowells, so that is `yes` only when results made as one are beside it.
+
+`server.py` withholds `inspect_input`'s answer when the images or the results it is about lie outside the allowed folders
+(`within_the_allowed`), as it does a run's plan.
+
+**Tests.** `test_agent_run_errors.py` starts with the real worker and a real run in which one well fails;
+`test_agent_validate.py` and `test_agent_inspect.py` are beside it in the fast lane. `test_agent_run.py` runs the real pipeline on this computer, `test_agent_run_remote.py` on the stand-in Slurm
 cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendered nanowell plate (nanowell lane).
 `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
 `test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job

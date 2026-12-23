@@ -16,7 +16,7 @@ as its code. Section 4 specifies each row under the same id.
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
-| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | doing | |
+| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | done | |
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
 | AG4 | Draw the six plots, answering with what was drawn | AG0 | done | `tests/test_agent_draw_params.py`, `test_agent_draw_plot_app.py` (slow); a starting cutoff is the app's, not the dataset's (`_cutoffs.py`), and AG5 takes the same rule at its merge |
 | AG5 | Compare groups with a named test | AG0 | done | `tests/test_agent_compare.py`, `test_agent_compare_app.py` (slow) |
@@ -45,6 +45,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | todo | ruling R9 |
 | AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | todo | ruling R9 |
 | AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
+| AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | todo | found by AG2, the first reproduced there |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

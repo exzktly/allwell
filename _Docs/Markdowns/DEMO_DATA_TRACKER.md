@@ -323,6 +323,7 @@ All four controls open the same page, so the app has one picker and one set of s
 
 | State | Chip | Line 4 |
 | S9 | Worm-embryo sample | Replace it: the D7 measurement found no countable nuclei (one object per timepoint, the polar body). A replacement with countable nuclei is found and measured first (row D11). |
+| S10 | Replacement sample | BBBC050 (mouse embryos, H2B-mCherry, CC BY 3.0, about 128 MB, per-nucleus ground truth), test embryos Emb1–4, chosen by the user over cells3d, BBBC032, BBBC024 and BBBC046 (research in D0 findings). |
 |---|---|---|
 | Not downloaded | "Not downloaded" | Download and analyze · Download only |
 | Downloading | "Downloading" | Progress bar "42 of 108.6 MB" · **Cancel** |

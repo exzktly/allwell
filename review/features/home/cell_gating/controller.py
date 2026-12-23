@@ -1280,7 +1280,6 @@ class _AutoThresholdWorker(QThread):
         try:
             from review.data.auto_threshold import compute_auto_thresholds
             from review.data.mask_source import edit_frame_mask
-            from review.data.dataset_dims import source_planes
             ctx = self._ctx
             result = compute_auto_thresholds(
                 self._out_dir,
@@ -1296,8 +1295,6 @@ class _AutoThresholdWorker(QThread):
                 # The cells sampled are the edited ones (tracker row M6). Reads files and the
                 # dataset's plain fields only, never a widget, so it is safe on this thread.
                 mask_edit=lambda well, fov, tp, labels: edit_frame_mask(ctx, well, fov, tp, labels),
-                # The planes the dataset's files hold, which name the pages of an input frame with no record of its own.
-                kept=source_planes(ctx)[0],
             )
 
         except Exception as exc:

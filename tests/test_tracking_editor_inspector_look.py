@@ -71,7 +71,6 @@ def _assert_properties_grid(grid: QGridLayout, properties: QGridLayout) -> None:
 
 
 def test_the_column_is_drawn_on_the_docked_panels_ground_with_its_hairline_on_the_edge_facing_the_strip(qtbot, qapp):
-    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     try:
         inspector = view.CellInspector(open_=True)
@@ -85,7 +84,7 @@ def test_the_column_is_drawn_on_the_docked_panels_ground_with_its_hairline_on_th
         assert ground == theme.Colors.rail.upper() != theme.Colors.canvas.upper()
         assert edge == theme.Colors.border_subtle.upper()
     finally:
-        qapp.setStyleSheet(before)
+        qapp.setStyleSheet("")
 
 
 # ── the header ──────────────────────────────────────────────────────────────────────────────────────────────

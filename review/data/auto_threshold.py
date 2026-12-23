@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 
 import numpy as np
 
@@ -53,8 +53,7 @@ from pipeline.auto_threshold import (
     sample_cell_and_bg as _sample_cell_and_bg,
 )
 from pipeline.io import ColourImageError
-from pipeline.zstack import read_plane_indices
-from pipeline.zstack_record import outputs_are_stacks, recorded_plane_kept
+from pipeline.zstack_record import outputs_are_stacks
 from pipeline.threshold_optimize import round_stored_threshold
 from core.safe import swallowed
 from review.data.frame_load import phase_channel
@@ -75,15 +74,12 @@ _threshold_otsu = None
 class _RefBytes:
     """The one member an ``ImgRef`` names, as the ``read(name)`` source :func:`pipeline.auto_threshold.read_sample_frame` reads."""
 
-    def __init__(self, ref, data: bytes | None = None):
+    def __init__(self, ref):
         self._ref = ref
-        self._data = data
 
     def read(self, _name: str) -> bytes:
         from review.data.image_discovery import read_member_bytes
 
-        if self._data is not None:
-            return self._data
         ref = self._ref
         if ref.disk_path is not None:
             return Path(ref.disk_path).read_bytes()
@@ -93,20 +89,18 @@ class _RefBytes:
         return data
 
 
-def _open_image_at(ref, *, volume: bool = False, plane_indices=None, kept=None, data: bytes | None = None) -> np.ndarray | None:
+def _open_image_at(ref, *, volume: bool = False, plane_indices=None) -> np.ndarray | None:
     """Open an ``ImgRef`` (disk or zip member) as the array the pipeline's pass samples: through
     :func:`pipeline.auto_threshold.read_sample_frame`, the one rule both share.
 
     Without *volume* that is the one plane the pipeline measures (a stack's first page, a grey image exported as RGB; a colour
     image whose planes differ is unreadable here, as it is for the pipeline). With *volume* (a whole-volume run's stacks) the
-    member is read whole, cut to *plane_indices* when given (the label stack's planes, for a raw input frame), its pages named
-    by the member's own record or else *kept* (the dataset's kept planes, ``dataset_dims.source_planes``). *data* is the
-    member's bytes when the caller has already read them."""
+    member is read whole, cut to *plane_indices* when given (the label stack's planes, for a raw input frame)."""
     if ref is None:
         return None
     try:
-        return read_sample_frame(_RefBytes(ref, data), str(getattr(ref, "name", "") or ""), volume=volume,
-                                 plane_indices=plane_indices, kept=kept)
+        return read_sample_frame(_RefBytes(ref), str(getattr(ref, "name", "") or ""), volume=volume,
+                                 plane_indices=plane_indices)
     except ColourImageError as exc:
         logger.debug("auto_threshold: %r is a color image: %s", ref, exc)
     except Exception as exc:
@@ -119,23 +113,18 @@ def _is_raw_frame(ref) -> bool:
     return not Path(str(ref.name)).stem.endswith("_tophat")
 
 
-def _open_pair(mask_ref, fluor_ref, volume: bool, kept=None) -> tuple[np.ndarray | None, np.ndarray | None]:
+def _label_planes(mask_ref) -> list[int] | None:
+    """The acquisition planes the run's ``_labels`` stack at *mask_ref* holds, which an input frame is cut to."""
+    from review.data.image_discovery import imgref_plane_indices
+
+    return imgref_plane_indices(mask_ref)
+
+
+def _open_pair(mask_ref, fluor_ref, volume: bool) -> tuple[np.ndarray | None, np.ndarray | None]:
     """A mask and its fluorescence image as the pass samples them. In a whole-volume run an input frame (not an archived
-    ``_tophat``) is cut to the planes the mask stack holds (its own record, ``pipeline.zstack.read_plane_indices``); the mask
-    member is read once, for those planes and for its own pixels, as the pipeline's pass does."""
-    mask_raw = None
-    planes = None
-    if volume and mask_ref is not None and _is_raw_frame(fluor_ref):
-        try:
-            mask_raw = _RefBytes(mask_ref).read("")
-            planes = read_plane_indices(mask_raw)
-        except Exception as exc:
-            # A mask member that cannot be read, or whose plane record cannot be parsed, is one failed read, as the pipeline's
-            # pass counts it (its sampler's ``except Exception``): the pair is None and the caller counts a decode failure.
-            logger.debug("Could not read the planes of %s: %s", getattr(mask_ref, "name", mask_ref), exc)
-            return None, None
-    return (_open_image_at(mask_ref, volume=volume, data=mask_raw),
-            _open_image_at(fluor_ref, volume=volume, plane_indices=planes, kept=kept))
+    ``_tophat``) is cut to the planes the mask stack holds."""
+    planes = _label_planes(mask_ref) if volume and _is_raw_frame(fluor_ref) else None
+    return _open_image_at(mask_ref, volume=volume), _open_image_at(fluor_ref, volume=volume, plane_indices=planes)
 
 
 # Core sampler (`_sample_cell_and_bg`) is imported from
@@ -288,7 +277,6 @@ def compute_auto_thresholds(
     in_dir: Path | None = None,
     should_cancel: Callable[[], bool] | None = None,
     mask_edit: Callable[[str, str, str, np.ndarray], np.ndarray] | None = None,
-    kept: Sequence[int] | None = None,
 ) -> dict[str, float]:
     """Compute the auto-threshold per channel by Otsu on a per-cell + bg
     distribution sampled from the first / middle / last timepoint of every
@@ -309,10 +297,6 @@ def compute_auto_thresholds(
     the cells as edited. It is called from the worker thread, so it must not touch
     Qt. ``well`` is the canonical label (``A01``); ``fov`` and ``timepoint`` are the
     archive's own tokens.
-
-    ``kept`` is the acquisition indices the dataset's pages hold (``dataset_dims.source_planes(ctx)[0]``, the acquisition
-    record's ``z_plane_indices_kept``), which maps an input frame that carries no record of its own to its planes as the
-    run does; ``None`` when every plane is kept.
     """
     def _cancelled() -> bool:
         """Whether the caller has asked this pass to stop.
@@ -439,7 +423,7 @@ def compute_auto_thresholds(
                 if fluor_ref is None:
                     continue
                 per_channel_attempted[ch] += 1
-                labels, fluor = _open_pair(mask_ref, fluor_ref, volume, kept)
+                labels, fluor = _open_pair(mask_ref, fluor_ref, volume)
                 if labels is None or fluor is None:
                     per_channel_decode_failed[ch] += 1
                     continue
@@ -555,7 +539,6 @@ def apply_auto_thresholds_to_pipeline_info(
         fluor_channels=fluor_channels,
         progress=progress,
         in_dir=in_dir,
-        kept=recorded_plane_kept(in_dir) if in_dir else None,
     )
     if not computed:
         return {}

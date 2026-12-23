@@ -25303,13 +25303,12 @@ per-field checkpoints, resume). The path, in order:
   3-channel stack and red painting is `pipeline.io._write_outline_png`, which `save_overlay` and `save_volume_overlay` share, and
   the per-footprint boundary union is `pipeline.zstack_cells.footprint_outlines`. The
   auto-threshold pass samples a volume run's stacks whole, through one reader: `pipeline.auto_threshold.read_sample_frame(zf, name, *,
-  volume, plane_indices=None, kept=None)`, which both the end-of-run pass and Review's Cell Gating button (`review.data.auto_threshold`, through
+  volume, plane_indices=None)`, which both the end-of-run pass and Review's Cell Gating button (`review.data.auto_threshold`, through
   `_open_image_at`) call, so they cannot sample differently. Without `volume` a member is its one measured plane
   (`_read_one_plane`); with it the member is read by `pipeline.zstack.read_stack`, so `sample_cell_and_bg` (which ravels both arrays)
   gives one mean per 3-D cell over its voxels, the number the CSV holds, and a referenced phase frame from the input archive
-  (which holds every stored plane) is cut to the planes the `_labels` stack records (`read_plane_indices`, each mapped to its page by the run's own rule, `ZSpec.page_of`: the
-  frame's own plane record, else the acquisition record's kept planes when they are the frame's depth, passed as `kept`
-  from the pass's `ZSpec` and from Cell Gating's `source_planes`, else the page number); a frame that lacks one of them raises and is counted as a decode failure
+  (which holds every stored plane) is cut to the planes the `_labels` stack records (`read_plane_indices`, mapped through the
+  frame's own plane record, else its page numbers); a frame that lacks one of them raises and is counted as a decode failure
   like any shape mismatch. Whether a run was a volume run is the output's `z` block (`outputs_are_stacks`, the folder's own
   sidecar, else its parent's), read once per pass; the pass's log line then says `N cells (whole volume, one mean per 3-D cell)`. `review.data.effective_mask.read_label_frame(archive,
   member, *, plane=None)` reads through `open_stack`: with no plane a one-page member is returned as before and a stack raises
@@ -28706,7 +28705,7 @@ you're in before you type the command.
   test files are named; `--ui`, the gated lanes and a run that names its files
   are never narrowed, and `ALLWELL_FULL_LANE=1` turns narrowing off.
   `scripts/preflight.sh` prints the scope first, then skips lint and tests or
-  runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` job and the two fast-lane jobs ask the script on a pull
+  runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` and `pytest (fast lane)` jobs ask the script on a pull
   request (`fetch-depth: 0`, for the diff) and skip their steps, so the job still
   reports green; a push to `main`, or a pull request labelled `full-ci`, always lints and runs
   the whole lane with `ALLWELL_FULL_LANE=1`. That push is where a test that reaches a document two
@@ -28715,15 +28714,6 @@ you're in before you type the command.
   drives the real `scripts/test.sh` in a scratch repository: nothing runs for a
   version bump, only the docs lane runs for an edited manual, and a failing test
   outside that lane runs again once a code change reaches it.
-- **CI splits the fast lane across two jobs**, `pytest (fast lane, part 1 of 2)` and `part 2 of 2`, a matrix
-  over `ALLWELL_SHARD=k/2`. The collection hook in `tests/conftest.py` keeps only the test files
-  `tests/_lanes.py::shard_of` gives shard k: a hash of the file's name, so a file stays in its shard whatever a
-  branch adds or selects, and the halves came out at 9,670 and 9,782 tests. Whole, the lane measured about 13
-  minutes on a runner, and the job reached its 20-minute cap twice when installing Qt's system libraries took
-  6m47s and 9m52s instead of under a minute. `FAST_LANE_SHARDS` and the matrix must agree;
-  `tests/test_the_fast_lane_stays_fast.py` holds that, that every file is in exactly one shard, and that a shard
-  collects only its own files through the real hook. Locally `scripts/test.sh` runs the whole lane unless
-  `ALLWELL_SHARD` is set.
 - **UI tests** (`tests/_lanes.py::UI_LANE_FILES`, ~620 tests in seventy files),
   which run in the local fast lane and are left out of CI's. They are the tests
   whose subject is how the GUI looks and lays out: widget geometry, wrapping and

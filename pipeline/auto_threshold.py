@@ -28,7 +28,7 @@ import numpy as np
 from skimage.filters import threshold_otsu
 
 from pipeline.io import ColourImageError, load_2d_reduced
-from pipeline.zstack import ZSpec, read_page0_2d, read_plane_indices, read_stack
+from pipeline.zstack import held_planes, read_page0_2d, read_plane_indices, read_stack
 from pipeline.zstack_record import outputs_are_stacks
 from pipeline.threshold_optimize import round_stored_threshold
 from util.image_exts import is_group_image
@@ -289,35 +289,30 @@ def _read_one_plane(raw: bytes, name: str) -> np.ndarray:
     return read_page0_2d(raw, name)           # colour: equal planes are the grey image, differing ones are refused
 
 
-def read_sample_frame(zf, name: str, *, volume: bool, plane_indices=None, kept=None) -> np.ndarray:
+def read_sample_frame(zf, name: str, *, volume: bool, plane_indices=None) -> np.ndarray:
     """One archive member as the run measured it, for the auto-threshold sample: the one rule the end-of-run pass and
     Cell Gating's button share, so they cannot sample differently.
 
-    *zf* is anything with ``read(name) -> bytes`` (a ``ZipFile``, or Review's one-member adapter); see
-    :func:`sample_frame_from_bytes` for what is read of it.
+    *zf* is anything with ``read(name) -> bytes`` (a ``ZipFile``, or Review's one-member adapter). Without *volume* the
+    member is its one measured plane (:func:`_read_one_plane`; a projection run's outputs are 2-D). With *volume* a
+    whole-volume run's stack is read whole (``ZYX``; ``YX`` for a one-plane member), so a cell is sampled over every voxel the
+    run's CSV mean covers. *plane_indices* (the acquisition planes of the run's ``_labels`` stack,
+    ``pipeline.zstack.read_plane_indices``) cuts a member holding more planes than the run measured, an input frame,
+    to those planes, in that order: a member that does not hold one of them raises :class:`ValueError`, which the callers count as
+    a failed read.
     """
-    return sample_frame_from_bytes(zf.read(name), name, volume=volume, plane_indices=plane_indices, kept=kept)
-
-
-def sample_frame_from_bytes(raw: bytes, name: str, *, volume: bool, plane_indices=None, kept=None) -> np.ndarray:
-    """:func:`read_sample_frame` for a member already read: without *volume* the member is its one measured plane
-    (:func:`_read_one_plane`; a projection run's outputs are 2-D). With *volume* a whole-volume run's stack is read whole
-    (``ZYX``; ``YX`` for a one-plane member), so a cell is sampled over every voxel the run's CSV mean covers.
-
-    *plane_indices* (the acquisition planes of the run's ``_labels`` stack, ``pipeline.zstack.read_plane_indices``) cuts a
-    member holding more planes than the run measured, an input frame, to those planes, in that order. The page of each is the
-    run's own rule (:meth:`pipeline.zstack.ZSpec.page_of`): the member's own record of the planes its pages hold, else *kept*
-    (the acquisition record's ``z_plane_indices_kept``) when it is the member's depth, else the page number is the plane. A
-    member that does not hold one of them raises :class:`ValueError`, which the callers count as a failed read.
-    """
+    raw = zf.read(name)
     if not volume:
         return _read_one_plane(raw, name)
     stack = read_stack(raw)
     if plane_indices is None or stack.ndim == 2:
         return stack
-    own = read_plane_indices(raw)
-    spec = ZSpec().with_kept(own if own is not None else kept)
-    return stack[[spec.page_of(int(i), stack.shape[0]) for i in plane_indices]]
+    held = held_planes(read_plane_indices(raw), None, stack.shape[0])
+    held = tuple(range(stack.shape[0])) if held is None else held
+    missing = [int(i) for i in plane_indices if int(i) not in held]
+    if missing:
+        raise ValueError(f"{name} holds planes {list(held)} and not {missing}, which the run measured.")
+    return stack[[held.index(int(i)) for i in plane_indices]]
 
 
 def _archive_name(zf) -> str:
@@ -343,9 +338,6 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
     *z_spec* is the run's Z handling: a frame read from the input archive is a referenced phase frame, and the run
     measured the plane its handling chose on it (its best-focus plane, or the named one), so it is reduced the same way
     here (:func:`pipeline.io.load_2d_reduced`, ``phase=True``). Archived ``_tophat`` and ``_labels`` members are 2-D.
-
-    The *z_spec*'s ``kept`` (the acquisition record's kept planes) is what maps a referenced frame's pages to acquisition
-    planes when the frame carries no record of its own, as it does for the run.
 
     *volume* is a whole-volume run, whose ``_labels`` and ``_tophat`` members are stacks of the measured planes: every
     member is read whole through :func:`read_sample_frame`, and a referenced input frame (which holds every stored plane)
@@ -374,13 +366,12 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                 # grey image exported as RGB its grey plane, and a colour
                 # page is refused (and counted below) rather than measured at
                 # its red plane. Integer labels stay integer.
-                label_raw = zf.read(label_name)
-                labels_arr = sample_frame_from_bytes(label_raw, label_name, volume=volume)
+                labels_arr = read_sample_frame(zf, label_name, volume=volume)
                 reading = fluor_zf
                 if volume:
                     fluor_arr = read_sample_frame(
-                        fluor_zf, fluor_name, volume=True, kept=getattr(z_spec, "kept", None),
-                        plane_indices=read_plane_indices(label_raw) if fluor_zf is input_zf else None)
+                        fluor_zf, fluor_name, volume=True,
+                        plane_indices=read_plane_indices(zf.read(label_name)) if fluor_zf is input_zf else None)
                 elif fluor_zf is input_zf and getattr(z_spec, "handling", None) is not None:
                     data = io.BytesIO(fluor_zf.read(fluor_name))
                     data.name = fluor_name

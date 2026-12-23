@@ -223,23 +223,16 @@ def namers(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, dict[s
                     continue
                 if text in by_path:
                     hit = text
-                else:
-                    hits = [p for p in tracked if _string_names_path(text, p)]
+                elif "/" in text and "." in text.rsplit("/", 1)[-1]:
+                    hits = [p for p in tracked if p.endswith("/" + text)]
                     hit = hits[0] if len(hits) == 1 else None
+                else:
+                    hit = None
                 if hit is None or hit in rosters:
                     continue
                 by = out.setdefault(hit, {})
                 by[rel] = by.get(rel, False) or runs
     return out
-
-
-def _string_names_path(text: str, path: str) -> bool:
-    """Whether the string *text* names the tracked file *path*: exactly, or as the tail of a path that is written
-    relative to a folder (``x/run_me.py`` names ``tools/x/run_me.py``) when it has a folder and a file extension.
-    The one rule :func:`namers` and :func:`_definitions_naming` share."""
-    if text == path:
-        return True
-    return "/" in text and "." in text.rsplit("/", 1)[-1] and path.endswith("/" + text)
 
 
 def named_files(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, tuple[str, bool]]:
@@ -773,7 +766,7 @@ def _definitions_naming(tree: Tree, test: str, path: str) -> set[str] | None:
     found: set[str] = set()
     for key, node in info.defined.items():
         _, other = _path_strings(node)
-        if any(_string_names_path(text.strip().removeprefix("./"), path) for text in other):
+        if any(text.strip().removeprefix("./") == path or text.endswith("/" + path) for text in other):
             if key.endswith(_WHOLE):
                 return None
             found.add(_leaf(key))

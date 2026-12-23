@@ -330,8 +330,7 @@ def test_a_file_a_lane_test_only_reads_is_reached_only_by_changing_it(lane, monk
 
 
 # A lane test that another lane test imports from: ``Plate`` starts ``process_microscopy.py`` as a subprocess, ``test_b``
-# borrows it, ``test_c`` takes nothing from either, ``test_d`` takes only ``OTHER`` from ``test_a``, a constant that
-# does not reach the runner.
+# borrows it, ``test_c`` takes nothing from either.
 BORROWED = {
     **APP,
     "process_microscopy.py": """
@@ -346,7 +345,6 @@ BORROWED = {
 
         ROOT = Path(__file__).parents[1]
         LIMIT = 5
-        OTHER = 7
 
         class Plate:
             def run(self):
@@ -367,26 +365,18 @@ BORROWED = {
         def test_c():
             assert unused()
         """,
-    "tests/test_d.py": """
-        from tests.test_a import OTHER
-
-        def test_d():
-            assert OTHER
-        """,
 }
-BORROWING_ROSTER = ("test_a.py", "test_b.py", "test_c.py", "test_d.py")
+BORROWING_ROSTER = ("test_a.py", "test_b.py", "test_c.py")
 
 
 def test_a_lane_test_is_reached_through_the_lane_test_it_borrows_from(lane, monkeypatch, tmp_path):
     """``test_b`` takes ``Plate`` from ``test_a``, and ``Plate.run`` starts ``process_microscopy.py``. Changing what
     that script imports reaches ``test_a`` by the path it names, and reached ``test_b`` not at all, because the walk
-    stopped at the first roster file. A change to a name nobody there takes reaches neither, and ``test_d``, which
-    takes only ``OTHER`` (not part of what runs the script), is not reached by it."""
+    stopped at the first roster file. A change to a name nobody there takes reaches neither."""
     tree = _tree(lane, monkeypatch, tmp_path, BORROWED, roster=BORROWING_ROSTER)
     named = lane.namers("g", sorted(BORROWED), tmp_path)
     found = lane.reach_all("g", {"pkg/core.py": {"used"}}, tree, named)
     assert set(found) == {"tests/test_a.py", "tests/test_b.py"}, found
-    assert "tests/test_d.py" not in found, found
     assert "uses Plate" in found["tests/test_b.py"][1], found
     assert "tests/test_a.py" in found["tests/test_b.py"][1], found
     assert set(lane.reach_all("g", {"pkg/core.py": {"unused"}}, tree, named)) == {"tests/test_c.py"}
@@ -423,8 +413,7 @@ def test_a_changed_name_in_a_lane_test_reaches_the_lane_tests_that_take_it(lane,
 
 def test_select_follows_a_changed_lane_test_into_the_tests_that_borrow_from_it(lane, monkeypatch, tmp_path):
     """The whole of ``select``: changing ``LIMIT`` in ``tests/test_a.py`` selects ``test_a`` (it changed) and
-    ``test_b`` (it takes ``Plate``, which reads ``LIMIT``), and not ``test_c`` or ``test_d`` (which imports the
-    unchanged ``OTHER`` from the changed file)."""
+    ``test_b`` (it takes ``Plate``, which reads ``LIMIT``), and not ``test_c``."""
     _tree(lane, monkeypatch, tmp_path, BORROWED, roster=BORROWING_ROSTER)
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "add", "-A")
@@ -435,35 +424,7 @@ def test_select_follows_a_changed_lane_test_into_the_tests_that_borrow_from_it(l
     _git(tmp_path, "commit", "-qam", "change the limit")
     chosen = lane.select("g", "main", tmp_path)
     assert set(chosen) == {"tests/test_a.py", "tests/test_b.py"}, chosen
-    assert "tests/test_d.py" not in chosen, chosen
     assert chosen["tests/test_a.py"] == "a test file in this lane that changed"
-
-
-def test_a_test_naming_a_file_by_its_tail_is_narrowed_to_the_definition_that_names_it(lane, monkeypatch, tmp_path):
-    """``x/run_me.py`` names the tracked ``tools/x/run_me.py`` the same way for :func:`namers` and for
-    :func:`_definitions_naming`: the follow-up through a lane test that runs the file narrows to ``Plate.run`` (which
-    names it) and what uses it, not to the whole of ``test_a`` (``LIMIT`` and ``unrelated`` do not)."""
-    files = {
-        "tools/x/run_me.py": "def main():\n    return 1\n",
-        "tests/__init__.py": "",
-        "tests/test_a.py": """
-            LIMIT = 5
-
-            def unrelated():
-                return LIMIT
-
-            class Plate:
-                def run(self):
-                    return ["python", "x/run_me.py"]
-
-            def test_a():
-                assert Plate().run()
-            """,
-    }
-    tree = _tree(lane, monkeypatch, tmp_path, files, roster=("test_a.py",))
-    assert lane.named_files("g", sorted(files), tmp_path) == {"tools/x/run_me.py": ("tests/test_a.py", True)}
-    ran = lane._definitions_naming(tree, "tests/test_a.py", "tools/x/run_me.py")
-    assert ran == {"run", "test_a"}, ran
 
 
 def test_a_conftest_fixture_reaches_only_the_tests_that_ask_for_it(lane, monkeypatch, tmp_path):

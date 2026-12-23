@@ -1,8 +1,10 @@
-"""CHO and tubhiswt become datasets (``datasets/demo_data/demo_data_compute.py``): small fake archives, real converters.
+"""CHO and the BBBC050 mouse embryos become datasets (``datasets/demo_data/demo_data_compute.py``): small fake
+archives, the real converter.
 
 The fake CHO holds 12 timepoints of each sequence, so "the first ten" differs from "all", with a distinct pixel value
-per sequence, timepoint and plane, so a swapped field, timepoint or plane order shows.  The fake OME is one CTZYX file
-with 12 timepoints; the other 85 names hold junk the converter never needs to read.
+per sequence, timepoint and plane, so a swapped field, timepoint or plane order shows.  The fake BBBC050 holds the four
+test embryos at the source's eleven frame numbers, each embryo with its own image size, beside a fifth test embryo and
+a train embryo that must stay out, and a distinct value per embryo, frame and plane.
 """
 from __future__ import annotations
 
@@ -20,12 +22,9 @@ import tifffile
 
 from datasets.demo_data import demo_data_compute as dd
 from core.process import OWNER_FILE
-from datasets.core.convert_marker import read_done_marker
-from datasets.demo_data.catalogue import CATALOGUE, CHO_TERMS, TUBHISWT_TERMS, entry
+from datasets.demo_data.catalogue import BBBC050_TERMS, CATALOGUE, CHO_TERMS, entry
 from datasets.demo_data.check_compute import NOT_RUN, check_result
 from datasets.import_loose import apply as il_apply
-from datasets.ome_import import apply as ome_apply
-from datasets.ome_import.ome_import_compute import ConversionParams
 from services.input_resolution_service import probe_z_stacks
 from util import acquisition_record as ar
 from util.public_archives import ARCHIVES
@@ -51,15 +50,16 @@ CHO_ATTRIBUTION_TEXT = (
     "acknowledge the Cell Tracking Challenge. Data provider: Dr. J. Essers. Dept. of Cell Biology, Erasmus Medical "
     "Center, Rotterdam, The Netherlands."
 )
-TUBHISWT_TERMS_TEXT = (
-    "The Open Microscopy Environment's terms for its OME-TIFF sample data, quoted:\n"
-    '"All the OME-TIFF sample data discussed below are available from our OME-TIFF sample images resource and '
-    'licensed under Creative Commons Attribution 4.0 International License unless specified otherwise."\n'
-    '"The following OME-TIFF datasets consist of tubulin histone GFP coexpressing C. elegans embryos."'
+BBBC050_TERMS_TEXT = (
+    "The licence of the Broad Bioimage Benchmark Collection's image set BBBC050, quoted:\n"
+    '"The images and ground truth are licensed under a Creative Commons Attribution 3.0 Unported License '
+    '(Commercial use allowed) by Akira Funahashi."'
 )
-TUBHISWT_ATTRIBUTION_TEXT = (
-    '"Many thanks to Josh Bembenek for preparing and imaging this sample data." '
-    "Licence: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/)."
+BBBC050_ATTRIBUTION_TEXT = (
+    "Credit: Akira Funahashi. Cite https://doi.org/10.1038/s41540-020-00152-8. The page's recommended citation, "
+    'quoted: "We used image set BBBC050 [Tokuoka, Yuta, et al. npj Syst Biol Appl 6, 32 (2020)], available from the '
+    'Broad Bioimage Benchmark Collection [Ljosa et al., Nature Methods, 2012]." '
+    "Licence: Creative Commons Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/)."
 )
 SOURCE_BLOCKS = {
     "cho": {
@@ -68,15 +68,13 @@ SOURCE_BLOCKS = {
         "terms": CHO_TERMS_TEXT, "attribution": CHO_ATTRIBUTION_TEXT,
         "links": ["https://celltrackingchallenge.net/datasets/", "https://doi.org/10.1038/s41592-023-01879-y",
                   "https://doi.org/10.1038/nmeth.4473"]},
-    "tubhiswt": {
-        "archive_sha256": ARCHIVES["tubhiswt"].sha256,
-        "url": "https://downloads.openmicroscopy.org/images/OME-TIFF/2016-06/tubhiswt-4D.zip",
-        "terms": TUBHISWT_TERMS_TEXT, "attribution": TUBHISWT_ATTRIBUTION_TEXT,
-        "links": ["https://docs.openmicroscopy.org/ome-model/latest/ome-tiff/data.html",
-                  "https://creativecommons.org/licenses/by/4.0/",
-                  "https://github.com/ome/ome-model-documentation/blob/master/ome-tiff/data.rst"]},
+    "bbbc050": {
+        "archive_sha256": ARCHIVES["bbbc050"].sha256,
+        "url": "https://data.broadinstitute.org/bbbc/BBBC050/Images.zip",
+        "terms": BBBC050_TERMS_TEXT, "attribution": BBBC050_ATTRIBUTION_TEXT,
+        "links": ["https://bbbc.broadinstitute.org/BBBC050", "https://creativecommons.org/licenses/by/3.0/",
+                  "https://doi.org/10.1038/s41540-020-00152-8"]},
 }
-
 
 def _value(seq: int, t: int, k: int) -> int:
     return 1000 * seq + 20 * t + k
@@ -95,20 +93,26 @@ def _cho_zip(folder: Path, *, frames: int = FRAMES, depth: int = DEPTH) -> Path:
     return path
 
 
-def _ome_zip(folder: Path, *, frames: int = FRAMES) -> Path:
-    data = np.zeros((2, frames, 3, ROWS, COLS), np.uint8)      # C T Z Y X
-    for c in range(2):
-        for t in range(frames):
-            for z in range(3):
-                data[c, t, z] = 100 * c + 5 * t + z
-    buffer = io.BytesIO()
-    tifffile.imwrite(buffer, data.transpose(1, 0, 2, 3, 4), ome=True, photometric="minisblack",
-                     metadata={"axes": "TCZYX"})
-    path = folder / "tubhiswt-4D.zip"
+#: The test set's frame numbers, spelled out: every 50th frame of a 10-minute series.
+BBBC_FRAMES = (1, 51, 101, 151, 201, 251, 301, 351, 401, 451, 501)
+BBBC_DEPTH = 3
+
+
+def _embryo_value(n: int, t: int, k: int) -> int:
+    return 10_000 * n + 10 * t + k
+
+
+def _bbbc_zip(folder: Path, *, frames: tuple = BBBC_FRAMES) -> Path:
+    path = folder / "BBBC050-Images.zip"
     with zipfile.ZipFile(path, "w") as zf:
-        for name in dd.TUBHISWT_MEMBERS:
-            first = name.endswith(dd.TUBHISWT_FIRST)
-            zf.writestr(name, buffer.getvalue() if first else b"not read")
+        for part, embryos in (("test", (1, 2, 3, 4, 5)), ("train", (1,))):
+            for n in embryos:
+                for t in frames:
+                    stack = np.stack([np.full((ROWS, COLS + n), _embryo_value(n, t, k) if part == "test" else 7,
+                                              np.uint16) for k in range(BBBC_DEPTH)])
+                    buffer = io.BytesIO()
+                    tifffile.imwrite(buffer, stack, photometric="minisblack")
+                    zf.writestr(f"Images/{part}/Images/Emb{n}_t{t:03d}.tif", buffer.getvalue())
     return path
 
 
@@ -200,38 +204,99 @@ def test_stamp_scale_refuses_a_folder_with_no_images(work):
     assert not (work / "in" / "acquisition.json").exists()
 
 
-@pytest.mark.parametrize("sample, build", [("cho", _cho_zip), ("tubhiswt", _ome_zip)])
-def test_the_answer_key_records_the_source_and_claims_no_answers(work, sample, build):
-    archive = build(work)
-    if sample == "cho":
-        dest = dd.prepare_cho(archive, work / "d", il_apply.convert_to_new_destination)
-    else:
-        dest = dd.prepare_tubhiswt(archive, work / "d", ome_apply.convert, ConversionParams)
+#: sample id -> (the fake archive, the prepare step)
+SAMPLES = {"cho": (_cho_zip, dd.prepare_cho), "bbbc050": (_bbbc_zip, dd.prepare_bbbc050)}
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_the_answer_key_records_the_source_and_claims_no_answers(work, sample):
+    build, prepare = SAMPLES[sample]
+    dest = prepare(build(work), work / "d", il_apply.convert_to_new_destination)
     key = json.loads((dest / "demo.json").read_text())
     assert (key["sample"], key["expected"]) == (sample, None)
     assert key["source"] == SOURCE_BLOCKS[sample]
     assert check_result(dest).state == NOT_RUN
 
 
-def test_tubhiswt_converts_ten_timepoints_with_all_86_files_beside_the_first(work):
-    seen = {}
-
-    def spy(src, dest, params, **kwargs):
-        seen["files"] = sorted(p.name for p in Path(src).parent.iterdir())
-        seen["src"] = Path(src).name
-        seen["cancelled"] = kwargs["is_cancelled"]
-        return ome_apply.convert(src, dest, params, **kwargs)
-
+def test_the_embryos_become_four_wells_of_every_frame_and_nothing_else(work):
     log: list[str] = []
-    dest = dd.prepare_tubhiswt(_ome_zip(work), work / "worm", spy, ConversionParams, log=log.append)
-    assert seen["src"] == "tubhiswt_C0_TP0.ome.tif" and len(seen["files"]) == 86 and log
-    assert seen["cancelled"]() is False
-    with zipfile.ZipFile(dest / "in" / "A01.zip") as zf:
-        names = sorted(zf.namelist())
-    assert names == sorted(f"E_c{c}_A01_f0_t{t}.tif" for c in (0, 1) for t in range(10))
-    pages = _pages(dest / "in" / "A01.zip", "E_c1_A01_f0_t9.tif")
-    assert [int(p[0, 0]) for p in pages] == [145, 146, 147]
-    assert _leftovers(work) == []
+    dest = dd.prepare_bbbc050(_bbbc_zip(work), work / "mouse", il_apply.convert_to_new_destination, log=log.append)
+    assert sorted(p.name for p in (dest / "in").glob("*.zip")) == [f"A0{n}.zip" for n in (1, 2, 3, 4)]
+    for n in (1, 2, 3, 4):
+        with zipfile.ZipFile(dest / "in" / f"A0{n}.zip") as zf:
+            assert sorted(zf.namelist()) == [f"bbbc_nuc_A0{n}_f0_t{t:03d}.tif" for t in BBBC_FRAMES]
+        for t in (1, 501):
+            pages = _pages(dest / "in" / f"A0{n}.zip", f"bbbc_nuc_A0{n}_f0_t{t:03d}.tif")
+            assert [int(p[0, 0]) for p in pages] == [_embryo_value(n, t, k) for k in range(BBBC_DEPTH)]
+            assert pages.shape == (BBBC_DEPTH, ROWS, COLS + n)
+    assert log and _leftovers(work) == []
+
+
+def test_the_embryos_record_states_the_test_sets_scale(work):
+    dest = dd.prepare_bbbc050(_bbbc_zip(work), work / "mouse", il_apply.convert_to_new_destination)
+    record = ar.read_record(dest)
+    assert ar.validate_against_archives(dest, record).issues == ()
+    assert record["source_files"] == ["BBBC050-Images.zip"]
+    assert {tile["source_file"] for tile in record["tiles"]} == {"BBBC050-Images.zip"} and len(record["tiles"]) == 44
+    assert ar.recorded_pixel_size_um(record) == 0.8
+    assert ar.um_per_plane_index(record) == 2.0            # the train set's 1.75 would be the wrong set's figure
+    assert ar.dataset_z(record)["z_step_um"] == 2.0 and ar.dataset_z(record)["z_planes"] == BBBC_DEPTH
+    assert sorted(record["timepoints"]) == [f"t{t:03d}" for t in BBBC_FRAMES]
+    assert record["timepoints"]["t001"]["tile_size_px"] == {"x": None, "y": ROWS}   # the embryos differ in width
+    probe = probe_z_stacks(dest / "in")
+    assert (probe.planes, probe.z_step_um, probe.z_import, probe.record_unreadable) == (BBBC_DEPTH, 2.0, "kept", False)
+
+
+def test_an_archive_short_of_the_last_frame_is_refused_before_converting(work):
+    calls = []
+    with pytest.raises(dd.PrepareError, match="Emb1_t501"):
+        dd.prepare_bbbc050(_bbbc_zip(work, frames=BBBC_FRAMES[:-1]), work / "d", lambda *a, **k: calls.append(a))
+    assert calls == [] and not (work / "d").exists()
+
+
+@pytest.mark.parametrize("where", ["extract", "convert", "after"])
+def test_a_cancelled_embryo_preparation_leaves_nothing(work, where):
+    state = {"cancel": where == "extract"}
+    reached: list = []
+
+    def converter(source, dest_root, **kw):
+        reached.append(where)
+        if where == "convert":
+            state["cancel"] = True
+            return il_apply.convert_to_new_destination(source, dest_root, **kw)
+        il_apply.convert_to_new_destination(source, dest_root, **{**kw, "is_cancelled": None})
+        state["cancel"] = True
+        return ""
+
+    with pytest.raises(dd.PrepareCancelled):
+        dd.prepare_bbbc050(_bbbc_zip(work), work / "d", converter, cancelled=lambda: state["cancel"])
+    assert reached == ([] if where == "extract" else [where])
+    assert not (work / "d").exists() and _leftovers(work) == []
+
+
+def test_a_failed_embryo_conversion_leaves_no_dataset_and_a_used_folder_is_refused(work):
+    archive = _bbbc_zip(work)
+
+    def broken(source, dest_root, **_kw):
+        (Path(dest_root) / "in").mkdir(parents=True)
+        (Path(dest_root) / "in" / "A01.zip").write_bytes(b"half")
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        dd.prepare_bbbc050(archive, work / "d", broken)
+    assert not (work / "d").exists() and _leftovers(work) == []
+    (work / "d").mkdir()
+    (work / "d" / "old.txt").write_text("mine")
+    with pytest.raises(FileExistsError):
+        dd.prepare_bbbc050(archive, work / "d", il_apply.convert_to_new_destination)
+    assert [p.name for p in (work / "d").iterdir()] == ["old.txt"]
+
+
+def test_an_embryo_preparation_sweeps_a_killed_ones_source_folder(work):
+    import socket
+    dead = _holder(work, "dead0001", f"{_ended_pid()}@{socket.gethostname()}")
+    dd.prepare_bbbc050(_bbbc_zip(work), work / "mouse", il_apply.convert_to_new_destination)
+    assert not dead.exists() and _leftovers(work) == []
 
 
 @pytest.mark.parametrize("existing", [False, True], ids=["new folder", "empty folder"])
@@ -308,57 +373,33 @@ def test_an_archive_short_of_a_timepoint_is_refused_before_converting(work):
 
 
 def test_the_catalogue_names_each_sample_once_with_its_terms():
-    assert [s.id for s in CATALOGUE] == ["synthetic", "cho", "tubhiswt"]
-    synthetic, cho, worm = CATALOGUE
+    assert [s.id for s in CATALOGUE] == ["synthetic", "cho", "bbbc050"]
+    synthetic, cho, mouse = CATALOGUE
     assert (synthetic.archive, synthetic.terms) == (None, "")
-    assert (cho.archive, worm.archive) == ("cho", "tubhiswt")
+    assert (cho.archive, mouse.archive) == ("cho", "bbbc050")
     assert cho.size_text == "108.6 MB · Cell Tracking Challenge"
-    assert worm.size_text == "108.5 MB · Open Microscopy Environment"
+    assert mouse.size_text == "134.1 MB · Broad Bioimage Benchmark Collection"
     assert (cho.terms, cho.attribution) == (CHO_TERMS_TEXT, CHO_ATTRIBUTION_TEXT) and CHO_TERMS is cho.terms
-    assert (worm.terms, worm.attribution) == (TUBHISWT_TERMS_TEXT, TUBHISWT_ATTRIBUTION_TEXT)
-    assert TUBHISWT_TERMS is worm.terms and worm.title == "Worm embryo (4-D, two channels)"
-    assert [label for label, _url in worm.links] == ["Terms", "Licence", "Terms source"]
-    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 10), ("f1", 9)), (("f0", 1),)]
+    assert (mouse.terms, mouse.attribution) == (BBBC050_TERMS_TEXT, BBBC050_ATTRIBUTION_TEXT)
+    assert BBBC050_TERMS is mouse.terms and mouse.title == "Mouse embryo nuclei (3-D, over time)"
+    assert mouse.exercises == ("Four mouse embryos in Z stacks, one per well, at eleven timepoints 500 minutes apart: "
+                               "exercises Z stacks and counting nuclei as the embryos grow.")
+    assert (mouse.source_name, mouse.source_url) == ("Broad Bioimage Benchmark Collection",
+                                                     "https://bbbc.broadinstitute.org/BBBC050")
+    assert mouse.links == (("Terms", "https://bbbc.broadinstitute.org/BBBC050"),
+                           ("Licence", "https://creativecommons.org/licenses/by/3.0/"),
+                           ("Paper", "https://doi.org/10.1038/s41540-020-00152-8"))
+    assert mouse.preset["execution_options"]["track"] == ""
+    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 10), ("f1", 9)), (("f0", 2),)]
     assert entry("cho") is cho
     with pytest.raises(KeyError):
-        entry("nope")
+        entry("tubhiswt")
 
 
 def test_every_tile_names_the_archive_it_came_from(work):
     dest = dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     tiles = ar.read_record(dest)["tiles"]
     assert len(tiles) == 20 and {tile["source_file"] for tile in tiles} == {"Fluo-N3DH-CHO.zip"}
-
-
-def test_the_ome_marker_names_the_archive_not_the_removed_copy(work):
-    archive = _ome_zip(work)
-    dest = dd.prepare_tubhiswt(archive, work / "worm", ome_apply.convert, ConversionParams)
-    marker = read_done_marker(dest)
-    assert (marker["source"], marker["source_size"], marker["source_mtime_ns"]) == ("tubhiswt-4D.zip", None, None)
-    assert list(marker["timepoint_subset"]) == [f"t{t}" for t in range(10)]
-
-
-def test_a_cancel_during_the_ome_conversion_leaves_nothing(work):
-    dest = work / "worm"
-    state = {"converting": False, "asked": 0, "wrote": False}
-
-    def converter(src, dest_root, params, **kwargs):
-        state["converting"] = True
-        return ome_apply.convert(src, dest_root, params, **kwargs)
-
-    def cancelled():
-        if not state["converting"]:
-            return False
-        state["asked"] += 1
-        if state["asked"] > 5:                       # some planes are written by now
-            state["wrote"] = state["wrote"] or any((dest / "in").glob("*"))
-            return True
-        return False
-
-    with pytest.raises(dd.PrepareCancelled):
-        dd.prepare_tubhiswt(_ome_zip(work), dest, converter, ConversionParams, cancelled=cancelled)
-    assert state["asked"] > 5 and state["wrote"]
-    assert not dest.exists() and _leftovers(work) == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")

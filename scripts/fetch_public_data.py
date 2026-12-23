@@ -1,11 +1,11 @@
-"""Fetch and verify the two public datasets the Z-stack work is tested against.
+"""Fetch and verify the public datasets the Z-stack work and the sample datasets are tested against.
 
-Neither dataset is committed to the repository or redistributed from it: each is downloaded from its own host
+No dataset is committed to the repository or redistributed from it: each is downloaded from its own host
 into a cache directory outside the tree. The URLs, sizes and hashes are ``util/public_archives.py`` and the
 downloading is ``util/public_data.py``; this is their command line. The terms of each dataset are its host's own;
 read them before redistributing anything.
 
-    python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]
+    python scripts/fetch_public_data.py [cho|tubhiswt|bbbc050|bbbc050-gt|all] [--check]
 
 Prints one line per dataset (path, size, ``verified`` or the reason) and exits 0 when every dataset named is
 verified, 1 otherwise. ``--check`` downloads nothing: it only reports what the cache holds. The cache is

@@ -55,14 +55,15 @@ def _dirty(form) -> None:
 _BLANK = (None, "", [], False)
 
 
-def _stacks(dataset, channels, fields, depth=5):
+def _stacks(dataset, channels, fields, depth=5, wells=("A01",)):
     (dataset / "in").mkdir(parents=True)
-    with zipfile.ZipFile(dataset / "in" / "A01.zip", "w") as archive:
-        for channel in channels:
-            for field in fields:
-                buffer = __import__("io").BytesIO()
-                write_stack(buffer, np.zeros((depth, 16, 16), np.uint16), z_step_um=None)
-                archive.writestr(f"E_{channel}_A01_{field}_t000.tif", buffer.getvalue())
+    for well in wells:
+        with zipfile.ZipFile(dataset / "in" / f"{well}.zip", "w") as archive:
+            for channel in channels:
+                for field in fields:
+                    buffer = __import__("io").BytesIO()
+                    write_stack(buffer, np.zeros((depth, 16, 16), np.uint16), z_step_um=None)
+                    archive.writestr(f"E_{channel}_{well}_{field}_t000.tif", buffer.getvalue())
 
 
 def _dataset(sample_id, root):
@@ -72,7 +73,8 @@ def _dataset(sample_id, root):
         _stacks(root, ("nuc",), ("f0", "f1"))
         demo_data_compute.stamp_scale(root, demo_data_compute.CHO_UM_PER_PX, demo_data_compute.CHO_UM_PER_PLANE)
     else:
-        _stacks(root, ("c0", "c1"), ("f0",), depth=10)
+        _stacks(root, ("nuc",), ("f0",), wells=("A01", "A02", "A03", "A04"), depth=51)
+        demo_data_compute.stamp_scale(root, demo_data_compute.BBBC050_UM_PER_PX, demo_data_compute.BBBC050_UM_PER_PLANE)
     return root
 
 
@@ -141,3 +143,12 @@ def test_the_cho_preset_is_refused_without_trackastra(qtbot, monkeypatch, tmp_pa
     monkeypatch.setattr(form, "_local_tracking_python", lambda: "")
     monkeypatch.setattr(form._runner, "start", lambda *a, **k: pytest.fail("started"))
     assert form.start_run(form._collect_run_spec())
+
+
+def test_the_embryo_run_is_a_whole_volume_seeded_by_spacing_and_not_tracked(qtbot, monkeypatch, tmp_path):
+    form = handed_off_form(qtbot, monkeypatch, _dataset("bbbc050", tmp_path / "m"), entry("bbbc050").preset,
+                           before=_dirty)
+    argv = app_argv(form, monkeypatch)
+    got = _parsed(argv)
+    assert (got["z_handling"], got["z_volume_method"], got["classical_seeds"]) == ("volume", "3d", "spacing")
+    assert "--track" not in argv

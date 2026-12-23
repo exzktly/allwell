@@ -5,20 +5,26 @@ the one Run would start (``tests/_demo_argv.py``), and the real pipeline runs it
 off: tracking needs a Trackastra interpreter this lane does not have, and it links the objects without changing them.
 
 Measured: CHO, first timepoint, 10 and 9 objects (the challenge's truth: 10 and 4; four of sequence 02's nine do not
-touch the image edge).  Over the ten timepoints, f0 10 to 12 and f1 9 to 11.  tubhiswt, one object per timepoint.
+touch the image edge).  Over the ten timepoints, f0 10 to 12 and f1 9 to 11.
+
+Measured: BBBC050's four test embryos against their instance labels (IoU above 0.5), summed: t001 8 of 8 nuclei
+(8 objects), t301 26 of 26 (32), t501 86 of 134 (169).
 """
 from __future__ import annotations
 
+import io
 import subprocess
+import zipfile
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
+import tifffile
 
 from datasets.demo_data import demo_data_compute
 from datasets.demo_data.catalogue import entry
 from datasets.import_loose import apply as il_apply
-from datasets.ome_import import apply as ome_apply
-from datasets.ome_import.ome_import_compute import ConversionParams
 from tests._demo_argv import app_argv, handed_off_form
 from tests._public_data import require, scratch_dir
 
@@ -26,7 +32,7 @@ from tests._public_data import require, scratch_dir
 CHO_TRUTH = {"f0": 10, "f1": 4}
 
 
-def _run(qtbot, monkeypatch, sample_id, dataset) -> pd.DataFrame:
+def _run(qtbot, monkeypatch, sample_id, dataset) -> tuple[pd.DataFrame, str]:
     form = handed_off_form(qtbot, monkeypatch, dataset, entry(sample_id).preset)
     argv = app_argv(form, monkeypatch)
     if sample_id == "cho":
@@ -38,14 +44,15 @@ def _run(qtbot, monkeypatch, sample_id, dataset) -> pd.DataFrame:
     done = subprocess.run(argv, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     out = argv[argv.index("--output_dir") + 1]
-    return pd.read_csv(f"{out}/measurements_A01.csv.gz")
+    tables = sorted(Path(out).glob("measurements_*.csv.gz"))
+    return pd.concat([pd.read_csv(table).assign(well=table.name.split("_")[1].split(".")[0]) for table in tables]), out
 
 
 def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
     pytest.importorskip("analyze.tracking_section")     # CHO's preset tracks, which a build without Tracking cannot
     dataset = scratch_dir("demo-cho") / "cho"
     demo_data_compute.prepare_cho(require("cho"), dataset, il_apply.convert_to_new_destination)
-    rows = _run(qtbot, monkeypatch, "cho", dataset)
+    rows, _out = _run(qtbot, monkeypatch, "cho", dataset)
     assert sorted(rows.timepoint.unique()) == [f"t{t:03d}" for t in range(10)]
     first = rows[rows.timepoint == "t000"]
     found = first.groupby("fov").size().to_dict()
@@ -58,12 +65,41 @@ def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
     assert abs(inner - CHO_TRUTH["f1"]) <= 1, (inner, found)
 
 
-def test_tubhiswt_finds_the_polar_body_in_both_channels(qtbot, monkeypatch):
-    dataset = scratch_dir("demo-tubhiswt") / "tubhiswt"
-    demo_data_compute.prepare_tubhiswt(require("tubhiswt"), dataset, ome_apply.convert, ConversionParams)
-    rows = _run(qtbot, monkeypatch, "tubhiswt", dataset)
-    (_field, expected), = entry("tubhiswt").expected_objects
-    assert rows.groupby("timepoint").size().to_dict() == {f"t{t}": expected for t in range(10)}
-    assert {"c0_mean_intensity", "c1_mean_intensity"} <= set(rows.columns)
-    assert (rows.shape_solidity > 0.9).all()     # one compact body, not a ragged patch of the embryo
-    assert rows.area_px.between(100, 400).all(), rows.area_px.tolist()
+def _matched(truth: np.ndarray, run: np.ndarray) -> int:
+    """Truth nuclei that a run object overlaps at IoU above 0.5 (at most one can)."""
+    matched = 0
+    for label in np.unique(truth[truth > 0]):
+        nucleus = truth == label
+        for other, shared in zip(*np.unique(run[nucleus], return_counts=True)):
+            if other and shared / (nucleus.sum() + (run == other).sum() - shared) > 0.5:
+                matched += 1
+    return matched
+
+
+@pytest.mark.timeout(900)
+def test_the_mouse_embryos_nuclei_match_the_ground_truth(qtbot, monkeypatch):
+    dataset = scratch_dir("demo-bbbc050") / "bbbc050"
+    demo_data_compute.prepare_bbbc050(require("bbbc050"), dataset, il_apply.convert_to_new_destination)
+    rows, out = _run(qtbot, monkeypatch, "bbbc050", dataset)
+    frames = [f"t{t:03d}" for t in range(1, 502, 50)]
+    assert {w: sorted(g.timepoint.unique()) for w, g in rows.groupby("well")} == {
+        w: frames for w in ("A01", "A02", "A03", "A04")}
+    total = {t: [0, 0, 0] for t in (1, 301, 501)}       # truth nuclei, objects found, matched
+    with zipfile.ZipFile(require("bbbc050-gt")) as truth_zip:
+        for n in (1, 2, 3, 4):
+            with zipfile.ZipFile(f"{out}/A0{n}_out.zip") as labels:
+                for t in total:
+                    truth = tifffile.imread(io.BytesIO(truth_zip.read(
+                        f"GroundTruth/test/GroundTruth_QCANet/Emb{n}_t{t:03d}.tif")))
+                    run = tifffile.imread(io.BytesIO(labels.read(f"bbbc_nuc_A0{n}_f0_t{t:03d}_labels.tif")))
+                    assert truth.shape == run.shape and truth.shape[0] == 51, (truth.shape, run.shape)
+                    counts = (len(np.unique(truth[truth > 0])), len(np.unique(run[run > 0])), _matched(truth, run))
+                    print(f"BBBC050 Emb{n} t{t:03d}: truth {counts[0]}, found {counts[1]}, matched {counts[2]}")
+                    total[t] = [a + b for a, b in zip(total[t], counts)]
+                    if t == 1:
+                        ((_field, expected),) = entry("bbbc050").expected_objects
+                        assert counts == (2, expected, 2), (n, counts)
+    print(total)
+    assert total[1] == [8, 8, 8]
+    assert total[301][0] == 26 and total[301][2] == 26 and abs(total[301][1] - 32) <= 2, total
+    assert total[501][0] == 134 and total[501][2] >= 80 and abs(total[501][1] - 169) <= 10, total

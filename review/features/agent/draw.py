@@ -394,7 +394,7 @@ def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> d
         drawn["cells_counted_y"] = in_force(ctx, block, shown.channel_y)
     if shown.variable is not None:
         drawn["variable"] = shown.variable
-    if histograms := _histograms(_card(ctx, kind), shown.timepoints):
+    if histograms := _histograms(_card(ctx, kind), shown):
         drawn["histograms"] = histograms
     return {**drawn, **shown.extra}
 
@@ -403,16 +403,16 @@ def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> d
 MAX_COUNTS = 2000
 
 
-def _histograms(card, timepoints: list[float]) -> list[dict]:
+def _histograms(card, shown: Shown) -> list[dict]:
     """The bars of a figure's histograms as numbers: for each panel's set of bins, how many cells each group has in each. A renderer
-    of one timepoint does not say it with its bars, and it is the figure's own."""
+    of one timepoint does not say it with its bars, and it is the figure's own. A group with no bars is named: it has too few cells."""
     found = counts_drawn(card.figure) if card is not None else []
     if sum(len(h["counts"]) for h in found) > MAX_COUNTS:
         return [{"not_listed": f"The figure has {sum(len(h['counts']) for h in found)} bars; ask for fewer bins to get their counts."}]
     out: list[dict] = []
     for h in found:
         if h["timepoint"] is None:
-            h = {**h, "timepoint": timepoints[0]}
+            h = {**h, "timepoint": shown.timepoints[0]}
         # The same bins on two panels are two sets when their timepoints differ.
         same = next((o for o in out if (o["timepoint_h"], o["bin_edges"]) == (h["timepoint"], h["edges"])), None)
         if same is None:
@@ -420,4 +420,7 @@ def _histograms(card, timepoints: list[float]) -> list[dict]:
         same["cells_in_bin"][h["group"]] = h["counts"]
         if h["sampled"]:
             same["counted_in_a_sample"] = True
+    for o in out:
+        if without := [name for name, _wells in shown.groups or () if name not in o["cells_in_bin"]]:
+            o["no_bars_for"] = without
     return out

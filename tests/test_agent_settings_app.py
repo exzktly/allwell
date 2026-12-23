@@ -384,7 +384,7 @@ def _refusals(ctx, before) -> None:
             ("Bar Plots", {"timepoints": [24]}, "timepoints is set by the request's own timepoints_h"),
             ("Bar Plots", {"group_by": "line"}, "the request names its groups"),
             ("Bar Plots", {"axis_target": "1"}, "Give those a value for each panel instead"),
-            ("Bar Plots", {"gate_names": ["a"]}, "it renames the dataset's own gates"),
+            ("Bar Plots", {"gate_names": ["a"]}, "it gives the dataset's gates other names on one figure"),
             ("Bar Plots", {"heatmap_value_format": "%.1f"}, "The cell number format is the heat map's"),
             ("Bar Plots", {"value_format": "{}", "value_labels": True}, "it is not a printf format"),
             ("Bar Plots", {"layout_tight": True, "layout_constrained": True}, "they cannot hold together"),

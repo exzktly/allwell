@@ -73,17 +73,21 @@ def test_rules_of_one_request(viewer_app, tmp_path):
 
     # A histogram answers its bins, and the cells in them are the cells that count.
     for kind, settings in (("Distribution", {}), ("Distribution", {"mode": "Histogram (per group)"}), ("Bar Plots", {"show": "histogram"})):
-        got = ask(kind, {"bins": 7, **settings}, inclusion_floors={"gfp": 180.0}, on_cutoffs={"mcherry": None})["drawn"]
+        got = ask(kind, {"bins": 7, **settings}, inclusion_floors={"gfp": 120.0}, on_cutoffs={"mcherry": None})["drawn"]
         (bins,) = got["histograms"]
         assert len(bins["bin_edges"]) == 8 and bins["timepoint_h"] == 24.0 and "counted_in_a_sample" not in bins
         for name, wells in WELLS_OF.items():
-            assert bins["cells_in_bin"][name] == _in_bins(bins["bin_edges"], [m for w in wells for _g, m in _cells(w, 24.0, floor=180.0)])
+            assert bins["cells_in_bin"][name] == _in_bins(bins["bin_edges"], [m for w in wells for _g, m in _cells(w, 24.0, floor=120.0)])
+        assert "no_bars_for" not in bins
+    (bins,) = ask("Distribution", {"bins": 7}, inclusion_floors={"gfp": 180.0}, on_cutoffs={"mcherry": None})["drawn"]["histograms"]
+    assert list(bins["cells_in_bin"]) == ["zeta"] and bins["no_bars_for"] == ["alpha"], "no cell of alpha passes that floor"
     two = ask(settings={"show": "histogram", "bins": 7}, hours=(24.0, 48.0))["drawn"]["histograms"]
     assert [h["timepoint_h"] for h in two] == [24.0, 48.0]
     for h in two:
         for name, wells in WELLS_OF.items():
-            assert h["cells_in_bin"][name] == _in_bins(h["bin_edges"], [m for w in wells for _g, m in _cells(w, h["timepoint_h"], floor=FLOOR)
-                                                                       if m > CUTOFF])
+            on = [m for w in wells for _g, m in _cells(w, h["timepoint_h"], floor=FLOOR) if m > CUTOFF]
+            assert h["cells_in_bin"].get(name) == (_in_bins(h["bin_edges"], on) if len(on) > 2 else None)
+            assert (name in h.get("no_bars_for", [])) is (len(on) < 3)
     many = ask("Distribution", {"bins": 1500})["drawn"]["histograms"]
     assert many == [{"not_listed": f"The figure has {1500 * len(GROUPS):d} bars; ask for fewer bins to get their counts."}]
     assert "histograms" not in ask("Distribution", {"mode": "KDE only"})["drawn"]

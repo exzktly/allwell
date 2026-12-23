@@ -27626,7 +27626,8 @@ nothing about an extension in Claude Desktop, where users have reported that non
 Work that takes minutes or hours is a **job**: a process in a session of its own, so that it survives the worker that
 began it. `jobs.start` writes `job.json` and launches `jobs.job_command`: `python -m agent.job_process <folder>`, or in the packaged app
 `AllWell --run-agent-job <folder>`. `job_process.KINDS` maps the
-job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. `job_status`
+job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. Given a folder
+that holds no job, the process says so on standard error and exits with 1, and makes and writes nothing. `job_status`
 and `stop_job` serve every kind and know nothing about any of them.
 
 Everything known about a job is a file in `agent/jobs/<job id>/` of the app's state folder: `job.json` (what was asked),

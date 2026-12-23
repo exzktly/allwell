@@ -107,9 +107,16 @@ KINDS: dict[str, Callable[[dict, Job], dict]] = {
 }
 
 
-def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) -> None:
+def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) -> int:
+    """Do the job in *folder* and record how it ended there. The exit code: 0 once that is recorded, 1 without a job."""
+    try:
+        asked = jobs.read(folder / "job.json")
+    except (OSError, ValueError):       # a file where the folder should be, or one that is no JSON
+        asked = None
+    if not isinstance(asked, dict) or "kind" not in asked:      # before anything is written, which would make the folder
+        print(f"There is no job in {folder}. All-Well starts this for each job of its own.", file=sys.stderr)
+        return 1
     write_json_atomic(folder / "process.json", {"pid": os.getpid(), "started": process_started(os.getpid())})
-    asked = jobs.read(folder / "job.json")
     job = Job(folder)
     end: dict = {}
     try:
@@ -123,6 +130,7 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
         end = {"state": jobs.FAILED, "error": f"{type(exc).__name__}: {exc}"}
     job.flush()
     write_json_atomic(folder / "result.json", {**end, "ended_at": jobs.now()})
+    return 0
 
 
 if __name__ == "__main__":
@@ -130,4 +138,4 @@ if __name__ == "__main__":
     # ``agent.job_process``'s, which would be another class here and be taken for a defect.
     from agent import job_process
 
-    job_process.main(Path(sys.argv[1]))
+    sys.exit(job_process.main(Path(sys.argv[1])))

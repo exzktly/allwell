@@ -94,12 +94,13 @@ def test_started_by_hand_with_no_input_it_says_what_it_is_and_ends(state):
 
 
 def test_an_error_ends_an_agents_process_instead_of_leaving_it_to_a_message_box(state, tmp_path):
-    """On Windows an exception that leaves a windowed build waits for a click. A job whose
-    folder cannot be made raises at once, before there is a place to record it."""
+    """On Windows an exception that leaves a windowed build waits for a click. A job
+    that cannot write its record raises at once."""
     code = f"{NO_STREAMS.replace('sys.stdin = sys.stdout = sys.stderr = None; ', '')}; print('not reached')"
     code = code.replace("runpy.run_path(", "sys.excepthook = lambda *e: print('A MESSAGE BOX'); runpy.run_path(")
-    (tmp_path / "file").touch()
-    done = subprocess.run([sys.executable, "-c", code, str(LAUNCHER), jobs.FROZEN_SENTINEL, str(tmp_path / "file" / "job")],
+    (tmp_path / "process.json").mkdir()
+    (tmp_path / "job.json").write_text('{"kind": "conversion", "instructions": {}}')
+    done = subprocess.run([sys.executable, "-c", code, str(LAUNCHER), jobs.FROZEN_SENTINEL, str(tmp_path)],
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 1 and "Traceback" in done.stderr
     assert "MESSAGE BOX" not in done.stdout + done.stderr
@@ -137,6 +138,21 @@ def test_a_jobs_log_is_readable_line_by_line_while_it_runs(state, tmp_path):
         subprocess.run([sys.executable, "-c", code, str(LAUNCHER), jobs.FROZEN_SENTINEL, str(tmp_path)], cwd=REPO_ROOT,
                        stdout=out, stderr=out, timeout=60, env=env)
     assert log.read_text().splitlines()[-2:] == ["one line", "and another"]
+
+
+@pytest.mark.parametrize("start", [[str(LAUNCHER), jobs.FROZEN_SENTINEL], ["-m", "agent.job_process"]])
+@pytest.mark.parametrize("there", [None, "", "not json", "{}"])
+def test_a_folder_without_a_job_is_left_as_it_was(state, tmp_path, start, there):
+    folder = tmp_path / "plate"
+    if there is not None:
+        folder.mkdir()
+    if there:
+        (folder / "job.json").write_text(there)
+    before = sorted(tmp_path.rglob("plate*/**/*")), folder.exists()
+    done = subprocess.run([sys.executable, *start, str(folder)], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1 and done.stdout == ""
+    assert f"There is no job in {folder}." in done.stderr and "Traceback" not in done.stderr
+    assert (sorted(tmp_path.rglob("plate*/**/*")), folder.exists()) == before
 
 
 # ── Windows' own handles, and the build ─────────────────────────────────────

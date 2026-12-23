@@ -5133,7 +5133,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   `ALLWELL_DESKTOP`, so that the CZI scan cache goes there as well and not where a remote host keeps its own.
 
 `agent.describe` (`review/features/agent/describe.py`) answers `open_dataset` and `describe_dataset` from the loaded
-state: wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
+state: `path`, the folder a person names (`dataset_name.dataset_folder`), and `results`, the one the tables are in; wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
 quality filters, ON cutoffs (each saying whether it is All-Well's default), the replicate unit, saved plots, and for a
 nanowell run its saved subsets, the active one and the Baseline. What there is none of is answered as an empty list, and
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
@@ -5189,7 +5189,9 @@ units, amounts, dates, words for a control.
 - **Asked or said, never guessed in silence.** Refused, naming the cells: two values for one well, `1,000` among numbers
   (`decimal_mark` answers it), `A5-B8`, two columns of wells, a decimal comma cut in two by a comma delimiter. Settled by
   a rule and said in `notes`: a variable the file does not name, a bare number beside ones with a unit, amounts mixed with
-  names or in several units (both read as text, so there is no number scale to be wrong).
+  names or in several units (both read as text, so there is no number scale to be wrong). A title above a sheet's only grid
+  can be the plate's and not the variable's: when the sheet has another meaningful name, the title is used, and a note
+  names both and asks. `rename` gives a variable the name the person says, and ends the note.
 
 `agent.read_plate_map` (`features/agent/plate_map.py`) puts this in an answer and lists the wells only the map or only the
 open dataset has; with no dataset open, `dataset` is `null` and a sentence says that nothing was compared. `proposal` is
@@ -5340,7 +5342,10 @@ real window (`tests/_app_window.py`) beside the real worker.
 
 `agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
 group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
-NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. `nanowell_test_design` answers from
+NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. The test counts nanowells
+past the cutoff in one direction, which the request must name: there is no default, `direction_is` in the answer states
+which was tested and that the other was not, and `nanowell_test_design` lists the direction under `needs_an_answer`.
+`nanowell_test_design` answers from
 the numbers of wells alone whether that verdict could be "detected" (`rare_reach_compute`); it needs no dataset, so
 `allwell_agent.METHODS_HERE` holds it as a function, which asks the `nanowell.test_design` service. The modules are in the
 Nanowells package, whose internals they use throughout, and their services are on its descriptor, so a build without the page
@@ -27430,12 +27435,26 @@ three asks for approval: a change of groups can be put back from its answer, and
   what is asked of it) and, however many there are, every well under `RESULTS THAT WILL BE REPLACED`. A client that declares no form elicitation is refused before that, with what to do
   instead. The protocol's `approved` is offered by no tool, so an agent has no argument that claims
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
-  question, so the question holds nothing that changes by itself, such as free space. Characters that cannot be printed
+  question, so the question holds nothing that changes by itself, such as free space. A run's question can change while it
+  is open, because a conversion it waits for ends and its images then have notes of their own. When the facts asked about
+  are the same without the notes, the answer stands: `asked_before` keeps what was asked, and the notes come with the
+  start's answer as `warnings`. When a fact differs, nothing starts and the next question begins with what is new and what
+  no longer holds (`changed_question`). A new call of the tool is always asked anew. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
   `export_report` asks by the same means (`ask_before_replacing`), and only when `replace` is set and a report is there.
 - **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
-  default, so `build_tools` puts `extra="forbid"` on each tool's argument model.
+  default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
+  never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
+- **Waiting (`follow`).** `job_status` answers at once, or waits up to `wait_s`, at most `LONGEST_WAIT_S` (110 s). It asks
+  the worker every `LOOK_EVERY_S`, so other calls are answered in between, and tells the client the stage each time as a
+  progress notification, when the client gave a token for them. It answers earlier when the job ends or its state changes,
+  when there is something to act on that was not told before (a well that failed or came out short, a notice of the
+  server's), and then again only when there are twice as many, so that a run going wrong does not end every wait.
+  `answered_because` says which. A client that cancels ends it. The bound lies under the shortest documented limits of the
+  clients: Claude Desktop ends a tool call after 180 s unless set otherwise, whatever progress it is told, and Claude Code
+  moves one to the background after 120 s. Without an id, `job_status` lists every job whose folder is allowed, newest
+  first, which is how a later session finds a run that went on after the one that started it.
 - **Answers** are passed through as the worker gave them, as structured content and as the same JSON in text. The output
   models declare only `drawn` (for the tools with a picture) and `server_notices`, and allow anything else. `png` is
   taken out of a picture's answer and sent as an image; an answer missing it, or missing `drawn`, is an error.
@@ -27450,6 +27469,7 @@ three asks for approval: a change of groups can be put back from its answer, and
 | The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
 | A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
 | The worker is found gone between requests | A new one is started and the request is answered |
+| The worker stops within `_AT_ONCE_S` of being sent a request, so it was going before it read it | A request that changes nothing (the tool's `read_only_hint`) is sent once more, to a new worker; any other is reported, because it may have been carried out |
 | The caller cancels | The request keeps its turn until its reply is read and dropped, so the next caller waits and gets its own answer. A cancelled `open_dataset` still takes effect, and the next answer says so |
 | The server closes | An idle worker is asked to leave and given 1.5 s; one in a request is killed. On `SIGTERM`, `SIGINT` and `SIGHUP` it is killed from the handler, because unwinding would wait for the thread reading standard input |
 
@@ -27554,7 +27574,9 @@ and not guessed, an id that is a digest, everything worked out again at the star
   which ends the pipeline or, on a host, the process and its Slurm job, and waits for that. It is `done` only when the
   pipeline's own `run_check` block is new and calls every well complete; `partial` when the run reached its end and
   measured some; else `failed`. The result has `wells_measured`, `partial_wells`, `failed_wells`, `error_records` and
-  `shortfall`.
+  `shortfall`. A run that left no such block has `failed_wells` for the wells with no output and `wells_not_judged` for
+  those with some, and `shortfall` says that nothing judged them. While it goes on, `attention` names each well that
+  failed or came out short, and the stage says when the run waits in a cluster's queue.
 - **After a break.** A job outlives the worker and the server. If the job's own process is killed, a run on this computer
   winds down by itself (`pipeline.suspend.watch_parent`) and one on a host may go on. Starting the same run again finds
   that one through the run journal and continues it, as in the window; `what_next` says so, and that the host's own queue
@@ -27593,7 +27615,8 @@ what was left out. Text that comes from files, such as an exception's message, i
   that do not fit, images of another well, archives that cannot be opened, stacks of different depth, a record that
   disagrees. `can_be_analysed` and `problem` are what `plan_run` would say of the folder itself, and `way_on` names the tool that takes it further:
   `plan_conversion` for CZI files, none where the person must convert it in the window. Names do not show whether a plate
-  has nanowells, so that is `yes` only when results made as one are beside it.
+  has nanowells, so that is `yes` only when results made as one are beside it. `problem` is worded for the agent where the
+  page's own words name a page (`CZI_PROBLEM`).
 
 `server.py` withholds `inspect_input`'s answer when the images or the results it is about lie outside the allowed folders
 (`within_the_allowed`), as it does a run's plan.

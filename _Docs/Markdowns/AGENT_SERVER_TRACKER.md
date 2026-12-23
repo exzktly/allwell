@@ -23,7 +23,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG6 | Show a field's image with its cell outlines | AG0 | done | `tests/test_agent_field_image.py`, `test_agent_field_image_app.py` (slow: the picture against the Segmentation page's own pixels). Not offered: the flat-field-only stage, the stitched nanowell montage |
 | AG7 | A dataset open in the app at the same time | AG1 | done | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | doing | `tests/test_agent_mcp_real_worker.py`, and the CI job `agent`, which has not run yet |
-| AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
+| AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | doing | |
 | AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7 for a dataset open in the app | done | ruling R6; `tests/test_agent_save_groups.py`, `test_agent_save_plot_app.py`, `test_agent_saves_app.py` (slow); 113 mutations, one survivor (a clash of random ids). A window open on the same dataset is not yet detected: AG7 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | done | `tests/test_agent_frozen.py`, `tests/test_agent_mcpb.py`, `tests/test_agent_server_config.py`. Built once for Linux without Cellpose and Multivariate: the bundle, through uv and a real client, drove the frozen worker through a conversion, a run, a stopped run and a plot. macOS and Windows not tried. Claude Desktop is not documented to show an extension's approval form |

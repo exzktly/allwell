@@ -233,8 +233,7 @@ class AnalyzePipelineInfoMixin:
         self._input_edit.setEnabled(True)
         if getattr(self, "_browse_btn", None) is not None:
             self._browse_btn.setEnabled(True)
-        with self.z_restore_sets_input():
-            self._input_edit.setText(str(in_dir))
+        self._input_edit.setText(str(in_dir))
 
     def _apply_pipeline_info(self, info: dict, *, source: Path | None = None,
                              set_input_path: bool = True) -> None:

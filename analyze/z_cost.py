@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, fit_workers, measured_pages, peak_key
+from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, _measured_pages, fit_workers, peak_key
 
 
 def _plan(method: str) -> VolumePlan:
@@ -45,7 +45,7 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     if depth < 2:
         return problems, warnings
     args = SimpleNamespace(z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"))
-    pages = measured_pages(args, getattr(probe, "record", None), depth)   # the run's own: the kept planes, ``None`` on a range it refuses
+    pages = _measured_pages(args, getattr(probe, "record", None), depth)   # the run's own: the kept planes, ``None`` on a range it refuses
     if not pages:
         return problems, warnings       # the range typed so far is not one the run accepts; the card's own checks say why
     held = len(pages)

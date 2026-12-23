@@ -122,11 +122,18 @@ def _watch(instructions: dict, job: Job) -> dict:
     return run(instructions, job)
 
 
+def _make_sample(instructions: dict, job: Job) -> dict:
+    from datasets.agent_sample import run
+
+    return run(instructions, job)
+
+
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert,
     "dataset-change": _change_dataset,
     "run": _run_pipeline,
     "watch": _watch,
+    "sample": _make_sample,
 }
 
 

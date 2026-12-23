@@ -75,6 +75,10 @@ ALLOWED: dict[str, str] = {
         "The same half for the tools that work on datasets (Concatenate, Subset, Merge plates, Validate's repairs): "
         "`allwell_agent.py` calls it to plan and start one and `agent/job_process.py` to run it. Its imports are those tools' "
         "own planners and executors, by way of each tool's agent module, so in `agent/` it would reach into this pane for them.",
+    "datasets/agent_sample.py":
+        "The Sample Data page's half of the agent worker: `allwell_agent.py` calls it to list, plan and start a sample, "
+        "`agent/job_process.py` to make one, and `agent/samples.py` asks it which sample a folder is. It is made of that page's "
+        "catalogue, downloader and preparers and of Zip Loose Folder's converter, which are this pane's.",
     "datasets/agent_conversion.py":
         "The converters' half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
         "calls it to plan and start a conversion and `agent/job_process.py` to run one. It hands the work to each tool's "

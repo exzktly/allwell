@@ -32,7 +32,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent import app_jobs, jobs, links, open_windows, plans
+from agent import app_jobs, jobs, links, open_windows, plans, samples
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, RunSettings, StartRun, need, read_params
 from agent.unfinished import refuse_unfinished_copy, unfinished_addition
@@ -52,7 +52,8 @@ from services.remote_config import RemoteHost, launcher_time_seconds, load_remot
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
-from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError
+from services.tracking_env import refusal, static_problem
+from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError, new_record, new_timepoint
 from util.channel_roles import quantified_channel_tokens
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.well_token import canonical_well_label
@@ -269,7 +270,8 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         wells={well: len(fields[well]) for well in sorted(fields, key=_well_order)},
         timepoints=sorted(timepoints, key=natural_key), z_planes=probe.planes if probe.has_stacks else 1,
         pixel_size_um=pixel,
-        tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall)
+        tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall,
+        suggested=samples.suggested(samples.sample_in(folder)), record=probe.record)
 
 
 def _promised(makes: dict) -> Dataset:
@@ -277,7 +279,18 @@ def _promised(makes: dict) -> Dataset:
     return Dataset(
         schema=makes["schema"], separator=makes["separator"], channels=makes["channels"], wells=makes["wells"],
         timepoints=makes["timepoints"], z_planes=makes["z_planes"], pixel_size_um=makes["pixel_size_um"],
-        tiles_need_describing=makes["pixel_size_um"] is None)
+        tiles_need_describing=makes["pixel_size_um"] is None, suggested=samples.suggested(makes.get("sample")),
+        record=_promised_record(makes))
+
+
+def _promised_record(makes: dict) -> dict:
+    """What the acquisition record will say of the scale, for the rules that ask it."""
+    record, pixel = new_record(), makes["pixel_size_um"]
+    for token in makes["timepoints"]:
+        record["timepoints"][token] = {**new_timepoint(), "pixel_size_um": {"x": pixel, "y": pixel},
+                                       "z_planes": makes["z_planes"], "z_step_um": makes.get("z_step_um"),
+                                       "z_import": "kept" if makes["z_planes"] > 1 else None}
+    return record
 
 
 # ── working a request out ───────────────────────────────────────────────────
@@ -381,6 +394,15 @@ def _said_once(warnings: list[str]) -> list[str]:
     return [first if what is None else f"{first}{', '.join(ones)}: {what}" for (first, what), ones in said.items()]
 
 
+def _tracking_python(worked: _Worked) -> str:
+    """What links cells on this computer, for a run here that tracks them, which is only a sample's own settings."""
+    if worked.host is not None or not worked.settled.opts.get("track"):
+        return ""
+    from analyze.tracking_local import saved_python     # it is there only in a build that can track
+
+    return saved_python()
+
+
 def _preflight(worked: _Worked) -> None:
     """What the form checks of a run's input before it lets it start, and what this computer lacks for it."""
     opts, method = worked.settled.opts, worked.settled.opts["segmentation_method"]
@@ -389,6 +411,10 @@ def _preflight(worked: _Worked) -> None:
         if problems:
             raise Refused(" ".join(problems))
         worked.warnings += _said_once(warnings)
+    if opts.get("track") and worked.host is None:
+        problem = static_problem(_tracking_python(worked))
+        if problem is not None:
+            raise Refused(f"{refusal(problem)} Only the person can do that, in All-Well; list_run_targets names the hosts.")
     if worked.waiting:
         worked.warnings.append("The dataset is still being made. The run waits for that and starts only if it ends whole; "
                                "everything here is checked again against the real files then.")
@@ -545,7 +571,9 @@ def run(instructions: dict, job: Job) -> dict:
     runner.start(
         _pipeline_script(), spec.runner_opts(), resolve_dirs=lambda _opts, _log: (worked.input, worked.output),
         remote=worked.host, output_filter=spec.output_filter, cleanup_remote=spec.cleanup_remote,
-        dry_run_cleanup=spec.dry_run_cleanup, selective_channels=spec.selective_channels, journal_spec=spec.to_json())
+        dry_run_cleanup=spec.dry_run_cleanup, selective_channels=spec.selective_channels, journal_spec=spec.to_json(),
+        # What links the cells of a sample whose settings track them. The runner checks it before anything is written.
+        local_track_python=_tracking_python(worked))
     reasons = _follow(runner, job)
     result = _measured(worked, before)
     if runner.was_stopped:

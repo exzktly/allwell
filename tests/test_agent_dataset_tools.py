@@ -35,14 +35,15 @@ OFFERED = {"czi_import": "czi", "nd2_import": "nd2", "ome_import": "ome_tiff", "
            "validate": "validate_dataset", "concatenate": "plan_concatenate", "subset": "plan_subset",
            "merge_plates": "plan_merge_plates", "watch_folder": "plan_watch",
            # The Job Queue page: the agent's own queue, and the recipes that hold work of every other tool.
-           "Automation": "list_jobs"}
+           "Automation": "list_jobs", "Sample Data": "plan_sample"}
 #: Tools an agent cannot use, and why. The first word of each reason is the tracker's row that would offer it.
-NOT_OFFERED: dict[str, str] = {"Sample Data": "AG43 offers it: downloading a sample and making it a dataset, which the person approves."}
+NOT_OFFERED: dict[str, str] = {}
 #: What a tool that is offered can do and an agent cannot ask for.
 PARTS_NOT_OFFERED = {
     "validate": "R9: removing the unfinished files a killed process left in the folder of raw images. The plan names them.",
     "concatenate": "Undoing an addition although its program may still be at work, and keeping one half done: the page asks the person.",
     "Automation": "The person's own queue is only read, and so are their recipes: an open window keeps both and writes them whole.",
+    "Sample Data": "Deleting a sample the page made, and the check of a run against its answer key, which are the page's own buttons.",
     "import_loose": "R9: grouping the images in place, which deletes the originals. The plan says so (not_offered).",
 }
 
@@ -76,7 +77,7 @@ def test_what_is_said_to_be_offered_is():
     # Each planner of a new dataset is one that start_dataset_change can start; the others are Validate's other half and
     # the button Concatenate shows over an addition that a crash cut short.
     assert {c.PLAN_METHOD for c in agent_change.CHANGES.values()} == {
-        how for how in requests if how.startswith("plan_")} - {"plan_watch"} | {"plan_repair", "plan_undo_addition"}
+        how for how in requests if how.startswith("plan_")} - {"plan_watch", "plan_sample"} | {"plan_repair", "plan_undo_addition"}
 
 
 @pytest.mark.parametrize("kind, compute", [("czi", czi_import_compute), ("nd2", nd2_import_compute),

@@ -52,11 +52,12 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
-            "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
-               ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved")}
+               ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
+               ("start_sample", "approved")}
 #: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
 SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -64,7 +65,7 @@ SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B0
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True,
             "format": "ome_tiff", "frame_order": "pos_in_time", "well_order": ["B02", "A01"], "flip_x": True, "flip_y": True,
             "filename_schema": "well:channel", "filename_separator": "-", "leave_out_unmatched": True}
-RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
+RUN = {"sample_settings": True, "plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
        "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
@@ -226,6 +227,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
                        "convert": SETTINGS, "analyse": RUN, "run_on": "hpc", "quiet_minutes": 7.5, "require_change": False,
                        "give_up_hours": 9.0},
         "start_watch": {"plan_id": str(tmp_path / "data" / "inbox")},
+        "list_samples": {},
+        "plan_sample": {"sample": "cho", "destination": str(tmp_path / "data" / "new" / "cho")},
+        "start_sample": {"plan_id": str(tmp_path / "data" / "new" / "cho")},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
                            "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}]},
         "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
@@ -253,7 +257,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "start_watch"):
+    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "start_watch",
+                   "start_sample"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
     names = [m for m, _p in got]
@@ -855,12 +860,13 @@ def _every_form() -> dict[str, tuple[dict, str]]:
              "folders": {"reads": [ODD, "/other"], "writes": [ODD + "/made"]},
              "steps": [{"does": "Analyse", "on": ODD + "/made", "settings": [f"model: {ODD}/m", "channels: GFP, DAPI"],
                         "writes": ODD + "/made/out", "runs_on": {"kind": "ssh", "name": "bench", "host": "h"}}]}
+    sample = _sample(ODD + "/new", kept_in=ODD)
     before = server.run_lines(runs["run"])
     return {"conversion": (conversion, approval_question(conversion)), "conversion, new": (new, approval_question(new)),
             **{name: (plan, run_question(plan)) for name, plan in runs.items()},
             **{name: (plan, change_question(plan)) for name, plan in changes.items()},
             "report": (replaced, server.replace_question(replaced)), "recipe": (recipe, server.recipe_question(recipe)),
-            "watch": (watch, server.watch_question(watch)),
+            "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
             "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
 
 
@@ -869,7 +875,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "watch_question", "changed_question"}, "a new form belongs in this test"
+                          "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -1120,6 +1126,73 @@ def test_the_list_leaves_out_what_is_elsewhere_and_says_how_much(tmp_path):
             assert (got["not_shown"]["jobs"], got["not_shown"]["persons_jobs"]) == (2, 2)
 
     talk(tmp_path, scenario)
+
+
+def _sample(destination: str, here: int = 0, **download) -> dict:
+    """The worker's plan of a sample that is downloaded, with its terms in two lines as the catalogue has them."""
+    return {"plan_id": "a3", "sample": "cho", "title": "Living nuclei in 3-D",
+            "download": {"host": "data.example.org", "address": "http://data.example.org/a/cho.zip", "from": "Cell Challenge",
+                         "bytes": 98_000_000, "bytes_already_here": here, "kept_in": "/home/me/.allwell/samples/downloads", **download},
+            "terms": "Free for research.\nCite the paper.", "credit": "Images by the lab", "destination": destination,
+            "disk_needed": {"download_bytes": 108_000_000, "dataset_bytes": 9_500_000, "while_it_is_made_bytes": 19_100_000},
+            "makes": {"wells": ["A01"], "fields": 2, "channels": ["nuc"], "timepoints": 10, "z_planes": 5},
+            "unpacks_beside_it": True, "folders": {"reads": [], "writes": [destination, str(Path(destination).parent)]}}
+
+
+def test_the_form_of_a_sample_names_the_download_the_folders_and_the_terms():
+    whole = server.sample_question(_sample("/data/cho"))
+    assert whole.splitlines() == [
+        "An AI agent asks to download one of All-Well's sample datasets.", "",
+        "Sample: Living nuclei in 3-D.",
+        "Download: 98 MB from data.example.org (Cell Challenge), the file http://data.example.org/a/cho.zip.",
+        'The file is kept in "/home/me/.allwell/samples/downloads", All-Well\'s own folder for its samples.',
+        "What is sent: a plain request for that file, with nothing about you or your data in it.",
+        'The dataset is made in: "/data/cho".',
+        "What it makes: 1 well(s), 2 field(s), channel(s) nuc, 10 timepoint(s), 5 Z plane(s), about 9.5 MB.",
+        "While it works, the images it takes from the file are in a new folder beside the dataset's, which it removes at the end.",
+        "Free for research. Cite the paper.", "Images by the lab.", "", "None of your own files is read or changed."]
+    part = server.sample_question(_sample("/data/cho", here=40_000_000))
+    assert "Download: 58 MB from" in part and "Another 40 MB of it is on this computer already." in part
+    here = server.sample_question(_sample("/data/cho", here=98_000_000))
+    assert "Download: none. The file, 98 MB from data.example.org (Cell Challenge), is on this computer already." in here
+    assert 'The file is in "/home/me' in here and "What is sent" not in here and "Another" not in here
+    drawn = server.sample_question({**_sample("/data/s"), "download": None, "terms": None, "credit": None, "unpacks_beside_it": False,
+                                    "makes": None})
+    assert drawn.splitlines() == [
+        "An AI agent asks to make one of All-Well's sample datasets.", "", "Sample: Living nuclei in 3-D.",
+        "Download: none. It is drawn on this computer.", 'The dataset is made in: "/data/s".', "",
+        "None of your own files is read or changed."]
+
+
+def test_the_form_of_a_run_with_a_samples_settings_lists_them():
+    plan = _plan_of_a_run()
+    plan["settings"]["from_the_sample"] = {"track": "greedy", "fluor_tokens": ["nuc"], "background": "none"}
+    form = run_question(plan)
+    assert "The settings are those All-Well suggests for this sample: track greedy, fluor tokens nuc, background none." in form
+    assert "Channels measured: nuc." in form and "suggests for this sample" not in run_question(_plan_of_a_run())
+
+
+def test_a_sample_is_made_inside_the_allowed_folders_and_only_with_approval(tmp_path):
+    """The images are unpacked beside the dataset, so its folder may not be the allowed one itself."""
+    data, seen = tmp_path / "data", []
+    good = str(data / "new" / "cho")
+
+    async def scenario(client):
+        for where in (str(tmp_path / "secret"), str(data)):
+            for tool, arguments in (("plan_sample", {"sample": "cho", "destination": where}), ("start_sample", {"plan_id": where})):
+                result = await client.call_tool(tool, arguments)
+                assert result.is_error and "Only the person can allow another" in words(result), (where, tool, words(result))
+                if where == str(data):
+                    assert "is unpacked beside its dataset" in words(result)
+        assert seen == []
+        listed = (await client.call_tool("list_samples", {})).structured_content["samples"]
+        assert [(s["sample"], s["on_this_computer"], s["elsewhere"]) for s in listed] == [("cho", [str(data / "one")], 1), ("b", [], 0)]
+        refused = await client.call_tool("start_sample", {"plan_id": good})
+        assert refused.is_error and "Nothing was" in words(refused)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(content={"agree": False}, seen=seen)})
+    assert len(seen) == 1 and f'The dataset is made in: "{good}".' in seen[0].message
+    assert not [r for r in asked(tmp_path) if r["params"].get("approved")]
 
 
 @pytest.mark.parametrize("call", [

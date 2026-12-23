@@ -61,14 +61,17 @@ def follow(job_id: str) -> Link:
 
 def makes(folder: Path, *, wells: dict[str, int], channels: list[str], timepoints: list[str], z_planes: int,
           pixel_size_um: float | None, schema: str, separator: str, recorded: bool, analysed: list[str] | None = None,
-          info: dict | None = None, names_timepoints: bool = True) -> dict:
+          info: dict | None = None, names_timepoints: bool = True, sample: str | None = None,
+          z_step_um: float | None = None) -> dict:
     """What a job's dataset will hold. *recorded*: an acquisition record. *analysed* are the wells that will have results,
     and *info* what the dataset's own record of them (``pipeline_info.json``) will say that a later step reads.
     *names_timepoints* is false where the job names the timepoints only once it has read every image: *timepoints* are then
-    as many as there will be, and may be called otherwise."""
+    as many as there will be, and may be called otherwise. *sample* is the Sample Data sample it is, with its Z step, for a run
+    with that sample's own settings."""
     return {"folder": str(folder), "wells": wells, "channels": channels, "timepoints": timepoints, "z_planes": z_planes,
             "pixel_size_um": pixel_size_um, "schema": schema, "separator": separator, "recorded": recorded,
-            "analysed": analysed or [], "info": info or {}, "names_timepoints": names_timepoints}
+            "analysed": analysed or [], "info": info or {}, "names_timepoints": names_timepoints,
+            "sample": sample, "z_step_um": z_step_um}
 
 
 def held_to(makes: dict, timepoints: list[str]) -> list[str] | str:

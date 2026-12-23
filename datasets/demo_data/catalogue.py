@@ -73,6 +73,25 @@ BBBC050_ATTRIBUTION = (
 
 
 @dataclass(frozen=True)
+class SampleHolds:
+    """What a sample's dataset holds once it is made, for whoever has to know before it is (an agent's plan of a run on it).
+    Measured on the real sample; ``tests/test_agent_samples.py`` and ``tests/test_demo_public.py`` compare it with what is
+    made."""
+
+    #: Fields of view by well.
+    wells: dict[str, int]
+    channels: tuple[str, ...]
+    timepoints: tuple[str, ...]
+    z_planes: int
+    pixel_size_um: float
+    z_step_um: float
+    #: The dataset's size, and the most disk its making takes at a time, the dataset included and the download not. Both are
+    #: rounded up.
+    dataset_bytes: int
+    working_bytes: int
+
+
+@dataclass(frozen=True)
 class SampleEntry:
     """One sample.  ``archive`` names a record in ``util/public_archives.py``; ``None`` is made on this computer."""
 
@@ -90,6 +109,8 @@ class SampleEntry:
     preset: dict | None = None
     #: ``(field, objects)`` measured at the first timepoint with ``preset``; empty where ``demo.json`` holds answers.
     expected_objects: tuple[tuple[str, int], ...] = ()
+    #: ``None``: not recorded, and then nothing can be planned on the sample before it is made.
+    holds: SampleHolds | None = None
 
 
 def _preset(**changes) -> dict:
@@ -134,6 +155,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
                   "Needs no internet.",
         size_text="About 3 MB, made on this computer",
         preset=SYNTHETIC_PRESET,
+        holds=SampleHolds({"A01": 2, "A02": 2, "B01": 2, "B02": 2}, ("DAPI", "GFP"), ("t0", "t1"), z_planes=5,
+                          pixel_size_um=0.65, z_step_um=0.5, dataset_bytes=3_000_000, working_bytes=3_000_000),
     ),
     SampleEntry(
         id="cho",
@@ -148,6 +171,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         archive="cho",
         preset=CHO_PRESET,
         expected_objects=(("f0", 12), ("f1", 9)),
+        holds=SampleHolds({"A01": 2}, ("nuc",), tuple(f"t{t:03d}" for t in range(10)), z_planes=5, pixel_size_um=0.202,
+                          z_step_um=1.0, dataset_bytes=10_000_000, working_bytes=20_000_000),
     ),
     SampleEntry(
         id="bbbc050",
@@ -164,6 +189,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         archive="bbbc050",
         preset=BBBC050_PRESET,
         expected_objects=(("f0", 2),),
+        holds=SampleHolds({"A01": 1, "A02": 1, "A03": 1, "A04": 1}, ("nuc",), tuple(f"t{t:03d}" for t in range(1, 502, 50)),
+                          z_planes=51, pixel_size_um=0.8, z_step_um=2.0, dataset_bytes=40_000_000, working_bytes=100_000_000),
     ),
 )
 

@@ -16,6 +16,7 @@ import urllib.error
 import pytest
 
 from datasets.demo_data import card_compute, catalogue, check_compute, demo_data_compute
+from datasets.demo_data import make_compute
 from datasets.demo_data import worker as worker_mod
 from datasets.demo_data.card_compute import card_state
 from datasets.demo_data.check_compute import CheckReport, write_answer_key
@@ -330,7 +331,7 @@ def test_while_one_sample_works_the_others_wait_and_cancel_stops_it(qtbot, page)
     _finish(qtbot, ctrl)
     assert prepare.calls == [] and handed == []
     assert (cho.chip.text(), cho.main.text(), cho.reason.text()) == (
-        "Not downloaded", "Download and analyze", worker_mod.DOWNLOAD_CANCELLED)
+        "Not downloaded", "Download and analyze", make_compute.DOWNLOAD_CANCELLED)
     assert cho.reason.isVisibleTo(cho) and cho.reason.property("textTone") == ""     # a notice, not a failure
     assert synthetic.main.isEnabled()
     cho.main.click()                                               # the next try: its Cancel can be pressed
@@ -353,7 +354,7 @@ def test_while_one_sample_works_the_others_wait_and_cancel_stops_it(qtbot, page)
      "No connection to data.celltrackingchallenge.net."),
     (_unavailable(TimeoutError("timed out")), "Failed",
      "data.celltrackingchallenge.net did not answer (URLError: <urlopen error timed out>)."),
-    (public_data.PublicDataCorrupt("size 3, expected 108592002"), "Failed", worker_mod.DAMAGED),
+    (public_data.PublicDataCorrupt("size 3, expected 108592002"), "Failed", make_compute.DAMAGED),
     (public_data.PublicDataNoSpace("Not enough free space to download Fluo-N3DH-CHO.zip into /x: 10 bytes free, "
                                    "5,000,001 needed"), "Failed", "Not enough space: needs 6 MB in {downloads}."),
     (public_data.PublicDataLocalError("/x/Fluo-N3DH-CHO.zip.part: read-only"), "Failed",

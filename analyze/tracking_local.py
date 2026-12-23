@@ -3,7 +3,8 @@ card's status line and button show for it, and the check run off the UI thread.
 
 The path is a setting of the computer (``core.app_settings``, key ``tracking/local_python``). It never enters the run
 options, a ``RunSpec``, the form's state, a preset or a queued job. The module ships with the Tracking feature
-(``profiles/full.toml``); only ``analyze.tracking_section`` and ``analyze.tracking_controls`` import it.
+(``profiles/full.toml``); only ``analyze.tracking_section``, ``analyze.tracking_controls`` and, once a run is one that tracks,
+``analyze.agent_run`` import it.
 """
 
 from __future__ import annotations

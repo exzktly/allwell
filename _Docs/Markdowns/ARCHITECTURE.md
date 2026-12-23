@@ -1832,6 +1832,7 @@ allwell/
 │   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
 │   ├── turns.py                ← the agent's own queue: whose turn it is, its order, and the person's queue, read only
 │   ├── links.py                ← what a job says its dataset will hold, for a step planned before it is there
+│   ├── samples.py              ← which Sample Data sample a folder is, and that sample's run settings, for Analyze
 │   ├── app_jobs.py             ← a job as the app's queue writes it, and a recipe's step as an agent's request
 │   ├── steps.py                ← several steps planned as one and started as one, for a recipe and a watch
 │   ├── recipes.py              ← recipes listed, read, saved and run
@@ -1946,6 +1947,7 @@ allwell/
 │   ├── agent_change.py         ← Concatenate, Subset, Merge plates and Repair planned and started by an AI
 │   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py, and
 │   │                              <tool>/agent_in_place.py where it changes raw archives
+│   ├── agent_sample.py         ← the Sample Data page's datasets listed, planned and made by an AI agent (§6c)
 │   ├── tab.py                  ← the pane itself — DatasetsTab, and the _FEATURES roster
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
@@ -1971,7 +1973,8 @@ allwell/
 │   ├── validate/               ← Validate & Repair an existing dataset
 │   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
 │   │                              plate, the CHO and BBBC050 conversions, and the check of a
-│   │                              run against a sample's answer key (Qt-free), and the page,
+│   │                              run against a sample's answer key, make_compute.py, which
+│   │                              downloads and makes one (all Qt-free), and the page,
 │   │                              its controller and its download worker (§6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
@@ -23378,6 +23381,10 @@ stacks, making the record from the well archives when there is none: Zip Loose
 writes none (CHO's pixel size is only in a TIFF tag, BBBC050's files state
 none), so without it a whole-volume run would seed in pixels; every name in the archives must follow
 the default schema (`PrepareError` otherwise).
+What each finished dataset holds (its wells, names, scale and size, and the
+most disk its making takes) is written down as `SampleEntry.holds`, so that an
+agent can plan a run on it before it is there. `tests/test_agent_samples.py` and,
+on the real archives, `tests/test_demo_public.py` compare it with what is made.
 The record has no field for an interval between timepoints (only an absolute
 `started_at`), so CHO's stated 9.5 min time step and BBBC050's 500 min are not
 written.
@@ -23402,9 +23409,10 @@ exists; the prepare steps write it last), *failed* / *offline* (the last
 attempt's reason, kept for the session), *downloaded* (the archive is cached
 but not converted), or not downloaded / not made yet. One sample's work runs at
 a time; the other cards say so. `worker.SampleWorker` (a `QThread`) runs
+`make_compute.make`, which an agent's job runs too (§6c). It calls
 `util.public_data.fetch` into `<samples>/downloads` (`$ALLWELL_PUBLIC_DATA_DIR`
 when set) with progress and Qt's interruption flag as the cancel, then the
-prepare callable, and names how it ended: *offline* when the cause is a name
+prepare callable (`make_compute.preparers`), and names how it ended: *offline* when the cause is a name
 that does not resolve or no route (read from the exception's cause, never its
 text), the host not answering, a damaged download, no space, the folder
 failing, the preparation refusing, or a cancel (a cancelled download keeps its
@@ -27921,6 +27929,8 @@ three asks for approval: a change of groups can be put back from its answer, and
   each step as the form of that step alone would; the form of `start_watch` states the folder, the steps and their settings,
   where it writes and runs, that nobody will be asked then, and what has to stay on. A plan is made again until what the
   person saw is what is approved, by the same `_QuestionsAsked` as a run's.
+- **Sample datasets** are another part (`_add_sample_data`): `list_samples`, `plan_sample` and `start_sample`. The form states the
+  host, the file and its size, where the file is kept, what is made and where, and the sample's terms whole.
 - **Allowed folders (`paths.py`).** The path a tool is given, a folder or a plate map file, is resolved, links included, and must lie in an allowed
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
   exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
@@ -28246,6 +28256,27 @@ What is there after the job's process is killed:
 `tests/test_agent_in_place.py` kills the job's own process at each of these points (`tests/_in_place_job.py`) and compares every
 image's bytes.
 
+### Sample datasets (`datasets/agent_sample.py`)
+
+The Sample Data page (§6b) for an agent. The catalogue, the download, the check of its size and SHA-256 and the preparers are
+the page's (`datasets/demo_data/make_compute.py`), so a sample added to the catalogue is listed without a change here.
+
+- **Where it goes.** A new or empty folder inside an allowed one, and never the page's own `samples` folder, which the page
+  clears and deletes. A downloaded sample is unpacked in a folder of its own beside the dataset, so the folder that holds the
+  dataset must be allowed as well. The archive goes where the page keeps it, in the app's folder: neither fetches what the
+  other has, and the form names that folder, which is outside the allowed ones.
+- **What leaves the computer** is the page's own request for the file. No argument of an agent can reach it: the address is the
+  catalogue's.
+- **The job** is a local one of the agent's queue. A stopped download is kept and carried on from by the next plan. A stop or a
+  failure leaves no dataset. What a killed job leaves is refused by name and not cleared: only the page clears, and only its own.
+- **The run after it.** `plan_run` takes `sample_settings`, which stands for the catalogue's preset, whole: only `wells` goes
+  with it. The preset is typed into the same form state as a person's settings, and any of it that would not be in force is
+  a refusal by name (`agent_run_settings._as_the_sample`); `tests/test_agent_samples.py` compares the options with those of a
+  real form the page has filled. The answer lists them under `from_the_sample`. Which sample a folder is comes from its
+  `demo.json`, or from the job's promise (`SampleEntry.holds`) when a run is planned with `after_job`. CHO's preset tracks cells: on this
+  computer that needs the person's own tracking set-up, which the plan checks and the run hands to `PipelineRunner`.
+- **Not offered:** deleting a sample and the page's check of a run against the answer key. No recipe can hold a sample.
+
 ### Running the analysis (`analyze/agent_run.py`)
 
 `list_run_targets`, `plan_run` and `start_run` are the Analyze page's own run without the page: the form's options, a
@@ -28257,7 +28288,8 @@ and not guessed, an id that is a digest, everything worked out again at the star
   person said and what the dataset records, and `analyze.domain.run_options.run_options` makes the options of it, the
   function the form's `_collect_run_options` calls. `tests/test_agent_run_settings.py` fills a real `AnalyzeTab` with the
   same values and holds the two specs and the two command lines equal. Nothing is read from `QSettings` or another
-  dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults`; one that has no
+  dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults` (and a sample's under
+  `from_the_sample`); one that has no
   effect with the chosen method is left out, and one the person gave that would have none is refused.
 - **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
   answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
@@ -28345,7 +28377,8 @@ on datasets, each tool once through the real worker and a real job, with the sou
 `test_agent_in_place.py` what changes raw archives, with the job's process killed at each point.
 `test_agent_turns.py` has whose turn it is, with processes that do nothing else; `test_agent_chains.py` a chain of four jobs from CZI
 files, saved as a recipe, run on other files and then by a watch, all through the real worker and pipeline; and
-`test_agent_recipes.py` what recipes and watches refuse. `test_agent_mcp_server.py` (the tools
+`test_agent_recipes.py` what recipes and watches refuse. `test_agent_samples.py` has the sample datasets, on stand-in archives
+from a web server of its own. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 

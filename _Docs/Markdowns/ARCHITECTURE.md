@@ -4868,6 +4868,17 @@ than the file, so the user's groups came back on screen while the last replayed
 record's sat in `pipeline_info.json` until some later edit happened to overwrite
 them.
 
+**What one value of the figure stands for is stated in every record** (`saved_plots.collect.what_a_value_is`): whether a
+group's wells are pooled (`params["pool_replicates"]`), and on a leaf that offers nanowells what *Observations* was in
+effect (`params["observations"]`) and which nanowell metric was drawn (`params["nanowell_metric"]`, with its label for the
+caption). `view_state.snapshot` leaves these out on purpose, because a saved view says nothing about them; every plot
+reads them, so a record without them would be redrawn with whatever the window is set to by then. The Scatter page keeps
+its two axes' nanowell metrics in its own block (`scatter/view_state_io._NANOWELL_KEYS`).
+`view_state._restore_what_a_member_is` applies what a record states and nothing else. A record that states no
+observations is drawn with the current choice, and `controller.unrecorded_observations_sentence` says so on the status
+line and under the figure in the report. `_LiveState` carries the same three choices, the count cutoffs and the drawn
+gates, so an export puts the user's own back. `tests/test_a_saved_plot_keeps_its_observations.py` holds it, page by page.
+
 Two other ways that restore can look like it did nothing. A tab that renders on
 demand rather than on every state change comes back with its controls restored
 and its picture untouched — that is the Image Table, which does not regenerate
@@ -5278,21 +5289,23 @@ value. The app moves a well out of its old group when it joins another; here tha
 it would change a group nobody named. A map's wells that the dataset lacks are left out of its groups and listed, and
 stay in its variables.
 `before` and `after` are both parts as the file holds them (`agent.protocol.SavedDefinitions`), and `before` passed back
-as `restore` gives the same bytes. The person's line order, fold-change control and other settings of `persistence.json`
-name groups by name and are not changed: `still_named_elsewhere` lists those left with a name no group has. After the write the
-app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+as `restore` gives the same bytes. The person's settings in `persistence.json` name groups by name, so a rename is
+followed there: `persistence/member_names.after_a_group_rename` rewrites the line order, the saved view's line order, bar
+order and fold-change control (the control map's keys and values both), the Nanowells page's control and the export
+groups' members, all of one request's renames at once so that two groups can swap. A name that is also a value of the
+variable the plots are grouped by is left alone, because there the setting means that value's member. `renamed_in_settings`
+lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
+with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
 **`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
 deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
 `panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
-kinds `draw_plot` draws pass. Three things a record of the person's does not state are stated in an agent's:
+kinds `draw_plot` draws pass. An agent's record states one thing that a person's does not:
 
 - `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
   it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
   next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
-- `params["observations"]` and `params["pool_replicates"]`, which every plot reads and no view snapshot holds for it
-  (`view_state._restore_what_a_member_is`).
 
 The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, not by
 `build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes
@@ -5488,7 +5501,7 @@ title. `SavedPlot.from_dict` reads both again for a record stored under its tab'
 `Tab: `, so records of earlier versions are described the same way in the gallery, on Home, in the PDF and in the deck. A
 person's title, and a caption written for one figure, are kept.
 
-**PowerPoint (`_deck.py`)** is one *slide* per plot, and the figure on it is not
+**PowerPoint (`_deck.py`)** is one *slide* per plot (several for a figure too tall for one), and the figure on it is not
 a picture — it is PowerPoint shapes. A bar arrives as a rectangle whose fill
 PowerPoint can change, an axis label as a text box that can be retyped, a marker
 as a curve. The whole figure sits in one `grpSp` group, so it moves and scales as
@@ -5496,15 +5509,25 @@ a unit while a double-click still reaches the shapes inside it. That is the poin
 of the format: restyling a figure for a talk or a thesis stops requiring a
 round-trip through All-Well or Illustrator.
 
-Four modules, in the order the data moves through them:
+Six modules, in the order the data moves through them:
 
 | Module | Does |
 | --- | --- |
 | `_svg_shapes.py` | Reads a Matplotlib SVG into a flat, ordered list of `PathShape` / `TextShape` / `ImageShape` in absolute user-space points. Applies the transform stack, inherits styles down the tree, expands `<use>` references into real geometry, splits mathtext back into positioned runs, and clips to rectangular `<clipPath>`s. Not a general SVG reader — it handles the subset Matplotlib emits and records anything else in `Drawing.unsupported`. |
 | `_drawingml.py` | Turns those shapes into DrawingML. The only module that knows about EMUs (12,700 per point) and hundredths-of-a-point font sizes. `Placement.fit` letterboxes a figure into a target box on the slide. |
 | `_pptx.py` | Writes the Open Packaging container — the zip of XML parts, their relationships, one slide master, one blank layout, one theme. No `python-pptx`: the parts a deck of plain slides needs are small and fixed, so the export adds nothing to the runtime stack. |
+| `_slide_parts.py` | Cuts a figure too tall for one slide into the parts its slides show. |
 | `_align.py` | Turns the recorded plotting areas of a whole gallery into the one anchor box every slide places its figure's axes in. Pure arithmetic. |
 | `_deck.py` | Lays out the slide (title, source-tab badge, timestamp, parameter column) and decides how each plot reaches it. |
+
+**A figure too tall for a slide continues over several (`_slide_parts.py`).** The Rare responders figure is two to three
+times as high as it is wide, and fitted whole to one slide its text came out under 2 points. When cutting it prints it at
+least `MIN_GAIN` (1.5) times larger, `_place_continued` gives each part a slide of its own, titled *(2 of 4)*, all at one
+scale. The cuts are the PDF's (`_pages.plan`), read off the saved picture where it is empty from edge to edge, and
+applied to the capture's shapes: a section's frame, its tint and the page's ground are clipped at the cut, everything
+else lies on one side of it. A capture whose proportions are not the picture's is not cut; the picture's own parts are
+placed and the slide says so. Such a figure takes no part in the anchor box below. A figure with nowhere to cut stays on
+one slide (`tests/test_a_tall_figure_continues_over_slides.py`).
 
 **Vector capture is taken at save time, not at export time.** A gallery record
 holds parameters and a PNG, never a figure, so nothing downstream can reconstruct
@@ -7386,6 +7409,12 @@ The most control-dense tab in Review, and the one whose layout carries the most
 meaning, because it composes four gating layers that are easy to confuse. It is
 laid out as the two questions it answers, in the order the app applies them:
 
+The fields outlive a dataset, and committing any one of them reads all of them back (`_cell_gating_sync_gate_state`). So
+whatever fills them writes every field, a channel with no saved cutoff with the value it starts at
+(`_load_threshold_edits`, `cell_gating_apply_persisted_state`), and a load that finds no gating block still writes them
+(`persistence/cell_gating.load_from_pipeline_info`). A field left alone would hold the previous dataset's cutoff, and the
+next commit would put it into this one's file (`tests/test_cell_gating_fields_follow_the_dataset.py`).
+
 1. **Cell inclusion**, glossed by its hint as *which cells count at all*. The QC
    debris gate leads, labelled *always applied*: it composes with everything
    below and is not one of the alternatives. Then a radio pair for the source of
@@ -8012,7 +8041,9 @@ did not (`tests/test_a_capture_keeps_the_font_sizes.py`).
 `plot_style.follows_theme(artist, muted=…)` is the tag (`_aw_theme_ink`, defined
 in `widgets/plot_card.py` because the repaint that honours it is
 `setPlotTheme`'s), and `repaint_theme_ink` applies it over each axes and over the
-figure — a footnote written with `fig.text` belongs to no axes. Data colours are
+figure — a footnote written with `fig.text` belongs to no axes. A title set to the left or the right of an axes is an
+artist of its own, outside `ax.texts`, and is repainted too; so are a tagged line's markers where they were set outright
+in the outgoing ink, as the style pass sets them (`tests/test_a_saved_beeswarm_is_read_on_white.py`). Data colours are
 never tagged: repainting one would substitute the theme's ink for a value the
 plot is using to mean something, which is why the rule is an opt-in tag rather
 than a match on the outgoing colour. It is the mirror of `_aw_no_style_override`
@@ -17261,8 +17292,9 @@ the report as `(gid, text)` lines (`nw-stats-header`, `-omnibus`, `-sample`, `-p
 the timepoint through `summary_compute.timepoint_phrase` — its label with its hours beside it (`at t_a · 5 h`,
 `StatisticsResult.timepoint_h` from `DistributionModel.timepoint_h`), the label alone when the time is unknown or
 the label is the hours (`names_its_hours`) — because the band's Timepoint control names a timepoint by its hours
-alone, and a report naming only the label read as a different timepoint from the one chosen. The Distribution
-panel's title and the Rare responders notes (`_rare_controller.timepoint_hours`) use the same phrase. The renderer wraps
+alone, and a report naming only the label read as a different timepoint from the one chosen. The Rare responders notes
+(`_rare_controller.timepoint_hours`) use the same phrase. The Distribution panel's title says the hours alone
+(`timepoint_short`, *At 5 h*): it is read in a saved picture, where a label such as `t_a` beside them says nothing. The renderer wraps
 them to the figure's width, shrinks the type to at least `REPORT_MIN_PT` before leaving a line out (and counts any
 left out), and draws above them a box and dots per sample with its mean (with its 95% interval on groups), or each
 sample's cumulative curve on a Kolmogorov-Smirnov run, with a bracket and stars over each comparison whose quoted p
@@ -17436,15 +17468,23 @@ a tie hiding the treatment (`rare_design_compute.cutoff_on_tie`); `NOT_DETECTED`
 cutoff; `INSUFFICIENT` without two wells a side); Higher Criticism and
 the upper-tail shape test are supporting evidence that never changes it, so the verdict is not given two
 uncorrected chances. **Every sentence the figure says is built once, from the result's fields,** in
-`rare_export_compute`: `headline` (the verdict, then the counts past the cutoff in each condition and the wells
+`rare_export_compute`: `verdict` (the rule's words, except that a `NOT_DETECTED` from wells that could not have given a
+`DETECTED` however strong the effect is said as `TOO_FEW`, *too few wells to detect rare responders*, with why:
+`cannot_detect` asks `rare_reach_compute.reach` about the group alone, since a correction over more groups only raises
+its q; `Unit.interpretation` and the table's `interpretation` keep the rule's answer, and the exported table has a
+`verdict` column beside it), `headline` (that verdict, then the counts past the cutoff in each condition and the wells
 behind them), `deciding_line`, `supporting_line` (each p marked when it is its permutation floor, and what a
 supporting test finding what the deciding one did not usually means) and `caveats` — the permutation floor at or
 above the FDR, an exceedance regression with no control nanowell past the cutoff (ρ at its bound, so its p is
-effectively nanowell-level, with the floor of a whole-well test beside it), and nanowells beyond Higher
+effectively nanowell-level, with the floor of a whole-well test beside it), each treatment well with no Higher Criticism
+score and why (`unscored_wells`, one sentence a reason; the panel's title only names the wells, or counts more than
+three, because a title of several lines takes the curves' room), and nanowells beyond Higher
 Criticism's reach (HC+ drops p ≤ 1/n, which with a control pool larger than a well are the most extreme ones) —
 gathered by `unit_text`; `report_lines`, the Details report, uses the same test names (`NAME_A/B/C`).
 `_rare_render.render_rare_page` draws **one row per test**, so every plot on it belongs to exactly one test and
-says which. From the top: the groups tested, each with its wells, and the comparisons they make
+says which. The comparisons come in the order the page has the groups in (`RareParams.order`, which `compose` fills; a
+condition it does not name follows by name). The figure points to nothing on the page, because it is also read as a saved
+picture. From the top: the groups tested, each with its wells, and the comparisons they make
 (`rare_export_compute.groups_line`, gid `nw-rare-groups`); each comparison's name
 (`comparison_title`, *Comparison i of n: group vs control*, with *(Donor 2)* after it when split by donor; the
 groups line then lists each donor's control and groups, and `correction_line` says q is corrected within each donor)
@@ -29830,8 +29870,8 @@ alone, and the editor collects them under an unused section. A user who hides a
 group, or switches pooling off and back on, gets their pairing back instead of
 an emptied table. A **rename** is the one thing that rewrites them, and it has
 to rewrite all three places a group is named — the map's keys, the map's
-values, and `fc_control` — which is what `PlotState.rename_member` does, hooked
-into `core/selection_controller.sel_rename`. Rewriting only the keys leaves the
+values, and `fc_control` — which is what `PlotState.rename_member` does (with the line order, which names its members the
+same way), hooked into `core/selection_controller.sel_rename`. Rewriting only the keys leaves the
 map pointing at a control that no longer exists while the group sits on the
 plate under its new name. Because a legacy reference means "whatever this name
 resolves to right now", `sel_rename` resolves every reference to a concrete

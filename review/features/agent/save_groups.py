@@ -5,6 +5,10 @@ not on what the window shows, and only the groups, the group marked current and 
 (``review/persistence/checked_update.py``): the well labels, notes and plate selections that share the groups' block, the
 gates and cutoffs, and every other block stay as they are in the file.
 
+A group that gets another name keeps it in the settings saved beside the groups too, as when a person renames one: its
+place in the line order, the fold-change control, and the other settings that name it (``member_names.after_a_group_rename``).
+Those are in ``persistence.json``, written after the groups; putting the name back puts them back.
+
 ``before`` and ``after`` are those parts exactly as the file holds them. ``before`` passed back as ``restore`` puts them
 back byte for byte, ids, colours, hidden groups and order included, so an edit of a person's own groups can be undone.
 
@@ -21,10 +25,11 @@ from dataclasses import dataclass, replace
 
 from agent import open_windows
 from agent.protocol import Refused, SavedDefinitions, SaveGroups, jsonable
+from core.safe import swallowed
 from domain.selections_format import block_is_v2, make_selection, validate_repair
 from review.domain import sample_variables as sv
 from review.domain.viewer_state import resolve_pipeline_info_path
-from review.persistence import _doc, line_order
+from review.persistence import _doc, line_order, member_names
 from review.persistence import sample_definitions as groups_io
 from review.persistence import sample_variables as variables_io
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
@@ -69,9 +74,12 @@ def save_groups(ctx, params: SaveGroups) -> dict:
                       "so nothing was saved. Open the dataset again and look at them first.") from exc
     except OSError as exc:
         raise Refused(f"The groups could not be saved, and nothing was changed: {exc}") from exc
-    _reload(ctx)
+    changes = _changes(before, after)
+    renames = {r["from"]: r["to"] for r in changes["groups_renamed"]}
+    followed = _rename_in_settings(ctx, renames)
+    _reload(ctx, renames)
     return jsonable({
-        "saved_to": str(path), "before": before, "after": after, "changes": _changes(before, after),
+        "saved_to": str(path), "before": before, "after": after, "changes": changes, "renamed_in_settings": followed,
         "wells_only_in_map": edit.not_in_dataset if edit else [],
         "groups_left_out_as_empty": edit.empty if edit else [],
         "still_named_elsewhere": _named_elsewhere(ctx, before, after), "note": open_windows.SAVED})
@@ -122,7 +130,27 @@ def _current(before: SavedDefinitions, groups: list[dict]) -> str | None:
     return groups[0]["id"] if groups else ("" if current is not None else None)
 
 
-def _reload(ctx) -> None:
+def _rename_in_settings(ctx, renames: dict[str, str]) -> list[str]:
+    """Give the renamed groups their new names in the settings saved in ``persistence.json``, and say which it changed.
+
+    The groups are saved by now, so a failure here does not undo them: the answer's ``still_named_elsewhere`` then lists
+    what has the old name.
+    """
+    doc = _doc.read(ctx.state)
+    new = member_names.after_a_group_rename(ctx, doc, renames)
+    if not new:
+        return []
+    try:
+        replace_blocks(ctx, _doc.path_for(ctx.state), new, {key: doc[key] for key in new})
+    except (ChangedUnderneath, OSError):
+        swallowed("agent save_groups: the settings that name a renamed group keep its old name")
+        return []
+    finally:
+        ctx.state.dataset.persistence_doc = None   # read again from the file
+    return sorted(new)
+
+
+def _reload(ctx, renames: dict[str, str]) -> None:
     """Read the groups and variables back the way a load does, so the next figure is drawn with what was saved."""
     from review.core.selection_controller import invalidate_stats_cache
 
@@ -131,6 +159,7 @@ def _reload(ctx) -> None:
     groups_io.load_from_pipeline_info(ctx)
     # The variables first: the saved order names their values.
     variables_io.load_from_data_dir(ctx)
+    ctx.state.plot.rename_members(renames)
     line_order.load_from_data_dir(ctx)
     invalidate_stats_cache(ctx)
 
@@ -291,7 +320,7 @@ def _less(a: dict, b: dict) -> list[str]:
 
 
 def _named_elsewhere(ctx, before: SavedDefinitions, after: SavedDefinitions) -> list[dict]:
-    """Saved settings that name a group by a name no group has any more. They are not changed with it.
+    """Saved settings that name a group by a name no group has any more, such as one that was removed.
 
     Saved plots carry their own copy of the groups they show, so they are not looked at.
     """

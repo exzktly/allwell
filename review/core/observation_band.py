@@ -273,6 +273,15 @@ def chosen_metric(ctx, table) -> str:
     return "n" if "n" in keys else (keys[0] if keys else "")
 
 
+def drawn_metric(ctx):
+    """The nanowell metric the band's leaves draw now (its key and label), ``None`` where there are no nanowells."""
+    from review.data.observations import observation_groups
+
+    table = nanowell_table_for(ctx, [w for _label, ws, _c in observation_groups(ctx) for w in ws])
+    key = chosen_metric(ctx, table)
+    return next((m for m in table.metrics if m.key == key), None) if table is not None else None
+
+
 def populate_metric_picker(ctx) -> None:
     """Fill the band's Metric picker from the selected wells' nanowell metrics, keeping the choice."""
     from review.data.observations import observation_groups

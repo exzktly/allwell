@@ -31,7 +31,7 @@ from review.features.nanowell import background_compute, moving_compute, size_cl
 from review.features.nanowell.collect import VOLUME_COLUMN, is_volume, volume_of  # noqa: F401  (the page's one predicate)
 from review.features.nanowell.decorate_compute import Decoration, band_spans, order_groups, sub_band_spans
 from review.features.nanowell.series_compute import NO_BASELINE_TIMEPOINT, NO_VOLUME, exclusion_reason
-from review.features.nanowell.summary_compute import (LOG_METRICS, group_summary, names_its_hours, timepoint_phrase,
+from review.features.nanowell.summary_compute import (LOG_METRICS, group_summary, names_its_hours, timepoint_short,
                                                        well_statistic, well_summary)
 
 TIME, WELLS = "time", "wells"
@@ -533,7 +533,7 @@ def _wells_panel(model, frame, column, reasons, groups, timepoint, control, chan
     model.timepoint = timepoint if model.metric not in PER_NANOWELL else ""
     at = _hours(frame, timepoint) if model.timepoint else math.nan
     model.timepoint_h = at
-    panel = Panel(title=f"At {timepoint_phrase(timepoint, at)}" if model.timepoint else "One value per nanowell",
+    panel = Panel(title=f"At {timepoint_short(timepoint, at)}" if model.timepoint else "One value per nanowell",
                   swarms=[], ticks=[])
     summary = (well_summary(frame, column, channels, reasons=reasons, responding_above=model.responding_above)
                if len(frame) else pd.DataFrame(columns=["well", "timepoint", "median", "n_used", "excluded", "time_h",

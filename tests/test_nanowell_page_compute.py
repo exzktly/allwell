@@ -320,11 +320,12 @@ def test_a_swarm_too_full_for_its_slot_says_how_many_dots_are_hidden_under_it():
     assert texts["nw-hidden"].endswith("at 0") and drawn + hidden == 3040 and hidden > 0
 
 
-def test_the_wells_panel_s_title_gives_the_hours_unless_the_name_is_them(tmp_path):
-    """The title left the hours out whenever their digits occurred in the timepoint's name: ``T12`` imaged at 2 h was
-    titled "At T12", since ``"2" in "T12"``. Only a name that *is* its hours leaves them out."""
+def test_the_wells_panel_s_title_gives_the_hours_never_the_name_beside_them(tmp_path):
+    """``T12`` imaged at 2 h was titled "At T12", since ``"2" in "T12"``, and later "At T12 · 2 h", which nobody can read
+    in a saved picture: is that 12 or 2? The time is what a reader has; the name is said only where no time is known."""
     metrics, data = _plate(tmp_path, {"A01": {"t_c": [1, 1], "t_a": [2, 2]}})
-    for name, hours, title in (("T12", 2.0, "At T12 · 2 h"), ("24 h", 24.0, "At 24 h"), ("24h", 24.0, "At 24h")):
+    for name, hours, title in (("T12", 2.0, "At 2 h"), ("24 h", 24.0, "At 24 h"), ("24h", 24.0, "At 24 h"),
+                               ("t_d", float("nan"), "At t_d")):
         frame = metrics.copy()
         frame.loc[frame["timepoint"] == "t_a", "time_h"] = hours
         frame["timepoint"] = frame["timepoint"].replace({"t_a": name})

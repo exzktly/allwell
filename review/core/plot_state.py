@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from review.domain.control_ref import KIND_SET, ControlRef
+from review.domain.member_names import renamed_keys
 
 
 def error_bar_settings(ctx) -> tuple[str, float, bool]:
@@ -400,16 +401,22 @@ class PlotState:
             self.fc_order = str(order)
 
     def rename_member(self, old: str, new: str) -> bool:
-        """Follow a replicate-set rename through the fold-change state.
+        """:meth:`rename_members` for one replicate set."""
+        return self.rename_members({str(old): str(new)})
 
-        Three things name a group, and rewriting fewer than all three is worse
+    def rename_members(self, renames: dict[str, str]) -> bool:
+        """Follow replicate-set renames (old name to new) through the fold-change state and the line order.
+
+        Four things name a group, and rewriting fewer than all of them is worse
         than rewriting none: the map's **keys** (which member a pairing is
-        for), the map's **values** (which member is the control), and
-        ``fc_control`` (the single global control). Rewrite only the keys and
+        for), the map's **values** (which member is the control),
+        ``fc_control`` (the single global control), and ``line_order_rsets``
+        (its place among the lines). Rewrite only the keys and
         the map holds one entry pointing at a control that no longer exists
         while the group sits on the plate under its new name; leave
         ``fc_control`` alone and renaming the group used as the single control
-        silently unresolves the whole plot.
+        silently unresolves the whole plot; leave the line order and the group
+        goes to the end of every figure.
 
         Only references that name a *replicate set* move. A well token is not
         renameable, and a legacy reference is ambiguous by construction — the
@@ -421,52 +428,30 @@ class PlotState:
         The map's *keys* are plain member keys, so they cannot say whether they
         mean the set or a well of the same token. Within one plot they never
         both appear — pooled mode keys on set names, unpooled on well tokens —
-        but a retained entry from the other mode can collide with *new*. The
+        but a retained entry from the other mode can collide with a new name. The
         **renamed** entry wins that collision: it belongs to the group the user
-        just acted on, while the entry already sitting on *new* is a leftover
+        just acted on, while the entry already sitting on that name is a leftover
         from the other pooling mode. Keeping the leftover instead would discard
         a live pairing to preserve a dormant one, and the user would have no
-        way to tell it had happened.
+        way to tell it had happened. The line order follows the same rule.
+
+        All of *renames* happen at once, so two groups can swap names.
 
         Returns True when something changed, so a caller can decide whether a
         redraw is owed.
         """
-        old, new = str(old), str(new)
-        if not old or not new or old == new:
-            return False
+        renames = {old: new for old, new in renames.items() if old and new and old != new}
 
-        def _moved(ref) -> ControlRef | None:
-            if ref is None or getattr(ref, "kind", "") != KIND_SET:
-                return None
-            if ref.name != old:
-                return None
-            return ControlRef.for_replicate_set(new)
+        def _moved(ref):
+            if ref is None or getattr(ref, "kind", "") != KIND_SET or ref.name not in renames:
+                return ref
+            return ControlRef.for_replicate_set(renames[ref.name])
 
-        changed = False
-        moved_single = _moved(self.fc_control)
-        if moved_single is not None:
-            self.fc_control = moved_single
-            changed = True
-
-        remapped: dict = {}
-        renamed: list = []          # 0 or 1 entries — the one keyed on *old*
-        for key, ref in (self.fc_control_map or {}).items():
-            moved_value = _moved(ref)
-            if moved_value is not None:
-                ref = moved_value
-                changed = True
-            if key == old:
-                renamed.append(ref)
-                changed = True
-                continue
-            remapped[key] = ref
-        if renamed:
-            # Written last so it overwrites any entry already keyed on *new*
-            # rather than being overwritten by one. See the collision note above.
-            remapped[new] = renamed[0]
-        if changed:
-            self.fc_control_map = remapped
-        return changed
+        was = (self.fc_control, dict(self.fc_control_map or {}), list(self.line_order_rsets or []))
+        self.fc_control = _moved(self.fc_control)
+        self.fc_control_map = renamed_keys({key: _moved(ref) for key, ref in was[1].items()}, renames)
+        self.line_order_rsets = list(renamed_keys(dict.fromkeys(was[2]), renames))
+        return was != (self.fc_control, self.fc_control_map, self.line_order_rsets)
 
     # ── toggles ──────────────────────────────────────────────────────────────
 

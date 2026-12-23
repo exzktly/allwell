@@ -32,9 +32,10 @@ from review.features.nanowell import rare_hc_compute as hc
 from review.features.nanowell.rare_exceedance_compute import BB_LABEL, FISHER_LABEL, SMALL_SAMPLE_WELLS
 from review.features.nanowell.rare_null_compute import pool
 from review.features.nanowell.rare_report_compute import (
-    GATE_FLOOR, GATE_NO_RELABELING, GATE_NOT_CONFIRMED, UNDECIDED, significant,
+    GATE_FLOOR, GATE_NO_RELABELING, GATE_NOT_CONFIRMED, NOT_DETECTED, UNDECIDED, significant,
 )
 from review.features.nanowell.rare_ad_compute import SCHOLZ_LABEL
+from review.features.nanowell.rare_reach_compute import reach
 from util.json_write import write_json_atomic
 
 
@@ -79,7 +80,7 @@ def _unit_lines(result, unit, r) -> list[str]:
     kt, nt, kc, nc = counts_of(unit)
     plates = "all plates" if r["plate"] == "all" else f"plate {r['plate']}"
     lines = [f"{r['treatment']} ({plates}): {r['n_treatment_wells']} {r['treatment']} vs {r['n_control_wells']} "
-             f"control wells — {r['interpretation']}"]
+             f"control wells — {verdict(unit, result.prepared.params)}"]
     if not r["group_inference"]:
         lines.append(f"  not tested as a group: {r['refusal']}")
     if kt + kc == 0:
@@ -165,7 +166,8 @@ def write(result, folder) -> list[Path]:
     """Every table and the parameter log into *folder* (created); the paths written."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    tables = {"rare_per_treatment.csv": result.table, "rare_sensitivity.csv": result.sensitivity,
+    said = [verdict(unit, result.prepared.params) for unit in result.units]
+    tables = {"rare_per_treatment.csv": result.table.assign(verdict=said), "rare_sensitivity.csv": result.sensitivity,
               "rare_per_well.csv": result.per_well, "rare_responders.csv": result.responders,
               "rare_wells.csv": result.prepared.wells, "rare_exclusions.csv": result.prepared.exclusions}
     if result.validation is not None:
@@ -228,6 +230,33 @@ def _in_sentence(label: str) -> str:
     return label[:1].lower() + label[1:] if label[1:2].islower() else label
 
 
+#: What a "not detected" is said as when these wells could not have given a "detected": a test that could find nothing
+#: has not looked, and its "no" is not one.
+TOO_FEW = "too few wells to detect rare responders"
+
+
+def cannot_detect(unit, params) -> bool:
+    """Whether *unit*'s "not detected" comes from a design that no effect, however strong, is called detected in
+    (``rare_reach_compute.reach``). Asked of the group alone: a correction over more groups only raises its q."""
+    return unit.interpretation == NOT_DETECTED and not reach(len(unit.controls), [len(unit.treated)], params)[0].possible
+
+
+def verdict(unit, params) -> str:
+    """*unit*'s verdict as every reader is given it: the rule's own words (``Unit.interpretation``), except where they
+    would say "not detected" of wells that could not have shown it (:func:`cannot_detect`)."""
+    return TOO_FEW if cannot_detect(unit, params) else unit.interpretation
+
+
+def _too_few_reason(unit, params) -> str:
+    """Why these wells cannot give a "detected", for :data:`TOO_FEW`."""
+    if not unit.bb_allowed:
+        return "the deciding test " + needs(unit, params).removeprefix("it ").rstrip(".")
+    floor = reach(len(unit.controls), [len(unit.treated)], params)[0].lowest_p
+    return (f"with {len(unit.controls)} control and {len(unit.treated)} treated wells no effect, however strong, "
+            f"can be called detected: relabeling the wells gives p no lower than {_num(floor)}, and it has to be below "
+            f"{_num(params.fdr)}")
+
+
 def headline(unit, params, value_label: str = "") -> str:
     """The answer for *unit*, first and in counts: the verdict, then how many nanowells of each condition were past
     the cutoff on the value tested, and the wells behind them. Every number is a count a reader can check against the
@@ -241,7 +270,7 @@ def headline(unit, params, value_label: str = "") -> str:
                "with no control null to set it against (a single control well has no other control wells to be "
                "scored against)")
     why = why_undecided(unit, params)
-    return (f"{unit.label}: {unit.interpretation}{f' — {why}' if why else ''}. {kt} of {nt} {unit.treatment} "
+    return (f"{unit.label}: {verdict(unit, params)}{f' — {why}' if why else ''}. {kt} of {nt} {unit.treatment} "
             f"nanowells ({_pct(kt, nt)}) {past(params)} {cutoff_name(params)}{on}, {against} · {wells}.")
 
 
@@ -271,9 +300,11 @@ def gate_reason(unit, params) -> str:
 
 
 def why_undecided(unit, params) -> str:
-    """Why *unit*'s verdict is "cannot be decided" — or, in a small design, why a significant regression is not
-    "detected" (:func:`gate_reason`) — for the headline itself: the verdict must not stand without its reason, which
-    used to be only in the line under the panels; ``""`` for any other verdict."""
+    """Why *unit*'s verdict is "cannot be decided" or :data:`TOO_FEW` — or, in a small design, why a significant
+    regression is not "detected" (:func:`gate_reason`) — for the headline itself: the verdict must not stand without
+    its reason; ``""`` for any other verdict."""
+    if cannot_detect(unit, params):
+        return _too_few_reason(unit, params)
     gated = gate_reason(unit, params)
     if gated:
         return gated
@@ -323,7 +354,7 @@ def deciding_line(unit, n_units: int, params) -> str:
         return f"Deciding: {NAME_A.lower()} not tested — no nanowell in any well was past the cutoff."
     if not math.isfinite(a.p):
         return (f"Deciding: {NAME_A.lower()} has no group p — {needs(unit, params)} With fewer, it gives each well's "
-                "own p only (Details).")
+                "own p only.")
     q = unit.q.get("exceedance", math.nan)
     n = unit.family_n or n_units                    # within its donor when the groups are split by donor
     family = f" for {unit.family}" if unit.family else ""
@@ -357,8 +388,8 @@ def supporting_line(unit, params) -> str:
 def caveats(unit, params, value_label: str = "") -> list[str]:
     """What undermines the verdict, each in one sentence — said beside it, never left in Details: a permutation floor
     that keeps the supporting tests from ever reaching significance, an exceedance regression that could not estimate
-    the spread between wells, and nanowells Higher Criticism cannot see."""
-    out = []
+    the spread between wells, wells with no Higher Criticism score, and nanowells it cannot see."""
+    out = unscored_wells(unit)
     if not unit.group_allowed:
         return out
     kt, _nt, kc, _nc = counts_of(unit)
@@ -405,6 +436,18 @@ def caveats(unit, params, value_label: str = "") -> list[str]:
                    "p ≤ 1/n), so it says nothing about them.")
     out += [note for note in (getattr(unit, "tie_note", ""), getattr(unit, "loading_note", "")) if note]
     return out
+
+
+def unscored_wells(unit) -> list[str]:
+    """The treatment wells with no Higher Criticism score and why, one sentence per reason with every well it is true of:
+    ``"D01, D02: no HC score, each because its most extreme nanowells are past …"``."""
+    wells: dict = {}
+    for w in unit.treated:
+        h = unit.hc[w.key]
+        if not len(h.curve_x) and h.reason:
+            wells.setdefault(h.reason.removeprefix("no HC score: "), []).append(w.key.split(":", 1)[-1])
+    return [f"{', '.join(names)}: no HC score, {'each ' if len(names) > 1 else ''}because {reason}."
+            for reason, names in wells.items()]
 
 
 def _is_level(value_label: str) -> bool:

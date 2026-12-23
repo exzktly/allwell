@@ -210,18 +210,35 @@ def repaint_theme_ink(host, fg: str, muted: str) -> None:
     """Repaint every tagged artist on *host* in the new theme's ink.
 
     *host* is an Axes or a Figure — both carry ``lines`` and ``texts``, and a
-    footnote written with ``fig.text`` belongs to neither axes.
+    footnote written with ``fig.text`` belongs to neither axes. A title set to
+    one side of an axes is an artist of its own, in neither list.
     """
     legends = getattr(host, "legends", None) or []
-    for artist in (*host.lines, *host.texts,
+    side_titles = [t for t in (getattr(host, "_left_title", None), getattr(host, "_right_title", None)) if t is not None]
+    for artist in (*host.lines, *host.texts, *side_titles,
                    *(a for legend in legends for a in (*legend.get_texts(), legend.get_title(), *legend.get_lines(), *legend.get_patches()))):
         role = getattr(artist, THEME_INK_ATTR, None)
         if role is None:
             continue
         try:
-            artist.set_color(muted if role == "muted" else fg)
+            _recolour(artist, muted if role == "muted" else fg)
         except Exception:
             swallowed()
+
+
+def _recolour(artist, colour: str) -> None:
+    """Give *artist* a new ink, a line's markers with it where they were filled or edged in the old one: a marker whose
+    colour was set outright (the style pass does) no longer follows its line's."""
+    from matplotlib.colors import same_color
+
+    if hasattr(artist, "get_markerfacecolor"):
+        old = artist.get_color()
+        face, edge = (same_color(getter(), old) for getter in (artist.get_markerfacecolor, artist.get_markeredgecolor))
+        if face:
+            artist.set_markerfacecolor(colour)
+        if edge:
+            artist.set_markeredgecolor(colour)
+    artist.set_color(colour)
 
 
 # Back-compat aliases for the previously-private names.

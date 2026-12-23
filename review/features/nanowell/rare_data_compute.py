@@ -75,6 +75,8 @@ class RareParams:
     #: treatment tested against its own donor's control and Benjamini–Hochberg run within each donor. Empty: every
     #: condition other than *control* against *control*, one correction over all of them.
     families: tuple = ()
+    #: The conditions in the order to test and show them; one not named here comes after them, by name.
+    order: tuple = ()
     percentile: float = 99.0                       # Test A's threshold: this percentile of control FC, per stratum
     sensitivity: tuple = (95.0, 99.0, 99.9)        # Test A is re-run at each, and every result shown
     fixed_threshold: float | None = None           # a threshold chosen before running, used instead of the percentile
@@ -115,6 +117,11 @@ class RareParams:
     def sensitivity_percentiles(self) -> tuple:
         """The sensitivity percentiles with the primary one among them, in increasing order."""
         return tuple(sorted(set(self.sensitivity) | {self.percentile}))
+
+    def in_order(self, conditions) -> list:
+        """*conditions* in the order asked for (:attr:`order`)."""
+        place = {name: i for i, name in enumerate(self.order)}
+        return sorted(conditions, key=lambda c: (place.get(c, len(place)), str(c)))
 
     def as_log(self) -> dict:
         return {k: (list(v) if isinstance(v, tuple) else v) for k, v in asdict(self).items()}

@@ -49,7 +49,7 @@ def describe(ctx, _params=None) -> dict:
         "replicate_unit": "field" if ctx.state.plot.use_fov_replicates else "well",
         "complete": complete,
         "complete_note": note,
-        "saved_plots": [{"id": r.id, "title": r.title, "kind": r.tab}
+        "saved_plots": [{"id": r.id, "title": r.title, "kind": r.tab, "saved_by_agent": r.saved_by == "agent"}
                         for r in ctx.features.query("saved_plots.gallery", ctx, default=[])],
         "nanowells": _nanowells(ctx),
         "notices": _notices(dataset),

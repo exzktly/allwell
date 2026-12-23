@@ -16,9 +16,10 @@ and refused by name.
 output for replies and points descriptor 1 at standard error, so nothing printed from Python or C++ can land inside a
 reply. Standard input is kept the same way, so a program the app starts cannot swallow a request.
 
-**The dataset is not changed.** A write suspension over it (``allwell_report.suspended_roots``) is held from before the
-load until another dataset is open. ``WritesSuspended`` meets every save of analysis state; only the ``.aw_parquet``
-read cache is added.
+**The dataset is changed only by the requests that say so.** A write suspension over it
+(``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
+every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``, ``save_plot`` and
+``remove_saved_plot`` each let their own block of one file through it (``review/persistence/checked_update.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
 files is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.
@@ -272,6 +273,9 @@ METHODS_HERE: dict[str, Callable | str] = {
     "job_status": _job_status,
     "stop_job": _stop_job,
     "read_plate_map": "agent.read_plate_map",
+    "save_groups": "agent.save_groups",
+    "save_plot": "agent.save_plot",
+    "remove_saved_plot": "agent.remove_saved_plot",
     "shutdown": Worker.shutdown,
 }
 

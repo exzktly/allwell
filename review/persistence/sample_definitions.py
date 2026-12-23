@@ -283,6 +283,7 @@ def load_from_pipeline_info(ctx) -> bool:
     if not ctx.state.dataset.data_dir:
         return False
     block = read_sample_definitions(ctx.state.dataset.data_dir)
+    ctx.state.selection.blocks_read["sample_definitions"] = block
     if not block:
         return False
     applied, well_labels = _apply_unified_state(ctx, block)

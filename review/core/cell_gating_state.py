@@ -103,6 +103,7 @@ class CellGatingState:
     notice_after_pass: str | None = None
     #: Whether an intensity channel with no stored ON cutoff is cut at its starting value
     #: (``gating_state.default_thresh_frac_on``). ``False`` cuts it nowhere: every included cell counts toward its mean and
-    #: its fraction and events are undefined. Session only, and only for a figure an agent asks for
-    #: (``features/agent/draw``), because the starting value is the app's and not the dataset's.
+    #: its fraction and events are undefined. Never in the sidecar. Set for a figure an agent asks for
+    #: (``features/agent/draw``) and for the replay of one it saved (``persistence/cell_gating.restore_gating_block``),
+    #: because the starting value is the app's and not the dataset's.
     starting_cutoffs: bool = True

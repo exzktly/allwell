@@ -124,6 +124,8 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
                            params: dict | None = None,
                            thresholds: dict | None = None,
                            panel_only: bool = False,
+                           summary: str | None = None,
+                           saved_by: str = "",
                            persist: bool = True,
                            refresh: bool = True) -> str:
     """File one already-captured figure in the gallery.
@@ -142,6 +144,9 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
     *different figure* under this one's title, which is the silent substitution
     the whole of §7 is about. Callers that can describe their figure pass it in;
     callers that cannot are better off with a record that plainly has none.
+
+    *summary* is the description shown with the plot, for a caller that knows what the figure shows; without one it is
+    made from the parameters. *saved_by* marks a record no person filed (:attr:`SavedPlot.saved_by`).
 
     *persist* and *refresh* are for a caller filing many figures at once — see
     :meth:`SavedPlotsStore.add`. Both default to the single-figure behaviour.
@@ -167,7 +172,8 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
         panel_only=bool(panel_only),
         params=params,
         thresholds=thresholds,
-        summary=build_summary(tab, params, thresholds),
+        summary=build_summary(tab, params, thresholds) if summary is None else summary,
+        saved_by=saved_by,
     )
     if not store.add(ctx, rec, png_bytes, svg_bytes, frames_bytes,
                      persist=persist):
@@ -936,6 +942,8 @@ class _LiveState:
             fov_selection=(None if gating.fov_selection is None
                            else sorted(gating.fov_selection)),
         )
+        if not gating.starting_cutoffs:
+            self.gating["starting_cutoffs"] = False
         stats = ctx.state.feature_slice("stats")
         self.stats_groups = copy.deepcopy(getattr(stats, "groups", None)) \
             if stats is not None else None
@@ -1038,7 +1046,7 @@ def regenerate_missing_vectors(ctx, store, records, *,
                 on_progress(done, rec.title or rec.tab or "plot")
     try:
         for rec in missing:
-            card = _card_for_tab(ctx, cards_by_tab, rec.tab)
+            card = _card_for_tab(ctx, cards_by_tab, rec.tab, rec.params)
             if card is None or not hasattr(card, "captureVectorSvg"):
                 skipped_tabs.add(rec.tab or "?")
                 _report(rec)
@@ -1068,8 +1076,12 @@ def regenerate_missing_vectors(ctx, store, records, *,
     return regenerated
 
 
-def _card_for_tab(ctx, cards_by_tab, tab: str):
-    """The live plot card for *tab*, building the tab first if it has not been.
+def _card_for_tab(ctx, cards_by_tab, tab: str, params: dict | None = None):
+    """The live plot card a record of *tab* with *params* is redrawn on, building the tab first if it has not been.
+
+    ``cards_by_tab`` holds one card a tab. A tab that draws on several, one at a time (Scatter Plot: per cell, per
+    group), offers ``<tab>.card_for_view`` (``fn(ctx, its view-state block) -> card``), which says which one the view in
+    *params* is drawn on: the other card still holds whatever it last drew, or nothing.
 
     Multivariate, Spatial and smFISH are ``lazy_only``: their bodies — and so
     their cards — exist only once the user has opened them. Without this, a
@@ -1078,6 +1090,11 @@ def _card_for_tab(ctx, cards_by_tab, tab: str):
     exists to remove. The Image Table is the case that genuinely has no chart to
     redraw, and it stays skipped.
     """
+    of_view = _tab_service(ctx, tab, "card_for_view")
+    if of_view is not None:
+        card = of_view(ctx, ((params or {}).get("tabs") or {}).get(tab) or {})
+        if card is not None:
+            return card
     card = cards_by_tab.get(tab)
     if card is not None or not tab:
         return card
@@ -1089,6 +1106,11 @@ def _card_for_tab(ctx, cards_by_tab, tab: str):
             # ``cards_by_tab`` is filled.
             card = (ctx.runtime.saved_plots.cards_by_tab or {}).get(tab)
     return card
+
+
+def _tab_service(ctx, tab: str, name: str) -> Callable | None:
+    """The service *name* of the feature whose tab is *tab*: ``<tab name, lower case, spaces as underscores>.<name>``."""
+    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.{name}") if tab else None
 
 
 def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
@@ -1139,9 +1161,7 @@ def render_service_for(ctx, tab: str) -> Callable | None:
     reason)``, a drawing made from the record's parameters alone, with no tab, no restore and no widget. The headless report
     consults it before the card path, so it draws such a plot without a window. The PowerPoint deck does not: it places such a
     plot as it was saved, its vector or else its picture (:func:`regenerate_missing_vectors` leaves it out)."""
-    if not tab:
-        return None
-    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.render_saved")
+    return _tab_service(ctx, tab, "render_saved")
 
 
 def restore_service_for(ctx, tab: str) -> Callable | None:
@@ -1149,9 +1169,7 @@ def restore_service_for(ctx, tab: str) -> Callable | None:
     ``fn(ctx, rec)``), ``None`` when no feature in this build offers one. :func:`restore_saved_plot` calls it in place of its own
     steps, which re-apply a tab's gating, soloed wells and view state: a plot with none of those (a saved inspector) offers
     one so that *Restore* does not clear the user's gates."""
-    if not tab:
-        return None
-    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.restore_saved")
+    return _tab_service(ctx, tab, "restore_saved")
 
 
 def _regenerate_one(ctx, store, rec, card) -> bool:

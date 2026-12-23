@@ -39,6 +39,7 @@ from review.core.stats_cache_state import StatsCacheState
 # bare AttributeError naming a private attribute instead of the message this map
 # exists to produce. ``tests/test_feature_slice_names.py`` holds both directions.
 _FEATURE_STATE_OWNERS = {
+    "agent": "Agent",
     "bar": "Bar Plots",
     "cell_inspector": "Cell Inspector",
     "distribution": "Distribution",

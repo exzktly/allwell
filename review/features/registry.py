@@ -361,6 +361,7 @@ def _redraw_nanowell():
 
 
 _build_tracking = _lazy_build("review.features.tracking.tab_view", "build_tracking_tab")
+_state_agent = _lazy_state("review.features.agent.state", "AgentState")
 _state_cell_inspector = _lazy_state("review.features.cell_inspector.state", "CellInspectorState")
 _CELL_INSPECTOR = "review.features.cell_inspector.controller"
 _state_tracking = _lazy_state("review.features.tracking.state", "TrackingState")
@@ -1458,11 +1459,14 @@ def _features() -> list[FeatureDescriptor]:
                       "cell_inspector.restore_saved": lambda: _import_attr(_CELL_INSPECTOR, "restore_saved")},
         ),
         # What an AI agent asks of the open dataset (``allwell_agent.py``): no rail entry and no page, only services.
-        FeatureDescriptor(name="Agent", services={
+        FeatureDescriptor(name="Agent", states=(StateSpec("agent", _state_agent),), services={
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
+            "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
+            "agent.save_plot": lambda: _import_attr("review.features.agent.save_plot", "save_plot"),
+            "agent.remove_saved_plot": lambda: _import_attr("review.features.agent.save_plot", "remove_saved_plot"),
         }),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(
@@ -1577,7 +1581,9 @@ def _features() -> list[FeatureDescriptor]:
             # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
             services={"scatter.reset_view": lambda: _import_attr(
                 "review.features.scatter.view_state_io", "reset_scatter"),
-                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.controller", "show_cell")},
+                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.controller", "show_cell"),
+                      "scatter_plot.card_for_view": lambda: _import_attr(
+                          "review.features.scatter.view_state_io", "card_for_view")},
             view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),

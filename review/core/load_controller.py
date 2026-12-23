@@ -328,6 +328,7 @@ def _reset_gating_state(ctx) -> None:
     # until a pass runs on it.
     cg.applied_gating = None
     cg.sidecar_seen = None
+    cg.starting_cutoffs = True
     cg.notice_after_pass = None
     # The gate *values* leak the same way as the scatter-gate config: the
     # cell_gating loader merges them in additively and early-returns for a

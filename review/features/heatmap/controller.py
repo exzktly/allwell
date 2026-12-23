@@ -28,6 +28,7 @@ from matplotlib import colormaps as mpl_colormaps
 
 
 from review.features.heatmap.models import (
+    PLATE_DEFAULT_NAME,
     HeatmapLayout,
     make_plate_layout,
 )
@@ -172,14 +173,18 @@ def _contrast_ink(rgba: tuple[float, float, float, float]) -> str:
 
 
 def active_layout(ctx) -> HeatmapLayout:
-    """Return the active layout, synthesizing the plate default when needed."""
+    """Return the active layout, synthesizing the plate default when there is none or when it is the one named.
+
+    A saved view can name the plate default although no layout of that name is in the list: a figure drawn of the whole
+    plate, replayed on a dataset whose own layouts are others.
+    """
     layouts = list(ctx.runtime.heatmap.layouts or [])
     name = ctx.state.heatmap.active_layout_name
     if name:
         for lay in layouts:
             if lay.name == name:
                 return lay
-    if layouts:
+    if layouts and name != PLATE_DEFAULT_NAME:
         return layouts[0]
     return make_plate_layout((ctx.state.dataset.well_paths or {}).keys())
 

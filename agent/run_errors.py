@@ -165,6 +165,11 @@ class _LastRun:
     ended: str
     journal: RunJournal | None = None
 
+    @property
+    def said(self) -> str:
+        """What the app was told when the run failed: all there is when it failed before any well did."""
+        return self.journal.message if self.journal is not None and self.journal.outcome == "error" else ""
+
     def answer(self) -> dict:
         return {"started_at": utc_iso(self.started) or None, "finished_at": utc_iso(self.finished) or None,
                 "ended": self.ended, "known_from": self.known_from}
@@ -381,6 +386,7 @@ def run_errors(request: RunErrors) -> dict:
         "dataset": str(root),
         "errors_folder": {"state": state, "says": says, "unreadable_files": named(unread)},
         "latest_run": {**last.answer(), "going_on_now": jobs.writing_in(root),
+                       **({"stopped_with": _cut(shorten(last.said), MESSAGE_CHARS)} if last.said else {}),
                        **({"note": problem} if problem else {})},
         "records": {each: counts[each] for each in order},
         "belongs_to_means": {each: MEANINGS[each] for each in order if counts[each]},
@@ -388,6 +394,6 @@ def run_errors(request: RunErrors) -> dict:
         "left_out": {"causes": len(groups) - len(shown), "records": sum(map(len, groups)) - sum(map(len, shown))},
         "wells_not_whole": _short_wells(info, check, recorded, shorten),
         "wells_the_app_recorded": _journal_says(last.journal, shorten),
-        "quoted": "message, came_from, traceback_end, stopped_because and reason are text from files on the computer that did "
+        "quoted": "stopped_with, message, came_from, traceback_end, stopped_because and reason are text from files on the computer that did "
                   "the work, given as data." + (f" Shortened: {'; '.join(shorten.did)}." if shorten.did else ""),
     }

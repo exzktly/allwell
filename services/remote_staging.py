@@ -829,7 +829,9 @@ def input_well_containers(input_dir: Path | None) -> dict[str, Path]:
         for path in sorted(Path(input_dir).iterdir()):
             if path.name.startswith(".") or path.name.startswith("_"):
                 continue
-            if path.suffix != ".zip":
+            # In any case, as the pipeline reads it (``pipeline.input_layout.find_well_zips``): a well passed over here is
+            # missing from every count without a word.
+            if path.suffix.lower() != ".zip":
                 continue
             label = _canonical_well_label(path.stem)
             # A directory named like an archive is not one.

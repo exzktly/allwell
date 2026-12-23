@@ -287,6 +287,17 @@ def test_a_run_that_never_got_going_is_the_last_one_all_the_same(plate):
         ("the latest run", "second run"), ("an earlier run", "first run")]
 
 
+def test_a_run_that_failed_before_any_well_says_what_it_was_told(plate):
+    _journal(plate, opened=-2, closed=-1.5)
+    assert "stopped_with" not in _ask(plate.root)["latest_run"], "there is nothing to quote"
+    path = plate.out / run_journal.JOURNAL_DIRNAME / "run.json"
+    kept = json.loads(path.read_text())
+    path.write_text(json.dumps({**kept, "message": f"No space left in {plate.root}/out"}))
+    assert _ask(plate.root)["latest_run"]["stopped_with"] == "No space left in <dataset>/out"
+    path.write_text(json.dumps({**kept, "message": "x", "outcome": "stopped"}))
+    assert "stopped_with" not in _ask(plate.root)["latest_run"], "the person stopped it: nothing went wrong"
+
+
 def test_a_run_that_was_killed_is_said_to_have_left_its_journal_open(plate):
     _journal(plate, opened=-2)
     got = _ask(plate.root)

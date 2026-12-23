@@ -45,7 +45,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | todo | ruling R9 |
 | AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | todo | ruling R9 |
 | AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
-| AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | todo | found by AG2, the first reproduced there |
+| AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

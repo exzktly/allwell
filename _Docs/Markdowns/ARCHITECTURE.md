@@ -27434,7 +27434,8 @@ what was left out. Text that comes from files, such as an exception's message, i
 - **`run_errors` (`agent/run_errors.py`)** groups the records in `out/errors` by cause: the same exception, raised in the
   same line, with the same words once names and numbers are taken out. Every entry says which run it `belongs_to`. The last
   run is the one of the completeness record's `run_check`, or of the run journal when that was opened later, which is so
-  after a run that was killed or never got going. A record is that run's when it was written after its start or carries the
+  after a run that was killed or never got going. A run that failed before any well did leaves no record, so its first
+  failure is kept in the journal's `message` (`PipelineRunner._close_journal`) and given as `stopped_with`. A record is that run's when it was written after its start or carries the
   run id of one that was; the header's own time counts, not the file's. A note a download left belongs to no run, a record its well's
   later whole result has answered is `resolved` (`error_records.current_records`, given `completeness.whole_since`, as the
   triage list does), and where no run's start is known the answer is `not known`. No errors folder, an empty one and one that

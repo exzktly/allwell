@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from agent.protocol import ConversionSettings
 from ui.controls.spec import ControlSpec
+from util.z_words import plane_list
 
 #: What each control of the pages is in a request, by the end of its id. ``None`` is a control that is no setting: *Open
 #: dataset in Analyze*, which the conversion's answer does by naming the folder to analyse, and grouping in place, which
@@ -92,7 +93,7 @@ def settings_of(conversion: Any) -> Iterator[dict]:
             if len(there) > MOST_CHOICES:
                 one["choices_not_listed"] = len(there) - MOST_CHOICES
         if name == "z_plane_indices" and value:
-            one["reads"] = f"{', '.join(str(i + 1) for i in value)} (the first plane is 1)"
+            one["reads"] = f"{plane_list((i + 1 for i in value), words=False)} (the first plane is 1)"
         if why := conversion.no_use(name):
             one["not_now"] = why
         yield {key: said for key, said in one.items() if key in ("value", "default") or said}

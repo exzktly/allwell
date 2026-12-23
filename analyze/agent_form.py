@@ -33,7 +33,7 @@ from analyze.nanowell_hook import nanowell_modules, nanowell_section_mixin
 from analyze.qc_section import AnalyzeQCSectionMixin
 from analyze.run_problems import AnalyzeRunProblemsMixin
 from analyze.seg_params import AnalyzeSegParamsMixin
-from analyze.tracking_hook import tracking_in_build, tracking_section_mixin
+from analyze.tracking_hook import tracking_controls_module, tracking_section_mixin
 from analyze.well_scope import AnalyzeRunScopeMixin
 from analyze.z_stack_section import ZStackSection
 from ui.controls import spec as k
@@ -136,15 +136,7 @@ def _modules() -> list[ModuleType]:
     """The modules that describe the form's controls, those of a feature only where the build has it."""
     found = [form_controls, qc_controls, advanced_controls, z_stack_controls, bg_map_controls]
     nanowells = nanowell_modules()
-    if nanowells is not None:
-        found.append(nanowells[0])
-    if tracking_in_build():
-        try:
-            from analyze import tracking_controls
-        except ImportError:
-            return found
-        found.append(tracking_controls)
-    return found
+    return [*found, *(nanowells or ())[:1], *filter(None, [tracking_controls_module()])]
 
 
 def _specs() -> Iterator[ControlSpec]:

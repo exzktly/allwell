@@ -21,6 +21,8 @@ from analyze.qc_controls import MESH_HINT
 from services.pipeline_service import build_pipeline_args
 from services.run_spec import RunSpec
 
+pytest.importorskip("analyze.tracking_controls")
+
 SCHEMA = "experiment:channel:well:fov:timepoint"
 PLAIN, PHASED = ("DAPI", "GFP", "Cy5"), ("PHASE", "GFP", "DAPI", "Cy5")
 RECORD = {"timepoints": {"0h": {"z_step_um": 2.0, "pixel_size_um": {"x": 0.65, "y": 0.65}, "z_planes": 5}}}

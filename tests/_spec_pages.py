@@ -834,6 +834,8 @@ NOT_OFFERED_BY_THE_WALK = {
 
 
 WALK_EXEMPT = {
+    "analyze.agent_form": "the Analyze form without its window: its one spec made here is the pairing the form's *Pair "
+                          "blanks…* window makes, for an agent and on no page; tests/test_agent_run_every_setting.py sets it",
     "analyze.tracking_env_controls": "the Local tracking dialog, a window of its own; tests/test_tracking_env_dialog.py "
                                      "presses each of its buttons and types in its field through the real dialog",
     "analyze.tracking_controls": "the Analyze form's Track cells card, whose one spec built here is the Set up local "

@@ -187,7 +187,7 @@ def _listed(folder, group=None, **said) -> dict:
 def test_the_list_names_every_setting_and_tells_all_of_one_group(plate):
     named = _listed(plate, other={"analyze_background": "top_hat"})
     groups = {one["group"]: [s["name"] for s in one["settings"]] for one in named["groups"]}
-    assert {"Image correction", "Track cells", "Run scope"} <= set(groups)
+    assert {"Image correction", "Measurements & filters", "Run scope"} <= set(groups)
     assert named["set_by_a_field"]["analyze_seg_method"] == "segmentation_method"
     assert {one["name"] for one in named["settings_in_force"] if one["from"] == "the request"} == {
         "analyze_background", "analyze_seg_method"}
@@ -241,6 +241,7 @@ def test_the_run_that_starts_has_every_setting_the_form_would_hand_the_runner(pl
         raise Began
 
     monkeypatch.setattr(pipeline_runner.PipelineRunner, "start", start)
+    pytest.importorskip("analyze.tracking_local")
     monkeypatch.setattr("analyze.tracking_local.saved_python", lambda: "/env/bin/python")
     how = {"other": {"analyze_background": "top_hat", "analyze_skip_wells": "A01", "analyze_scratch_dir": str(tmp_path / "s")}}
     plan_id = T._plan(plate, **how)["plan_id"]

@@ -25,7 +25,7 @@ from analyze.form_controls import (
 )
 from analyze.form_state import AnalyzeFormState, ChannelState
 from analyze.nanowell_hook import nanowell_modules
-from analyze.tracking_hook import tracking_in_build
+from analyze.tracking_hook import local_tracking_module
 from pipeline.zstack_record import handling_phrase
 from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
 from util.channel_roles import LABELFREE_METHODS, guess_channel_role
@@ -303,11 +303,8 @@ def settle(said: RunSettings, data: Dataset, folder: str, *, remote: str | None 
 def _track_here(form: WindowlessForm, *, asked: bool) -> None:
     """Put on the form what this computer can do about tracking, which the form's own check would. Asking the Python that
     tracks takes seconds, so it is done only for a run that would track here."""
-    if not tracking_in_build():
-        return
-    try:
-        from analyze import tracking_local
-    except ImportError:         # a build may delete the feature's files
+    tracking_local = local_tracking_module()
+    if tracking_local is None:
         return
     from services.tracking_env import LocalTracking, check_local_tracking, static_problem
 

@@ -21422,7 +21422,9 @@ returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracki
 `_apply_tracking_settings`, `_local_tracking_python`, `open_local_tracking_setup`, `_recheck_local_tracking`,
 `_refuse_local_tracking`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
 `--track` flag. A queued or resumed job that asks to track on this computer is refused there by `_refuse_local_tracking`
-with a sentence that names no card the build lacks (`tracking_hook.NOT_IN_BUILD`). What the
+with a sentence that names no card the build lacks (`tracking_hook.NOT_IN_BUILD`). An agent's run, which has no form, reaches the section's controls and this computer's
+tracking state through the same file (`tracking_controls_module`, `local_tracking_module`), which answer `None` in a build
+without the feature. What the
 real section does is under *This computer's state on the Analyze form* and the paragraphs after it.
 
 A fixed sentence says already-analysed wells are not tracked; a

@@ -153,6 +153,9 @@ def _strip(*bands) -> np.ndarray:
             row[:, [2, 197]] = 0
         elif kind == "axis":
             row[:, [2, 60]] = 0
+        elif kind in ("tint", "bar"):              # a section's ground, or a bar of the figure's own, inside a frame
+            row[:, 2:198] = 243 if kind == "tint" else 200
+            row[:, [2, 197]] = 0
         rows.append(row)
     return np.concatenate(rows)
 
@@ -170,6 +173,23 @@ def test_a_page_ends_between_sections_rather_than_inside_ones_frame():
 def test_a_frame_with_no_section_break_is_cut_where_only_its_sides_are():
     pixels = _strip((70, "ink"), (20, "frame"), (70, "ink"))
     assert _planned(pixels).rows == ((0, 80), (80, 160))
+
+
+def test_a_tinted_section_taller_than_a_page_is_cut_between_its_rows():
+    """The Rare responders figure tints each test's block, so no row inside one is the page's own colour."""
+    pixels = _strip((70, "ink"), (20, "tint"), (70, "ink"))
+    assert _planned(pixels).rows == ((0, 80), (80, 160))
+
+
+def test_the_line_round_a_section_is_not_part_of_the_gap_beside_it():
+    """Page, border, tint: the cut goes into the taller of the two, never through the border."""
+    pixels = _strip((60, "ink"), (3, "gap"), (1, "ink"), (12, "tint"), (84, "ink"))
+    assert _planned(pixels).rows == ((0, 70), (70, 160))
+
+
+def test_a_plain_bar_across_the_figure_is_not_a_gap():
+    pixels = _strip((70, "ink"), (20, "bar"), (70, "ink"))
+    assert _planned(pixels).rows == ((0, 160),)
 
 
 def test_an_axis_line_is_never_taken_for_a_frame():

@@ -40,6 +40,8 @@ _MAX_SCALE = 1.5
 _TURN_GAIN = 1.15
 #: A continued page is filled at least this far before a cut is taken, and a cut needs this much empty height.
 _MIN_FILL, _MIN_GAP_PT = 0.45, 4.0
+#: How far a section's tint may stand from the page's colour, of 255: more is a picture or a bar, not a ground.
+_TINT = 30
 #: A heading in a picture: a line no taller than this, at least this far below what it does not belong to.
 _HEADING_PT, _HEADING_GAP_PT = 16.0, 10.0
 _MAX_TITLE_LINES = 5
@@ -148,10 +150,22 @@ def _runs(flags: np.ndarray, least: int) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2], strict=True) if b - a >= least]
 
 
+def _flat_runs(pixels: np.ndarray, background: np.ndarray, left: int, right: int, least: int) -> list[tuple[int, int]]:
+    """Runs of at least *least* rows that are one colour from *left* to *right*, the same colour throughout: the page
+    between sections or the faint tint of a section. The line that frames one is a colour of its own, so it ends a run."""
+    rows = [row[left:right].astype(np.int16) for row in pixels]
+    flat = np.array([right > left and bool(np.all(np.abs(row - row[0]) <= 2) and np.all(np.abs(row[0] - background) <= _TINT))
+                     for row in rows])
+    same = np.array([flat[n] and flat[n - 1] and bool(np.all(np.abs(rows[n][0] - rows[n - 1][0]) <= 2))
+                     for n in range(1, len(rows))], dtype=bool)
+    # ``same`` holds between two rows, so a run of k rows is k - 1 of them.
+    return [(a, b + 1) for a, b in _runs(same, max(1, least - 1))]
+
+
 def empty_bands(pixels: np.ndarray, least: int) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
     """Where the picture can be cut: the runs of at least *least* rows (first row, one past the last) holding nothing but
-    its background, and those holding nothing else but the sides of a frame drawn round a section. A frame's sides are
-    the outermost ink of the picture, so an axis line inside it is never taken for one."""
+    its background, and those holding nothing else but the sides of a frame drawn round a section and the section's own
+    tint. A frame's sides are the outermost ink of the picture, so an axis line inside it is never taken for one."""
     background = pixels[0, 0].astype(np.int16)
     # One row at a time: the whole picture as signed integers would be twice its size again.
     ink = np.stack([np.any(np.abs(row.astype(np.int16) - background) > 2, axis=1) for row in pixels])
@@ -159,8 +173,7 @@ def empty_bands(pixels: np.ndarray, least: int) -> tuple[list[tuple[int, int]], 
     if not columns.size:
         return [(0, len(ink))], []
     side = max(2, pixels.shape[1] // 150)
-    inside = ink[:, columns[0] + side:max(columns[0] + side, columns[-1] + 1 - side)]
-    return _runs(~ink.any(axis=1), least), _runs(~inside.any(axis=1), least)
+    return _runs(~ink.any(axis=1), least), _flat_runs(pixels, background, columns[0] + side, columns[-1] + 1 - side, least)
 
 
 def _not_under_a_heading(bands: list[tuple[int, int]], per_pt: float) -> list[tuple[int, int]]:

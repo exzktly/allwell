@@ -63,8 +63,8 @@ def style_facets() -> dict[str, FigureFacets]:
                     "by this one."
                 ),
                 "time_axis": (
-                    "This feature never reads the time rescale (``review.domain.time_rescale``), so Interval / Offset "
-                    "change nothing here."
+                    "No figure of this page reads the time rescale (``review.domain.time_rescale``), so Interval / "
+                    "Offset change nothing on them. Only the description saved with an agent's figure states it."
                 ),
                 "value_labels": (
                     "Value labels are drawn by the Bar, Line and Scatter renderers (``review.core.plot_annotations``); "

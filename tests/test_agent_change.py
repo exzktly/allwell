@@ -29,6 +29,8 @@ from datasets import agent_change as A
 from datasets.concatenate import concatenate_compute
 from datasets.merge_plates import merge_plates_compute
 from datasets.subset import subset_compute
+from datasets.validate.apply import apply_repairs
+from datasets.validate.validate_compute import build_report
 from pipeline.converter_record import TileSource, build_record
 from tests._agent_worker import AgentProcess
 from tests._append_crash import crash_append
@@ -264,6 +266,8 @@ def test_where_a_second_plate_goes_is_asked_only_when_the_wells_meet(tmp_path):
     assert question["options"] == ["A02", "B01", "C01", "C02"]
     for place in question["options"]:
         assert _merge(one, two, tmp_path / "new", dataset2_first_well=place)["plan_id"]
+    with pytest.raises(P.Refused, match="schema|naming"):       # refused outright, and not after a question
+        _merge(one, _analysed(tmp_path / "other", info_extra={"schema": "experiment:channel:well:timepoint:fov"}), tmp_path / "new")
     apart = _merge(one, _analysed(tmp_path / "p3", wells=["D04"]), tmp_path / "new")
     assert apart["plan_id"] and apart["told"] == ["Every well keeps its place"]
 
@@ -431,6 +435,10 @@ def test_a_folder_that_is_no_dataset_is_refused(tmp_path):
     (tmp_path / "empty" / "in").mkdir(parents=True)
     with pytest.raises(P.Refused, match="holds no well: there is no well archive"):
         _cut(tmp_path / "empty", tmp_path / "new")
+    unfinished = _analysed(tmp_path / "unfinished")
+    (unfinished / "out" / "pipeline_info.json").unlink()
+    with pytest.raises(P.Refused, match="the analysis didn't finish"):
+        _cut(unfinished, tmp_path / "new")
     with pytest.raises(P.Refused, match="is not a folder"):
         _cut(tmp_path / "nothing", tmp_path / "new")
 
@@ -440,6 +448,9 @@ def test_a_folder_that_is_no_dataset_is_refused(tmp_path):
 def test_a_destination_inside_a_source_or_around_one_is_refused(tmp_path):
     one, two = _raw(tmp_path / "group" / "d1"), _raw(tmp_path / "d2")
     (tmp_path / "link").symlink_to(two / "in")
+    (one / "in" / "deep").mkdir()
+    (tmp_path / "deep_link").mkdir()
+    (tmp_path / "deep_link" / "in").symlink_to(one / "in" / "deep")
     (tmp_path / "with_link").mkdir()
     (tmp_path / "with_link" / "in").symlink_to(one / "in")
     (tmp_path / "elsewhere").mkdir()
@@ -448,6 +459,7 @@ def test_a_destination_inside_a_source_or_around_one_is_refused(tmp_path):
     before = _bytes(tmp_path)
     for dest, says in ((one, "is the dataset"), (one / "new", "lies inside"), (two / "in" / "x", "lies inside"),
                        (tmp_path / "group", "holds the dataset"), (tmp_path / "link" / "new", "lies inside"),
+                       (tmp_path / "deep_link", "lies inside"),
                        (tmp_path / "with_link", "lies inside"), (tmp_path / "elsewhere", "holds the dataset")):
         with pytest.raises(P.Refused, match=says):
             _join(one, two, dest, gap="2h")
@@ -652,10 +664,30 @@ def test_a_source_that_changes_while_it_is_copied_is_said(tmp_path, monkeypatch)
 
 def test_a_dataset_with_nothing_to_repair_gives_no_plan_to_start(tmp_path):
     root = _analysed(tmp_path / "plate")
-    (root / "in" / "__aw_tmp_A01.zip.pid1").write_bytes(b"half")
+    for name in ("in", "out"):
+        (root / name / "__aw_tmp_A01.zip.pid1").write_bytes(b"half")
     before = _bytes(root)
     plan = A.plan(P.PlanRepair(str(root)))
     assert (plan["plan_id"], plan["repairs"], plan["summary"]) == (None, [], "nothing to repair") and _bytes(root) == before
+    (root / ".aw_merge_in_progress").write_text("")
+    with pytest.raises(P.Refused, match="Merge plates was writing it"):
+        A.plan(P.PlanRepair(str(root)))
+
+
+def test_what_a_repair_did_not_put_right_is_a_shortfall(tmp_path, monkeypatch):
+    from datasets.validate.apply import RepairResult
+
+    root = _to_be_repaired(tmp_path / "plate")
+    plan = A.plan(P.PlanRepair(str(root)))
+    monkeypatch.setattr("datasets.validate.agent_repair.apply_repairs", lambda *_a, **_k: RepairResult(False, 0, 0, ""))
+    short = _run(tmp_path, plan)["shortfall"]
+    assert short.startswith("Still to be repaired: Sets the dataset's list of timepoints") and "Drops 1 saved" in short
+
+
+def test_the_persons_own_repair_still_clears_both_folders(tmp_path):
+    root = _to_be_repaired(tmp_path / "plate")
+    apply_repairs(root, build_report(root))
+    assert not list(root.rglob("__aw_tmp_*"))
 
 
 def test_a_repair_is_planned_again_when_the_dataset_changed(tmp_path):

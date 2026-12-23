@@ -82,8 +82,6 @@ class Repair(Change):
         return self.identity(files_of(self.dataset), {r["repair"]: r["does"] for r in self.repairs})
 
     def before_starting(self) -> None:
-        if not self.repairs:
-            raise Refused("There is nothing to repair in this dataset.")
         open_windows.refuse_if_open(self.dataset)
 
     def title(self) -> str:

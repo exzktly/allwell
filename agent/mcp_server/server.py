@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
+from agent.protocol import METHODS, NanowellAt, PlotKind, Refused, ReplicateUnit, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
@@ -42,6 +42,12 @@ Every answer states what was actually done: the wells, the replicate unit, n, th
 beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a
 conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
 restarted or the open dataset changed: read them before you use the rest.
+
+On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
+draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
+nanowells at ring 21 or less with more than 5 starting cells; tell the person so, and lift that only when they ask for
+it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
+the control if the person has not said.
 
 To make a dataset from CZI files, call plan_conversion, put its needs_an_answer questions to the person, then call
 start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status.
@@ -103,6 +109,34 @@ class SavedDefinitions(BaseModel):
     groups: list[dict[str, Any]] | None
     current_group_id: str | None
     variables: dict[str, Any] | None
+
+
+class NanowellCondition(BaseModel):
+    """One thing a nanowell must be."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: str = Field(description='What is tested, for example "ring", "n0" (starting cells), "n" (cell count) or "gate". '
+                                   "An unknown field is refused with the list.")
+    op: str = Field(description='"ge", "le", "eq", "between" or "outside" for a number, "yes" or "no" for a yes/no field, '
+                                '"in" or "not_in" for a list such as gates.')
+    a: float | None = Field(default=None, description="The number, or the lower of two.")
+    b: float | None = Field(default=None, description='The upper number, for "between" and "outside".')
+    values: list[str] = Field(default=[], description='The names, for "in" and "not_in".')
+    at: NanowellAt | None = Field(default=None, description="For a field measured at every timepoint, which one is read. "
+                                                            "Left out: the first timepoint.")
+    at_timepoint_h: float | None = Field(default=None, description='A timepoint in hours, instead of "at".')
+
+
+class NanowellRules(BaseModel):
+    """Which nanowells are used, beyond the base rules. Conditions here can only leave more out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conditions: list[NanowellCondition] = Field(default=[], description="Extra conditions. Empty adds none.")
+    match: Literal["all", "any"] = Field(default="all", description="Whether a nanowell must meet all of them, or any.")
+    lift_base_rules: bool = Field(default=False, description="Also use nanowells beyond ring 21 or with 5 or fewer starting "
+                                                             "cells. Only when the person asked for exactly that.")
 
 
 class ConversionSettings(BaseModel):
@@ -208,6 +242,15 @@ Folder = Annotated[str, Field(description="The absolute path of the folder.")]
 Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
 Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
 
+Metric = Annotated[str, Field(description='What is measured in each nanowell: "n" (cell count), "count_fc" (fold change of the '
+                                          'cell count from the first timepoint), "growth_rate", "brightness" (needs '
+                                          "channel) and others. An unknown name is refused with the dataset's list.")]
+NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
+At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Needed unless the metric is "
+                                               "one value per nanowell, such as growth_rate.")]
+First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
+                                                  "fold change is from. Left out: each well's earliest.")]
+Rules = Annotated[NanowellRules, Field(description="Conditions beyond the base rules, and whether to lift those.")]
 Source = Annotated[str, Field(description="The absolute path of a folder of CZI files, or of one CZI file.")]
 Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
                                                "cannot be a folder that holds the source files.")]
@@ -364,7 +407,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         if not isinstance(png, str) or not isinstance(result.get("drawn"), dict):
             raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
                             "is given. This is a defect in All-Well, not in the request.")
-        return said(result, ImageContent(type="image", data=png, mime_type="image/png"))
+        pictures = [png, *result.pop("more_png", [])]
+        return said(result, *(ImageContent(type="image", data=data, mime_type="image/png") for data in pictures))
 
     tools: dict[str, Tool] = {}
 
@@ -500,6 +544,77 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px)
+
+    @tool
+    async def draw_nanowells(
+        groups: Annotated[list[Group], Field(description="The groups to draw beside each other, each with its wells, in "
+                                                         "the order they should stand in.")],
+        metric: Metric,
+        channel: NanowellChannel = None,
+        timepoint_h: At = None,
+        first_timepoint_h: First = None,
+        axis: Annotated[Literal["wells", "time"], Field(
+            description='"wells": the wells of each group beside each other at one timepoint. "time": every timepoint, one '
+                        "panel per group.")] = "wells",
+        style: Annotated[Literal["beeswarm", "violin", "histogram"], Field(
+            description="Beeswarm draws one dot per nanowell.")] = "beeswarm",
+        responding_above: Annotated[float | None, Field(
+            description="Also give the fraction of nanowells above this value of the metric.")] = None,
+        rules: Rules = NanowellRules(),
+        dpi: Annotated[int, Field(description="Resolution of the picture. 100 is enough to read it.")] = 100,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Draw the nanowells of each group, well by well, in one metric: a beeswarm unless asked otherwise.
+
+        "drawn" gives each well's n, median, quartiles, minimum and maximum, each group's value over its wells, the rules
+        that chose the nanowells, and how many each well kept and left out. Take numbers from it, not from the picture.
+        Needs an open dataset that was measured as a nanowell plate.
+        """
+        return await picture("draw_nanowells", groups=[g.model_dump() for g in groups], metric=metric, channel=channel,
+                             timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h, axis=axis, style=style,
+                             responding_above=responding_above, rules=rules.model_dump(), dpi=dpi)
+
+    @tool
+    async def test_nanowells(
+        groups: Annotated[list[Group], Field(description="The control group and one or more treatment groups, each with its "
+                                                         "wells.")],
+        control: Annotated[str, Field(description="The name of the group that is the control. Ask the person if they have "
+                                                  "not said; never guess it.")],
+        metric: Metric,
+        channel: NanowellChannel = None,
+        timepoint_h: At = None,
+        first_timepoint_h: First = None,
+        direction: Annotated[Literal["higher", "lower"], Field(
+            description="Whether a responding nanowell has a higher or a lower value than the control's.")] = "higher",
+        donor: Annotated[str | None, Field(description='The sample variable that says which donor a well is from, or "none" '
+                                                       "for no split. Left out: the variable named Donor, if there is one.")
+                         ] = None,
+        rules: Rules = NanowellRules(),
+        dpi: Annotated[int, Field(description="Resolution of the pictures. 110 is enough to read them.")] = 110,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """The nanowell exceedance test (Rare responders): do more of a treatment's nanowells pass the control's cutoff?
+
+        The wells are the replicates. "verdicts" gives each treatment's verdict in All-Well's words; report it as it is.
+        "cannot be decided with these wells" is neither a yes nor a no: there are too few wells, whatever the p-value.
+        "treatments" holds the counts past the cutoff per well, p, q, the p from relabeling the wells with the lowest it
+        could be, the supporting tests and the caveats. The figure comes as several pictures. Needs an open nanowell
+        dataset.
+        """
+        return await picture("test_nanowells", groups=[g.model_dump() for g in groups], control=control, metric=metric,
+                             channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
+                             direction=direction, donor=donor, rules=rules.model_dump(), dpi=dpi)
+
+    @tool
+    async def nanowell_test_design(
+        control_wells: Annotated[int, Field(description="How many control wells there are.")],
+        treatment_wells: Annotated[list[int], Field(description="How many wells each treatment group has, one number per "
+                                                                "group.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Say whether test_nanowells could detect anything with these numbers of wells, before running it.
+
+        One treatment needs about 4 control and 3 treated wells. When "possible" is false the test can still be run and its
+        figures drawn, but it cannot find responders however many there are: tell the person first. Needs no open dataset.
+        """
+        return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
 
     @tool
     async def plan_conversion(source: Source, destination: Destination,

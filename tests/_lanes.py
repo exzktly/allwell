@@ -302,6 +302,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_crop_view.py": "The selected nanowell's crops: the strip under the site detail, and **Pop out**, which …",
     "test_nanowell_dataset_carry.py": "Subset and Merge Plates carry a dataset's nanowell tables (tracker P10b, P10c), driven …",
     "test_nanowell_dataset_tools.py": "Subset, Merge Plates and Concatenate refuse nanowell results they cannot carry, by name; …",
+    "test_agent_nanowells.py": "The nanowell figure and Rare responders test an AI agent asks for, and how many wells it takes",
     "test_nanowell_default_subset.py": "The Subset a nanowell dataset opens with (ring ≤21, starting cells ≥6), and who keeps their own …",
     "test_nanowell_display_range.py": "The Nanowells page's **Display range**: a *min* / *max* / **Auto** brightness window for …",
     "test_nanowell_values_row.py": "the Display page's Cohort, Baseline and Smoothing lines, and its one Display range row",

@@ -36,6 +36,8 @@ FAILED = "failed"
 PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on"]
+#: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
+NanowellAt = Literal["first", "earliest", "latest", "any", "every"]
 
 
 class Refused(Exception):
@@ -115,6 +117,79 @@ class CompareGroups:
     test: str
     replicate_unit: ReplicateUnit
     statistic: Statistic = "mean"
+
+
+@dataclass(frozen=True)
+class NanowellCondition:
+    """One test of a nanowell, by the names the Nanowells page's Subset editor uses.
+
+    A numeric field takes ``ge``, ``le``, ``eq``, ``between`` or ``outside`` with ``a`` (and ``b``); a yes/no field takes
+    ``yes`` or ``no``; ``owner``, ``identity`` and ``gate`` take ``in`` or ``not_in`` with ``values``. A field measured at
+    every timepoint is read at the first timepoint unless ``at`` or ``at_timepoint_h`` says otherwise.
+    """
+
+    field: str
+    op: str
+    a: float | None = None
+    b: float | None = None
+    values: list[str] = field(default_factory=list)
+    at: NanowellAt | None = None
+    at_timepoint_h: float | None = None
+
+
+@dataclass(frozen=True)
+class NanowellRules:
+    """Conditions added to the base rules (ring at most 21, more than 5 starting cells). They can only leave more
+    nanowells out. ``lift_base_rules`` is the one way to get past the base rules, and the answer then says so."""
+
+    conditions: list[NanowellCondition] = field(default_factory=list)
+    match: Literal["all", "any"] = "all"
+    lift_base_rules: bool = False
+
+
+@dataclass(frozen=True)
+class DrawNanowells:
+    """Each group's nanowells, well by well, in one metric. ``first_timepoint_h`` ``None`` is each well's earliest: where
+    the starting cells are counted and what a fold change is measured from."""
+
+    groups: list[Group]
+    metric: str
+    channel: str | None = None
+    timepoint_h: float | None = None
+    first_timepoint_h: float | None = None
+    axis: Literal["wells", "time"] = "wells"
+    style: Literal["beeswarm", "violin", "histogram"] = "beeswarm"
+    responding_above: float | None = None
+    rules: NanowellRules = field(default_factory=NanowellRules)
+    dpi: int = 100
+
+
+@dataclass(frozen=True)
+class NanowellTest:
+    """The Nanowells page's Rare responders test. ``control`` has no default: which group is the control is never guessed.
+
+    ``donor`` names the sample variable that splits the groups by donor, or is ``"none"``; left out, it is the variable
+    named Donor when the dataset has one.
+    """
+
+    groups: list[Group]
+    control: str
+    metric: str
+    channel: str | None = None
+    timepoint_h: float | None = None
+    first_timepoint_h: float | None = None
+    direction: Literal["higher", "lower"] = "higher"
+    donor: str | None = None
+    rules: NanowellRules = field(default_factory=NanowellRules)
+    dpi: int = 110
+
+
+@dataclass(frozen=True)
+class NanowellTestDesign:
+    """Whether :class:`NanowellTest` could detect anything, from the well counts alone."""
+
+    control_wells: int
+    treatment_wells: list[int]
 
 
 @dataclass(frozen=True)
@@ -364,6 +439,9 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
+    "draw_nanowells": DrawNanowells,
+    "test_nanowells": NanowellTest,
+    "nanowell_test_design": NanowellTestDesign,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
     "list_run_targets": ListRunTargets,
@@ -381,8 +459,9 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "read_plate_map",
-                                    "save_groups", "save_plot", "remove_saved_plot"})
+ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "draw_nanowells",
+                                    "test_nanowells", "read_plate_map", "save_groups", "save_plot",
+                                    "remove_saved_plot"})
 
 
 @dataclass(frozen=True)

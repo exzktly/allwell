@@ -118,8 +118,10 @@ def main() -> None:
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id
-        if request.method in ("draw_plot", "field_image") and fate != "no-picture":
+        if request.method in ("draw_plot", "field_image", "draw_nanowells", "test_nanowells") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
+            if request.method == "test_nanowells":
+                result["more_png"] = ["iVBORzE=", "iVBORzI="]
         say(protocol.encode_result(request.id, result))
         if fate == "then-exit":
             sys.exit(6)

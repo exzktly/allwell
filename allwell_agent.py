@@ -270,6 +270,15 @@ def _start_run(_worker: Worker, params) -> dict:
     return start(params)
 
 
+def _nanowell_test_design(_worker: Worker, params) -> dict:
+    from review.features.registry import build_feature_registry
+
+    design = build_feature_registry().service("nanowell.test_design")
+    if design is None:
+        raise Refused("This build of All-Well cannot test nanowells: it has no Nanowells page.")
+    return design(params)
+
+
 def _job_status(_worker: Worker, params) -> dict:
     from agent import jobs
 
@@ -289,6 +298,9 @@ METHODS_HERE: dict[str, Callable | str] = {
     "draw_plot": "agent.draw_plot",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
+    "draw_nanowells": "agent.draw_nanowells",
+    "test_nanowells": "agent.test_nanowells",
+    "nanowell_test_design": _nanowell_test_design,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,
     "list_run_targets": _list_run_targets,

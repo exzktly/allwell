@@ -71,19 +71,30 @@ def follow(job_id: str) -> Link:
 
 def makes(folder: Path, *, wells: dict[str, int], channels: list[str], timepoints: list[str], z_planes: int,
           pixel_size_um: float | None, schema: str, separator: str, recorded: bool, analysed: list[str] | None = None,
-          info: dict | None = None, names_timepoints: bool = True) -> dict:
+          info: dict | None = None, names_timepoints: bool | str = True) -> dict:
     """What a job's dataset will hold. *recorded*: an acquisition record. *analysed* are the wells that will have results,
     and *info* what the dataset's own record of them (``pipeline_info.json``) will say that a later step reads.
     *names_timepoints* is false where the job names the timepoints only once it has read every image: *timepoints* are then
-    as many as there will be, and may be called otherwise."""
+    as many as there will be, and may be called otherwise. ``NAMED_SINCE`` where they have been read since a plan was approved
+    that could only count them."""
     return {"folder": str(folder), "wells": wells, "channels": channels, "timepoints": timepoints, "z_planes": z_planes,
             "pixel_size_um": pixel_size_um, "schema": schema, "separator": separator, "recorded": recorded,
             "analysed": analysed or [], "info": info or {}, "names_timepoints": names_timepoints}
 
 
+#: Of timepoints whose names are known by now, but were not when the person approved the plans of what follows.
+NAMED_SINCE = "named since"
+
+
+def named_as_the_least_known(promises: list[dict]) -> bool | str:
+    """How far the names of timepoints from all these *promises* together are known."""
+    known = [makes.get("names_timepoints", True) for makes in promises]
+    return next((state for state in (False, NAMED_SINCE) if state in known), True)
+
+
 def held_to(makes: dict, timepoints: list[str]) -> list[str] | str:
     """What a plan records of the *timepoints* it found: their names, or how many where the names were not promised."""
-    return sorted(timepoints) if makes.get("names_timepoints", True) else f"{len(timepoints)}, named when the images are read"
+    return sorted(timepoints) if makes.get("names_timepoints", True) is True else f"{len(timepoints)}, named when the images are read"
 
 
 def warning(makes: dict) -> list[str]:

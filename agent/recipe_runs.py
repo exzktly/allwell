@@ -256,7 +256,7 @@ def _next(run: dict, number: int) -> tuple[steps.Planned, list[steps.Planned]]:
     job_id, step = asked[number - 1]
     try:
         # The jobs it follows have ended, so it is planned as the same request by itself: from the files, and with every check.
-        answer, leaves = plan_the_edit(dataclasses.replace(step.request, after_jobs=[]))
+        answer, leaves = plan_the_edit(dataclasses.replace(step.request, after_jobs=[]), steps.after(step))
         if answer["plan_id"] is None:
             raise Refused("it needs an answer now that a recipe cannot be given: "
                           + " ".join(q["question"] for q in answer["needs_an_answer"]))

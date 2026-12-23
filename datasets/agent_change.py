@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent import app_jobs, jobs, plans
+from agent import app_jobs, jobs, links, plans
 from agent.job_process import Job
 from agent.protocol import (
     METHODS,
@@ -67,14 +67,23 @@ def look_ahead(request: PlanConcatenate | PlanSubset) -> tuple[dict, dict | None
     return worked.answer_ahead(), worked.leaves()
 
 
-def plan_the_edit(request: PlanConcatenate | PlanSubset) -> tuple[dict, dict | None]:
+def _leaves(worked: Change, step_after: list[str]) -> dict | None:
+    """What the dataset will hold after a change in place that follows the jobs *step_after*. Where those could not name the
+    timepoints beforehand, the person approved a plan of the later steps that only counts them, so it is held to no more."""
+    found = worked.leaves()
+    before = [makes for makes in (jobs.asked(job_id).get("makes") for job_id in step_after) if makes]
+    named = links.named_as_the_least_known(before)
+    return found and {**found, "names_timepoints": True if named is True else links.NAMED_SINCE}
+
+
+def plan_the_edit(request: PlanConcatenate | PlanSubset, step_after: list[str]) -> tuple[dict, dict | None]:
     """The plan of a change in place that is a recipe's next step, from the files there are, with every check its start makes,
-    and what the dataset will hold after it."""
+    and what the dataset will hold after it. *step_after* are the jobs it follows, which have ended."""
     worked = _work_out(CHANGE_OF[type(request)], request)
     if not worked.questions:
         worked.before_starting()
         plans.remember(worked.record())
-    return worked.answer(), None if worked.questions else worked.leaves()
+    return worked.answer(), None if worked.questions else _leaves(worked, step_after)
 
 
 def plan(request: AnyPlan) -> dict:
@@ -123,7 +132,7 @@ def start(request: StartDatasetChange, job_id: str | None = None, step_after: li
     worked.before_starting()
     if not request.approved:
         return worked.answer()
-    after, makes = (worked.after, worked.promise()) if step_after is None else (step_after, worked.leaves())
+    after, makes = (worked.after, worked.promise()) if step_after is None else (step_after, _leaves(worked, step_after))
     return jobs.start("dataset-change", {"plan_id": request.plan_id}, title=worked.title(), writes=worked.writes,
                       reads=worked.reads, after=after, makes=makes, if_it_stops=worked.IF_IT_STOPS,
                       app_job=app_jobs.of_change(worked.TOOL, worked.request), job_id=job_id)

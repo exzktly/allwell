@@ -131,6 +131,26 @@ def test_raw_files_are_converted_cut_in_place_and_measured_by_the_real_worker(wo
     assert "nothing to go on with" in worker.refused("continue_recipe", run_id=run_id)["message"]
 
 
+def test_timepoints_that_were_only_counted_on_the_first_form_hold_nothing_back(tmp_path):
+    """A conversion names them once it has read the images. The recipe's plan says how many there are, and the later copies
+    are held to that, also behind a second edit. The person is not told any more that the names are open."""
+    names = [("subset", {"source": "S_dataset", "destination": "", "wells": ["B02"], "in_place": True}),
+             ("subset", {"source": "S_dataset", "destination": "", "channels": ["GFP"], "in_place": True}),
+             ("subset", {"source": "S_dataset", "destination": "S_one", "wells": ["B02"]}),
+             ("subset", {"source": "S_one", "destination": "S_two", "wells": ["B02"]})]
+    czi(tmp_path / "run8")
+    run_id = _started(tmp_path, CONVERT, *names)
+    dataset = tmp_path / "run8_dataset"
+    whole = _images(dataset)
+    _yes(run_id)
+    assert _all_done(run_id)["state"] == "needs_approval"
+    begun = _yes(run_id)
+    assert begun["not_started"] is None and "may be called otherwise" not in json.dumps(begun)
+    assert _all_done(run_id)["state"] == "done"
+    kept = {name: data for name, data in whole.items() if "_B02_" in name and "GFP" in name}
+    assert len(kept) == 2 and kept == _images(dataset) == _images(tmp_path / "run8_one") == _images(tmp_path / "run8_two")
+
+
 def test_the_steps_after_it_work_on_what_it_left(tmp_path):
     """The last step's stored link names the job that made the dataset. It still waits for the cut."""
     persons(tmp_path, COPY, CUT, LAST)
@@ -160,7 +180,9 @@ def test_the_steps_after_it_work_on_what_it_left(tmp_path):
 def test_an_addition_in_place_stops_too_and_each_stop_asks_for_itself(tmp_path):
     other = _raw(tmp_path / "later", wells=("A01", "B02"), timepoints=("0h", "3h"), pixel=0.5)
     add = ("concatenate", {"dataset1": "S_copy", "dataset2": str(other), "destination": "", "gap": "6h", "in_place": True})
-    planned = _planned(tmp_path, COPY, CUT, add, LAST)
+    # Both channels stay: of one alone the names no longer say which part is the channel, and Concatenate asks for a schema.
+    cut = ("subset", {k: v for k, v in CUT[1].items() if k != "channels"})
+    planned = _planned(tmp_path, COPY, cut, add, LAST)
     assert planned["stops_before"] == [2, 3]
     told = planned["steps"][2]["plan"]["told"]
     assert any("0h -> 30h, 3h -> 33h" in text for text in told) and "aw_planned" not in json.dumps(planned)
@@ -171,7 +193,7 @@ def test_an_addition_in_place_stops_too_and_each_stop_asks_for_itself(tmp_path):
     assert len(_yes(run_id)["started"]) == 1
     assert _all_done(run_id)["state"] == "needs_approval"
     kept = _images(tmp_path / "run8_copy")
-    assert kept == _kept(_images(tmp_path / "run8")), "the first yes was for the cut alone"
+    assert kept == {n: d for n, d in _images(tmp_path / "run8").items() if "_6h" not in n and "_C03_" not in n}, "the cut alone"
     asked = _asked(run_id)
     assert (asked["step"], asked["then"], asked["stops_again_before"]) == (3, [{"step": 4, "does": "Subset"}], None)
     assert asked["plan"]["adds_images"] == 16

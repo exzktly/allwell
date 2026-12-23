@@ -474,6 +474,10 @@ def test_names_that_were_not_promised_are_not_held_to(tmp_path):
     assert links.held_to(named, ["2h", "0h"]) == ["0h", "2h"] and links.warning(named) == []
     assert links.held_to(open_, ["0h", "2.1h"]) == links.held_to(open_, ["0h", "2h"]) != links.held_to(open_, ["0h"])
     assert "may be called otherwise than here (0h, 2h" in links.warning(open_)[0]
+    since = links.makes(tmp_path, **how, names_timepoints=links.NAMED_SINCE)
+    assert links.held_to(since, ["0h", "2h"]) == links.held_to(open_, ["0h", "2h"]) and links.warning(since) == []
+    assert [links.named_as_the_least_known(p) for p in ([], [named], [named, since], [since, open_])] == [
+        True, True, links.NAMED_SINCE, False]
 
 
 def test_two_steps_of_a_watch_do_not_write_one_folder_and_results_are_not_written_over(tmp_path):

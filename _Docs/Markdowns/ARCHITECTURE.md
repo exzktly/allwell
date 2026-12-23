@@ -28183,7 +28183,9 @@ that is not over is kept however long the person takes.
 - **`continue_recipe` is the one way past the stop.** When every step before it has ended whole, `go_on` plans the step in place as
   the same request by itself is planned, from the files and with every check (`plan_the_edit`), and plans the steps after it, up to
   the next one in place, on what it will leave. Those have to have the ids they were approved with, or `steps.as_approved` says
-  what is otherwise and nothing starts: the edit cannot be undone, so it is not begun for a recipe that cannot go on. The person
+  what is otherwise and nothing starts: the edit cannot be undone, so it is not begun for a recipe that cannot go on. A conversion
+  names its timepoints only when it has read the images, so the approved plans count them; what the edit leaves is then marked
+  `links.NAMED_SINCE` (`agent_change._leaves`), and the later steps are held to the number and not to the names. The person
   sees the step's own form (`server.step_question`, which is `in_place_lines` with what goes on after a yes). The approval names the
   plan its form was made of, which the server remembers and no argument can give; if the files are others by then it is refused.
 - **Nothing starts twice.** One call at a time looks at a run and starts its steps (a lock file for each run), a step starts only when

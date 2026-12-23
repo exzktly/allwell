@@ -13,6 +13,7 @@ from typing import Any
 
 from review.core.lazy import lazy, lazy_names
 from review.domain import plot_members
+from review.domain.heatmap_metrics import SIDEBAR_LAYOUT_NAME
 from review.features.agent._draw_params import PLATE_LAYOUT
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
@@ -22,6 +23,7 @@ _set_fold_change, _control_entries = lazy_names(
 _set_group_by = lazy("review.core.group_by_controller", "set_group_by_variable")
 _redraw_bars = lazy("review.features.barplot.renderer", "redraw_bars")
 _active_layout, _redraw_heat = lazy_names("review.features.heatmap.controller", "active_layout", "redraw_heatmap")
+_plate_layout = lazy("review.features.heatmap.models", "make_plate_layout")
 
 #: The fold-change scope of each plot that has one.
 SCOPES = {"Bar Plots": "bar", "Line Graphs": "line", "Response Curves": "response"}
@@ -117,8 +119,6 @@ class HeatGrid:
         self._use(drawn)
 
     def _use(self, layout) -> None:
-        from review.features.heatmap.layout_view import SIDEBAR_LAYOUT_NAME
-
         mine = copy.deepcopy(layout)
         mine.name = SIDEBAR_LAYOUT_NAME
         heat = self.ctx.runtime.heatmap
@@ -154,10 +154,8 @@ class HeatGrid:
         return ", ".join(squares)
 
     def write(self, path: str, value: Any) -> None:
-        from review.features.heatmap.models import make_plate_layout
-
         if path == "layout":
-            chosen = self._layouts.get(value) or make_plate_layout((self.ctx.state.dataset.well_paths or {}).keys())
+            chosen = self._layouts.get(value) or _plate_layout((self.ctx.state.dataset.well_paths or {}).keys())
             self.drawn_from, self._as_found = value, self._content(chosen)
             self._use(chosen)
         else:

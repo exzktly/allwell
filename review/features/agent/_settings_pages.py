@@ -31,6 +31,7 @@ from ui.controls.spec import ControlSpec
 
 _style_sidebar = lazy("review.features.export.style", "style_sidebar")
 _label_specs = lazy("review.features.heatmap.labels_view", "label_specs")
+_active_layout = lazy("review.features.heatmap.controller", "active_layout")
 _relative_specs = lazy("review.features.barplot.ratio_baseline_view", "specs")
 _scatter_binder = lazy("review.features.scatter.controls", "binder_for")
 _response_channel, _response_col = lazy_names("review.features.response.controller", "response_channel_key", "response_val_col")
@@ -47,6 +48,8 @@ _OWN = {
 _STYLE = {"Bar Plots": "bar", "Line Graphs": "line", "Distribution": "distribution", "Scatter Plot": "scatter_cells",
           "Heat Map": "heatmap", "Response Curves": "response"}
 KINDS_WITH_SETTINGS = tuple(_STYLE)
+#: The Appearance panel's controls, and those of them that are kept as preferences.
+_APPEARANCE = ("review.features.export.controls", "review.features.export._pref_controls")
 
 _REPLICATES = {"stat_fov": "replicate_unit", "across": "replicate_unit"}
 _CHANNEL = {"plotting_channel": "channel"}
@@ -159,9 +162,7 @@ def _band_specs(kind: str) -> list[ControlSpec]:
 
 
 def _named_labels(grid: HeatGrid) -> list[ControlSpec]:
-    from review.features.heatmap.controller import active_layout
-
-    layout = active_layout(grid.ctx)
+    layout = _active_layout(grid.ctx)
     return [*_label_specs("row", layout.rows), *_label_specs("col", layout.cols)]
 
 
@@ -209,9 +210,8 @@ class _Panels:
         self.sidebar = sidebar
 
     def names(self, spec: ControlSpec) -> dict[str, str]:
-        from review.features.export._pref_controls import AXIS_KEYS
-
-        if not spec.bind.startswith("pref.") or spec.bind.removeprefix("pref.") not in AXIS_KEYS:
+        per_panel = import_module(_APPEARANCE[1]).AXIS_KEYS
+        if not spec.bind.startswith("pref.") or spec.bind.removeprefix("pref.") not in per_panel:
             return {}
         axes = self.sidebar._fig.axes
         return {n: _shown_on(axes[int(n) - 1]) for n in self.sidebar._targetable_axis_numbers()}
@@ -246,8 +246,6 @@ class _Facets:
 
 
 def _style_source(ctx, key: str) -> Source:
-    from review.features.export import _pref_controls, controls
-
     sidebar = _style_sidebar(ctx.window, key)
     store, facets = sidebar._store, sidebar._facets
     built = {bound.spec.id for bound in sidebar._binder.controls()}
@@ -271,7 +269,7 @@ def _style_source(ctx, key: str) -> Source:
     def no_log(spec: ControlSpec) -> str:
         return _POSITIONS if spec.bind.endswith("_log_base") and not store.prefs.log_offered(spec.bind[5]) else ""
 
-    return Source(lambda: (*controls.SPECS, *_pref_controls.SPECS), store, absent=absent, why_hidden=hidden,
+    return Source(lambda: [spec for name in _APPEARANCE for spec in import_module(name).SPECS], store, absent=absent, why_hidden=hidden,
                   no_use=no_log, panels=_Panels(sidebar))
 
 

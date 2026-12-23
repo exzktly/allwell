@@ -46,6 +46,7 @@ import math
 from dataclasses import dataclass
 
 from domain.image_identity import normalize_tp
+from util.timepoint import hours_label
 
 __all__ = [
     "CORRECTION_FIELDS",
@@ -448,7 +449,7 @@ def why_not_a_filename_hour(asked, timepoints, rescale) -> str:
     hit = next((t for t in timepoints if math.isclose(scaled(t, rs), float(asked), abs_tol=1e-3)), None)
     if hit is None or not is_active(rs):
         return ""
-    return (f"{normalize_tp(asked)} h is the corrected hour of {normalize_tp(hit)} h ({describe(rs)}). A request takes the "
+    return (f"{hours_label(asked)} is the corrected hour of {hours_label(hit)} ({describe(rs)}). A request takes the "
             f"hour in the file names: ask for {normalize_tp(hit)}.")
 
 

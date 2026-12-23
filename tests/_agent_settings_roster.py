@@ -8,6 +8,8 @@ a page's controls takes that page out of :data:`OWED`.
 
 from __future__ import annotations
 
+from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
+
 #: ``{row: {module: ids}}``.
 OWED: dict[str, dict[str, str]] = {
     "AG26": {
@@ -187,3 +189,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "which parts of the window are shown.",
         "shell_controls shell_mode shell_navigator shell_present shell_section shell_wells"),
 }
+
+for _package in ("analyze.tracking_env_controls", "review.features.cell_inspector", "review.features.tracking",
+                 "review.features.view_3d"):
+    _drop_absent(_package, NO_REQUEST, *OWED.values())

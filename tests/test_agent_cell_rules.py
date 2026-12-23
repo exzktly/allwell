@@ -1,0 +1,238 @@
+"""Rules for which cells count, given with one request (``review/features/agent/_cell_rules.py``), as ``compare_groups`` applies
+them. The references are the CSVs, counted here (``by_hand``), and the same dataset with the rules saved in it. Figures are
+``tests/test_agent_cell_rules_app.py``."""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import json
+
+import pytest
+
+from agent.protocol import CellRules, CompareGroups, Refused, encode_result, read_params
+from tests._minimal_shell import load_dataset, minimal_shell
+from tests.fixtures.compare_dataset import CTRL, DRUG, build_compare_dataset, by_hand
+
+GROUPS = [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}]
+WELCH = "t-test (Welch, unequal var)"
+BOX = dict(x_col="gfp_mean_intensity", y_col="mcherry_mean_intensity", x0=0.0, x1=999.0, y1=999.0)
+GATES = [dict(BOX, name="High", y0=50.0), dict(BOX, name="Top", y0=70.0)]
+
+
+@pytest.fixture(scope="module")
+def plate(tmp_path_factory):
+    return build_compare_dataset(tmp_path_factory.mktemp("rules") / "plate")
+
+
+@pytest.fixture
+def ctx(qtbot, plate):
+    ctx, _window = minimal_shell(qtbot)
+    load_dataset(ctx, plate)
+    return ctx
+
+
+def ask(ctx, **asked) -> dict:
+    params = {"groups": GROUPS, "channel": "gfp", "timepoint_h": 24, "test": WELCH, "replicate_unit": "well", **asked}
+    return json.loads(encode_result(1, ctx.features.query(
+        "agent.compare_groups", ctx, read_params(CompareGroups, params))))["result"]
+
+
+def refusal(ctx, cells: dict, **asked) -> str:
+    before = _held(ctx)
+    with pytest.raises(Refused) as caught:
+        ask(ctx, cells=cells, **asked)
+    assert _held(ctx) == before, "a refusal leaves nothing behind either"
+    return str(caught.value)
+
+
+def values(got: dict, i: int = 0) -> dict:
+    return {(r["well"], r.get("field")): r["value"] for r in got["groups"][i]["replicates"]}
+
+
+def _held(ctx) -> dict:
+    """What a request must leave as it was: the page's state, and what it wrote on the rows."""
+    gating = {f.name: copy.deepcopy(getattr(ctx.state.cell_gating, f.name)) for f in dataclasses.fields(ctx.state.cell_gating)}
+    gating.pop("applied_gating")         # what a pass last applied, which the rows below say better
+    rows = {}
+    for well in CTRL:
+        frame = ctx.state.dataset.cache.get(well)
+        if frame is not None:
+            rows[well] = {c: frame[c].tolist() for c in ("Included", "Gate_Pass", "Gate_On", "FOV_Pass") if c in frame}
+    return {**gating, "rows": rows}
+
+
+def share(above: float):
+    return lambda cells: sum(v > above for v in cells) / len(cells)
+
+
+# ── an ON cutoff ───────────────────────────────────────────────────────────
+@pytest.mark.parametrize("saved", [None, 88.0])
+@pytest.mark.parametrize("asked", [40.0, 50.0])
+def test_a_cutoff_for_one_request_gives_the_share_above_it(ctx, plate, saved, asked):
+    """50 is the number All-Well starts at, which it takes for none everywhere else."""
+    if saved:
+        ctx.state.cell_gating.thresh_frac_on["gfp"] = saved
+    before = _held(ctx)
+    got = ask(ctx, statistic="fraction_on", cells={"on_cutoffs": {"gfp": asked}})
+    for i, wells in enumerate((CTRL, DRUG)):
+        assert values(got, i) == pytest.approx(by_hand(plate, wells, reduce=share(asked)))
+        assert {(r["well"], None): r["cells_on"] for r in got["groups"][i]["replicates"]} == by_hand(
+            plate, wells, reduce=lambda cells: sum(v > asked for v in cells))
+    assert by_hand(plate, CTRL, reduce=share(asked)) != pytest.approx(by_hand(plate, CTRL, reduce=share(88.0)))
+    assert got["cutoff"] == {"on_above": asked, "is": f"A cell is ON when its gfp is above {asked:g}."}
+    assert got["for_this_request"] == [{
+        "rule": "on_cutoffs", "channel": "gfp", "value": asked, "saved": saved,
+        "in_words": f"A cell is ON when its gfp is > {asked:g}. This is for this request alone. " + (
+            "The dataset's saved ON cutoff for gfp is 88, and it is unchanged." if saved else
+            "The dataset has no ON cutoff saved for gfp, and none was saved now.")}]
+    assert _held(ctx) == before
+    if saved:
+        assert ask(ctx)["cutoff"]["on_above"] == 88.0
+    else:
+        assert "no cutoff of its own for gfp" in ask(ctx)["cutoff"]["is"]
+    assert "for_this_request" not in ask(ctx)
+
+
+def test_a_cell_exactly_at_the_cutoff_is_not_on(ctx, plate):
+    from review.data.data_loading import get_rows
+
+    edge = sorted(get_rows(ctx, "A01").query("timepoint_hours == 24")["gfp_mean_intensity"])[4]
+    got = ask(ctx, statistic="fraction_on", cells={"on_cutoffs": {"gfp": edge}})
+    assert values(got)["A01", None] == pytest.approx(by_hand(plate, ["A01"], reduce=share(edge))["A01", None])
+    assert by_hand(plate, ["A01"], reduce=share(edge)) != by_hand(plate, ["A01"], reduce=lambda v: sum(x >= edge for x in v) / len(v))
+
+
+def test_a_saved_cutoff_can_be_left_out_of_one_request(ctx, plate):
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
+    got = ask(ctx, cells={"on_cutoffs": {"gfp": None}})
+    assert values(got) == pytest.approx(by_hand(plate, CTRL)) != pytest.approx(by_hand(plate, CTRL, above=60.0))
+    assert got["cutoff"] == {"on_above": None, "is": "No ON cutoff was applied for gfp: every counted cell is used."}
+    assert got["for_this_request"][0]["in_words"] == (
+        "No ON cutoff was applied for gfp. This is for this request alone. The dataset's saved ON cutoff for gfp is 60, and it "
+        "is unchanged.")
+
+
+def test_the_saved_cutoff_asked_for_by_number_is_said_to_be_the_saved_one(ctx):
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
+    assert ask(ctx, cells={"on_cutoffs": {"gfp": 60}})["for_this_request"][0]["in_words"] == (
+        "A cell is ON when its gfp is > 60. That is what the dataset has saved too.")
+
+
+# ── a floor, gates, fields ─────────────────────────────────────────────────
+def test_a_floor_for_one_request_leaves_cells_out_and_comes_off_again(ctx, plate):
+    ctx.state.cell_gating.fluor_gates["mcherry"] = 30.0
+    from review.features.home.cell_gating.controller import cell_gating_recompute_now
+    cell_gating_recompute_now(ctx)
+    plain, before = ask(ctx), _held(ctx)
+    got = ask(ctx, cells={"inclusion_floors": {"mcherry": 55.0}})
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 55.0)))
+    assert got["gates"] == [{"kind": "fluorescence", "channel": "mcherry", "keeps_above": 55.0}]
+    assert got["for_this_request"][0]["in_words"] == (
+        "A cell counts only when its mcherry is > 55. This is for this request alone. The dataset's saved floor for mcherry is "
+        "30, and it is unchanged.")
+    assert values(ask(ctx)) == values(plain) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 30.0)))
+    assert _held(ctx) == before
+    for none in (None, 0):
+        got = ask(ctx, cells={"inclusion_floors": {"mcherry": none}})
+        assert values(got) == pytest.approx(by_hand(plate, CTRL)) and got["for_this_request"][0]["value"] is None
+        assert got["for_this_request"][0]["in_words"].startswith("No cell is left out by its mcherry.")
+
+
+def test_a_floor_on_a_dataset_with_none_says_none_was_saved(ctx):
+    said = ask(ctx, cells={"inclusion_floors": {"mcherry": 40.0}})["for_this_request"][0]
+    assert said["saved"] is None and said["in_words"].endswith("The dataset has no floor saved for mcherry, and none was saved now.")
+
+
+def _with_gates(ctx, **on):
+    gating = ctx.state.cell_gating
+    gating.scatter_gates = copy.deepcopy(GATES)
+    for name, value in on.items():
+        setattr(gating, name, value)
+    from review.features.home.cell_gating.controller import cell_gating_recompute_now
+    assert cell_gating_recompute_now(ctx)
+
+
+def test_which_saved_gates_apply_can_be_said_for_one_request(ctx, plate):
+    _with_gates(ctx, use_scatter_gates=True, gating_choices={"Top"})
+    before = _held(ctx)
+    assert values(ask(ctx)) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 70.0)))
+    got = ask(ctx, cells={"gates_to_count": ["High"]})
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 50.0)))
+    assert [g["name"] for g in got["gates"]] == ["High"]
+    assert got["for_this_request"][0]["in_words"] == (
+        "A cell counts only inside High. This is for this request alone. In the dataset as saved, Top says which cells count, and "
+        "that is unchanged.")
+    # A floor applies once no gate decides.
+    got = ask(ctx, cells={"gates_to_count": [], "inclusion_floors": {"mcherry": 35.0}})
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 35.0)))
+    got = ask(ctx, cells={"gates_to_be_on": ["High", "Top"]}, statistic="fraction_on")
+    assert got["cutoff"]["on_inside_gates"] == ["High", "Top"]
+    assert _held(ctx) == before
+
+
+def test_gates_that_make_a_cell_on_give_way_to_a_cutoff(ctx, plate):
+    _with_gates(ctx, use_scatter_thresh=True, thresh_choices=None)
+    got = ask(ctx, cells={"gates_to_be_on": [], "on_cutoffs": {"gfp": 40}}, statistic="fraction_on")
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, reduce=share(40.0)))
+    assert got["for_this_request"][0]["saved"] == ["High", "Top"]
+    assert refusal(ctx, {"on_cutoffs": {"gfp": 40}}) == (
+        "on_cutoffs change nothing while a cell is ON inside scatter gates (High, Top). Give gates_to_be_on as [] to use a cutoff.")
+
+
+def test_fields_for_one_request(ctx, plate):
+    got = ask(ctx, cells={"fields": ["2"]}, timepoint_h=48)
+    want = {w: v for (w, f), v in by_hand(plate, CTRL, unit="field", hours=48.0).items() if f == "2"}
+    assert {w: v for (w, _f), v in values(got).items()} == pytest.approx(want)
+    assert got["gates"] == [{"kind": "fields", "keeps_fields": ["2"]}]
+    assert values(ask(ctx, timepoint_h=48)) == pytest.approx(by_hand(plate, CTRL, hours=48.0))
+    ctx.state.cell_gating.fov_selection = {"2"}
+    got = ask(ctx, cells={"fields": []}, timepoint_h=48)
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, hours=48.0))
+    assert got["for_this_request"][0]["in_words"] == (
+        "Every field counts. This is for this request alone. The dataset as saved counts only these: 2. That is unchanged.")
+
+
+# ── refusals ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(("cells", "says"), [
+    ({"on_cutoffs": {"cy5": 4}}, "Unknown channel in on_cutoffs 'cy5'. Available: gfp, mcherry, dapi."),
+    ({"on_cutoffs": {"mcherry": 4}}, "on_cutoffs names mcherry, and this request is of gfp: whether a cell is ON for mcherry changes "
+                                     "nothing in it. To leave cells out by their mcherry, use inclusion_floors."),
+    ({"on_cutoffs": {"gfp": True}}, "on_cutoffs takes a number for gfp, or null for none, not True."),
+    ({"on_cutoffs": {"gfp": "40"}}, "on_cutoffs takes a number for gfp, or null for none, not '40'."),
+    ({"on_cutoffs": {"gfp": float("nan")}}, "on_cutoffs takes a number for gfp, or null for none, not nan."),
+    ({"inclusion_floors": {"cy5": 4}}, "Unknown channel in inclusion_floors 'cy5'."),
+    ({"spot_cutoffs": {"gfp": 3}}, "gfp has no spot count in this dataset, so spot_cutoffs cannot be set for it."),
+    ({"spot_cutoffs_3d": {"gfp": 3}}, "gfp has no 3-D spot count in this dataset"),
+    ({"gates_to_count": ["Nope"]}, "Unknown scatter gate in gates_to_count 'Nope'. Available: none."),
+    ({"fields": ["9"]}, "Unknown field of view in fields '9'. Available: 1, 2."),
+])
+def test_a_rule_that_cannot_be_applied_is_refused(ctx, cells, says):
+    assert refusal(ctx, cells).startswith(says)
+
+
+def test_a_floor_under_gates_is_refused(ctx):
+    _with_gates(ctx, use_scatter_gates=True, gating_choices={"Top"})
+    assert refusal(ctx, {"inclusion_floors": {"gfp": 40}}) == (
+        "inclusion_floors change nothing while scatter gates say which cells count (Top). Give gates_to_count as [] to use floors.")
+
+
+def test_a_spot_cutoff_is_checked_and_does_nothing_for_an_intensity(ctx):
+    ctx.state.channel.smfish_channels = {"gfp"}
+    assert "changes nothing in a test of gfp_mean_intensity" in refusal(ctx, {"spot_cutoffs": {"gfp": 3}})
+    for bad in (-2, 1.5):
+        assert "takes a whole number from -1 up" in refusal(ctx, {"spot_cutoffs": {"gfp": bad}})
+
+
+def test_rules_that_say_nothing_are_no_rules(ctx):
+    assert "for_this_request" not in ask(ctx, cells={})
+    assert CellRules() == CellRules(**{f.name: f.default_factory() if f.default is dataclasses.MISSING else f.default
+                                       for f in dataclasses.fields(CellRules)})
+
+
+def test_a_pass_that_fails_is_an_error_and_not_an_answer(ctx, monkeypatch):
+    from review.features.home.cell_gating import controller
+
+    monkeypatch.setattr(controller, "cell_gating_recompute_now", lambda _ctx: False)
+    with pytest.raises(RuntimeError, match="the gating pass failed"):
+        ask(ctx, cells={"inclusion_floors": {"mcherry": 40.0}})

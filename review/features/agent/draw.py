@@ -23,11 +23,14 @@ from domain.selections_format import make_selection
 from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
 from review.core.timepoint_sync import plottable_timepoints
+from review.domain.column_histogram import counts_drawn
+from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.time_rescale import figure_timepoints_label, rescale_for, stated, why_not_a_filename_hour
 from util.timepoint import hours_label
 
-from ._cutoffs import leave_out_starting_cutoffs
+from ._cell_rules import for_this_request
+from ._cutoffs import leave_out_starting_cutoffs, with_given_cutoffs
 from ._draw_filters import in_force
 from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
@@ -95,10 +98,11 @@ def drawing(ctx, params: DrawPlot) -> Iterator[Drawing]:
         channels=list(ctx.state.channel.fluor_channels), wells=sorted(ctx.state.dataset.well_paths or {}),
         timepoints=plottable_timepoints(ctx), variables=sorted(variables),
         known_hour=lambda h: why_not_a_filename_hour(h, plottable_timepoints(ctx), rescale_for(ctx.state.plot))))
-    with held_view(ctx, params.kind):
+    # The rules go on first and come off last, so the held view is of a dataset that has them.
+    with for_this_request(ctx, params.cells, [c for c in (params.channel, params.channel_y) if c]), held_view(ctx, params.kind):
         groups = [] if spec.no_groups else _groups(ctx, params)
         plan = _Plan(params, timepoints, groups, variables.get(params.variable, ""))
-        block = _saved_gates(ctx)
+        block = with_given_cutoffs(ctx, _saved_gates(ctx))
         taken_off = make_neutral(ctx)
         _describe(ctx, plan)
         record = _made_up_record(ctx, plan, block)
@@ -114,6 +118,7 @@ def draw_plot(ctx, params: DrawPlot) -> dict:
             force = InForce.on(d.page, params.settings)
             record, saved = force.draw(d.plain.png, d.record_as_set, d.render)
         shown = READERS[params.kind](ctx)
+        _need_the_cutoff_of(params, shown)
         _compare(d.plan, shown, params.settings)
         _refuse_empty(ctx, params.kind, shown)
         png = _picture(ctx, params)
@@ -289,6 +294,23 @@ def _compare(plan: _Plan, shown: Shown, settings: dict | None = None) -> None:
         raise Refused(f"The app drew other timepoints: asked for {_hours(plan.timepoints)}, drew {_hours(tps)}.")
 
 
+def _need_the_cutoff_of(params: DrawPlot, shown: Shown) -> None:
+    """Refuse an ON cutoff of intensity on a figure of spot counts, and the other way round: neither says anything there. Nor is
+    a cutoff given twice."""
+    if params.cells is None:
+        return
+    cut = [name for name in ("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d") if getattr(params.cells, name)]
+    if cut and "plotting_on_cutoff" in params.settings:
+        raise Refused(f"plotting_on_cutoff in settings and {cut[0]} in cells both give the ON cutoff. Give one of them.")
+    if params.kind == "Scatter Plot":
+        return
+    counted = {bank.metric_key: name for name, bank in (("spot_cutoffs", COUNT_BANK), ("spot_cutoffs_3d", SPOTS3D_BANK))}
+    use = counted.get(shown.metric, "on_cutoffs")
+    for name in ("on_cutoffs", *counted.values()):
+        if name != use and getattr(params.cells, name):
+            raise Refused(f"{name} changes nothing on a figure of {shown.metric}: whether a cell is ON is decided by {use} there.")
+
+
 def _hours(tps: list[float]) -> str:
     return ", ".join(hours_label(t) for t in tps) or "none"
 
@@ -372,4 +394,27 @@ def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> d
         drawn["cells_counted_y"] = in_force(ctx, block, shown.channel_y)
     if shown.variable is not None:
         drawn["variable"] = shown.variable
+    if histograms := _histograms(_card(ctx, kind)):
+        drawn["histograms"] = histograms
     return {**drawn, **shown.extra}
+
+
+#: More counts than this are not sent: a figure of five thousand bins has them in its picture only.
+MAX_COUNTS = 2000
+
+
+def _histograms(card) -> list[dict]:
+    """The bars of a figure's histograms as numbers: for each panel's set of bins, how many cells each group has in each."""
+    found = counts_drawn(card.figure) if card is not None else []
+    if sum(len(h["counts"]) for h in found) > MAX_COUNTS:
+        return [{"not_listed": f"The figure has {sum(len(h['counts']) for h in found)} bars; ask for fewer bins to get their counts."}]
+    out: list[dict] = []
+    for h in found:
+        # The same bins on two panels are two sets when their timepoints differ.
+        same = next((o for o in out if (o["timepoint_h"], o["bin_edges"]) == (h["timepoint"], h["edges"])), None)
+        if same is None:
+            out.append(same := {"timepoint_h": h["timepoint"], "bin_edges": h["edges"], "cells_in_bin": {}})
+        same["cells_in_bin"][h["group"]] = h["counts"]
+        if h["sampled"]:
+            same["counted_in_a_sample"] = True
+    return out

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import statistics as _pystats
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -647,13 +648,6 @@ def _format_pairwise_lines(pair_results, adjusted: dict, show_adjusted: bool,
     return lines
 
 
-def _chosen_variable(ctx, widget_name: str) -> str:
-    """The sample-variable id (or group name) a picker holds, or ``""``. Read from the state the picker is bound to."""
-    if widget_name == "_stats_control_cb":
-        return selected_control(ctx)
-    return selected_variable(ctx, "b" if widget_name == "_stats_var_b_cb" else "a")
-
-
 def _group_named(groups, name: str) -> "BarGroup | None":
     """The comparison group called *name*, or ``None``.
 
@@ -710,46 +704,53 @@ def _two_way_rows(ctx, grp, target_t, id_a, id_b, *,
     return rows
 
 
-def _alternative_test_lines(ctx, *, kind, spec, groups, group_vals, target_t,
-                            val_col, threshold, statistic, use_fov) -> list[str]:
-    """The report block for Dunnett, a paired test, or the two-way ANOVA.
+@dataclass(frozen=True)
+class OtherTest:
+    """What Dunnett's test, a paired test or the two-way ANOVA gave (:func:`other_test`): one of ``dunnett``, ``pairs`` and
+    ``two_way``, or ``declined``, the report's lines saying why it was not run."""
+
+    declined: tuple[str, ...] = ()
+    dunnett: object = None
+    #: ``(group, group, PairedResult)`` for every pair, and the variable their replicates are matched on.
+    pairs: tuple = ()
+    paired_by: str = ""
+    two_way: object = None
+    log: bool = False
+
+
+def other_test(ctx, *, spec, groups, group_vals, target_t, val_col, threshold, statistic, use_fov,
+               control: str, var_a: str, var_b: str) -> OtherTest:
+    """Run Dunnett's test, a paired test, or the two-way ANOVA on these samples: with *control* (a group's name), or with the
+    sample variables whose ids are *var_a* and *var_b*.
 
     One function because all three share the same shape — resolve what the test
-    needs from the pickers, decline in words if it is not there, otherwise hand
-    pure lists to ``domain/stats_tests`` and format the answer. Splitting them
+    needs, decline in words if it is not there, otherwise hand
+    pure lists to ``domain/stats_tests``. Splitting them
     into three would put three copies of the decline-with-a-reason path in three
     places, and that path is the one §7 cares about.
     """
     from review.domain import stats_tests as _st
 
-    if kind == "dunnett":
-        control = _chosen_variable(ctx, "_stats_control_cb")
+    how = {"val_col": val_col, "threshold": threshold, "statistic": statistic, "use_fov": use_fov}
+    if spec["kind"] == "dunnett":
         by_name = dict(group_vals)
         if control not in by_name:
-            return [f"Dunnett: not run — pick a control group. "
-                    f"'{control}' is not one of the groups being compared."]
-        treatments = [(n, v) for n, v in group_vals if n != control]
-        return dunnett_lines(
-            _st.dunnett_vs_control(control, by_name[control], treatments))
+            return OtherTest(declined=(f"Dunnett: not run — pick a control group. "
+                                       f"'{control}' is not one of the groups being compared.",))
+        return OtherTest(dunnett=_st.dunnett_vs_control(
+            control, by_name[control], [(n, v) for n, v in group_vals if n != control]))
 
-    if kind == "paired":
-        variable_id = _chosen_variable(ctx, "_stats_var_a_cb")
-        label = _variable_label(ctx, variable_id)
+    if spec["kind"] == "paired":
+        label = _variable_label(ctx, var_a)
         if not label:
-            return ["Paired test: not run — pick the variable that says which "
-                    "replicate of one group matches which of the other. "
-                    "Define one on Home → Variables (a batch or day axis).",
-                    "",
-                    "Pairing by list order is not offered: which replicate "
-                    "corresponds to which is a fact about the data, and a test "
-                    "that guessed it would produce a number with no basis."]
-        lines = [f"Paired by {label}. Replicates are matched on the value each "
-                 f"well holds for it, never on list order.", ""]
-        # A group that has gone missing is skipped rather than paired against
-        # nothing: ``collect_group_values_by_variable`` would take ``None`` and
-        # return an empty map, and an empty map pairs to zero replicates, which
-        # the paired test then declines for a reason that names the variable
-        # rather than the missing group.
+            return OtherTest(declined=(
+                "Paired test: not run — pick the variable that says which "
+                "replicate of one group matches which of the other. "
+                "Define one on Home → Variables (a batch or day axis).",
+                "",
+                "Pairing by list order is not offered: which replicate "
+                "corresponds to which is a fact about the data, and a test "
+                "that guessed it would produce a number with no basis."))
         # ``group_vals`` was built from ``groups`` in this same call, so every
         # name resolves; the guard is here because a silent ``None`` would
         # reach ``collect_group_values_by_variable`` as an empty map and the
@@ -760,27 +761,20 @@ def _alternative_test_lines(ctx, *, kind, spec, groups, group_vals, target_t,
             grp = _group_named(groups, name)
             if grp is None:                                  # pragma: no cover
                 continue
-            maps[name] = collect_group_values_by_variable(
-                ctx, grp, target_t, variable_id, val_col=val_col,
-                threshold=threshold, statistic=statistic, use_fov=use_fov)
-        for i, (name_a, _va) in enumerate(group_vals):
-            for name_b, _vb in group_vals[i + 1:]:
-                if name_a not in maps or name_b not in maps:
-                    continue
-                lines += paired_lines(name_a, name_b, _st.paired_test(
-                    maps[name_a], maps[name_b], parametric=spec["parametric"]))
-        return lines
+            maps[name] = collect_group_values_by_variable(ctx, grp, target_t, var_a, **how)
+        names = [name for name, _vals in group_vals if name in maps]
+        return OtherTest(paired_by=label, pairs=tuple(
+            (a, b, _st.paired_test(maps[a], maps[b], parametric=spec["parametric"]))
+            for i, a in enumerate(names) for b in names[i + 1:]))
 
     # two_way
-    id_a = _chosen_variable(ctx, "_stats_var_a_cb")
-    id_b = _chosen_variable(ctx, "_stats_var_b_cb")
-    label_a, label_b = _variable_label(ctx, id_a), _variable_label(ctx, id_b)
+    label_a, label_b = _variable_label(ctx, var_a), _variable_label(ctx, var_b)
     if not label_a or not label_b:
-        return ["Two-way ANOVA: not run — pick two sample variables. "
-                "Define them on Home → Variables."]
-    if id_a == id_b:
-        return [f"Two-way ANOVA: not run — both factors are '{label_a}'. "
-                "Two-way needs two different variables."]
+        return OtherTest(declined=("Two-way ANOVA: not run — pick two sample variables. "
+                                   "Define them on Home → Variables.",))
+    if var_a == var_b:
+        return OtherTest(declined=(f"Two-way ANOVA: not run — both factors are '{label_a}'. "
+                                   "Two-way needs two different variables.",))
     # **Each well once, however many groups hold it.** Comparison groups may
     # overlap — ``stats_apply_drag`` adds a well to the active group and never
     # removes it from another, and ``stats_refresh_map`` documents the overlap
@@ -795,10 +789,7 @@ def _alternative_test_lines(ctx, *, kind, spec, groups, group_vals, target_t,
         seen.update(fresh)
         if not fresh:
             continue
-        from review.domain.batch_models import BarGroup as _BG
-        rows += _two_way_rows(ctx, _BG(grp.name, solo_wells=fresh), target_t,
-                              id_a, id_b, val_col=val_col, threshold=threshold,
-                              statistic=statistic, use_fov=use_fov)
+        rows += _two_way_rows(ctx, BarGroup(grp.name, solo_wells=fresh), target_t, var_a, var_b, **how)
     log = bool(spec.get("log"))
     if log:
         # A value ≤ 0 has no logarithm. Dropping it would test the remaining
@@ -806,23 +797,42 @@ def _alternative_test_lines(ctx, *, kind, spec, groups, group_vals, target_t,
         # and the count named instead.
         bad = sum(1 for _a, _b, v in rows if not v > 0)
         if bad:
-            return [f"Two-way ANOVA (log scale): not run — {bad} of {len(rows)} "
-                    f"replicate values are ≤ 0, so they have no logarithm. Use "
-                    f"Two-way ANOVA on raw values, or check the background.", ""]
+            return OtherTest(declined=(f"Two-way ANOVA (log scale): not run — {bad} of {len(rows)} "
+                                       f"replicate values are ≤ 0, so they have no logarithm. Use "
+                                       f"Two-way ANOVA on raw values, or check the background.", ""))
         rows = [(a, b, math.log(v)) for a, b, v in rows]
-    lines = two_way_lines(_st.two_way_anova(rows, factor_a=label_a,
-                                            factor_b=label_b), log=log)
+    return OtherTest(two_way=_st.two_way_anova(rows, factor_a=label_a, factor_b=label_b), log=log)
+
+
+def _alternative_test_lines(ctx, *, use_fov, **asked) -> list[str]:
+    """The report block for :func:`other_test` with what the page's pickers hold."""
+    got = other_test(ctx, use_fov=use_fov, control=selected_control(ctx), var_a=selected_variable(ctx, "a"),
+                     var_b=selected_variable(ctx, "b"), **asked)
+    if got.declined:
+        return list(got.declined)
+    if got.dunnett is not None:
+        return dunnett_lines(got.dunnett)
+    if got.two_way is None:
+        lines = [f"Paired by {got.paired_by}. Replicates are matched on the value each "
+                 f"well holds for it, never on list order.", ""]
+        for name_a, name_b, result in got.pairs:
+            lines += paired_lines(name_a, name_b, result)
+        return lines
+    lines = two_way_lines(got.two_way, log=got.log)
     if use_fov and lines:
         # The same warning the pairwise header carries, on the table whose
         # residual df a reader will quote. With FOV mode on each field of view
         # is a row, so three fields of one well count as three replicates of
         # that well's dose *and* of its cell line — which is pseudo-replication,
         # and the df are exactly where it shows.
-        lines.insert(1, "Replicates: per-FOV (FOV mode is ON). Each field of "
-                        "view is one row, so a single well contributes several "
-                        "replicates to its cell — the residual df reflect "
-                        "fields, not wells.")
+        lines.insert(1, FIELDS_IN_A_TWO_WAY)
     return lines
+
+
+#: Said above a two-way table whose rows are fields.
+FIELDS_IN_A_TWO_WAY = (
+    "Replicates: per-FOV (FOV mode is ON). Each field of view is one row, so a single well contributes several "
+    "replicates to its cell — the residual df reflect fields, not wells.")
 
 
 def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
@@ -957,7 +967,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     # bracket can end up attributed to this run.
     if kind in ("dunnett", "paired", "two_way"):
         lines += _alternative_test_lines(
-            app._ctx, kind=kind, spec=spec, groups=groups, group_vals=group_vals,
+            app._ctx, spec=spec, groups=groups, group_vals=group_vals,
             target_t=target_t, val_col=val_col, threshold=threshold,
             statistic=statistic, use_fov=use_fov)
         app._stats_write_result("\n".join(lines))

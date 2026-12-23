@@ -27,17 +27,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, NanowellAt, PlotKind, Refused, ReplicateUnit, Statistic
+from agent.protocol import METHODS, NanowellAt, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
-save_plot and remove_saved_plot change what All-Well has saved with the open dataset: its groups and sample variables, and
-its list of saved plots. They are refused while an All-Well window on this computer has the dataset open
-("open_in_a_window" in open_dataset's answer): ask the person to close or switch it there. export_report writes one PDF of
-the saved plots, and asks the person before it replaces an earlier one. start_conversion and start_run write files, and
-only after the person has approved it in their own client, and so does start_dataset_change. No tool writes over raw image files, and none changes a dataset's
-gates or cutoffs.
+save_cell_rules, save_plot and remove_saved_plot change what is saved with the open dataset: groups and variables;
+gates, cutoffs and quality filters; plots. They are refused while an All-Well window on this computer has the dataset open
+("open_in_a_window"): ask the person to close or switch it there. export_report writes one PDF of
+the saved plots, and asks the person before it replaces an earlier one. start_conversion and start_run write files, and only
+after the person has approved it in their own client, and so does start_dataset_change. No tool writes over raw image files.
 
 To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
 those names work elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
@@ -57,9 +56,10 @@ the control, and whether a response is "higher" or "lower" than it, if the perso
 
 Each plot has more settings than draw_plot's arguments: normalization, cutoffs, error bars, axes, colors, fonts. When the
 person's words need one, look it up with list_settings; never say a figure cannot be drawn another way without looking.
-"settings_in_force" says what was not the default: name what the person did not ask for.
+"settings_in_force" says what was not the default: name what the person did not ask for. A cutoff or gate that is not saved
+goes in "cells", for one request; never judge a share of cells by eye.
 
-To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
+To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its
 needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id.
 
 To make a new dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
@@ -74,8 +74,8 @@ not measure everything: say what is missing before anything is concluded from it
 
 A conversion, a run or work on datasets is a job. To follow one, call job_status with its job_id and wait_s 110: it answers as soon as the
 job ends or something needs attention, so never call it in quick succession. A job goes on when this session ends. If one
-will take hours, do not wait it out: after a few waits tell the person how far it is and its job_id, and end your turn.
-Look again when they ask; job_status without a job_id lists every job, also those of earlier sessions."""
+will take hours, tell the person after a few waits how far it is and its job_id, and end your turn. job_status without a
+job_id lists every job, also earlier sessions'."""
 
 
 class Group(BaseModel):
@@ -89,6 +89,67 @@ class Group(BaseModel):
 
 #: A setting's value; a mapping gives one for each panel of the figure, by its number.
 SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
+
+
+class CellRules(BaseModel):
+    """Which cells count and which are ON. What is left out stays as the dataset has it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
+                                                                '{"gfp": 40}. null: none.')
+    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
+    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
+    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
+    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
+    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
+    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
+    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
+                                                                          'list_settings("Quality filters") gives.')
+
+
+def rules(cells: CellRules | None) -> dict | None:
+    """As the worker reads them."""
+    return cells.model_dump() if cells else None
+
+
+class Gate(BaseModel):
+    """A box on two measured values of a cell."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    x: str = Field(description="The channel on the x axis.")
+    y: str = Field(description="The channel on the y axis.")
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    x_property: str = Field("Mean Intensity", description="Which measure of the channel, as All-Well names it.")
+    y_property: str = "Mean Intensity"
+
+
+class GateChange(BaseModel):
+    """What is left out stays."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    new_name: str | None = None
+    x_min: float | None = None
+    x_max: float | None = None
+    y_min: float | None = None
+    y_max: float | None = None
+
+
+class SavedCellRules(BaseModel):
+    """The "before" of an earlier save_cell_rules answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str
+    gating: dict[str, Any] | None
+    quality: dict[str, Any] | None
 
 
 class RenameGroup(BaseModel):
@@ -316,6 +377,8 @@ Metric = Annotated[str, Field(description='What is measured in each nanowell: "n
 NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
 At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Needed unless the metric is "
                                                "one value per nanowell, such as growth_rate.")]
+Cells = Annotated[CellRules | None, Field(description="Which cells count and are ON, for this request alone. Leave out for the "
+                                                      "dataset's own gates and cutoffs.")]
 First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
                                                   "fold change is from. Left out: each well's earliest.")]
 Rules = Annotated[NanowellRules, Field(description="Conditions beyond the base rules, and whether to lift those.")]
@@ -741,6 +804,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
                         '"y_lim_min": 0}. They apply to this figure alone.')] = {},
         timepoint_h: Annotated[float | None, Field(description="One timepoint in hours, in place of timepoints_h.")] = None,
+        cells: Cells = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw one figure from the open dataset, as All-Well draws it, and return the picture with its numbers.
 
@@ -751,11 +815,12 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
-                             variable=variable, dpi=dpi, timepoint_h=timepoint_h, settings=settings)
+                             variable=variable, dpi=dpi, timepoint_h=timepoint_h, settings=settings, cells=rules(cells))
 
     @tool
     async def list_settings(
-        kind: Annotated[PlotKind, Field(description="Which figure to list the settings of.")],
+        kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of, or \"Statistics\", \"Cell "
+                                                        "Gating\" (gates, cutoffs) or \"Quality filters\".")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
         channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
@@ -773,7 +838,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     @tool
     async def compare_groups(
         groups: Annotated[list[Group], Field(description="The groups to compare, two or more, each with its wells.")],
-        channel: Channel,
+        channel: Annotated[str, Field(description="The channel, ratio or shape to compare, as open_dataset lists it.")],
         timepoint_h: Hours,
         test: Annotated[str, Field(description='The test by its name in All-Well, for example "t-test (Welch, unequal '
                                                'var)" or "Mann-Whitney U". An unknown name is refused with the list.')],
@@ -781,7 +846,12 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             description="What counts as one sample. Use \"well\" unless the person asks otherwise: fields of one well "
                         "are not independent, and counting them as samples makes p-values far too small.")],
         statistic: Annotated[Statistic, Field(description="How a replicate's cells become one value: their mean, their "
-                                                          "median, or the fraction above the channel's cutoff.")] = "mean",
+                                                          "median, or the fraction above the channel's cutoff. mean is of "
+                                                          "the ON cells where there is a cutoff, mean_all of every counted cell.")] = "mean",
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='What some tests need, and property, by the names list_settings("Statistics") gives, for example '
+                        '{"control": "Vehicle"} for Dunnett.')] = {},
+        cells: Cells = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Test whether groups of wells differ in one channel at one timepoint.
 
@@ -790,7 +860,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         n per group. Needs an open dataset.
         """
         return said(await ask("compare_groups", groups=[g.model_dump() for g in groups], channel=channel,
-                              timepoint_h=timepoint_h, test=test, replicate_unit=replicate_unit, statistic=statistic))
+                              timepoint_h=timepoint_h, test=test, replicate_unit=replicate_unit, statistic=statistic,
+                              settings=settings, cells=rules(cells)))
 
     @tool
     async def field_image(
@@ -1331,6 +1402,26 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                               restore=restore.model_dump() if restore else None))
 
     tool(save_groups, CHANGES_SAVED)
+
+    async def save_cell_rules(
+        cells: Annotated[CellRules | None, Field(description="Cutoffs, floors, gate use, fields and quality filters to save.")] = None,
+        add_gates: Annotated[list[Gate], Field(description="Gates to draw. Name one in cells to use it.")] = [],
+        change_gates: Annotated[list[GateChange], Field(description="Saved gates that get other edges or another name.")] = [],
+        remove_gates: Annotated[list[str], Field(description="Names of gates to take away.")] = [],
+        restore: Annotated[SavedCellRules | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: puts everything back. With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Change the gates, cutoffs and quality filters saved with the open dataset. All of a request is saved, or none of it.
+
+        Every figure and test of the dataset uses them from then on, the person's too, so do it only when they asked for it to
+        be saved; for one figure or test give cells to draw_plot or compare_groups instead. Keep "before": passing it back as
+        restore undoes the change exactly. They belong to this dataset and are never copied to another.
+        """
+        return said(await ask("save_cell_rules", cells=rules(cells), add_gates=[g.model_dump() for g in add_gates],
+                              change_gates=[g.model_dump() for g in change_gates], remove_gates=remove_gates,
+                              restore=restore.model_dump() if restore else None))
+
+    tool(save_cell_rules, CHANGES_SAVED)
 
     async def save_plot(
         figure_id: Annotated[str, Field(description="The figure_id of the answer that drew the figure. The last few are "

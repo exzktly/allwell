@@ -28,8 +28,8 @@ pytest.importorskip("PySide6")
 PAGES = {
     **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"), "offered"),
     "Nanowells": "AG26",
-    "Statistics": "AG27",
-    "Cell Gating": "AG27",
+    "Statistics": "compare_groups takes its settings, and list_settings lists them",
+    "Cell Gating": "cells of a request, save_cell_rules for good; list_settings lists its gates, cutoffs and quality filters",
     "Home": "its settings are its sub-pages'",
     "Plotting": "its settings are the six plots'",
     "Image Browser": "its settings are its sub-pages', and no request shows images",
@@ -62,7 +62,7 @@ WITHOUT_A_SPEC = {
     "review.core.inspector_pages": {("_picker_for", "MultiSelect"): "adopted: a page's timepoints"},
     "review.core.observation_band": {("build_observation_controls", "unlabelled"): "owed to AG26: a nanowell's Metric"},
     "review.core.population_band": {("build_population_controls", "unlabelled"):
-                                    "owed to AG27: which size class counts, a quality filter (qc.set_population)"},
+                                    "which size class counts, offered as population among the quality filters"},
     "review.core.z_bar_view": {("add_phone_show", "unlabelled"): "which plane an image page shows"},
     "review.core.plotting_band": {("build", "Stepper"): "adopted: plotting_on_cutoff"},
     "review.core.saved_selections": {("build_plot_groups_drawer", "QLineEdit"): "a group's name, which save_groups gives"},
@@ -93,13 +93,16 @@ def _offered_or_said() -> set[str]:
     from importlib import import_module
 
     from review.core import fold_change_specs, statistics_specs
+    from review.features.agent import _quality_page
     from review.features.agent import _settings_pages as pages
     from review.features.barplot import ratio_baseline_view
     from review.features.export import _pref_controls, controls
     from review.features.heatmap.labels_view import label_specs
+    from review.features.qc import controls as qc_controls
+    from review.features.stats import controls as stats_controls
 
     specs = [*controls.SPECS, *_pref_controls.SPECS, *statistics_specs.specs(), *ratio_baseline_view.specs().values(),
-             *label_specs("row", 1), *label_specs("col", 1)]
+             *label_specs("row", 1), *label_specs("col", 1), *stats_controls.SPECS, *qc_controls.specs(), *_quality_page._specs()]
     for kind in pages.KINDS_WITH_SETTINGS:
         specs += pages._band_specs(kind)
         if kind in pages._OWN:

@@ -29,6 +29,17 @@ def save_to_pipeline_info(ctx) -> bool:
         return False
     if _sidecar_moved_under_review(ctx):
         return True
+    from review.domain.gating_state import save_gating_to_pipeline_info
+
+    save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
+    _note_sidecar_block(ctx)
+    # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
+    state.cell_gating.notice_after_pass = None
+    return False
+
+
+def live_block(ctx) -> dict:
+    """The ``cell_gating`` block of the live slice, as a save writes it; empty with everything at its default."""
     from review.core.channel_state_controller import (
         stored_fluor_gates,
         seg_channel_token_of,
@@ -36,14 +47,13 @@ def save_to_pipeline_info(ctx) -> bool:
     from review.domain.gating_state import (
         build_gating_block,
         count_cutoff_values,
-        save_gating_to_pipeline_info,
     )
-    cg = state.cell_gating
+    cg = ctx.state.cell_gating
 
     def _sorted_or_none(s):
         return None if s is None else sorted(s)
 
-    block = build_gating_block(
+    return build_gating_block(
         stored_fluor_gates(ctx),
         # ``thresh_frac_on`` carries every non-default Cell Gating row (fluor
         # channels + ``ratio:<name>`` keys); ``build_gating_block`` drops any at
@@ -62,11 +72,18 @@ def save_to_pipeline_info(ctx) -> bool:
         # Each count cutoff bank (the voxel count's, the 3-D spot count's) is its own keyword and its own sidecar row.
         **count_cutoff_values(cg),
     )
-    save_gating_to_pipeline_info(state.dataset.data_dir, block)
-    _note_sidecar_block(ctx)
-    # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
-    cg.notice_after_pass = None
-    return False
+
+
+def reread(ctx) -> None:
+    """Take the sidecar's block into a slice the caller has cleared, without starting a gating pass or writing anything."""
+    from review.domain.gating_state import read_gating_params
+
+    block = read_gating_params(ctx.state.dataset.data_dir) or {}
+    _note_sidecar_block(ctx, block)
+    _write_gating_block_to_slice(ctx.state.cell_gating, block)
+    runtime = getattr(ctx.runtime, "cell_gating", None)
+    if runtime is not None and runtime.fluor_gate_edits is not None:
+        _mirror_gating_to_widgets(ctx)
 
 
 SIDECAR_MOVED_NOTICE = (

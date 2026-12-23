@@ -67,6 +67,10 @@ FIELDS: dict[str, dict[str, str]] = {
 WITHHELD = {
     "axis_target": "it chooses which panel the other settings are for. Give those a value for each panel instead, as "
                    '{"1": 10, "2": 12}.',
+    "significance": "it draws the results of a test run on the Statistics page. compare_groups runs one and gives its numbers.",
+    "significance_label": "it words the brackets of a test run on the Statistics page. compare_groups runs one and gives its "
+                          "numbers.",
+    "gate_names": "it gives the dataset's gates other names on one figure. save_cell_rules renames a gate itself.",
 }
 #: Controls another row owes: ``{spec id: (row, what an agent is told)}``. Each row empties its own.
 OWED: dict[str, tuple[str, str]] = {
@@ -74,11 +78,6 @@ OWED: dict[str, tuple[str, str]] = {
     **{f"{page}nw_{picker}": ("AG26", "it belongs to a plot of nanowells, and this one is of cells. draw_nanowells draws "
                                       "nanowells.")
        for page in ("", "agg_") for picker in ("x", "y", "subset", "baseline")},
-    "significance": ("AG27", "it draws the results of a test run on the Statistics page. compare_groups runs one and gives "
-                             "its numbers."),
-    "significance_label": ("AG27", "it words the brackets of a test run on the Statistics page. compare_groups runs one "
-                                   "and gives its numbers."),
-    "gate_names": ("AG27", "it renames the dataset's own gates."),
 }
 
 

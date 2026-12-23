@@ -11,6 +11,7 @@ import csv
 import dataclasses
 import io
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -133,7 +134,7 @@ def _through_the_worker(tmp_path, method, **params) -> tuple[dict, dict]:
     with AgentProcess(tmp_path) as worker:
         plan = worker.ask(method, **params)["result"]
         shown = worker.ask("start_dataset_change", plan_id=plan["plan_id"])["result"]
-        assert shown["plan_id"] == plan["plan_id"] and "job_id" not in shown and not jobs._all()
+        assert shown["plan_id"] == plan["plan_id"] and "job_id" not in shown and not jobs.every()
         begun = worker.ask("start_dataset_change", plan_id=plan["plan_id"], approved=True)["result"]
         deadline = time.monotonic() + 60
         while (got := worker.ask("job_status", job_id=begun["job_id"])["result"])["state"] in jobs.LIVE:
@@ -203,8 +204,9 @@ def _to_be_repaired(root):
     (root / "out" / "cell_overrides.json").write_text(json.dumps({"version": 2, "overrides": [
         {"well": "A01", "fov": "F001", "tp": "0", "nucleus_id": "1", "included": "0", "seg_fp": now},
         {"well": "A01", "fov": "F001", "tp": "0", "nucleus_id": "7", "included": "0", "seg_fp": "older"}]}))
-    (root / "in" / "__aw_tmp_A01.zip.pid1").write_bytes(b"half")
-    (root / "out" / "__aw_tmp_A01_out.zip.pid1").write_bytes(b"half")
+    for name in ("in/__aw_tmp_A01.zip.pid1", "out/__aw_tmp_A01_out.zip.pid1"):
+        (root / name).write_bytes(b"half")
+        os.utime(root / name, (time.time() - 48 * 3600,) * 2)      # younger ones may still be being written
     return root
 
 
@@ -347,22 +349,8 @@ def test_a_well_left_without_an_image_is_said_before_and_after(tmp_path):
     assert "a copy of the whole dataset" in _cut(source, tmp_path / "x")["warnings"][0]
 
 
-@pytest.mark.parametrize("ask", [
-    lambda one, two: P.PlanConcatenate(one, two, gap="2h", in_place=True),
-    lambda one, two: P.PlanConcatenate(one, two, one + "/new", gap="2h", in_place=True),
-    lambda one, two: P.PlanSubset(one, wells=["A01"], in_place=True)])
-def test_the_modes_that_change_raw_archives_are_refused_by_name(tmp_path, ask):
-    one, two = _raw(tmp_path / "d1"), _raw(tmp_path / "d2")
-    before = _bytes(tmp_path / "d1")
-    with pytest.raises(P.Refused, match="in place is for the person, in All-Well itself.*own raw archives"):
-        A.plan(ask(str(one), str(two)))
-    assert _bytes(tmp_path / "d1") == before
-    for plan in (_join(one, two, tmp_path / "new", gap="2h"), _cut(one, tmp_path / "new")):
-        assert "for the person" in plan["not_offered"][0]
-
-
 def test_a_destination_must_be_given(tmp_path):
-    with pytest.raises(P.Refused, match="Give a destination"):
+    with pytest.raises(P.Refused, match="Give a destination.*Or set in_place, which changes this dataset's own raw archives"):
         A.plan(P.PlanSubset(str(_raw(tmp_path / "d"))))
 
 
@@ -373,7 +361,7 @@ def test_an_unfinished_addition_is_not_undone_for_an_agent(tmp_path):
     assert zip_append.pending_journals(one / "in")
     before = _bytes(one)
     for first, second in ((one, two), (two, one)):
-        with pytest.raises(P.Refused, match="unfinished in-place addition"):
+        with pytest.raises(P.Refused, match="unfinished in-place addition.*plan_undo_addition works out undoing it"):
             _join(first, second, tmp_path / "new", gap="2h")
     with pytest.raises(P.Refused, match="unfinished in-place addition"):
         _cut(one, tmp_path / "new")
@@ -491,8 +479,8 @@ def test_a_folder_that_was_not_finished_is_no_source(tmp_path, marker):
 
 def test_the_markers_are_the_tools_own():
     assert set(COPIES) == {concatenate_compute.IN_PROGRESS_MARKER, subset_compute.IN_PROGRESS_MARKER,
-                           merge_plates_compute.IN_PROGRESS_MARKER, subset_compute.IN_PLACE_MARKER}
-    assert {c.MARKER for t, c in A.CHANGES.items() if t != "repair"} <= set(COPIES)
+                           merge_plates_compute.IN_PROGRESS_MARKER}
+    assert {c.MARKER for t, c in A.CHANGES.items() if t not in ("repair", "undo_addition")} <= set(COPIES)
 
 
 # ── starting ────────────────────────────────────────────────────────────────
@@ -507,7 +495,7 @@ def test_a_plan_is_refused_once_anything_it_stands_for_changed(tmp_path):
                lambda: A.start(P.StartDatasetChange(plan["plan_id"])), lambda: _run(tmp_path, plan)):
         with pytest.raises(P.Refused, match="A01.zip was changed.*Call plan_concatenate again"):
             do()
-    assert not new.exists() and not jobs._all()
+    assert not new.exists() and not jobs.every()
     plan = _join(one, two, new, gap="2h")
     _raw(new)
     with pytest.raises(P.Refused, match="already has files"):
@@ -528,7 +516,7 @@ def test_a_source_that_a_job_is_writing_is_refused(tmp_path, monkeypatch):
     plan = _cut(source, tmp_path / "new")
     monkeypatch.setattr(jobs, "writing_in", lambda folder: "run-1" if folder == source else None)
     for do in (lambda: _cut(source, tmp_path / "new"), lambda: A.start(P.StartDatasetChange(plan["plan_id"], True))):
-        with pytest.raises(P.Refused, match="Job run-1 is writing"):
+        with pytest.raises(P.Refused, match="Job run-1 writes in"):
             do()
 
 
@@ -672,7 +660,7 @@ def test_a_dataset_with_nothing_to_repair_gives_no_plan_to_start(tmp_path):
     plan = A.plan(P.PlanRepair(str(root)))
     assert (plan["plan_id"], plan["repairs"], plan["summary"]) == (None, [], "nothing to repair") and _bytes(root) == before
     (root / ".aw_merge_in_progress").write_text("")
-    with pytest.raises(P.Refused, match="Merge plates was writing it"):
+    with pytest.raises(P.Refused, match="Merge Plates was writing it"):
         A.plan(P.PlanRepair(str(root)))
 
 

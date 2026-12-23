@@ -18,6 +18,7 @@ from pathlib import Path
 
 from agent.plans import absolute, named
 from agent.protocol import InspectInput, Refused
+from agent.unfinished import unfinished_addition
 from analyze.nanowell_hook import nanowell_modules
 from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
@@ -32,7 +33,6 @@ from util.channel_roles import guess_channel_role
 from util.dir_scan import files_in, subdirs_in
 from util.image_exts import is_run_input_member
 from util.well_token import canonical_well_label, well_archives
-from util.zip_append import pending_refusal
 
 #: Groups of wells, kinds of one irregularity, and examples listed before the rest are counted.
 MOST_GROUPS = 20
@@ -311,7 +311,7 @@ def inspect_input(request: InspectInput) -> dict:
     named_in = folder.name.lower() == "in"
     place = folder if named_in or not (folder / "in").is_dir() else folder / "in"
     out = plan.output_dir or (folder.parent if named_in else folder) / "out"
-    names, stopped_by = None, pending_refusal(place) if plan.runnable else plan.message
+    names, stopped_by = None, unfinished_addition(place) if plan.runnable else plan.message
     if plan.action in (GROUPED, NEEDS_ZIPPING):
         try:
             names = read_names(folder)

@@ -1,0 +1,273 @@
+#!/usr/bin/env python
+"""Connect this copy of All-Well's source to Claude: ``python scripts/connect_claude.py --allow <folder> [...]``.
+
+Run it with the Python that runs ``allwell.py``. No built app is needed. It
+
+1. makes a small environment of its own for the MCP server (``requirements-agent.txt``), beside All-Well's other files,
+2. starts the server once as Claude will, All-Well included, so that what does not work is said here and not in a log,
+3. adds the server to Claude Desktop's settings file, or with ``--claude-code`` to Claude Code's.
+
+Of the settings file only the entry ``all-well`` is changed. The file as it was is kept beside it, and one that cannot be
+read is left alone. ``--dry-run`` says what would be done and does nothing, and ``--remove`` takes the entry out again.
+
+On Windows, Claude Desktop as it is installed today keeps its settings in its package's own folder, while its *Edit Config*
+button has been reported to open another file, which it does not read. So every place it may read is written.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+from util.json_write import write_json_atomic  # noqa: E402
+from util.state_dir import gui_state_dir  # noqa: E402
+
+NAME = "all-well"
+FILE = "claude_desktop_config.json"
+BEFORE = ".before-all-well"
+REQUIREMENTS = REPO / "requirements-agent.txt"
+#: The MCP server's own Python must be this or newer.
+LEAST = (3, 11)
+
+#: Run by the server's Python: start the server as Claude does, and name its tools.
+_TRY = """
+import asyncio, json, sys
+from mcp import Client, StdioServerParameters
+
+async def main():
+    entry = json.loads(sys.argv[1])
+    server = StdioServerParameters(command=entry["command"], args=entry["args"], env=entry["env"])
+    async with Client(server) as client:
+        print(len((await client.list_tools()).tools))
+
+asyncio.run(asyncio.wait_for(main(), 300))
+"""
+
+
+class CannotConnect(Exception):
+    """Why it was not connected, in words for the person."""
+
+
+# ── the server's own environment ────────────────────────────────────────────
+
+def python_in(env: Path) -> Path:
+    return env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def _version(command: list[str]) -> tuple[int, int] | None:
+    try:
+        said = subprocess.run([*command, "-c", "import sys; print(*sys.version_info[:2])"], capture_output=True, text=True,
+                              timeout=60, check=True).stdout.split()
+        return int(said[0]), int(said[1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def how_to_make(env: Path) -> list[str]:
+    """The command that makes an empty environment at *env* with a Python that is new enough.
+
+    All-Well's own is often 3.10. Then another one on this computer is looked for, and then uv, which
+    fetches one.
+    """
+    candidates = [[sys.executable], *([["py", "-3"]] if os.name == "nt" else []),
+                  *([name] for name in ("python3", "python3.13", "python3.12", "python3.11", "python"))]
+    for command in candidates:
+        found = shutil.which(command[0])
+        if found and (_version([found, *command[1:]]) or (0, 0)) >= LEAST:
+            return [found, *command[1:], "-m", "venv", str(env)]
+    uv = shutil.which("uv")
+    if uv:
+        return [uv, "venv", "--seed", "--python", "3.12", str(env)]
+    raise CannotConnect("The part that talks to Claude needs Python 3.11 or newer, and none was found. Install one from "
+                        "python.org, which can stand beside the Python that All-Well uses, and run this again.")
+
+
+def make_environment(env: Path, tell=print) -> Path:
+    """The Python of the server's environment, which is made or brought up to date."""
+    python = python_in(env)
+    if not python.is_file() or (_version([str(python)]) or (0, 0)) < LEAST:
+        if env.exists() and any(env.iterdir()):
+            raise CannotConnect(f"{env} is there, but is not an environment that works. Delete it, or give another place with "
+                                "--env, and run this again.")
+        tell(f"Making the environment {env}")
+        _run(how_to_make(env), "The environment could not be made")
+    tell("Installing what the server needs")
+    _run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(REQUIREMENTS)],
+         "What the server needs could not be installed")
+    return python
+
+
+def _run(command: list[str], otherwise: str, env: dict[str, str] | None = None) -> str:
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
+    except OSError as exc:
+        raise CannotConnect(f"{otherwise}: {exc}") from exc
+    if done.returncode:
+        raise CannotConnect(f"{otherwise}. It said:\n{(done.stderr or done.stdout).strip()[-3000:]}")
+    return done.stdout
+
+
+# ── what Claude is told ─────────────────────────────────────────────────────
+
+def entry_for(python: Path, app_python: str, allowed: list[Path]) -> dict:
+    """The server's entry in the settings. ``PYTHONPATH`` names the source, because Claude starts it in a folder of its own."""
+    return {"command": str(python),
+            "args": ["-m", "agent.mcp_server", "--app-python", app_python, "--allow", *map(str, allowed)],
+            "env": {"PYTHONPATH": str(REPO)}}
+
+
+def try_it(python: Path, entry: dict) -> int:
+    """How many tools the server offers. All-Well is started for it, so a source that does not run is found here.
+
+    It is tried without what an activated environment adds to ``PATH``, since Claude does not start it from that terminal.
+    """
+    home = Path(entry["args"][entry["args"].index("--app-python") + 1]).parent
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p and not Path(p).is_relative_to(home))
+    return int(_run([str(python), "-c", _TRY, json.dumps(entry)], "The server did not start",
+                    env={**os.environ, "PATH": path}).split()[-1])
+
+
+# ── Claude Desktop's settings file ──────────────────────────────────────────
+
+def settings_files() -> list[Path]:
+    """Every file Claude Desktop may read its servers from on this computer."""
+    if sys.platform == "darwin":
+        folders = [Path.home() / "Library/Application Support/Claude"]
+    elif os.name == "nt":
+        roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+        packaged = [package / "LocalCache/Roaming/Claude" for package in sorted((local / "Packages").glob("Claude_*"))]
+        folders = [*packaged, *(p for p in [roaming / "Claude"] if p.is_dir() or not packaged)]
+    else:
+        folders = [Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "Claude"]
+    return [folder / FILE for folder in folders]
+
+
+def read_settings(path: Path) -> dict:
+    """What *path* holds. One that is not understood is refused, because writing it would lose what it holds."""
+    if not path.exists() or not path.read_text(encoding="utf-8-sig").strip():
+        return {}
+    try:
+        held = json.loads(path.read_text(encoding="utf-8-sig"))
+    except ValueError as exc:
+        raise CannotConnect(f"{path} is not valid JSON ({exc}), so it was left as it is. Correct it, and run this again.") from exc
+    if not isinstance(held, dict) or not isinstance(held.get("mcpServers", {}), dict):
+        raise CannotConnect(f"{path} is not laid out as Claude's settings are, so it was left as it is.")
+    return held
+
+
+def with_entry(held: dict, entry: dict | None) -> dict:
+    """*held* with *entry* as this server's, or without one."""
+    servers = {name: value for name, value in held.get("mcpServers", {}).items() if name != NAME}
+    if entry is not None:
+        servers[NAME] = entry
+    return {**held, "mcpServers": servers}
+
+
+def write_settings(path: Path, entry: dict | None, tell=print) -> None:
+    held = read_settings(path)
+    new = with_entry(held, entry)
+    if new == held or (entry is None and NAME not in held.get("mcpServers", {})):
+        tell(f"Nothing to change in {path}")
+        return
+    if path.exists() and NAME not in held.get("mcpServers", {}):       # else the file kept earlier is the one without it
+        kept = path.with_name(path.name + BEFORE)
+        shutil.copy2(path, kept)
+        tell(f"Kept the settings as they were in {kept}")
+    write_json_atomic(path, new)
+    tell(f"{'Took All-Well out of' if entry is None else 'Added All-Well to'} {path}")
+
+
+# ── Claude Code ─────────────────────────────────────────────────────────────
+
+def _claude_code(*arguments: str) -> list[str]:
+    claude = shutil.which("claude")
+    if claude is None:
+        raise CannotConnect("Claude Code's command, claude, was not found on this computer.")
+    return [claude, "mcp", *arguments]
+
+
+def write_claude_code(entry: dict | None, tell=print) -> None:
+    there = subprocess.run(_claude_code("get", NAME), capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+    if there:
+        _run(_claude_code("remove", "--scope", "user", NAME), "Claude Code did not take the earlier entry out")
+    if entry is not None:
+        _run(_claude_code("add-json", "--scope", "user", NAME, json.dumps({"type": "stdio", **entry})),
+             "Claude Code did not take the server")
+    tell("Added All-Well to Claude Code" if entry is not None else "Took All-Well out of Claude Code" if there
+        else "All-Well was not in Claude Code")
+
+
+# ── the command ─────────────────────────────────────────────────────────────
+
+def _allowed(names: list[str]) -> list[Path]:
+    folders = [Path(name).expanduser().resolve() for name in names]
+    for folder in folders:
+        if not folder.is_dir():
+            raise CannotConnect(f"--allow: {folder} is not a folder.")
+    return folders
+
+
+def connect(args: argparse.Namespace, tell=print) -> None:
+    files = [] if args.claude_code else settings_files()
+    if args.remove:
+        for path in files:
+            tell(f"Would take All-Well out of {path}") if args.dry_run else write_settings(path, None, tell)
+        if args.claude_code:
+            tell("Would take All-Well out of Claude Code") if args.dry_run else write_claude_code(None, tell)
+        return
+    if not args.allow:
+        raise CannotConnect("Say which folders Claude may work in, with --allow. It can read everything in them.")
+    allowed = _allowed(args.allow)
+    for path in files:
+        read_settings(path)         # before anything is installed
+    if args.claude_code:
+        _claude_code()
+    env = Path(args.env).expanduser().resolve()
+    entry = entry_for(python_in(env), os.path.abspath(args.app_python), allowed)
+    if args.dry_run:
+        tell(f"Would make or update the environment {env}, try the server, and add to "
+            f"{'Claude Code' if args.claude_code else ' and '.join(map(str, files))}:")
+        tell(json.dumps({"mcpServers": {NAME: entry}}, indent=2))
+        return
+    python = make_environment(env, tell)
+    tell("Starting All-Well once to try it. This can take a minute")
+    tell(f"It works: {try_it(python, entry)} tools are offered")
+    for path in files:
+        write_settings(path, entry, tell)
+    if args.claude_code:
+        write_claude_code(entry, tell)
+    tell("Claude can read everything in: " + ", ".join(map(str, allowed)))
+    tell("Start a new Claude Code session to use it." if args.claude_code else
+        "Now quit Claude Desktop completely, from its icon in the menu bar or system tray, and open it again.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Connect this copy of All-Well's source to Claude. Run it with the Python that "
+                                                 "runs allwell.py.")
+    parser.add_argument("--allow", nargs="+", metavar="FOLDER", help="the folders Claude may work in")
+    parser.add_argument("--claude-code", action="store_true", help="connect Claude Code instead of Claude Desktop")
+    parser.add_argument("--app-python", default=sys.executable, metavar="PYTHON",
+                        help="the Python that runs allwell.py, when it is not the one running this")
+    parser.add_argument("--env", default=str(gui_state_dir() / "agent-env"), metavar="FOLDER",
+                        help="where to keep the server's own environment (default: %(default)s)")
+    parser.add_argument("--dry-run", action="store_true", help="say what would be done, and do nothing")
+    parser.add_argument("--remove", action="store_true", help="take All-Well out of Claude's settings again")
+    try:
+        connect(parser.parse_args(argv))
+    except CannotConnect as exc:
+        print(f"Not connected. {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

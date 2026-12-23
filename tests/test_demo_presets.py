@@ -106,7 +106,7 @@ def _same(got, want) -> bool:
 
 def _tracking():
     """The Analyze form's tracking section; a build without the Tracking feature has none, and CHO's preset asks for it."""
-    return pytest.importorskip("analyze.tracking_section")
+    return pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
 
 
 @pytest.mark.parametrize("box", ["_auto_detect_cb", "_add_detected_channels_cb"])

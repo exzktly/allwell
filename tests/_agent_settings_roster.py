@@ -12,15 +12,6 @@ from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_
 
 #: ``{row: {module: ids}}``.
 OWED: dict[str, dict[str, str]] = {
-    "AG27": {
-        "review.features.home.cell_gating.optimizer_view": (
-            "opt_baseline opt_channel opt_control opt_ctrl_op opt_max opt_min opt_order opt_steps opt_t0_op "
-            "opt_timepoint opt_weight opt_well_a opt_well_b"),
-        "review.features.qc.controls": (
-            "qc_* qc_border_cells qc_enabled qc_flagged_fields qc_focus_min qc_soft_cells"),
-        "review.features.stats.controls": (
-            "channel control property statistic test timepoint var_a var_b"),
-    },
     "AG28": {
         "analyze.bg_map_controls": (
             "bg_map_mode"),
@@ -100,6 +91,10 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "review.features.cell_inspector.controls": (
         "looks at one cell's image.",
         "channel show_neighbours"),
+    "review.features.home.cell_gating.optimizer_view": (
+        "a search for the cutoff that best separates two wells, which no request runs; a cutoff is given or saved as a number.",
+        "opt_baseline opt_channel opt_control opt_ctrl_op opt_max opt_min opt_order opt_steps opt_t0_op "
+        "opt_timepoint opt_weight opt_well_a opt_well_b"),
     "review.features.home.groups.controller": (
         "the name of a group, which save_groups gives.",
         "name"),

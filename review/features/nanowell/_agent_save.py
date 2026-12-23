@@ -32,7 +32,8 @@ from .state import NanowellState
 #: Controls of the page whose value is not in its saved block, or is not an agent's to choose there.
 KEPT_ELSEWHERE = {
     "subset_choice": "which nanowells the page shows is for the person to choose on the page. Give rules with a figure or test.",
-    **dict.fromkeys(("rim_focus", "rim_pct"), "it is a quality filter of the dataset, on the app's QC page, and changes every count."),
+    **dict.fromkeys(("rim_focus", "rim_pct"), "it is a quality filter of the dataset and changes every count. save_cell_rules "
+                                              "saves it, as the quality filters nanowell_focus and nanowell_focus_percent."),
     "popout_source": "it follows what is clicked on the page.",
 }
 

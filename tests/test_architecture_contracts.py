@@ -606,6 +606,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "plate_map.py",
     "export_report.py",
     "save_groups.py",
+    "save_cell_rules.py",
     "save_plot.py",
 }
 

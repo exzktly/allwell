@@ -15,7 +15,7 @@ import dataclasses
 from collections.abc import Callable
 from pathlib import Path
 
-from agent import plans
+from agent import links, plans
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import Refused
 from datasets.core.agent_conversion import Conversion, ending, entries
@@ -321,9 +321,10 @@ class LooseConversion(Conversion):
                 "not done for an agent: raw files are only read."]
 
     def makes(self) -> dict:
-        return {"wells": self.fields, "channels": self._named("channel"), "timepoints": self._named("timepoint"),
-                "z_planes": self._depth(), "pixel_size_um": None, "schema": ":".join(f for f in self.schema if f != "z"),
-                "separator": self.params.filename_separator}
+        return links.makes(
+            self.dest, wells=self.fields, channels=self._named("channel"), timepoints=self._named("timepoint"),
+            z_planes=self._depth(), pixel_size_um=None, schema=":".join(f for f in self.schema if f != "z"),
+            separator=self.params.filename_separator, recorded=False)
 
     # ── the job ─────────────────────────────────────────────────────────────
 

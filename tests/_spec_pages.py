@@ -843,6 +843,8 @@ WALK_EXEMPT = {
                                              "agent and on no page; tests/test_agent_settings_app.py sets each",
     "review.features.nanowell._agent_page": "Exclude wells as a list, which the page gives as a button for the one well "
                                             "shown; tests/test_agent_nanowell_settings.py sets it against that button",
+    "review.features.agent._quality_page": "the quality filters the Cell Gating panel builds by hand, described for an agent "
+                                           "and on no page; tests/test_agent_quality_rules.py sets each",
     "review.features.heatmap.labels_view": "text specs generated per opening, one per row and column of the grid, on "
                                            "the Heat Map binder; tests/test_heatmap_labels_page.py presses the real "
                                            "Labels row and checks each field's value, rename, restore and rebuild",

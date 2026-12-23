@@ -38,7 +38,8 @@ def test_saves_are_refused_until_the_window_has_moved_on(tmp_path, monkeypatch):
         assert opened["open_in_a_window"] == SEEN and opened["cells"] == 144
         figure = worker.ask("draw_plot", kind="Bar Plots", channel="mcherry", timepoints_h=[24.0])["result"]["figure_id"]
         before = _snapshot(root)
-        for method, params in (("save_groups", add), ("save_plot", {"figure_id": figure, "title": "t"}),
+        rules = {"cells": {"on_cutoffs": {"mcherry": 40}}}
+        for method, params in (("save_groups", add), ("save_cell_rules", rules), ("save_plot", {"figure_id": figure, "title": "t"}),
                                ("remove_saved_plot", {"plot_id": "p1"})):
             error = worker.ask(method, **params)["error"]
             # A person's own plot is refused for being theirs before anything else.
@@ -49,6 +50,8 @@ def test_saves_are_refused_until_the_window_has_moved_on(tmp_path, monkeypatch):
         assert worker.ask("describe_dataset")["result"]["open_in_a_window"] == NOT_SEEN
         saved = worker.ask("save_groups", **add)["result"]
         assert saved["changes"]["groups_added"] == ["Early"] and saved["note"] == open_windows.SAVED
+        kept = worker.ask("save_cell_rules", **rules)["result"]
+        assert {"channel": "mcherry", "on_above": 40.0} in kept["now"]["cutoffs"] and kept["note"] == open_windows.SAVED
         plot = worker.ask("save_plot", figure_id=figure, title="t")["result"]
         assert plot["note"] == open_windows.SAVED and _saved_groups(out) == ["Treated", "Early"]
 
@@ -57,6 +60,7 @@ def test_saves_are_refused_until_the_window_has_moved_on(tmp_path, monkeypatch):
         error = worker.ask("remove_saved_plot", plot_id=plot["plot_id"])["error"]
         assert error["message"] == open_windows.REFUSED
         window.close()
+        assert json.loads((out / "pipeline_info.json").read_text())["cell_gating"]["thresh_frac_on"]["mcherry"] == 40
         assert windows_with(out) == 0 and list((tmp_path / "state" / "open-datasets").iterdir()) == []
         assert _saved_groups(out) == ["Treated", "Early"]
         # Written by the window as it closed, so the list this worker read is still the file's or it is told to look again.

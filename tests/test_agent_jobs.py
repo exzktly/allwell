@@ -1,7 +1,7 @@
 """Jobs that outlive the worker which began them (``agent/jobs.py``, ``agent/job_process.py``).
 
-Every job here is a real process running the real loop, with one of the small kinds below in place of a conversion. The
-kinds are named to it through a stand-in for the module's ``KINDS``, so nothing here knows about CZI either.
+Every job here is a real process running the real loop, with a small kind in place of a conversion
+(``tests/_agent_job_children.py``), so nothing here knows about CZI either.
 """
 
 from __future__ import annotations
@@ -9,80 +9,22 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 import time
 
 import pytest
 
 from agent import jobs
 from agent.protocol import Refused
+from tests._agent_job_children import own_jobs, start, until_ended  # noqa: F401 — a fixture
 from tests._agent_processes import alive, gone
-from tests._repo_scan import REPO_ROOT
 from util.process_identity import process_started, still_running
-
-CHILD = """
-import sys, time, subprocess
-from pathlib import Path
-from agent import job_process as J
-from agent.protocol import Refused
-def quick(i, job):
-    print("printed", flush=True); job.log("logged\\n"); job.progress(done=1, total=3, unit="wells"); job.progress(done=3)
-    return {"double": i["n"] * 2}
-def polite(i, job):
-    job.progress(done=1, total=9)
-    while not job.stop_asked(): time.sleep(.02)
-    raise J.Stopped
-def deaf(i, job):
-    child = subprocess.Popen(["sleep", "60"]); print("child", child.pid, flush=True); time.sleep(60)
-def refuses(i, job): raise Refused("No room left.")
-def breaks(i, job): raise KeyError("gfp")
-def short(i, job): raise J.Short("2 of 3 wells.", {"wells": 2})
-def failed(i, job): raise J.Failed("The disk is full.", {"wells": 1})
-J.main(Path(sys.argv[1]), {k: globals()[k] for k in ("quick", "polite", "deaf", "refuses", "breaks", "short", "failed")})
-"""
-
-
-@pytest.fixture(autouse=True)
-def own_jobs(tmp_path, monkeypatch):
-    """State in this test's folder, short waits, and no process left behind."""
-    monkeypatch.setenv("ALLWELL_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setattr(jobs, "STOP_WAIT_S", 1.0)
-    launched = []
-
-    def launch(folder):
-        with open(folder / "log.txt", "ab") as log:
-            p = subprocess.Popen([sys.executable, "-c", CHILD, str(folder)], cwd=REPO_ROOT, stdout=log, stderr=log,
-                                 stdin=subprocess.DEVNULL, start_new_session=True)
-        launched.append(p)
-        jobs._started.append(p)
-        return p
-
-    monkeypatch.setattr(jobs, "_launch", launch)
-    yield launched
-    for p in launched:
-        if p.poll() is None:
-            os.killpg(p.pid, 9)
-        p.wait()
-    jobs._started.clear()
-
-
-def _start(kind, writes, **instructions):
-    return jobs.start(kind, instructions, title=f"A {kind} one", writes=writes, if_it_stops="Start it again.")
-
-
-def _until_ended(job_id, limit_s=30):
-    deadline = time.monotonic() + limit_s
-    while jobs.state(job_id) in jobs.LIVE:
-        assert time.monotonic() < deadline, jobs.status(job_id)
-        time.sleep(0.02)
-    return jobs.status(job_id)
-
 
 def _record(tmp_path, job_id="conversion-1", created=None, **files):
     """A job as another worker left it."""
     folder = jobs.jobs_dir() / job_id
     folder.mkdir(parents=True)
-    job = {"kind": "conversion", "title": "t", "writes": str(tmp_path / job_id), "if_it_stops": "Again.",
+    job = {"kind": "conversion", "title": "t", "writes": str(tmp_path / job_id), "reads": [], "lane": "local",
+           "after": [], "if_it_stops": "Again.",
            "created": time.time() if created is None else created, "started_at": "then",
            "instructions": {"source": "x", "colour": "red"}}
     for name, value in {"job": job, **files}.items():
@@ -91,9 +33,9 @@ def _record(tmp_path, job_id="conversion-1", created=None, **files):
 
 
 def test_a_finished_job_answers_with_its_result_log_and_last_progress(tmp_path):
-    begun = _start("quick", tmp_path / "out", n=21)
+    begun = start("quick", tmp_path / "out", n=21)
     assert begun["state"] in (jobs.RUNNING, jobs.DONE) and begun["job_id"].startswith("quick-")
-    got = _until_ended(begun["job_id"])
+    got = until_ended(begun["job_id"])
     assert (got["state"], got["result"], got["error"]) == ("done", {"double": 42}, None)
     # The second progress came within the half second that is held back, and was the last there was.
     assert {k: got["progress"][k] for k in ("done", "total", "unit")} == {"done": 3, "total": 3, "unit": "wells"}
@@ -138,7 +80,7 @@ def test_what_was_held_back_is_written_by_the_next_thing_the_job_does(tmp_path, 
 
 @pytest.mark.parametrize("kind, error", [("refuses", "No room left."), ("breaks", "KeyError: 'gfp'")])
 def test_a_job_that_fails_says_why_and_what_to_do(tmp_path, kind, error):
-    got = _until_ended(_start(kind, tmp_path / "out")["job_id"])
+    got = until_ended(start(kind, tmp_path / "out")["job_id"])
     assert (got["state"], got["error"], got["result"], got["what_next"]) == ("failed", error, None, "Start it again.")
     assert any("Traceback" in line for line in got["log"]) is (kind == "breaks")
 
@@ -146,32 +88,34 @@ def test_a_job_that_fails_says_why_and_what_to_do(tmp_path, kind, error):
 @pytest.mark.parametrize("kind, state, error, wells", [
     ("short", "partial", "2 of 3 wells.", 2), ("failed", "failed", "The disk is full.", 1)])
 def test_work_that_is_not_all_there_says_what_is(tmp_path, kind, state, error, wells):
-    got = _until_ended(_start(kind, tmp_path / "out")["job_id"])
+    got = until_ended(start(kind, tmp_path / "out")["job_id"])
     assert (got["state"], got["error"], got["result"]) == (state, error, {"wells": wells})
     assert got["what_next"] == "Start it again." and not any("Traceback" in line for line in got["log"])
 
 
-def test_a_job_may_write_where_the_job_it_waits_for_writes(tmp_path):
-    first = _start("polite", tmp_path / "plate")["job_id"]
+def test_a_job_may_write_where_the_job_it_follows_writes(tmp_path):
+    first = start("polite", tmp_path / "plate")["job_id"]
     with pytest.raises(Refused, match="already writing to that folder"):
-        _start("quick", tmp_path / "plate" / "out", n=1)
-    second = jobs.start("quick", {"n": 1}, title="t", writes=tmp_path / "plate" / "out", if_it_stops=".", after=first,
+        start("quick", tmp_path / "plate" / "out", n=1)
+    second = jobs.start("quick", {"n": 1}, title="t", writes=tmp_path / "plate" / "out", if_it_stops=".", after=[first],
                         makes={"wells": {"A01": 2}})
-    assert _until_ended(second["job_id"])["state"] == "done"
+    assert second["state"] == "waiting" and second["after"] == [first]
+    # One that follows the follower may write there too: what counts is the whole chain.
+    third = jobs.start("quick", {"n": 1}, title="t", writes=tmp_path / "plate", if_it_stops=".", after=[second["job_id"]])
+    assert third["state"] == "waiting"
     assert jobs.asked(second["job_id"])["makes"] == {"wells": {"A01": 2}} and jobs.asked(first)["makes"] is None
 
 
-def test_waiting_for_a_job_ends_with_it_or_with_a_stop(tmp_path, monkeypatch):
-    monkeypatch.setattr(jobs, "_WAIT_S", 0.02)
-    first = _start("polite", tmp_path / "out")["job_id"]
-    looks = iter([False, False, True])
-    assert jobs.wait_for(first, lambda: next(looks)) == jobs.RUNNING and next(looks, "all read") == "all read"
-    (jobs.jobs_dir() / first / "stop").touch()
-    assert jobs.wait_for(first, lambda: False) == jobs.STOPPED
+def test_an_id_starts_one_job_and_never_a_second(tmp_path):
+    how = {"title": "t", "writes": tmp_path / "out", "if_it_stops": ".", "job_id": "given-1"}
+    assert until_ended(jobs.start("quick", {"n": 1}, **how)["job_id"])["state"] == "done"
+    with pytest.raises(Refused, match="started before, as job given-1") as said:
+        jobs.start("quick", {"n": 1}, **how)
+    assert said.value.available == ["given-1"] and jobs.status("given-1")["result"] == {"double": 2}
 
 
 def test_a_job_that_is_asked_to_stop_stops(tmp_path):
-    job_id = _start("polite", tmp_path / "out")["job_id"]
+    job_id = start("polite", tmp_path / "out")["job_id"]
     assert jobs.status(job_id)["state"] == "running"
     got = jobs.stop(job_id)
     assert (got["state"], got["error"], got["what_next"]) == ("stopped", None, "Start it again.")
@@ -179,7 +123,7 @@ def test_a_job_that_is_asked_to_stop_stops(tmp_path):
 
 
 def test_a_job_that_does_not_stop_is_killed_only_when_forced(tmp_path):
-    job_id = _start("deaf", tmp_path / "out")["job_id"]
+    job_id = start("deaf", tmp_path / "out")["job_id"]
     folder = jobs.jobs_dir() / job_id
     while not jobs.status(job_id)["log"]:
         time.sleep(0.02)
@@ -192,9 +136,9 @@ def test_a_job_that_does_not_stop_is_killed_only_when_forced(tmp_path):
 
 
 def test_a_job_killed_from_outside_has_died(tmp_path):
-    job_id = _start("deaf", tmp_path / "out")["job_id"]
+    job_id = start("deaf", tmp_path / "out")["job_id"]
     os.killpg(json.loads((jobs.jobs_dir() / job_id / "process.json").read_text())["pid"], 9)
-    got = _until_ended(job_id)
+    got = until_ended(job_id)
     assert got["state"] == "died" and "left no result" in got["error"] and got["what_next"] == "Start it again."
 
 
@@ -209,6 +153,8 @@ def test_a_reused_pid_is_not_the_job(tmp_path, own_jobs):
     assert bystander.poll() is None
     (folder / "process.json").write_text(
         json.dumps({"pid": bystander.pid, "started": process_started(bystander.pid)}))
+    assert jobs.status("conversion-1")["state"] == "waiting"
+    (folder / "began.json").write_text("{}")
     assert jobs.status("conversion-1")["state"] == "running"
 
 
@@ -253,20 +199,20 @@ def test_only_a_job_there_is_can_be_named(tmp_path, given):
 
 
 def test_one_job_at_a_time_writes_in_a_folder(tmp_path):
-    first = _start("polite", tmp_path / "plates" / "one")["job_id"]
+    first = start("polite", tmp_path / "plates" / "one")["job_id"]
     for near in ("plates/one", "plates", "plates/one/in"):
         with pytest.raises(Refused, match=f"Job {first} is already writing"):
-            _start("quick", tmp_path / near, n=1)
-    assert [p.name for p in jobs.jobs_dir().iterdir()] == [first], "a refused job leaves no record"
-    _start("quick", tmp_path / "plates" / "one-more", n=1)
-    jobs.stop(first)
-    _start("quick", tmp_path / "plates" / "one", n=1)
+            start("quick", tmp_path / near, n=1)
+    assert jobs.every() == [first], "a refused job leaves no record"
+    until_ended(jobs.stop(first)["job_id"])
+    start("quick", tmp_path / "plates" / "one-more", n=1)
+    start("quick", tmp_path / "plates" / "one", n=1)
 
 
 def test_a_record_taken_back_while_it_is_looked_at_is_nobodys_job(tmp_path, monkeypatch):
     """Of two workers starting on one folder at once, each can list the other's record as the other removes it."""
-    monkeypatch.setattr(jobs, "_all", lambda: ["taken-back"])
-    assert jobs._writing_near(tmp_path / "out", besides="mine") is None
+    monkeypatch.setattr(jobs, "every", lambda: ["taken-back"])
+    assert jobs._writing_near(tmp_path / "out", besides={"mine"}) is None
 
 
 def test_the_oldest_ended_jobs_are_forgotten_and_a_running_one_is_not(tmp_path, monkeypatch, own_jobs):
@@ -275,8 +221,11 @@ def test_the_oldest_ended_jobs_are_forgotten_and_a_running_one_is_not(tmp_path, 
     _record(tmp_path, "oldest-running", created=1, process=me)
     for age in (2, 3, 4, 5):
         _record(tmp_path, f"ended-{age}", created=age, result={"state": "done"})
-    new = _start("quick", tmp_path / "elsewhere", n=1)["job_id"]
-    assert {p.name for p in jobs.jobs_dir().iterdir()} == {"oldest-running", "ended-4", "ended-5", new}
+    # What a job that waits follows is kept however old it is: it still has to read how that ended.
+    waits = _record(tmp_path, "waits", created=1, process=me)
+    (waits / "job.json").write_text(json.dumps(json.loads((waits / "job.json").read_text()) | {"after": ["ended-2"]}))
+    new = start("quick", tmp_path / "elsewhere", n=1)["job_id"]
+    assert set(jobs.every()) == {"oldest-running", "waits", "ended-2", "ended-4", "ended-5", new}
 
 
 def test_a_long_log_is_answered_with_its_end(tmp_path):
@@ -309,7 +258,7 @@ def test_the_real_launch_knows_a_stop_for_one(tmp_path, monkeypatch):
         _record(tmp_path, process={"pid": awaited.pid, "started": process_started(awaited.pid)})
         folder = _record(tmp_path, "run-1")
         begun = json.loads((folder / "job.json").read_text())
-        begun |= {"kind": "run", "instructions": {"plan_id": "x", "after_job": "conversion-1", "approved": True,
+        begun |= {"kind": "run", "after": ["conversion-1"], "instructions": {"plan_id": "x", "after_job": "conversion-1", "approved": True,
                                                   "path": None, "settings": {}, "run_on": None, "replace": False}}
         (folder / "job.json").write_text(json.dumps(begun))
         process = jobs._launch(folder)
@@ -320,7 +269,7 @@ def test_the_real_launch_knows_a_stop_for_one(tmp_path, monkeypatch):
         (folder / "stop").touch()
         process.wait(30)
         got = jobs.status("run-1")
-        assert (got["state"], got["error"]) == ("stopped", "It was stopped before the analysis began."), got
+        assert (got["state"], got["error"]) == ("stopped", "It was stopped while it waited, and nothing was done."), got
     finally:
         awaited.kill()
         awaited.wait()

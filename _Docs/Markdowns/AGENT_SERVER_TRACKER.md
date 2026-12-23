@@ -19,7 +19,7 @@ of which R13's pages (AG46 to AG51) are about 10 to 16 h.
 
 Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG19 -> AG25 -> AG27 -> AG50 -> AG13.
 
-Of that chain AG27, AG50 and AG13 are not done; AG28 -> AG51 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
+Of that chain AG50 and AG13 are not done; AG28 -> AG51 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
 
 ## 1. Rows
 
@@ -54,11 +54,11 @@ as its code. Section 4 specifies each row under the same id.
 | AG24 | Defects of saved plots and Cell Gating found by AG11 | AG19 | done | every saved plot records pooling, Observations and the nanowell metric, and an older one says what it does not record (`tests/test_a_saved_plot_keeps_its_observations.py`); Cell Gating's fields follow the open dataset (`test_cell_gating_fields_follow_the_dataset.py`); line order and the fold-change control follow a group rename (`test_agent_save_groups.py`, `test_fold_change_per_member_state.py`); a tall figure continues over several slides (`test_a_tall_figure_continues_over_slides.py`). Not part of it, and still the user's to say: whether the figures of the Scatter tab and of the Nanowells page should follow Interval and Offset, which they ignore |
 | AG25 | Every setting of the app: the shared mechanism, and the six plots with their appearance | AG4, AG19 | done | ruling R8; `agent/settings.py`, `list_settings`, `settings` of `draw_plot`; `tests/test_agent_settings.py`, `test_agent_settings_cover_the_app.py` (a control added to a page reaches the agent, and a page nobody decided on fails), `test_agent_settings_app.py` (slow: each setting against the app's own control), `test_agent_corrected_hours_app.py` |
 | AG26 | Every setting of the Nanowells page | AG25, AG14 | done | ruling R8; `settings` of `draw_nanowells` and `test_nanowells`, the Statistics view's other tests (`test`, `compare`), `nanowell_view` (array, extremes, gallery and its hexagon), the options of `nanowell_image`, `save_nanowell_settings`; `tests/test_agent_nanowell_settings.py` and `test_agent_nanowell_view.py` (each held against what a real page draws or tests with its own controls set), `test_agent_nanowell_page_saves.py`, `test_agent_nanowells_app.py` (slow, the real worker). Not built: nanowells as the Observations of the six plots (`plotting_observations`, the `nw_*` pickers and the nanowell Metric), which `draw_plot` refuses with a pointer to `draw_nanowells`; the page's Trajectories, Position, Identity and QC views. A saved Display range is used when asked for (`saved_window`), not by itself: whether it should be is the user's to say |
-| AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | doing | ruling R8 |
+| AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | done | ruling R8; `cells` on `draw_plot` and `compare_groups`, every test and setting of the Statistics page, `save_cell_rules` with the drawn gates, a histogram's bins in the answer; `tests/test_agent_cell_rules.py`, `test_agent_stats_page.py`, `test_agent_quality_rules.py`, `test_agent_save_cell_rules.py`, `test_agent_cell_rules_app.py` (slow); 100 mutations, one survivor, of a copy that a second copy makes needless. Not offered, each with its reason in the code: the cutoff optimizer, a figure's significance brackets and their wording, other names for gates on one figure |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | doing | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
 | AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16 | done | `tests/test_agent_conversion_formats.py`, `tests/test_agent_dataset_tools.py` (holds the pane's registry against what an agent is offered); one pair of tools for every format; real microscope files not tried |
-| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16 | done | `tests/test_agent_change.py` (each tool through the real worker and a real job, the sources compared byte for byte), `test_agent_mcp_server.py` (the form, the allowed folders) and `test_agent_dataset_tools.py` (every control and saved key of the four pages). Not offered, waiting for the user's answer: adding to dataset 1 in place, undoing such an addition, and cutting a dataset in place, which change raw archives; and removing leftover staging files from `in`. Not built: a run that waits for one of these jobs (`after_job`) |
-| AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | doing | ruling R9; also a run, or another tool, that waits for a job of AG30 |
+| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16 | done | `tests/test_agent_change.py` (each tool through the real worker and a real job, the sources compared byte for byte), `test_agent_mcp_server.py` (the form, the allowed folders) and `test_agent_dataset_tools.py` (every control and saved key of the four pages). Changing raw archives in place, and undoing such an addition, is AG42. Not offered: removing leftover staging files from `in` |
+| AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | done | `tests/test_agent_turns.py`, `test_agent_chains.py` (a chain of four jobs from CZI files, saved as a recipe, run on other files and by a watch, with the real worker and pipeline), `test_agent_recipes.py` (what is refused), `test_agent_mcp_server.py` (the forms and the allowed folders), `test_agent_dataset_tools.py` (no tool of the pane is left pending). A remote host was not tried. For the user: see *Decisions to confirm* under the design |
 | AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
 | AG33 | Two things AG7 found by reading and did not reproduce: the standalone viewer (`review/runtime_app.py::main`) flushes no pending save when it closes; a test in `test_agent_worker.py` leaves `ALLWELL_REMOTES` set for the tests after it | AG7 | done | both reproduced. The viewer lost an edit made just before closing and left its window record behind; its window now saves as the app's does (`review/core/window_close.py`, `tests/test_the_standalone_viewer_saves_on_close.py`). The variable is set through `monkeypatch`, and `test_agent_worker.py` checks that it leaves the environment as it found it |
 | AG36 | Small leftovers of the figure fixes | AG24 | done | all three reproduced. A rename in the app follows every setting an agent's rename does, through the same rule (`review/persistence/group_rename.py`, `tests/test_a_group_rename_is_followed.py`, `tests/test_a_group_rename_is_followed_app.py`); Response names its control by a series id, so nothing there names a group. The Statistics report's header says "at 10 h" (`tests/test_nanowell_statistics.py`). Scatter's `layout` is in its block (`tests/test_a_saved_plot_keeps_its_observations.py`). The Rare responders note and the Array and Position titles still give the label with the hours |
@@ -66,13 +66,13 @@ as its code. Section 4 specifies each row under the same id.
 | AG34 | What a real session showed to be awkward or easy to misread | AG20 | done | `job_status` waits up to 110 s and lists jobs of earlier sessions (`tests/test_agent_mcp_server.py`, `test_agent_jobs.py`); an approval stands when only the notes about the images changed, and a changed plan is asked again with what is new (`test_agent_mcp_server.py`, `test_agent_workflow.py`); `failed_wells` names wells with no output (`test_agent_run.py`); the direction of the exceedance test must be given and is stated (`test_agent_nanowells.py`); the smaller points of the row in `test_agent_inspect.py`, `test_plate_map.py`, `test_agent_describe.py`, `test_auto_threshold_pass.py`, `test_agent_supervisor.py`. The workflow test went from 185 calls to 25. Left out: text inside a report's figures cannot be searched, and the exceedance figure's pages are half empty |
 | AG35 | Look at a nanowell by its address | AG6, AG14 | done | `nanowell_image`, the addresses past the cutoff in `test_nanowells`, and `nanowells_shown` in `field_image`; `tests/test_agent_nanowell_image.py` (every panel against a painted plate, pixel by pixel), `test_agent_nanowells.py`, `test_agent_field_image.py`, `test_agent_nanowells_app.py` (slow, the real worker), `test_agent_workflow.py`. Its image view's settings are AG26's |
 | AG38 | What AG35 met in the images | AG35 | todo | a nanowell on a seam between tiles is cropped from the one tile that holds most of it, on the page and for an agent, though it was counted on the joined tiles (labelled as cut; whether to stitch it is the user's to say); `field_image` takes a channel's name only in lower case; the Segmentation overlay may place nanowell rims and dots half an image pixel off from the crops (read, not measured) |
-| AG39 | Defects of the Datasets tools that AG30 met | AG30 | todo | a stopped raw Subset leaves whole archives in `in` with only a hidden marker, and Concatenate then takes the folder as a complete source (reproduced: 1 of 3 wells joined without a word; an agent is refused, the pages are not); *Apply repairs* deletes `__aw_tmp_*` files another run may still be writing and Validate does not list them first; Merge plates never compares pixel sizes; the pages compare only the top folders for nesting (these three read, not reproduced) |
+| AG39 | Defects of the Datasets tools that AG30 met | AG30 | done | `tests/test_a_half_made_dataset_is_said_everywhere.py`. All four are real. A cancelled raw Subset was joined by Concatenate and taken by Subset as whole; now Concatenate, Merge Plates and Subset refuse any dataset a tool has not finished, or was cutting in place, and Validate, Analyze, the run planner and Review say it. *Apply repairs* removed a file of a live process; it now removes what Validate listed as left behind and nothing younger. Merge Plates did refuse two pixel sizes for a timepoint both plates have; without a common timepoint it merged them silently, and now says it on the page, in the log and to an agent. A destination in a source's `in` or `out` was accepted by all three planners, links included, and is refused |
 | AG40 | What AG12 met in the approval forms and in reduced builds | AG12, AG30 | done | no form is longer than the 4,000 characters Claude's chat shows: the wells that are lost are written as runs, other lines are left out and counted, and a 384-well plate's losses are all named, in the form of a changed plan too; a list of files too long to name whole says how many it does not name; decline, cancel and an accepted form without its tick are told apart, and the refusal says that a client can do the first two by itself; the box starts empty and is not required, and a missing answer is a no (`tests/test_agent_mcp_server.py`); *thin* and *plotting_only* builds refuse `open_dataset` by name (`tests/test_agent_worker.py`). Seen on the way: that documentation says a form is shown as one paragraph, so its lines run together there |
 | AG41 | The exceedance report, as the second real session left it | AG19, AG34 | done | the p-value that treats nanowells as independent says so beside the number in the block's heading, over each group and in each comparison's caption, on the page as in a saved plot, and only when that holds; no statistic or verdict differs (`tests/test_nanowell_rare_reference_values.py`, `test_nanowell_rare_responders.py`). A tall figure is cut where its pages are left fullest, sections whole where they fit (`tests/test_saved_plots_report_pages.py`): that session's test takes four pages where it took five, each section whole |
-| AG42 | Concatenate in place and Subset / Split in place for an agent | AG30, AG31 | doing | ruling R10 |
+| AG42 | Concatenate in place and Subset / Split in place for an agent | AG30, AG31 | done | `tests/test_agent_in_place.py`: each tool through the real worker and a real job, the job's process killed at 16 points of the pages' code and stopped at two, every image compared byte for byte, and what the agent and the page then say. `test_agent_mcp_server.py` has the three forms word for word and the allowed folders. It found that *Edit in place* deleted the later of two images with one name in an archive. That is refused now, for a copy too, each cut archive is read back before it takes the original's place (`tests/test_subset_raw.py`), and a Z-plane cut that would leave a well's stack empty is refused before it begins (`tests/test_zstack_subset_raw.py`) |
 | AG43 | The Sample Data page for an agent: list the samples, and with approval download one and make it a dataset | AG31 | doing | ruling R9: the page is a Datasets tool |
-| AG44 | An approval form that is shown as one paragraph: each statement ends so that no folder's name reads as the next one | AG40, AG42 | todo | met by AG40: Claude's documentation says a form is plain text shown as one paragraph |
-| AG45 | What AG25 met: a Line Graphs panel's hidden legend that comes back at the next draw; Distribution bins without an upper limit (1e9 took 12.7 GB); a saved view that drops the Heat Map's aggregation and layout and the error-bar kind outside Bar Plots; controls that do nothing (fold-change Order on Line Graphs and Response Curves, Controls: hide on Response Curves, the Replicate set and Well orders on Bar Plots); Scatter figures that print filename hours unmarked; and `test_agent_settings_app.py`, 36 minutes on one worker, split so that it fits a batch of the slow lane | AG25 | todo | each measured by AG25, none fixed |
+| AG44 | An approval form that is shown as one paragraph: each statement ends so that no folder's name reads as the next one | AG40, AG42 | done | met by AG40: Claude's documentation says a form is plain text shown as one paragraph. Every line ends as a statement and every folder and file is in quotation marks, the stop outside them; `tests/test_agent_mcp_server.py::test_every_form_reads_as_statements_when_its_lines_run_together` joins the lines of all forms, over a folder whose name holds a comma, a quotation and a stop |
+| AG45 | What AG25 met: a Line Graphs panel's hidden legend that comes back at the next draw; Distribution bins without an upper limit (1e9 took 12.7 GB); a saved view that drops the Heat Map's aggregation and layout and the error-bar kind outside Bar Plots; controls that do nothing (fold-change Order on Line Graphs and Response Curves, Controls: hide on Response Curves, the Replicate set and Well orders on Bar Plots); Scatter figures that print filename hours unmarked; and `test_agent_settings_app.py`, 36 minutes on one worker, split so that it fits a batch of the slow lane | AG25 | doing | each measured by AG25, none fixed |
 | AG46 | The image pages for an agent: Image Table (pictures and movies), Cell Browser, Cell Inspector, Saved Cells, and how Segmentation shows an image | AG25, AG38 | todo | ruling R13 |
 | AG47 | The Multivariate and Spatial pages for an agent | AG25 | todo | ruling R13 |
 | AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | todo | ruling R13 |
@@ -80,7 +80,9 @@ as its code. Section 4 specifies each row under the same id.
 | AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
 | AG51 | The pages that are left: Playground (trying segmentation on one field), QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info | AG25, AG28 | todo | ruling R13; first find which of them an existing tool already answers |
 | AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
-| AG53 | A step in place in a recipe: the recipe stops before it, and it starts only when the person has approved that step on a form of its own that names what is deleted or added | AG31, AG42 | todo | ruling R14 |
+| AG53 | A step in place in a recipe: the recipe stops before it, and it starts only when the person has approved that step on a form of its own that names what is deleted or added | AG31, AG42 | doing | ruling R14 |
+| AG54 | One command that connects a copy of the source to Claude Desktop or Claude Code, without a built app and without editing settings by hand | AG12 | done | `scripts/connect_claude.py`, `tests/test_connect_claude.py`; asked for by the user. Tried on Linux only |
+| AG55 | Gates and cutoffs as the user settled them: unused drawn gates are kept, a cutoff saved at the starting value is remembered, an agent's test of a ratio applies the channel's cutoff, the cutoff optimizer and a gate for one request are offered to an agent | AG27 | todo | ruling R15 |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG51 | todo | |
 
 ## 2. What the exploration measured
@@ -121,6 +123,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R12 | When the person only asked a question, may the agent put up a form that proposes a conversion or a run? | Yes. Ruled by the user. The form is still what starts it: nothing runs unless the person accepts. |
 | R13 | Which pages that had no agent tool should get one? | All of them. Ruled by the user, who was asked about Multivariate, Spatial, Tracking, smFISH, Batch Export and Image Table. **The assistant's reading, not ruled:** the pages not named in the question (AG51, Cell Browser, Cell Inspector, Saved Cells, the 3-D view) are included. |
 | R14 | May a step in place (Subset or Concatenate in place) be part of a recipe? | Yes, with the person's explicit approval. Ruled by the user; it replaces the reading in R10 that kept both out of recipes. **The assistant's reading, not ruled:** approving the recipe is not enough. What the step deletes or adds is often not known until the steps before it have ended, so the recipe waits there, the person sees that step's own form with the real names and counts, and nothing changes until they accept. A no, or no answer, leaves the dataset as it is. A watch still holds no step in place, since nobody is there to ask. |
+| R15 | Gates and cutoffs: five questions AG27 raised | Ruled by the user. All-Well keeps drawn gates that no layer uses. It tells a cutoff saved at the starting value (50, or 0 for the nuclear channel) from none. A ratio is tested with the channel's intensity cutoff, by an agent as on the Statistics page. An agent may run the cutoff optimizer, and may use a gate for one request without saving it. |
 
 ## 4. Specification
 
@@ -229,7 +232,7 @@ dataset to detect; if not, add one that a crash cannot leave stale.
 ### AG10. Runs, as the rulings bind it
 
 - Raw input is protected in code, not by the wording of a prompt: an output folder that is, holds or lies inside the
-  input is refused before approval is asked for, and no method reaches a tool that rewrites its source in place. A test
+  input is refused before approval is asked for, and a tool rewrites its source in place only as R10 allows. A test
   hashes the input before and after a run, an overwriting one included.
 - The approval names the input, the output, where it runs (this computer, or the host and queue), and which wells'
   existing results will be replaced. A run that would replace results asks even when an earlier run was approved.
@@ -358,10 +361,55 @@ which are wrong for the one it means.
 - The guard: every tool of the Datasets pane, taken from the pane's own registry, is offered or exempt with a reason.
 - Sources are hashed before and after in a test for each tool, and a destination that is, holds or lies inside a source is
   refused.
-- A result links onward as a conversion does: a run, or another of these tools, can wait for it. Not built for AG30: a run
-  can be planned only once the copy has ended.
+- A result links onward as a conversion does: a run, or another of these tools, can wait for it (built
+  with AG31).
 - Recipes and Watch folder start work later, with nobody there. The approval is given when one is set up, names all it
   may do and where it may write, and work outside that is refused and reported.
+
+#### AG31: the design, decided before it was built
+
+**Whose queue it is.** The person's queue, recipes and run journals are three files in the app's own folder
+(`job_queue.json`, `job_recipes.json`, `recipe_runs/`). A window reads the first two once, when it starts, keeps them in
+memory and writes the whole file at every change, and a queue is never started by itself: only a person's *Start queue* in
+an open window runs it. So a job an agent wrote into that file would be written over by a window that is open, and run by
+nobody when none is. An agent therefore reads the person's three files and never writes them.
+
+**The agent's queue is its jobs.** Each job is a process of its own (`agent/jobs.py`) from the moment the person approves
+it, and one that cannot begin yet waits inside that process. Nothing else has to run it, so it cannot be forgotten, and
+nothing else may, so it cannot run twice. What ends the wait ends the job visibly: after a restart of the computer it is
+`died`, and the answer says that it must be started again.
+
+- A job begins when every job it waits for has ended whole, and it is the first of its lane (`services.job_lanes`: one
+  local job, one remote) that can, and no job that has begun or is ahead of it touches a folder it writes, or writes one
+  it reads. This is the app's own rule. The decision is taken under a file lock, because each waiting process takes it.
+- When a job it waits for failed, was stopped, died or ended short, it ends as `failed`, naming that job, having done nothing.
+- `list_jobs` gives the queue with the reason each waits. `move_job` reorders jobs that have not begun, never one ahead of
+  a job it waits for. `stop_job` removes one that waits. All three know only the agent's jobs.
+
+**A link carries a promise.** A job says what its dataset will hold (`makes`: wells, timepoints, channels, how files are
+named). A step that waits is planned against that, the person approves it with that on the form, and when its turn comes it is
+planned again from the disk; anything that differs is refused by name. It writes only into a new or empty folder.
+Repair is not offered as a link: what it would change is not known until the data is there, so nobody could approve it.
+
+**A recipe is the app's** (`services.job_recipes`): a chain with its input taken out. An agent reads the person's and its own,
+which it keeps in its own folder. To run one, each step is turned back into the request an agent would make itself
+(`agent/app_jobs.py`), so every refusal of those requests holds for it: an in-place mode in a stored recipe is refused by
+name, and each folder it names is checked. All steps are planned before the person is asked, once, for all of them.
+
+**A watch is a job that waits for a folder** (`datasets.watch_folder`'s own rule for "settled"), then plans and starts the steps
+approved when it was set up. The approval names the folder, each step with its settings, each folder written, and where it
+runs. At the time, a question, a result that would be replaced, a folder that is not new or empty, or a target that has changed
+stops it: nobody is there to answer. It works once. The computer has to stay on and awake; All-Well and the
+agent's client do not have to be open.
+
+**Decisions to confirm.** Each was settled the safe way and can be opened later.
+
+- The person's queue and recipes are read and never changed; an agent's own recipes are not shown on the Job Queue page.
+- One local job at a time holds for an agent's jobs, as on the Job Queue page, so two conversions no longer run together.
+- A recipe with a step that needs an answer cannot be run as a recipe; its steps are planned one by one.
+- What waits for another job writes only into a new or empty folder.
+- A watch works once, and is over after a restart of the computer.
+- A repair, nanowell results and a partly measured plate cannot be followed before they are there.
 
 ## 5. How the rows are built
 

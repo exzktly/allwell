@@ -1830,6 +1830,13 @@ allwell/
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
 │   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
+│   ├── turns.py                ← the agent's own queue: whose turn it is, its order, and the person's queue, read only
+│   ├── links.py                ← what a job says its dataset will hold, for a step planned before it is there
+│   ├── app_jobs.py             ← a job as the app's queue writes it, and a recipe's step as an agent's request
+│   ├── steps.py                ← several steps planned as one and started as one, for a recipe and a watch
+│   ├── recipes.py              ← recipes listed, read, saved and run
+│   ├── watches.py              ← a folder watched, and what was approved started once it settles
+│   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
@@ -1937,7 +1944,8 @@ allwell/
 │   ├── agent_conversion.py     ← the converters planned and started by an AI agent (§6c): which one a
 │   │                              source is for; each tool's half is its own agent_conversion.py
 │   ├── agent_change.py         ← Concatenate, Subset, Merge plates and Repair planned and started by an AI
-│   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py
+│   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py, and
+│   │                              <tool>/agent_in_place.py where it changes raw archives
 │   ├── tab.py                  ← the pane itself — DatasetsTab, and the _FEATURES roster
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
@@ -1950,7 +1958,8 @@ allwell/
 │   │                              watched_source (which file a converter handed a watched
 │   │                              folder reads), agent_conversion and agent_change (what
 │   │                              every conversion, and every other work on datasets, that
-│   │                              an AI agent asks for has in common)
+│   │                              an AI agent asks for has in common), agent_in_place (the same
+│   │                              for its three ways of changing raw archives)
 │   ├── concatenate/            ← Concatenate datasets (compute/apply/in_place/worker/view/controller/dashboard)
 │   ├── merge_plates/           ← Merge two plates into one, remapping wells
 │   ├── subset/                 ← Subset / Split a dataset by well, FOV or timepoint (and, for an
@@ -2277,6 +2286,7 @@ allwell/
 │   ├── tp_match.py             ← when two timepoints are the same measurement: within the rounding error of a
 │   │                              `:.4g` label (half a unit of its fourth significant figure), never a share of
 │   │                              the hour value, which pooled neighbouring frames of a long time-lapse
+│   ├── unfinished_dataset.py   ← a dataset that a Datasets tool did not finish writing: which, and what to say of it
 │   ├── nanowell_roster.py      ← which rule decided a nanowell well's roster (disk,
 │   │                              evidence, inferred), read by Validate, Merge Plates
 │   │                              and Review's Nanowells page
@@ -2649,6 +2659,10 @@ review/
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
+│   │                 save_cell_rules.py ← ``agent.save_cell_rules``: gates, cutoffs and quality filters into the open dataset
+│   │                 _cell_rules.py ← the same rules for one request; _drawn_gates.py: a gate's own edits;
+│   │                    _quality_page.py: the quality filters as settings
+│   │                 _stats_page.py, _other_tests.py ← what the Statistics page has beside its pairwise tests
 │   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
 │   │                 list_settings.py ← ``agent.list_settings``: every setting one of the plots has
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py, _draw_words.py
@@ -2953,7 +2967,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_cell_rules.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5157,7 +5171,8 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
   load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
   (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
-  `save_plot`, `remove_saved_plot` and `save_nanowell_settings` pass it for one file each (*What an agent saves*, below).
+  `save_plot`, `remove_saved_plot` and `save_nanowell_settings` pass it for one file each (*What an agent saves*, below);
+  `save_cell_rules` passes it for two.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
   metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
@@ -5178,14 +5193,18 @@ nanowell run its saved subsets, the active one and the Baseline. What there is n
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
 not answered: that needs every well's site table.
 
-`agent.compare_groups` (`review/features/agent/compare.py`) tests named groups of wells against each other in one channel's
-mean intensity at one timepoint, with one of the Statistics page's pairwise tests (`stats.controller.test_labels("pairwise")`;
-the page's other tests are refused by name).
+`agent.compare_groups` (`review/features/agent/compare.py`) tests named groups of wells against each other in one channel, ratio
+or shape at one timepoint, with any test of the Statistics page (`stats.controller.test_labels()`). What a test needs beside its
+groups (Dunnett's control, the variable a paired test matches wells by, the two factors of a two-way ANOVA) and the channel's
+Property are the page's own controls, taken in `settings` by their spec ids (`_stats_page.py`). A test that is given none of what
+it needs is refused with the names there are: the page's pickers start on the first one, which nobody chose. The specs are read and
+written on the page's state with the page not told of it, and that state is put back before anything is computed.
+`stats.controller.other_test` runs Dunnett's, the paired and the two-way tests for the page's report and for the agent
+(`_other_tests.py`) alike. The Kolmogorov-Smirnov test takes two groups of one well, and the answer says that its samples are cells.
 
 - **The page's functions, not the page.** Samples come from `collect_group_replicates`, which `collect_group_values` reduces
   for the page; tests, adjustment, effect sizes and the test across three or more groups are the calls `run_stats` makes.
-  Every setting is an argument (`_Settings`) and no app state is written, so there is nothing to restore after an answer, a
-  refusal or a crash. The page's groups, timepoint, unit, channel, metric and past runs neither reach the answer nor move.
+  Every setting is an argument (`_Settings`), so the computation writes no app state. The page's groups, timepoint, unit, channel, metric and past runs neither reach the answer nor move.
 - **The cutoff is the dataset's or there is none.** A saved ON cutoff, or scatter gates that say which cells are ON, select
   the cells of a mean or median as on the page. A channel at the app's starting cutoff has none of its own and is cut nowhere:
   the mean is then the page's *Mean (all cells)*, the median has no counterpart there, and `fraction_on` is refused. The value
@@ -5238,6 +5257,38 @@ open dataset has; with no dataset open, `dataset` is `null` and a sentence says 
 A value's `label` there is without the unit, as `add_value` takes it, while `describe` and the answer's `wells` show it with
 the unit. Likely controls are suggested with the reason and never chosen. `tests/test_plate_map_values.py`,
 `test_plate_map.py` (real workbooks and text files) and `test_agent_plate_map.py` hold it.
+
+#### Which cells count, for one request (`features/agent/_cell_rules.py`)
+
+`draw_plot` and `compare_groups` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
+spot count, inclusion floors, which of the dataset's drawn gates say what counts and what is ON, the fields that count, and the
+quality filters. A rule left out stays as the dataset has it. `null` for a channel, and an empty list, mean none.
+
+`for_this_request` writes the rules on the state Cell Gating keeps, has the app's own passes apply them to the rows
+(`qc.controller.reproject_verdicts`, `cell_gating_recompute_now`), and puts both back however the request ends, with every write
+of the dataset suspended. Inside it the app is a dataset with those rules, so nothing that draws or tests knows of them. It goes
+outside `held_view`. Three things tell a request's rule from the dataset's:
+
+- `state.feature_slice("agent").asked` (`Asked`) holds what was changed, beside what the dataset has. Each change is answered under
+  `for_this_request` with `in_words`: what was applied, that it is for this request alone, and what the dataset has saved.
+- A cutoff given with a request is in force whatever its number. `_cutoffs.own_cutoff` reads the app's starting 50 as none except
+  for a channel in `Asked.cut`.
+- A rule that would change nothing in the answer is refused: a cutoff of a channel the request is not of, one of the wrong kind for the
+  value drawn or tested, a floor while drawn gates say what counts, a cutoff while they say what is ON, a cutoff given in `cells`
+  and in `settings`, a quality filter with nothing to judge.
+
+`share_of_cells_on` and `n_cells_on` in a figure's `values` are whole counts over all the row's cells, where `fraction_on` and
+`cells_on` are means over its replicates. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
+each group): the renderers note the counts on the bars they draw (`domain/column_histogram.note_counts`), and `counts_drawn` reads them
+back off the figure. A group with too few cells for bars is named (`no_bars_for`), and past 2,000 bars none are listed.
+
+**The quality filters** (`_quality_page.py`) are a `Settings` page like a plot's: the specs of `qc.controls`, and specs of this module's
+own for what the panel builds by hand (the nanowell focus rule, the size classes, the population). `QualityStore` writes them on
+`QCParams` with the panel's rules for units. `list_settings` lists them, the Statistics page's settings, and the gates and cutoffs, as
+the kinds *Quality filters*, *Statistics* and *Cell Gating*.
+
+`tests/test_agent_cell_rules.py`, `test_agent_quality_rules.py` and `test_agent_stats_page.py` count the cells from the CSVs;
+`test_agent_cell_rules_app.py` (slow lane) draws the figures.
 
 #### A plot for an agent (`features/agent/draw.py`)
 
@@ -5321,7 +5372,7 @@ agent reads. `draw_plot` takes `settings`, a mapping of those names to values, b
 | Module | What it does |
 |---|---|
 | `agent/settings.py` | `Source`: some specs, the store they are bound to, and what the page adds to them. `Settings`: every source of one page, listing, checking and applying. Qt-free; it knows no page |
-| `_settings_pages.py` | which sources each plot has (`page_for`), and the lists `FIELDS`, `WITHHELD` and `OWED` |
+| `_settings_pages.py` | which sources each plot has (`page_for`), and the lists `FIELDS` and `WITHHELD` |
 | `_settings_extra.py` | the settings a person makes with a gesture or a hand-built widget, described as specs of their own |
 | `_settings.py` | `InForce`: a figure drawn as the request, then with its settings |
 | `list_settings.py` | the service. Without `group` it answers the groups and names; with one, each setting in full |
@@ -5368,7 +5419,7 @@ of `OWED` in the roster.
 **Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
 plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
 
-#### What an agent saves (`features/agent/save_groups.py`, `save_plot.py`)
+#### What an agent saves (`features/agent/save_groups.py`, `save_cell_rules.py`, `save_plot.py`)
 
 **The one opening in the suspension.** `persistence/checked_update.replace_blocks` changes named top-level keys of one JSON
 file: it flushes the pending saves first, so that they meet the suspension, lets that one file through
@@ -5393,6 +5444,17 @@ groups' members, all of one request's renames at once so that two groups can swa
 variable the plots are grouped by is left alone, because there the setting means that value's member. `renamed_in_settings`
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+
+**`agent.save_cell_rules`** saves `cells` (the rules above) with the dataset, and adds, changes, renames and removes the gates drawn on
+the Scatter Plot (`_drawn_gates.py`). The rules are put on the app's state, and what is written is what the app would write of it:
+`persistence/cell_gating.live_block` for `cell_gating` in `pipeline_info.json`, `persistence/qc_params.payload` for `qc_params` in
+`persistence.json`. A block that did not change is not written. When the second file cannot be written, the first is put back. Then
+both are read again by the app's readers and applied to the rows. `before` and `after` are the two blocks as the files hold them
+(`SavedCellRules`), with the dataset they belong to: `restore` of another dataset's is refused, since gates and cutoffs are each
+dataset's own. A gate is a box on two measured values with its edges inside, and it holds in every well. A gate that is renamed keeps
+its use, and a layer whose last gate is removed is switched off and said to be. Two things the file cannot hold are refused:
+gates when no layer uses one, which the app leaves out of the block, and an ON cutoff that is the app's starting value, which reads
+as none. `tests/test_agent_save_cell_rules.py` opens the dataset again after each change and counts from the CSVs.
 
 **`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
@@ -5440,8 +5502,9 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_plot`, `remove_saved_plot` and `save_nanowell_settings` are refused, right
-before the write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
+that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_plot`, `remove_saved_plot` and
+`save_nanowell_settings` are refused, right before the
+write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
 app lets a person run on the dataset they have open. A repair is the exception: it is planned with the warning and refused
 at its start and in its job, because the window saves its own copy of the files a repair writes. It is no part of a plan's id, so closing the window does not void a plan.
@@ -5556,6 +5619,11 @@ window. The saved Display range is used when the request says `saved_window`, an
 the same `Settings`, and writes the `nanowell` block of `persistence.json` with `checked_update.replace_blocks`: only the keys that changed, or a
 whole block where there was none, since a block without a Subset opens on every nanowell. `before` passed back as `restore` puts the block back.
 The Subset, the rim focus filter and what the page remembers of a click are not set there (`KEPT_ELSEWHERE`).
+
+**Cells and nanowells.** `draw_nanowells`, `test_nanowells` and `nanowell_view` take no `cells`: they count under the gates, cutoffs and
+quality filters the dataset has saved, which `save_cell_rules` changes, and `rim_focus` and `rim_pct` replace the nanowell focus filter
+for one request. `save_nanowell_settings` refuses those two and names the quality filters that hold them. The two saves write different
+blocks of `persistence.json` and each puts back only its own.
 
 `tests/test_agent_nanowell_settings.py` and `test_agent_nanowell_view.py` build a real page, set its own controls and hold each answer against
 what that page draws or tests; `test_agent_nanowell_page_saves.py` opens the folder again after each save.
@@ -23300,7 +23368,7 @@ deletable:
 
 | Module | What it holds |
 |---|---|
-| `datasets/core/dataset_paths.py` | `DatasetPaths`, `resolve_dataset` (which also refuses a dataset whose `in/` holds an unfinished in-place append's journals, `refuse_unfinished_append`), `read_info`, well enumeration (`in_containers`, `out_csvs`, `out_zips`, `out_folders`, `dataset_wells`), the folder's own answer to how many files claim one well (`well_spelling_collisions`, `describe_well_collisions`), the destination-state predicates (each taking the caller's own in-progress marker filename as a parameter), and the input-side availability scan (`collect_available_schema_values`) that mirrors `process_microscopy._collect_available_timepoints`/`_fovs` without importing the pipeline. That scan is two halves: `collect_input_image_stems(in_dir, known_zip_members=…)` walks the input folder (loose images, one level of well subfolders, well zips' image members) through `util.image_exts.is_run_input_member`, the predicate the pipeline's own `_collect_image_stems` applies to its well archives' members — a bare suffix test read every AppleDouble twin (`__MACOSX/._E_GFP_A01_f0_0h.tif`) as an image, whose stem put `f0` in a raw plate's timepoint slot — taking already-listed member names for any zip the caller has read itself rather than opening it again; `schema_values_from_stems` extracts one field's distinct values out of stems already in hand. `collect_available_schema_values` is the two composed, and remains the entry point for a caller asking about a single field from a cold start (Apply repairs). A caller asking about two fields, or one that has just read every archive for its own reasons (Validate does both), goes through the halves and walks once. `out_folders` is `out_zips`'s folder-mode twin (`out/<WELL>/`, written when `compressed_output=False`) — a dataset is written either zipped or folder-mode, never both, but a caller checking for "done" image evidence regardless of which mode produced it (Validate) should check both maps rather than assuming one. `dataset_wells` unions all four well-enumeration maps, including `out_folders`, matching its own docstring ("every 96-well position present in a dataset's `in` or `out`") — every current caller (Concatenate, Merge Plates, Subset) already refuses folder-mode input before calling it, so this only matters for a future caller that doesn't. `preview_wells(root)` is a best-effort, exception-safe `dataset_wells` a page calls on every keystroke while the user is still typing a path — it returns `[]` for anything that isn't (yet) a real dataset folder instead of raising `DatasetPathsError` the way `resolve_dataset` would, since "not a valid path yet" is the normal, expected state through most of a field edit, not an error to report. `shorten_headline(text, *full_paths)` replaces every occurrence of each of *full_paths* inside *text* with its own basename — a run's success summary is built by formatting a full destination (or source) path into a sentence, right for the log line but unreadable as a dashboard headline; the caller keeps the original *text* for the log and passes it again as the headline's own tooltip, so the full path is never actually lost, only the on-screen headline is shortened. It skips any path that is empty (Import Loose's in-place mode, whose `dest_root` is `""`) — `"".replace` would otherwise insert the basename between every character of *text*. **The four well maps hold one path per canonical well, so they cannot represent two spellings of one position** — `in/A1.zip` beside `in/A01.zip`, the state a plate exported by a scope that does not zero-pad and later topped up by a run that does is left in. Nothing about the surviving map says the other archive exists, and every copy tool reads the map rather than the folder, so the loser's images were absent from the copy while the run reported success with a well count that never mentioned them. Two things answer it, and neither is inside the maps. The survivor is deterministic — a sorted glob, and the spelling that already equals the canonical label wins — rather than whatever the filesystem yielded first. And `well_spelling_collisions(paths)` asks the folder directly, returning `{well: [every path claiming it]}`; `describe_well_collisions` renders the refusal sentence, one line per well naming every file, so the user can see which two spellings to reconcile without going to look. Only genuine same-role duplicates count: two raw-input zips, two raw-input folders, two `<WELL>_out.zip` archives, two `out/<WELL>/` folders, or two measurements CSVs for one well **under the same `--csv_prefix`**. A zip beside a same-well folder is not a collision — the run reads the archive and only logs the folder beside it (`pipeline.input_layout`'s *twin*), a precedence `in_containers` follows — and two CSVs under *different* prefixes is the mixed-prefix state `out_csvs`' own docstring documents and Validate reports with a cause of its own; refusing either here would reject a layout the pipeline reads correctly. `check_compatible` compares `COMPAT_KEYS` (schema, separator, the four indices, nuclear token, segmentation method) and then a **derived Z key**, `z_measurement(info)`, built from the sidecar's `z` block: `none` (no block, or no handling and no page-0 wells), `max`, `mean`, `best_focus`, `plane` with its plane index, or `volume` with its method; a plate holding wells kept from a run that read the first page of a stack is keyed `page0` followed by its own handling's key (`page0`, `max`), and `page0` alone when it has no handling at all. `z_measurement_description` words the key and names the page-0 wells. The block itself is not in `COMPAT_KEYS` because it also holds what only narrows a measurement (range, stride, depth, Z step), and two plates measured on the max projection of different plane ranges are measured the same way; those differences are warned about where the datasets are joined. Two keys that differ raise "These datasets were measured differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run one so they match.", the phrases coming from `z_measurement_phrase` in plane numbers. |
+| `datasets/core/dataset_paths.py` | `DatasetPaths`, `resolve_dataset` (which also refuses a dataset whose `in/` holds an unfinished in-place append's journals, `refuse_unfinished_append`, and one a tool did not finish writing, unless `whole=False`), `read_info`, well enumeration (`in_containers`, `out_csvs`, `out_zips`, `out_folders`, `dataset_wells`), the folder's own answer to how many files claim one well (`well_spelling_collisions`, `describe_well_collisions`), the destination-state predicates (each taking the caller's own in-progress marker filename as a parameter), and the input-side availability scan (`collect_available_schema_values`) that mirrors `process_microscopy._collect_available_timepoints`/`_fovs` without importing the pipeline. That scan is two halves: `collect_input_image_stems(in_dir, known_zip_members=…)` walks the input folder (loose images, one level of well subfolders, well zips' image members) through `util.image_exts.is_run_input_member`, the predicate the pipeline's own `_collect_image_stems` applies to its well archives' members — a bare suffix test read every AppleDouble twin (`__MACOSX/._E_GFP_A01_f0_0h.tif`) as an image, whose stem put `f0` in a raw plate's timepoint slot — taking already-listed member names for any zip the caller has read itself rather than opening it again; `schema_values_from_stems` extracts one field's distinct values out of stems already in hand. `collect_available_schema_values` is the two composed, and remains the entry point for a caller asking about a single field from a cold start (Apply repairs). A caller asking about two fields, or one that has just read every archive for its own reasons (Validate does both), goes through the halves and walks once. `out_folders` is `out_zips`'s folder-mode twin (`out/<WELL>/`, written when `compressed_output=False`) — a dataset is written either zipped or folder-mode, never both, but a caller checking for "done" image evidence regardless of which mode produced it (Validate) should check both maps rather than assuming one. `dataset_wells` unions all four well-enumeration maps, including `out_folders`, matching its own docstring ("every 96-well position present in a dataset's `in` or `out`") — every current caller (Concatenate, Merge Plates, Subset) already refuses folder-mode input before calling it, so this only matters for a future caller that doesn't. `preview_wells(root)` is a best-effort, exception-safe `dataset_wells` a page calls on every keystroke while the user is still typing a path — it returns `[]` for anything that isn't (yet) a real dataset folder instead of raising `DatasetPathsError` the way `resolve_dataset` would, since "not a valid path yet" is the normal, expected state through most of a field edit, not an error to report. `shorten_headline(text, *full_paths)` replaces every occurrence of each of *full_paths* inside *text* with its own basename — a run's success summary is built by formatting a full destination (or source) path into a sentence, right for the log line but unreadable as a dashboard headline; the caller keeps the original *text* for the log and passes it again as the headline's own tooltip, so the full path is never actually lost, only the on-screen headline is shortened. It skips any path that is empty (Import Loose's in-place mode, whose `dest_root` is `""`) — `"".replace` would otherwise insert the basename between every character of *text*. **The four well maps hold one path per canonical well, so they cannot represent two spellings of one position** — `in/A1.zip` beside `in/A01.zip`, the state a plate exported by a scope that does not zero-pad and later topped up by a run that does is left in. Nothing about the surviving map says the other archive exists, and every copy tool reads the map rather than the folder, so the loser's images were absent from the copy while the run reported success with a well count that never mentioned them. Two things answer it, and neither is inside the maps. The survivor is deterministic — a sorted glob, and the spelling that already equals the canonical label wins — rather than whatever the filesystem yielded first. And `well_spelling_collisions(paths)` asks the folder directly, returning `{well: [every path claiming it]}`; `describe_well_collisions` renders the refusal sentence, one line per well naming every file, so the user can see which two spellings to reconcile without going to look. Only genuine same-role duplicates count: two raw-input zips, two raw-input folders, two `<WELL>_out.zip` archives, two `out/<WELL>/` folders, or two measurements CSVs for one well **under the same `--csv_prefix`**. A zip beside a same-well folder is not a collision — the run reads the archive and only logs the folder beside it (`pipeline.input_layout`'s *twin*), a precedence `in_containers` follows — and two CSVs under *different* prefixes is the mixed-prefix state `out_csvs`' own docstring documents and Validate reports with a cause of its own; refusing either here would reject a layout the pipeline reads correctly. `check_compatible` compares `COMPAT_KEYS` (schema, separator, the four indices, nuclear token, segmentation method) and then a **derived Z key**, `z_measurement(info)`, built from the sidecar's `z` block: `none` (no block, or no handling and no page-0 wells), `max`, `mean`, `best_focus`, `plane` with its plane index, or `volume` with its method; a plate holding wells kept from a run that read the first page of a stack is keyed `page0` followed by its own handling's key (`page0`, `max`), and `page0` alone when it has no handling at all. `z_measurement_description` words the key and names the page-0 wells. The block itself is not in `COMPAT_KEYS` because it also holds what only narrows a measurement (range, stride, depth, Z step), and two plates measured on the max projection of different plane ranges are measured the same way; those differences are warned about where the datasets are joined. Two keys that differ raise "These datasets were measured differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run one so they match.", the phrases coming from `z_measurement_phrase` in plane numbers. |
 | `datasets/core/provenance.py` | `record_derivation(dest, tool=…, sources=…, **detail)` — the `derived_from` line Subset, Merge Plates and Concatenate append to the dataset they wrote (§5.7), naming the source dataset roots plus what the tool's summary states (`wells` kept, the `well_map`, the `offset_hours`). Called after verification and after the destination's `pipeline_info.json` is written, so a derivation that raised part-way records nothing. The importers are deliberately not covered — they write raw input with no sidecar, so no directory holds the dataset's history until its first Analyze run, which the runner records. Validate & Repair appends `repaired` from `datasets/validate/apply.apply_repairs` when it changed something, and nothing for its idempotent no-op. |
 | `datasets/core/containers.py` | `copy_container_members` — the one path every Datasets tool moves image bytes through — plus `container_dest` (where a container belongs in a destination directory: `<WELL>.zip` for a zipped well, `<WELL>/` for a folder-mode one, always named for the **well token** rather than for the source file, because a source plate written with unpadded tokens otherwise produced `in/A1.zip` beside an `out/A01_out.zip` from the same run and nothing downstream matched the two up), `read_members` / `write_zip` (collision-safe, first-write-wins), `clear_destination`, `restamp_overrides` / `unstamped_note` (below), and the `timepoint`/`timepoint_hours`/`filename` column-name and cell-overrides constants. **It moves bytes rather than reconstructing them.** No Datasets tool alters image data: Subset filters, Concatenate offsets a name's timepoint field, Merge plates rewrites a name's well token, and in every case the member's compressed payload is identical on both sides — a name lives in a member's headers, not in its data. So the helper publishes one destination archive from one or more source containers, taking a `rename(container, member_name)` callback that returns the destination name or `None` to leave the member out, in three tiers. **Whole-file copy:** a single zip source with every member kept under its own name is copied byte-for-byte and never opened for reading — staged beside the destination and renamed into place, like the other two tiers, so an interrupted copy leaves no partial `<WELL>.zip` behind. That is a wells-only Subset, and it is the case a user would otherwise do by hand in Finder, so it has to cost what Finder costs. **Raw member passthrough:** otherwise each kept member's already-compressed bytes are streamed across by `datasets/core/zip_passthrough.py` — no inflate, no deflate, no CRC recomputation — and a dropped member is never read at all, so a filter that keeps a quarter of an archive costs about a quarter of it. **Fallback:** a folder source, or a member the passthrough declines (a directory entry, an encrypted member), goes through `read_members`/`write_zip`'s ordinary decompress-and-recompress, one member at a time. The tier is chosen from member *lists* only — for a zip that is the central directory, a footer, so planning costs a couple of seeks however large the archive is and however slow the volume holding it — and peak memory is one chunk or one member rather than a whole uncompressed archive per thread. **Tiers 2 and 3 publish through `util/zip_write.atomic_zip`**, the same staged-then-verified-then-renamed writer the pipeline's own archives use (with `durable=False`, and therefore without the CRC read-back, because the source dataset is still on disk beside the destination): a plain `with ZipFile(dest, "w")` writes a central directory for whatever landed before an exception, so a member failing part-way through a well left a structurally valid archive holding fewer images than it was asked for with nothing on it saying so. The tools do write an in-progress marker and clear the destination on the next attempt, but nothing stops a user opening that half-written folder in Review first. **Two consequences of moving bytes rather than rebuilding them are worth knowing.** A whole-file copy reproduces the source exactly, so it keeps directory entries that a re-pack drops — inert either way, since `find_image_groups_in_zip`, `data/zip_members.py`, Validate and `incremental_keys` all filter by basename/extension or on a trailing slash. And a copied member keeps its source's compression method, so a subset or merge of a dataset whose `in/` archives were written `ZIP_STORED` (what `pipeline/ome_explode.py` writes) stays stored rather than being deflated on the way out; the destination can be larger on disk than the old re-packing path produced, which is the cost of not spending CPU to reproduce bytes that already exist. Returns `(written, dropped)`: *written* is what actually landed, so a caller can verify a CSV row's `filename` is really there; *dropped* is only the names lost to a **collision**, which is real data loss, never a member the `rename` callback declined. Nothing is created when nothing is kept — a zero-member zip is structurally valid but macOS Archive Utility refuses to expand it and All-Well reads it as a well whose images have vanished, the same rule `util/zip_write.atomic_zip` enforces for the pipeline's own archives. `read_members` / `write_zip` remain the tier-3 primitives and the shape a caller reaches for when it genuinely needs a member's decoded bytes in hand; both take an optional `progress(done, total)` keyword, called once per member against a total they know up front. `WellFraction` fuses per-pass counts into one dial: copying a well is several passes (the source container, then the QC `<WELL>_out.zip`), so the passes are declared up front as equal-weight *slices*, each pass reports into the slice `slice_progress()` hands it, and a pass with no work closes its slice with `skip()`. `copy_container_members` consumes exactly one slice whichever tier serves it, reporting a whole-file copy or an empty filter as a single closing step. Feeding each pass's own `(done, total)` straight to a dashboard instead would fill the same well's dial from empty once per pass, which reads as the well restarting; leaving a no-work slice unclaimed would strand a finished well short of full. `finish()` closes out whatever remains once the well's non-container work (its CSV) is done. The scale is a fixed 100 steps, deduplicated to whole steps, so a well holding thousands of files emits a bounded number of updates rather than one queued signal and one plate repaint per file. **`restamp_overrides` is the one carry-over rule for `cell_overrides.json`.** Every tool that copies that file has to re-fingerprint it — a repack changes the destination archive's mtime although the segmentation is untouched, and the fingerprint exists to catch a real re-segmentation — so it stamps each entry's `seg_fp` from the destination `<WELL>_out.zip`'s mtime and **returns how many it could not stamp**. A fingerprint that could not be computed is not a fingerprint, so the key is removed rather than left holding the source dataset's value: an entry with no `seg_fp` is the legacy unfingerprinted shape both readers already understand and keep (`review/persistence/cell_overrides.py`, `datasets/validate/apply._prune_stale_overrides`), whereas the source's stamp compared against the destination archive differs, and Validate then pruned the entry — the user's manual cell exclusions vanishing with every step reporting success. The count is returned rather than logged inside the helper so each tool states it in its own cell-override log line through `unstamped_note`: an override carried without a fingerprint survives, but it will no longer be dropped when that well really is re-segmented, and that is a fact about the artifact the run just produced. Subset, Merge Plates and Concatenate all call it, which is what stops the three copies drifting apart again. |
 | `datasets/core/inclusion_carry.py` | `carry_inclusion` — the one carry-over rule for Review's inclusion settings in `persistence.json`: `qc_params` (the QC size and shape gate, flagged fields, soft cells), `crop_region` and `field_exclusions`. Curation travels in `cell_overrides.json` (above); these three decide the rest of which cells count, so a tool that dropped them handed back a dataset in which the debris, the cropped-out cells and the hand-excluded fields all counted again with nothing saying so. Each tool passes one `InclusionSource` per source dataset with the same well and timepoint renaming it gives everything else (Subset drops what it does not keep, Merge Plates applies its well remap, Concatenate shifts dataset 2's timepoints through `_shifted_or_none`). The QC limits and the crop are one setting per dataset, so the destination takes the first source's and the run log names any source whose value differed and any source that had none (the first source's then applies to its wells too); the crop's scope (`wells`, `tps`) is renamed through the first source's renaming, with values the tool left behind dropped and counted; field exclusions are per field and are all kept, renamed, with the ones whose well or timepoint the tool left behind counted in the log. Other sections of an existing destination file are kept, and sections no source holds are left untouched, which is what an in-place Concatenate needs. An unreadable source file is said in the log, as is an unreadable `cell_overrides.json` in each tool's override carry and Concatenate's dataset-2 overrides whose timepoint cannot be read. `tests/test_dataset_tools_carry_inclusion.py` drives all three executors. |
@@ -24980,9 +25048,8 @@ stacks (`z_import == "kept"`) `z_plane_indices_kept` becomes what it held inters
 `z_step_reason` are recomputed from `z_step_acquired_um`, the source's own spacing, so a second cut composes with the
 first and a cut that removes nothing changes nothing. `raw_compute.resolve_raw_source` adds `available_plane_indices`,
 `plane_indices_by_channel` and `plane_indices_sampled` to `RawSource.info`: from the record when it states one depth for
-every timepoint, else from one member per channel of the first archive (a sample, so a plate whose wells differ in
-depth is judged by its first well; a well that turns out shallower is refused when it is reached, before anything is
-changed in it). `refuse_unheld_planes` refuses at plan time, by plane number, no plane ticked, a dataset holding no
+every timepoint, else from one member per channel of the first archive (a sample, so what the page offers is judged by the
+first well; the plan of a cut then reads every kept stack's header, `archive_checks.refuse_empty_stacks`). `refuse_unheld_planes` refuses at plan time, by plane number, no plane ticked, a dataset holding no
 stacks, a plane no member holds, and a channel the ticked planes would leave empty. The in-place marker gains a
 `plane_indices` key only when planes are cut, so a marker written without it is still read exactly (`from_json`
 accepts the four keys, or the four plus a non-empty list of non-negative integers), and the `.aw_converted` marker is
@@ -25028,8 +25095,11 @@ plain copy that looks complete.
 
 **Editing in place** (`SubsetPlan.in_place`, in-only sources only — on an analysed one the `out/` tables would go on
 describing the images removed) cuts the source's own archives. Each kept well whose members are not all kept is
-copied, kept members only, to a hidden `.<WELL>.zip.subset-staging` in `in/` (`durable=True`) and renamed over the
-archive, so the space an edit needs at any moment is that of the wells being rewritten then — never a second copy
+copied, kept members only, to a hidden `.<WELL>.zip.subset-staging` in `in/` (`durable=True`), read back, and renamed over the
+archive. The reading back (`archive_checks.read_back`) goes through every file to its end and holds the archive to the
+original's own names, sizes and CRCs, and a cut stack to the bytes the cut made: what does not match is removed, the original
+stays, and the edit can be finished by running it again. It takes the place of `atomic_zip`'s own check (`verify=False`), which
+knows only what was written. So the space an edit needs at any moment is that of the wells being rewritten then — never a second copy
 of the dataset — and nothing removed is kept anywhere. A well every member of which is kept is not touched (unless planes are cut, above); one left
 with no image, and every well not chosen, is deleted. Folder-form wells (`in/<WELL>/`) are refused, and so is an
 edit that would remove nothing. `IN_PLACE_MARKER` (`.aw_subset_in_place`) is written first with the schema and the
@@ -25042,6 +25112,19 @@ check exactly as the planner does, shows the recorded choice with the wells, tim
 Edit in place locked, relabels the run **Finish the interrupted edit**, and offers no queueing; `SubsetController._launch`
 then builds the filter from the marker (`SubsetFilter.from_json`, which refuses anything that is not exactly what
 `as_json` wrote). A marker that cannot be read is shown and offers no run, since what it was keeping is unknown.
+The marker also names the process that is at the edit (`subset_compute.this_process`: pid, start time, computer), and the
+planner refuses to finish an edit that a live process on this computer is still doing; a process that gives an edit up takes its
+name out. What a killed process was still writing (`__aw_tmp_*.subset-staging.pid*`) is removed with the staged archives when
+the edit is finished. **Two members of one name** are refused while planning, in place and for a copy
+(`archive_checks.refuse_ambiguous_archives`): `zipfile` gives every reader the later of them and `copy_container_members` keeps
+the first, so a rewrite would delete the image that is in use and a copy would hold the other one. Members that stay count, in
+place only those of an archive that is rewritten, and an analysed source's `<WELL>_out.zip` is looked at as well; two members
+with the same bytes are one image. An archive that cannot be read is refused there too. (Concatenate and Merge plates fail such
+a well by its name collision, and Merge plates copies a well it does not rename whole.) **A Z-plane cut that would leave a
+stack no image** is refused there as well, naming every such well (`refuse_empty_stacks`): the list of planes comes from the
+record or the first archive, so it does not know of a well imaged at another depth, and an edit that had begun could never be
+finished. Each kept stack's header is read, through `zip_passthrough.open_member`, which reads no image of a member stored
+uncompressed. An interrupted edit is not asked again.
 Rebuilding the filter from the pickers could not work — the partly cut archives no longer match the record the
 pickers would otherwise be read from — and could not be safe, since any other filter deletes images that edit meant
 to keep; the planner's equality check against the marker refuses one regardless
@@ -25552,10 +25635,32 @@ the source, the schema or the separator changes. A finished run leaves no marker
 dataset. The in-place mode has no marker and needs none: the wells it has grouped are folders and archives in the source,
 and running it again finishes them. `tests/test_import_loose_resume.py`.
 
-**Analyze says when a dataset is unfinished.** `services.input_resolution_service.unfinished_dataset_note` looks for any
-`.aw_*_in_progress` file beside `in/`, which is what every tool in Datasets that writes a new dataset leaves while it runs.
-`layout_readout` puts the sentence after the plan's message, `agent_run` adds it to a plan's warnings, and `agent_inspect`
-lists it as an irregularity. It refuses nothing: the archives that are there are whole.
+**A dataset that is unfinished is said to be so everywhere.** `domain/unfinished_dataset.py` looks for any
+`.aw_*_in_progress` file beside `in/`, which is what every tool in Datasets that writes a new dataset leaves while it runs,
+and for `.aw_subset_in_place`, which a cut in place leaves. It names the page that left it and says how to finish. The archives
+that are there are whole, so nothing else on disk tells such a plate from a small one.
+
+- Tools that copy a dataset refuse it as a source: `raw_dataset.unusable_reason` and `dataset_paths.resolve_dataset` raise
+  or return `refusal_as_source`, which also names the hidden file to delete for a person who knows that the plate is whole.
+  The field on the page says the same (`dataset_fields.is_whole_dataset`). Subset takes a dataset it was cutting in place,
+  because its page finishes the cut. As a *destination* such a folder is taken as before: the same tool clears it and starts
+  over, or goes on.
+- Validate reads it (`resolve_dataset(whole=False)`) and reports `unfinished_dataset`, an error, first.
+- Analyze adds the sentence to the input's readout (`services.input_resolution_service.unfinished_dataset_note`,
+  `layout_readout`), `agent_run` to a plan's warnings, `agent_inspect` to the irregularities, and Review says it when the
+  dataset has loaded (`load_controller._report_unfinished_dataset`). None of these refuses.
+
+`tests/test_a_half_made_dataset_is_said_everywhere.py`.
+
+**A destination is not put inside a source.** `dataset_paths.destination_clash` compares folders by what they are on the disk,
+so another spelling or a link is seen, and refuses a destination that is a source or lies in a source's `in` or `out`.
+Concatenate, Merge Plates and Subset ask it in their planners, and the first two under the fields as well. A new folder
+beside `in` and `out` in a source is allowed.
+
+**What Apply repairs sweeps.** `validate_compute.leftover_files` divides the `__aw_tmp_*` files in `in` and `out` into those a
+killed process left and those that may be being written: a file is left behind when it has not been touched for an hour, or
+for a day when its name states a process that is there. Validate lists both kinds, and the repair removes only what was
+listed as left behind and still is.
 
 **Merge Plates** (`datasets/merge_plates/`) is the well-axis sibling of
 Concatenate. Concatenate joins the same dataset imaged at different times (a
@@ -27891,7 +27996,7 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
-destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups`, `save_nanowell_settings` and `remove_saved_plot` are marked
+destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups`, `save_cell_rules`, `save_nanowell_settings` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
 four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
@@ -27914,6 +28019,12 @@ four asks for approval: a change of groups or of the page's settings can be put 
   know, so a server that knows a name the app does not would fail on some later request; `supervisor._read_hello` refuses
   such an app at the start and says it is older and what to install. An app that knows more is used.
   `PROTOCOL_VERSION` is raised only when something both know changes its meaning or shape.
+- **The queue, recipes and watches** are one part of `build_tools` (`_add_the_queue_recipes_and_watches`): `list_jobs`,
+  `move_job`, `list_recipes`, `read_recipe`, `save_recipe`, `plan_recipe`, `start_recipe`, `plan_watch` and `start_watch`. Every
+  folder in a plan's answer is held against the allowed ones, those a stored recipe names too. The form of `start_recipe` states
+  each step as the form of that step alone would; the form of `start_watch` states the folder, the steps and their settings,
+  where it writes and runs, that nobody will be asked then, and what has to stay on. A plan is made again until what the
+  person saw is what is approved, by the same `_QuestionsAsked` as a run's.
 - **Allowed folders (`paths.py`).** The path a tool is given, a folder or a plate map file, is resolved, links included, and must lie in an allowed
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
   exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
@@ -27932,7 +28043,7 @@ four asks for approval: a change of groups or of the page's settings can be put 
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
   question, so the question holds nothing that changes by itself, such as free space. A run's question can change while it
   is open, because a conversion it waits for ends and its images then have notes of their own. When the facts asked about
-  are the same without the notes, the answer stands: `_RunsAsked` keeps what was asked, and the notes come with the
+  are the same without the notes, the answer stands: `_QuestionsAsked` keeps what was asked, and the notes come with the
   start's answer as `warnings`. When a fact differs, nothing starts and the next question begins with what is new and what
   no longer holds (`changed_question`). A new call of the tool is always asked anew. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
@@ -27945,7 +28056,12 @@ four asks for approval: a change of groups or of the page's settings can be put 
   form of a changed plan as well. File names have no shorter spelling: a list of them that still does not fit is cut, and its
   own line says how many it has no room to name. Where the folders alone are too long there is no form, and the start is
   refused. All-Well's answer names at most 100 unfinished files that are deleted; the form counts the others and says that
-  they are in the folders `in` and `out`.
+  they are in the folders `in` and `out`. Each question is a list of lines first (`run_lines`, `change_lines`), which is
+  what a recipe's question joins into one form, step by step, under the one limit.
+- **A form that is one paragraph.** Claude's chat runs the lines of a form together, so each is a statement of its own:
+  `_statement` ends it with a full stop unless it ends in one, and `_quoting` puts every full path of the plan, with what
+  lies in it, in double quotes wherever a line has it. A file's name in a list is quoted by `_name`, a well's is not. The
+  stop is outside the quotes, so it is not read as part of a name. The line breaks stay for clients that show them.
 - **An answer that is no yes (`why_not_approved`).** The protocol tells apart *decline*, *cancel* and an accepted form
   without the tick, and the refusal says which it was. A client may decline or cancel without showing the form, and nothing
   tells that from the person doing it, so the refusal names both possibilities.
@@ -27989,6 +28105,17 @@ gone is kept for the next.
 The worker leads its own process group on POSIX, so what it started is killed with it. If the server itself is killed
 with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done. A job is outside that
 group on purpose.
+
+### From source (`scripts/connect_claude.py`)
+
+`python scripts/connect_claude.py --allow <folder>`, run by the Python that runs `allwell.py`, makes the server's environment
+(`agent-env` in `util/state_dir.gui_state_dir`), starts the server and the worker once through a real MCP client, and only
+then writes the entry `all-well` into Claude Desktop's `claude_desktop_config.json`, or gives it to Claude Code with
+`--claude-code`. The trial leaves out what an activated environment adds to `PATH`, because Claude starts the server
+without it. A settings file that is not understood is refused before anything is installed; otherwise only that entry
+changes, and the file as it was before the first time is kept beside it as `.before-all-well`. On Windows a packaged
+Claude Desktop reads a file under `%LOCALAPPDATA%\Packages\Claude_*` and has been reported to open the one under `%APPDATA%`
+for *Edit Config*, so `settings_files` answers both. Held by `tests/test_connect_claude.py`; not tried on Windows or macOS.
 
 ### The extension (`agent/mcpb/`, `scripts/build_mcpb.py`)
 
@@ -28034,11 +28161,70 @@ The process is looked for before the result is read, since a job that ends betwe
 `died`. All but `done` carry `what_next`. A kind of job ends in one of the three by raising `job_process.Short`, `Failed` or
 `Stopped`, with the message and the result.
 
-One job at a time may write in a folder, above it or below it; a second is refused, naming the first, unless it was
-started to follow that one (`after`) and waits for it (`jobs.wait_for`). `makes`, given by a conversion, states what its
-folder will hold, so that a run can be planned before it does. `stop_job` writes
+One job at a time may write in a folder, above it or below it; a second is refused, naming the first, unless it follows
+that one (`after`). `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
 ended jobs are kept.
+
+### Whose turn it is (`agent/turns.py`)
+
+The agent's jobs are its queue. A job is a process from the moment it is approved, and one that cannot begin yet waits inside
+that process, so no program has to stay open to run the queue. Every waiting process works out for itself, under one file
+lock, whether it may begin, and then writes `began.json`. It may when every job it follows has ended whole, when no job that
+has begun or stands ahead of it uses a folder in conflict with its own, and when it is the first of its lane that can. The
+lanes and the conflicts are the Job Queue page's (`services/job_lanes.py`): one local job at a time, one on a remote host, and
+a lane of its own for a watch. A job whose predecessor failed, was stopped, died or ended short ends as `failed`, names it,
+and has done nothing. `list_jobs` says what each waits for, `move_job` writes a place into `order.json` for one that has not
+begun, never ahead of a job it follows, and `stop_job` takes a waiting one out.
+
+The person's own queue is another thing. An open window reads `job_queue.json` once, keeps it in memory, writes the whole
+file at every change, and runs it only once the person starts it. An entry added from outside would be lost to an open window
+and run by nobody without one. So `persons_queue` reads that file, and nothing of the agent writes it. Nor does the agent
+write `job_recipes.json`, for the same reason. `agent/persons_files.py` says where both are.
+
+### A step that follows another (`agent/links.py`, `datasets/core/stand_in.py`)
+
+A job says in `makes` what its dataset will hold: the folder, wells with their fields, timepoints, channels, planes, how files
+are named, and which wells will have results. Conversions, Concatenate, Subset, Merge plates and runs of an ordinary plate
+say it. A repair, a nanowell run and a run that will leave a plate partly measured do not, and following one is refused until
+it has ended. A run takes one such job (`after_job`), a dataset tool one for each source (`after_jobs`).
+
+The analysis is planned on the promise directly. The dataset tools plan by reading datasets, so `stand_in.make` writes an
+empty copy of the promised shape in a temporary folder and the tool's own planner reads that. When the step's turn comes
+everything is worked out again from the real files. What a plan's id stands for includes what the source holds, so a dataset
+that turned out other than promised refuses the step and says in what. A step that waits writes only into a new or empty
+folder, and never in place, since what it would change cannot be seen when it is approved. A CZI's timepoints are named by
+their times only once every image has been read, so with more than one of them the names are not part of the promise
+(`names_timepoints`): the plan says so, and a step that names one is refused if it is called otherwise.
+
+### Recipes (`agent/recipes.py`, `agent/steps.py`, `agent/app_jobs.py`)
+
+A recipe is the app's (`services/job_recipes.py`): a chain with its input taken out. An agent reads the person's, and keeps
+its own in a file of the same form in the state folder, which the Job Queue page does not show. `app_jobs.of_*` writes each
+approved job as the app's queue would, so `save_recipe` is the app's own `recipe_from_chain` over jobs that ran.
+
+To run one, `app_jobs.request_of` turns each step into the request an agent would have made for it, and `steps.plan` gives
+each to that request's planner, a later one on the promise of an earlier. So whatever refuses the request refuses the step.
+What no request can say is refused by name: a step in place, a run that replaces or adds to results, Validate with or
+without its repairs, a watch inside a recipe, a conversion of what another step makes, a setting an agent cannot give. An
+option of the Analyze form that an agent's own plan would settle otherwise is refused with both values
+(`refuse_other_options`). A recipe that leaves a question open gets no plan id, since it cannot be given an answer. All steps
+are planned before the person is asked, once, and the jobs' ids are fixed in the plan, so starting it twice meets the first.
+When a step cannot begin, those before it are stopped.
+
+### A watch (`agent/watches.py`)
+
+`start_watch` begins a job that waits until a folder has settled, by the Watch Folder page's own rule
+(`watch_folder_compute.SettleTracker`), and then plans and starts the steps approved when it was set up: a conversion, with
+an analysis after it if asked for, or a recipe. The plan's record holds the folder, each step in words with its settings,
+every folder read and written, and where the analysis runs. Whatever can be asked before there is an image is asked then
+(`analyze.agent_run.before_the_images`).
+
+When the folder has settled, everything is worked out again and `_refuse_what_was_not_approved` compares it. A question, a
+folder outside those approved, a file that really lies elsewhere, a destination that is no longer empty, a result that would be
+replaced or a target that has changed ends the job as `failed`, with the reason, before anything is started. It works once. The
+job is a process like any other: the computer has to stay on and awake, and after a restart it is `died`. Neither All-Well
+nor the agent's client has to stay open. The form and the answers say so.
 
 ### Converting files (`datasets/agent_conversion.py`)
 
@@ -28116,22 +28302,64 @@ dataset. Each tool's half (`concatenate/agent_concatenate.py`, `subset/agent_sub
   otherwise it is a question, although the page starts from dataset 1's usual interval. Where dataset 2's wells go on a
   merged plate is a question when both plates use a well of the same name, with every place that is free. What Subset is
   told to keep and the source does not hold is refused by name, since the planner alone would keep the rest.
-- **Raw archives are never written.** In-place Concatenate and in-place Subset are refused by name: the first writes into
-  dataset 1's archives and the second deletes from them. The page's worker undoes an unfinished in-place addition before it
-  plans, which rewrites archives as well, so for an agent such a source is refused instead. A destination that is a source,
+- **Raw archives are written only in place, by a request that says so** (next section). The page's worker undoes an unfinished
+  in-place addition before it plans, which rewrites archives, so for an agent such a source is refused and
+  `plan_undo_addition` is named. A destination that is a source,
   lies in one or holds one is refused, links resolved (`keep_apart`), and folders that a source's linked archives really lie
   in count as the source.
 - **A copy that does not reach its end** is cleared: the tool's own marker, written first and removed last, says that what is
   in `in` and `out` is its own. The answer says what is left. A process that was killed clears nothing and leaves the marker,
-  and `open_dataset`, `plan_run`, `start_run` and these plans refuse a folder that has one. Planning the same copy again
+  and `open_dataset`, `plan_run`, `start_run` and these plans refuse a folder that has one (`agent/unfinished.py`). Planning the same copy again
   offers to clear it.
 - **Repairs.** `plan_repair` is Validate's scan with the repairs that apply, each with the files it writes. All are done
   together, as on the page. They write `pipeline_info.json`, `cell_overrides.json`, and the nanowell and measurement tables
-  (originals kept). Leftover `__aw_tmp_*` files are removed from `out` and named, not removed, in `in`. The job scans
+  (originals kept). Leftover `__aw_tmp_*` files that the scan listed are removed from `out` and named, not removed, in `in`. The job scans
   again, writes the completeness record as the page does, and answers with what the scan found. A repair cannot be stopped
   once it has begun.
 - **Allowed folders.** An id says nothing of where, so each answer has `folders`, the real place of everything read and
   written, and the server checks them on the plan and again before the person is asked.
+
+### Changing raw archives in place (`datasets/core/agent_in_place.py`)
+
+An agent changes raw image files in three ways only: `plan_subset` with `in_place` deletes what is not kept, `plan_concatenate`
+with `in_place` adds dataset 2's images to dataset 1's archives, and `plan_undo_addition` puts back what an addition that was
+cut short had changed. `datasets.agent_change.IN_PLACE` has the class for each, and `InPlace` what they share. All of it is
+the pages' own code: `subset/apply_raw.py`, `concatenate/in_place.py` and `util/zip_append.py`, whose order of writing is what
+protects the only copy of the images. They keep the plan, id and `start_dataset_change` of the section above, and add:
+
+- **One approval for one change.** The form (`server.in_place_lines`) begins with `asks`, the sentence that says what is
+  at stake, then `told`, every name under `deletes` and `named` (the wells that stay, are added to or are put back),
+  `explains`, the notes, and `last`. Only `explains` and the notes can be left out of a form that would be too long: a cut of
+  300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs`,
+  promises nothing (`makes` is empty), so nothing can be planned to follow it, and recipes and watches refuse such a step
+  (`app_jobs.refuse_in_place`).
+- **It never waits in the queue.** `before_starting` refuses while any other job of an agent on this computer has not ended, or
+  one elsewhere touches the dataset (`turns.would_wait_for`). It is asked before the form is shown, at the start, and in the
+  job. The job works the plan out again from every file as its last act before the first byte is written.
+- **Nobody else is at the dataset:** no All-Well window of this user on this computer has it open, no analysis runs in its
+  `out`, and no running job of the person's queue reads or writes it (`turns.persons_job_at`). What cannot be seen, a window
+  of another user or computer, is said on the form.
+- **The archives are the dataset's own.** One that is a link is refused. One with a second name on the disk is refused for an
+  addition, which writes into the file; Subset puts a new file in its place, so there the other name keeps the old one.
+  A linked `in` counts as the folder it leads to, in `folders`.
+- **An interrupted edit** is finished by `plan_subset` with `in_place` and nothing chosen, which takes the filter and the schema
+  from the marker. Any other filter is the planner's to refuse.
+- **An undo** is only the ordinary one. The page's second questions (undo although the writer may be alive, keep the
+  archives as they are) are the person's. When the addition had been committed before the process ended, only its notes are
+  taken away.
+
+What is there after the job's process is killed:
+
+| Killed | On the disk | The way on |
+|---|---|---|
+| Subset, before the first archive is swapped | the marker, and every image | finish the edit |
+| Subset, later | the marker; some wells hold only what is kept, the rest everything | finish the edit |
+| Concatenate, before its commit | journals; archives with part of the addition, one of them perhaps unreadable until it is undone | `plan_undo_addition`, which gives the old bytes back |
+| Concatenate, after its commit | every added image, checked; perhaps leftover journals, the touched wells' old track files and no provenance line | `plan_undo_addition` removes journals; planning the addition again says that it is there |
+| The undo | the journals of what is not put back yet | `plan_undo_addition` again |
+
+`tests/test_agent_in_place.py` kills the job's own process at each of these points (`tests/_in_place_job.py`) and compares every
+image's bytes.
 
 ### Running the analysis (`analyze/agent_run.py`)
 
@@ -28175,7 +28403,7 @@ and not guessed, an id that is a digest, everything worked out again at the star
   winds down by itself (`pipeline.suspend.watch_parent`) and one on a host may go on. Starting the same run again finds
   that one through the run journal and continues it, as in the window; `what_next` says so, and that the host's own queue
   is the place to look if the run is not wanted.
-- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make (`makes`, which
+- **After a job that makes its dataset (`after_job`).** The run is planned from what the conversion states it will make (`makes`, which
   carries the schema and separator of the names: loose images keep theirs), waits for it in
   its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
   and other wells than planned are refused.
@@ -28228,7 +28456,11 @@ run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. It holds what is the same for every format, with CZI files;
 `test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_change.py` has the work
-on datasets, each tool once through the real worker and a real job, with the sources compared byte for byte. `test_agent_mcp_server.py` (the tools
+on datasets, each tool once through the real worker and a real job, with the sources compared byte for byte, and
+`test_agent_in_place.py` what changes raw archives, with the job's process killed at each point.
+`test_agent_turns.py` has whose turn it is, with processes that do nothing else; `test_agent_chains.py` a chain of four jobs from CZI
+files, saved as a recipe, run on other files and then by a watch, all through the real worker and pipeline; and
+`test_agent_recipes.py` what recipes and watches refuse. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 

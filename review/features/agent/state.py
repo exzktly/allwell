@@ -39,3 +39,5 @@ class AgentState:
     drawn_from: tuple | None = None
     #: By id, oldest first.
     figures: dict[str, DrawnFigure] = field(default_factory=dict)
+    #: What the request being answered changed about which cells count (``_cell_rules.Asked``); ``None`` between requests.
+    asked: object = None

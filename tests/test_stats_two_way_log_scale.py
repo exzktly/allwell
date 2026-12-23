@@ -21,15 +21,14 @@ def _rows(cells):
 
 
 def _run(monkeypatch, label, cells=_CELLS):
-    monkeypatch.setattr(sc, "_chosen_variable",
-                        lambda _ctx, name: {"_stats_var_a_cb": "rna",
-                                            "_stats_var_b_cb": "treat"}[name])
+    monkeypatch.setattr(sc, "selected_variable", lambda _ctx, which: {"a": "rna", "b": "treat"}[which])
+    monkeypatch.setattr(sc, "selected_control", lambda _ctx: "")
     monkeypatch.setattr(sc, "_variable_label",
                         lambda _ctx, vid: {"rna": "RNA", "treat": "Treatment"}.get(vid, ""))
     monkeypatch.setattr(sc, "_two_way_rows", lambda *_a, **_k: _rows(cells))
     groups = [SimpleNamespace(name="all", wells=["A01"])]
     return "\n".join(sc._alternative_test_lines(
-        SimpleNamespace(), kind="two_way", spec=sc.test_spec(label), groups=groups,
+        SimpleNamespace(), spec=sc.test_spec(label), groups=groups,
         group_vals=[], target_t=0.0, val_col="v", threshold=0.0, statistic="mean",
         use_fov=False))
 

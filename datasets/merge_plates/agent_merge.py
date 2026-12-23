@@ -45,7 +45,8 @@ class MergePlates(Copy):
         self.reads = [plans.absolute(request.dataset1, "dataset1"), plans.absolute(request.dataset2, "dataset2")]
 
     def make_the_plan(self) -> None:
-        paths = [resolve_dataset(root, label=name) for root, name in zip(self.reads, ("dataset 1", "dataset 2"), strict=True)]
+        roots = [self.at(root) for root in self.reads]
+        paths = [resolve_dataset(root, label=name) for root, name in zip(roots, ("dataset 1", "dataset 2"), strict=True)]
         self.sources = [Source(f"dataset {n}", ds.root, read_info(ds, label=f"dataset {n}"), True) for n, ds in enumerate(paths, 1)]
         self.differ = differences(*self.sources, "timepoints", "channels")
         first, second = self.sources
@@ -55,16 +56,16 @@ class MergePlates(Copy):
             both = sorted(set(first.wells) & set(second.wells))
             if not free:
                 # The tool's own refusal: it names the wells.
-                build_plate_merge_plan(*self.reads, self.dest, {})
+                build_plate_merge_plan(*roots, self.dest, {})
             self.questions.append(plans.question(["dataset2_first_well"], (
                 f"Both plates have {len(both)} well(s) of the same name ({listed(both)}), and one plate cannot hold both. Where "
                 f"should dataset 2's wells go? They move together, and the answer is the well its top left corner "
                 f"({min(w[0] for w in second.wells)}{min(w[1:] for w in second.wells)}) goes to."), free))
             # Whatever else stands between the two plates is refused before the person is asked.
-            build_plate_merge_plan(*self.reads, self.dest, block_shift_well_map(second.wells, target_origin=free[0]))
+            build_plate_merge_plan(*roots, self.dest, block_shift_well_map(second.wells, target_origin=free[0]))
             return
         moved = block_shift_well_map(second.wells, target_origin=origin) if origin is not None else {}
-        self.plan = build_plate_merge_plan(*self.reads, self.dest, moved)
+        self.plan = build_plate_merge_plan(*roots, self.dest, moved)
 
     def _moves(self) -> dict[str, str]:
         return {well: self.plan.well_map.get(well, well) for well in self.sources[1].wells}
@@ -81,11 +82,16 @@ class MergePlates(Copy):
     def makes(self) -> tuple[list[str], list[str]]:
         return sorted({*self.plan.wells_ds1, *self.plan.wells_ds2}), list(self.plan.merged_info["available_timepoints"])
 
+    def fields_of(self, well: str) -> set[str]:
+        came_from = {new: old for old, new in self._moves().items()}
+        source, name = (self.sources[1], came_from[well]) if well in came_from else (self.sources[0], well)
+        return source.named("fov").get(name, set())
+
     def size(self) -> tuple[int, int]:
         return sum(s.images for s in self.sources), self.bytes_read()
 
     def notes(self) -> list[str]:
-        return [self.plan.timepoint_warning, self.plan.z_warning, self.plan.blocks_warning]
+        return [self.plan.timepoint_warning, self.plan.scale_warning, self.plan.z_warning, self.plan.blocks_warning]
 
     def execute(self, **how: Any) -> str:
         return execute_plan(self.plan, **how)

@@ -331,6 +331,25 @@ def scales_differ(a, b) -> bool:
     return a is not None and b is not None and abs(a - b) > SCALE_TOLERANCE * max(a, b)
 
 
+def pixel_size_difference(axis: str, a: float, b: float) -> str:
+    """The sentence for two datasets imaged at the pixel sizes *a* and *b*: Concatenate's and Merge Plates' alike."""
+    return (f"The two datasets were imaged at different pixel sizes ({axis}: {a:g} and {b:g} µm per pixel). Their positions are "
+            "kept as recorded, but intensities taken at different magnifications may not be comparable.")
+
+
+def records_pixel_size_difference(first, second) -> str:
+    """:func:`pixel_size_difference` for two whole records, or ``""``: every size one states against every size of the other.
+
+    A size that is not stated differs from nothing, so a record without one says nothing here."""
+    for axis in ("x", "y"):
+        one, two = (sorted({s for s in _stated_pixel_sizes(record, axis, None) if s is not None}) for record in (first, second))
+        for a in one:
+            for b in two:
+                if scales_differ(a, b):
+                    return pixel_size_difference(axis, a, b)
+    return ""
+
+
 #: How closely the timepoints' pixel sizes, and a pixel's two sides, must agree for a reader that judges them for one
 #: movie (relative to the larger): the Tracking page's units and the tracking step's record read the size with it.
 PIXEL_SIZE_TOLERANCE = 0.001

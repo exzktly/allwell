@@ -28,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar
 
-from agent import open_windows, plans
+from agent import links, open_windows, plans
 from agent.job_process import Job, Stopped
 from agent.protocol import ConversionSettings, Refused
 from datasets.core.convert_marker import converted_wells, refusal_before_reading
@@ -160,7 +160,7 @@ class Conversion(ABC):
 
     @abstractmethod
     def makes(self) -> dict:
-        """What the dataset will hold, for an analysis planned before it is there (``analyze/agent_run.py``)."""
+        """What the dataset will hold, for a step planned before it is there (``agent/links.py``)."""
 
     @abstractmethod
     def convert(self, job: Job, on_well: Callable[[str, int, int], None]) -> dict:
@@ -354,10 +354,11 @@ class PackedConversion(Conversion):
     def timepoints(self) -> list[str]:
         return self.plan.timepoint_tokens
 
-    def promise(self, z_planes: int, pixel_size_um: float | None) -> dict:
-        return {"wells": {well: self.fields[well] for well in self.writes}, "channels": list(self.plan.channels),
-                "timepoints": list(self.plan.timepoint_tokens), "z_planes": z_planes, "pixel_size_um": pixel_size_um,
-                "schema": DEFAULT_SCHEMA, "separator": DEFAULT_SEP}
+    def promise(self, z_planes: int, pixel_size_um: float | None, **names: Any) -> dict:
+        return links.makes(
+            self.dest, wells={well: self.fields[well] for well in self.writes}, channels=list(self.plan.channels),
+            z_planes=z_planes, pixel_size_um=pixel_size_um, schema=DEFAULT_SCHEMA, separator=DEFAULT_SEP, recorded=True,
+            **{"timepoints": list(self.plan.timepoint_tokens), **names})
 
     def through(self, execute: Callable, job: Job, on_well: Callable[[str, int, int], None], **more: Any) -> tuple:
         """Run the converter's executor, with its log, progress and refusals passed on."""

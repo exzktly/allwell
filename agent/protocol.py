@@ -40,9 +40,10 @@ PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "
 NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
 #: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
 NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
-SettingsKind = Literal[PlotKind, NanowellKind]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells page.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind]
 ReplicateUnit = Literal["well", "field"]
-Statistic = Literal["mean", "median", "fraction_on"]
+Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
 NanowellAt = Literal["first", "earliest", "latest", "any", "every"]
 
@@ -55,11 +56,12 @@ class Refused(Exception):
         self.available = available
 
 
-def need(value, allowed, what: str) -> None:
-    """Refuse *value* unless it is one of *allowed*, saying what is."""
+def need(value, allowed, what: str) -> Any:
+    """*value*, or a refusal that says what is allowed unless it is one of *allowed*."""
     allowed = list(allowed)
     if value not in allowed:
         raise Refused(f"Unknown {what} {value!r}. Available: {', '.join(map(str, allowed)) or 'none'}.", allowed)
+    return value
 
 
 @dataclass(frozen=True)
@@ -97,13 +99,85 @@ class InspectInput:
 
 
 @dataclass(frozen=True)
+class CellRules:
+    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
+
+    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
+    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    that count, ``[]`` all of them. ``quality`` is ``{name: value}`` for the quality filters, by the names
+    ``list_settings`` gives for them.
+    """
+
+    on_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs_3d: dict = field(default_factory=dict)
+    inclusion_floors: dict = field(default_factory=dict)
+    gates_to_count: list[str] | None = None
+    gates_to_be_on: list[str] | None = None
+    fields: list[str] | None = None
+    quality: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Gate:
+    """A gate drawn on two measured values of a cell: a box, its edges inside."""
+
+    name: str
+    x: str
+    y: str
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    x_property: str = "Mean Intensity"
+    y_property: str = "Mean Intensity"
+
+
+@dataclass(frozen=True)
+class GateChange:
+    """Another name or other edges for the saved gate ``name``. What is left out stays."""
+
+    name: str
+    new_name: str | None = None
+    x_min: float | None = None
+    x_max: float | None = None
+    y_min: float | None = None
+    y_max: float | None = None
+
+
+@dataclass(frozen=True)
+class SavedCellRules:
+    """What a dataset has saved on Cell Gating, as its files hold it: ``save_cell_rules``' ``before`` and ``after``."""
+
+    dataset: str
+    gating: dict | None = None
+    quality: dict | None = None
+
+
+@dataclass(frozen=True)
+class SaveCellRules:
+    """Changes to the gates, cutoffs and quality filters saved with the dataset, all of them made or none.
+
+    ``cells`` holds rules as a request gives them to one figure, saved here instead. ``restore`` is the ``before`` of an
+    earlier answer, alone.
+    """
+
+    cells: CellRules | None = None
+    add_gates: list[Gate] = field(default_factory=list)
+    change_gates: list[GateChange] = field(default_factory=list)
+    remove_gates: list[str] = field(default_factory=list)
+    restore: SavedCellRules | None = None
+
+
+@dataclass(frozen=True)
 class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
     ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
     dataset's own setting, which the answer states. ``settings`` is ``{name: value}`` for any of the plot's other
     settings, by the names ``list_settings`` gives. ``timepoint_h`` is one timepoint, under the name the other methods
-    have for it, and goes into ``timepoints_h``.
+    have for it, and goes into ``timepoints_h``. ``cells`` says which cells count, for this figure alone.
     """
 
     kind: PlotKind
@@ -116,6 +190,7 @@ class DrawPlot:
     dpi: int = 80
     settings: dict = field(default_factory=dict)
     timepoint_h: float | None = None
+    cells: CellRules | None = None
 
     def __post_init__(self) -> None:
         if self.timepoint_h is not None:
@@ -127,13 +202,13 @@ class DrawPlot:
 
 @dataclass(frozen=True)
 class ListSettings:
-    """The settings of one plot: their names by group, or with ``group`` everything about those of one group.
+    """The settings of one plot, of the tests or of the quality filters: their names by group, or with ``group`` everything about those of one group.
 
     They are read off the plot drawn on ``channel`` (``None``: the dataset's first) with ``settings`` in force, because
     what a plot offers can depend on both.
     """
 
-    kind: SettingsKind
+    kind: SettingsPage
     group: str | None = None
     channel: str | None = None
     settings: dict = field(default_factory=dict)
@@ -141,7 +216,11 @@ class ListSettings:
 
 @dataclass(frozen=True)
 class CompareGroups:
-    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose."""
+    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose.
+
+    ``settings`` is ``{name: value}`` for the Statistics page's other controls, by the names ``list_settings`` gives.
+    ``statistic`` ``mean`` is of the ON cells where there is a cutoff, ``mean_all`` of every counted cell.
+    """
 
     groups: list[Group]
     channel: str
@@ -149,6 +228,8 @@ class CompareGroups:
     test: str
     replicate_unit: ReplicateUnit
     statistic: Statistic = "mean"
+    cells: CellRules | None = None
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -400,7 +481,7 @@ class PlanConcatenate:
     """What joining *dataset2* after *dataset1* in time, in a new dataset at *destination*, would do. Writes neither.
 
     *gap* is the time from the last timepoint of the first to the first of the second, as a person writes it ("24h",
-    "1d 6h"). *in_place* is here to be refused by name.
+    "1d 6h"). With *in_place* and no destination, dataset 2's images are added to dataset 1's own raw archives instead.
     """
 
     dataset1: str
@@ -408,11 +489,17 @@ class PlanConcatenate:
     destination: str | None = None
     gap: str | None = None
     in_place: bool = False
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PlanSubset:
-    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind."""
+    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind.
+
+    With *in_place* and no destination, what is not kept is deleted from the source's own raw archives instead. With nothing
+    chosen as well, it goes on with such an edit that was interrupted.
+    """
 
     source: str
     destination: str | None = None
@@ -426,6 +513,8 @@ class PlanSubset:
     filename_schema: str | None = None
     filename_separator: str | None = None
     in_place: bool = False
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -439,6 +528,8 @@ class PlanMergePlates:
     dataset2: str
     destination: str
     dataset2_first_well: str | None = None
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -449,8 +540,15 @@ class PlanRepair:
 
 
 @dataclass(frozen=True)
+class PlanUndoAddition:
+    """What undoing an addition in place that did not finish would do to the dataset at *path*."""
+
+    path: str
+
+
+@dataclass(frozen=True)
 class StartDatasetChange:
-    """The ``plan_id`` one of the four requests above answered with, which stands for the whole request.
+    """The ``plan_id`` one of the five requests above answered with, which stands for the whole request.
 
     ``approved`` is what it is in :class:`StartConversion`.
     """
@@ -496,7 +594,7 @@ class RunSettings:
 class PlanRun:
     """What analysing a dataset would do. Writes nothing in it.
 
-    The dataset is *path*, or what the conversion job *after_job* makes. *run_on* is a saved connection's name or
+    The dataset is *path*, or what the job *after_job* makes. *run_on* is a saved connection's name or
     ``this computer``. *replace* analyses wells again whose results are there and finished.
     """
 
@@ -542,6 +640,82 @@ class StopJob:
 
     job_id: str
     force: bool = False
+
+
+@dataclass(frozen=True)
+class ListJobs:
+    """The agent's own jobs, in the order they stand, and the person's Job Queue, which is only read."""
+
+
+@dataclass(frozen=True)
+class MoveJob:
+    """Put a job that waits ahead of *before*, or last."""
+
+    job_id: str
+    before: str | None = None
+
+
+@dataclass(frozen=True)
+class ListRecipes:
+    """The recipes the person saved in All-Well, and those the agent saved."""
+
+
+@dataclass(frozen=True)
+class ReadRecipe:
+    name: str
+
+
+@dataclass(frozen=True)
+class SaveRecipe:
+    """Keep the chain *job_id* belongs to as a recipe of the agent's own."""
+
+    name: str
+    job_id: str
+
+
+@dataclass(frozen=True)
+class PlanRecipe:
+    """What the recipe would do with *source*, the file or folder it is applied to."""
+
+    name: str
+    source: str
+
+
+@dataclass(frozen=True)
+class StartRecipe:
+    """Begin every step, as :class:`PlanRecipe` planned them. Without *approved* it answers with the checked plan."""
+
+    plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class PlanWatch:
+    """Wait until *folder* stops changing, and then do what is said here to it, once.
+
+    That is *recipe*, or a conversion into *destination* and, with *analyse*, a run on what it makes. How to watch is what
+    the recipe says, or else the Watch folder page's own, where it is left out."""
+
+    folder: str
+    recipe: str | None = None
+    destination: str | None = None
+    convert: ConversionSettings = field(default_factory=ConversionSettings)
+    analyse: RunSettings | None = None
+    run_on: str | None = None
+    #: No file may have changed for this long.
+    quiet_minutes: float | None = None
+    #: What is in the folder now is not taken for the acquisition that is waited for.
+    require_change: bool | None = None
+    #: ``None`` waits for as long as it takes.
+    give_up_hours: float | None = None
+
+
+@dataclass(frozen=True)
+class StartWatch:
+    """Begin the watch, as :class:`PlanWatch` planned it. *approved* covers what it will start. Without it, the checked plan."""
+
+    plan_id: str
+    approved: bool = False
 
 
 @dataclass(frozen=True)
@@ -697,15 +871,26 @@ METHODS: dict[str, type] = {
     "plan_subset": PlanSubset,
     "plan_merge_plates": PlanMergePlates,
     "plan_repair": PlanRepair,
+    "plan_undo_addition": PlanUndoAddition,
     "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
     "plan_run": PlanRun,
     "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
+    "list_jobs": ListJobs,
+    "move_job": MoveJob,
+    "list_recipes": ListRecipes,
+    "read_recipe": ReadRecipe,
+    "save_recipe": SaveRecipe,
+    "plan_recipe": PlanRecipe,
+    "start_recipe": StartRecipe,
+    "plan_watch": PlanWatch,
+    "start_watch": StartWatch,
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
     "save_groups": SaveGroups,
+    "save_cell_rules": SaveCellRules,
     "save_nanowell_settings": SaveNanowellSettings,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
@@ -715,8 +900,8 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells", "nanowell_view",
-                                    "save_nanowell_settings",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
+                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

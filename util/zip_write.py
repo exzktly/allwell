@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 __all__ = [
+    "TMP_PREFIX",
     "FolderReplacement",
     "ZipWriteError",
     "atomic_zip",
@@ -47,7 +48,7 @@ __all__ = [
 # Staging files are named so a later inspection can tell them apart from a
 # user's own file: the prefix is what the pipeline's image scanners skip, and
 # the pid keeps two concurrent well workers off each other's staging file.
-_TMP_PREFIX = "__aw_tmp_"
+TMP_PREFIX = "__aw_tmp_"
 
 
 class ZipWriteError(RuntimeError):
@@ -83,7 +84,7 @@ def fsync_path(path: Path | str) -> None:
 
 def staging_path(target: Path) -> Path:
     """The staging file :func:`atomic_zip` builds *target* on."""
-    return target.with_name(f"{_TMP_PREFIX}{target.name}.pid{os.getpid()}")
+    return target.with_name(f"{TMP_PREFIX}{target.name}.pid{os.getpid()}")
 
 
 def zip_members(path: Path | str) -> list[str]:

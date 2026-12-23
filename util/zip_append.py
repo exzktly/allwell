@@ -89,10 +89,12 @@ __all__ = [
     "RUN_JOURNAL_NAME",
     "AppendJournalError",
     "AppendRun",
+    "Pending",
     "Recovery",
     "Tail",
     "journal_path",
     "locate_tail",
+    "pending_addition",
     "pending_journals",
     "pending_refusal",
     "refuse_if_pending",
@@ -715,6 +717,47 @@ def _rollback(in_dir: Path) -> list[str]:
 
 
 # ── recovery ─────────────────────────────────────────────────────────────────
+@dataclass
+class Pending:
+    """What :func:`recover` would do in a folder, read without changing anything."""
+
+    #: Archives put back, by name, with how many members each had.
+    restores: dict[str, int] = field(default_factory=dict)
+    #: Archives the addition was making, which go.
+    removes: list[str] = field(default_factory=list)
+    #: Files such as the acquisition record that are put back, or removed if they were not there.
+    preserved: list[str] = field(default_factory=list)
+    #: The addition had been committed: only its notes go, and every archive stays as it is.
+    committed: bool = False
+    #: Why it would be left alone, or could not be read.
+    blocked: str = ""
+
+
+def pending_addition(in_dir: Path) -> Pending | None:
+    """What an undo would do in *in_dir*, or ``None`` when there is nothing to undo."""
+    in_dir = Path(in_dir)
+    if not pending_journals(in_dir):
+        return None
+    found, run = Pending(), in_dir / RUN_JOURNAL_NAME
+    found.committed = not run.exists()
+    try:
+        owners = [] if found.committed else [json.loads(run.read_text(encoding="utf-8"))]
+        for owner in owners:
+            found.preserved = sorted(Path(rel).name for rel in owner.get("preserved") or {})
+        for journal in sorted(in_dir.glob(f".*{JOURNAL_SUFFIX}")):
+            header, _tail = _read_journal(journal)
+            owners.append(header)
+            if header.get("kind") == _KIND_CREATED:
+                found.removes.append(_archive_for(journal).name)
+            else:
+                found.restores[_archive_for(journal).name] = int(header["members"])
+    except (AppendJournalError, OSError, ValueError, KeyError) as exc:
+        found.blocked = f"What the unfinished addition left in {in_dir} cannot be read: {exc}"
+        return found
+    found.blocked = next(filter(None, (_owner_blocks(owner, in_dir) for owner in owners)), "")
+    return found
+
+
 @dataclass
 class Recovery:
     """What :func:`recover` did. *blocked* is set, with the reason, when it left things alone."""

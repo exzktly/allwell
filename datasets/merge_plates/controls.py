@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from datasets.core.dataset_fields import is_dataset, is_free_destination
+from datasets.core.dataset_fields import is_free_destination, is_whole_dataset
 from datasets.merge_plates.merge_plates_compute import (
     destination_has_unrecognized_content,
     destination_is_complete_dataset,
@@ -85,10 +85,10 @@ def _origin_reason(store) -> str | None:
 
 DATASET1 = ControlSpec(
     id="merge_dataset1", kind=k.PATH, label="Dataset 1", place=k.card(CARD_FOLDERS), bind="merge.dataset1",
-    extra={"pick": folder_picker("Select dataset 1 folder"), "validator": is_dataset})
+    extra={"pick": folder_picker("Select dataset 1 folder"), "validator": is_whole_dataset})
 DATASET2 = ControlSpec(
     id="merge_dataset2", kind=k.PATH, label="Dataset 2", place=k.card(CARD_FOLDERS), bind="merge.dataset2",
-    extra={"pick": folder_picker("Select dataset 2 folder"), "validator": is_dataset})
+    extra={"pick": folder_picker("Select dataset 2 folder"), "validator": is_whole_dataset})
 DESTINATION = ControlSpec(
     id="merge_destination", kind=k.PATH, label="Destination", place=k.card(CARD_FOLDERS), bind="merge.destination",
     extra={"pick": folder_picker("Select destination folder"), "validator": is_destination})

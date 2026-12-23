@@ -10,6 +10,7 @@ from __future__ import annotations
 from review.domain.gating_state import CUT_SYMBOL, resolve_gate_key
 from review.domain.stats_compute import _thresh_on_col
 
+from ._cell_rules import asked
 from ._cutoffs import own_cutoff
 from .describe import _quality_filters
 
@@ -18,7 +19,8 @@ NONE_SAVED = "This dataset has no gates or cutoffs saved, so none were applied."
 
 def in_force(ctx, block: dict, channel: str) -> dict:
     """*block* is the gating the figure was drawn with, as ``build_gating_block`` spells it: the dataset's saved one, with
-    what a setting changed for this figure."""
+    what a setting or the request's own rules changed for this figure. Those rules are said as such, with what the dataset has
+    saved in their place."""
     # A block also says that no starting cutoff was used, which is no gate a dataset has.
     block = {key: value for key, value in block.items() if key != "starting_cutoffs"}
     floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
@@ -26,6 +28,7 @@ def in_force(ctx, block: dict, channel: str) -> dict:
     if cutoff is None:
         # One given for this figure is stated whatever its value; a dataset's file never holds the app's starting one.
         cutoff = (block.get("thresh_frac_on") or {}).get(resolve_gate_key(ctx.state.cell_gating, channel))
+    own = asked(ctx)
     said = [f"A cell counts only when its {ch} is {CUT_SYMBOL} {value:g}." for ch, value in sorted(floors.items())]
     if block.get("use_scatter_gates"):
         said.append(f"Only cells inside the scatter gates count: {_gates(block, 'scatter_gate_choices_gating')}.")
@@ -35,10 +38,15 @@ def in_force(ctx, block: dict, channel: str) -> dict:
         said.append(f"A cell is ON inside the scatter gates: {_gates(block, 'scatter_gate_choices_thresh')}.")
     elif cutoff is not None:
         said.append(f"A cell is ON when its {channel} is {CUT_SYMBOL} {cutoff:g}.")
+    elif own is not None:
+        said.append(f"No ON cutoff was applied for {channel}.")
     elif block:
         said.append(f"This dataset has no ON cutoff saved for {channel}, so none was applied.")
-    return {"saved": bool(block), "inclusion_floors": floors, "on_cutoff": cutoff,
-            "in_words": said or [NONE_SAVED], "other_exclusions": _quality_filters(ctx)}
+    out = {"saved": bool(block) if own is None else own.saved, "inclusion_floors": floors, "on_cutoff": cutoff,
+           "in_words": said or [NONE_SAVED], "other_exclusions": _quality_filters(ctx)}
+    if own is not None:
+        out["for_this_request"] = own.changes
+    return out
 
 
 def _gates(block: dict, choices: str) -> str:

@@ -103,6 +103,29 @@ def test_a_dataset_with_no_settings_can_be_put_back_to_none(opens, folder):
     assert "as they were before that change already" in refused(save, ctx, restore=first["before"])
 
 
+def test_the_quality_filters_and_the_pages_settings_are_saved_beside_each_other(opens, folder):
+    """They lie in one file and are saved by two requests: neither loses, or puts back, what the other wrote."""
+    from tests.test_agent_nanowells import draw
+
+    ctx = opens()
+    where = "save_cell_rules saves it, as the quality filters nanowell_focus and nanowell_focus_percent"
+    assert where in refused(save, ctx, {"rim_focus": False})
+    used = lambda **kw: draw(ctx, groups=[{"name": "One", "wells": ["A01"]}], metric="n", timepoint_h=24, **kw)["values"][0]["nanowells"]  # noqa: E731
+    focused = used()
+    page = save(ctx, {"cohort": True})
+    rules = answer(ctx, "save_cell_rules", cells={"quality": {"nanowell_focus": False}})
+    assert held(folder)["nanowell"]["cohort"] is True
+    unfocused = used()
+    assert unfocused > focused, "the figure counts by the filter now saved"
+    assert used(settings={"rim_focus": True}) == focused, "a figure's own setting goes before the dataset's"
+    second = save(ctx, {"moving": 3})
+    assert "Nanowell" not in second["changes"][0]["name"] and used() == unfocused
+    answer(ctx, "save_cell_rules", restore=rules["before"])
+    assert used() == focused and held(folder)["nanowell"]["moving"] == 3
+    save(ctx, restore=page["before"])
+    assert "nanowell" not in held(folder) and page_state(opens()).cohort is False
+
+
 def test_the_settings_of_each_picture_are_saved_by_its_kind(opens, folder):
     ctx = opens()
     save(ctx, {"layer_cells": True, "array_image": "tiles"}, kind="Nanowell array")

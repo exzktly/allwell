@@ -839,6 +839,8 @@ WALK_EXEMPT = {
     "analyze.tracking_controls": "the Analyze form's Track cells card, whose one spec built here is the Set up local "
                                  "tracking button; tests/test_tracking_local_card.py "
                                  "(test_the_setup_button_opens_the_dialog) presses it through the real AnalyzeTab",
+    "review.features.agent._settings_extra": "what a person sets with a gesture or a hand-built widget, described for an "
+                                             "agent and on no page; tests/test_agent_settings_app.py sets each",
     "review.features.heatmap.labels_view": "text specs generated per opening, one per row and column of the grid, on "
                                            "the Heat Map binder; tests/test_heatmap_labels_page.py presses the real "
                                            "Labels row and checks each field's value, rename, restore and rebuild",

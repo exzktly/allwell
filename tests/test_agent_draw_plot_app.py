@@ -364,7 +364,7 @@ def _refusals(ctx, ask, monkeypatch, before):
     from review.features.agent import draw
 
     real = draw._tab_block
-    monkeypatch.setattr(draw, "_tab_block", lambda plan, have: {**real(plan, have), "timepoint_selections": {"0": True}})
+    monkeypatch.setattr(draw, "_tab_block", lambda plan, have, **how: {**real(plan, have, **how), "timepoint_selections": {"0": True}})
     with pytest.raises(Refused, match="drew other timepoints: asked for 24 h, drew .*0 h"):
         ask("Bar Plots", groups=group, timepoints_h=[24.0])
     monkeypatch.setattr(draw, "_tab_block", real)

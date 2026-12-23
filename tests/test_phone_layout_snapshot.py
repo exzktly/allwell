@@ -74,6 +74,16 @@ def scenarios(qapp, phone_screen):
     from core.app_settings import app_settings
     from review.core import recent_datasets
     recent_datasets.store(app_settings(), [])
+    # An empty samples folder of its own, for the same reason: a test that prepared a sample into the app's own
+    # folder (tests/test_demo_handoff.py does) shows that card as ready, a line shorter than on a fresh install
+    # (the Sample Data page measured 1907 px after that file and 1922 px alone).
+    try:
+        from datasets.demo_data import controller as demo_controller
+    except ImportError:          # a build without the Datasets pane has no Sample Data page
+        demo_controller = None
+    else:
+        default_samples_root = demo_controller.default_samples_root
+        demo_controller.default_samples_root = lambda: SNAPSHOT_DATASET.parent / "samples"
     # The theme the app starts in, as ``allwell.main`` applies it (``tests/_page_render_case.start_window``
     # says why a window built without it shows the blue baseline). A theme bundle moves colours only today, so
     # the recorded geometry is the same in either palette; the theme is applied so that stops being an accident.
@@ -99,6 +109,8 @@ def scenarios(qapp, phone_screen):
         theme.apply_theme("blue")
         shutil.rmtree(SNAPSHOT_DATASET.parent, ignore_errors=True)
         win.close()
+        if demo_controller is not None:
+            demo_controller.default_samples_root = default_samples_root
 
 
 def test_the_snapshot_covers_every_mode_and_is_not_empty(scenarios):

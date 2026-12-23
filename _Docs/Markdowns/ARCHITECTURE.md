@@ -2622,6 +2622,8 @@ review/
 ├── features/                      ← one package per UI feature
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
+│   │                 field_image.py ← ``agent.field_image``: a field's image with its cells' outlines
+│   │                 _field_picture.py ← that picture's pixels (numpy and Pillow only)
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
@@ -2922,7 +2924,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `plate_map.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5292,6 +5294,41 @@ a record that was refused are deleted.
 `tests/test_agent_save_groups.py` holds the groups against a person's file; `test_agent_save_plot_app.py` (slow lane)
 replays every kind, gated and not, under a busy saved view; `test_agent_saves_app.py` (slow lane) goes through the worker,
 a second worker and the report, whose pictures are the saved ones byte for byte.
+
+#### A field's image for an agent (`features/agent/field_image.py`)
+
+`agent.field_image(ctx, FieldImage)` answers with a PNG of one field in one channel, the outlines of its cells over it,
+and `drawn`. It reads through the functions the Segmentation page draws with (`frame_load`, the renderer's
+`_decode_frame`, `volume_view.decode_mask`, `volume_mask`, `collect.review_build_exclusion_reasons`), into a file cache of
+the request's own, so the page's channel, plane and brightness window stay where they were. The slow test compares
+the picture with the page's own pixels.
+
+- **Which image.** The run's saved, corrected one, or the raw one where `stage` says so or none was saved, which a note
+  states. The page's third stage, flat-field corrected without background removal, is not offered: its estimate is made from
+  what the page has loaded. The window is the image's own lowest and highest value, as the page opens it, unless
+  `window_low` or `window_high` is given; `drawn.window` also holds the median and the 99.5th percentile, and a note says
+  so when a few bright pixels leave the rest dark.
+- **Which cells.** Red is a cell the dataset counts, turquoise one its own gates and quality filters leave out, yellow an
+  outline with no row in the table. `outlines.table` counts the measured cells, `outlines.drawn` those in the picture, and
+  the cells that only one of the table and the label map holds are named. An ON cutoff leaves no cell out, so it changes
+  nothing here. Saved corrections of a tracked dataset are applied to the label map, and a note says so.
+- **What is refused.** An unknown name, with those there are; a missing or damaged image or label map, with the file or
+  the folders searched; a label map of another size; a ratio or shape measurement, which has no image. A missing label map is
+  never answered with a bare picture: the refusal says to ask with `outlines=false`.
+- **Z stacks.** Without `plane` or `projection` the picture is the image as measured, or a whole volume's middle measured
+  plane. `plane` is the number the app shows, which in a cut file is the acquisition's. A plane that was not measured has
+  no outlines and says why; a projection, or a plane of a projected run, has dashed ones, as on the page. Outside a
+  whole-volume run both are read from the raw stack.
+- **Nanowell runs.** One tile, its cells as dots and its nanowells as rings. The stitched montage is not offered.
+- **Time.** `timepoint_h` is the time in the file's name, as for every agent question; `corrected_time` gives what the
+  app's figures print where the dataset corrects it.
+
+The picture is made at its final size (`_field_picture.py`). The gray image is averaged down, but an outline pixel is kept
+wherever one falls inside a picture pixel, so a one-pixel outline survives at any `max_px`. A small image is enlarged by a
+whole number.
+
+`tests/test_agent_field_image.py` holds each of these on `tests/fixtures/field_image_dataset.py`, whose wells, fields,
+times and channels all differ; `test_agent_field_image_app.py` (slow lane) goes through the worker, beside the page.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
@@ -19663,7 +19700,8 @@ draws a frame that has no label map rather than aborting: the image without outl
 Delete / Crop / Edit disabled with that reason (`review_image/renderer.set_cell_editing`). On a nanowell run the
 Nanowells feature's `segmentation.nanowell_overlay` service (`features/nanowell/overlay_compute.py`) adds each counted
 cell as a dot and each nanowell the tile owns as a one-pixel rim, placed by the grid record's tile placement over the
-pixel size; without the feature the line says the overlays are not in this build. Nothing draws a label map
+pixel size, and names the cell of each dot (`NanowellOverlay.cell_ids`), which the agent's field image needs to tell kept
+cells from excluded ones; without the feature the line says the overlays are not in this build. Nothing draws a label map
 synthesised from points — points look like points.
 
 **Removability.** Removing the Nanowells feature removes nanowell plotting with it: the services vanish with the

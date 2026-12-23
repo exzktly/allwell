@@ -839,15 +839,17 @@ def _why_undecodable(ctx, ref, z) -> str:
 
 def _decode_frame(ctx, ref, z) -> tuple:
     """``(array, "")`` for *ref* read at *z*, or ``(None, sentence)`` saying why it could not be: the door's swallowed
-    failure (a corrupt file) and the ones it raises (a missing codec, a plane the member does not have) all reach the
-    frame's status line."""
+    failure (a corrupt file) and the ones it raises (a missing codec, a plane the member does not have, a file cut short or
+    with no image in it) all reach the frame's status line."""
+    from tifffile import TiffFileError
+
     from pipeline.tiff_codecs import MissingCodecError
     from review.data.zip_members import ZReadError
 
     try:
         # ``z`` is ``None`` for the measured frame, which the door reads as page 0 (its default).
         arr = ctx.state.images.array(ref, greyscale=True, z=z)
-    except (ZReadError, MissingCodecError) as exc:
+    except (ZReadError, MissingCodecError, TiffFileError) as exc:
         return None, getattr(exc, "sentence", str(exc))
     if arr is None:
         return None, _why_undecodable(ctx, ref, z)

@@ -140,6 +140,13 @@ def test_every_figure_is_described_in_corrected_hours(tab, block, title, line):
     assert line in lines
 
 
+def test_a_numbered_timepoint_is_not_given_an_hour_it_never_claimed():
+    """``T1`` names a position. With no correction in force it stays ``T1``; an interval says what it stands for."""
+    block = {"rows": 1, "cols": 1, "cells": [[{"tp": "T1"}]]}
+    assert "Timepoints: T1" in _said("Image Table", block)[1]
+    assert "Timepoints: 4 h, filename value × 4" in _said("Image Table", block, time_scale=4.0)[1]
+
+
 def test_wells_groups_and_wells_shown_alone():
     assert D.samples_lines(_params(selections=[])) == ["Wells (3): A01, A02, B01"]
     assert D.samples_lines(_params(selections=[], active_solo_wells=["D04"])) == ["Wells (1): D04"]

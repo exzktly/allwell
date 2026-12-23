@@ -49,6 +49,7 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
         params["active_centre_tab"] = tab
 
     params.update(what_a_value_is(ctx, tab))
+    keep_the_grid(ctx, params, tab)
 
     # The bar / line / scatter plots are group-driven — their traces come from
     # the replicate-set *selections*, which ``view_state`` does NOT snapshot. Save
@@ -88,6 +89,14 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     # unchanged, so ``build_summary`` + older records still read cleanly).
     thresholds: dict[str, Any] = _safe(lambda: _capture_gating_block(ctx)) or {}
     return params, thresholds
+
+
+def keep_the_grid(ctx, params: dict, tab: str) -> None:
+    """Put the Heat Map's grid in its own block of *params* when it is the plot saved. A view's snapshot names the layout
+    alone, and the user goes on editing the one they have, so the plot would come back drawn on another grid."""
+    drawn = ctx.features.service("heatmap.drawn_grid")
+    if tab == "Heat Map" and drawn is not None:
+        params.setdefault("tabs", {}).setdefault(tab, {})["layout"] = drawn(ctx)
 
 
 def what_a_value_is(ctx, tab: str) -> dict:

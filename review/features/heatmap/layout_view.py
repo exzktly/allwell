@@ -378,7 +378,8 @@ def build_heatmap_layout_editor(ctx, band_parent: QWidget) -> QWidget:
 
 
 def grid_summary(ctx) -> str:
-    """``8 × 12`` — the grid's size, which the band's Layout row reads.
+    """``8 × 12`` — the grid's size, which the band's Layout row reads, with *restored* after it while the grid is one a
+    restored view brought.
 
     Read, never made (:func:`sidebar_layout_or_none`): the row re-reads this on every refresh of the band, including
     each time the inspector leaves a page, and a read through ``_ensure_sidebar_layout`` switched the page off the
@@ -386,7 +387,7 @@ def grid_summary(ctx) -> str:
     no grid to export."""
     layout = sidebar_layout_or_none(ctx)
     rows, cols = (layout.rows, layout.cols) if layout is not None else DEFAULT_GRID
-    return f"{rows} × {cols}"
+    return f"{rows} × {cols}{', restored' if ctx.state.heatmap.restored_layout is not None else ''}"
 
 
 def layout_panel_shown(ctx) -> bool:
@@ -623,17 +624,22 @@ DEFAULT_GRID = (8, 12)
 
 
 def sidebar_layout_or_none(ctx) -> HeatmapLayout | None:
-    """The ``Sidebar`` layout when it exists, else ``None``.
+    """The layout the editor works on when it exists, else ``None``: the grid a restored view brought while one is
+    drawn, so what is edited is what is on the figure, and otherwise the user's own, ``Sidebar``.
 
     Read, never made: :func:`_ensure_sidebar_layout` makes the layout it creates the *active* one, which is right for
     an edit and wrong for anything that only reads — a summary, a refresh, a check made when the page is shown — since
     those run on every refresh and would switch the page off the layout the user had chosen."""
+    if ctx.state.heatmap.restored_layout is not None:
+        return ctx.state.heatmap.restored_layout
     return next((lay for lay in (ctx.runtime.heatmap.layouts or []) if lay.name == SIDEBAR_LAYOUT_NAME), None)
 
 
 def _ensure_sidebar_layout(ctx) -> HeatmapLayout:
-    """Return (creating if needed) the single ``Sidebar`` layout, and make it the active one. For edits only; a read
-    goes through :func:`sidebar_layout_or_none`."""
+    """Return (creating if needed) the layout the editor works on (:func:`sidebar_layout_or_none`); a ``Sidebar`` it
+    creates becomes the active one. For edits only; a read goes through :func:`sidebar_layout_or_none`."""
+    if ctx.state.heatmap.restored_layout is not None:
+        return ctx.state.heatmap.restored_layout
     layouts: list[HeatmapLayout] = list(ctx.runtime.heatmap.layouts or [])
     for lay in layouts:
         if lay.name == SIDEBAR_LAYOUT_NAME:

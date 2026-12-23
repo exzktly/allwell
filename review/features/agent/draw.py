@@ -40,6 +40,7 @@ from ._settings import InForce
 from ._settings_pages import Page, page_for
 from .state import DrawnFigure
 
+_keep_the_grid = lazy("review.features.saved_plots.collect", "keep_the_grid")
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
 _store, _record = lazy_names("review.features.saved_plots.state", "get_store", "SavedPlot")
 _numeric_variables = lazy("review.features.response.controller", "numeric_variables")
@@ -231,19 +232,17 @@ def _made_up_record(ctx, plan: _Plan, block: dict, page: Page | None = None):
     """A saved plot of the request: as its named fields alone ask, or with *page* as the page's settings now are."""
     from review.persistence import view_state
 
-    kind, plot = plan.params.kind, ctx.state.plot
+    kind = plan.params.kind
     snap = copy.deepcopy(view_state.snapshot(ctx))
     snap.update(active_channel=plan.params.channel,
                 active_metric=METRIC if page is None else ctx.state.channel.active_metric, active_centre_tab=kind,
                 active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections),
                 # Not in a view's snapshot, and read by every plot.
-                observations="cells", pool_replicates=page is None or bool(plot.bar_pool_replicates),
-                err_kind=str(plot.bar_err_kind or "sem"))
+                observations="cells", pool_replicates=page is None or bool(ctx.state.plot.bar_pool_replicates))
     if KINDS[kind].one_timepoint:
         snap["focus_timepoint"] = plan.timepoints[0]
     snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {}, as_set=page is not None)}
-    if kind == "Heat Map":
-        snap["tabs"][kind]["aggregation"] = ctx.state.heatmap.aggregation       # not in the page's own block either
+    _keep_the_grid(ctx, snap, kind)
     # The gates are the dataset's, and the figure leaves the app's starting ON cutoff out; its record has to say so.
     return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap,
                    thresholds={**block, "starting_cutoffs": False}, panel_only=False)

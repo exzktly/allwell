@@ -28,7 +28,6 @@ class HeatmapState:
     ticks from the sample map wherever it describes a whole line.
     ``aggregation`` — how each well's cells are summarised into the number a
     grid cell shows (one of ``review.domain.heatmap_metrics.METRIC_OPTIONS``).
-    It is a session choice and is not part of a saved view.
     """
 
     scale_mode: str = "Auto"
@@ -51,6 +50,10 @@ class HeatmapState:
     # Was the loose ``app._active_heatmap_layout_name`` — a poor fit for the
     # ``_heatmap_`` runtime prefix, so it lives here as typed state (A8).
     active_layout_name: str | None = None
+    # The grid a restored view was drawn on, when it is not the user's own (a ``models.HeatmapLayout``). While it is set
+    # the page draws and edits this one, and the user's own grid keeps what it held (``controller.drop_restored_layout``
+    # goes back to it). Part of the view, not of the dataset's saved layouts.
+    restored_layout: Any | None = None
     # Fixed-scale colour limits + the selected colormap name. These were the
     # loose ``app._heatmap_vmin`` / ``_vmax`` / ``_cmap_name`` runtime stamps —
     # but they are *persisted* display settings (serialised per layout by

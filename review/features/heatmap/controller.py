@@ -176,9 +176,12 @@ def _contrast_ink(rgba: tuple[float, float, float, float]) -> str:
 def active_layout(ctx) -> HeatmapLayout:
     """Return the active layout, synthesizing the plate default when there is none or when it is the one named.
 
-    A saved view can name the plate default although no layout of that name is in the list: a figure drawn of the whole
-    plate, replayed on a dataset whose own layouts are others.
+    A restored view's own grid comes first (``HeatmapState.restored_layout``). A saved view can also name the plate
+    default although no layout of that name is in the list: a figure drawn of the whole plate, replayed on a dataset
+    whose own layouts are others.
     """
+    if ctx.state.heatmap.restored_layout is not None:
+        return ctx.state.heatmap.restored_layout
     layouts = list(ctx.runtime.heatmap.layouts or [])
     name = ctx.state.heatmap.active_layout_name
     if name:
@@ -188,6 +191,15 @@ def active_layout(ctx) -> HeatmapLayout:
     if layouts and name != PLATE_DEFAULT_NAME:
         return layouts[0]
     return make_plate_layout((ctx.state.dataset.well_paths or {}).keys())
+
+
+def drop_restored_layout(ctx) -> None:
+    """Draw the user's own grid again, after a restored view brought the one it was drawn on."""
+    from review.features.heatmap.layout_view import _persist_and_redraw, refresh_heatmap_layout_panel
+
+    ctx.state.heatmap.restored_layout = None
+    _persist_and_redraw(ctx)
+    refresh_heatmap_layout_panel(ctx)
 
 
 def heatmap_empty_reason(ctx) -> EmptyReason | None:

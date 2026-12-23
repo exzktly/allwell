@@ -42,6 +42,14 @@ def _dirty(form) -> None:
         form._track_on_cb.setChecked(True)
         form._track_drift_cb.setChecked(False)
         _pick(form._track_mode_combo, "greedy_nodiv")
+    form._schema_picker.setSeparator("-")
+    form._schema_picker.setSchema("well:channel:fov:timepoint")
+    if form._nanowell_cb.isEnabled():
+        form._nanowell_cb.setChecked(True)
+        form._nanowell_format_cb.setCurrentIndex(max(form._nanowell_format_cb.count() - 1, 0))
+    # Both run-time detection boxes ticked: either would replace the channels the preset names, or refuse the run.
+    form._auto_detect_cb.setChecked(True)
+    form._add_detected_channels_cb.setChecked(True)
     form._background_cb.setValue("robust_mesh")
     form._flatfield_cb.setValue("gaussian")
     form._set_fluor_rows(["x", "y"], smfish=["x"], phase="y")
@@ -49,6 +57,9 @@ def _dirty(form) -> None:
                                   "analyze.z_range": (1, 2), "analyze.z_step_um": "7",
                                   "analyze.pixel_size_um": "9"})
     _pick(form._seg_method_cb, "stardist_nuclei")
+    # Not dirtied, because the argv never carries them under a preset, so nothing left on the form can reach the run:
+    # ``z_plane_index`` (sent only when Measure on is one plane) and ``cytoplasm_token`` (sent only with StarDist's
+    # seeded watershed to the cell, ``build_pipeline_args``).  Every sample's preset is classical, at max or volume.
 
 
 #: Keys the argv spells by leaving the flag out when the value is the parser's default or blank.
@@ -98,6 +109,25 @@ def _tracking():
     return pytest.importorskip("analyze.tracking_section")
 
 
+@pytest.mark.parametrize("box", ["_auto_detect_cb", "_add_detected_channels_cb"])
+@pytest.mark.parametrize("sample_id", [sample.id for sample in CATALOGUE])
+def test_a_ticked_detection_box_does_not_replace_the_preset_s_channels(qtbot, monkeypatch, tmp_path, sample_id, box):
+    """A box left ticked from earlier work (choosing a queued job's output ticks *Detect schema & channels* by itself)
+    is unticked by the hand-off.  Measured before the fix on the real archives: CHO refused under either box ("No well
+    and channel pair was identified"; "No fluorescent channel was listed"), and a two-channel sample ran one channel alone, without
+    its Phase role under full detection."""
+    preset = entry(sample_id).preset
+    if preset["execution_options"]["track"]:
+        _tracking()
+    form = handed_off_form(qtbot, monkeypatch, _dataset(sample_id, tmp_path / sample_id), preset,
+                           before=lambda f: getattr(f, box).setChecked(True))
+    assert not form._auto_detect_cb.isChecked() and not form._add_detected_channels_cb.isChecked()
+    got = _parsed(app_argv(form, monkeypatch))
+    want = preset["execution_options"]
+    assert (got["filename_schema"], got["nuclear_token"], list(got["fluor_tokens"]), got["phase_token"] or "") == (
+        want["filename_schema"], want["nuclear_token"], want["fluor_tokens"], want["phase_token"])
+
+
 def test_every_sample_has_a_preset():
     assert [sample.id for sample in CATALOGUE if not sample.preset] == []
 
@@ -130,7 +160,7 @@ def test_the_cho_run_tracks_a_whole_volume(qtbot, monkeypatch, tmp_path):
     _tracking()
     form = handed_off_form(qtbot, monkeypatch, _dataset("cho", tmp_path / "cho"), entry("cho").preset)
     got = _parsed(app_argv(form, monkeypatch))
-    assert (got["z_handling"], got["z_volume_method"], got["expected_nucleus_um"]) == ("volume", "3d", 20.0)
+    assert (got["z_handling"], got["z_volume_method"], got["expected_nucleus_um"]) == ("volume", "3d", 10.0)
     assert (got["track"], got["track_model"], got["track_interval_min"]) == ("greedy", "ctc", 9.5)
 
 

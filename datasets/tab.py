@@ -33,6 +33,7 @@ from services.job_kinds import INPUT_TARGETS
 from widgets.rail_nav import RailNav
 from widgets.page_stack import NamedPageStack
 from datasets.concatenate.controller import ConcatenateController
+from datasets.demo_data.controller import DemoDataController
 from datasets.import_loose.controller import ImportLooseController
 from datasets.job_queue.controller import JobQueueController
 from datasets.job_queue.automation_view import QUEUE, RECIPES, AutomationPage
@@ -66,11 +67,28 @@ class _Feature:
     build: Callable[["DatasetsTab"], tuple[QWidget, Callable[[], None] | None]]
     # The job-queue kind this page runs, so an edit session can find the page
     # for a job without a second name -> kind map to keep in step. None for a
-    # page that is not a queueable tool (the Job Queue's own page).
+    # page that is not a queueable tool (Sample Data, and Automation, which
+    # holds the queue and is found by its builder, not by this field).
     kind: str | None = None
-    # The eyebrow the tool is listed under in the rail (ARCHITECTURE.md §8, *The pages*): Combine, Convert or
-    # Maintain. A new tool names its group; the rail draws a caption wherever the group changes.
+    # The eyebrow the tool is listed under in the rail (ARCHITECTURE.md §8, *The pages*): Get started, Combine,
+    # Convert or Maintain. A new tool names its group; the rail draws a caption wherever the group changes.
     group: str = ""
+
+
+def _build_demo_data(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | None]:
+    """Sample Data. Its converter is Zip Loose Folder's own, passed in here because a tool imports no other tool
+    (ARCHITECTURE §6b); a build without it shows the downloaded samples disabled with the reason. Analyze's answer to
+    "what stops tracking on this computer" is passed the same way, duck-typed, so a sample whose settings track
+    cells says so before it runs; ``None`` where Analyze or its Track cells section is absent."""
+    from datasets.import_loose.apply import convert_to_new_destination
+
+    tracking = getattr(tab._analyze_controller, "_local_tracking_problem", None)
+    controller = DemoDataController(
+        on_open_in_analyze=tab._open_in_analyze, on_open_in_review=tab._open_in_review,
+        converters={"loose": convert_to_new_destination},
+        tracking_problem=tracking if callable(tracking) else None)
+    tab._controllers["demo_data"] = controller
+    return controller.page, controller.shutdown
 
 
 def _build_concatenate(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | None]:
@@ -239,6 +257,7 @@ def _fill_from_queue(controller, kind: str, target: str, job_id: str, fill) -> N
 
 
 _FEATURES: tuple[_Feature, ...] = (
+    _Feature(name="Sample Data", icon="download", build=_build_demo_data, group="Get started"),
     _Feature(name="Concatenate Datasets", icon="copy", build=_build_concatenate,
              kind="concatenate", group="Combine"),
     _Feature(name="Merge Plates", icon="layout-grid", build=_build_merge_plates,
@@ -404,7 +423,8 @@ class DatasetsTab(QWidget):
         watching that very run; only the banner's own buttons, which the user
         pressed, take them back (:meth:`_return_from_analyze`)."""
         self._drop_session_banner()
-        queue_page = self._page_name_for(None)
+        # By its builder: Sample Data has no kind either, and comes first.
+        queue_page = next((feat.name for feat in _FEATURES if feat.build is _build_automation), None)
         if queue_page is not None:
             self._show_page(queue_page)
             automation = getattr(self, "_automation", None)

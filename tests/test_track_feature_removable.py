@@ -392,6 +392,8 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_demo_handoff.py": "reaches ``analyze.tracking_section`` in its one tracking test through "
+                                  "``pytest.importorskip``, which skips that test when the feature is absent",
     "tests/test_demo_public.py": "the tracked CHO sample's test reaches ``analyze.tracking_section`` through "
                                  "``pytest.importorskip``, which skips it when the feature is absent",
     "tests/test_demo_presets.py": "the tests of the tracked CHO preset reach ``analyze.tracking_section`` through "

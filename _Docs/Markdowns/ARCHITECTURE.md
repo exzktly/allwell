@@ -1933,9 +1933,10 @@ allwell/
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
-│   ├── demo_data/              ← sample datasets: the catalogue and terms, the offline synthetic
+│   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
 │   │                              plate, the CHO and BBBC050 conversions, and the check of a
-│   │                              run against a sample's answer key (Qt-free; §6b)
+│   │                              run against a sample's answer key (Qt-free), and the page,
+│   │                              its controller and its download worker (§6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
 │   ├── job_queue/              ← the queue the ten tools (and Analyze) submit runs to;
@@ -11050,8 +11051,10 @@ listed)`: the filenames are split with the schema and separator the run will use
 the result is the listed channels in their order, then whatever detection put in
 the list, then every other carried channel in first-seen order — compared
 case-insensitively because the pipeline writes each channel's columns under its
-lower-cased name, and never including the segmentation channel except under a
-label-free method. A listed channel the files lack is kept: the option only adds.
+lower-cased name, and never adding the segmentation channel except under a
+label-free method. A listed channel is kept, the segmentation channel among them
+when the form lists it for quantifying, and so is one the files lack: the option
+only adds.
 A schema with no `channel` field, or an input from which no channel can be read,
 raises `DetectionError` rather than running the listed channels as if the input
 had been checked, and the merged list is held against `channel_option_errors`.
@@ -22547,7 +22550,7 @@ page per feature. Features are declared in one local tuple (`_FEATURES`) — a
 `_Feature(name, icon, build, kind, group)` per entry — so adding a Datasets
 feature is a one-line change, without pulling in Review's well/selection-scoped
 `FeatureRegistry`/`ViewerContext` machinery. Each names the eyebrow it is listed
-under (`group`: Combine, Convert or Maintain), and the rail draws a caption
+under (`group`: Get started, Combine, Convert or Maintain), and the rail draws a caption
 (`RailNav.addCaption`) wherever the group changes. The rail's `currentChanged`
 drives `NamedPageStack.setCurrentByName`; the pages sit under no band, since a
 tool page carries its controls in cards and its actions in a foot row.
@@ -22618,7 +22621,8 @@ test suite's own generator, which does not ship. Its pipeline flags are the ones
 the app builds from the catalogue's synthetic preset.
 
 `check_compute.check_result(dataset_root, output_dir=None)` compares a run's
-per-cell CSVs (default `<root>/results`, where the Analyze hand-off writes; the
+per-cell CSVs (default `<root>/results`; the Sample Data page passes the folder an
+Analyze run of the sample writes, the input planner's `<root>/out`; the
 CSV prefix is the one `pipeline_info.json` says the run used) with the key and
 returns a `CheckReport(state, message, details, found, expected)`. A nucleus is
 found when one detection, used once, lies within the key's radius of its centre;
@@ -22646,7 +22650,7 @@ Datasets-to-Analyze hand-off restores onto the form, and states every setting
 that changes the answer, so earlier values on the form do not reach the run. All
 three use the classical segmenter. The synthetic one measures the maximum
 projection with no background, flat-field or top-hat correction. CHO's is a
-whole volume in 3-D with a 20 um nucleus diameter, tracked (`greedy`, the `ctc`
+whole volume in 3-D with a 10 um nucleus diameter, tracked (`greedy`, the `ctc`
 model, a 9.5 minute step); the Z step and pixel size come from the stamped
 record. It is refused on a computer that cannot track. BBBC050's is a whole
 volume in 3-D seeded by the `spacing` rule (one nucleus per distance maximum
@@ -22654,9 +22658,10 @@ within 8 um), not tracked: its frames are 500 minutes apart. Against the test
 set's instance labels at IoU above 0.5, summed over the four embryos, it finds
 8 of 8 nuclei at t001, 26 of 26 at t301 and 86 of 134 at t501 (8, 32 and 169
 objects); the default `h_maxima` rule finds 431 objects at t501.
-`expected_objects` records the objects per field at the first timepoint (CHO 10
-and 9, where the challenge annotates 10 and 4 nuclei and the other five of the
-second field touch the image edge; BBBC050 2 in each well's `f0`).
+`expected_objects` records the objects per field at the first timepoint (CHO 12
+and 9, where the challenge annotates 10 and 4 nuclei, all of them matched at IoU
+above 0.5, and the extras are pieces at the image edge; BBBC050 2 in each well's
+`f0`).
 `tests/test_demo_presets.py` drives each preset through the form and reads the
 argv back with the pipeline's parser; `tests/test_demo_public.py` (public-data
 lane) runs CHO and BBBC050 on the real archives, the second against its ground
@@ -22691,6 +22696,53 @@ the default schema (`PrepareError` otherwise).
 The record has no field for an interval between timepoints (only an absolute
 `started_at`), so CHO's stated 9.5 min time step and BBBC050's 500 min are not
 written.
+
+**The Sample Data page** (`datasets/demo_data/controller.py`, `view.py`,
+`worker.py`, `card_compute.py`) is the first rail page, under *Get started*. It
+has no `kind`: it is not queueable, so its worker starts outside
+`_start_worker` (an exemption in `tests/test_queue_adopts_a_page_run.py`), and
+it is one `_Feature` line (`_build_demo_data`) to remove. `tab.py` passes it the
+converter (`{"loose": convert_to_new_destination}`) and Analyze's `_local_tracking_problem`,
+duck-typed, so a sample whose preset ticks *Track cells* says before it runs
+that this computer cannot track (ruling S3); a missing converter shows that
+sample disabled with the reason. One card per catalogue entry
+(`view.SampleCard`): name and state chip, what it exercises, size with source
+and terms links, the terms and credit (shown, no tick), then one
+`OverflowRow` of actions — the main button, *Cancel* in its place while the
+sample's work runs, *Open in Review* once a run has results, *Delete* — and an
+inline delete confirmation in a second row. `card_compute.card_state` decides
+each card from the disk and the controller's memory, Qt-free and cheap enough
+for the UI thread: *working* (this sample's job runs), *ready* (`demo.json`
+exists; the prepare steps write it last), *failed* / *offline* (the last
+attempt's reason, kept for the session), *downloaded* (the archive is cached
+but not converted), or not downloaded / not made yet. One sample's work runs at
+a time; the other cards say so. `worker.SampleWorker` (a `QThread`) runs
+`util.public_data.fetch` into `<samples>/downloads` (`$ALLWELL_PUBLIC_DATA_DIR`
+when set) with progress and Qt's interruption flag as the cancel, then the
+prepare callable, and names how it ended: *offline* when the cause is a name
+that does not resolve or no route (read from the exception's cause, never its
+text), the host not answering, a damaged download, no space, the folder
+failing, the preparation refusing, or a cancel (a cancelled download keeps its
+`.part`, and the card shows that the next try resumes it, as a notice in no
+tone). Errors of this computer's own (the download folder, anything unexpected)
+are wrapped in a sentence that names the error. Before preparing, the worker
+clears a sample folder that has no `demo.json`: that is what a preparation
+the app was closed or killed in the middle of left behind, and the prepare
+steps would otherwise refuse it as a folder that already holds files. The samples live in `gui_state_dir()/"samples"/<id>`. The main
+button downloads and prepares, then hands over; once ready it hands over at
+once: `DatasetsTab._open_in_analyze(folder, preset, settings_source="the sample
+“<title>”")` with a copy of the entry's `preset`, or the folder alone (*Open in
+Analyze*) while the preset is `None`. Each time the page is shown it re-checks
+every ready sample's run off the UI thread (`core.worker_bridge.run_off_thread`)
+and shows the `CheckReport`'s message in its tone. Each check is keyed by the
+sample's generation, which a new preparation and a delete move on, so a check
+of the folder as it was is dropped when it lands; the controller's `_teardown`
+drops any that land after the app closes. *Delete* removes the
+sample's folder through `util.safe_delete.safe_rmtree` (inside the samples
+folder only) and the archive through `util.public_data.remove`, and is refused
+with the reason on the card while `pipeline.suspend.live_pipeline_pid` finds a
+pipeline writing into the sample's results folder: an Analyze run started from
+the hand-off is not this page's to stop.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own
@@ -23614,7 +23666,10 @@ sidecar (`tests/test_only_wells_handoff.py`).
 `settings_source` (`DatasetsTab._open_in_analyze` → `AllWellApp._open_dataset_in_analyze` →
 `_announce_analyze_handoff`), a phrase such as `the sample “CHO nuclei”`, and the message reads "settings filled
 from …" instead. With no settings applied it says they were not loaded, whatever source was named
-(`tests/test_handoff_settings_source.py`). The Z volume method and scale of an applied setting reach the form
+(`tests/test_handoff_settings_source.py`). Settings with a source also untick both run-time detection boxes (*Detect schema & channels at
+run time* and *Also add channels found in the input at run time*): those settings name the schema and every channel,
+and either box, left ticked from earlier work, would replace them when Run is pressed or refuse the run
+(`tests/test_demo_presets.py`). The Z volume method and scale of an applied setting reach the form
 only when the input folder's scan answers (`_z_reapply_restore`), so a reader of the form waits for it.
 
 **A remote run needs telling twice.** The flag on the remote command line is not
@@ -27991,7 +28046,7 @@ column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a 
   a caution as an attention notice; a foot card with the primary *Run pipeline* and the reason it cannot run yet.
   Beside it, the *Run* card — status, progress, stages, the plate and a sentence-case legend — whose progress stays
   on the card while its log waits behind *Show log* until a run starts.
-- *Datasets* lists its tools under three eyebrows, *Combine*, *Convert* and *Maintain*, each tool naming its group.
+- *Datasets* lists its tools under four eyebrows, *Get started*, *Combine*, *Convert* and *Maintain*, each tool naming its group.
   A tool page is a form page no wider than `Metrics.tool_page_w`: a title, a line or two of help (the rest behind *More about this page*), cards, and a foot row
   with the reason, *Add to queue* and the primary action (`datasets/core/tool_page.py`), and no band. The Job Queue's
   empty state is a heading, two lines and one *Add job*; *Stop* is shown only while a job runs.

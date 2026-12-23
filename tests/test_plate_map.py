@@ -100,6 +100,10 @@ def test_a_title_over_a_grid_may_be_the_plates_and_the_answer_names_the_variable
     named = read(path, rename=[("killing assay, plate 1", " Treatment ")])
     assert values(named) == {"Treatment": {"DMSO": "A01", "X": "A02"}} and named.sources[0].variable == "Treatment"
     assert not any("rename" in note for note in named.notes)
+    more = workbook(tmp_path / "more.xlsx", Clone=lambda ws: grid(ws, 1, None, {"A": ["a", "b"]}),
+                    Treatment=lambda ws: grid(ws, 1, "Killing assay, plate 1", {"A": ["DMSO", "X"]}))
+    assert any("rename" in note for note in read(more).notes)
+    assert not any("rename" in note for note in read(more, leave_out=["Killing assay, plate 1"]).notes)
     # The sheet and the title agree, or the sheet's name says nothing: there is nothing to ask.
     for sheet in ("Dose", "Plate 1"):
         same = workbook(tmp_path / f"{sheet}.xlsx", **{sheet: lambda ws: grid(ws, 1, "Dose (nM)", {"A": [1, 2]})})
@@ -108,7 +112,7 @@ def test_a_title_over_a_grid_may_be_the_plates_and_the_answer_names_the_variable
     # Nor when the corner names the values, the sheet holds two grids, or the "sheet" is a text file's name.
     def corner(ws):
         grid(ws, 1, None, {"A": [1, 2]})
-        put(ws, {"A1": "Dose"})
+        put(ws, {"A2": "Dose"})                                 # the cell left of the column numbers
 
     def two(ws):
         grid(ws, 1, "Dose", {"A": [1, 2]})

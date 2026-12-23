@@ -56,11 +56,10 @@ def save_groups(ctx, params: SaveGroups) -> dict:
         after = _restored(before, params)
     else:
         edit = _edited(ctx, params, before)
-        had = before.variables is not None
         after = SavedDefinitions(
             before.dataset, edit.groups if edit.groups or before.groups is not None else None,
             _current(before, edit.groups),
-            sv.to_block(edit.variables) if had or edit.variables.variables else None)
+            sv.to_block(edit.variables))
         if edit.variables == sv.from_block(before.variables):
             after = replace(after, variables=before.variables)
     try:

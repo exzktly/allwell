@@ -149,9 +149,9 @@ def test_a_nanowell_figure_is_named_by_its_view_and_its_own_metric(change, title
 
 
 def test_a_nanowell_fluorescence_metric_names_the_channel_it_followed():
-    title, _ = _said("Nanowells", {**NW, "view": "array", "metric": "total"})
+    title, _ = _said("Nanowells", {**NW, "view": "array", "metric": "signal"})
     assert "GFP" in title
-    title, _ = _said("Nanowells", {**NW, "view": "array", "metric": "total", "channel": "rfp"})
+    title, _ = _said("Nanowells", {**NW, "view": "array", "metric": "signal", "channel": "rfp"})
     assert "RFP" in title and "GFP" not in title
 
 
@@ -192,7 +192,7 @@ def test_what_a_person_or_an_agent_wrote_is_kept():
     assert _record(title="").title.startswith("Rare responders")
 
 
-@pytest.mark.parametrize("params", [{}, {"tabs": {"Nanowells": {"view": ["?"], "metric": {}}}}, {"tabs": {"Nanowells": 3}},
+@pytest.mark.parametrize("params", [{}, {"tabs": {"Nanowells": {"view": "distribution", "thresholds": "?"}}}, {"tabs": {"Nanowells": 3}},
                                     {"tabs": None}])
 def test_a_record_that_does_not_say_still_opens_under_its_tab(params):
     rec = _record(params=params)

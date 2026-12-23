@@ -257,7 +257,7 @@ def cutoff_lines(measures, thresholds: dict) -> list[str]:
             value = values.get(channel, values.get(channel.lower()))
             if value is not None:
                 lines.append(f"{bank.label}[{channel}]: {value:g}")
-    return lines
+    return list(dict.fromkeys(lines))         # two metrics of one channel share its cutoff
 
 
 def refreshed(tab: str, title: str, params: dict, thresholds: dict, summary: str) -> tuple[str, str]:

@@ -212,12 +212,20 @@ def test_a_fit_gets_a_row_in_the_columns_the_points_use(tmp_path):
 def test_the_figure_title_names_the_group_and_what_is_plotted():
     panel = _PanelStub()
     title = panel._figure_title(
-        BarGroup("Drug A"), _data(), channel="gfp",
-        metric_key="mean_intensity", metric_label="Mean Intensity",
+        BarGroup("Drug A"), _data(), channel="gfp", metric_label="Mean Intensity",
         draws_fraction=False, use_sem=True, variable_name="Dose",
         timepoints=[24.0])
     assert title == ("Drug A — GFP Mean Intensity (above threshold) ± SEM "
                      "— 24 h — vs Dose")
+
+
+def test_the_figure_title_says_above_threshold_only_when_a_cutoff_applies():
+    panel = _PanelStub()
+    panel._export_val_col_for = lambda _combo: "shape_area"
+    title = panel._figure_title(
+        BarGroup("Drug A"), _data(), channel="gfp", metric_label="Mean Intensity",
+        draws_fraction=False, use_sem=True, variable_name="Dose", timepoints=[24.0])
+    assert "above threshold" not in title and "± SEM" in title
 
 
 def test_the_fraction_title_is_the_fraction_not_the_property():
@@ -225,8 +233,7 @@ def test_the_fraction_title_is_the_fraction_not_the_property():
     figure must never do, and the title follows the same rule."""
     panel = _PanelStub()
     title = panel._figure_title(
-        BarGroup("Drug A"), _data(), channel="gfp",
-        metric_key="fraction_above_threshold", metric_label="Mean Intensity",
+        BarGroup("Drug A"), _data(), channel="gfp", metric_label="Mean Intensity",
         draws_fraction=True, use_sem=False, variable_name="Dose",
         timepoints=[24.0, 48.0])
     assert title == (
@@ -242,7 +249,7 @@ def test_the_rendered_figure_carries_that_title_and_its_y_label():
     panel = _PanelStub()
     fig = panel._render_group_figure(
         BarGroup("Drug A"), _data(), {},
-        channel="gfp", metric_key="mean_intensity",
+        channel="gfp",
         metric_label="Mean Intensity", draws_fraction=False, use_sem=True,
         variable_name="Dose", timepoints=[24.0], log_x=False)
     ax = fig.axes[0]
@@ -263,8 +270,7 @@ def test_the_y_label_says_when_the_curves_are_normalised():
     data = _data()
     data.normalised = "÷ control"
     fig = panel._render_group_figure(
-        BarGroup("Drug A"), data, {}, channel="gfp",
-        metric_key="mean_intensity", metric_label="Mean Intensity",
+        BarGroup("Drug A"), data, {}, channel="gfp", metric_label="Mean Intensity",
         draws_fraction=False, use_sem=True, variable_name="Dose",
         timepoints=[24.0], log_x=False)
     assert fig.axes[0].get_ylabel() == "GFP mean intensity ÷ control"
@@ -275,8 +281,7 @@ def test_the_fraction_y_label_is_not_the_channel_s_property():
     data = _data()
     data.y_metric = Y_FRACTION
     fig = panel._render_group_figure(
-        BarGroup("Drug A"), data, {}, channel="gfp",
-        metric_key="fraction_above_threshold", metric_label="Mean Intensity",
+        BarGroup("Drug A"), data, {}, channel="gfp", metric_label="Mean Intensity",
         draws_fraction=True, use_sem=True, variable_name="Dose",
         timepoints=[24.0], log_x=False)
     assert fig.axes[0].get_ylabel() == "GFP fraction above threshold"

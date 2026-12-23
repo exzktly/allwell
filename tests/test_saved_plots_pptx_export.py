@@ -1770,6 +1770,7 @@ def test_a_bold_label_whose_weight_is_a_number_keeps_its_size():
     from matplotlib.figure import Figure
 
     fig = Figure(figsize=(4, 3))
+    fig.add_subplot().set_axis_off()
     fig.text(0.1, 0.8, "numbered", fontsize=10, fontweight=700)
     fig.text(0.1, 0.5, "named", fontsize=7.5, fontweight="bold")
     fig.text(0.1, 0.2, "plain", fontsize=9)

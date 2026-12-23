@@ -94,7 +94,7 @@ def test_the_statistics_report():
 
 
 def test_the_exported_cells_csv(bar_ctx):  # noqa: F811
-    from review.domain.cell_scope_compute import CellScope
+    from review.features.export.cell_scope_compute import CellScope
     from review.features.export.service import _scope_block
 
     needed = {f.name: None for f in dataclasses.fields(CellScope)

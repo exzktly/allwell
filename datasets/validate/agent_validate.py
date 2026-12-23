@@ -201,7 +201,7 @@ def validate(request: ValidateDataset) -> dict:
     severities = {name: sum(f.severity == name for f in report.findings) for name in _SEVERITIES}
     return {
         "dataset": str(report.root), "verdict": verdict, "says": says,
-        "expected": sum(w.intent for w in report.wells), "measured": sum(_measured(w) for w in report.wells if w.intent),
+        "expected": sum(w.intent for w in report.wells), "measured": sum(map(_measured, report.wells)),
         "counted_in": "fields at timepoints (a nanowell plate: timepoints of a well)",
         "wells": _wells(report),
         "findings_by_severity": severities,

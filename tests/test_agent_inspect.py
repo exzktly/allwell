@@ -87,6 +87,9 @@ def test_an_even_plate_is_told_by_its_names_as_a_run_is_planned_from_them(plate)
     assert got["pixel_size"]["pixel_size_um"] is None and "no acquisition record" in got["pixel_size"]["says"]
     assert got["results"]["exist"] is False
     assert (got["way_on"]["tool"], got["way_on"]["path"]) == ("plan_run", str(plate))
+    inside = _ask(plate / "in")
+    where = {"path": "", "way_on": "", "holds": ""}
+    assert inside | where == got | where
     found = R.plan(P.PlanRun(path=str(plate), settings=P.RunSettings(plate="ordinary")))["found"]
     assert found == {"wells": got["wells"]["names"], "fields_per_well": dict.fromkeys(WELLS, 2),
                      "timepoints": got["timepoints"]["names"], "channels": got["channels"],
@@ -107,7 +110,7 @@ def test_each_oddity_is_named_with_its_own_wells(plate):
     _archive(raw / "A02.zip", _names("A02", channels=("PHASE",)))
     _archive(raw / "A03.zip", _names("A03", times=("0h",)))
     _archive(raw / "B01.zip", _names("B01", fields=("f1", "f2", "f3"))[:-1])
-    _archive(raw / "B02.zip", [*_names("B02"), "holiday.tif", "exp_GFP_Z99_f1_0h.tif", "exp_GFP_A01_f1_0h.tif"])
+    _archive(raw / "B02.zip", [*_names("B02"), "holiday.tif", "exp_RFP_Z99_f1_0h.tif", "exp_GFP_B02_f1_0h_copy.tif", "exp_GFP_A01_f1_0h.tif"])
     (raw / "B03.zip").write_bytes(b"half a file")
     _archive(raw / "B04.zip", [])
     got = _ask(plate)
@@ -125,8 +128,8 @@ def test_each_oddity_is_named_with_its_own_wells(plate):
          "wells": {"count": 1, "names": ["B01"]}},
         {"what": "single images missing: the well has the field, the timepoint and the channel, and not together",
          "images": 1, "wells": {"count": 1, "names": ["B01"]}, "examples": ["B01: f3 24h GFP"]},
-        {"what": "names that do not fit the layout, or whose well is not one of a plate", "images": 2,
-         "examples": ["B02.zip/holiday", "B02.zip/exp_GFP_Z99_f1_0h"]},
+        {"what": "names that do not fit the layout, or whose well is not one of a plate", "images": 3,
+         "examples": ["B02.zip/holiday", "B02.zip/exp_RFP_Z99_f1_0h", "B02.zip/exp_GFP_B02_f1_0h_copy"]},
         {"what": "images named for another well than the archive they are in", "images": 1,
          "examples": ["B02.zip/exp_GFP_A01_f1_0h"]}]
 
@@ -186,6 +189,7 @@ def test_the_pixel_size_is_the_records(plate):
 def test_a_record_that_disagrees_with_the_archives_is_said(plate):
     _record(plate)
     (plate / "in" / "B01.zip").unlink()
+    assert _ask(plate)["can_be_analysed"] is True
     got = _odd(_ask(plate))["the acquisition record and the archives disagree"]
     assert got["count"] == 5 and "absent well archive B01" in got["examples"][0]
 
@@ -209,7 +213,7 @@ def test_whether_it_is_a_nanowell_plate_is_told_as_far_as_it_is_known(plate, tmp
         _archive(tmp_path / "stain" / "in" / f"{well}.zip", _names(well, channels=("DAPI", "GFP")))
     assert _ask(tmp_path / "stain")["nanowell_plate"]["answer"] == "unlikely"
     monkeypatch.setattr("analyze.nanowell_hook.nanowells_in_build", lambda: False)
-    assert _ask(plate)["nanowell_plate"]["tile_positions_recorded"] is None
+    assert _ask(plate)["nanowell_plate"]["tile_positions_recorded"] is None and not I.tiles_need_describing(plate)
 
 
 def test_results_beside_the_images_are_named_by_well(plate):
@@ -236,6 +240,7 @@ def test_a_folder_of_czi_files_is_pointed_to_the_conversion(tmp_path):
     got = _ask(tmp_path / "czi")
     assert got["is"] == "Zeiss CZI files" and got["can_be_analysed"] is False and got["holds"]["files"] == {".czi": 2}
     assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path / "czi"))
+    assert "wells" not in got and "results" not in got, "none are known, which is not none"
     one = _ask(tmp_path / "czi" / "one.czi")
     assert one["way_on"]["source"].endswith("one.czi") and one["holds"]["files"] == {".czi": 1}
 
@@ -269,6 +274,7 @@ def test_planes_kept_as_files_are_told_as_that(tmp_path):
     got = _ask(tmp_path)
     assert got["is"].endswith("with every Z plane as a file of its own") and not got["can_be_analysed"]
     assert got["wells"]["names"] == list(WELLS) and got["way_on"]["tool"] is None
+    assert _ask(tmp_path / "in")["dataset"] == got["dataset"] == {"input": str(tmp_path / "in"), "output": str(tmp_path / "out")}
 
 
 def test_names_no_layout_can_be_read_from_still_give_the_wells(tmp_path):
@@ -277,7 +283,7 @@ def test_names_no_layout_can_be_read_from_still_give_the_wells(tmp_path):
     got = _ask(tmp_path)
     assert got["names"] is None and not got["can_be_analysed"] and "layout" in got["problem"]
     assert (got["wells"]["names"], got["images"]) == (["A01", "A02"], 4)
-    assert got["nanowell_plate"] is None and got["nothing_irregular"] is False
+    assert got["nanowell_plate"] is None and got["nothing_irregular"] is False and got["irregular"] == []
 
 
 def test_an_unfinished_addition_stops_a_run_and_is_said(plate):
@@ -296,6 +302,8 @@ def test_a_folder_with_nothing_to_analyse_says_what_it_holds(tmp_path, make, kin
     make(tmp_path)
     got = _ask(tmp_path)
     assert got["is"] == kind and not got["can_be_analysed"] and got["problem"] and got["wells"]["count"] == 0
+    if (tmp_path / "in").is_dir():
+        assert _ask(tmp_path / "in")["dataset"] == got["dataset"] == {"input": str(tmp_path / "in"), "output": str(tmp_path / "out")}
     assert got["holds"]["folders"]["count"] == 1 and got["nothing_irregular"] is False
 
 

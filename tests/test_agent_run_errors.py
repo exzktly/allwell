@@ -149,6 +149,17 @@ def test_one_cause_in_many_wells_is_one_entry_and_two_causes_are_two(plate):
     assert got["left_out"] == {"causes": 0, "records": 0}
 
 
+@pytest.mark.parametrize("words", [
+    "cannot open store/{colour}.tif: gone", "'{colour}.zip' is not an archive", "well {well} has no image", "nothing in {image}"])
+def test_what_names_the_well_or_its_file_does_not_make_another_cause(plate, words):
+    plate.check()
+    for well, colour in (("A01", "blue"), ("B02", "green")):
+        image = f"{colour}_NIR_{well}_1_T01"
+        plate.fails(well, OSError(words.format(well=well, colour=colour, image=image)), at=-0.8, image=image)
+    (entry,) = _ask(plate.root)["errors"]
+    assert entry["wells"]["names"] == ["A01", "B02"] and entry["other_wordings"]["count"] == 1
+
+
 def test_the_same_words_from_another_place_or_type_are_another_cause(plate):
     plate.check()
 
@@ -191,7 +202,7 @@ def test_results_older_than_the_record_are_not_called_written_since(plate):
 
 
 def test_a_record_put_away_when_its_well_was_measured_is_resolved(plate):
-    plate.check()
+    plate.check(wells={"A01": {"health": "partial"}})
     path = plate.fails("A01", OSError("disk full"), at=-0.8)
     away = path.parent / records.SUPERSEDED_DIRNAME
     away.mkdir()
@@ -199,6 +210,8 @@ def test_a_record_put_away_when_its_well_was_measured_is_resolved(plate):
     got = _ask(plate.root)
     assert [e["belongs_to"] for e in got["errors"]] == ["resolved"] and "superseded" in got["errors"][0]["file"]
     assert got["errors_folder"]["state"] == "holds records"
+    # What it says is over, so it is no explanation of the well being short now.
+    assert got["wells_not_whole"]["wells"][0]["has_an_error_record"] is False
 
 
 def test_a_host_whose_clock_is_behind_does_not_split_a_run(plate):
@@ -226,6 +239,15 @@ def test_a_record_without_a_time_of_its_own_goes_by_the_file(plate):
     os.utime(path, (plate.now - 50 * HOUR,) * 2)
     got = _ask(plate.root)["errors"][0]
     assert got["belongs_to"] == "an earlier run" and got["written"]["first"] == utc_iso(plate.now - 50 * HOUR)
+
+
+def test_a_record_that_names_no_run_goes_by_its_time(plate):
+    plate.check()
+    for well, at in (("A01", -0.8), ("A02", -50)):
+        path = plate.fails(well, OSError("disk full"), at=at)
+        path.write_text("".join(line for line in path.read_text().splitlines(True) if not line.startswith("Run:")))
+    assert [(e["belongs_to"], e["wells"]["names"]) for e in _ask(plate.root)["errors"]] == [
+        ("the latest run", ["A01"]), ("an earlier run", ["A02"])]
 
 
 def test_what_a_download_lost_is_not_a_runs_failure(plate):
@@ -305,6 +327,7 @@ def test_where_no_run_left_a_start_the_records_are_not_placed(plate):
     got = _ask(plate.root)
     assert [(e["belongs_to"], e["wells"]["names"]) for e in got["errors"]] == [("not known", ["A01"]), ("resolved", ["A02"])]
     assert got["latest_run"]["started_at"] is None and got["wells_not_whole"]["checked_by"] == "Validate"
+    assert got["latest_run"]["known_from"].startswith("nothing")
 
 
 @pytest.mark.parametrize("more, says", [({"ended_early": True}, "before it reached its end"),
@@ -478,6 +501,6 @@ def test_why_a_well_was_given_up_is_quoted_from_the_runs_report(plate):
 
 def test_an_image_whose_name_does_not_fit_the_layout_is_named(plate):
     plate.check()
-    plate.fails("A01", OSError("x"), at=-0.8, image="odd")
+    plate.fails("A01", OSError("x"), at=-0.8, image="exp_NIR_A01_2")
     assert _ask(plate.root)["errors"][0]["fields"]["examples"] == [
-        {"well": "A01", "field": None, "timepoint": None, "image": "odd"}]
+        {"well": "A01", "field": None, "timepoint": None, "image": "exp_NIR_A01_2"}]

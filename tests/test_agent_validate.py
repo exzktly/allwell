@@ -14,6 +14,7 @@ import pytest
 from agent import protocol as P
 from datasets.validate import agent_validate as V
 from datasets.validate.validate_compute import DatasetReport, Finding, build_report
+from pipeline.done_groups import DONE_FORMAT, done_record_path
 from tests._repo_scan import REPO_ROOT, parse_source
 from tests.fixtures.dataset_builder import build_dataset
 
@@ -97,6 +98,16 @@ def test_a_well_the_run_found_empty_is_measured(plate):
     assert got["wells"]["others"][0]["no_cells_anywhere"] is True and "no_csv_zero_cells" in _kinds(got)
 
 
+def test_only_the_fields_found_empty_count_when_the_table_is_gone(plate):
+    (plate / "out" / "measurements_A01.csv").unlink()
+    every = [["F001", t] for t in ("0h", "24h", "48h")]
+    path = done_record_path(plate / "out", "A01")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"well": "A01", "format": DONE_FORMAT, "digest": "", "groups": every, "no_cells": every[1:]}))
+    got = _ask(plate)
+    assert (got["verdict"], got["measured"]) == ("incomplete", 8)
+
+
 def test_a_well_without_its_images_cannot_be_judged(plate):
     _only_table(plate, "B02")
     got = _ask(plate)
@@ -157,12 +168,12 @@ def test_a_finding_for_every_row_is_one_entry_with_its_wells(plate):
 def test_errors_come_first_and_a_well_named_only_in_the_text_is_found():
     got = V._grouped([Finding("info", "tracks_ok", "a1: tracks present"), Finding("warning", "nanowell_scheme", "x"),
                       Finding("error", "nanowell_scheme", "B02: scheme"), Finding("error", "nanowell_scheme", "Z99: scheme"),
-                      Finding("error", "acquisition_mismatch", "w" * 900 + "\n"),
+                      Finding("error", "acquisition_mismatch", "w\n" + "w" * 899),
                       Finding("info", "something_new", "Well: odd")])
     assert [(f["severity"], f["kind"], f["wells"]["names"]) for f in got] == [
         ("error", "nanowell_scheme", ["B02"]), ("error", "acquisition_mismatch", []), ("warning", "nanowell_scheme", []),
         ("info", "tracks_ok", ["A01"]), ("info", "something_new", [])]
-    assert got[1]["says"][0] == "w" * V.EXAMPLE_CHARS + " [... 401 more characters]"
+    assert got[1]["says"][0] == "w " + "w" * (V.EXAMPLE_CHARS - 2) + " [... 401 more characters]"
     assert "no advice" in got[-1]["what_to_do"]
 
 

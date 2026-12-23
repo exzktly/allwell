@@ -203,7 +203,7 @@ def _last_run(check: dict, journal: RunJournal | None) -> _LastRun:
 def _belonging(out: Path, last: _LastRun, check: dict) -> tuple[list[tuple[ErrorRecord, str]], list[str]]:
     """Every record with the run it belongs to, and the files that could not be read as one."""
     folder = errors_dir(out)
-    standing = [r for r in standing_records(out) if not r.path.name.startswith(".")]
+    standing = standing_records(out)
     stands = {r.path for r in current_records(out, whole_since=whole_since(check))}
     archive = sorted(p for p in (folder / SUPERSEDED_DIRNAME).glob("*.txt") if not p.name.startswith("."))
     archived = [r for r in map(read_record, archive) if r is not None]
@@ -331,8 +331,6 @@ def _folder_says(out: Path, records: int, unread: int) -> tuple[str, str]:
         return "none", ("There is no errors folder. All-Well makes it when something first fails, so nothing was recorded as "
                         "failing here. That alone does not show that every well was measured: see wells_not_whole, or use "
                         "validate_dataset.")
-    if not folder.is_dir():
-        return "unreadable", "errors is there and is not a folder, so nothing could be read from it."
     try:
         next(folder.iterdir(), None)
     except OSError as exc:

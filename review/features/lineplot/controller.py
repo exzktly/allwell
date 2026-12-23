@@ -321,7 +321,7 @@ def collect_line_series(
     )
     hidden_members = denoms.hidden_members
     _norm_kw = dict(fc=fc, n_per_fov=fc_n_per_fov, baseline_tp=fc_baseline_tp,
-                    op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, miss_sink=miss_sink)
+                    op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, order=_fc.parse_fc_order(ctx), miss_sink=miss_sink)
 
     series_out: list[LineSeries] = []
 

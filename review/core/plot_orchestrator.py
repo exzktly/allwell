@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from review.core.ui_helpers import refresh_plot_empty_states
 from review.core.plot_style import apply_ax_style, apply_export_style_to_current
 from ui import theme
-from core.safe import swallowed
+from core.safe import swallow
 from widgets.rc_lock import rc_overrides
 
 
@@ -253,14 +253,16 @@ def redraw_app(ctx) -> None:
         ctx.widgets.get_or_none("_line_canvas"),
     )
 
-    # Keep the Export Configurator's line-order lists in sync with the
-    # current selection / replicate sets when the sidebar is open.
-    for sb in (ctx.widgets.get_or_none("_export_style_sidebars") or {}).values():
-        try:
-            if getattr(sb, "_is_line_fig", lambda: False)():
-                sb._refresh_line_order_lists()
-        except Exception:
-            swallowed()  # was: pass (silent except)
+    refresh_order_lists(ctx, ctx.widgets.get_or_none("_line_fig"))
+
+
+def refresh_order_lists(ctx, fig) -> None:
+    """Bring the draw-order list of *fig*'s Appearance panel up to date with the selection, the replicate sets and the
+    order the figure was just drawn in, when it has a panel."""
+    for sidebar in (ctx.widgets.get_or_none("_export_style_sidebars") or {}).values():
+        with swallow("refresh a draw-order list"):
+            if getattr(sidebar, "_fig", None) is fig:
+                sidebar._refresh_line_order_lists()
 
 
 

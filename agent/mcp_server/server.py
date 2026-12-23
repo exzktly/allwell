@@ -13,7 +13,7 @@ from __future__ import annotations
 import inspect
 import json
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
@@ -238,6 +238,31 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px)
+
+    @tool
+    async def read_plate_map(
+        path: Annotated[str, Field(description="The absolute path of the plate map file: an Excel workbook (.xlsx), or "
+                                               "comma-, tab- or semicolon-delimited text.")],
+        sheet: Annotated[str | None, Field(description="Read only this sheet of a workbook, which may be a hidden one. "
+                                                       "Leave out to read every visible sheet.")] = None,
+        leave_out: Annotated[list[str], Field(description="Variables to ignore, by the names an earlier answer gave: those "
+                                                          "that only label the wells, such as a replicate number or a "
+                                                          "sample name, and would put every well in a group of its "
+                                                          "own.")] = [],
+        decimal_mark: Annotated[Literal[".", ","] | None, Field(
+            description="What the person said a comma in a number such as 1,000 is: \",\" for the decimal mark, \".\" for "
+                        "a separator of thousands. Only when an earlier call asked for it.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Read a plate map file: what each well was given, and the replicate groups that would follow. Saves nothing.
+
+        Works before a dataset is open. With one open, the answer also lists the wells only the map or only the dataset
+        has. "proposal" holds the variables and groups; "group_sizes" how many wells each group has. Show the person the
+        proposal, "notes" and "not_used" before relying on it: every cell that was not understood is listed with the
+        reason. A null value was not stated, or could not be read where "wells_left_out_of_groups" says so; it is never
+        zero. "likely_controls" is a guess from the names, so ask which group is the control. A refusal names the cells in
+        question: ask the person rather than choose.
+        """
+        return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark))
 
     return tools
 

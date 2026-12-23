@@ -128,6 +128,45 @@ class FieldImage:
 
 
 @dataclass(frozen=True)
+class ReadPlateMap:
+    """A plate map file to understand, with a dataset open or without.
+
+    The last two answer a question an earlier reading came back with: ``leave_out`` names variables that only label the
+    wells, and ``decimal_mark`` says what the comma in ``1,000`` is.
+    """
+
+    path: str
+    sheet: str | None = None
+    leave_out: list[str] = field(default_factory=list)
+    decimal_mark: Literal[".", ","] | None = None
+
+
+@dataclass(frozen=True)
+class PlateMapValue:
+    """One value and its wells. *label* is without the variable's unit; *number* is null for a name, such as DMSO."""
+
+    label: str
+    number: float | None
+    wells: list[str]
+
+
+@dataclass(frozen=True)
+class PlateMapVariable:
+    name: str
+    kind: Literal["number", "text"]
+    unit: str
+    values: list[PlateMapValue]
+
+
+@dataclass(frozen=True)
+class PlateMapProposal:
+    """The variables and groups a plate map would make: ``read_plate_map``'s ``proposal``, readable by :func:`read_params`."""
+
+    variables: list[PlateMapVariable]
+    groups: list[Group]
+
+
+@dataclass(frozen=True)
 class Shutdown:
     pass
 
@@ -142,6 +181,7 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
+    "read_plate_map": ReadPlateMap,
     "shutdown": Shutdown,
 }
 

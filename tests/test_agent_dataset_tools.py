@@ -7,35 +7,43 @@ later fails here until somebody decides.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
+from pathlib import Path
 
 import pytest
 
 from agent import protocol as P
+from datasets import agent_change
 from datasets import agent_conversion as C
+from datasets.concatenate import controls as concatenate_controls
 from datasets.czi_import import czi_import_compute
 from datasets.czi_import.controls import build_specs as czi_specs
 from datasets.import_loose.controls import build_specs as loose_specs
+from datasets.merge_plates import controls as merge_controls
 from datasets.nd2_import import nd2_import_compute
 from datasets.nd2_import.controls import build_specs as nd2_specs
 from datasets.ome_import import ome_import_compute
 from datasets.ome_import.controls import build_specs as ome_specs
+from datasets.subset import controls as subset_controls
 from datasets.tab import _FEATURES
+from datasets.validate import controls as validate_controls
+from tests._repo_scan import parse_source
 
 #: The converter of ``plan_conversion`` / ``start_conversion`` that is each tool, or the request that is.
 OFFERED = {"czi_import": "czi", "nd2_import": "nd2", "ome_import": "ome_tiff", "import_loose": "loose_images",
-           "validate": "validate_dataset"}
+           "validate": "validate_dataset", "concatenate": "plan_concatenate", "subset": "plan_subset",
+           "merge_plates": "plan_merge_plates"}
 #: Tools an agent cannot use, and why. The first word of each reason is the tracker's row that would offer it.
 NOT_OFFERED = {
-    "concatenate": "AG30: writes a dataset out of others, and no request plans it yet.",
-    "subset": "AG30: Subset / Split writes a dataset out of another, and no request plans it yet.",
-    "merge_plates": "AG30: writes a dataset out of several, and no request plans it yet.",
     "watch_folder": "AG31: starts work by itself while nobody is there to approve it, which needs a decision of its own.",
     "Automation": "AG31: the job queue, the recipes and the runs, which hold work of every other tool.",
 }
 #: What a tool that is offered can do and an agent cannot ask for.
 PARTS_NOT_OFFERED = {
-    "validate": "AG30: Repair, which changes the dataset it is given.",
+    "validate": "R9: removing the unfinished files a killed process left in the folder of raw images. The plan names them.",
+    "concatenate": "R9: adding to dataset 1 in place and undoing that, which change raw archives. Refused by name.",
+    "subset": "R9: cutting the dataset in place, which deletes images from its raw archives. Refused by name.",
     "import_loose": "R9: grouping the images in place, which deletes the originals. The plan says so (not_offered).",
 }
 
@@ -66,6 +74,9 @@ def test_the_guard_sees_a_tool_that_was_added():
 def test_what_is_said_to_be_offered_is():
     requests = {how for how in OFFERED.values() if how not in C.CONVERTERS}
     assert set(C.CONVERTERS) == set(OFFERED.values()) - requests and requests <= set(P.METHODS)
+    # Each planner of a new dataset is one that start_dataset_change can start; the fourth is Validate's other half.
+    assert {c.PLAN_METHOD for c in agent_change.CHANGES.values()} == {
+        how for how in requests if how.startswith("plan_")} | {"plan_repair"}
 
 
 @pytest.mark.parametrize("kind, compute", [("czi", czi_import_compute), ("nd2", nd2_import_compute),
@@ -107,3 +118,45 @@ def test_every_control_of_a_converters_page_is_a_field_of_the_request(kind, spec
     assert names <= set(FIELDS), "Make it a field of the request, or say here why it is none."
     fields = {FIELDS[name] for name in names} - {None}
     assert fields - {"source", "destination"} <= C.CONVERTERS[kind].SETTINGS and {"source", "destination"} <= fields
+
+
+#: What each control of the other pages is in that tool's plan request. ``None`` is a control that is no setting: opening the
+#: result, which the job's answer says how to do, and what PARTS_NOT_OFFERED and the plan's own not_offered have reasons for.
+CHANGE_FIELDS = {
+    "concat_dataset1": "dataset1", "concat_dataset2": "dataset2", "concat_destination": "destination", "concat_gap": "gap",
+    "concat_undo_append": None, "concat_open": None,
+    "subset_source": "source", "subset_schema": "filename_schema", "subset_separator": "filename_separator",
+    "subset_in_place": "in_place", "subset_destination": "destination", "subset_open": None,
+    "merge_dataset1": "dataset1", "merge_dataset2": "dataset2", "merge_destination": "destination",
+    "merge_remap": "dataset2_first_well", "merge_remap_origin": "dataset2_first_well", "merge_open": None,
+    "validate_dataset": "path", "validate_apply_repairs": "path", "validate_complete_run": None}
+#: What a page holds outside its control list, as the job queue saves it: Concatenate's destination choice, and the lists of
+#: what Subset keeps.
+NOT_CONTROLS = {
+    "plan_concatenate": {"in_place"}, "plan_subset": {"wells", "timepoints", "fovs", "channels", "z_plane_indices"},
+    "plan_merge_plates": set(), "plan_repair": set()}
+
+
+@pytest.mark.parametrize("method, controls", [
+    ("plan_concatenate", concatenate_controls), ("plan_subset", subset_controls), ("plan_merge_plates", merge_controls),
+    ("plan_repair", validate_controls)])
+def test_every_control_of_the_other_pages_is_a_field_of_the_request(method, controls):
+    ids = {spec.id for spec in controls.SPECS}
+    if method == "plan_repair":
+        ids.add(controls.DATASET.id)
+    assert ids <= set(CHANGE_FIELDS), "Make it a field of the request, or say here why it is none."
+    fields = {CHANGE_FIELDS[i] for i in ids} - {None}
+    assert fields | NOT_CONTROLS[method] == {f.name for f in dataclasses.fields(P.METHODS[method])}
+
+
+@pytest.mark.parametrize("tool, renamed", [
+    ("concatenate", {}), ("subset", {"timepoint_labels": "timepoints", "plane_indices": "z_plane_indices",
+                                     "schema": "filename_schema", "separator": "filename_separator"}),
+    ("merge_plates", {"remap_enabled": "dataset2_first_well", "remap_origin": "dataset2_first_well"})])
+def test_everything_a_queued_job_of_the_tool_holds_can_be_asked_for(tool, renamed):
+    """The keys the page saves for the job queue are all the choices the page has, whatever builds them."""
+    source = Path(agent_change.__file__).parent / tool / "controller.py"
+    (spec,) = [node for node in ast.walk(parse_source(source)) if isinstance(node, ast.FunctionDef) and node.name == "collect_spec"]
+    (keys,) = [node.keys for node in ast.walk(spec) if isinstance(node, ast.Dict)]
+    asked = {renamed.get(key.value, key.value) for key in keys}
+    assert asked == {f.name for f in dataclasses.fields(P.METHODS[f"plan_{tool}"])}

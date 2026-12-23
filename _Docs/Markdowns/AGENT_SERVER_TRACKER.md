@@ -43,8 +43,8 @@ as its code. Section 4 specifies each row under the same id.
 | AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
 | AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | done | `tests/test_agent_conversion_formats.py`, `tests/test_agent_dataset_tools.py` (holds the pane's registry against what an agent is offered); one pair of tools for every format; real microscope files not tried |
-| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | doing | ruling R9 |
-| AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
+| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | done | `tests/test_agent_change.py` (each tool through the real worker and a real job, the sources compared byte for byte), `test_agent_mcp_server.py` (the form, the allowed folders) and `test_agent_dataset_tools.py` (every control and saved key of the four pages). Not offered, waiting for the user's answer: adding to dataset 1 in place, undoing such an addition, and cutting a dataset in place, which change raw archives; and removing leftover staging files from `in`. Not built: a run that waits for one of these jobs (`after_job`) |
+| AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | doing | ruling R9; also a run, or another tool, that waits for a job of AG30 |
 | AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
 | AG33 | Two things AG7 found by reading and did not reproduce: the standalone viewer (`review/runtime_app.py::main`) flushes no pending save when it closes; a test in `test_agent_worker.py` leaves `ALLWELL_REMOTES` set for the tests after it | AG7 | doing | reproduce each first |
 | AG36 | Small leftovers of the figure fixes | AG24 | doing | a rename a person makes in the app follows the fold-change controls and line order only, not bar order, the Response and Nanowells controls or the export groups, which an agent's rename now does; the Statistics report's header still says "at t_d · 10 h"; Scatter's `layout` is not in its saved record |
@@ -52,6 +52,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG34 | What a real session showed to be awkward or easy to misread | AG20 | doing | seen in real sessions by AG20: `job_status` cannot wait, so a run of 90 s took 22 calls; the run approval is asked again, without saying why, when the conversion ends while the form is open; a failed run answers `failed_wells: []` although nothing was measured; `inspect_input` on CZI files gives a problem that names the Datasets tab; a title above a plate grid becomes the sample variable's name; a good nanowell run ends its log with warnings about missing `_labels` images; `open_dataset` answers with the `out` folder and not the one given, and lists fields as f0, f2, f1, f3; `draw_plot` takes `timepoints_h` where the others take `timepoint_h`; a request sent as the worker dies is not retried; the numbers inside a figure of the PDF cannot be searched; the exceedance figure's five pages are half empty |
 | AG35 | Look at a nanowell by its address | AG6, AG14 | done | `nanowell_image`, the addresses past the cutoff in `test_nanowells`, and `nanowells_shown` in `field_image`; `tests/test_agent_nanowell_image.py` (every panel against a painted plate, pixel by pixel), `test_agent_nanowells.py`, `test_agent_field_image.py`, `test_agent_nanowells_app.py` (slow, the real worker), `test_agent_workflow.py`. Settings of the page's image view not offered yet: AG26 |
 | AG38 | What AG35 met in the images | AG35 | todo | a nanowell on a seam between tiles is cropped from the one tile that holds most of it, on the page and for an agent, though it was counted on the joined tiles (labelled as cut; whether to stitch it is the user's to say); `field_image` takes a channel's name only in lower case; the Segmentation overlay may place nanowell rims and dots half an image pixel off from the crops (read, not measured) |
+| AG39 | Defects of the Datasets tools that AG30 met | AG30 | todo | a stopped raw Subset leaves whole archives in `in` with only a hidden marker, and Concatenate then takes the folder as a complete source (reproduced: 1 of 3 wells joined without a word; an agent is refused, the pages are not); *Apply repairs* deletes `__aw_tmp_*` files another run may still be writing and Validate does not list them first; Merge plates never compares pixel sizes; the pages compare only the top folders for nesting (these three read, not reproduced) |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -317,12 +318,15 @@ Each tool gets the two steps of AG16: a plan that writes nothing, says what woul
 what only the person knows and gives a `plan_id`; and a start the person approves on a form, which refuses when anything
 planned has changed. The work is a job (`agent/jobs.py`), done by the tool's own Qt-free `*_compute.py` and `apply.py`,
 with nothing copied from them. One pair of requests taking the tool's name and its settings (AG25's mechanism) is
-preferred to a pair per tool, so that a tool added to the app needs a line and not a new pair.
+preferred to a pair per tool, so that a tool added to the app needs a line and not a new pair. AG30 has a plan request per
+tool and one start for all: the four tools share no setting, so a model that saw all of them on one tool would have to know
+which are wrong for the one it means.
 
 - The guard: every tool of the Datasets pane, taken from the pane's own registry, is offered or exempt with a reason.
 - Sources are hashed before and after in a test for each tool, and a destination that is, holds or lies inside a source is
   refused.
-- A result links onward as a conversion does: a run, or another of these tools, can wait for it.
+- A result links onward as a conversion does: a run, or another of these tools, can wait for it. Not built for AG30: a run
+  can be planned only once the copy has ended.
 - Recipes and Watch folder start work later, with nobody there. The approval is given when one is set up, names all it
   may do and where it may write, and work outside that is refused and reported.
 

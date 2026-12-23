@@ -94,6 +94,12 @@ def _convert(instructions: dict, job: Job) -> dict:
     return run(instructions, job)
 
 
+def _change_dataset(instructions: dict, job: Job) -> dict:
+    from datasets.agent_change import run
+
+    return run(instructions, job)
+
+
 def _run_pipeline(instructions: dict, job: Job) -> dict:
     from analyze.agent_run import run
 
@@ -102,6 +108,7 @@ def _run_pipeline(instructions: dict, job: Job) -> dict:
 
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert,
+    "dataset-change": _change_dataset,
     "run": _run_pipeline,
 }
 

@@ -1,0 +1,84 @@
+"""The Datasets tools that work on datasets, asked for by an AI agent: Concatenate, Subset, Merge plates, and Repair.
+
+Each has a plan request of its own, because they share no settings: one request for all would have a dozen fields of which
+most are wrong for any one tool. They share one start, which takes the plan's id and nothing else. The id stands for the
+whole request (``core/agent_change.py``), so what starts cannot differ from what was planned by a field left out.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from agent import jobs, plans
+from agent.job_process import Job
+from agent.protocol import (
+    METHODS,
+    PlanConcatenate,
+    PlanMergePlates,
+    PlanRepair,
+    PlanSubset,
+    Refused,
+    StartDatasetChange,
+    read_params,
+)
+from datasets.concatenate.agent_concatenate import Concatenate
+from datasets.core.agent_change import Change
+from datasets.merge_plates.agent_merge import MergePlates
+from datasets.subset.agent_subset import Subset
+from datasets.validate.agent_repair import Repair
+
+CHANGES: dict[str, type[Change]] = {c.TOOL: c for c in (Concatenate, Subset, MergePlates, Repair)}
+_WORK = "dataset change"
+
+
+def _work_out(tool: str, request: Any, *, running: bool = False) -> Change:
+    worked = CHANGES[tool](request)
+    worked.work_out(running=running)
+    return worked
+
+
+def plan(request: PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair) -> dict:
+    """What *request* would do. Nothing is written but the note of what this plan's id stands for."""
+    (tool,) = (name for name, c in CHANGES.items() if METHODS[c.PLAN_METHOD] is type(request))
+    worked = _work_out(tool, request)
+    answer = worked.answer()
+    if answer["plan_id"] is not None:
+        plans.remember(worked.record())
+    return answer
+
+
+def _what_changed(was: dict, now: dict) -> str:
+    said = plans.settings_changed(was["settings"], now["settings"]) + plans.files_changed(was["files"], now["files"])
+    cleared = plans.files_changed(was.get("clears", {}), now.get("clears", {}))
+    return "; ".join([*said, *(f"in the destination, {line}" for line in cleared)])
+
+
+def _again(plan_id: str, *, running: bool = False) -> Change:
+    """What *plan_id* stood for, worked out again as things are now."""
+    was = plans.recall(plan_id, _WORK)
+    method = CHANGES[was["tool"]].PLAN_METHOD
+    worked = _work_out(was["tool"], read_params(METHODS[method], was["request"]), running=running)
+    # What settled a question before, such as an acquisition record, can be gone since.
+    changed = "it now needs an answer from the person" if worked.questions else (
+        "" if worked.plan_id() == plan_id else _what_changed(was, worked.record()))
+    if changed:
+        raise Refused(f"What would be done is not what was planned: {changed}. Call {method} again and show the person the "
+                      "new plan.")
+    return worked
+
+
+def start(request: StartDatasetChange) -> dict:
+    """Begin what the plan says, as a job. Without the person's approval, the checked plan and no job."""
+    worked = _again(request.plan_id)
+    worked.before_starting()
+    if not request.approved:
+        return worked.answer()
+    return jobs.start("dataset-change", {"plan_id": request.plan_id}, title=worked.title(), writes=worked.writes,
+                      if_it_stops=worked.IF_IT_STOPS)
+
+
+def run(instructions: dict, job: Job) -> dict:
+    job.progress(stage="Reading the datasets")
+    worked = _again(instructions["plan_id"], running=True)
+    worked.before_starting()
+    return worked.carry_out(job)

@@ -304,6 +304,70 @@ class StartConversion:
 
 
 @dataclass(frozen=True)
+class PlanConcatenate:
+    """What joining *dataset2* after *dataset1* in time, in a new dataset at *destination*, would do. Writes neither.
+
+    *gap* is the time from the last timepoint of the first to the first of the second, as a person writes it ("24h",
+    "1d 6h"). *in_place* is here to be refused by name.
+    """
+
+    dataset1: str
+    dataset2: str
+    destination: str | None = None
+    gap: str | None = None
+    in_place: bool = False
+
+
+@dataclass(frozen=True)
+class PlanSubset:
+    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind."""
+
+    source: str
+    destination: str | None = None
+    wells: list[str] | None = None
+    timepoints: list[str] | None = None
+    fovs: list[str] | None = None
+    #: These two only for a dataset that is not analysed.
+    channels: list[str] | None = None
+    z_plane_indices: list[int] | None = None
+    #: How the images of a dataset that is not analysed are named, where nothing in it says so.
+    filename_schema: str | None = None
+    filename_separator: str | None = None
+    in_place: bool = False
+
+
+@dataclass(frozen=True)
+class PlanMergePlates:
+    """What putting the wells of two analysed datasets on one plate at *destination* would do.
+
+    *dataset2_first_well* is where the top left corner of dataset 2's wells goes. ``None`` leaves them where they are.
+    """
+
+    dataset1: str
+    dataset2: str
+    destination: str
+    dataset2_first_well: str | None = None
+
+
+@dataclass(frozen=True)
+class PlanRepair:
+    """What Validate finds in the dataset at *path*, and which of it All-Well can put right."""
+
+    path: str
+
+
+@dataclass(frozen=True)
+class StartDatasetChange:
+    """The ``plan_id`` one of the four requests above answered with, which stands for the whole request.
+
+    ``approved`` is what it is in :class:`StartConversion`.
+    """
+
+    plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
 class RunSettings:
     """What the person said about how a plate is to be analysed. ``None`` is "nobody has said".
 
@@ -509,6 +573,11 @@ METHODS: dict[str, type] = {
     "nanowell_test_design": NanowellTestDesign,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
+    "plan_concatenate": PlanConcatenate,
+    "plan_subset": PlanSubset,
+    "plan_merge_plates": PlanMergePlates,
+    "plan_repair": PlanRepair,
+    "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
     "plan_run": PlanRun,
     "start_run": StartRun,

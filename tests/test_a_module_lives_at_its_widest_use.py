@@ -62,6 +62,10 @@ ALLOWED: dict[str, str] = {
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
         "preflight and run spec.",
+    "datasets/agent_change.py":
+        "The same half for the tools that work on datasets (Concatenate, Subset, Merge plates, Validate's repairs): "
+        "`allwell_agent.py` calls it to plan and start one and `agent/job_process.py` to run it. Its imports are those tools' "
+        "own planners and executors, by way of each tool's agent module, so in `agent/` it would reach into this pane for them.",
     "datasets/agent_conversion.py":
         "The converters' half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
         "calls it to plan and start a conversion and `agent/job_process.py` to run one. It hands the work to each tool's "

@@ -201,6 +201,10 @@ class Worker:
         from review.data.dataset_layout import resolve
         from util.zip_append import refuse_if_pending
 
+        from agent.unfinished import refuse_unfinished_copy
+
+        refuse_unfinished_copy(path)
+        refuse_unfinished_copy(path.parent)     # the folder of results can be given in place of the dataset's
         layout = resolve(path)
         # The load would undo an addition a crash left half done, which rewrites the person's image archives.
         for folder in {layout.in_dir, path / "in"} - {None}:
@@ -275,6 +279,18 @@ def _start_conversion(_worker: Worker, params) -> dict:
     return start(params)
 
 
+def _plan_dataset_change(_worker: Worker, params) -> dict:
+    from datasets.agent_change import plan
+
+    return plan(params)
+
+
+def _start_dataset_change(_worker: Worker, params) -> dict:
+    from datasets.agent_change import start
+
+    return start(params)
+
+
 def _list_run_targets(_worker: Worker, _params) -> dict:
     from analyze.agent_run import targets
 
@@ -330,6 +346,11 @@ METHODS_HERE: dict[str, Callable | str] = {
     "nanowell_test_design": _nanowell_test_design,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,
+    "plan_concatenate": _plan_dataset_change,
+    "plan_subset": _plan_dataset_change,
+    "plan_merge_plates": _plan_dataset_change,
+    "plan_repair": _plan_dataset_change,
+    "start_dataset_change": _start_dataset_change,
     "list_run_targets": _list_run_targets,
     "plan_run": _plan_run,
     "start_run": _start_run,

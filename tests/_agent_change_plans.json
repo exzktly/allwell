@@ -1,0 +1,205 @@
+{
+ "copy": {
+  "plan_id": "ecba37d5ab8cd1b6",
+  "needs_an_answer": [],
+  "tool": "concatenate",
+  "sources": [
+   {
+    "called": "dataset 1",
+    "path": "/data/p1",
+    "analysed": true,
+    "wells": {
+     "count": 2,
+     "names": [
+      "A01",
+      "B02"
+     ]
+    },
+    "timepoints": {
+     "count": 2,
+     "names": [
+      "0h",
+      "24h"
+     ]
+    },
+    "channels": [
+     "nir",
+     "gfp"
+    ],
+    "images": 8,
+    "pixel_size_um": null,
+    "z": null
+   },
+   {
+    "called": "dataset 2",
+    "path": "/data/later",
+    "analysed": false,
+    "wells": {
+     "count": 2,
+     "names": [
+      "A01",
+      "D03"
+     ]
+    },
+    "timepoints": {
+     "count": 1,
+     "names": [
+      "0h"
+     ]
+    },
+    "channels": [
+     "dapi",
+     "gfp"
+    ],
+    "images": 8,
+    "pixel_size_um": null,
+    "z": null
+   }
+  ],
+  "differences": [
+   "Wells only in dataset 1: B02.",
+   "Wells only in dataset 2: D03.",
+   "Channels only in dataset 1: nir.",
+   "Channels only in dataset 2: dapi.",
+   "Pixel size: not recorded, or not one size, in dataset 1 and dataset 2, so it was not compared."
+  ],
+  "settings": {
+   "gap": "6h",
+   "gap_source": "entered",
+   "dataset2_timepoints_become": {
+    "0h": "30h"
+   }
+  },
+  "told": [
+   "Dataset 2 begins 6h after dataset 1's last timepoint (24h), as given",
+   "Dataset 2's timepoints become: 0h -> 30h",
+   "Wells in both, joined in time (1): A01"
+  ],
+  "summary": "3 well(s) at 3 timepoint(s)",
+  "left_out": [
+   {
+    "what": "wells",
+    "count": 1,
+    "names": [
+     "B02"
+    ]
+   },
+   {
+    "what": "timepoints",
+    "count": 1,
+    "names": [
+     "24h"
+    ]
+   }
+  ],
+  "not_offered": [
+   "Adding dataset 2 to dataset 1 in place, and undoing such an addition that did not finish: both change raw image archives, so they are for the person, on All-Well's Concatenate page."
+  ],
+  "destination": {
+   "path": "/data/all",
+   "exists": false,
+   "holds": {
+    "count": 0,
+    "names": []
+   }
+  },
+  "would_write": {
+   "wells": {
+    "count": 3,
+    "names": [
+     "A01",
+     "B02",
+     "D03"
+    ]
+   },
+   "timepoints": {
+    "count": 3,
+    "names": [
+     "0h",
+     "24h",
+     "30h"
+    ]
+   },
+   "images": 16,
+   "about_bytes": 3400000000,
+   "free_bytes": 52128161792,
+   "clears_leftovers": {
+    "count": 1,
+    "names": [
+     "in/A01.zip"
+    ]
+   },
+   "keeps": [],
+   "replaces": []
+  },
+  "next": "Dataset 1's results are there and dataset 2's images are not measured yet. plan_run measures every well that got new images again from the start. To measure only what is new, the person can use \"Fill in what's missing\" on All-Well's Analyze page.",
+  "folders": {
+   "reads": [
+    "/data/later",
+    "/data/later/in",
+    "/data/later/out",
+    "/data/p1",
+    "/data/p1/in",
+    "/data/p1/out"
+   ],
+   "writes": [
+    "/data/all",
+    "/data/all/in",
+    "/data/all/out"
+   ]
+  },
+  "warnings": [
+   "The gap is a guess\nTo: /elsewhere"
+  ]
+ },
+ "repair": {
+  "plan_id": "34e8b77abc63ef2b",
+  "needs_an_answer": [],
+  "tool": "repair",
+  "dataset": "/data/rep",
+  "summary": "3 repair(s)",
+  "repairs": [
+   {
+    "repair": "list_of_timepoints",
+    "writes": [
+     "out/pipeline_info.json"
+    ],
+    "does": "Sets the dataset's list of timepoints to what its images hold: takes out 72h and adds 24h."
+   },
+   {
+    "repair": "stale_exclusions",
+    "writes": [
+     "out/cell_overrides.json"
+    ],
+    "does": "Drops 1 saved inclusion or exclusion(s) of cells that were made on an earlier segmentation. All-Well no longer applies them. This cannot be undone."
+   },
+   {
+    "repair": "leftover_files",
+    "writes": [
+     "out/__aw_tmp_A01_out.zip.pid1"
+    ],
+    "does": "Removes 1 unfinished file(s) that a killed process left in out: __aw_tmp_A01_out.zip.pid1."
+   }
+  ],
+  "found": {
+   "verdict": "partial"
+  },
+  "not_offered": [
+   "Measuring what is missing: that is plan_run and start_run, or \"Complete this run in Analyze\" on the Validate page.",
+   "Removing 1 unfinished file(s) from the folder of raw images, in: __aw_tmp_A01.zip.pid1. The person's own Apply repairs removes them."
+  ],
+  "folders": {
+   "reads": [
+    "/data/rep",
+    "/data/rep/in",
+    "/data/rep/out"
+   ],
+   "writes": [
+    "/data/rep",
+    "/data/rep/in",
+    "/data/rep/out"
+   ]
+  },
+  "warnings": []
+ }
+}

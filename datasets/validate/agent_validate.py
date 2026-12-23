@@ -2,7 +2,7 @@
 
 ``validate_dataset`` runs ``validate_compute.build_report``, which is what the page's own button runs, and answers from that
 report. It writes nothing: the page also leaves a completeness record in the dataset and offers repairs, and both are the
-person's to ask for there.
+person's to ask for: there, or through ``plan_repair`` (``agent_repair.py``).
 
 **A verdict is about what was expected.** ``complete`` is said only when every well has images here, every field and
 timepoint of them was measured, and nothing is recorded as wrong. A well without images here cannot be judged, so it makes
@@ -31,7 +31,7 @@ MOST_WELLS = 48
 _NOTHING = "Nothing: this states what was found."
 _AGAIN = "Measure the well again."
 _RECONVERT = "Convert or zip the well again from its source images. Nothing can restore the planes here."
-_APPLY = "The person can press Apply repairs on All-Well's Validate page."
+_APPLY = "plan_repair offers this repair. The person can also press Apply repairs on All-Well's Validate page."
 _LOOK = "run_errors says why. Then measure the wells again."
 
 #: What a person does about each kind of finding.
@@ -195,6 +195,11 @@ def validate(request: ValidateDataset) -> dict:
         report = build_report(folder)
     except ValidateError as exc:
         raise Refused(str(exc)) from exc
+    return told(report)
+
+
+def told(report: DatasetReport) -> dict:
+    """A finished scan as an agent is told it."""
     verdict, says = _verdict(report)
     checked, not_checked = _looked_at(report)
     kinds = _grouped(report.findings)

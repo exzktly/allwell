@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from core.safe import swallowed
 from review.core.lazy import lazy
@@ -20,7 +21,8 @@ from review.data.metric_labels import METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, 
 from review.domain.gating_state import CUTOFF_BANKS, FRAC_BANK, count_bank_for_metric
 from review.domain.metric_registry import CUTOFF_COUNT, CUTOFF_NONE, cutoff_kind_for_column
 from review.domain.ratio_models import is_ratio_key, ratio_name_from_key
-from review.domain.time_rescale import TimeRescale, figure_timepoints_label
+from review.domain.time_rescale import figure_timepoint_label, figure_timepoints_label, is_active, rescale_for
+from util.timepoint import label as timepoint_label, parse_hours
 
 #: The nanowell page's own words for its saved block: the feature is removable, so it is reached on first use.
 _describe_nanowells = lazy("review.features.nanowell.saved_words_compute", "describe_saved")
@@ -58,6 +60,24 @@ def measure_words(channel: str, metric: str) -> str:
     return " ".join(part for part in (channel.upper(), METRIC_KEY_TO_LABEL.get(metric, metric)) if part)
 
 
+def _correction(params: dict):
+    """The time correction (Interval per timepoint, and Offset) in force when the plot was saved."""
+    return rescale_for(SimpleNamespace(**params))
+
+
+def _token_words(params: dict) -> Callable[[object], str]:
+    """How one timepoint token (``"24h"``) is written: its corrected hour with the correction beside it while one is in
+    force, as :func:`_hours` writes them. The Nanowells page and the Image Table print the filename's hour on the figure
+    itself, so the marker is what ties the two numbers together. A token that states no hour is kept as it is."""
+    rescale = _correction(params)
+
+    def words(token) -> str:
+        hours = parse_hours(token)
+        return figure_timepoint_label(hours, rescale) if hours is not None and is_active(rescale) else timepoint_label(token)
+
+    return words
+
+
 def _hours(params: dict, chosen) -> str:
     """The timepoints *chosen* (one, a list, or ``{timepoint: shown}``) as the figure's titles write them."""
     if isinstance(chosen, dict):
@@ -70,8 +90,7 @@ def _hours(params: dict, chosen) -> str:
             hours.append(float(tp))
         except (TypeError, ValueError):
             continue
-    rescale = TimeRescale(params.get("time_scale", 1.0), params.get("time_offset", 0.0))
-    return figure_timepoints_label(sorted(hours), rescale) if hours else ""
+    return figure_timepoints_label(sorted(hours), _correction(params)) if hours else ""
 
 
 def _visible_groups(params: dict) -> list[tuple[str, list[str]]]:
@@ -192,11 +211,12 @@ def _heatmap(params: dict, block: dict) -> Described:
                      [_shared(params)], False, band, samples=False)
 
 
-def _image_table(_params: dict, block: dict) -> Described:
+def _image_table(params: dict, block: dict) -> Described:
     cells = [cell for row in block.get("cells") or () for cell in row if isinstance(cell, dict) and cell]
     lines = []
     for key, name in (("well", "Wells"), ("chan", "Channels"), ("tp", "Timepoints")):
-        values = list(dict.fromkeys(str(cell[key]) for cell in cells if cell.get(key)))
+        write = _token_words(params) if key == "tp" else str
+        values = list(dict.fromkeys(write(cell[key]) for cell in cells if cell.get(key)))
         if values:
             lines.append(f"{name}: {_named(values, _GROUPS_NAMED)}")
     size = f"{block['rows']} × {block['cols']}" if block.get("rows") and block.get("cols") else ""
@@ -206,7 +226,8 @@ def _image_table(_params: dict, block: dict) -> Described:
 def _nanowells(params: dict, block: dict) -> Described:
     if not block:
         return Described()
-    title, lines = _describe_nanowells(block, channel=str(params.get("active_channel") or ""), grouping=grouping(params))
+    title, lines = _describe_nanowells(block, channel=str(params.get("active_channel") or ""), grouping=grouping(params),
+                                        when=_token_words(params))
     return Described(title, lines)
 
 

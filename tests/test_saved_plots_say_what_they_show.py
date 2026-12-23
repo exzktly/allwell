@@ -78,7 +78,7 @@ FOLD, MEASURED = "Fold change: vs DMSO (ratio)", "Measurement: GFP Total Intensi
     ("Heat Map", {"show_error": False}, "Heat map: GFP Total Intensity", [MEASURED, GATE, CUT]),
     ("Image Table", {"rows": 2, "cols": 3, "cells": [[{"well": "A01", "chan": "gfp", "tp": "0"}, {}],
                                                     [{"well": "B01", "chan": "gfp", "tp": "24"}, None]]},
-     "Image table, 2 × 3", ["Wells: A01, B01", "Channels: gfp", "Timepoints: 0, 24"]),
+     "Image table, 2 × 3", ["Wells: A01, B01", "Channels: gfp", "Timepoints: 0 h, 24 h"]),
     ("Tracking", {"view": "traces", "channel": "gfp", "metric": "mean_intensity"}, "Tracking, traces: GFP Mean Intensity",
      [GROUPS, "Measurement: GFP Mean Intensity", GATE]),
     ("Tracking", {"view": "film", "channel": "gfp", "metric": "mean_intensity"}, "Tracking, film", [GROUPS, GATE]),
@@ -112,6 +112,32 @@ def test_a_measurement_whose_metric_is_not_recorded_keeps_every_cutoff_of_its_ch
 def test_corrected_hours_are_marked_as_they_are_on_the_plot():
     title, _lines = _said("Bar Plots", {"timepoint": 6.0}, time_scale=4.0)
     assert title == "GFP Total Intensity at 24 h, filename value × 4 by group"
+
+
+MARK = "filename value × 4 + 2"
+_NW_AT_24 = {"view": "statistics", "stats_test": "rare", "metric": "n", "control": "DMSO", "baseline": "tp:6h"}
+
+
+@pytest.mark.parametrize("tab, block, title, line", [
+    ("Bar Plots", {"timepoint_selections": {"6": True, "24": True}}, f"GFP Total Intensity at 26 h, 98 h; {MARK} by group",
+     f"Timepoints: 26 h, 98 h; {MARK}"),
+    ("Response Curves", {"tp_selections": [24.0]}, f"Response curve: GFP Total Intensity at 98 h, {MARK}", f"Timepoints: 98 h, {MARK}"),
+    ("Scatter Plot", {"ch_x": "gfp", "metric_x": "Mean Intensity", "ch_y": "rfp", "metric_y": "Mean Intensity", "timepoint": "24"},
+     f"RFP Mean Intensity against GFP Mean Intensity at 98 h, {MARK}", f"Timepoints: 98 h, {MARK}"),
+    ("Distribution", {"timepoint": "24"}, f"Distribution of GFP Total Intensity at 98 h, {MARK} by group", f"Timepoint: 98 h, {MARK}"),
+    ("Heat Map", {"tp_value": 24.0}, f"Heat map: GFP Total Intensity at 98 h, {MARK}", f"Timepoint: 98 h, {MARK}"),
+    ("Image Table", {"rows": 1, "cols": 2, "cells": [[{"tp": "24"}, {"tp": "last"}]]}, "Image table, 1 × 2",
+     f"Timepoints: 98 h, {MARK}, last"),
+    ("Nanowells", {**_NW_AT_24, "timepoint": "24h"}, f"Rare responders: Cell count at 98 h, {MARK}, against DMSO",
+     f"Timepoint: 98 h, {MARK}"),
+    ("Nanowells", {**_NW_AT_24, "timepoint": "24h", "metric": "count_fc"}, None, f"Baseline: 26 h, {MARK}"),
+    ("Nanowells", {**_NW_AT_24, "timepoint": "last"}, "Rare responders: Cell count at last, against DMSO", "Timepoint: last"),
+])
+def test_every_figure_is_described_in_corrected_hours(tab, block, title, line):
+    """An interval of 4 h and an offset of 2 h: the filename's 24 is the plate's 98 h, on every kind of plot."""
+    got, lines = _said(tab, block, time_scale=4.0, time_offset=2.0)
+    assert title is None or got == title
+    assert line in lines
 
 
 def test_wells_groups_and_wells_shown_alone():

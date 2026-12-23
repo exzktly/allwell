@@ -9,6 +9,8 @@ Reached by Saved Plots through a lazy proxy (``saved_plots/_describe.py``). Qt-f
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from review.features.nanowell import moving_compute
 from review.features.nanowell.distribution_compute import BASELINE_METRICS, PER_NANOWELL, metric_column, metric_label
 from review.features.nanowell.distribution_style_compute import AUTO, STYLES
@@ -34,10 +36,9 @@ def _over_time(block: dict, key: str) -> bool:
     return view == "trajectories" or view == "distribution" and block.get("axis", "time") == "time" and key not in PER_NANOWELL
 
 
-def _title(block: dict, key: str, label: str, grouping: str) -> str:
+def _title(block: dict, key: str, label: str, grouping: str, when: Callable[[str], str]) -> str:
     view = str(block.get("view") or "distribution")
-    when = timepoint_label(block["timepoint"]) if block.get("timepoint") and key not in PER_NANOWELL else ""
-    at = f" at {when}" if when else ""
+    at = f" at {when(block['timepoint'])}" if block.get("timepoint") and key not in PER_NANOWELL else ""
     if view in _NO_VALUES:
         return _VIEW_TITLES[view] + at
     if view == "statistics":
@@ -52,12 +53,14 @@ def _title(block: dict, key: str, label: str, grouping: str) -> str:
     return f"{label}{' over time' if _over_time(block, key) else at} by {grouping}{drawn}"
 
 
-def describe_saved(block: dict, *, channel: str = "", grouping: str = "well") -> tuple[str, list[str]]:
+def describe_saved(block: dict, *, channel: str = "", grouping: str = "well",
+                   when: Callable[[str], str] = timepoint_label) -> tuple[str, list[str]]:
     """``(title, caption lines)`` for the saved *block*. *channel* is the app's channel when the plot was saved, which a
-    page with no channel of its own followed; *grouping* is what the figure sets side by side (``"group"``/``"well"``)."""
+    page with no channel of its own followed; *grouping* is what the figure sets side by side (``"group"``/``"well"``),
+    and *when* writes a timepoint, which is where a time correction enters."""
     view = str(block.get("view") or "distribution")
     key, label = _metric(block, channel)
-    title = _title(block, key, label, grouping)
+    title = _title(block, key, label, grouping, when)
     lines = []
     if view == "statistics":
         test = test_spec(block.get("stats_test"))
@@ -69,24 +72,24 @@ def describe_saved(block: dict, *, channel: str = "", grouping: str = "well") ->
     if view not in _NO_VALUES:
         lines.append(f"Metric: {label}")
     if not _over_time(block, key) and key not in PER_NANOWELL and block.get("timepoint"):
-        lines.append(f"Timepoint: {timepoint_label(block['timepoint'])}")
+        lines.append(f"Timepoint: {when(block['timepoint'])}")
     if block.get("control") and (view == "statistics" or view == "distribution" and not _over_time(block, key)):
         lines.append(f"Control group: {block['control']}")
     if view not in _NO_VALUES:
-        lines += _values_from(block, key, view, channel)
+        lines += _values_from(block, key, view, channel, when)
     if block.get("excluded_wells"):
         lines.append("Wells left out by hand: " + ", ".join(str(w) for w in block["excluded_wells"]))
     return title, lines
 
 
-def _values_from(block: dict, key: str, view: str, channel: str) -> list[str]:
+def _values_from(block: dict, key: str, view: str, channel: str, when: Callable[[str], str]) -> list[str]:
     """How the values were chosen and measured: the subset, the baseline, the averages and the cut."""
     subset = restore(block.get("subset"))
     lines = [figure_label(subset, {name: restore(saved) for name, saved in (block.get("saved_subsets") or {}).items()})
              or "Subset: all nanowells"]
     baseline = block.get("baseline") or "earliest"
     if key in BASELINE_METRICS or view == "extremes" or subset.uses_baseline():
-        lines.append(f"Baseline: {timepoint_label(baseline_text(baseline)) if baseline.startswith('tp:') else baseline_text(baseline)}")
+        lines.append(f"Baseline: {when(baseline_text(baseline)) if baseline.startswith('tp:') else baseline_text(baseline)}")
     if key in PER_NANOWELL or view not in ("distribution", "trajectories", "statistics"):
         return lines
     column = metric_column(key, str(block.get("channel") or channel or ""))

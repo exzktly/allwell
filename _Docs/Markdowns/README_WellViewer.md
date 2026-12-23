@@ -10443,7 +10443,11 @@ rather than a single panel.
   at 24 h by group, beeswarm* or *GFP Mean Intensity over time by well*, until
   you **Rename** it; a single panel keeps the panel's own title. The settings
   under it name only what that figure used, so a figure of cell counts lists no
-  channel. Plots saved by earlier versions are described the same way.
+  channel. Timepoints are written as **Interval per timepoint** and **Offset**
+  correct them, with the correction beside them (*98 h, filename value × 4 + 2*);
+  Nanowells, Scatter and Image Table figures print the filename's own hour, so
+  there the two differ and the note says why. Plots saved by earlier versions
+  are described the same way.
 - **Clear all** asks first, and only clears if you say yes. If the
   confirmation cannot be shown at all, nothing is cleared — an answer that could
   not be obtained is not consent.

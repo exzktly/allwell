@@ -45,6 +45,7 @@ def _app(pairwise, *, rsets=(), active_val_col="gfp_mean_intensity"):
     # exposing only ``pairwise`` sends the renderer down a path production never
     # takes — and would have made every test here measure a shape the app does
     # not have.
+    from review.core.cell_gating_state import CellGatingState
     from review.features.stats.state import StatsState
     _stats = StatsState()
     _stats.pairwise = list(pairwise or [])
@@ -53,7 +54,8 @@ def _app(pairwise, *, rsets=(), active_val_col="gfp_mean_intensity"):
         stats=_stats,
         channel=SimpleNamespace(active_val_col=active_val_col),
         selection=SimpleNamespace(selections=_sels, selected_wells=set()),
-        dataset=SimpleNamespace(well_paths=_wp),
+        dataset=SimpleNamespace(well_paths=_wp, pipeline_info={}),
+        cell_gating=CellGatingState(),
     )
     # The real ``AppState`` answers ``feature_slice(name)`` with the slice or
     # ``None``, and core code reaches a removable feature's state that way —

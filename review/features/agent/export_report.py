@@ -45,7 +45,7 @@ def export_report(ctx, params) -> dict:
                    "reason": p.reason or None, "caption": p.caption, "smallest_text_pt": p.smallest_text_pt}
                   for p in built.plots],
         "all_drawn": len(drawn) == len(built.plots),
-        "not_drawn": [f"{p.title} (page {p.pages[0]}): {p.reason}" for p in built.not_drawn()],
+        "not_drawn": [f"{p.title} (page {min(p.pages)}): {p.reason}" for p in built.not_drawn()],
         "note": "Each plot is the picture stored when it was saved, not drawn again from today's data. A plot that could "
                 "not be drawn has a page saying why. smallest_text_pt is null when the save did not record it.",
     }

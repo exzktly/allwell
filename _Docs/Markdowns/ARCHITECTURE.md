@@ -5298,7 +5298,9 @@ figure used few, so each tab has a reader there that names only those: a Nanowel
 metric and its control (`nanowell/saved_words_compute.py`, behind a lazy proxy), a bar chart by its measurement,
 timepoints and grouping. Channel and metric, fold change, error band, statistics replicates and cutoffs are printed only
 for a tab that uses them, and of the cutoff banks only the one its metric is judged by. `collect.build_summary` writes the
-caption, whose first line is `Tab: <tab>`. A plot nobody named is titled by its reader; a panel's save keeps the panel's
+caption, whose first line is `Tab: <tab>`. Every timepoint in either goes through `domain/time_rescale.py`, for the tabs
+that never read the correction too (Nanowells, Scatter, Image Table): their figures print the filename's hour, and the
+marker beside the corrected one (`98 h, filename value × 4 + 2`) says how the two relate. A plot nobody named is titled by its reader; a panel's save keeps the panel's
 title. `SavedPlot.from_dict` reads both again for a record stored under its tab's name or with a caption that starts
 `Tab: `, so records of earlier versions are described the same way in the gallery, on Home, in the PDF and in the deck. A
 person's title, and a caption written for one figure, are kept.

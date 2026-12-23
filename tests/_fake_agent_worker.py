@@ -109,6 +109,12 @@ def main() -> None:
         if request.method == "start_conversion" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_plan.json").read_text(encoding="utf-8"))
             result["source"]["path"], result["destination"]["path"] = request.params.source, request.params.destination
+        if request.method == "plan_run" or request.method == "start_run" and not request.params.approved:
+            result = json.loads(Path(__file__).with_name("_agent_run_plan.json").read_text(encoding="utf-8"))
+            folder = Path(request.params.path or request.params.after_job)
+            result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),
+                                 "output_is_really": str((folder / "out").resolve())}
+            result["after_job"] = request.params.after_job
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id

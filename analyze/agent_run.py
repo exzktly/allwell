@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import shutil
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -154,7 +155,7 @@ def _check_sign_in(host: RemoteHost) -> None:
 
     try:
         answer = ssh_control(host, ["true"], check=False, timeout_s=SIGN_IN_LIMIT_S, what="signing in")
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         raise Refused(f"{host.name} ({host.ssh_alias}) could not be reached: {exc}") from exc
     if answer.returncode == 0:
         return
@@ -476,12 +477,14 @@ def run(instructions: dict, job: Job) -> dict:
         raise Stopped("It was stopped." + (f" {worked.host.name} did not confirm that its part has stopped: {unsure}"
                                            if unsure and worked.host else ""), result)
     if reasons:
-        # A run in which some wells failed ends with an error too; it went to its end, and what it made is there.
-        kind = Short if result["reached_its_end"] and result["wells_measured"] else Failed
-        sign_in = worked.host is not None and any(_WANTS_A_PERSON.search(text) for text in reasons)
-        raise kind(_needs_sign_in(worked.host) if sign_in else reasons[0].strip(), result)
+        if worked.host is not None and any(_WANTS_A_PERSON.search(text) for text in reasons):
+            raise Failed(_needs_sign_in(worked.host), result)
+        if not result["reached_its_end"] or not result["shortfall"]:
+            raise Failed(reasons[0].strip(), result)
     if result["shortfall"]:
-        raise Short(result["shortfall"], result)
+        # A run in which some wells failed ends with an error too; it went to its end, and what it made is there.
+        kind = Short if result["wells_measured"] or result["partial_wells"] else Failed
+        raise kind(result["shortfall"], result)
     return result
 
 

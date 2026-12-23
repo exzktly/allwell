@@ -522,8 +522,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             await job(params["after_job"])
         plan = await ask(method, **params)
         try:
-            # The results folder lies beside the images and can be a link, so it is judged where it really is.
-            allowed.check_new(plan["dataset"]["output_is_really"])
+            # Both folders lie in the one that was named, and either can be a link.
+            allowed.check_new(plan["dataset"]["input"])
+            allowed.check_new(plan["dataset"]["output"])
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
         return plan

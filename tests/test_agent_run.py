@@ -321,8 +321,17 @@ def test_a_run_that_measured_part_of_the_plate_is_not_done(tmp_path):
         _run(inp.parent, Job(tmp_path))
     result = ended.value.result
     assert (result["wells_measured"], result["partial_wells"], result["failed_wells"]) == (["A01"], ["A02"], ["B01"])
-    assert result["error_records"] >= 2 and result["reached_its_end"]
+    assert result["error_records"] >= 2 and result["reached_its_end"] and str(ended.value) == result["shortfall"]
     assert result["shortfall"] == ("Of 3 wells, 1 are complete. Measured only in part: A02; not measured: B01.")
+
+
+@pytest.mark.parametrize("fields, kind", [({"1": False}, Failed), ({"1": True, "2": False}, Short)])
+def test_a_run_that_completed_no_well_failed_unless_it_measured_some_of_one(tmp_path, fields, kind):
+    inp, _out = field_plate(tmp_path, ("A01",))
+    _damage(inp.parent, "A01", fields)
+    with pytest.raises(Stopped) as ended:
+        _run(inp.parent, Job(tmp_path))
+    assert type(ended.value) is kind and ended.value.result["wells_measured"] == []
 
 
 def test_a_run_with_no_record_of_its_own_claims_nothing(plate, tmp_path, monkeypatch):
@@ -368,6 +377,18 @@ def test_a_stop_ends_the_pipeline_and_says_what_there_is(tmp_path, monkeypatch):
     pid = int(next(line for line in lines if line.startswith("pid")).split()[1])
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_the_stand_in_plan_of_the_servers_tests_has_the_real_ones_shape(plate):
+    """It is a Slurm run's, so the place it runs on is compared in ``tests/test_agent_run_remote.py``."""
+    def shape(value):
+        return {k: shape(v) for k, v in value.items()} if isinstance(value, dict) else type(value).__name__
+
+    real, fake = _plan(plate), json.loads((Path(__file__).with_name("_agent_run_plan.json")).read_text())
+    for answer in (real, fake):
+        answer["found"]["fields_per_well"] = answer["found"]["pixel_size_um"] = answer["run_on"] = None
+        answer["settings"] = sorted(answer["settings"])
+    assert shape(fake) == shape(real)
 
 
 # ── after a conversion ──────────────────────────────────────────────────────

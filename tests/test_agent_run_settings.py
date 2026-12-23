@@ -223,3 +223,27 @@ def test_a_method_this_build_lacks_is_refused_with_the_ones_it_has(monkeypatch):
     monkeypatch.setattr(S, "seg_method_options", lambda _s: [Option("stardist_nuclei", "x")])
     with pytest.raises(P.Refused, match="Unknown segmentation_method in this build 'cellpose'.*stardist_nuclei"):
         _settle(segmentation_method="cellpose")
+
+
+# ── what the record says of a nanowell plate's tiles ────────────────────────
+
+@pytest.mark.parametrize("record, needed", [("whole", False), ("none", True), ("short", True), ("broken", False)])
+def test_tiles_are_asked_about_only_when_the_record_cannot_place_them(tmp_path, record, needed):
+    """A record that cannot be read is refused by the preflight, in its own words, and not asked around."""
+    from analyze.nanowell_preflight import nanowell_input_report, tiles_need_describing
+    from util.acquisition_record import new_record, new_timepoint, write_record_file
+
+    folder = tmp_path / "in"
+    folder.mkdir()
+    (folder / "A01.zip").touch()
+    made = new_record()
+    made["timepoints"]["0h"] = {**new_timepoint(), "pixel_size_um": {"x": 1.3, "y": 1.3}, "tile_size_px": {"x": 9, "y": 9}}
+    made["tiles"] = [{"well": "A01", "timepoint": "0h", "field": f, "stage_xy_um": None,
+                      "mosaic_xy_px": [0.0, 0.0] if record == "whole" or f == "1" else None} for f in ("1", "2")]
+    if record in ("whole", "short"):
+        write_record_file(folder / "acquisition.json", made)
+    elif record == "broken":
+        (folder / "acquisition.json").write_text("{")
+    assert tiles_need_describing(str(tmp_path)) is needed
+    if record == "broken":
+        assert nanowell_input_report(str(tmp_path), {"nanowell_format": "50um"})[0]

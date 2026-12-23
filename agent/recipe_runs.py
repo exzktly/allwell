@@ -206,11 +206,6 @@ def _forget_old() -> None:
             (_dir() / f"{run['run_id']}.{name}").unlink(missing_ok=True)
 
 
-def _segment(done: list, first: int) -> int:
-    """The index after the last step that can be started with the one at index *first*: the next in place, or the end."""
-    return next((n for n in range(first + 1, len(done)) if steps.in_place(done[n].step)), len(done))
-
-
 def begin(plan_id: str, record: dict, done: list[steps.Planned]) -> dict:
     """Start the steps before the first one in place, under the person's approval of the recipe."""
     _forget_old()

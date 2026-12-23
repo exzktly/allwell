@@ -2588,6 +2588,8 @@ review/
 │   ├── fold_change.py, fold_change_scopes.py, fold_change_state.py
 │   ├── fold_change_series_cache.py, control_ref.py
 │   ├── plot_members.py, plot_order.py, fold_change_pairing.py
+│   ├── member_names.py               ← which member a saved name with a unit on every label means (§5.7;
+│   │                                    `persistence/member_names.py` applies it)
 │   ├── gating_state.py, sample_definitions.py, viewer_state.py, stats_compute.py
 │   ├── well_population.py   ← a well's threshold-free cells, for threshold edits without a read
 │   ├── metric_registry.py, qc_params.py
@@ -8135,6 +8137,44 @@ function pairs. They are registered, by name, with the **`PersistenceRegistry`**
 (`review/persistence/registry.py`, built once in `ReviewApp.__init__`
 as `app._persistence`); call sites use `app._persistence.{save,load,
 schedule_save}(name)`.
+
+**Settings keyed by a plotted member's name** (`review/persistence/member_names.py`,
+over `review/domain/member_names.py`). A member's name is its key, and
+`Variable.display_label` puts a variable's unit only on a label that reads as a
+number: a dose variable's vehicle is `DMSO`, its first dose `10 µM`. Datasets and
+saved plots exist whose settings hold the unit on every label (`DMSO µM`), so
+every block that holds such names says how they were made: `unit_on_numbers_only`
+in the `view_state` block (which is also a saved plot's `params`), in
+`line_order`, in `nanowell`, and in each group of `export_groups` — each group,
+because an app that does not know the key writes groups back one by one and
+would otherwise keep a mark that no longer holds. A block without it is read
+through this module, which covers the draw order of the line and bar plots, the
+keys of the per-sample control map, the members of an export group and the
+Nanowells page's control. The rules, held by
+`tests/test_member_names_in_saved_settings.py`:
+
+- **Names are derived, never edited.** The plate's variables are named twice by
+  `VariableSet.combination_name`, once as they are and once with each unit
+  written into its labels, and the saved name is looked up among the second. A
+  crossed member (`DMSO µM · HeLa`) is found the same way, in whichever order
+  its variables were crossed. The Nanowells page also draws wells in no group,
+  so its control is looked up first in what `group_names.named_groups` calls
+  the groups and wells under each naming.
+- **A name a person gave stays.** A replicate set called `DMSO µM`, or a value
+  whose label was typed with the unit, keeps its setting; when a renamed value
+  had the same name, both have it, because the one saved setting served both.
+- **A new name that something else already has is not guessed at.** The setting
+  follows only when the saved view pools by the renamed member's variable, so
+  that the other is not drawn; otherwise it is left as it was and a warning is
+  logged.
+- **A control reference is not a member's name.** The values of the control map
+  and the single control name a well or one of the person's own groups, never a
+  variable's value, and are left as they are.
+- **Loading writes nothing**, and a saved plot's record is not changed by being
+  replayed. The new names and the mark reach the file with the next save.
+
+`load_controller` therefore loads `sample_variables` before `export_groups` and
+`line_order`, and `features/agent/save_groups._reload` before `line_order`.
 
 **Atomic writes.** Every save goes through
 `review/persistence/_io.atomic_write_json` (or `atomic_write_text` for

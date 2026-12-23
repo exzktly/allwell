@@ -92,6 +92,7 @@ _TP_LB_MIN_H = 120
 # Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
 # import statement, so no module-load cycle and no deferred-import-budget hit.
 from review.domain.numeric import is_number
+from review.persistence.member_names import MARK
 from ui import buttons
 from ui import text_roles
 
@@ -2374,6 +2375,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                 "hidden": grp.hidden,
                 "members": [rset.name for rset in grp.members],
                 "solo_wells": list(grp.solo_wells),
+                MARK: True,
             })
         return out
 

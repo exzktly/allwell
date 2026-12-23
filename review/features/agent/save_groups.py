@@ -130,8 +130,9 @@ def _reload(ctx) -> None:
     sel = ctx.state.selection
     sel.selections, sel.current_selection_id, sel.plot_groups = [], None, []
     groups_io.load_from_pipeline_info(ctx)
-    line_order.load_from_data_dir(ctx)
+    # The variables first: the saved order names their values.
     variables_io.load_from_data_dir(ctx)
+    line_order.load_from_data_dir(ctx)
     invalidate_stats_cache(ctx)
 
 

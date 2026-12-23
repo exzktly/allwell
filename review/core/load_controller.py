@@ -703,6 +703,12 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             app._load_sample_definitions_from_pipeline_info()
         except Exception:
             swallowed()  # was: pass (silent except)
+    # The plate's annotation axes. Unconditional, and its loader assigns even
+    # when the new dataset has no block: a plot grouped by `Dose` would
+    # otherwise keep drawing the previous plate's doses over this plate's
+    # numbers, with the page's own masthead naming the new dataset. Before the
+    # export groups and the draw order, which name their values.
+    app._persistence.load("sample_variables")
     try:
         app._persistence.load("plot_groups")
     except Exception:
@@ -791,14 +797,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     progress.phase("Restoring ratio metrics and sample variables")
     set_ratio_metrics(ctx, [])
     app._persistence.load("ratios")
-    # The plate's annotation axes. Unconditional, and its loader assigns even
-    # when the new dataset has no block — the failure mode being avoided is the
-    # one recorded three lines above for ratios: a plot grouped by `Dose` would
-    # otherwise keep drawing the previous plate's doses over this plate's
-    # numbers, with the page's own masthead naming the new dataset.
-    app._persistence.load("sample_variables")
-    # The band's Group by combo lists them, and is hidden when a plate declares
-    # none. Refreshed here rather than on first use because the band is built
+    # The band's Group by combo lists the sample variables, and is hidden when
+    # a plate declares none. Refreshed here rather than on first use because the band is built
     # once at startup and a stale combo would offer the previous plate's
     # variables against this plate's wells.
     with swallow("refresh the Group by control for the new dataset"):

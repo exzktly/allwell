@@ -24,8 +24,8 @@ from analyze.form_controls import (
     seg_method_options,
 )
 from analyze.form_state import AnalyzeFormState, ChannelState
-from analyze.nanowell_hook import nanowells_in_build
-from analyze.tracking_hook import tracking_in_build
+from analyze.nanowell_hook import nanowell_modules
+from analyze.tracking_hook import tracking_options
 from analyze.z_stack_controls import option_values as z_option_values
 from pipeline.zstack_record import handling_phrase
 from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
@@ -82,26 +82,17 @@ def fresh_state() -> AnalyzeFormState:
         cellpose_model=CELLPOSE_MODEL_OPTIONS[0][0], classical_foreground=CLASSICAL_FOREGROUND_OPTIONS[0][0],
         classical_seeds=CLASSICAL_SEEDS_OPTIONS[0][0])
     state.shape_features = [o.value for o in shape_options(None) if o.value in SHAPE_DEFAULTS]
-    if nanowells_in_build():
-        from analyze.nanowell_controls import default_values
-
-        state.nanowell = default_values()
+    nanowells = nanowell_modules()
+    if nanowells is not None:
+        state.nanowell = nanowells[0].default_values()
     return state
 
 
 def options_of(state: AnalyzeFormState, z_planes: int) -> dict:
     """The run options the form would collect from *state*."""
-    nanowell: dict = {}
-    tracking: dict = {}
-    if nanowells_in_build():
-        from analyze.nanowell_controls import option_values
-
-        nanowell = option_values(state)
-    if tracking_in_build():
-        from analyze.tracking_controls import option_values as tracking_values
-
-        tracking = tracking_values(state)
-    return run_options(state, background_map="", nanowell=nanowell, tracking=tracking,
+    nanowells = nanowell_modules()
+    nanowell = nanowells[0].option_values(state) if nanowells is not None else {}
+    return run_options(state, background_map="", nanowell=nanowell, tracking=tracking_options(state),
                        z=z_option_values(AnalyzeFormStore(state), z_planes))
 
 
@@ -110,8 +101,8 @@ class _Filling:
 
     def __init__(self, said: RunSettings, data: Dataset, folder: str) -> None:
         self.said, self.data = said, data
-        self.state = fresh_state()
-        self.state.input_dir = folder
+        self.form_state = fresh_state()
+        self.form_state.input_dir = folder
         self.origin = {"filename_schema": READ, "filename_sep": READ}
         self.questions: list[dict] = []
         self.warnings: list[str] = []
@@ -125,9 +116,9 @@ class _Filling:
             return
         text = f"{value:g}" if isinstance(value, float) else str(value)
         if field_name.startswith("nanowell_"):
-            self.state.nanowell[field_name] = text
+            self.form_state.nanowell[field_name] = text
         else:
-            setattr(self.state, field_name, text)
+            setattr(self.form_state, field_name, text)
         self.origin[option] = SAID
 
     # ── each part of the form ──
@@ -140,9 +131,9 @@ class _Filling:
             return
         if said.plate == "ordinary":
             return
-        if not nanowells_in_build() or LABELFREE not in [o.value for o in seg_method_options(None)]:
+        if nanowell_modules() is None or LABELFREE not in [o.value for o in seg_method_options(None)]:
             raise Refused("This build of All-Well has no nanowell analysis.")
-        self.state.nanowell_on, self.state.method_locked, self.state.seg_method = True, True, LABELFREE
+        self.form_state.nanowell_on, self.form_state.method_locked, self.form_state.seg_method = True, True, LABELFREE
         self.origin["segmentation_method"] = SAID
         if said.nanowell_format is None:
             self.ask(["nanowell_format"], "Which nanowells does the plate have: 100 µm or 50 µm? The acquisition record does "
@@ -161,17 +152,16 @@ class _Filling:
             return
         unsaid = [name for name, value in said.items() if value is None]
         if unsaid:
-            from analyze.domain.nanowell_fields import SCAN_CHOICES
-
+            scans = ", ".join(nanowell_modules()[0].SCAN_CHOICES)
             self.ask(unsaid, "The acquisition record does not say where each image lies in its well, or how large a pixel is. "
                              "Ask the person how each well was tiled: rows by columns of images (tile_grid, for example "
-                             "\"5x5\"), the order they were taken in (scan_order, one of: " + ", ".join(SCAN_CHOICES) + "), how "
+                             "\"5x5\"), the order they were taken in (scan_order, one of: " + scans + "), how "
                              "much neighbours overlap (tile_overlap_percent), and the width of a pixel (pixel_size_um).")
         for name, option in GRID.items():
             self.put(option, option, said[name])
 
     def method(self) -> None:
-        said, state = self.said, self.state
+        said, state = self.said, self.form_state
         if state.nanowell_on:
             return
         if said.segmentation_method is not None:
@@ -183,7 +173,7 @@ class _Filling:
         self.put("min_nucleus_area", "min_nucleus_area_px", said.min_nucleus_area_px)
 
     def channels(self) -> None:
-        said, state, names = self.said, self.state, self.data.channels
+        said, state, names = self.said, self.form_state, self.data.channels
         for token in [said.segmentation_channel, said.cytoplasm_channel, *(said.channels or [])]:
             if token is not None:
                 need(token, names, "channel")
@@ -218,15 +208,15 @@ class _Filling:
     def _segmentation_channel(self, roles: dict[str, str], labelfree: bool) -> str | None:
         wanted = "phase" if labelfree else "nuclear"
         fit = [name for name, role in roles.items() if role == wanted]
-        if len(fit) == 1 and self.state.seg_method != "cellpose":
+        if len(fit) == 1 and self.form_state.seg_method != "cellpose":
             return fit[0]
         if self.said.plate is None:
             return None             # which kind of channel is wanted waits for that answer
         what = ("the phase or brightfield image, in which the cells are found" if labelfree
-                else "the stain that fills whole cells" if self.state.seg_method == "cellpose"
+                else "the stain that fills whole cells" if self.form_state.seg_method == "cellpose"
                 else "the nuclear stain, in which the cells are found")
         found = f"{len(fit)} channels are named like one" if fit else "No channel is named like one"
-        why = "This method can be given any stain" if self.state.seg_method == "cellpose" else found
+        why = "This method can be given any stain" if self.form_state.seg_method == "cellpose" else found
         self.ask(["segmentation_channel"], f"Which channel is {what}? {why}.", list(roles))
         return None
 
@@ -238,7 +228,7 @@ class _Filling:
             need(canonical_well_label(well), known, "well")
         if not self.said.wells:
             raise Refused("wells is empty. Leave it out to analyse every well.")
-        self.state.only_wells = ", ".join(w for w in known if w in {canonical_well_label(w) for w in self.said.wells})
+        self.form_state.only_wells = ", ".join(w for w in known if w in {canonical_well_label(w) for w in self.said.wells})
         self.origin["only_wells"] = SAID
 
     def z(self) -> None:
@@ -247,11 +237,11 @@ class _Filling:
         self.put("z_handling", "z_handling", self.said.z_handling)
         if self.data.z_planes > 1 and self.said.z_handling is None:
             self.warnings.append(f"The images are stacks of {self.data.z_planes} planes. Nobody chose how to measure them, so "
-                                 f"All-Well's default applies: the {handling_phrase(self.state.z_handling)}.")
+                                 f"All-Well's default applies: the {handling_phrase(self.form_state.z_handling)}.")
 
     def refuse_what_would_not_be_used(self) -> None:
         """A setting this run has no use for is refused by name: dropped, it would read as in force."""
-        said, method, nanowell = self.said, self.state.seg_method, self.state.nanowell_on
+        said, method, nanowell = self.said, self.form_state.seg_method, self.form_state.nanowell_on
         unused = {
             "nanowell_format": not nanowell, "cell_diameter_um": not nanowell,
             **dict.fromkeys(GRID, not nanowell),
@@ -271,21 +261,21 @@ class _Filling:
 def settle(said: RunSettings, data: Dataset, folder: str) -> Settled:
     """The run options for *said* over *data*, the dataset in *folder*."""
     form = _Filling(said, data, folder)
-    form.state.filename_schema, form.state.filename_sep = data.schema, data.separator
+    form.form_state.filename_schema, form.form_state.filename_sep = data.schema, data.separator
     form.plate()
     form.method()
     form.refuse_what_would_not_be_used()
     form.channels()
     form.wells()
     form.z()
-    opts = options_of(form.state, data.z_planes)
+    opts = options_of(form.form_state, data.z_planes)
     if "z_handling" not in form.origin and opts["z_handling"]:
         form.origin["z_handling"] = DEFAULT
     if not form.questions:
         problems = [*_numeric_option_errors(opts), *channel_option_errors(opts)]
         if problems:
             raise Refused(" ".join(problems))
-    if data.pixel_size_um is None and not form.state.nanowell_on:
+    if data.pixel_size_um is None and not form.form_state.nanowell_on:
         form.warnings.append("No pixel size is recorded for these images, so whatever All-Well would size in micrometres, "
                              "such as the background radius, keeps its default in pixels.")
     if data.shortfall:

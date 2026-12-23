@@ -202,11 +202,32 @@ def test_what_cannot_be_is_refused_by_name(said, data, says):
 
 
 def test_a_build_without_the_feature_says_so(monkeypatch):
-    monkeypatch.setattr(S, "nanowells_in_build", lambda: False)
-    monkeypatch.setattr(S, "tracking_in_build", lambda: False)
+    monkeypatch.setattr("analyze.nanowell_hook.nanowells_in_build", lambda: False)
+    monkeypatch.setattr("analyze.tracking_hook.tracking_in_build", lambda: False)
     with pytest.raises(P.Refused, match="no nanowell analysis"):
         _settle(_data(("PHASE", "GFP")), plate="nanowell")
     assert not [k for k in _settle().opts if k.startswith(("nanowell_", "track"))]
+
+
+def test_a_build_whose_nanowell_files_were_deleted_still_runs_ordinary_plates(monkeypatch):
+    """Deleted as a build deletes them: every module of the section."""
+    import sys
+
+    import analyze
+
+    for name in ("nanowell_controls", "nanowell_preflight", "nanowell_section"):
+        monkeypatch.setitem(sys.modules, f"analyze.{name}", None)
+        monkeypatch.delattr(analyze, name, raising=False)
+    assert not [k for k in _settle().opts if k.startswith("nanowell_")]
+    with pytest.raises(P.Refused, match="no nanowell analysis"):
+        _settle(_data(("PHASE", "GFP")), plate="nanowell")
+
+
+def test_a_build_whose_tracking_files_were_deleted_runs_without_them(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "analyze.tracking_controls", None)
+    assert not [k for k in _settle().opts if k.startswith("track")]
 
 
 def test_a_default_that_changes_the_numbers_is_said_as_a_warning():

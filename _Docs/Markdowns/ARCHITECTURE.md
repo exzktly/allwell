@@ -27139,7 +27139,7 @@ destructive; `stop_job` is marked as neither read-only nor destructive.
 
 | What happens | How it ends |
 |---|---|
-| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, a run's 15 minutes; because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening) | The worker is killed and the request reported |
+| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening, and planning or starting a run) | The worker is killed and the request reported |
 | The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
 | A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
 | The worker is found gone between requests | A new one is started and the request is answered |

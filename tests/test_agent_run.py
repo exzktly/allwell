@@ -214,6 +214,21 @@ def test_results_that_could_reach_a_raw_image_are_refused(plate, how, says):
     assert _hashes(plate / "in") == raw
 
 
+def test_images_that_are_links_protect_the_folder_that_holds_the_links_too(plate, tmp_path):
+    """Then ``in`` holds no file of its own, and results written there would still lie among the images' names."""
+    shutil.move(plate / "in", tmp_path / "store")
+    (plate / "in").mkdir()
+    for archive in (tmp_path / "store").glob("*.zip"):
+        (plate / "in" / archive.name).symlink_to(archive)
+    assert _plan(plate)["would_do"]["keeps_wells"] == ["A01", "A02"]
+    shutil.rmtree(plate / "out")
+    for target in (plate / "in", tmp_path / "store"):
+        (plate / "out").symlink_to(target)
+        with pytest.raises(P.Refused, match="is, holds or lies in"):
+            _plan(plate)
+        (plate / "out").unlink()
+
+
 def test_a_results_folder_on_another_disk_is_allowed_and_said(plate, tmp_path):
     shutil.move(plate / "out", tmp_path / "big")
     (plate / "out").symlink_to(tmp_path / "big")
@@ -229,6 +244,19 @@ def test_images_with_an_unfinished_addition_are_refused(plate, monkeypatch):
 
     (plate / "in" / f".A01.zip{JOURNAL_SUFFIX}").write_text("{}")
     with pytest.raises(P.Refused, match="unfinished in-place addition"):
+        _plan(plate)
+
+
+def test_the_pixel_size_is_the_records_and_one_that_cannot_be_read_is_refused(plate):
+    from util.acquisition_record import new_record, new_timepoint, write_record_file
+
+    record = new_record()
+    record["timepoints"]["T01"] = {**new_timepoint(), "pixel_size_um": {"x": 0.7, "y": 0.7}}
+    record["tiles"] = [{"well": "A01", "timepoint": "T01", "field": "1", "mosaic_xy_px": None, "stage_xy_um": None}]
+    write_record_file(plate / "in" / "acquisition.json", record)
+    assert _plan(plate)["found"]["pixel_size_um"] == 0.7
+    (plate / "in" / "acquisition.json").write_text("{")
+    with pytest.raises(P.Refused, match="acquisition record .* cannot be read"):
         _plan(plate)
 
 
@@ -343,7 +371,7 @@ def test_a_run_with_no_record_of_its_own_claims_nothing(plate, tmp_path, monkeyp
     with pytest.raises(Failed) as ended:
         R.run(dataclasses.asdict(_request(plate, plan_id)), Job(tmp_path))
     assert "code 3" in str(ended.value)
-    assert ended.value.result["wells_measured"] == [] and ended.value.result["error_records"] is None
+    assert ended.value.result["wells_measured"] == ended.value.result["failed_wells"] == [] and ended.value.result["error_records"] is None
     assert "left no record" in ended.value.result["shortfall"]
 
 
@@ -389,6 +417,17 @@ def test_the_stand_in_plan_of_the_servers_tests_has_the_real_ones_shape(plate):
         answer["found"]["fields_per_well"] = answer["found"]["pixel_size_um"] = answer["run_on"] = None
         answer["settings"] = sorted(answer["settings"])
     assert shape(fake) == shape(real)
+
+
+def test_the_job_ends_only_after_the_runner_has_cleaned_up(tmp_path):
+    """The kill and the ``scancel`` on a host run on a thread that dies with this process."""
+    from queue import SimpleQueue
+    from types import SimpleNamespace
+
+    queue, cleaned = SimpleQueue(), []
+    queue.put(("finished", None))
+    assert R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: cleaned.append(1)), Job(tmp_path)) == []
+    assert cleaned == [1]
 
 
 # ── after a conversion ──────────────────────────────────────────────────────

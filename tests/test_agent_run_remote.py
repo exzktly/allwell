@@ -122,6 +122,20 @@ def test_where_to_run_is_asked_only_where_there_is_a_choice(tmp_path):
         _plan(inp.parent, run_on="hpcc")
 
 
+def test_another_place_than_was_planned_is_refused(tmp_path, monkeypatch):
+    """Also the same name, once the person changed the partition behind it."""
+    inp, _out = field_plate(tmp_path, ("A01",))
+    _save("hpc", compute_launcher="srun -p gpu")
+    _save("other")
+    monkeypatch.setattr(R, "_check_sign_in", lambda host: None)
+    plan_id = _plan(inp.parent, run_on="hpc")["plan_id"]
+    with pytest.raises(P.Refused, match="run_on was"):
+        R.start(_request(inp.parent, plan_id=plan_id, run_on="other"))
+    _save("hpc", compute_launcher="srun -p debug")
+    with pytest.raises(P.Refused, match="run_on was"):
+        R.start(_request(inp.parent, plan_id=plan_id, run_on="hpc"))
+
+
 def test_a_connections_file_that_cannot_be_read_is_said(tmp_path):
     (tmp_path / "remotes.toml").write_text("[[[")
     with pytest.raises(P.Refused, match="saved connections could not be read"):
@@ -226,6 +240,20 @@ def test_a_stopped_slurm_run_leaves_no_job_and_goes_on_when_started_again(cluste
     assert not sent & {f"{w}.zip" for w in would["keeps_wells"]}
     # ... and what the stopped run had already sent is found on the host again, not sent a second time.
     assert not sent & {"A03.zip", "B01.zip"}, sent
+
+
+def test_an_unfinished_well_is_named_and_measured_again_without_being_forced(cluster, tmp_path):
+    """Forced wells change the run's address on the host, and with it the way back to a run that is still going."""
+    inp, out = field_plate(tmp_path, ("A01", "A02"))
+    R.run(dataclasses.asdict(_request(inp.parent)), _Watched(tmp_path))
+    (out / "A02_out.zip").unlink()
+    would = _plan(inp.parent)["would_do"]
+    assert (would["keeps_wells"], would["replaces_wells"], would["runs_wells"]) == (["A01"], ["A02"], ["A02"])
+    assert not R._checked(_request(inp.parent)).spec.opts.get("force_wells")
+    old = {w: (out / f"measurements_{w}.csv.gz").stat().st_mtime_ns for w in ("A01", "A02")}
+    R.run(dataclasses.asdict(_request(inp.parent)), _Watched(tmp_path))
+    now = {w: (out / f"measurements_{w}.csv.gz").stat().st_mtime_ns for w in ("A01", "A02")}
+    assert now["A02"] != old["A02"] and now["A01"] == old["A01"]
 
 
 def test_a_node_that_dies_leaves_a_partial_run(cluster, tmp_path):

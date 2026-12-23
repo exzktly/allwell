@@ -35,6 +35,7 @@ from agent import jobs, plans
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, StartRun, need, read_params
 from analyze.agent_run_settings import SAID, Dataset, Settled, by_origin, settle
+from analyze.nanowell_hook import nanowell_modules
 from analyze.run_spec import _earlier_run_still_alive
 from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
@@ -46,6 +47,7 @@ from services.remote_config import RemoteHost, launcher_time_seconds, load_remot
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
+from util.acquisition_record import AcquisitionRecordError, read_record_file, recorded_pixel_size_um
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.well_token import canonical_well_label
 from util.zip_append import pending_refusal
@@ -175,7 +177,7 @@ def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
     may lead out of it or be a second name of an input file.
     """
     files, folders = [], {plans.file_id(input_dir)}
-    for at, _dirs, names in os.walk(input_dir, followlinks=True):
+    for at, _dirs, names in os.walk(input_dir):
         folders.add(plans.file_id(Path(at)))
         files += [Path(at) / name for name in names if (Path(at) / name).is_file()]
     if not output_dir.exists():
@@ -183,7 +185,7 @@ def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
     raw = {plans.file_id(file) for file in files}
     holders = {plans.file_id(folder) for file in [input_dir, *files] for folder in file.resolve().parents}
     real = output_dir.resolve()
-    if plans.file_id(real) in folders | holders or any(plans.file_id(p) in folders for p in real.parents):
+    if plans.file_id(real) in folders | holders:
         raise Refused(f"{output_dir} is, holds or lies in the folder of raw images. Raw images are never written over, so "
                       "the results folder must be a place of its own.")
     for at, dirs, names in os.walk(real):
@@ -205,7 +207,6 @@ def _well_order(well: str) -> tuple:
 
 def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Dataset]:
     """The input and output folders of the dataset in *folder*, and what its images are."""
-    from analyze.nanowell_preflight import record_pixel_size_um, tiles_need_describing
     from services.remote_staging import input_well_containers
 
     try:
@@ -234,12 +235,17 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
             fields[well].add(named.get("fov", ""))
         if named.get("timepoint"):
             timepoints.add(named["timepoint"])
-    probe = probe_z_stacks(input_dir)
+    probe, nanowells = probe_z_stacks(input_dir), nanowell_modules()
+    try:
+        pixel = recorded_pixel_size_um(read_record_file(input_dir / "acquisition.json"))
+    except (AcquisitionRecordError, OSError) as exc:
+        raise Refused(f"The acquisition record in {input_dir} cannot be read: {exc}") from exc
     return input_dir, output_dir, Dataset(
         schema=names.schema, separator=names.separator, channels=names.channels,
         wells={well: len(fields[well]) for well in sorted(fields, key=_well_order)},
         timepoints=sorted(timepoints, key=natural_key), z_planes=probe.planes if probe.has_stacks else 1,
-        pixel_size_um=record_pixel_size_um(str(folder)), tiles_need_describing=tiles_need_describing(str(folder)),
+        pixel_size_um=pixel,
+        tiles_need_describing=nanowells is not None and nanowells[1].tiles_need_describing(str(folder)),
         shortfall=names.shortfall)
 
 
@@ -358,9 +364,7 @@ def _preflight(worked: _Worked) -> None:
     """What the form checks of a run's input before it lets it start, and what this computer lacks for it."""
     opts, method = worked.settled.opts, worked.settled.opts["segmentation_method"]
     if opts.get("nanowell_format") and not worked.waiting:
-        from analyze.nanowell_preflight import nanowell_input_report
-
-        problems, warnings = nanowell_input_report(str(worked.folder), opts)
+        problems, warnings = nanowell_modules()[1].nanowell_input_report(str(worked.folder), opts)
         if problems:
             raise Refused(" ".join(problems))
         worked.warnings += warnings

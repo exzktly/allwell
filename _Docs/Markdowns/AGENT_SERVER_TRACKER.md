@@ -81,6 +81,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG51 | The pages that are left: Playground (trying segmentation on one field), QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info | AG25, AG28 | todo | ruling R13; first find which of them an existing tool already answers |
 | AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
 | AG53 | A step in place in a recipe: the recipe stops before it, and it starts only when the person has approved that step on a form of its own that names what is deleted or added | AG31, AG42 | todo | ruling R14 |
+| AG54 | One command that connects a copy of the source to Claude Desktop or Claude Code, without a built app and without editing settings by hand | AG12 | done | `scripts/connect_claude.py`, `tests/test_connect_claude.py`; asked for by the user. Tried on Linux only |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG51 | todo | |
 
 ## 2. What the exploration measured

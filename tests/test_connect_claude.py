@@ -1,0 +1,157 @@
+"""``scripts/connect_claude.py``: what it writes into Claude's settings, and what it leaves alone.
+
+The environment and the trial start are stood in for, except in the last test, which starts the real server and All-Well
+and is skipped without ``ALLWELL_AGENT_PYTHON``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts import connect_claude as C
+
+OTHER = {"theme": "dark", "mcpServers": {"other": {"command": "x"}}}
+
+
+@pytest.fixture
+def desk(tmp_path, monkeypatch):
+    """A computer with one settings file, and a server that is said to work."""
+    config = tmp_path / "Claude" / C.FILE
+    monkeypatch.setattr(C, "settings_files", lambda: [config])
+    monkeypatch.setattr(C, "make_environment", lambda env, tell: C.python_in(env))
+    monkeypatch.setattr(C, "try_it", lambda python, entry: 30)
+    (tmp_path / "plates").mkdir()
+    return config
+
+
+def _connect(tmp_path, *more):
+    return C.main(["--allow", str(tmp_path / "plates"), "--env", str(tmp_path / "env"), "--app-python", sys.executable, *more])
+
+
+def _write(config: Path, text: str) -> None:
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(text, encoding="utf-8")
+
+
+def test_the_entry_starts_the_server_from_this_source(desk, tmp_path):
+    assert _connect(tmp_path) == 0
+    assert json.loads(desk.read_text()) == {"mcpServers": {"all-well": {
+        "command": str(C.python_in(tmp_path / "env")),
+        "args": ["-m", "agent.mcp_server", "--app-python", sys.executable, "--allow", str(tmp_path / "plates")],
+        "env": {"PYTHONPATH": str(C.REPO)}}}}
+
+
+def test_everything_else_in_the_settings_stays_and_the_first_file_is_kept(desk, tmp_path):
+    _write(desk, json.dumps(OTHER))
+    assert _connect(tmp_path) == 0
+    (tmp_path / "more").mkdir()
+    assert _connect(tmp_path, "--allow", str(tmp_path / "more")) == 0
+    new = json.loads(desk.read_text())
+    assert new["theme"] == "dark" and new["mcpServers"]["other"] == {"command": "x"}
+    assert new["mcpServers"]["all-well"]["args"][-1] == str(tmp_path / "more")
+    assert json.loads(desk.with_name(C.FILE + C.BEFORE).read_text()) == OTHER
+
+
+def test_removing_takes_out_that_entry_alone(desk, tmp_path, capsys):
+    _write(desk, json.dumps(OTHER))
+    _connect(tmp_path)
+    assert C.main(["--remove"]) == 0
+    assert json.loads(desk.read_text()) == OTHER
+    assert C.main(["--remove"]) == 0 and "Nothing to change" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("text", ["{\"mcpServers\": {", "[]", "{\"mcpServers\": []}"])
+def test_settings_that_are_not_understood_are_left_alone(desk, tmp_path, text, monkeypatch, capsys):
+    _write(desk, text)
+    monkeypatch.setattr(C, "make_environment", lambda *_: pytest.fail("something was installed first"))
+    assert _connect(tmp_path) == 1
+    assert desk.read_text() == text and "left as it is" in capsys.readouterr().err.replace("was left as it is", "left as it is")
+
+
+def test_a_file_with_a_byte_order_mark_is_read(desk, tmp_path):
+    _write(desk, "\ufeff" + json.dumps(OTHER))
+    assert _connect(tmp_path) == 0
+    assert "other" in json.loads(desk.read_text())["mcpServers"]
+
+
+def test_a_server_that_does_not_start_is_not_added(desk, tmp_path, monkeypatch, capsys):
+    def fails(python, entry):
+        raise C.CannotConnect("The server did not start. It said: no PySide6")
+
+    monkeypatch.setattr(C, "try_it", fails)
+    assert _connect(tmp_path) == 1
+    assert not desk.exists() and "no PySide6" in capsys.readouterr().err
+
+
+def test_a_dry_run_changes_nothing(desk, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(C, "make_environment", lambda *_: pytest.fail("it installed something"))
+    assert _connect(tmp_path, "--dry-run") == 0
+    assert not desk.exists() and str(desk) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv, said", [([], "--allow"), (["--allow", "/no/such/folder"], "is not a folder")])
+def test_without_a_folder_nothing_is_done(desk, argv, said, capsys):
+    assert C.main(argv) == 1
+    assert said in capsys.readouterr().err and not desk.exists()
+
+
+@pytest.mark.parametrize("packaged, plain, found", [
+    (True, True, ["packaged", "plain"]), (True, False, ["packaged"]), (False, True, ["plain"]), (False, False, ["plain"])])
+def test_on_windows_every_file_claude_may_read_is_found(tmp_path, monkeypatch, packaged, plain, found):
+    places = {"packaged": tmp_path / "Local/Packages/Claude_abc/LocalCache/Roaming/Claude", "plain": tmp_path / "Roaming/Claude"}
+    if packaged:
+        (tmp_path / "Local/Packages/Claude_abc").mkdir(parents=True)
+    if plain:
+        places["plain"].mkdir(parents=True)
+
+    class Windows:
+        name, environ = "nt", {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
+
+    monkeypatch.setattr(C, "os", Windows)
+    monkeypatch.setattr(C.sys, "platform", "win32")
+    assert C.settings_files() == [places[name] / C.FILE for name in found]
+
+
+def test_an_old_python_is_passed_over_for_a_new_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(C.shutil, "which", lambda name: name if name in (sys.executable, "python3.12", "uv") else None)
+    versions = {sys.executable: (3, 10), "python3.12": (3, 12)}
+    monkeypatch.setattr(C, "_version", lambda command: versions[command[0]])
+    assert C.how_to_make(tmp_path)[0] == "python3.12"
+    versions["python3.12"] = (3, 10)
+    assert C.how_to_make(tmp_path)[:2] == ["uv", "venv"]
+    monkeypatch.setattr(C.shutil, "which", lambda name: None)
+    with pytest.raises(C.CannotConnect, match="3.11 or newer"):
+        C.how_to_make(tmp_path)
+
+
+def test_a_folder_that_is_something_else_is_not_made_into_an_environment(tmp_path):
+    (tmp_path / "notes.txt").write_text("mine")
+    with pytest.raises(C.CannotConnect, match="Delete it, or give another place"):
+        C.make_environment(tmp_path, lambda _text: None)
+    assert [p.name for p in tmp_path.iterdir()] == ["notes.txt"]
+
+
+def test_claude_code_is_given_the_same_entry(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(C.shutil, "which", lambda name: name)
+    monkeypatch.setattr(C.subprocess, "run", lambda command, **_: ran.append(command) or C.subprocess.CompletedProcess(command, 1))
+    monkeypatch.setattr(C, "_run", lambda command, _otherwise: ran.append(command) or "")
+    C.write_claude_code({"command": "py", "args": ["-m"], "env": {}}, lambda _text: None)
+    assert ran[-1][:6] == ["claude", "mcp", "add-json", "--scope", "user", "all-well"]
+    assert json.loads(ran[-1][6]) == {"type": "stdio", "command": "py", "args": ["-m"], "env": {}}
+
+
+@pytest.mark.timeout(300)
+def test_the_real_server_starts_from_the_entry(tmp_path):
+    python = os.environ.get("ALLWELL_AGENT_PYTHON")
+    if not python:
+        pytest.skip("needs ALLWELL_AGENT_PYTHON, a Python made from requirements-agent.txt")
+    assert C.try_it(Path(python), C.entry_for(Path(python), sys.executable, [tmp_path])) > 10
+    broken = C.entry_for(Path(python), "/no/such/python", [tmp_path])
+    with pytest.raises(C.CannotConnect, match="did not start"):
+        C.try_it(Path(python), broken)

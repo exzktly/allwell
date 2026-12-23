@@ -13625,7 +13625,8 @@ standard way of giving an assistant such as Claude a tool on your computer.
 
 **Before you start**
 
-- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app.
+- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app. If you run All-Well from
+  its source, skip the extension: *From a copy of the source* below is all you need.
 - Get All-Well's extension, one file named `AllWell-<version>.mcpb`, from wherever you got All-Well. It must be of your
   app's version or older. From a copy of the source,
   `python scripts/build_mcpb.py` makes it in the folder `dist`.
@@ -13660,6 +13661,35 @@ standard way of giving an assistant such as Claude a tool on your computer.
 4. Run `uv sync --frozen --directory ~/AllWell-extension` once, so that the first start does not wait for a download.
    Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
    again.
+
+**From a copy of the source, without a built app** (Windows, macOS and Linux)
+
+If you start All-Well with `python allwell.py`, one command connects it to Claude Desktop. No extension file and no built app
+are needed. In the terminal where you start All-Well, in its folder and with its environment active, run it with the folder
+Claude may work in:
+
+```
+python scripts/connect_claude.py --allow C:\Users\me\plates
+```
+
+It makes a small Python environment for the connecting program, starts All-Well once to try it, and then adds All-Well to
+Claude Desktop's settings. Everything else in those settings stays, and the file as it was is kept beside it. Then quit
+Claude Desktop completely, from its icon in the system tray or menu bar, and open it again.
+
+On Windows, do not add All-Well by hand through *Settings*, *Developer*, *Edit Config*: that button has been reported to open a
+file that Claude Desktop does not read. The command writes to every place it may read.
+
+- **The folder after `--allow`** is your own, usually the one that holds your datasets; `plates` is only an example. Claude
+  can read everything in it and in the folders inside it. What a task reads and what it makes must both lie there: to go
+  from CZI files to a PDF, that is the CZI files, the plate map, the new dataset and the report.
+- Name more folders after the first, separated by spaces, with quotation marks around one whose name holds a space:
+  `--allow D:\Microscopy "D:\Plate maps"`. Choose the narrowest folders that cover the work, not a whole drive.
+- To change the folders, run the command again with the whole new list, and open Claude Desktop again.
+- `--claude-code` connects Claude Code instead, `--dry-run` only shows what would be done, and `--remove` takes All-Well out
+  again.
+- The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or uv
+  fetches one. If there is neither, the command says so.
+- Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
 
 **You can ask for a figure as you would set it up yourself.** On Bar Plots, Line Graphs, Distribution, Scatter Plot, Heat Map
 and Response Curves, Claude can set what the page's own controls and its Appearance tab set: *"as a violin plot"*, *"divide by

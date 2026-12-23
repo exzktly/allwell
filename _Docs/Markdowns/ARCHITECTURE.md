@@ -27949,6 +27949,17 @@ The worker leads its own process group on POSIX, so what it started is killed wi
 with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done. A job is outside that
 group on purpose.
 
+### From source (`scripts/connect_claude.py`)
+
+`python scripts/connect_claude.py --allow <folder>`, run by the Python that runs `allwell.py`, makes the server's environment
+(`agent-env` in `util/state_dir.gui_state_dir`), starts the server and the worker once through a real MCP client, and only
+then writes the entry `all-well` into Claude Desktop's `claude_desktop_config.json`, or gives it to Claude Code with
+`--claude-code`. The trial leaves out what an activated environment adds to `PATH`, because Claude starts the server
+without it. A settings file that is not understood is refused before anything is installed; otherwise only that entry
+changes, and the file as it was before the first time is kept beside it as `.before-all-well`. On Windows a packaged
+Claude Desktop reads a file under `%LOCALAPPDATA%\Packages\Claude_*` and has been reported to open the one under `%APPDATA%`
+for *Edit Config*, so `settings_files` answers both. Held by `tests/test_connect_claude.py`; not tried on Windows or macOS.
+
 ### The extension (`agent/mcpb/`, `scripts/build_mcpb.py`)
 
 `python scripts/build_mcpb.py` writes `dist/AllWell-<version>.mcpb`, an [MCP Bundle](https://github.com/modelcontextprotocol/mcpb)

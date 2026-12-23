@@ -229,12 +229,9 @@ def refresh(ctx, w: dict, params) -> None:
                 box.setToolTip(f"{size_unit_reason(rule.unit_text)}\n{TOOLTIP}" if stale else TOOLTIP)
     status = w.get("size_classes_status")
     if status is not None:
+        text, problem = status_text(rule, params, pixels, nanowell=nanowell, unit=unit)
         if stale:
-            # A stale rule classes nothing, so no classification or Population sentence is true of it.
-            text, problem = (f"{size_unit_reason(rule.unit_text)} They class no cell until a bound is typed in "
-                             f"{unit} or cleared."), True
-        else:
-            text, problem = status_text(rule, params, pixels, nanowell=nanowell, unit=unit)
+            text, problem = f"{size_unit_reason(rule.unit_text)} {text}", True
         status.setText(text)
         text_roles.set_role(status, text_roles.HELP, tone=text_roles.ATTENTION if problem else None)
         status.style().unpolish(status)

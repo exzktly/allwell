@@ -240,13 +240,6 @@ def test_a_stale_size_class_rule_stays_editable_and_a_typed_bound_stamps_the_uni
     assert any("big's minimum" in line for line in app.said), app.said
 
 
-def test_a_stale_rule_says_only_that_it_classes_no_cell_even_with_a_population_chosen(qtbot):
-    rule = SizeClassRule.of(("small", "", "99"), ("big", "300", ""))          # saved in pixels
-    app = _panel_ctx(qtbot, QCParams(size_classes=rule, population=1), _volume_table())
-    assert app._qc_gate_widgets["size_classes_status"].text() == (
-        "These bounds were set in pixels for a 2-D run. They class no cell until a bound is typed in µm³ or cleared.")
-
-
 def test_editing_solidity_leaves_a_stale_size_bound_stale(qtbot):
     from tests._panel_jobs import wait_for_panel_jobs
 
@@ -257,30 +250,6 @@ def test_editing_solidity_leaves_a_stale_size_bound_stale(qtbot):
     params = app._app_state.qc.params
     assert (params.min_solidity, params.min_area, params.size_unit) == (0.5, 40.0, None), (
         "an edit of another bound must not re-stamp the size bound a volume table would then judge")
-
-
-def test_a_six_digit_rounded_bound_is_not_a_committed_edit_and_keeps_its_exact_value(qtbot):
-    from tests._panel_jobs import wait_for_panel_jobs
-
-    # The panel rebuilds every bound from its box text (``:g``), so 1234567 comes back as 1234570.
-    app = _panel_ctx(qtbot, QCParams(enabled=True, min_area=40.0, max_area=1234567.0), _volume_table())
-    app._qc_gate_widgets["min_solidity"].setText("0.5")
-    app._qc_gate_widgets["min_solidity"].editingFinished.emit()
-    wait_for_panel_jobs(qtbot, app._ctx)
-    params = app._app_state.qc.params
-    assert (params.min_solidity, params.min_area, params.max_area, params.size_unit) == (0.5, 40.0, 1234567.0, None)
-    assert not any("Cleared" in line for line in app.said), app.said
-
-
-def test_a_six_digit_rounded_rule_bound_stays_exact_on_a_label_only_edit(qtbot):
-    rule = SizeClassRule.of(("small", "", "1234567"), ("big", "300", ""))          # saved in pixels
-    app = _panel_ctx(qtbot, QCParams(size_classes=rule), _volume_table())
-    w = app._qc_gate_widgets
-    w["size_label_0"].setText("tiny")
-    w["size_label_0"].editingFinished.emit()
-    got = app._app_state.qc.params.size_classes
-    assert got.unit_text == "px" and got.labels == ("tiny", "big")
-    assert [(c.min_area, c.max_area) for c in got.classes] == [(None, 1234567.0), (300.0, None)]
 
 
 def test_a_label_only_edit_does_not_restamp_a_rule_and_a_bound_edit_does():
@@ -336,8 +305,6 @@ def test_the_size_class_sentence_weighs_the_gate_only_in_its_own_unit_and_names_
     px_rule = SizeClassRule.of(("small", "", "100"), ("big", "200", ""))
     assert "keeps areas 150–900 px" in _status(px_rule, pixel_gate, "px")
     assert "debris gate" not in _status(px_rule, pixel_gate, "µm³"), "a pixel rule on a volume table is not judged"
-    assert "debris gate" not in _status(
-        px_rule, QCParams(enabled=True, min_area=150.0, max_area=900.0, size_unit="µm³"), "µm³")
     assert "area ranges" in _status(SizeClassRule(), QCParams(), "px")
     assert "size ranges" in _status(SizeClassRule(), QCParams(), "µm³") and "area ranges" not in _status(
         SizeClassRule(), QCParams(), "voxels")

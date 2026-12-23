@@ -550,7 +550,8 @@ def start(request: StartRun, job_id: str | None = None) -> dict:
     begun = jobs.start(
         "run", dataclasses.asdict(request), writes=worked.output, reads=[worked.input],
         lane=REMOTE if worked.host else LOCAL, after=[worked.after_job] if worked.link else [], makes=_promise(worked),
-        app_job=app_jobs.of_run(worked.spec), job_id=job_id,
+        # A sample's settings fit that sample alone, and a recipe is for other files.
+        app_job=None if request.settings.sample_settings else app_jobs.of_run(worked.spec), job_id=job_id,
         title=f"Analyse {n} well{'' if n == 1 else 's'} of {worked.folder.name}{where}",
         if_it_stops="Wells already measured are whole and are kept. Look at the result and at run_errors for what is missing, "
                     "then call plan_run with the same settings: it keeps the finished wells and runs the rest." + goes_on)

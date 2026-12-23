@@ -28275,7 +28275,8 @@ the page's (`datasets/demo_data/make_compute.py`), so a sample added to the cata
   real form the page has filled. The answer lists them under `from_the_sample`. Which sample a folder is comes from its
   `demo.json`, or from the job's promise (`SampleEntry.holds`) when a run is planned with `after_job`. CHO's preset tracks cells: on this
   computer that needs the person's own tracking set-up, which the plan checks and the run hands to `PipelineRunner`.
-- **Not offered:** deleting a sample and the page's check of a run against the answer key. No recipe can hold a sample.
+- **Not offered:** deleting a sample and the page's check of a run against the answer key. No recipe can hold a sample, or a run with
+  `sample_settings`: a recipe is for other files, which those settings do not fit.
 
 ### Running the analysis (`analyze/agent_run.py`)
 

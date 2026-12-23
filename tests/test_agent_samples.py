@@ -13,6 +13,7 @@ import hashlib
 import http.server
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -190,9 +191,13 @@ def test_a_sample_is_made_and_a_run_that_waits_for_it_finds_every_nucleus(worker
     again = worker.refused("plan_sample", sample="synthetic", destination=str(dest))
     assert again["message"].startswith(f"{dest} already holds this sample, whole.")
     # A recipe repeats work on other files: a sample is made once, and its settings are of no other dataset.
-    for job_id, why in ((begun["job_id"], "no step"), (ran["job_id"], "")):
-        refused = worker.refused("save_recipe", name="mine", job_id=job_id)
-        assert refused["kind"] == "refused" and why in refused["message"], refused
+    refused = worker.refused("save_recipe", name="mine", job_id=begun["job_id"])
+    assert "is no step a recipe can hold" in refused["message"] and "not of a sample dataset or its own settings" in refused["message"]
+    again = {"path": str(tmp_path / "alone"), "settings": {"sample_settings": True}, "run_on": None}
+    shutil.copytree(dest, tmp_path / "alone", ignore=shutil.ignore_patterns("out"))
+    alone = worker("start_run", **again, plan_id=worker("plan_run", **again)["plan_id"], approved=True)["job_id"]
+    assert f"Job {alone} " in worker.refused("save_recipe", name="mine", job_id=alone)["message"]
+    assert _until(worker, alone)["state"] == "done"
 
 
 def test_a_download_is_stopped_and_carried_on_from_what_had_arrived(worker, host, tmp_path):

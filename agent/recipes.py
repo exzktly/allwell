@@ -112,7 +112,7 @@ def _chain_of(job_id: str) -> list[JobSpec]:
     for name in store.connected(specs, job_id):
         if begun[name]["app_job"] is None:
             raise Refused(f"Job {name} ({begun[name]['title']}) is no step a recipe can hold. A recipe is made of conversions, "
-                          "Concatenate, Subset, Merge plates and analyses.")
+                          "Concatenate, Subset, Merge plates and analyses, and not of a sample dataset or its own settings.")
     return specs
 
 

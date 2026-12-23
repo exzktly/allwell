@@ -1192,6 +1192,12 @@ def test_a_sample_is_made_inside_the_allowed_folders_and_only_with_approval(tmp_
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(content={"agree": False}, seen=seen)})
     assert len(seen) == 1 and f'The dataset is made in: "{good}".' in seen[0].message
+
+    async def with_no_way_to_ask(client):
+        result = await client.call_tool("start_sample", {"plan_id": good})
+        assert result.is_error and "ask the person to get the sample in All-Well themselves, on the Sample Data page" in words(result)
+
+    talk(tmp_path, with_no_way_to_ask)
     assert not [r for r in asked(tmp_path) if r["params"].get("approved")]
 
 

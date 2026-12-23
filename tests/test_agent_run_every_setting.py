@@ -7,6 +7,7 @@ control has no entry in :data:`VALUES` and fails :func:`test_every_setting_has_a
 
 from __future__ import annotations
 
+import re
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ import pytest
 from agent import protocol as P
 from analyze import agent_run_settings as S
 from analyze.agent_form import CHANGES_NO_RESULT, WITHHELD, WindowlessForm, role_name, settings_of
+from analyze.qc_controls import MESH_HINT
 from services.pipeline_service import build_pipeline_args
 from services.run_spec import RunSpec
 
@@ -39,6 +41,8 @@ STATES = {
     "nanowell stack": ({"plate": "nanowell", "nanowell_format": "50um", "z_handling": "mean"}, PHASED, 5, None),
     "cluster": ({}, PLAIN, 1, "hpc"),
 }
+#: The same plates sent to a saved connection, where the form offers and hands on other things.
+STATES |= {f"{name} on hpc": (*state[:3], "hpc") for name, state in STATES.items() if name not in ("ordinary", "cluster")}
 CUSTOM = {"analyze_nanowell_diameter_um": "80", "analyze_nanowell_pitch_um": "110"}
 BLANK = {"analyze_background": "empty_well", "analyze_background_well": "B02"}
 CONTROLS = {"analyze_auto_threshold_method": "controls", "analyze_pos_control_well": "A01", "analyze_neg_control_well": "B02"}
@@ -219,6 +223,7 @@ SHOWN_AND_UNREAD = {
 }
 SHOWN_AND_UNREAD |= dict.fromkeys(("cellpose", "labelfree", "classical", "volume"), {"analyze_stardist_tile_px"})
 SHOWN_AND_UNREAD["custom nanowell"] = SHOWN_AND_UNREAD["nanowell stack"] = SHOWN_AND_UNREAD["nanowell"]
+SHOWN_AND_UNREAD |= {f"{name} on hpc": unread for name, unread in SHOWN_AND_UNREAD.items()}
 
 
 @pytest.mark.parametrize("state", STATES)
@@ -240,9 +245,12 @@ def test_an_agent_can_set_what_is_on_the_persons_screen_and_nothing_else(forms, 
     assert not any(ours[name] for name in unread)
 
 
+@pytest.mark.parametrize("there", [False, True], ids=["here", "on hpc"])
 @pytest.mark.parametrize("name", VALUES)
-def test_each_setting_gives_the_command_the_form_gives(forms, name):
+def test_each_setting_gives_the_command_the_form_gives(forms, name, there):
     state, value, needs = VALUES[name]
+    if there:
+        state = {"ordinary": "cluster", "cluster": "cluster"}.get(state, f"{state} on hpc")
     other = {**needs, name: str(PLATE) if value == "/plates/earlier" else value}
     settled = _settled(state, other)
     form = forms(state)
@@ -296,12 +304,14 @@ def _argv(spec: RunSpec) -> list[str]:
     ("ordinary", {"analyze_track_drift": False}, "Tick Track cells first"),
     ("ordinary", {"analyze_existing_output": "force"}, "the request's own replace does that"),
     ("ordinary", {"analyze_existing_output": "incremental", **TRACK}, "track"),
+    ("cluster", {"analyze_existing_output": "incremental", **TRACK}, "A run that fills in what is missing is not tracked"),
+    ("nanowell on hpc", {"analyze_existing_output": "incremental"}, "cannot run a nanowell plate on a remote host"),
     ("ordinary", {"analyze_force_wells": "Z99"}, "Z99"),
     ("ordinary", {"analyze_csv_prefix": "../other"}, "it begins the names of the result files"),
     ("ordinary", {"analyze_csv_prefix": "a\\b"}, "it begins the names of the result files"),
     ("ordinary", {"analyze_scratch_dir": "tmp"}, "give the whole path of the folder"),
     ("ordinary", {**BLANK, "bg_map_pair": "B02 A01"}, "bg_map_pair cannot be 'B02 A01'"),
-    ("ordinary", {**BLANK, "bg_map_pair": "A01=B02"}, "."),
+    ("ordinary", {**BLANK, "bg_map_pair": "A01=B02"}, "names B02, which .* does not use as a blank"),
     ("nanowell", {"analyze_background": "none"}, "a nanowell run applies no flat-field or background correction"),
     ("nanowell", {"analyze_cellpose_flow": "0.6"}, "settings of its own, which are in the group Nanowell array"),
     ("nanowell", {"analyze_shape_metrics": ["area"]}, "a nanowell run does not read it"),
@@ -320,8 +330,28 @@ def _argv(spec: RunSpec) -> list[str]:
     ("one plane", {"analyze_z_plane": "7"}, "Plane must be a whole number from 1 to 5"),
 ])
 def test_what_this_run_would_not_use_is_refused_with_the_reason(state, other, says):
-    with pytest.raises(P.Refused, match=says):
+    with pytest.raises(P.Refused, match=says) as refused:
         _settled(state, other)
+    sentences = [s for s in re.split(r"(?<=\.) ", str(refused.value)) if len(s) > 12]
+    assert len(sentences) == len(set(sentences)), "a sentence is said twice"
+
+
+def test_what_no_reason_was_written_for_is_refused_all_the_same_when_it_changes_nothing(monkeypatch):
+    """The command line is what tells: a control that no rule knows to be idle still leaves it as it was."""
+    monkeypatch.setattr(WindowlessForm, "unused", lambda _self, _spec: "")
+    for beside in ({}, {**BLANK, "bg_map_pair": "B02=A01"}):
+        with pytest.raises(P.Refused, match="analyze_stardist_tile_px .* would change nothing in this run"):
+            _settled("classical", {"analyze_stardist_tile_px": "512", **beside})
+
+
+def test_what_a_setting_is_called_says_what_it_is_away_from_its_card():
+    for state in STATES:
+        there = settings_of(_windowless(state)).offered()
+        called = [setting.label() for setting in there.values()]
+        if "analyze_mesh_ratio" in there:       # its help stands above the row, not in the control
+            assert MESH_HINT in there["analyze_mesh_ratio"].described()["help"]
+        assert len(called) == len(set(called))
+        assert not set(called) & {"On", "Off", "Disable", "Enable", "Model", "Method", "Mode", "Segment", "Plane", "Planes"}
 
 
 def test_replace_leaves_no_use_for_the_wells_to_force_or_what_to_do_with_results():

@@ -28,7 +28,6 @@ from analyze.nanowell_hook import nanowell_modules
 from analyze.tracking_hook import tracking_in_build
 from pipeline.zstack_record import handling_phrase
 from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
-from services.run_detect import channel_option_errors
 from util.channel_roles import LABELFREE_METHODS, guess_channel_role
 from util.well_token import blank_wells_for_run, canonical_well_label
 
@@ -323,10 +322,9 @@ def _track_here(form: WindowlessForm, *, asked: bool) -> None:
 
 
 def _untouched(form: WindowlessForm) -> dict[str, Setting]:
-    """Every control of a form of the same dataset, on the same connection, that nobody has touched."""
+    """Every control of a form of the same channels that nobody has touched."""
     state = form._form_state
     fresh = fresh_state()
-    fresh.remote_name, fresh.z_stacks = state.remote_name, state.z_stacks
     fresh.channels = [ChannelState(name=row.name, phase=row.name == form.phase_as_read) for row in state.channels]
     return settings_of(WindowlessForm(fresh), whole=True).every()
 
@@ -352,7 +350,7 @@ def _take(form: WindowlessForm, other: dict) -> None:
     """Set the controls *other* names, and refuse what the form would not run or what would change nothing."""
     settings, untouched = settings_of(form), _untouched(form)
     settings.apply(other)
-    problems = form.problems() or channel_option_errors(form._collect_run_options())
+    problems = form.problems()
     if problems:
         raise Refused(" ".join(problems))
     for name, setting in settings.offered().items():

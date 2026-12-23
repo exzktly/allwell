@@ -62,6 +62,27 @@ CHANGES_NO_RESULT = frozenset({
     "analyze_run_check", "analyze_phase_reference", "analyze_tophat_source_dtype", "analyze_tf_threads", "analyze_workers",
     "analyze_cpu_only", "analyze_allow_low_disk", "analyze_scratch_dir",
     "analyze_remote_batch_size", "analyze_remote_upload_ahead", "analyze_cleanup_remote", "analyze_dry_run_cleanup"})
+#: What a control is called where its label says it only beside the card or the box it stands in.
+CALLED = {
+    "analyze_no_tophat_nir": "No background subtraction in the segmentation channel",
+    "analyze_no_tophat_fluor": "No background subtraction in the other channels",
+    "analyze_tophat_radius_nir": "Background radius, segmentation channel (px)",
+    "analyze_tophat_radius_fluor": "Background radius, other channels (px)",
+    "analyze_fft_small_nir": "Small-structure cutoff, segmentation channel (px)",
+    "analyze_fft_small_fluor": "Small-structure cutoff, other channels (px)",
+    "analyze_qc_min_area": "Smallest cell kept (px)", "analyze_qc_max_area": "Largest cell kept (px)",
+    "analyze_qc_min_solidity": "Lowest solidity kept (0-1)", "analyze_stardist_tile_px": "Largest StarDist tile (px)",
+    "analyze_cellpose_model": "Cellpose model", "analyze_track_model": "Tracking model",
+    "analyze_classical_foreground": "How cells are told from the background",
+    "analyze_auto_threshold": "Auto-threshold", "analyze_auto_threshold_method": "Auto-threshold method",
+    "analyze_z_plane": "Plane that is measured", "analyze_z_range": "Planes that are used",
+    "analyze_track_mode": "Linking of tracks", "analyze_nanowell_segment_on": "Images nanowell cells are found on",
+    "analyze_nanowell_segment_scope": "Part of the image nanowell cells are found in",
+    "analyze_nanowell_model": "Cellpose model for nanowell cells",
+    "analyze_nanowell_flow_threshold": "Flow threshold for nanowell cells",
+    "analyze_nanowell_cellprob_threshold": "Cell-prob threshold for nanowell cells",
+    "analyze_nanowell_resize": "Resize of nanowell images", "analyze_remote_batch_size": "Batch size of a remote run",
+    "analyze_remote_upload_ahead": "Batches uploaded ahead"}
 #: Settings that name a folder: what the run does there.
 FOLDERS = {"analyze_scratch_dir": "writes", "analyze_nanowell_registration": "reads"}
 
@@ -146,7 +167,8 @@ def _specs() -> Iterator[ControlSpec]:
                 continue
             seen.add(spec.id)
             problem = {"problem": _PROBLEMS[spec.id]} if spec.id in _PROBLEMS else {}
-            yield replace(spec, help=spec.help or row_help.get(spec.id, ""), extra={**spec.extra, **problem})
+            yield replace(spec, label=CALLED.get(spec.id, spec.label), help=spec.help or row_help.get(spec.id, ""),
+                          extra={**spec.extra, **problem})
 
 
 def role_name(channel: str) -> str:

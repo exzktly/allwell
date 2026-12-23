@@ -52,6 +52,14 @@ def test_a_forced_well_stays_forced_beside_one_whose_results_are_not_whole(plate
     planned = T._plan(plate, **how)
     assert planned["would_do"]["replaces_wells"] == ["A01", "A02"]
     assert R._checked(T._request(plate, planned["plan_id"], **how)).spec.opts["force_wells"] == ["A01", "A02"]
+    how = {"other": {"analyze_force_wells": "A01, B01"}}        # B01 has no results yet, and stays as the form has it
+    assert R._checked(T._request(plate, T._plan(plate, **how)["plan_id"], **how)).spec.opts["force_wells"] == ["A01", "A02", "B01"]
+
+
+def test_the_plan_files_each_option_under_who_chose_it(plate):
+    settings = T._plan(plate, other={"analyze_background": "top_hat"})["settings"]
+    assert settings["said"]["background"] == "top_hat" and "background" not in settings["app_defaults"]
+    assert "background" in T._plan(plate)["settings"]["app_defaults"]
 
 
 @pytest.mark.parametrize("other, wells", [
@@ -158,7 +166,8 @@ def test_file_names_read_as_the_person_said(plate):
     assert T._plan(plate, **said)["settings"]["said"]["filename_schema"] == said["filename_schema"]
     for change, says in (({"filename_separator": None}, "go together"), ({"filename_schema": None}, "go together"),
                          ({"filename_schema": "channel:dish:well"}, "filename_schema has 'dish', which is none of"),
-                         ({"filename_schema": "well:fov:timepoint"}, "channel")):
+                         ({"filename_schema": "well:fov:timepoint"}, "\"channel\" must appear exactly once in the schema"),
+                         ({"filename_schema": "experiment:channel:well:well:timepoint"}, "\"well\" must appear exactly once")):
         with pytest.raises(P.Refused, match=says):
             T._plan(plate, **{**said, **change})
 

@@ -618,7 +618,7 @@ def _settings_told(in_force: list[dict]) -> list[_Line]:
     for one in in_force:
         if one["name"] in _ON_THE_FORM:
             continue
-        text = (f"{one['label'].rstrip(':')}: {reads(one.get('reads', one['value']))} (All-Well's default: "
+        text = (f"{one['label']}: {reads(one.get('reads', one['value']))} (All-Well's default: "
                 f"{reads(one.get('default_reads', one['default']))})")
         if one["from"] != "the request":
             text += f", from {one['from']}"

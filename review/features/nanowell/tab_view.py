@@ -81,6 +81,13 @@ _LAYERS = (("nanowells", "Nanowells", "Each nanowell, filled by the metric or ou
            ("notes", "Notes", "The footer in full: how the positions, fills, outlines and tiles are drawn, and the "
                               "grid status of this timepoint. Off, the footer keeps the counts and anything that "
                               "went wrong."))
+
+
+def array_layers() -> tuple:
+    """``(key, label, what it is)`` of each layer the Array view's Layers page lists."""
+    return _LAYERS
+
+
 #: The Layers menu's presets: every layer at once, as the views this one replaced drew them.
 _PRESETS = (("map", "Array map — lattice places, filled by the metric"),
             ("qc", "Array QC — montage, tiles and nanowell states, run record"),

@@ -36,8 +36,12 @@ FAILED = "failed"
 
 #: The plot tabs an agent can draw, by the names the app shows.
 PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"]
-#: What settings can be listed of: a plot, the tests of ``compare_groups``, or what ``CellRules`` holds.
-SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters"]
+#: The tests of the Nanowells page's Statistics view (``statistics_compute.TESTS``).
+NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
+#: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
+NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells page.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -254,12 +258,15 @@ class NanowellRules:
     conditions: list[NanowellCondition] = field(default_factory=list)
     match: Literal["all", "any"] = "all"
     lift_base_rules: bool = False
+    #: Names of subsets saved on the Nanowells page, each added as a rule of its own.
+    saved: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class DrawNanowells:
     """Each group's nanowells, well by well, in one metric. ``first_timepoint_h`` ``None`` is each well's earliest: where
-    the starting cells are counted and what a fold change is measured from."""
+    the starting cells are counted and what a fold change is measured from. ``settings`` is ``{name: value}`` for the
+    page's other settings, by the names ``list_settings`` gives for the kind "Nanowells"."""
 
     groups: list[Group]
     metric: str
@@ -271,27 +278,33 @@ class DrawNanowells:
     responding_above: float | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 100
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class NanowellTest:
-    """The Nanowells page's Rare responders test. ``control`` and ``direction`` have no default: which group is the control,
-    and whether a responding nanowell is higher or lower than it, is never guessed.
+    """A test of the Nanowells page's Statistics view.
 
-    ``donor`` names the sample variable that splits the groups by donor, or is ``"none"``; left out, it is the variable
-    named Donor when the dataset has one.
+    ``test`` ``"rare"`` is Rare responders, which needs ``control`` and ``direction``: which group is the control, and whether
+    a responding nanowell is higher or lower than it, is never guessed. ``donor`` names the sample variable that splits its
+    groups by donor, or is ``"none"``; left out, it is the variable named Donor when the dataset has one. The other tests
+    need ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what
+    is compared, or ``None`` for every pair.
     """
 
     groups: list[Group]
-    control: str
     metric: str
-    direction: Literal["higher", "lower"]
+    test: NanowellTestName = "rare"
+    control: str | None = None
+    direction: Literal["higher", "lower"] | None = None
+    compare: Literal["groups", "wells"] | None = None
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
     donor: str | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 110
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -316,8 +329,58 @@ class NanowellImage:
     #: The brightness window of every panel, in the image's own units. ``None`` is the page's: the 1st and 99th percentile.
     window_low: float | None = None
     window_high: float | None = None
+    saved_window: bool = False
     first_timepoint_h: float | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
+    #: More channels of the same nanowells, a row each; and the plane, or projection, of a Z stack.
+    more_channels: list[str] = field(default_factory=list)
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    #: Write each nanowell's measurements under its panel; draw its cells in the colors of the dataset's size classes.
+    values: bool = False
+    size_classes: bool = False
+    #: Panels in a row; ``None`` as many as fit.
+    columns: int | None = None
+
+
+@dataclass(frozen=True)
+class ArrayPlace:
+    """A nanowell's place in its well's array, ``q,r``."""
+
+    q: int
+    r: int
+
+
+@dataclass(frozen=True)
+class NanowellView:
+    """A picture the Nanowells page makes of many nanowells: ``well``'s array at one timepoint, its largest and smallest fold
+    changes, or the nanowells of ``groups`` whose ``metric`` lies from ``value_low`` to ``value_high``.
+
+    ``timepoints_h`` are the columns of crops. The brightness is ``window_low`` to ``window_high``, or with
+    ``saved_window`` the Display range saved on the page, else taken from the picture itself.
+    """
+
+    view: Literal["array", "extremes", "gallery"]
+    metric: str
+    well: str | None = None
+    groups: list[Group] = field(default_factory=list)
+    channel: str | None = None
+    timepoint_h: float | None = None
+    first_timepoint_h: float | None = None
+    image_channel: str = "phase"
+    timepoints_h: list[float] = field(default_factory=list)
+    value_low: float | None = None
+    value_high: float | None = None
+    page: int = 1
+    center_on: ArrayPlace | None = None
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    window_low: float | None = None
+    window_high: float | None = None
+    saved_window: bool = False
+    rules: NanowellRules = field(default_factory=NanowellRules)
+    dpi: int = 110
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -772,6 +835,25 @@ class SaveGroups:
 
 
 @dataclass(frozen=True)
+class SavedNanowellSettings:
+    """What a dataset has saved of its Nanowells page: ``save_nanowell_settings``' ``before`` and ``after``. ``settings`` is
+    the block as the file holds it, ``None`` for none, and meant to be passed back unchanged."""
+
+    dataset: str
+    settings: dict | None
+
+
+@dataclass(frozen=True)
+class SaveNanowellSettings:
+    """Set the Nanowells page of the open dataset, as a person finds it when they open it. ``kind`` is the view the settings
+    are of, since what can be set depends on it. ``restore`` is an earlier answer's ``before`` and goes with nothing else."""
+
+    kind: NanowellKind = "Nanowells"
+    settings: dict = field(default_factory=dict)
+    restore: SavedNanowellSettings | None = None
+
+
+@dataclass(frozen=True)
 class SavePlot:
     """File a figure drawn earlier in Saved Plots. ``figure_id`` is the one the answer that drew it carried."""
 
@@ -805,6 +887,7 @@ METHODS: dict[str, type] = {
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
+    "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
@@ -835,6 +918,7 @@ METHODS: dict[str, type] = {
     "export_report": ExportReport,
     "save_groups": SaveGroups,
     "save_cell_rules": SaveCellRules,
+    "save_nanowell_settings": SaveNanowellSettings,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
     "shutdown": Shutdown,
@@ -843,7 +927,8 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
+                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

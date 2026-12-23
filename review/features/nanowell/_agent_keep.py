@@ -41,16 +41,39 @@ def caption(drawn: dict, rescale=None) -> str:
         lines = [f"{drawn['kind']}: {measured}, {drawn['direction']} than {drawn['control']}"]
         lines += [f"{v['treatment']}: {v['verdict']}" for v in drawn["verdicts"]]
         lines.append(f"Donor: {drawn['donor']['is']}" if drawn["donor"]["variable"] else "")
+    elif "view" in drawn:
+        lines = [f"{drawn['kind']}: {measured}, image of {drawn['image_of']}", drawn["is"]]
+        if "range" in drawn:
+            lines.append(f"From {drawn['range']['low']:g} to {drawn['range']['high']:g}: {drawn['nanowells_in_range']:,} nanowells, "
+                         f"page {drawn['page']} of {drawn['pages']}")
+    elif "comparisons" in drawn:
+        lines = [f"{drawn['kind']}: {measured}, {drawn['test']}, {drawn['compares']} compared"]
+        lines += [f"{c['a']} vs {c['b']}: {_p(c)}" for c in drawn["comparisons"]]
     else:
         over = " over time" if drawn["axis"] == "time" else ""
         lines = [f"{drawn['kind']}: {measured}{over}, {drawn['style']}, each {drawn['observation']} on its own"]
         lines.append(f"Responding above: {drawn['responding_above']:g}" if drawn["responding_above"] is not None else "")
+    if used := drawn["settings_in_force"]:
+        lines.append("Settings: " + "; ".join(f"{row['label']} {_plain(row.get('reads', row['value']))}" for row in used))
     counted = drawn["nanowells"]
     lines.append(f"Groups ({len(counted)}): " + "; ".join(f"{g['group']} ({', '.join(w['well'] for w in g['wells'])})" for g in counted))
     lines.append("Nanowells used: " + "; ".join(f"{g['group']} {g['kept']:,} of {g['nanowells']:,}" for g in counted))
     lines += _rules(drawn["rules"], rescale)
     lines += [f"Cell gate: {_gate(g)}" for g in drawn["gates"]] + drawn["quality_filters"]
     return "\n".join(line for line in lines if line)
+
+
+def _p(comparison: dict) -> str:
+    if "not_computed" in comparison:
+        return f"not computed: {comparison['not_computed']}"
+    adjusted = comparison["p_adjusted"]
+    return f"p = {comparison['p']:.3g}" + ("" if adjusted is None else f", adjusted {adjusted:.3g}")
+
+
+def _plain(value) -> str:
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    return ", ".join(map(str, value)) if isinstance(value, list) else str(value)
 
 
 def _hours(timepoint: dict, rescale) -> str:
@@ -61,10 +84,12 @@ def _hours(timepoint: dict, rescale) -> str:
 def _rules(rules: dict, rescale) -> list[str]:
     base = rules["base"]
     lines = [f"Base rules: {'; '.join(base['conditions'])}{'' if base['applied'] else ' (LIFTED: not applied)'}"]
-    for source in ("dataset", "request"):
-        if rule := rules[source]:
+    added = [(f"the {source}'s rule", rules[source]) for source in ("dataset", "request")]
+    added += [(f"the saved subset {rule['name']}", rule) for rule in rules["saved"]]
+    for whose, rule in added:
+        if rule:
             joined = f"{'; '.join(rule['conditions'])}{' (any of these)' if rule['match'] == 'any' else ''}"
-            lines.append(f"Also only (the {source}'s rule): {joined}")
+            lines.append(f"Also only ({whose}): {joined}")
     first = rules["first_timepoint"]
     return [*lines, f"First timepoint: {first['is']}{f' ({_hours(first, rescale)})' if first['name'] else ''}"]
 

@@ -12,25 +12,6 @@ from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_
 
 #: ``{row: {module: ids}}``.
 OWED: dict[str, dict[str, str]] = {
-    "AG26": {
-        "review.features.nanowell._layers_controls": (
-            "layer_* layer_colour"),
-        "review.features.nanowell._section_controls": (
-            "array_image array_image_channel array_notes array_overlays array_positions control crop_cells "
-            "crop_metrics dist_bins dist_show dist_smooth extremes_n goto identity_colour identity_mode "
-            "image_channel popout_colour popout_corner popout_labels popout_layout popout_metrics popout_order "
-            "popout_sort popout_source qc_per_well qc_wells queue_per_well rare_direction rare_donor rim_focus "
-            "rim_pct stats_test stats_unit subset_choice"),
-        "review.features.nanowell._subset_controls": (
-            "subset_match subset_name subset_saved"),
-        "review.features.nanowell.controls": (
-            "axis baseline baseline_moving channel cohort metric moving moving_kind popout_channels popout_tps "
-            "responding timepoint well"),
-        "review.features.nanowell.display_range_view": (
-            "display_range_value"),
-        "review.features.nanowell.qc_view": (
-            "nw_qc_problem"),
-    },
     "AG28": {
         "analyze.bg_map_controls": (
             "bg_map_mode"),
@@ -57,6 +38,15 @@ OWED: dict[str, dict[str, str]] = {
 
 #: ``{module: (why, ids)}`` of a page no agent request works on.
 NO_REQUEST: dict[str, tuple[str, str]] = {
+    "review.features.nanowell._section_controls": (
+        "the Identity view, which shows how the run told one nanowell from the next. No request draws it.",
+        "identity_colour identity_mode"),
+    "review.features.nanowell._subset_controls": (
+        "a part of the Subset editor: a request's rules give conditions, how they combine and saved subsets by name.",
+        "subset_match subset_name subset_saved"),
+    "review.features.nanowell.qc_view": (
+        "the walk through timepoints that wait for an anchor, which a person sets by clicking on the image.",
+        "nw_qc_problem"),
     "analyze.dialog_controls": (
         "how long run files are kept on a computer.",
         "storage_expire_days storage_host_days"),

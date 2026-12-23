@@ -53,7 +53,7 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
-            "save_cell_rules": (True, False),
+            "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
@@ -76,7 +76,7 @@ PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels
                  "y_lim_max": {"1": "2", "2": 4}}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 RULES = {"conditions": [{"field": "gate", "op": "in", "a": 1.5, "b": 2.5, "values": ["Mid"], "at": "every",
-                         "at_timepoint_h": 6.5}], "match": "any", "lift_base_rules": True}
+                         "at_timepoint_h": 6.5}], "match": "any", "saved": ["Responders"], "lift_base_rules": True}
 
 
 def journal(tmp_path) -> list[str]:
@@ -142,7 +142,9 @@ def test_one_tool_per_method_with_the_protocols_own_params():
 def test_a_plate_maps_proposal_and_a_before_are_the_protocols():
     for ours, theirs in ((server.PlateMapProposal, protocol.PlateMapProposal), (server.RenameGroup, protocol.RenameGroup),
                          (server.PlateMapVariable, protocol.PlateMapVariable), (server.PlateMapValue, protocol.PlateMapValue),
-                         (server.SavedDefinitions, protocol.SavedDefinitions)):
+                         (server.SavedDefinitions, protocol.SavedDefinitions),
+                         (server.ArrayPlace, protocol.ArrayPlace),
+                         (server.SavedNanowellSettings, protocol.SavedNanowellSettings)):
         assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
         assert all(f.is_required() for f in ours.model_fields.values()), "a part left out would be saved as its default"
 
@@ -193,13 +195,20 @@ def test_every_argument_reaches_the_worker(tmp_path):
                         "projection": "mean"},
         "draw_nanowells": {"groups": GROUPS, "metric": "signal", "channel": "rfp", "timepoint_h": 48.0,
                            "first_timepoint_h": 6.5, "axis": "time", "style": "violin", "responding_above": 2.5,
-                           "rules": RULES, "dpi": 120},
+                           "rules": RULES, "dpi": 120, "settings": {"moving": 3, "excluded_wells": ["A02"]}},
         "test_nanowells": {"groups": GROUPS, "control": GROUPS[1]["name"], "metric": "signal", "channel": "rfp",
                            "timepoint_h": 48.0, "first_timepoint_h": 6.5, "direction": "lower", "donor": "Patient",
-                           "rules": RULES, "dpi": 120},
+                           "rules": RULES, "dpi": 120, "test": "dunnett", "compare": "wells", "settings": {"cohort": True}},
         "nanowell_image": {"nanowells": [{"well": "B02", "q": 3, "r": -5}, {"well": "A01", "q": 0, "r": 7}],
                            "channel": "phase", "timepoints_h": [48.0, 6.5], "marks": False, "panel_px": 333,
-                           "window_low": 1.5, "window_high": 90.0, "first_timepoint_h": 6.5, "rules": RULES},
+                           "window_low": 1.5, "window_high": 90.0, "first_timepoint_h": 6.5, "rules": RULES,
+                           "saved_window": True, "more_channels": ["rfp"], "plane": 3, "projection": "mean", "values": True,
+                           "size_classes": True, "columns": 4},
+        "nanowell_view": {"view": "gallery", "metric": "signal", "well": "A01", "groups": GROUPS, "channel": "rfp",
+                          "timepoint_h": 48.0, "first_timepoint_h": 6.5, "image_channel": "rfp", "timepoints_h": [6.5],
+                          "value_low": 1.5, "value_high": 2.5, "page": 2, "center_on": {"q": 3, "r": -5}, "plane": 3,
+                          "projection": "mean", "window_low": 1.5, "window_high": 90.0, "saved_window": True, "rules": RULES,
+                          "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                             "settings": SETTINGS},
@@ -255,6 +264,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
             "change_gates": [{"name": "Old", "new_name": "New", "x_min": 5.0, "x_max": 6.0, "y_min": 7.0, "y_max": 8.0}],
             "remove_gates": ["Gone"],
             "restore": {"dataset": "/d", "gating": {"thresh_frac_on": {"gfp": 60.0}}, "quality": None}},
+        "save_nanowell_settings": {"kind": "Nanowell array", "settings": {"layer_cells": True},
+                                   "restore": {"dataset": "/d", "settings": {"metric": "n", "layers": {"cells": False}}}},
         "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
         "remove_saved_plot": {"plot_id": "p7"},
     }
@@ -301,13 +312,14 @@ def test_one_timepoint_goes_by_the_name_it_has_elsewhere(tmp_path):
     assert (asked(tmp_path)[0]["params"]["timepoint_h"], asked(tmp_path)[0]["params"]["timepoints_h"]) == (48.0, [])
 
 
-def test_the_direction_of_a_nanowell_test_has_to_be_given(tmp_path):
+def test_a_nanowell_test_without_its_control_or_direction_reaches_the_worker_without_them(tmp_path):
+    """Which refuses it: neither is needed by every test, so the schema cannot. The server fills in nothing."""
     async def scenario(client):
-        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
-        assert result.is_error and "direction" in words(result) and "Field required" in words(result)
+        await client.call_tool("test_nanowells", {"groups": GROUPS, "metric": "n"})
 
     talk(tmp_path, scenario)
-    assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
+    sent = asked(tmp_path)[0]["params"]
+    assert (sent["test"], sent["control"], sent["direction"], sent["compare"]) == ("rare", None, None, None)
 
 
 def test_only_what_changes_nothing_is_asked_again_of_a_new_worker(tmp_path):
@@ -1589,7 +1601,8 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
             "their own client.") in said
-    assert "save_groups, save_cell_rules, save_plot and remove_saved_plot change what is saved with the open dataset" in said
+    assert ("save_groups, save_cell_rules, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
+            "open dataset") in said
     assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 

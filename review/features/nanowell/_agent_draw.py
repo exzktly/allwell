@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -17,6 +18,7 @@ from agent.protocol import DrawNanowells, Refused, jsonable
 from . import _agent_data as nd
 from . import controller as nwc
 from ._agent_keep import keep_figure
+from .decorate_compute import decoration_for, order_groups
 from .distribution_compute import PER_NANOWELL_LABEL, metric_column, wells_summary
 from .summary_compute import group_summary, well_statistic
 
@@ -30,73 +32,105 @@ _MARKS = {"nw-dots": "beeswarm", "nw-density": "violin", "nw-histogram": "histog
 
 def draw_nanowells(ctx, params: DrawNanowells) -> dict:
     """The figure *params* asks for as ``png`` (base64), ``drawn`` and ``figure_id``, or :class:`Refused`."""
-    plate = nd.read_plate(ctx, params)
-    channel, timepoint = nd.check_metric(plate, params)
-    fig = nd.page_figure(*_SIZE_IN)
-    hits, model = nwc.draw_view(
-        fig, "distribution", plate.added, plate.data, axis=params.axis, control="", dist_style=params.style,
-        responding_above=params.responding_above, **nd.draw_arguments(plate, params, channel, timepoint))
-    if hits is None:
-        raise Refused(f"Nothing could be drawn. {nd.said_instead(fig)}")
-    summary = _summary(plate, params, channel, timepoint)
-    _compare(plate, params, channel, timepoint, model, hits, summary)
-    column = metric_column(params.metric, channel)
-    rows = _values(plate, model, summary, params)
+    tables = nd.Tables()
+    made = _figure(ctx, params, tables)
+    plate, model = made.plate, made.model
+    plate.force.find_idle(lambda settings: _figure(ctx, replace(params, settings=settings), tables).png, made.png)
+    column = metric_column(params.metric, made.channel)
+    rows = _values(plate, model, made.summary, params)
     drawn = {
         "kind": "Nanowells, Distribution", "observation": "nanowell", "metric": model.metric, "metric_is": model.label,
-        "channel": channel, "axis": model.axis,
+        "channel": made.channel, "axis": model.axis,
         "timepoint": nd.timepoint_said(plate.data, model.timepoint) if model.timepoint else None,
-        "style": params.style, "marks_drawn": _marks(fig),
+        "style": params.style, "marks_drawn": _marks(made.fig),
         # A slot too narrow for all of its dots shows "+N" under it.
-        "dots_not_shown": model.n_used - sum(len(e[1]) for e in hits.entries) if params.style == "beeswarm" else None,
-        "groups": _groups(plate, params, column, summary),
+        "dots_not_shown": model.n_used - sum(len(e[1]) for e in made.hits.entries) if params.style == "beeswarm" else None,
+        "groups": _groups(plate, params, column, made.summary),
         "group_value_is": "The mean over the group's wells of each well's own value, each well counted once, with a 95% "
                           "Student-t interval over the wells (null with fewer than two).",
         "responding_above": model.responding_above,
         "values": rows[:MAX_ROWS], "values_cut": max(0, len(rows) - MAX_ROWS),
         **nd.common(ctx, plate, params, column),
     }
-    drawn["page_settings"] |= {"control": "none", "violin_smoothing": "default", "histogram_bins": "default"}
+    return jsonable({"png": base64.b64encode(made.png).decode("ascii"), "drawn": drawn,
+                     "figure_id": keep_figure(ctx, made.fig, drawn)})
+
+
+@dataclass
+class _Made:
+    plate: object
+    channel: str | None
+    fig: object
+    hits: object
+    model: object
+    summary: object
+    png: bytes
+
+
+def _figure(ctx, params: DrawNanowells, tables) -> _Made:
+    """The page's figure of *params*, held against them."""
+    plate = nd.read_plate(ctx, params, "distribution", tables)
+    channel, timepoint = nd.check_metric(plate, params)
+    fig = nd.page_figure(*_SIZE_IN)
+    decoration = decoration_for(plate.page, plate.groups)
+    hits, model = nwc.draw_view(
+        fig, "distribution", plate.added, plate.data, axis=params.axis, control="", dist_style=params.style,
+        violin_smooth=plate.asked.violin_smooth, hist_bins=plate.asked.hist_bins, decoration=decoration,
+        responding_above=params.responding_above, **nd.draw_arguments(plate, params, channel, timepoint))
+    if hits is None:
+        raise Refused(f"Nothing could be drawn. {nd.said_instead(fig)}")
+    summary = summary_of(plate, params, channel, timepoint, params.responding_above)
+    _compare(plate, params, timepoint, model, hits, summary, order_groups(plate.groups, decoration))
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=params.dpi, facecolor=fig.get_facecolor())
-    return jsonable({"png": base64.b64encode(buf.getvalue()).decode("ascii"), "drawn": drawn,
-                     "figure_id": keep_figure(ctx, fig, drawn)})
+    return _Made(plate, channel, fig, hits, model, summary, buf.getvalue())
 
 
-def _summary(plate, params, channel, timepoint):
+def summary_of(plate, params, channel, timepoint, responding_above: float | None = None):
     """The page's per-well summary of the kept nanowells, at the timepoints drawn."""
     table = wells_summary(plate.kept, plate.wells, params.metric, channels=plate.data.channels, channel=channel,
-                          responding_above=params.responding_above)
+                          responding_above=responding_above, **nd.averaging(plate))
     return table if timepoint is None else table[table["timepoint"] == timepoint]
 
 
-def _compare(plate, params, channel, timepoint, model, hits, summary) -> None:
+def _compare(plate, params, timepoint, model, hits, summary, groups_drawn: dict) -> None:
     """Refuse a figure that is not the one asked for, or that shows nothing."""
     if len(hits.panels) < len(model.panels):
         raise Refused(f'With axis "time" each group has its own panel and {len(hits.panels)} fit, not {len(model.panels)}. '
                       "Ask for fewer groups.")
     groups: dict = {}
     used: dict = {}
+    quartiles: dict = {}
     for swarm in model.swarms():
         wells = groups.setdefault(swarm.group, [])
         if swarm.well not in wells:
             wells.append(swarm.well)
         at = model.timepoint if model.axis == "wells" else swarm.label
         used[(swarm.well, at)] = len(swarm.values)
+        if len(swarm.values):
+            quartiles[(swarm.well, at)] = tuple(map(nine, np.quantile(np.asarray(swarm.values, dtype=float), [0.25, 0.75])))
     with_rows = set(summary["well"])
-    asked = {name: [w for w in wells if w in with_rows] for name, wells in plate.groups.items()}
+    asked = {name: [w for w in wells if w in with_rows] for name, wells in groups_drawn.items()}
     want = {(w, "" if tp == PER_NANOWELL_LABEL else tp): n
             for w, tp, n in zip(summary["well"], summary["timepoint"], summary["n_used"])}
     pairs = (("metric", params.metric, model.metric), ("axis", params.axis, model.axis),
              ("timepoint", timepoint or "", model.timepoint), ("first timepoint", plate.baseline, model.baseline),
              ("groups", [(n, w) for n, w in asked.items() if w], list(groups.items())),
-             ("nanowells per well", want, {k: n for k, n in used.items() if k in want or n}))
+             ("nanowells per well", want, {k: n for k, n in used.items() if k in want or n}),
+             # The values themselves: an average over other timepoints than asked can leave as many nanowells.
+             ("values", {(w, "" if tp == PER_NANOWELL_LABEL else tp): (nine(q1), nine(q3)) for w, tp, n, q1, q3 in zip(
+                 *(summary[c] for c in ("well", "timepoint", "n_used", "q1", "q3"))) if n}, quartiles))
     for what, wanted, got in pairs:
         if wanted != got:
             raise Refused(f"The app drew other {what} than asked: wanted {wanted!r}, drew {got!r}.")
     if not model.n_used:
         raise Refused(f"No nanowell has a value of {model.label} there, so there is nothing to draw. Why: "
                       f"{', '.join(f'{k} ({n})' for k, n in model.excluded().items()) or 'no nanowell was measured'}.")
+
+
+def nine(value: float) -> float:
+    """*value* to nine digits, which two ways of working out one quartile agree on."""
+    return float(f"{value:.9g}")
 
 
 def _marks(fig) -> list[str]:

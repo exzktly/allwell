@@ -87,6 +87,8 @@ class Setting:
             return [token for token, _label in held]
         if spec.kind == k.TEXT:
             return spec.to_text(held) if spec.to_text is not None else str(held if held is not None else "")
+        if spec.kind == k.RANGE:
+            return [float(end) for end in held] if all(map(_finite, held)) else []
         if spec.kind == k.NUMBER and not self.spec.decimals_for(self.store):
             return int(held) if _finite(held) else None
         return (float(held) if _finite(held) else None) if spec.kind == k.NUMBER else held
@@ -134,6 +136,13 @@ class Setting:
             return given
         if spec.kind == k.NUMBER:
             return self._number(given)
+        if spec.kind == k.RANGE:
+            if given == []:
+                return None, None
+            if not (isinstance(given, list) and len(given) == 2 and all(_finite(v) and not isinstance(v, bool) for v in given)
+                    and given[0] < given[1]):
+                raise self._takes("two rising numbers, [low, high], or [] for automatic", given)
+            return tuple(map(float, given))
         if spec.kind == k.TEXT:
             if isinstance(given, bool) or not isinstance(given, (str, int, float)):
                 raise self._takes("text", given)
@@ -210,6 +219,8 @@ class Setting:
         held = self.held()
         if self.spec.kind == k.MULTI:
             return {_key(v) for v in held or ()} == {_key(v) for v in value}
+        if self.spec.kind == k.RANGE:
+            return self.said(held) == self.said(value)
         if self.spec.kind == k.TEXT and not _is_order(held):
             return _same_text(self.said(held), self.said(value))
         return _is_same(held, value)
@@ -357,6 +368,14 @@ class Settings:
         if hit is None:
             raise _unknown(f"group of {self.page} settings", group, names)
         return [s.described(defaults.get(n)) for n, s in offered.items() if s.group == hit]
+
+    def listed(self, group: str | None, defaults: Mapping[str, Any]) -> dict:
+        """The names of every group, or with *group* everything about the settings of that one."""
+        if group is not None:
+            return {"settings": self.in_group(group, defaults)}
+        every = self.every()
+        return {"groups": self.groups(), "set_by_a_field": {n: said for n, said in self.fields.items() if n in every},
+                "note": "Ask again with one of these groups for its settings' values, choices, ranges and help."}
 
     # ── applying ───────────────────────────────────────────────────────────
 

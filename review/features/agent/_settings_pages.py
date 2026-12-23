@@ -4,8 +4,7 @@
 page's own ``controls``, the fold change, statistics and decoration panels it opens, its Appearance panel, and the few
 settings no spec describes (``_settings_extra``). Which specs those are is read each time, so a control added to one of
 them is offered with nothing changed here. What is written here is what an agent does not set, by spec id: a field of the
-request that says it already (:data:`FIELDS`), a control it is not given with the reason (:data:`WITHHELD`), and one that
-another row of the tracker owes (:data:`OWED`).
+request that says it already (:data:`FIELDS`), and a control it is not given with the reason (:data:`WITHHELD`).
 """
 
 from __future__ import annotations
@@ -67,17 +66,13 @@ FIELDS: dict[str, dict[str, str]] = {
 WITHHELD = {
     "axis_target": "it chooses which panel the other settings are for. Give those a value for each panel instead, as "
                    '{"1": 10, "2": 12}.',
+    "plotting_observations": "a plot drawn for an agent counts cells. draw_nanowells draws nanowells.",
+    **{f"{page}nw_{picker}": "it belongs to a plot of nanowells, and this one is of cells. draw_nanowells draws nanowells."
+       for page in ("", "agg_") for picker in ("x", "y", "subset", "baseline")},
     "significance": "it draws the results of a test run on the Statistics page. compare_groups runs one and gives its numbers.",
     "significance_label": "it words the brackets of a test run on the Statistics page. compare_groups runs one and gives its "
                           "numbers.",
     "gate_names": "it gives the dataset's gates other names on one figure. save_cell_rules renames a gate itself.",
-}
-#: Controls another row owes: ``{spec id: (row, what an agent is told)}``. Each row empties its own.
-OWED: dict[str, tuple[str, str]] = {
-    "plotting_observations": ("AG26", "a plot drawn for an agent counts cells. draw_nanowells draws nanowells."),
-    **{f"{page}nw_{picker}": ("AG26", "it belongs to a plot of nanowells, and this one is of cells. draw_nanowells draws "
-                                      "nanowells.")
-       for page in ("", "agg_") for picker in ("x", "y", "subset", "baseline")},
 }
 
 
@@ -104,7 +99,7 @@ def page_for(ctx, kind: str, *, own_groups: bool = False) -> Page:
     """The settings of *kind* on the figure now drawn. *own_groups* says the request names its groups."""
     grid = HeatGrid(ctx) if kind == "Heat Map" else None
     settings = Settings(kind, lambda: _sources(ctx, kind, own_groups, grid), FIELDS[kind],
-                        WITHHELD | {name: words for name, (_row, words) in OWED.items()})
+                        WITHHELD)
     known = {}
     if kind not in OWN_CHANNEL_LEAVES:
         # With no cutoff a channel is cut nowhere, which reads as no number at all.

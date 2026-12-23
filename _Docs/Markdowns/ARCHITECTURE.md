@@ -1859,8 +1859,7 @@ allwell/
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
 │   │                              options, run problems and restore. Not a profile feature, so no hook
 │   ├── z_stack_controls.py     ← the card's rows as control specs on the typed state
-│   ├── z_volume_rule.py        ← Qt-free: why a 3-D option is greyed (plan_volume asked of the typed state)
-│   ├── z_cost.py               ← Qt-free whole-volume cost lines (memory held, wells in parallel, output size)
+│   ├── z_volume_preflight.py   ← Qt-free whole-volume cost lines (memory held, wells in parallel, output size)
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
@@ -10029,32 +10028,19 @@ restored setting an input with no stacks would drop (`z_setting_dropped`, greyed
 answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under *One image per stack* and `volume` (*Whole volume (3-D)*)
 under *Every plane*;
 *Plane* is visible only for *One plane*, *Planes* and *Use every nth plane* for the others, and all are greyed with a reason on an input with no
-stacks. Under `volume` four rows join: *Z step (µm)* (`z_step_um`) and *Pixel size (µm)* (`pixel_size_um`), each typed or blank, the
-placeholder the record's value (`stated_scale` on `AnalyzeFormState.z_record`, the acquisition record `ZProbe.record` carries from the
-input scan), *Volume segmentation* (`z_volume_method`, only for `pipeline.zstack_volume.BUILT_3D` engines) and *smFISH filter*
-(`smfish_filter_z`, only with an smFISH channel). Whether a 3-D option is on offer is the run's own decision, never a restatement
-of it: `analyze/z_volume_rule.three_d_blocked(form)` (below both the typed state and `z_stack_controls`, so the state imports no control module) builds the arguments the run would be given (the typed scale, the planes chosen, the
-engine) and asks `pipeline.zstack_volume.plan_volume` against the record whether it would fall back from `3d`, and the sentence it
-returns names the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are not
-evenly spaced.`, `Needs more than one plane.`); kept planes with no one spacing are named before a missing step, since no step typed would help, and
-the uneven reason is recognised by `util.acquisition_record.UNEVEN_KEPT_PLANES`, the prefix `effective_z_step` builds it from. The two choice rows bind the form state's `*_shown` properties
-(`AnalyzeFormState.z_volume_method_shown`, `smfish_filter_z_shown`), which read `linked` / `per_plane` while `z_3d_blocked` is set, so
-the row, the argv and the run agree and the run's own fallback record is not the only place the substitution shows; the 3-D option
-is greyed with that sentence. `_z_option_values` adds `z_volume_method`, `smfish_filter_z` (as shown, so always the value that will
-run), and `z_step_um` and `pixel_size_um` (only what the user typed) under `volume` and nothing under any other handling. The cost
-lines come from `analyze/z_cost.volume_cost_report` (the module the plane-cost rows N2 and N7 extend), which cuts the worker count with
-`pipeline.zstack_volume.fit_workers` (the run's own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the
-header read of `group_bytes`, made by the input scan) times the channels `util.channel_roles.quantified_channel_tokens` names for the
-form's nuclear, fluorescence and cytoplasm tokens, and sizes the output with `pipeline.capacity.estimate_well_output_bytes`; for a run on
-a remote host the worker and memory sentence is left out (`this_computer=False`), since both figures would be this computer's.
-`_z_validation_error` adds, under `volume`, a Z step or pixel size that is not a positive number, a Cellpose method (always and only `Z_VOLUME_NOT_BUILT`; the card never asks for a scale it could not use), and the interim refusals
+stacks. Under `volume` three rows join: *Z step (µm)* (`z_step_um`, its placeholder the record's step from `ZProbe.z_step_um`),
+*Volume segmentation* (`z_volume_method`, only for `pipeline.zstack_volume.BUILT_3D` engines) and *smFISH filter*
+(`smfish_filter_z`, only with an smFISH channel). Their two choice rows bind the form state's `*_shown` properties
+(`AnalyzeFormState.z_volume_method_shown`, `smfish_filter_z_shown`), which read `linked` / `per_plane` while no Z step is typed or
+recorded (`z_step_known`), so the row, the argv and the run agree and the run's own fallback record is not the only place the
+substitution shows; the 3-D option is greyed with its reason. `_z_option_values` adds `z_volume_method`, `smfish_filter_z` and
+`z_step_um` (only a step the user typed) under `volume` and nothing under any other handling. The cost lines come from
+`analyze/z_volume_preflight.volume_cost_report`, which cuts the worker count with `pipeline.zstack_volume.fit_workers` (the run's
+own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the header read of `group_bytes`, made by the input
+scan) and sizes the output with `pipeline.capacity.estimate_well_output_bytes`. `_z_validation_error` adds, under `volume`, a Z step
+that is not a positive number, Cellpose with no step (and, with one, `Z_VOLUME_NOT_BUILT`), and the interim refusals
 `Z_VOLUME_WITH_TRACKING` / `Z_VOLUME_WITH_NANOWELL` (`pipeline.cli_args`, shared with the command line and deleted by the rows that
-build those paths). A restore keeps typed and recorded apart: a sidecar holds the resolved scale, so `_z_volume_restored` puts a value
-in a box only when it differs from the record's (`scales_differ`), and its note, when the dataset still cannot run an asked 3-D
-option, carries the greyed option's own sentence. The form applies a restore's Z settings before it sets the restored input path, so the
-scan that supplies the record has not answered yet: `_apply_z_settings` keeps the restore (`_z_restored`), `pinfo` drops it when no scan
-follows, and `_on_z_probe_changed` puts the scale and the note back against the restored input's record (`_z_reapply_restore`) unless any Z setting was changed since the restore left it as it was. The input path is not compared, since Review's hand-off sets the dataset folder in its own spelling after the sidecar's recorded one; any other change of the input path ends the restore (`_on_input_path_changed`, on the input field's `textChanged`: Browse, a job selected or edited in the Job Queue, the queued-output menu, Open in Analyze with no sidecar), and only the restore's own writes, marked by `z_restore_sets_input` (`_apply_input_path` and the hand-off's `setText` after a sidecar), leave it standing. The stated Z step clause of every readout (the input scan's Z sentence, a
-dataset's Z summary, Validate's Z finding, this card's folded summary) is `util.z_words.step_clause`. The four flags are in `services/remote_process`'s single-flag list. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
+build those paths). The three flags are in `services/remote_process`'s single-flag list. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
 `plane_index`. `_z_option_values` always carries the four keys `z_handling`, `z_plane_index`, `z_range_index` (`"A:B"`, only when it
 narrows the stack) and `z_step_every` (above 1), all `None` on an input with no stacks and while no scan has answered and the
 card is as a fresh form has it, so those runs' argv and settings digest are unchanged; a setting restored before the scan
@@ -28728,7 +28714,7 @@ you're in before you type the command.
   test files are named; `--ui`, the gated lanes and a run that names its files
   are never narrowed, and `ALLWELL_FULL_LANE=1` turns narrowing off.
   `scripts/preflight.sh` prints the scope first, then skips lint and tests or
-  runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` job and the two fast-lane jobs ask the script on a pull
+  runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` and `pytest (fast lane)` jobs ask the script on a pull
   request (`fetch-depth: 0`, for the diff) and skip their steps, so the job still
   reports green; a push to `main`, or a pull request labelled `full-ci`, always lints and runs
   the whole lane with `ALLWELL_FULL_LANE=1`. That push is where a test that reaches a document two
@@ -28737,15 +28723,6 @@ you're in before you type the command.
   drives the real `scripts/test.sh` in a scratch repository: nothing runs for a
   version bump, only the docs lane runs for an edited manual, and a failing test
   outside that lane runs again once a code change reaches it.
-- **CI splits the fast lane across two jobs**, `pytest (fast lane, part 1 of 2)` and `part 2 of 2`, a matrix
-  over `ALLWELL_SHARD=k/2`. The collection hook in `tests/conftest.py` keeps only the test files
-  `tests/_lanes.py::shard_of` gives shard k: a hash of the file's name, so a file stays in its shard whatever a
-  branch adds or selects, and the halves came out at 9,670 and 9,782 tests. Whole, the lane measured about 13
-  minutes on a runner, and the job reached its 20-minute cap twice when installing Qt's system libraries took
-  6m47s and 9m52s instead of under a minute. `FAST_LANE_SHARDS` and the matrix must agree;
-  `tests/test_the_fast_lane_stays_fast.py` holds that, that every file is in exactly one shard, and that a shard
-  collects only its own files through the real hook. Locally `scripts/test.sh` runs the whole lane unless
-  `ALLWELL_SHARD` is set.
 - **UI tests** (`tests/_lanes.py::UI_LANE_FILES`, ~620 tests in seventy files),
   which run in the local fast lane and are left out of CI's. They are the tests
   whose subject is how the GUI looks and lays out: widget geometry, wrapping and

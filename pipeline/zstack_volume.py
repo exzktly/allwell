@@ -223,10 +223,7 @@ def kept_spacing(kept) -> tuple[float | None, str | None]:
     return effective_z_step(1.0, kept)
 
 
-def measured_pages(args, record, depth: int | None) -> list[int] | None:
-    """The page numbers the run measures: *args*' Z range and stride cut to the planes the dataset kept (*record*'s ``kept``),
-    ``None`` when the depth is unknown or the range is refused. Use this for what a run reads; :func:`measured_planes` counts
-    from a bare spec and does not honour the kept planes."""
+def _measured_pages(args, record, depth: int | None) -> list[int] | None:
     from pipeline.zstack import ZSpec
     from util.acquisition_record import dataset_z
 
@@ -254,7 +251,7 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
 
     engine = str(getattr(args, "segmentation_method", "") or "")
     stated = stated_scale(args, record)
-    pages = measured_pages(args, record, depth)
+    pages = _measured_pages(args, record, depth)
     z_um, z_reason = ((None, NO_Z_STEP) if pages is None
                       else effective_spacing(stated.z_step_um, pages, dataset_z(record)["kept"]))
     x_um = stated.pixel_size_um
@@ -280,8 +277,7 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
 
 
 def measured_planes(z_spec, depth: int) -> int:
-    """How many planes a member of *depth* pages gives the run under *z_spec*, with no kept planes applied (for those use
-    :func:`measured_pages`, which takes the dataset's record)."""
+    """How many planes a member of *depth* pages gives the run under *z_spec*."""
     return len(z_spec.planes(depth))
 
 

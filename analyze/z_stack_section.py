@@ -18,21 +18,18 @@ dataset's timepoints keep different planes no number means one plane, and a plan
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from types import SimpleNamespace
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
-from analyze.z_cost import volume_cost_report
-from analyze.z_volume_rule import range_text, whole_number
+from analyze.z_volume_preflight import volume_cost_report
 from pipeline.cli_args import Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING
 from pipeline.nanowell_parallel import memory_available
 from pipeline.zstack import plane_index, plane_number
 from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note
-from util.channel_roles import quantified_channel_tokens
-from util.z_words import plane_list, planes_range, step_clause
+from util.z_words import plane_list, planes_range
 
 #: Where the planner's warnings about the host go while the card only asks it how many wells would run: nowhere.
 _QUIET = logging.getLogger("allwell.z_stack_card")
@@ -46,8 +43,20 @@ _UNOFFERED = {"planes": "each plane separately"}
 _PHASE_NOTED = ("max", "mean", "best_focus")
 
 NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}
-_whole_number = whole_number
-_range_text = range_text
+NEEDS_STEP = "Whole volume needs the Z step. Enter it in Z step (µm)."
+
+
+def _whole_number(text: str) -> int | None:
+    """*text* as a whole number, or ``None`` when it is not one."""
+    try:
+        value = int(str(text).strip())
+    except ValueError:
+        return None
+    return value
+
+
+def _range_text(first: int, last: int) -> str:
+    return f"{first}:{last}"
 
 
 def kept_note(kept: tuple[int, ...], acquired: int | None) -> str:
@@ -103,9 +112,6 @@ class ZStackSection:
         row = self._row(sec, "Z step (µm)", tooltip=zc.Z_STEP.tooltip)
         self._z_step_um_edit = self._spec_entry(row, zc.Z_STEP, item=row.parentWidget())
         row.layout().addStretch(1)
-        row = self._row(sec, "Pixel size (µm)", tooltip=zc.PIXEL_SIZE.tooltip)
-        self._z_pixel_size_um_edit = self._spec_entry(row, zc.PIXEL_SIZE, item=row.parentWidget())
-        row.layout().addStretch(1)
         row = self._row(sec, "Volume segmentation", tooltip=zc.VOLUME_METHOD.tooltip)
         self._z_volume_method_combo = self._spec_control(row, zc.VOLUME_METHOD, item=row.parentWidget())
         row.layout().addStretch(1)
@@ -119,9 +125,6 @@ class ZStackSection:
         self._z_restore_lbl = self._z_note(sec)
         #: What a restore had to change, in words, and the settings it was said of: shown while they still read so.
         self._z_notes: list[str] = []
-        #: The last restore, kept until the scan of the input it came with answers (``_z_reapply_restore``).
-        self._z_restored: tuple | None = None     # (settings, Z settings as left, notes said)
-        self._z_restore_sets_input = False        # True while the restore's own hand-off writes the input path
         self._z_notes_of: tuple | None = None
         #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
@@ -164,7 +167,6 @@ class ZStackSection:
         """Take the input scan's answer: the depth the card offers, the range and plane it holds, the card's visibility."""
         state = self._form_state
         before_bounds = self._z_bounds() if state.z_stacks is not None else None
-        settings_before = self._z_settings_now()      # the scan's own clamping of a range or plane is not the person's change
         depth = int(probe.planes) if probe.has_stacks else 1
         subset = depth > 1 and probe.planes_subset
         kept = (tuple(plane_number(i) for i in probe.planes_kept)
@@ -174,12 +176,11 @@ class ZStackSection:
                                      "analyze.z_kept": kept,
                                      "analyze.z_acquired": probe.acquired_planes if subset else None,
                                      "analyze.z_kept_unknown": subset and kept is None}
-        writes["analyze.z_record"] = probe.record if probe.has_stacks else None
+        writes["analyze.z_step_recorded"] = probe.z_step_um if probe.has_stacks else None
         self._z_kept = subset
         self._form_binder.write_many(writes)
-        recorded = self._z_stated(typed=False)
-        for edit, value in ((self._z_step_um_edit, recorded.z_step_um), (self._z_pixel_size_um_edit, recorded.pixel_size_um)):
-            edit.setPlaceholderText(f"{value:g}" if value else "from the acquisition record")
+        self._z_step_um_edit.setPlaceholderText(
+            f"{probe.z_step_um:g}" if probe.has_stacks and probe.z_step_um else "from the acquisition record")
         bounds = self._z_bounds(depth)
         writes = {}
         notes: list[str] = []
@@ -197,52 +198,7 @@ class ZStackSection:
         self._form_binder.write_many(writes)
         if notes:
             self._z_say(notes)
-        self._z_reapply_restore(settings_before)
         self._form_binder.refresh()
-
-    def _z_restore_awaits_scan(self, scan_follows: bool) -> None:
-        """Say whether the input scan of the dataset just restored is still to come (``pinfo`` calls this once the input path
-        is set): if not, the restore was compared against the right record and stands."""
-        if not scan_follows or self._z_probe is not None:
-            self._z_restored = None
-
-    def forget_z_restore(self) -> None:
-        """End a pending restore: the folder was chosen by some route other than the restore, so the scan that answers
-        is that folder's and not the restore's."""
-        self._z_restored = None
-
-    @contextmanager
-    def z_restore_sets_input(self):
-        """Mark the input path writes that belong to a restore (the sidecar's own recorded folder, and the hand-off's
-        spelling of the dataset folder that follows it); every other change of the input path ends the restore
-        (:meth:`_on_input_path_changed`)."""
-        before, self._z_restore_sets_input = self._z_restore_sets_input, True
-        try:
-            yield
-        finally:
-            self._z_restore_sets_input = before
-
-    def _on_input_path_changed(self) -> None:
-        """A change of the input path that is not the restore's own ends the restore, whichever route made it: Browse, a
-        job selected or edited in the Job Queue, the queued-output menu, Import loose's Open in Analyze."""
-        if not self._z_restore_sets_input:
-            self.forget_z_restore()
-
-    def _z_reapply_restore(self, settings_before: tuple) -> None:
-        """When the scan of a restored input answers, put the restored scale back against that input's record and say again
-        what the restore could not keep. It stands only while the whole of the Z settings is as the restore left them
-        (*settings_before*, taken before the scan's own clamping): a setting the person changed since is theirs. The input
-        path is not compared, because the hand-off that follows a restore sets its own spelling of the folder (the dataset
-        folder, not the recorded one); any other change of the input path ends the restore in :meth:`_on_input_path_changed`."""
-        restored, self._z_restored = self._z_restored, None
-        if restored is None:
-            return
-        d, left, said = restored
-        if settings_before != left:
-            return
-        self._z_volume_restored(d)
-        kept = [n for n in self._z_notes if n not in said]
-        self._z_say(kept + self._z_volume_restore_note(d))
 
     def _z_set_range_bounds(self, bounds: tuple[int, int]) -> None:
         widget = self._z_range_control
@@ -288,8 +244,8 @@ class ZStackSection:
 
     def _z_settings_now(self) -> tuple:
         state = self._form_state
-        return (state.z_handling, state.z_plane, state.z_range, state.z_step_every, state.z_step_um, state.pixel_size_um,
-                state.z_volume_method, state.smfish_filter_z)
+        return (state.z_handling, state.z_plane, state.z_range, state.z_step_every, state.z_step_um, state.z_volume_method,
+                state.smfish_filter_z)
 
     def _sync_z_stack(self) -> None:
         """What the card shows that no spec owns, from the state: its visibility, the readout and the notes."""
@@ -340,15 +296,12 @@ class ZStackSection:
         method = self._seg_method()
         if method in CELLPOSE_METHODS:
             return []                       # no 3-D path to cost yet, and the run problem says so
-        channels = quantified_channel_tokens(state.fluor_tokens(), nuclear_token=state.nuclear_token,
-                                             segmentation_method=method, cytoplasm_token=state.cytoplasm_token)
         opts = {**self._z_option_values(), "segmentation_method": method, "z_volume_method": state.z_volume_method_shown,
-                "channels": max(1, len(channels))}
+                "channels": max(1, len(state.fluor_tokens()) + 1)}
         asked = SimpleNamespace(tf_threads=_whole_number(state.tf_threads) or 0, workers=_whole_number(state.workers) or 0,
                                 cpu_only=state.cpu_only, segmentation_method=method)
         workers = plan_parallelism(asked, _QUIET).workers
-        problems, warnings = volume_cost_report(self._z_probe, opts, available=memory_available(), cpu_workers=workers,
-                                                this_computer=state.remote_name is None)
+        problems, warnings = volume_cost_report(self._z_probe, opts, available=memory_available(), cpu_workers=workers)
         return [*problems, *warnings]
 
     def _z_planes_sentence(self, depth: int) -> str:
@@ -357,7 +310,7 @@ class ZStackSection:
         if state.z_kept_unknown:
             return ""                   # no number means one plane here; the note and the run's check say so
         first, last = self._z_range_numbers(depth)
-        step = zc.stride(self._form_binder.store)
+        step = self._z_step()
         lo, hi = self._z_bounds(depth)
         if (first, last) == (lo, hi) and step == 1:
             return ""
@@ -370,6 +323,11 @@ class ZStackSection:
         if held is None:
             return self._z_bounds(depth)
         return held
+
+    def _z_step(self) -> int:
+        """The stride typed, ``1`` for blank or one that is not a whole number of 1 or more (a problem says so)."""
+        value = _whole_number(self._form_state.z_step_every)
+        return value if value is not None and value > 1 else 1
 
     def _z_folded_summary(self) -> str:
         """``Max projection · 11 planes``, ``One plane · 6 of 11``, ``Best-focus plane · planes 3 to 9``."""
@@ -385,18 +343,9 @@ class ZStackSection:
         text = (f"{name} · {planes_range(first, last)}" if (first, last) != self._z_bounds(depth)
                 else f"{name} · {depth} planes")
         if state.z_handling == "volume":
-            text += step_clause(self._z_stated().z_step_um, sep=" · ", unset="Z step not set")
+            step = state.z_step_typed or state.z_step_recorded
+            text += f" · {step:g} µm apart" if step else " · Z step not set"
         return text
-
-    def _z_stated(self, *, typed: bool = True):
-        """The Z step and pixel size a run would state (``pipeline.zstack_volume.stated_scale``): the boxes' values, else the
-        acquisition record's. With ``typed=False`` the record's alone (what the boxes' placeholders show)."""
-        from pipeline.zstack_volume import stated_scale
-
-        state = self._form_state
-        entered = SimpleNamespace(z_step_um=state.z_step_typed if typed else None,
-                                  pixel_size_um=state.pixel_size_typed if typed else None)
-        return stated_scale(entered, state.z_record)
 
     # ── the run options ─────────────────────────────────────────────────────
 
@@ -423,7 +372,7 @@ class ZStackSection:
         held = state.z_range
         if held is not None and not self._z_is_whole(held, depth):
             out["z_range_index"] = _range_text(plane_index(held[0]), plane_index(held[1]))
-        step = zc.stride(store)
+        step = self._z_step()
         if step > 1:
             out["z_step_every"] = step
         if state.z_handling == "volume":
@@ -439,9 +388,8 @@ class ZStackSection:
             out["z_volume_method"] = state.z_volume_method_shown
         if state.has_smfish:
             out["smfish_filter_z"] = state.smfish_filter_z_shown
-        for key, typed in (("z_step_um", state.z_step_typed), ("pixel_size_um", state.pixel_size_typed)):
-            if typed is not None:
-                out[key] = typed
+        if state.z_step_typed is not None:
+            out["z_step_um"] = state.z_step_typed
         return out
 
     def _z_is_whole(self, held, depth: int | None) -> bool:
@@ -488,18 +436,16 @@ class ZStackSection:
         return "\n".join(problems) or None
 
     def _z_volume_problems(self) -> list[str]:
-        """What stops a whole-volume run: a Z step or pixel size that is not a length, a Cellpose method (whose 3-D path does not
-        exist yet, so it asks for no scale), and the two combinations that have no volume path yet."""
+        """What stops a whole-volume run: a Z step that is not a length, Cellpose with no step to give it its anisotropy
+        (and, with one, until its 3-D path exists), and the two combinations that have no volume path yet."""
         from util.settings_digest import CELLPOSE_METHODS
 
         state = self._form_state
         problems: list[str] = []
-        for text, typed, bad in ((state.z_step_um, state.z_step_typed, zc.Z_STEP_BAD),
-                                 (state.pixel_size_um, state.pixel_size_typed, zc.PIXEL_SIZE_BAD)):
-            if text.strip() and typed is None:
-                problems.append(bad)
+        if state.z_step_um.strip() and state.z_step_typed is None:
+            problems.append(zc.Z_STEP_BAD)
         if self._seg_method() in CELLPOSE_METHODS:
-            problems.append(Z_VOLUME_NOT_BUILT)
+            problems.append(Z_VOLUME_NOT_BUILT if state.z_step_known else NEEDS_STEP)
         if state.track_on:
             problems.append(Z_VOLUME_WITH_TRACKING)
         if state.nanowell_on:
@@ -519,9 +465,7 @@ class ZStackSection:
         (the run was given none: its stacks, if any, were read at their first plane, and a form collected on an input with
         no stacks carries none) puts the card back to a fresh form's. Whatever cannot be restored as recorded is said on
         the card: a plane or a range beyond the stack is clamped, a value that cannot be read or a handling this card does
-        not offer is replaced by the default. A restore still waiting on its scan ends here: whatever this call restores is
-        the one that waits now."""
-        self.forget_z_restore()
+        not offer is replaced by the default."""
         if "z_handling" not in d:
             return
         handling = d.get("z_handling")
@@ -538,7 +482,7 @@ class ZStackSection:
             writes = {"analyze.z_handling": zc.DEFAULT_HANDLING, "analyze.z_plane": "", "analyze.z_step_every": "",
                       "analyze.z_range": None}
         if not handling or handling not in zc.OFFERED:
-            writes.update(self._z_volume_restored({}))
+            writes.update(self._z_volume_restored({}, notes))
         else:
             writes["analyze.z_handling"] = handling
             writes["analyze.z_plane"] = self._z_plane_from_index(d.get("z_plane_index"), notes)
@@ -547,7 +491,7 @@ class ZStackSection:
             if "z_step_every" in d:
                 step = d.get("z_step_every")
                 writes["analyze.z_step_every"] = "" if step is None else str(step)
-            writes.update(self._z_volume_restored(d))
+            writes.update(self._z_volume_restored(d, notes))
         self._form_binder.write_many(writes)
         depth = self._z_depth()
         if depth is not None and depth > 1:
@@ -556,54 +500,26 @@ class ZStackSection:
             plane_write, plane_notes = self._z_plane_clamped(depth, bounds)
             self._form_binder.write_many({"analyze.z_range": range_write, **plane_write})
             notes += range_notes + plane_notes
-        restore_note = self._z_volume_restore_note(d)
-        notes += restore_note
         self._z_say(notes)
-        # The input the settings came with is set after them, so the scan that decides what the record says has not answered
-        # yet: what was just compared against the previous input's record is compared again when it does.
-        self._z_restored = (d, self._z_settings_now(), restore_note)
         self._form_binder.refresh()
 
-    def _z_volume_restored(self, d: dict) -> dict[str, object]:
-        """The writes that put the whole-volume rows back from argparse-style keys (blank and ``3d`` when absent).
-
-        A sidecar records the values the run resolved (:func:`pipeline.zstack_volume.resolve_volume_plan` fills the Z step and
-        pixel size from the acquisition record), so a value equal to the record's is not put in a box: the boxes hold what
-        was typed, and the record's value is read from the record, as it was."""
-        recorded = self._z_stated(typed=False)
-        step, pixel = (self._z_typed_text(d.get(key), was) for key, was in
-                       (("z_step_um", recorded.z_step_um), ("pixel_size_um", recorded.pixel_size_um)))
+    def _z_volume_restored(self, d: dict, notes: list[str]) -> dict[str, object]:
+        """The writes that put the whole-volume rows back from argparse-style keys (blank and ``3d`` when absent). A 3-D option
+        recorded for a dataset with no Z step is kept as asked and shown as the plane-linked one, and the note says why."""
+        step = d.get("z_step_um")
         method = d.get("z_volume_method") if d.get("z_volume_method") in ("3d", "linked") else "3d"
         smfish = d.get("smfish_filter_z") if d.get("smfish_filter_z") in ("3d", "per_plane") else "3d"
-        writes = {"analyze.z_step_um": step, "analyze.pixel_size_um": pixel, "analyze.z_volume_method": method,
+        writes = {"analyze.z_step_um": "" if step in (None, "") else str(step), "analyze.z_volume_method": method,
                   "analyze.smfish_filter_z": smfish}
         self._form_binder.write_many(writes)
+        state = self._form_state
+        if d.get("z_handling") == "volume" and not state.z_step_known:
+            asked = [word for word, key, value in (("3-D watershed", "z_volume_method", "3d"),
+                                                   ("3-D smFISH filter", "smfish_filter_z", "3d")) if d.get(key) == value]
+            if asked:
+                notes.append(f"This run asked for the {' and the '.join(asked)}, which need the Z step, and this dataset "
+                             "records none. The plane-by-plane options are shown. Enter Z step (µm) to use them.")
         return writes
-
-    @staticmethod
-    def _z_typed_text(value, recorded: float | None) -> str:
-        """What a recorded scale puts in its box: nothing for none, or for the acquisition record's own value (*recorded*)."""
-        from util.acquisition_record import scales_differ
-
-        if value in (None, ""):
-            return ""
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            return str(value)
-        return "" if recorded is not None and not scales_differ(number, recorded) else str(value)
-
-    def _z_volume_restore_note(self, d: dict) -> list[str]:
-        """The note for a restored 3-D option this form cannot run (the reason is the card's own, the one the greyed option
-        carries), or none."""
-        why = self._form_state.z_3d_blocked if self._z_depth() is not None else ""   # no scan yet: nothing is known to be missing
-        if d.get("z_handling") != "volume" or not why:
-            return []
-        asked = [word for word, key, value in (("3-D watershed", "z_volume_method", "3d"),
-                                               ("3-D smFISH filter", "smfish_filter_z", "3d")) if d.get(key) == value]
-        if not asked:
-            return []
-        return [f"This run asked for the {' and the '.join(asked)}. {why} The plane-by-plane options are shown."]
 
     @staticmethod
     def _z_plane_from_index(index, notes: list[str]) -> str:

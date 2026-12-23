@@ -323,7 +323,7 @@ def _auto_threshold_args_from_argv(argv):
     the local input folder: a referenced phase channel is read from its archives.
 
     The namespace also carries the four Z options (``z_handling``, ``z_plane_index``, ``z_range_index``,
-    ``z_step_every``) and a whole-volume run's four (``z_volume_method``, ``smfish_filter_z``, ``z_step_um``, ``pixel_size_um``), ``None`` when
+    ``z_step_every``) and a whole-volume run's three (``z_volume_method``, ``smfish_filter_z``, ``z_step_um``), ``None`` when
     the argv has none: the pass reads the plane the host measured, not page 0.
     """
     from types import SimpleNamespace
@@ -339,7 +339,7 @@ def _auto_threshold_args_from_argv(argv):
             "--filename_schema", "--filename_sep", "--pos_control_well", "--neg_control_well",
             "--phase_token", "--input_dir", "--phase_output",
             "--z_handling", "--z_plane_index", "--z_range_index", "--z_step_every",
-            "--z_volume_method", "--smfish_filter_z", "--z_step_um", "--pixel_size_um",
+            "--z_volume_method", "--smfish_filter_z", "--z_step_um",
         },
     )
     nuclear_token = flags.get("--nuclear_token", "")
@@ -367,7 +367,6 @@ def _auto_threshold_args_from_argv(argv):
         z_volume_method=flags.get("--z_volume_method") or None,
         smfish_filter_z=flags.get("--smfish_filter_z") or None,
         z_step_um=float(flags["--z_step_um"]) if flags.get("--z_step_um") else None,
-        pixel_size_um=float(flags["--pixel_size_um"]) if flags.get("--pixel_size_um") else None,
     )
 
 

@@ -18,8 +18,6 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
-from analyze.domain.fields import positive_number
-
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
 #: The segmentation channel a fresh form names, and what a blank entry means.
@@ -137,14 +135,13 @@ class AnalyzeFormState:
     z_plane: str = ""
     z_range: tuple[int, int] | None = None
     z_step_every: str = ""
-    #: Whole volume: the Z step and the XY pixel size as typed (µm, blank for the acquisition record's), the 3-D or plane-linked
-    #: segmentation and the 3-D or per-plane smFISH filter as asked (``"3d"`` / ``"linked"``, ``"3d"`` / ``"per_plane"``).
-    #: ``z_record`` is not a setting but the acquisition record the input scan found, which the run's own volume rule is asked.
+    #: Whole volume: the Z step as typed (µm, blank for the acquisition record's), the 3-D or plane-linked segmentation and
+    #: the 3-D or per-plane smFISH filter as asked (``"3d"`` / ``"linked"``, ``"3d"`` / ``"per_plane"``). ``z_step_recorded`` is
+    #: not a setting but what the input scan found in the acquisition record.
     z_step_um: str = ""
-    pixel_size_um: str = ""
     z_volume_method: str = "3d"
     smfish_filter_z: str = "3d"
-    z_record: Any = None
+    z_step_recorded: float | None = None
     z_stacks: int | None = None
     z_projected: bool = False
     #: What the input scan found about a dataset a converter cut with only some of the acquired planes (also not settings):
@@ -198,26 +195,22 @@ class AnalyzeFormState:
     @property
     def z_step_typed(self) -> float | None:
         """The Z step typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
-        return positive_number(self.z_step_um)
+        try:
+            value = float(self.z_step_um.strip())
+        except ValueError:
+            return None
+        return value if value > 0 and value < float("inf") else None
 
     @property
-    def pixel_size_typed(self) -> float | None:
-        """The pixel size typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
-        return positive_number(self.pixel_size_um)
-
-    @property
-    def z_3d_blocked(self) -> str:
-        """Why a 3-D option cannot run on this form, in the card's words, or ``""`` when it can: the answer of the run's own
-        rule (``pipeline.zstack_volume.plan_volume``), asked in ``analyze.z_volume_rule.three_d_blocked``."""
-        from analyze.z_volume_rule import three_d_blocked
-
-        return three_d_blocked(self)
+    def z_step_known(self) -> bool:
+        """Whether a Z step is to hand: one typed, else the acquisition record's. Without one a 3-D option cannot run."""
+        return self.z_step_typed is not None or bool(self.z_step_recorded)
 
     @property
     def z_volume_method_shown(self) -> str:
-        """The volume method as the row shows it: a 3-D one asked for where the run cannot do it reads ``linked``, which is what
-        the run would do and record. The ask is kept, so a step typed afterwards brings the 3-D one back."""
-        return "linked" if self.z_3d_blocked else self.z_volume_method
+        """The volume method as the row shows it: a 3-D one asked for with no Z step to run it on reads ``linked``, which is
+        what the run would do and record. The ask is kept, so a step typed afterwards brings the 3-D one back."""
+        return self.z_volume_method if self.z_step_known else "linked"
 
     @z_volume_method_shown.setter
     def z_volume_method_shown(self, value: str) -> None:
@@ -226,7 +219,7 @@ class AnalyzeFormState:
     @property
     def smfish_filter_z_shown(self) -> str:
         """The smFISH filter as the row shows it (the counterpart of :attr:`z_volume_method_shown`)."""
-        return "per_plane" if self.z_3d_blocked else self.smfish_filter_z
+        return self.smfish_filter_z if self.z_step_known else "per_plane"
 
     @smfish_filter_z_shown.setter
     def smfish_filter_z_shown(self, value: str) -> None:

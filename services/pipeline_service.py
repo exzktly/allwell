@@ -87,7 +87,6 @@ def _emit_z_flags(args: list[str], opts: dict) -> None:
         if value:
             args += [f"--{key}", value]
     _emit_num_flag(args, opts, "z_step_um", "--z_step_um", float)
-    _emit_num_flag(args, opts, "pixel_size_um", "--pixel_size_um", float)
 
 
 def _emit_nanowell_flags(args: list[str], opts: dict) -> None:

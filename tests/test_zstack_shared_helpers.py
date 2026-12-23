@@ -2443,35 +2443,3 @@ def test_a_boolean_focus_plane_is_no_plane_to_any_reader():
     acquisition = dict(record)
     note_end_plane(acquisition, ZSpec("best_focus"))
     assert "best_focus_edge" not in acquisition
-
-
-# ── V10: the Z step clause ───────────────────────────────────────────────────
-
-def test_the_step_clause_is_worded_once():
-    from util.z_words import step_clause
-
-    assert step_clause(0.5) == ", 0.5 µm apart"
-    assert step_clause(0.5, sep=" · ", unset="Z step not set") == " · 0.5 µm apart"
-    assert step_clause(None, sep=" · ", unset="Z step not set") == " · Z step not set"
-    assert step_clause(None, unset="Z step not recorded") == ", Z step not recorded"
-    for unstated in (None, 0, -1.0, True, "0.5"):
-        assert step_clause(unstated) == "", unstated
-
-
-def step_wording_offenders_in(source, path: str) -> list[str]:
-    """Every string constant, in a module other than ``util/z_words.py``, that words a stated Z step (``µm apart``) in code
-    (a docstring that quotes the wording, marked by double backticks, is not code)."""
-    if path == "util/z_words.py":
-        return []
-    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
-    return [f"{path}:{n.lineno} words a stated Z step itself; call util.z_words.step_clause"
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and "µm apart" in n.value and "``" not in n.value]
-
-
-def test_no_module_words_a_stated_step_but_the_shared_helper():
-    """The wording ``µm apart`` is written in ``util/z_words.py`` alone; a readout that needs it calls ``step_clause``."""
-    offenders: list[str] = []
-    for path in python_sources():
-        offenders.extend(step_wording_offenders_in(parse_source(path), rel(path)))
-    assert not offenders, offenders

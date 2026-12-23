@@ -33,7 +33,7 @@ from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
 from util.image_exts import is_run_input_member
 from util.well_token import canonical_well_label
-from util.z_words import planes_phrase, step_clause
+from util.z_words import planes_phrase
 from util.zip_append import pending_journals
 from types import SimpleNamespace
 
@@ -726,7 +726,7 @@ def z_summary(ds: DatasetPaths, info: dict, *, read_images: bool = True) -> str:
     step = None
     with swallow(f"read {ds.root}'s Z step"):
         step = dataset_z(read_record(ds.root))["z_step_um"]
-    line = planes_phrase(depth) + step_clause(step, unset="Z step not recorded")
+    line = planes_phrase(depth) + (f", {step:g} µm apart" if step else ", Z step not recorded")
     if from_images:
         line += " (read from the images)"
     if isinstance(info.get("z"), dict):

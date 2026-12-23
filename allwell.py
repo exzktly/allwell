@@ -2122,11 +2122,7 @@ class AllWellApp(QMainWindow):
         edit = getattr(self._analyze, "_input_edit", None)
         if edit is not None:
             edit.setEnabled(True)
-            if pipeline_info and hasattr(self._analyze, "z_restore_sets_input"):
-                with self._analyze.z_restore_sets_input():   # the sidecar's restore waits for this folder's scan
-                    edit.setText(str(dataset_path))
-            else:
-                edit.setText(str(dataset_path))
+            edit.setText(str(dataset_path))
         # Run scope is the handoff's decision, all of it, so every control in it
         # is written whether or not the caller names a value. The sidecar just
         # applied restores what *its* run was told (Redo it / Fill in what's

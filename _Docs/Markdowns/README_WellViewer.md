@@ -1340,40 +1340,29 @@ on:
   result (`6 of 11 planes: 1, 3, 5, 7, 9, 11`).
 - **Whole volume (3-D)**, under the caption **Every plane** in **Measure on**. Each cell is segmented and measured as one 3-D
   object instead of on one image per field (`--z_handling volume`). **Planes** and **Use every nth plane** apply to it as to
-  the projections. The classical segmenter and the StarDist-seeded watershed offer a choice between a 3-D watershed and plane
-  linking, and StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a Cellpose method is
-  not yet available. Four rows appear only for it:
-  - **Z step (µm)** and **Pixel size (µm).** The distance between adjacent planes and the width of one pixel. Blank uses the
-    one the acquisition record holds (the box shows it greyed); typing one is for a dataset whose record holds none. A value
-    that is not a positive number is refused before the run starts, and a typed value is sent to the run beside the choice.
+  the projections. Cellpose works in 3-D; the classical segmenter and the StarDist-seeded watershed offer a choice, and StarDist
+  segments each plane and joins the pieces that overlap. Three rows appear only for it:
+  - **Z step (µm).** The distance between adjacent planes. Blank uses the one the acquisition record holds (the box shows it
+    greyed). The 3-D choices need a Z step, from the record or typed here; a value that is not a positive number is refused
+    before the run starts.
   - **Volume segmentation**, only with the classical segmenter or the StarDist-seeded watershed: **3-D watershed** or **Each
-    plane, linked**. A 3-D watershed needs both the Z step and the pixel size, and one Z step that describes the planes
-    measured, so the card asks the run's own rule whether the run could do it. Where it could not, **3-D watershed** is greyed
-    with the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are
-    not evenly spaced.`, or `Needs more than one plane.`) and the row shows **Each plane, linked**, which is what the run
-    would do and record. Typing what is missing opens it.
-  - **smFISH filter**, only with an smFISH channel: **3-D** (the spot filter runs over the volume with the Z step and pixel
-    size) or **Each plane**, greyed and shown by the same rule.
+    plane, linked**. With no Z step to hand **3-D watershed** is greyed (`Needs the Z step. Enter it in Z step (µm).`) and the
+    row shows **Each plane, linked**, which is what the run does and records.
+  - **smFISH filter**, only with an smFISH channel: **3-D** (the spot filter runs over the volume with the Z step) or **Each
+    plane**, with the same rule when there is no Z step.
 
   Under a whole volume the card also says what the run will cost: `Whole volume holds 11 planes per image in memory.`,
-  `Wells in parallel reduced from 8 to 3 to fit memory.` when the memory this computer has cannot hold that many wells at
-  once (the run reduces them by the same rule), and about how large a field group's output is. A field group is sized by the
-  channels the run quantifies (the segmentation channel, the fluorescence channels, and under the seeded watershed the cytoplasm
-  channel, each counted once). For a run on a remote host the worker line is left out, because the host's memory and cores are
-  not this computer's. A whole volume with a Cellpose method is refused before the run with
-  `Whole volume is not available yet.`, whatever the Z step and pixel size hold, and the card never asks for them for it. A whole
-  volume with tracking (`Whole volume is not yet available with tracking.`) or in nanowell mode (`Whole volume is not yet
-  available in nanowell mode.`) is refused with its own sentence. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
-  Restoring a run's settings puts back only what a person had typed: a Z step or pixel size equal to the dataset's own record is
-  read from the record again, not copied into the box.
+  `Wells in parallel reduced from 8 to 3 to fit memory.` when the memory the host has cannot hold that many wells at once (the
+  run reduces them by the same rule), and about how large a field group's output is. Cellpose with no Z step is refused before
+  the run (`Whole volume needs the Z step. Enter it in Z step (µm).`), and a whole volume with tracking or in nanowell mode is
+  not yet available and says so. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
 
 A **Phase** channel measured on a projection or on the best-focus plane uses its own best-focus plane whatever
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
 contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
 is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
-segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose
-(`Whole volume is not available yet.`), a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
-(`Whole volume is not yet available with tracking.`), and refuses each plane separately outright (`Each plane separately is not
+segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose, a nanowell run and a tracked
+run (`Whole volume is not available yet.`), and refuses each plane separately outright (`Each plane separately is not
 available yet.`).
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its

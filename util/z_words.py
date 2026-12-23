@@ -40,16 +40,6 @@ def planes_phrase(count: int, shallowest: int | None = None) -> str:
     return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
-def step_clause(step, *, sep: str = ", ", unset: str = "") -> str:
-    """``, 0.5 µm apart`` for a Z step in micrometres; the *unset* words (after *sep*) when *step* is not a positive number
-    (``""`` when none are given). The one wording of a stated Z step, shared by every readout that says one (the input scan, the
-    dataset summary, Validate, the Analyze card's folded summary); each passes the separator its sentence needs and, where it
-    says so, what it calls a step nobody stated."""
-    ok = isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0
-    text = f"{step:g} µm apart" if ok else unset
-    return f"{sep}{text}" if text else ""
-
-
 def z_log_note(deepest: int, shallowest: int, keep_planes: bool, depth_text: str | None = None) -> str:
     """The Z clause every converter's run log and readout carries, leading comma included: ``", 11 Z-planes kept"``,
     ``", 3 to 5 Z-planes max-projected"`` (a range when *shallowest* is not *deepest*), or ``""`` for a source of one plane.

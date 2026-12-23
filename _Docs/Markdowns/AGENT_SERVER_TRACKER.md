@@ -31,10 +31,10 @@ as its code. Section 4 specifies each row under the same id.
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG12) |
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | doing | target workflow, step 2 |
-| AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | doing | target workflow, step 4; the app has no plate map file reader |
-| AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |
+| AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | done | target workflow, step 4; the app has no plate map file reader |
+| AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | doing | target workflow, step 6; `saved_plots.report_pdf` |
 | AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |
-| AG21 | Defects of the app's own figures that an agent's report would carry | none | todo | a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
+| AG21 | Defects of the app's own figures that an agent's report would carry | none | doing | the first is fixed in AG11's branch, the second goes with AG19: a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

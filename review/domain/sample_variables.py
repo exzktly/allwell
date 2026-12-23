@@ -140,6 +140,11 @@ class VariableSet:
                 return variable
         return None
 
+    def combination_name(self, variable_ids, value_ids) -> str:
+        """What a member holding *value_ids*, one for each of *variable_ids*, is called: its labels in that order."""
+        return NAME_JOIN.join(self.by_id(variable_id).display_label(value_id)
+                              for variable_id, value_id in zip(variable_ids, value_ids))
+
     def value_id_for(self, variable_id: str, well: str) -> str | None:
         return self.assignments.get(variable_id, {}).get(well)
 

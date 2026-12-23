@@ -20,7 +20,7 @@ from review.domain.response_colors import RESPONSE_COLOR_MODES
 
 import logging
 
-from review.persistence import _doc
+from review.persistence import _doc, member_names
 from review.core.channel_state_controller import set_active_channel
 from core.safe import swallow, swallowed
 
@@ -123,6 +123,7 @@ def snapshot(ctx) -> dict:
     """Build a JSON-serialisable view-state dict from current app state."""
     return {
         "schema_version": SCHEMA_VERSION,
+        member_names.MARK: True,
         # X14: union back the wells that were saved for datasets/plates not
         # currently loaded (stashed on restore), so a subset-load-then-save does
         # not irreversibly prune wells the current dataset simply doesn't contain.
@@ -439,6 +440,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     failed: list[str] = []
     if not isinstance(state, dict):
         return failed
+    state = member_names.for_view(ctx, state)
 
     # Cross-cutting state — apply eagerly.
 

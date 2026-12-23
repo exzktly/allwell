@@ -452,3 +452,18 @@ def test_the_proposal_a_map_gives_is_the_one_that_is_taken(plate, tmp_path):
     assert [(v.label, v.number) for v in now["Dose"].values if v.number is not None] == [("0.5", 0.5), ("10", 10.0)]
     assert [(g["name"], g["wells"]) for g in proposal["groups"]] == _names(plate)[2:]
     assert Group(**proposal["groups"][0]).wells
+
+
+def test_the_saved_order_is_read_against_the_variables_just_put_back(plate):
+    """The order was saved when a unit was written on every value, and the variable it names comes back in this request."""
+    dose = {"id": "v1", "name": "Dose", "kind": "number", "unit": "uM", "values": [
+        {"id": "d0", "label": "DMSO", "number": None}, {"id": "d1", "label": "10", "number": 10.0}]}
+    (plate / "pipeline_info.json").write_text(json.dumps({**SAVED, "variables": {
+        "schema_version": 1, "variables": [dose], "assignments": {"v1": {"A01": "d0", "B01": "d1"}}}}))
+    (plate / "persistence.json").write_text(json.dumps({**PERSISTED, "line_order": {
+        "version": 1, "rsets": ["10 uM", "DMSO uM"], "wells": []}}))
+    ctx = _ctx(plate)
+    removed = _ask(ctx, remove_variables=["Dose"])
+    assert ctx.state.plot.line_order_rsets == ["10 uM", "DMSO uM"]
+    _ask(ctx, restore=removed["before"])
+    assert ctx.state.plot.line_order_rsets == ["10 uM", "DMSO"]

@@ -10,7 +10,24 @@ https://celltrackingchallenge.net/3d-datasets/ (fetched 2026-12-22).
 **tubhiswt-4D.**  The OME pages did not answer on 2026-12-22, so :data:`TUBHISWT_TERMS` is the generic text of
 ruling S8, to be replaced by the host's own terms once they have been read.
 
-An entry's ``preset`` (the Analyze settings that suit it) is ``None`` until it has been measured on the real data.
+**Suggested settings.**  An entry's ``preset`` is ``{"execution_options": {...}}`` in argparse keys, the shape
+``analyze/pinfo.py::_apply_pipeline_info`` restores onto the Analyze form.  It states every setting that changes the
+answer, so nothing left on the form from earlier work reaches the run.  ``expected_objects`` is the number of
+objects per field a run of it found at the first timepoint, measured on the real data through the form's own argv
+(``tests/test_demo_public.py``):
+
+* **synthetic**: the answers are exact and are the renderer's own (``demo.json``).
+* **CHO**: a whole-volume classical run with a 20 um nucleus diameter (the nuclei are about 130 pixels, 26 um,
+  across) finds 10 and 9 objects against the challenge's 10 and 4 nuclei.  All nine of sequence 02's include the
+  four, matched; the other five touch the edge of the image (four are small fragments, one a nucleus the truth does
+  not annotate), and no setting of the form drops edge objects from a volume run (the run records
+  ``qc_touches_border``).  With a 10 um diameter (the form's default) the counts are 12 and 9.  Tracking is on, with
+  the challenge's 9.5 minute time step.
+* **tubhiswt**: c0 is transmitted light (a bright, structured background) and is the form's Phase channel; c1 is the
+  fluorescence (dark background), diffuse over the embryo, with one compact bright body, the polar body.  Judged by
+  looking at the planes: at these early stages there is no distinct nucleus to see.  The file states no pixel size,
+  so the classical segmenter does not smooth and finds about 5,000 specks; FFT band-pass background with a 10 px
+  high cutoff (6 to 12 px give the same) leaves one object per timepoint, the polar body.
 """
 from __future__ import annotations
 
@@ -63,6 +80,37 @@ class SampleEntry:
     attribution: str = ""
     archive: str | None = None
     preset: dict | None = None
+    #: ``(field, objects)`` measured at the first timepoint with ``preset``; empty where ``demo.json`` holds answers.
+    expected_objects: tuple[tuple[str, int], ...] = ()
+
+
+def _preset(**changes) -> dict:
+    """``{"execution_options": ...}``: the settings every sample shares, with *changes* over them."""
+    options = {
+        "filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_", "csv_prefix": "measurements",
+        "segmentation_method": "classical_threshold", "nanowell_format": None, "cytoplasm_token": "",
+        "smfish_tokens": [], "phase_token": "",
+        "classical_foreground": "li_otsu_switch", "classical_seeds": "", "expected_nucleus_um": 10.0,
+        "min_nucleus_area_px": 50,
+        "background": "none", "flatfield": "none", "no_tophat_nir": False, "no_tophat_fluor": False,
+        "tophat_radius_nir": "", "tophat_radius_fluor": "", "fft_small_nir": 0, "fft_small_fluor": 0,
+        "no_auto_threshold": False, "no_run_check": False, "qc_remove_debris": False,
+        "z_handling": "max", "z_plane_index": None, "z_range_index": None, "z_step_every": None,
+        "z_step_um": None, "pixel_size_um": None,
+        "track": "", "track_model": "general_2d", "track_no_drift": False, "track_interval_min": "",
+    }
+    options.update(changes)
+    return {"execution_options": options}
+
+
+#: The synthetic plate's answers need the maximum projection and no flat field (``synthetic_compute.REQUIRES``); the
+#: top-hat is off so the measured intensity is the raw one.
+SYNTHETIC_PRESET = _preset(nuclear_token="DAPI", fluor_tokens=["GFP"], no_tophat_nir=True, no_tophat_fluor=True)
+#: The Z step (1.0 um) and pixel size (0.202 um) come from the record ``prepare_cho`` stamps, so neither is typed.
+CHO_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
+                     expected_nucleus_um=20.0, track="greedy", track_model="ctc", track_interval_min="9.5")
+TUBHISWT_PRESET = _preset(nuclear_token="c1", fluor_tokens=["c1", "c0"], phase_token="c0",
+                          background="fft_bandpass", fft_small_nir=10)
 
 
 def _download_size(archive: str, host: str) -> str:
@@ -76,6 +124,7 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         exercises="Four wells of drawn nuclei whose positions are known, so the run can be checked. "
                   "Needs no internet.",
         size_text="About 3 MB, made on this computer",
+        preset=SYNTHETIC_PRESET,
     ),
     SampleEntry(
         id="cho",
@@ -88,6 +137,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         links=(("Terms", CTC_DATASETS_PAGE), ("Paper", CTC_PAPER), ("Earlier paper", CTC_EARLIER_PAPER)),
         attribution=CHO_ATTRIBUTION,
         archive="cho",
+        preset=CHO_PRESET,
+        expected_objects=(("f0", 10), ("f1", 9)),
     ),
     SampleEntry(
         id="tubhiswt",
@@ -99,6 +150,8 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         terms=TUBHISWT_TERMS,
         links=(("Terms", OME_FOLDER),),
         archive="tubhiswt",
+        preset=TUBHISWT_PRESET,
+        expected_objects=(("f0", 1),),
     ),
 )
 

@@ -15,23 +15,22 @@ import pytest
 import numpy as np
 import tifffile
 
-from datasets.demo_data import check_compute, synthetic_compute as syn
+from datasets.demo_data import catalogue, check_compute, synthetic_compute as syn
 from pipeline.zstack import write_stack
+from tests._demo_argv import app_argv, handed_off_form
 from tests.fixtures import zstack_plate
 from util import acquisition_record
 
 ROOT = Path(__file__).resolve().parent.parent
-#: What a sample's preset asks for, so the measured intensity is the raw one.  Written by hand until the catalogue's
-#: preset exists; rows D7/D8 of the tracker replace it with the preset's argv through the real run-spec path.
-FLAGS = ("--nuclear_token", "DAPI", "--fluor_tokens", "GFP", "--filename_schema",
-         "experiment:channel:well:fov:timepoint", "--filename_sep", "_", "--segmentation_method",
-         "classical_threshold", "--z_handling", "max", "--background", "none", "--flatfield", "none",
-         "--no_tophat_fluor", "--no_tophat_nir", "--workers", "2")
+#: The flags of the argv the app builds from the catalogue's synthetic preset (``tests/_demo_argv.py``), without the
+#: input and output folders; filled by :func:`flags` once per process.
+_FLAGS: list[str] = []
 
 
 def _run(dataset: Path, *changes: str, out: str = "results") -> Path:
-    """Run the pipeline on *dataset* with :data:`FLAGS`, each ``--name value`` pair in *changes* replacing its own."""
-    flags = list(FLAGS)
+    """Run the pipeline on *dataset* with :data:`_FLAGS`, each ``--name value`` pair in *changes* replacing its own."""
+    assert _FLAGS, "ask for the flags fixture"
+    flags = list(_FLAGS)
     for name, value in zip(changes[::2], changes[1::2]):
         if name in flags:
             flags[flags.index(name) + 1] = value
@@ -44,11 +43,28 @@ def _run(dataset: Path, *changes: str, out: str = "results") -> Path:
 
 
 @pytest.fixture(scope="module")
-def ran(tmp_path_factory):
+def rendered(tmp_path_factory):
     dataset = tmp_path_factory.mktemp("demo") / "synthetic"
     syn.render_synthetic_plate(dataset)
-    _run(dataset)
     return dataset
+
+
+@pytest.fixture
+def flags(qtbot, monkeypatch, rendered):
+    if not _FLAGS:
+        form = handed_off_form(qtbot, monkeypatch, rendered, catalogue.entry(syn.SAMPLE_ID).preset)
+        argv = app_argv(form, monkeypatch)[2:]
+        for folder in ("--input_dir", "--output_dir"):
+            del argv[argv.index(folder):argv.index(folder) + 2]
+        _FLAGS.extend(argv)
+    return _FLAGS
+
+
+@pytest.fixture
+def ran(rendered, flags):
+    if not (rendered / "results").exists():
+        _run(rendered)
+    return rendered
 
 
 def test_a_real_run_finds_every_nucleus_with_its_mean(ran):
@@ -68,7 +84,7 @@ def test_the_check_passes_the_real_run(ran):
     assert (report.state, report.message) == ("passed", "Diagnostic passed: 64 of 64 nuclei found.")
 
 
-def test_a_changed_gfp_profile_is_caught(tmp_path, monkeypatch):
+def test_a_changed_gfp_profile_is_caught(tmp_path, monkeypatch, flags):
     """The answers come from the profile's peak; pixels drawn from another profile must not pass."""
     answers = syn.expected_answers()
     monkeypatch.setattr(syn, "GFP_PROFILE", (1, 3, 6, 4, 2))
@@ -148,7 +164,7 @@ def test_a_failed_render_leaves_nothing_of_its_own(tmp_path, monkeypatch, alread
         assert not dest.exists()
 
 
-def test_a_well_where_nothing_is_found_is_a_miss_not_an_unfinished_run(tmp_path):
+def test_a_well_where_nothing_is_found_is_a_miss_not_an_unfinished_run(tmp_path, flags):
     """B02's DAPI is blank, so the run finishes and finds no cell there; the pipeline records the well as
     ``missing`` with every group in ``no_cells``, and the check must call that a miss, not an unfinished run."""
     dataset = tmp_path / "blank"
@@ -169,12 +185,13 @@ def test_a_well_where_nothing_is_found_is_a_miss_not_an_unfinished_run(tmp_path)
                                                          "Missed in B02 (fields 0, 1).")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def unkeyed_requirements(ran):
     """The sample's key with its ``requires`` taken away, beside the same input."""
     root = ran.parent / "bare"
-    root.mkdir()
-    (root / "in").symlink_to(ran / "in")
+    root.mkdir(exist_ok=True)
+    if not (root / "in").exists():
+        (root / "in").symlink_to(ran / "in")
     key = json.loads((ran / "demo.json").read_text())
     key["expected"].pop("requires")
     (root / "demo.json").write_text(json.dumps(key))

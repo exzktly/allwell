@@ -220,10 +220,43 @@ def test_a_page_is_filled_before_it_ends():
     assert _planned(pixels).rows == ((0, 73), (73, 166))
 
 
-@pytest.mark.parametrize("gaps, cut", [((6, 12), 86), ((12, 6), 56)])
-def test_a_page_ends_in_the_tallest_gap_it_can(gaps, cut):
-    pixels = _strip((50, "ink"), (gaps[0], "gap"), (24, "ink"), (gaps[1], "gap"), (62, "ink"))
-    assert _planned(pixels).rows == ((0, cut), (cut, 154))
+@pytest.mark.parametrize("gaps, cut", [((4, 10), 90), ((10, 4), 72)])
+def test_a_page_ends_in_the_taller_of_two_gaps_that_leave_it_about_as_full(gaps, cut):
+    pixels = _strip((67, "ink"), (gaps[0], "gap"), (14, "ink"), (gaps[1], "gap"), (65, "ink"))
+    assert _planned(pixels).rows == ((0, cut), (cut, 160))
+
+
+def test_a_small_gap_that_fills_a_page_comes_before_a_tall_one_that_leaves_it_half_empty():
+    pixels = _strip((50, "ink"), (12, "gap"), (24, "ink"), (6, "gap"), (62, "ink"))
+    assert _planned(pixels).rows == ((0, 89), (89, 154))
+
+
+def test_a_section_that_fits_a_page_is_kept_whole_and_one_far_under_a_page_is_joined_by_the_next():
+    """Three sections of 80, 40 and 70 rows, each with a gap inside its frame that would fill the page before it."""
+    pixels = _strip((80, "ink"), (10, "gap"), (12, "ink"), (20, "frame"), (13, "ink"), (10, "gap"), (30, "ink"), (12, "frame"),
+                    (30, "ink"))
+    assert _planned(pixels).rows == ((0, 85), (85, 140), (140, 217))
+
+
+def _strip_planned(pixels, text_pt, height=100.0, beside=None):
+    return P.plan(P.Picture(pixels, 200.0, float(len(pixels)), text_pt, True),
+                  lambda turned: (100.0 if turned else 200.0, height if beside is None else beside, height))
+
+
+@pytest.mark.parametrize("text_pt, rows", [(6.0, ((0, 115), (115, 225))), (5.2, ((0, 58), (58, 115), (115, 170), (170, 225)))])
+def test_a_figure_is_printed_smaller_for_fuller_pages_but_never_under_the_smallest_text(text_pt, rows):
+    """Two pages of 110 rows, where a page holds 100: a little smaller they fit, if the text allows that."""
+    pixels = _strip((53, "ink"), (10, "gap"), (47, "ink"), (10, "gap"), (45, "ink"), (10, "gap"), (50, "ink"))
+    layout = _strip_planned(pixels, text_pt)
+    assert layout.rows == rows and layout.scale * text_pt >= P.MIN_TEXT_PT - 1e-6
+    assert (layout.scale < 1) is (len(rows) == 2)
+
+
+def test_the_last_page_leaves_room_for_the_caption_where_that_saves_one():
+    """The first gap is the better one to end a page in. Its last part leaves a tall caption no room, the second one's does."""
+    pixels = _strip((75, "ink"), (10, "gap"), (13, "ink"), (4, "gap"), (68, "ink"))
+    assert _strip_planned(pixels, 5.0, beside=99.0).rows == ((0, 80), (80, 170))
+    assert _strip_planned(pixels, 5.0, beside=70.0).rows == ((0, 100), (100, 170))
 
 
 def test_a_picture_with_no_ink_is_one_band():

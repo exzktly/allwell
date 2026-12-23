@@ -1,11 +1,13 @@
 """Lay one saved plot out on the PDF report's pages: its title, its picture as large as it can be read, its caption.
 
-A picture is placed at the scale that fits its width, never shrunk below :data:`MIN_TEXT_PT` to fit a page's height:
+A picture is placed at the scale that fits its width, and shrunk to fit a page's height only down to :data:`MIN_TEXT_PT`:
 
 * one page, portrait or landscape, when the smallest text in the figure stays readable there;
-* else the figure continues over as many pages as it needs, each filled to its width and cut only where the picture is
-  empty from edge to edge (between two sections, or between two rows of panels inside one section's frame), so no text
-  and no plot is sliced;
+* else the figure continues over several pages, cut only where the picture is empty from edge to edge, so no text and no
+  plot is sliced. The cuts are those that leave the pages fullest (:func:`_cuts`): between two sections where they can be,
+  between two rows of panels inside one section's frame where the page would else be half empty or the section is taller
+  than a page, and never just below a heading. The figure is printed up to a fifth smaller than its width allows where its
+  sections then fall better on the pages;
 * a figure too wide for its text to be readable on either page, or too tall with nowhere to cut, is shown as large as it
   can be and the page says how small its text is.
 
@@ -38,12 +40,19 @@ _LEADING = 1.35
 _MAX_SCALE = 1.5
 #: How much larger a figure must come out sideways, up to its own size, before the page is turned.
 _TURN_GAIN = 1.15
-#: A continued page is filled at least this far before a cut is taken, and a cut needs this much empty height.
-_MIN_FILL, _MIN_GAP_PT = 0.45, 4.0
+#: A cut needs this much empty height.
+_MIN_GAP_PT = 4.0
+#: How far under the scale its width allows a continued figure may go, and the step it is tried in.
+_MOST_SHRUNK, _SCALE_STEP = 0.8, 0.01
+#: What a way to continue a figure costs, against a page left wholly empty as 1: a page, a cut inside a section's frame,
+#: and a cut in a gap the nearer it is to having no height. A page costs the square of the share it leaves empty besides, so two nearly full pages
+#: come before a full one and a half empty one, and a scale costs the share it is smaller by.
+_PAGE_COST, _INSIDE_COST, _NARROW_COST = 0.25, 0.4, 0.2
 #: How far a section's tint may stand from the page's colour, of 255: more is a picture or a bar, not a ground.
 _TINT = 30
-#: A heading in a picture: a line no taller than this, at least this far below what it does not belong to.
-_HEADING_PT, _HEADING_GAP_PT = 16.0, 10.0
+#: A heading in a picture: at least this far below what it does not belong to, and lower than this share of a page. A gap
+#: narrower than that is inside something, such as between an axis and its label or between two notes.
+_HEADING_GAP_PT, _HEADING_SHARE = 10.0, 1 / 8
 _MAX_TITLE_LINES = 5
 _CAPTION_GAP = 12.0
 
@@ -176,30 +185,44 @@ def empty_bands(pixels: np.ndarray, least: int) -> tuple[list[tuple[int, int]], 
     return _runs(~ink.any(axis=1), least), _flat_runs(pixels, background, columns[0] + side, columns[-1] + 1 - side, least)
 
 
-def _not_under_a_heading(bands: list[tuple[int, int]], per_pt: float) -> list[tuple[int, int]]:
-    """*bands* without those just below a heading: one line of ink standing well clear of what is above it belongs to
-    what follows, so a page never ends in one. An axis label sits closer than that to its axis."""
-    return [band for n, band in enumerate(bands)
-            if not (n and bands[n - 1][1] - bands[n - 1][0] >= _HEADING_GAP_PT * per_pt
-                    and band[0] - bands[n - 1][1] <= _HEADING_PT * per_pt)]
+def _not_under_a_heading(bands: list[tuple[int, int]], clear: float, tall: float) -> list[tuple[int, int]]:
+    """*bands* without those just below a heading: up to *tall* rows of ink that stand *clear* of what is above them belong
+    to what follows, so a page never ends in them. An axis label sits closer than that to its axis."""
+    out, since = [], 0
+    for a, b in bands:
+        if a - since > tall:
+            out.append((a, b))
+        if b - a >= clear:
+            since = b
+    return out
 
 
-def _cuts(bands, total: int, page_rows: float) -> tuple[tuple[int, int], ...]:
-    """The rows each page shows at *page_rows* a page. Each page ends in the tallest band that leaves it well filled,
-    between two sections rather than inside one's frame where both can be had; empty when some page has none to end in."""
-    out, start = [], 0
-    while total - start > page_rows:
-        for kind in bands:
-            usable = [(b - a, (a + b) // 2) for a, b in kind
-                      if start + _MIN_FILL * page_rows <= (a + b) / 2 <= start + page_rows]
-            if usable:
-                break
-        else:
-            return ()
-        cut = max(usable)[1]
-        out.append((start, cut))
-        start = cut
-    return (*out, (start, total))
+def _cuts(bands, total: int, page_rows: float, last_rows: float, clear: float) -> tuple[float, tuple[tuple[int, int], ...]] | None:
+    """The cheapest way to show *total* rows at *page_rows* a page: ``(its cost, the rows each page shows)``, or ``None``
+    when a stretch longer than a page has no gap. *bands* are the gaps between sections, then those inside one as well;
+    one of *clear* rows or more parts things that do not belong together. The caption takes a page more when the last part is longer than *last_rows*."""
+    between, inside = (_not_under_a_heading(kind, clear, page_rows * _HEADING_SHARE) for kind in bands)
+    within = [(a, b) for a, b in inside if not any(c < b and a < d for c, d in bands[0])]
+    # A gap that reaches the picture's edge would make a page of nothing.
+    gaps = {(a + b) // 2: extra + _NARROW_COST * max(0.0, 1 - (b - a) / clear)
+            for extra, kind in ((0.0, between), (_INSIDE_COST, within)) for a, b in kind if 0 < a and b < total}
+    #: By where a page can end: the cheapest cost of all up to there, and where that page starts.
+    best: dict[int, tuple[float, int]] = {0: (0.0, 0)}
+    for end in [*sorted(gaps), total]:
+        ways = []
+        for start, (cost, _before) in best.items():
+            if end - start <= page_rows:
+                over = _PAGE_COST * (end - start > last_rows) if end == total else (1 - (end - start) / page_rows) ** 2
+                ways.append((cost + _PAGE_COST + gaps.get(end, 0.0) + over, start))
+        if ways:
+            best[end] = min(ways)
+    if total not in best:
+        return None
+    rows, end = [], total
+    while end:
+        rows.append((best[end][1], end))
+        end = best[end][1]
+    return best[total][0], tuple(reversed(rows))
 
 
 def plan(picture: Picture, room) -> Layout:
@@ -215,22 +238,27 @@ def plan(picture: Picture, room) -> Layout:
         return turned if min(1.0, turned.scale) > upright.scale * _TURN_GAIN else upright
 
     def readable(layout: Layout) -> bool:
-        return picture.text_pt * layout.scale >= MIN_TEXT_PT
+        return picture.text_pt * layout.scale >= MIN_TEXT_PT - 1e-6
 
     single = [best([whole(turned, index) for turned in (False, True)]) for index in (1, 2)]
     for layout in single:
         if readable(layout):
             return layout
-    # Over several pages the width alone sets the scale.
+    # Over several pages the width sets the scale, unless a little smaller the sections fall better on the pages.
     per_pt = total / picture.height
-    bands = [_not_under_a_heading(kind, per_pt) for kind in empty_bands(picture.pixels, max(1, round(_MIN_GAP_PT * per_pt)))]
+    bands = empty_bands(picture.pixels, max(1, round(_MIN_GAP_PT * per_pt)))
     continued = []
     for landscape in (False, True):
-        width, _beside, height = room(landscape)
-        scale = min(1.0, width / picture.width)
-        rows = _cuts(bands, total, height / scale * per_pt)
-        if rows:
-            continued.append(Layout(landscape, scale, rows))
+        width, beside, height = room(landscape)
+        widest = min(1.0, width / picture.width)
+        least = min(widest, max(widest * _MOST_SHRUNK, MIN_TEXT_PT / picture.text_pt))
+        tried = []
+        for scale in np.linspace(widest, least, 1 + int(np.ceil((widest - least) / _SCALE_STEP))).tolist():
+            cut = _cuts(bands, total, height / scale * per_pt, beside / scale * per_pt, _HEADING_GAP_PT * per_pt)
+            if cut is not None:
+                tried.append((cut[0] + 1 - scale / widest, Layout(landscape, scale, cut[1])))
+        if tried:
+            continued.append(min(tried, key=lambda way: way[0])[1])
     fits = [layout for layout in continued if readable(layout)]
     if fits:
         return fits[0]                    # upright first: it needs the fewest pages

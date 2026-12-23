@@ -1901,6 +1901,7 @@ allwell/
 │   │                              the settings that produced it
 │   ├── progress.py             ← run-progress rendering (ETA + progress events → dashboard)
 │   ├── suspend.py              ← suspend / resume offers on the form side
+│   ├── sample_strip.py         ← the "Filled from the sample" strip on the Data card: changed count, Reset
 │   ├── run_spec.py             ← collect the form into a runnable spec, validate it, start it + the run-controls row
 │   ├── granted_node_panel.py   ← Manage Remotes' Granted node panel: Request a node / Release / Test the node / Show log + the readout
 │   ├── granted_node_log_dialog.py ← the window Show log opens: this app's record of a node request + the cluster's view of the hold job
@@ -22708,6 +22709,25 @@ every ready sample's run off the UI thread (`core.worker_bridge.run_off_thread`)
 and shows the `CheckReport`'s message in its tone. *Delete* removes the
 sample's folder through `util.safe_delete.safe_rmtree` (inside the samples
 folder only) and the archive through `util.public_data.remove`.
+
+**Entry points outside the page.** Three lead to it, all wired where the panes meet, so neither Analyze nor Review
+imports Datasets. Analyze's arrow beside *Browse…* (`analyze/run_spec.py`) holds lists that are offered to it:
+`offer_sample_datasets` (from `datasets/tab.py::_offer_sample_datasets`, one entry per catalogue sample) and
+`offer_queued_outputs` (the Job Queue). A queue list alone is the menu itself; with a second list each is a
+submenu. A pick goes to `DatasetsTab.open_sample`: a *ready* sample is handed over through the controller's
+`hand_off`, any other to `show_sample_datasets`, which shows the pane and the page with that card scrolled to the
+top. The rail head's dataset menu has *Sample datasets…* under *Open…* when `allwell.py` has registered
+`show_sample_datasets` under `app_shell_view.SAMPLE_DATASETS_KEY`.
+
+**The sample strip** (`analyze/sample_strip.py`). The page's hand-off is `DatasetsTab._open_sample_in_analyze`: the
+usual hand-off, then `AnalyzeTab.show_sample_strip(title, preset, folder)`, which puts a `widgets.notice.Notice` at
+the top of the Data card. Its baseline is the whole `_collect_run_options()` read once the folder's Z scan has
+answered, because a whole-volume restore is put back only then; until then there is no count and *Reset to sample*
+is off. The count is every option differing from the baseline, except one that reads what the preset asks for (a Z
+step typed as the value the record states). Reset hydrates the baseline and applies the preset again. A 300 ms timer
+re-reads the form, and the strip is hidden once the input folder differs from the sample's. A preset that ticks
+*Track cells* adds `_local_tracking_problem`'s sentence in the attention tone while the form tracks on this computer
+(ruling S3).
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own

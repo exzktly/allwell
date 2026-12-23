@@ -37,6 +37,7 @@ from review.domain.z_view import (
     NO_FOCUS_RECORD, STAGE_LOOK_ONLY_TIP, ZRead, ZView, is_look_only, is_measured_plane, measured_read,
     volume_default_plane)
 from ui import theme
+from util.timepoint import hours_label
 
 from ._field_picture import compose, fitted, png_base64
 from .describe import _gates, _notices, _quality_filters
@@ -69,7 +70,7 @@ class _Place:
     channel: str
 
     def __str__(self) -> str:
-        return f"well {self.well}, field {self.fov}, {self.hours:g} h"
+        return f"well {self.well}, field {self.fov}, {hours_label(self.hours)}"
 
 
 @dataclass(frozen=True)

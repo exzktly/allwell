@@ -27,7 +27,7 @@ from review.core.frame_render import boundary_mask, lut_to_u8
 from review.core.lazy import lazy, lazy_names
 from review.data import frame_load, volume_mask
 from review.data.data_loading import get_rows, get_timepoints_with_rows
-from review.data.dataset_dims import dataset_scale, source_planes
+from review.data.dataset_dims import dataset_scale, measured_page, source_planes
 from review.data.image_repository import ImageRepository
 from review.data.mask_source import edit_notice_line
 from review.domain.qc_params import is_nanowell_run
@@ -290,7 +290,7 @@ def _view(params: FieldImage, frame, block: dict, volume: bool) -> ZView:
         middle = volume_default_plane(block)
         number = plane_number(middle) if middle is not None and plane_number(middle) in numbers else numbers[0]
     need(number, numbers, "plane")
-    return ZView("plane", numbers.index(number))
+    return ZView("plane", measured_page(number - 1, frame.depth, numbers))
 
 
 def _pixels(ctx, ref, look: _Look, place: _Place) -> np.ndarray:

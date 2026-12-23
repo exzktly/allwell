@@ -111,7 +111,7 @@ def test_every_kind_is_filed_as_a_plot_that_draws_itself_again(viewer_app, tmp_p
 
 
 def test_what_is_filed_says_what_it_shows_and_what_cannot_be_is_refused(viewer_app, tmp_path, monkeypatch):
-    from review.features.agent import _figures, draw
+    from review.features.agent import _figures, draw, save_plot
     from review.features.agent.state import MAX_FIGURES, DrawnFigure
     from review.features.saved_plots.state import SavedPlot, get_store
 
@@ -154,6 +154,19 @@ def test_what_is_filed_says_what_it_shows_and_what_cannot_be_is_refused(viewer_a
             setattr(ctx.state.dataset, flag, True)
             refused("cannot be read by this version", "save_plot", SavePlot(figure, "x"))
             setattr(ctx.state.dataset, flag, False)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(type(get_store(ctx)), "images_dir", lambda self, ctx: folder / "persistence.json" / "in a file")
+            refused("The figure could not be saved: Save failed", "save_plot", SavePlot(figure, "x"))
+        with monkeypatch.context() as patch:
+            patch.setattr("review.persistence.checked_update.update_json_atomic", lambda *a, **k: False)
+            refused("persistence.json could not be written, so nothing was saved", "save_plot", SavePlot(figure, "x"))
+        with monkeypatch.context() as patch:
+            patch.setattr(type(ctx.features), "service", lambda self, key: None)
+            for call in (lambda: save_plot.save_plot(ctx, SavePlot(figure, "x")),
+                         lambda: save_plot.remove_saved_plot(ctx, RemoveSavedPlot("p1"))):
+                with pytest.raises(Refused, match="has no Saved Plots"):
+                    call()
 
         # The description is of the figure, not of the request or of the page's own settings.
         kept = _ask(ctx, "save_plot", SavePlot(figure, "Reporter by dose"))
@@ -202,6 +215,7 @@ def test_what_is_filed_says_what_it_shows_and_what_cannot_be_is_refused(viewer_a
 
         # Its own is removed with its files, and nothing else is.
         assert _ask(ctx, "remove_saved_plot", RemoveSavedPlot(kept["plot_id"]))["title"] == "Reporter by dose"
+        assert [r.id for r in get_store(ctx).records] == ["p1"]
         assert _doc(folder) == doc
         assert {p: b for p, b in _files(folder).items() if p.name != "persistence.json"} == {
             p: b for p, b in files.items() if p.name != "persistence.json"}

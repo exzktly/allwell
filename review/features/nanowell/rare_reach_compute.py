@@ -14,10 +14,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from agent.protocol import NanowellTestDesign, Refused
 from review.features.nanowell import rare_exceedance_compute as ex
 from review.features.nanowell.rare_data_compute import RareParams
 from review.features.nanowell.rare_null_compute import Permutation
-from review.features.nanowell.rare_report_compute import DETECTED, Unit, _bh_by_family, design_allows, interpret, small_design
+from review.features.nanowell.rare_report_compute import (DETECTED, UNDECIDED, Unit, _bh_by_family, design_allows,
+                                                          interpret, small_design)
 
 #: A regression p that no correction over a plate's groups lifts to the level: the strongest effect there could be.
 _STRONGEST = 1e-12
@@ -77,3 +79,36 @@ def controls_needed(treated: list[int], i: int, params: RareParams | None = None
     params = params or RareParams()
     # Past SMALL_SAMPLE_WELLS nothing is asked of relabeling, so no larger design can pass where that one fails.
     return next((n for n in range(1, ex.SMALL_SAMPLE_WELLS + 2) if reach(n, treated, params)[i].possible_alone), None)
+
+
+def design(params: NanowellTestDesign) -> dict:
+    """Whether a "detected" verdict is possible with these numbers of wells. Reads no dataset."""
+    if not params.treatment_wells:
+        raise Refused("treatment_wells needs the number of wells of at least one treatment group.")
+    if params.control_wells < 1 or min(params.treatment_wells) < 1:
+        raise Refused("Every group needs at least one well.")
+    return {"control_wells": params.control_wells,
+            "treatments": [{"wells": n, **reach_said(params.control_wells, params.treatment_wells, i)}
+                           for i, n in enumerate(params.treatment_wells)],
+            "is": "From the numbers of wells alone: the best result the design allows, not a prediction."}
+
+
+def reach_said(control_wells: int, treated: list[int], i: int, params=None) -> dict:
+    got = reach(control_wells, treated, params)[i]
+    wells = f"{control_wells} control and {got.wells} treated wells"
+    if got.possible_alone:
+        why = f"With {wells} the verdict can be \"{DETECTED}\"."
+    else:
+        if got.possible:
+            why = (f"With {wells} the verdict can be \"{DETECTED}\" only if several of the {len(treated)} treatment groups "
+                   "respond: a single one is lost in the correction over the groups.")
+        elif got.needs_relabeling:
+            why = (f"With {wells} the verdict cannot be \"{DETECTED}\", however strong the effect: relabeling the wells gives p "
+                   f"no lower than {got.lowest_p:.3g}. The most it can say is \"{UNDECIDED}\".")
+        else:
+            why = f"With {wells} the verdict cannot be \"{DETECTED}\": the deciding test needs more wells."
+        more = controls_needed(treated, i, params)
+        why += (f" {more} control wells would be enough for this group on its own." if more is not None
+                else " More control wells would not change that; more treated wells would.")
+    return {"possible": got.possible, "possible_if_only_this_group_responds": got.possible_alone,
+            "lowest_possible_relabeling_p": got.lowest_p, "says": why}

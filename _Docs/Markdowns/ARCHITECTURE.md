@@ -2617,8 +2617,6 @@ review/
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
-│   │                 nanowell_draw.py, nanowell_rare.py   ← ``agent.draw_nanowells``, ``agent.test_nanowells``
-│   │                 _nanowell_data.py   ← the nanowells both are of: read, filtered, counted
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
 │   │                 _per_cell_mode.py   ← Bars / Beeswarm / Violin / Histogram: one reader, one writer
@@ -2772,6 +2770,8 @@ review/
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
+│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py ← an AI agent's
+│   │                 nanowell figure and Rare responders test
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
 │   │                 Rare responders test that runs it; z_bar_compute.py and
@@ -2913,7 +2913,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `nanowell_draw.py`, `nanowell_rare.py`), each a service with no tab, state or controller behind it.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`), each a service with no tab, state or controller behind it.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5198,15 +5198,17 @@ number apart, as `app_starts_at`.
 filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. Scatter Plot's picture is
 taken from `_scatter_card`: `cards_by_tab` holds one card per tab, and that tab's is the per-group one.
 
-#### Nanowells for an agent (`features/agent/nanowell_draw.py`, `nanowell_rare.py`)
+#### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
 `agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
 group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
 NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. `nanowell_test_design` answers from
 the numbers of wells alone whether that verdict could be "detected" (`rare_reach_compute`); it needs no dataset, so
-`allwell_agent.METHODS_HERE` holds it as a function.
+`allwell_agent.METHODS_HERE` holds it as a function, which asks the `nanowell.test_design` service. The modules are in the
+Nanowells package, whose internals they use throughout, and their services are on its descriptor, so a build without the page
+does not offer them.
 
-**Nothing of the page is touched.** `_nanowell_data.read_plate` reads the request's wells with the page's own calls
+**Nothing of the page is touched.** `_agent_data.read_plate` reads the request's wells with the page's own calls
 (`load_nanowell_data`, `gate_tally`, `site_metrics`) on the calling thread, and `controller.draw_view` draws on a figure made
 for the request, with every setting an argument. The page's setters are never called: they accept values the page does not
 offer. Its worker thread and its store of rare-responder results are not used either: the test gets a store of its own and a

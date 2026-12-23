@@ -2,12 +2,12 @@
 
 Do more of a treatment's nanowells pass the control's cutoff than the control's own do? The wells are the units. The
 analysis, the figure and every sentence are the page's (``_rare_controller.compose``, ``rare_report_compute``,
-``rare_export_compute``), called with every setting as an argument on a figure made here (``_nanowell_data``). The page
+``rare_export_compute``), called with every setting as an argument on a figure made here (``_agent_data``). The page
 computes on a worker thread and draws whatever its store holds when that ends; here the computation runs in the call,
 into a store of its own, so there is nothing to wait for and no other request's result to pick up.
 
-With few wells the answer is often "cannot be decided with these wells", however strong the effect. :func:`design` says
-so from the numbers of wells alone, before anything is run.
+With few wells the answer is often "cannot be decided with these wells", however strong the effect. ``rare_reach_compute.design``
+says so from the numbers of wells alone, before anything is run.
 """
 
 from __future__ import annotations
@@ -16,9 +16,17 @@ import base64
 import io
 import math
 
-from agent.protocol import NanowellTest, NanowellTestDesign, Refused, jsonable, need
+from agent.protocol import NanowellTest, Refused, jsonable, need
 
-from . import _nanowell_data as nd
+from . import _agent_data as nd
+from . import controller as nwc
+from . import rare_donor_compute as donors
+from . import rare_export_compute as rx
+from ._rare_render import needed_height
+from .distribution_compute import metric_column
+from .rare_data_compute import exclusion_counts
+from .rare_reach_compute import reach_said
+from .subset_compute import SITE_KEY
 
 #: The figure's width; its height is what the page asks for at that width.
 _WIDTH_IN = 10.0
@@ -29,8 +37,6 @@ NO_DONOR = "none"
 
 def rare_responders(ctx, params: NanowellTest) -> dict:
     """The test *params* asks for as ``png``, ``more_png`` and ``drawn``, or :class:`Refused`."""
-    from review.features.nanowell.distribution_compute import metric_column
-
     _need_control(params)
     plate = nd.read_plate(ctx, params)
     channel, timepoint = nd.check_metric(plate, params)
@@ -48,7 +54,7 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
         "replicate_unit": "well", "donor": donor_said,
         "treatments": [_treatment(result, unit) for unit in result.units],
         "nanowells_tested": _tested(plate, result),
-        "warnings": list(result.warnings), "report": _report(result), "pictures": shows,
+        "warnings": list(result.warnings), "report": rx.report_lines(result), "pictures": shows,
         **nd.common(ctx, plate, params, column),
     }
     if not plate.base.is_active():
@@ -65,8 +71,6 @@ def _need_control(params: NanowellTest) -> None:
 
 def _donor(ctx, params: NanowellTest, plate) -> tuple[str, dict]:
     """The page's Donor choice for the request's, and what it comes to."""
-    from review.features.nanowell import rare_donor_compute as donors
-
     variables = ctx.state.selection.variables
     by_name = {v.name: v.id for v in donors.donor_variables(variables)}
     if params.donor is None:
@@ -89,9 +93,6 @@ def _donor(ctx, params: NanowellTest, plate) -> tuple[str, dict]:
 
 def _run(ctx, plate, params: NanowellTest, channel, timepoint, donor: str):
     """The page's figure of the result, as tall as it asks to be, and the result."""
-    from review.features.nanowell import controller as nwc
-    from review.features.nanowell._rare_render import needed_height
-
     store: dict = {}
     rare = {"store": store, "request": lambda key, job: store.setdefault(key, job()), "direction": params.direction,
             "variables": ctx.state.selection.variables, "donor": donor}
@@ -138,8 +139,6 @@ def _compare(plate, params: NanowellTest, timepoint, result, column: str) -> Non
 
 def _values(plate, timepoint, column: str) -> dict:
     """Per well: the kept nanowells' values of the metric at *timepoint*, in order of size."""
-    from review.features.nanowell.subset_compute import SITE_KEY
-
     rows = plate.kept.drop_duplicates(SITE_KEY) if timepoint is None else plate.kept[plate.kept["timepoint"] == timepoint]
     rows = rows[rows[column].notna()]
     return {str(w): sorted(map(float, mine[column])) for w, mine in rows.groupby("well")}
@@ -151,8 +150,6 @@ def _values_tested(prepared) -> dict:
 
 # ── the answer ───────────────────────────────────────────────────────────────
 def _treatment(result, unit) -> dict:
-    from review.features.nanowell import rare_export_compute as rx
-
     params, primary = result.prepared.params, unit.primary
     past, total, control_past, control_total = rx.counts_of(unit)
     n_units = len(result.units)
@@ -197,24 +194,16 @@ def _relabeled(perm, q, says: str = "") -> dict:
 def _reach(result, unit) -> dict:
     """What this many wells could show, for *unit* among the groups corrected with it."""
     family = [u for u in result.units if u.family == unit.family]
-    return _reach_said(len(unit.controls), [len(u.treated) for u in family], family.index(unit), result.prepared.params)
+    return reach_said(len(unit.controls), [len(u.treated) for u in family], family.index(unit), result.prepared.params)
 
 
 def _tested(plate, result) -> list[dict]:
     """Per well: the kept nanowells tested, and why the others had no value."""
-    from review.features.nanowell.rare_data_compute import exclusion_counts
-
     prepared, group_of = result.prepared, {w: n for n, wells in plate.groups.items() for w in wells}
     out = {str(r.well_id): int(r.n_kept) for r in prepared.wells.itertuples()}
     lost = prepared.exclusions
     return [{"group": group_of[w], "well": w, "tested": out.get(w, 0),
              "without_a_value": exclusion_counts(lost[lost["well_id"] == w])} for w in plate.wells]
-
-
-def _report(result) -> list[str]:
-    from review.features.nanowell.rare_export_compute import report_lines
-
-    return report_lines(result)
 
 
 # ── the pictures ─────────────────────────────────────────────────────────────
@@ -267,44 +256,3 @@ def _segments(fig, height: float) -> list[tuple[str, float, float]]:
 def _down(patch, height: float) -> tuple[float, float]:
     """The patch's top and bottom in inches from the figure's top."""
     return (1 - patch.get_y() - patch.get_height()) * height, (1 - patch.get_y()) * height
-
-
-# ── the design, before a test ────────────────────────────────────────────────
-def design(params: NanowellTestDesign) -> dict:
-    """Whether a "detected" verdict is possible with these numbers of wells. Reads no dataset."""
-    from review.features.registry import build_feature_registry
-
-    if build_feature_registry().get("Nanowells") is None:
-        raise Refused("This build of All-Well cannot test nanowells: it has no Nanowells page.")
-    if not params.treatment_wells:
-        raise Refused("treatment_wells needs the number of wells of at least one treatment group.")
-    if params.control_wells < 1 or min(params.treatment_wells) < 1:
-        raise Refused("Every group needs at least one well.")
-    return {"control_wells": params.control_wells,
-            "treatments": [{"wells": n, **_reach_said(params.control_wells, params.treatment_wells, i)}
-                           for i, n in enumerate(params.treatment_wells)],
-            "is": "From the numbers of wells alone: the best result the design allows, not a prediction."}
-
-
-def _reach_said(control_wells: int, treated: list[int], i: int, params=None) -> dict:
-    from review.features.nanowell.rare_reach_compute import controls_needed, reach
-    from review.features.nanowell.rare_report_compute import DETECTED, UNDECIDED
-
-    got = reach(control_wells, treated, params)[i]
-    wells = f"{control_wells} control and {got.wells} treated wells"
-    if got.possible_alone:
-        why = f"With {wells} the verdict can be \"{DETECTED}\"."
-    else:
-        if got.possible:
-            why = (f"With {wells} the verdict can be \"{DETECTED}\" only if several of the {len(treated)} treatment groups "
-                   "respond: a single one is lost in the correction over the groups.")
-        elif got.needs_relabeling:
-            why = (f"With {wells} the verdict cannot be \"{DETECTED}\", however strong the effect: relabeling the wells gives p "
-                   f"no lower than {got.lowest_p:.3g}. The most it can say is \"{UNDECIDED}\".")
-        else:
-            why = f"With {wells} the verdict cannot be \"{DETECTED}\": the deciding test needs more wells."
-        more = controls_needed(treated, i, params)
-        why += (f" {more} control wells would be enough for this group on its own." if more is not None
-                else " More control wells would not change that; more treated wells would.")
-    return {"possible": got.possible, "possible_if_only_this_group_responds": got.possible_alone,
-            "lowest_possible_relabeling_p": got.lowest_p, "says": why}

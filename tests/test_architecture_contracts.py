@@ -601,8 +601,6 @@ FEATURE_NAME_EXCEPTIONS = {
     "describe.py",
     "draw.py",
     "compare.py",
-    "nanowell_draw.py",
-    "nanowell_rare.py",
 }
 
 

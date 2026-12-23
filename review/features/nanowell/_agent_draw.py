@@ -1,7 +1,7 @@
 """``agent.draw_nanowells``: a group's nanowells well by well, as the Nanowells page's Distribution view draws them.
 
 The page's own draw function (``nanowell.controller.draw_view``) is called on a figure made here, with every setting as an
-argument, so nothing of the page is changed (``_nanowell_data``). What it drew is then read from the model it returns and
+argument, so nothing of the page is changed (``_agent_data``). What it drew is then read from the model it returns and
 held against the request and against the rules' own count, and a figure that differs or shows nothing is refused.
 """
 
@@ -14,8 +14,13 @@ import numpy as np
 
 from agent.protocol import DrawNanowells, Refused, jsonable
 
-from . import _nanowell_data as nd
-from .draw import MAX_ROWS
+from . import _agent_data as nd
+from . import controller as nwc
+from .distribution_compute import PER_NANOWELL_LABEL, metric_column, wells_summary
+from .summary_compute import group_summary, well_statistic
+
+#: The most rows an answer carries; ``values_cut`` says how many were left out.
+MAX_ROWS = 400
 
 _SIZE_IN = (10.0, 6.5)
 #: What the renderer names each kind of mark (``nanowell.renderer``), and the request's word for it.
@@ -24,9 +29,6 @@ _MARKS = {"nw-dots": "beeswarm", "nw-density": "violin", "nw-histogram": "histog
 
 def draw_nanowells(ctx, params: DrawNanowells) -> dict:
     """The figure *params* asks for as ``png`` (base64) and ``drawn``, or :class:`Refused`."""
-    from review.features.nanowell import controller as nwc
-    from review.features.nanowell.distribution_compute import metric_column
-
     plate = nd.read_plate(ctx, params)
     channel, timepoint = nd.check_metric(plate, params)
     fig = nd.page_figure(*_SIZE_IN)
@@ -61,8 +63,6 @@ def draw_nanowells(ctx, params: DrawNanowells) -> dict:
 
 def _summary(plate, params, channel, timepoint):
     """The page's per-well summary of the kept nanowells, at the timepoints drawn."""
-    from review.features.nanowell.distribution_compute import wells_summary
-
     table = wells_summary(plate.kept, plate.wells, params.metric, channels=plate.data.channels, channel=channel,
                           responding_above=params.responding_above)
     return table if timepoint is None else table[table["timepoint"] == timepoint]
@@ -83,8 +83,6 @@ def _compare(plate, params, channel, timepoint, model, hits, summary) -> None:
         used[(swarm.well, at)] = len(swarm.values)
     with_rows = set(summary["well"])
     asked = {name: [w for w in wells if w in with_rows] for name, wells in plate.groups.items()}
-    from review.features.nanowell.distribution_compute import PER_NANOWELL_LABEL
-
     want = {(w, "" if tp == PER_NANOWELL_LABEL else tp): n
             for w, tp, n in zip(summary["well"], summary["timepoint"], summary["n_used"])}
     pairs = (("metric", params.metric, model.metric), ("axis", params.axis, model.axis),
@@ -127,9 +125,6 @@ def _values(plate, model, summary, params) -> list[dict]:
 
 def _groups(plate, params, column: str, summary) -> list[dict]:
     """Per group: its wells, and its value over them at each timepoint drawn."""
-    from review.features.nanowell.distribution_compute import PER_NANOWELL_LABEL
-    from review.features.nanowell.summary_compute import group_summary, well_statistic
-
     table = group_summary(summary, plate.groups)
     out = []
     for name, wells in plate.groups.items():

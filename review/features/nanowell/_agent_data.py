@@ -15,16 +15,29 @@ to put back, no earlier result to mistake for this one, and no choice of a perso
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pandas as pd
 
 from agent.protocol import NanowellCondition, NanowellRules, Refused, need
 from domain.tp_match import tp_close
+from review.core.lazy import lazy_names
+from review.domain import nanowell_rim_focus as rim
 from review.domain.qc_params import is_nanowell_run
 from util.timepoint import hours_label, parse_hours
 
-from ._draw_params import DPI_RANGE, _check_groups
-from .describe import _gates, _notices, _quality_filters
+from . import cell_gate_compute as cg
+from . import controller as nwc
+from . import distribution_compute as dc
+from . import subset_compute as ss
+from .collect import is_volume, load_nanowell_data
+from .distribution_style_compute import AUTO
+from .series_compute import EARLIEST, baseline_at, baseline_text, baseline_timepoint
+from .state import NanowellState
+
+#: What every answer to an agent checks and states alike. The Agent feature is removable, so it is reached when called.
+_check_dpi, _check_groups = lazy_names("review.features.agent._draw_params", "check_dpi", "_check_groups")
+_gates, _notices, _quality_filters = lazy_names("review.features.agent.describe", "_gates", "_notices", "_quality_filters")
 
 #: The request's words for a condition's timepoint, as ``subset_compute.ATS`` keys.
 _AT = {"first": "baseline"}
@@ -71,15 +84,8 @@ class Plate:
 # ── reading ──────────────────────────────────────────────────────────────────
 def read_plate(ctx, params) -> Plate:
     """The nanowells of ``params.groups`` under the rules in force, or :class:`Refused`."""
-    from review.features.nanowell import cell_gate_compute as cg
-    from review.features.nanowell import controller as nwc
-    from review.features.nanowell import subset_compute as ss
-    from review.features.nanowell.series_compute import EARLIEST, baseline_at
-    from review.domain import nanowell_rim_focus as rim
 
-    low, high = DPI_RANGE
-    if not low <= params.dpi <= high:
-        raise Refused(f"dpi must be from {low} to {high}, not {params.dpi}.")
+    _check_dpi(params.dpi)
     groups = _groups(ctx, params.groups)
     wells = [w for members in groups.values() for w in members]
     data = _tables(ctx, wells)
@@ -118,8 +124,6 @@ def _need_nanowells(plate: Plate, rows: pd.DataFrame, which: str) -> None:
 
 
 def _groups(ctx, asked) -> dict[str, list[str]]:
-    if ctx.features.get("Nanowells") is None:
-        raise Refused("This build of All-Well cannot read nanowells: it has no Nanowells page.")
     if not is_nanowell_run(ctx.state.dataset.pipeline_info):
         raise Refused("This dataset has no nanowells: it was not measured as a nanowell plate. Use draw_plot and "
                       "compare_groups for it.")
@@ -137,10 +141,6 @@ def _groups(ctx, asked) -> dict[str, list[str]]:
 
 
 def _tables(ctx, wells: list[str]):
-    from pathlib import Path
-
-    from review.features.nanowell.collect import load_nanowell_data
-
     try:
         data = load_nanowell_data(Path(ctx.state.dataset.data_dir), wells=sorted(wells))
     except ValueError as exc:       # a layout this version cannot read
@@ -180,8 +180,6 @@ def timepoint_said(data, timepoint: str) -> dict:
 
 def first_said(plate: Plate) -> dict:
     """The first timepoint as it was used: one, or with none asked for each well's own earliest."""
-    from review.features.nanowell.series_compute import baseline_timepoint
-
     named = baseline_timepoint(plate.baseline)
     if named is not None:
         return {**timepoint_said(plate.data, named), "is": "the first timepoint asked for"}
@@ -196,8 +194,6 @@ def first_said(plate: Plate) -> dict:
 def check_metric(plate: Plate, params) -> tuple[str | None, str | None]:
     """``(channel, timepoint)`` for the request's metric. The page would take another channel or timepoint than one it
     lacks; here that is refused."""
-    from review.features.nanowell import distribution_compute as dc
-
     metric, data = params.metric, plate.data
     offered = dc.available_metrics(data)
     need(metric, offered, "nanowell metric")
@@ -241,9 +237,6 @@ def _hours(data) -> list[float]:
 # ── the rules ────────────────────────────────────────────────────────────────
 def _rules(ctx, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet]]:
     """The base rules in force, and what is added to them."""
-    from review.features.nanowell import controller as nwc
-    from review.features.nanowell import subset_compute as ss
-
     st = ctx.state.feature_slice("nanowell")
     rules = []
     own = nwc.page_subset(ctx, st)
@@ -265,9 +258,6 @@ def _rules(ctx, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet
 
 def _condition(c: NanowellCondition, where: str, data, gates: list[str], sizes):
     """*c* as the page's own condition. A part the field does not use is refused: the page drops it without a word."""
-    from review.features.nanowell import subset_compute as ss
-    from review.features.nanowell.collect import is_volume
-
     need(c.field, [f for f, _l, _g in ss.field_choices(data.channels, gates=bool(gates), sizes=sizes, volume=is_volume(data))],
          f"field in {where}")
     need(c.op, ss.ops_for(c.field), f"op for {c.field} in {where}")
@@ -324,21 +314,17 @@ def _rules_note(plate: Plate) -> str:
 
 def subset_label(plate: Plate) -> str:
     """The line at the figure's top left: every rule the nanowells passed."""
-    from review.features.nanowell import subset_compute as ss
-
     base = ss.figure_label(plate.base) if plate.base.is_active() else "Base rules lifted on request"
     return "; also ".join([base, *(_joined(plate, rule.subset) for rule in plate.rules)])
 
 
 def rules_said(plate: Plate) -> dict:
     """Every rule in force, in the app's words."""
-    def said(rule: RuleSet | None):
+    def said(rule: RuleSet | None) -> dict | None:
         if rule is None:
             return None
         return {"conditions": _texts(plate, rule.subset), "match": rule.subset.match,
                 **({"name": rule.name} if rule.source == "dataset" else {})}
-
-    from review.features.nanowell import subset_compute as ss
 
     by = {rule.source: rule for rule in plate.rules}
     return {"is": "A nanowell is used only if it passes the base rules, the dataset's own and the request's.",
@@ -362,10 +348,6 @@ def nanowells_said(plate: Plate) -> list[dict]:
 # ── what a person's page holds that was not used ─────────────────────────────
 def settings_left_out(ctx, plate: Plate, params, column: str) -> list[str]:
     """The Nanowells page's saved choices that would have changed this figure or test, in the page's words."""
-    from review.features.nanowell.distribution_style_compute import AUTO
-    from review.features.nanowell.series_compute import baseline_text
-    from review.features.nanowell.state import NanowellState
-
     st, fresh, plot = ctx.state.feature_slice("nanowell"), NanowellState(), ctx.state.plot
     left_out = [w for w in st.excluded_wells if w in plate.wells]
     draws = hasattr(params, "style")

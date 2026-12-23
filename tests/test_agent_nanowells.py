@@ -1,4 +1,4 @@
-"""What ``agent.draw_nanowells`` and ``agent.test_nanowells`` answer and refuse (``review/features/agent/nanowell_*.py``).
+"""What ``agent.draw_nanowells`` and ``agent.test_nanowells`` answer and refuse (``review/features/nanowell/_agent_*.py``).
 
 The plate's nanowells straddle both base rules, ring 21 | 22 and 5 | 6 starting cells, and those just outside hold the
 most cells of the plate in the control wells: one let in moves the control's cutoff and every maximum. The groups are
@@ -19,7 +19,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from agent.protocol import METHODS, Refused, encode_result, read_params  # noqa: E402
-from review.features.agent import _nanowell_data as nd  # noqa: E402
+from review.features.nanowell import _agent_data as nd  # noqa: E402
 from review.features.nanowell import subset_compute as ss  # noqa: E402
 from review.features.nanowell.rare_reach_compute import controls_needed, reach  # noqa: E402
 from tests._minimal_shell import load_dataset, minimal_shell  # noqa: E402
@@ -172,9 +172,9 @@ def test_a_fraction_above_a_value_is_of_each_wells_nanowells(ctx):
 
 
 def test_dots_that_do_not_fit_are_counted(ctx, monkeypatch):
-    from review.features.agent import nanowell_draw
+    from review.features.nanowell import _agent_draw
 
-    monkeypatch.setattr(nanowell_draw, "_SIZE_IN", (4.0, 6.5))
+    monkeypatch.setattr(_agent_draw, "_SIZE_IN", (4.0, 6.5))
     got = draw(ctx, metric="count_fc", timepoint_h=5)           # nearly every fold change is 1, so a row overflows
     assert got["dots_not_shown"] > 0 and sum(r["nanowells"] for r in got["values"]) == 180
 
@@ -190,9 +190,9 @@ def test_a_one_value_per_nanowell_metric_has_no_timepoint(ctx):
 
 
 def test_a_long_answer_is_cut_and_says_so(ctx, monkeypatch):
-    from review.features.agent import nanowell_draw
+    from review.features.nanowell import _agent_draw
 
-    monkeypatch.setattr(nanowell_draw, "MAX_ROWS", 4)
+    monkeypatch.setattr(_agent_draw, "MAX_ROWS", 4)
     got = draw(ctx)
     assert len(got["values"]) == 4 and got["values_cut"] == 5
 
@@ -346,14 +346,19 @@ def test_a_dataset_that_is_no_nanowell_plate_is_refused(ctx, plate, monkeypatch)
     assert "no nanowell tables" in refused(draw, ctx)
 
 
-def test_a_build_without_the_page_is_refused(ctx, monkeypatch):
-    from review.features.agent.nanowell_draw import draw_nanowells
+def test_a_build_without_the_page_offers_no_nanowell_tool(monkeypatch):
+    import allwell_agent
+    from review.features import registry
 
-    monkeypatch.setattr(type(ctx.features), "get", lambda self, name: None)
-    with pytest.raises(Refused, match="no Nanowells page"):
-        draw_nanowells(ctx, read_params(METHODS["draw_nanowells"], {"groups": GROUPS, "metric": "n"}))
-    with pytest.raises(Refused, match="no Nanowells page"):
-        _design(4, [3])
+    real = registry.build_feature_registry
+    assert {"draw_nanowells", "test_nanowells"} <= set(allwell_agent.available_methods())
+    without = type(real())()
+    for feature in real()._by_name.values():
+        if feature.name != "Nanowells":
+            without.register(feature)
+    monkeypatch.setattr(registry, "build_feature_registry", lambda: without)
+    assert not {"draw_nanowells", "test_nanowells"} & set(allwell_agent.available_methods())
+    assert "no Nanowells page" in refused(_design, 4, [3])
 
 
 def test_tables_that_cannot_be_read_are_refused(qtbot, tmp_path):
@@ -497,7 +502,7 @@ def test_the_answer_is_the_pages_own(qtbot, plate, monkeypatch):
 def test_the_pictures_are_the_whole_figure_in_readable_parts(ctx, monkeypatch, treatments):
     from PIL import Image
 
-    from review.features.agent import nanowell_rare as nr
+    from review.features.nanowell import _agent_rare as nr
 
     heights, real = [], nr._pictures
     monkeypatch.setattr(nr, "_pictures", lambda fig, dpi: (heights.append(fig.get_figheight()), real(fig, dpi))[1])
@@ -519,7 +524,7 @@ def test_the_pictures_are_the_whole_figure_in_readable_parts(ctx, monkeypatch, t
 
 
 def test_a_heading_is_never_cut_from_the_panels_it_heads(ctx, monkeypatch):
-    from review.features.agent import nanowell_rare as nr
+    from review.features.nanowell import _agent_rare as nr
 
     seen, real = [], nr._segments
     monkeypatch.setattr(nr, "_segments", lambda fig, height: seen.append(real(fig, height)) or seen[-1])

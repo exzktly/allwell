@@ -243,8 +243,11 @@ def _start_conversion(_worker: Worker, params) -> dict:
 
 
 def _nanowell_test_design(_worker: Worker, params) -> dict:
-    from review.features.agent.nanowell_rare import design
+    from review.features.registry import build_feature_registry
 
+    design = build_feature_registry().service("nanowell.test_design")
+    if design is None:
+        raise Refused("This build of All-Well cannot test nanowells: it has no Nanowells page.")
     return design(params)
 
 

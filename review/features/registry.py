@@ -1351,6 +1351,10 @@ def _features() -> list[FeatureDescriptor]:
             # *nanowell.follow_qc_params*: the QC layer's after-apply step, so a Cell Gating change reaches the page
             # while it is on screen (Split View) rather than only when it is next shown.
             services={"nanowell.open_anchor": _svc_nanowell_open_anchor,
+                      # What an AI agent asks of nanowells; a build without the page does not offer it.
+                      "agent.draw_nanowells": lambda: _import_attr("review.features.nanowell._agent_draw", "draw_nanowells"),
+                      "agent.test_nanowells": lambda: _import_attr("review.features.nanowell._agent_rare", "rare_responders"),
+                      "nanowell.test_design": lambda: _import_attr("review.features.nanowell.rare_reach_compute", "design"),
                       "nanowell.follow_qc_params": _svc_nanowell_follow_qc_params,
                       "observations.nanowell": _svc_nanowell_observations,
                       "observations.nanowell_metrics": _svc_nanowell_metric_specs,
@@ -1462,8 +1466,6 @@ def _features() -> list[FeatureDescriptor]:
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
-            "agent.draw_nanowells": lambda: _import_attr("review.features.agent.nanowell_draw", "draw_nanowells"),
-            "agent.test_nanowells": lambda: _import_attr("review.features.agent.nanowell_rare", "rare_responders"),
         }),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(

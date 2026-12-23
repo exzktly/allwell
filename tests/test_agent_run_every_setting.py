@@ -420,22 +420,29 @@ def test_a_nanowell_run_says_what_followed_from_the_plate():
     assert "analyze_nanowell_mode" not in got and "analyze_seg_method" not in got, "what the plate decides, nobody set"
 
 
-def test_the_settings_no_result_depends_on_are_settings_the_records_key_leaves_out():
+def test_the_settings_no_result_depends_on_are_settings_the_records_key_leaves_out(monkeypatch):
     """``pipeline``'s own key is what decides whether two runs measured alike, so it judges the list that says so."""
     from pipeline.cli_args import settings_key_from_argv
 
     def key(state, other):
-        return settings_key_from_argv(_argv(_spec_of(_settled(state, other)))[2:])
+        with monkeypatch.context() as patch:
+            if state == "volume":           # the scale it reads from the images, which are not there, is the same on both sides
+                patch.setattr("pipeline.zstack_volume.derive_run_settings", lambda *_a: None)
+            found = settings_key_from_argv(_argv(_spec_of(_settled(state, other)))[2:])
+        assert found, f"{state} {other}: these options have no key, so nothing can be told of them"
+        return found
 
     beside = {"analyze_existing_output", "analyze_skip_wells", "analyze_force_wells", "analyze_csv_prefix", "analyze_run_check"}
     # Without a pixel size, which these images lack, spacing is the rule the default falls back to as well.
     beside.add("analyze_classical_seeds")
     # Recorded for Review, which leaves out the fields below it; the run itself never acts on it.
     beside.add("analyze_focus_min")
+    # Tracking follows the measuring, so no measured value depends on them; its own tables do.
+    beside |= {name for name in VALUES if name.startswith("analyze_track_")}
+    wrong = []
     for name, (state, value, needs) in VALUES.items():
         value = str(PLATE) if value == "/plates/earlier" else value
         same = key(state, {**needs, name: value}) == key(state, _WITHOUT.get(name, needs))
-        if name in CHANGES_NO_RESULT:
-            assert same, f"{name} changes the record's key, so results can depend on it"
-        elif name not in beside:
-            assert not same, f"{name} is said to change results, and the record's key does not hold it"
+        if same != (name in CHANGES_NO_RESULT) and name not in beside:
+            wrong.append(name)
+    assert wrong == [], "what the record's key holds and what is said to change results differ"

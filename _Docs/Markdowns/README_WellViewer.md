@@ -13667,6 +13667,13 @@ the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for
 own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
 settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
 
+**You can ask for an analysis or a conversion as you would set it up yourself, too.** Claude can set what the Analyze page's
+controls set, under *Advanced* as well: *"track the cells"*, *"no background subtraction"*, *"measure wells A1 and A2 again"*,
+*"fill in what's missing"*. It can set every option of the pages that convert files. The form you approve lists each setting that is not the usual one, and
+every well whose results would be replaced or added to. A setting that would change nothing for your images is refused, with the reason. A run always
+covers every timepoint: to analyse some of them, ask for a copy with those timepoints first. Claude cannot see or change your saved
+connections, only choose one of them.
+
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
 

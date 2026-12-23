@@ -305,3 +305,27 @@ def test_a_login_refused_in_the_middle_is_said_as_one(tmp_path, monkeypatch, clu
     monkeypatch.setattr(R.PipelineRunner, "start", lambda *a, **k: None)
     with pytest.raises(R.Failed, match="The person must sign in themselves"):
         R.run(dataclasses.asdict(_request(inp.parent)), Job(tmp_path))
+
+
+def test_a_slurm_run_works_with_the_settings_a_request_gave(cluster, tmp_path):
+    """Read back from what the host recorded beside the results, and for the housekeeping, from the host itself."""
+    inp, out = field_plate(tmp_path, ("A01", "A02", "A03"))
+    raw = _hashes(inp)
+    how = {"other": {"analyze_background": "none", "analyze_shape_metrics": ["area"], "analyze_skip_wells": "A02",
+                     "analyze_cleanup_remote": False}}
+    planned = _plan(inp.parent, **how)
+    assert planned["would_do"]["runs_wells"] == ["A01", "A03"]
+    told = {one["name"]: one["changes_results"] for one in planned["settings_in_force"]}
+    assert told["analyze_background"] is True and told["analyze_cleanup_remote"] is False
+    job = _Watched(tmp_path)
+    result = R.run(dataclasses.asdict(_request(inp.parent, plan_id=planned["plan_id"], **how)), job)
+    assert result["wells_measured"] == ["A01", "A03"] and result["shortfall"] is None, job.lines[-30:]
+    assert not list(out.glob("measurements_A02*")) and _hashes(inp) == raw
+    assert list((tmp_path / "remote").rglob("measurements_A01*")), "left on the host, as asked"
+    # The same settings find those wells finished, and one of them left out finds them made another way.
+    assert _plan(inp.parent, wells=["A01", "A02", "A03"], other={k: v for k, v in how["other"].items()
+                 if k != "analyze_skip_wells"})["would_do"]["keeps_wells"] == ["A01", "A03"]
+    del how["other"]["analyze_background"], how["other"]["analyze_cleanup_remote"]
+    assert _plan(inp.parent, **how)["would_do"]["replaces_wells"] == ["A01", "A03"]
+    R.run(dataclasses.asdict(_request(inp.parent, **how)), _Watched(tmp_path))
+    print("LEFT", list((tmp_path / "remote").rglob("measurements_A0*"))); assert 0

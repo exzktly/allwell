@@ -196,6 +196,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
                            "channel": "phase", "timepoints_h": [48.0, 6.5], "marks": False, "panel_px": 333,
                            "window_low": 1.5, "window_high": 90.0, "first_timepoint_h": 6.5, "rules": RULES},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
+        "list_conversion_settings": {"source": str(tmp_path / "data" / "plate"), "settings": SETTINGS},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                             "settings": SETTINGS},
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
@@ -472,7 +473,7 @@ def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
         f"From: {data}/plate (2 file(s), 41 GB)", f"To: {data}/new", "Wells to write (2): A10, A01",
         "What it makes: 3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
         "Size: about 3.4 GB", "Already there: .aw_converted, in, notes.txt and 27 more", "Kept as they are: B02",
-        "WILL BE WRITTEN OVER: A10", "Note: Only 7 of 8 fields hold every channel.", "",
+        "WILL BE WRITTEN OVER: A10", "Keep every nth timepoint: 2 (All-Well's default: 1)", "Note: Only 7 of 8 fields hold every channel.", "",
         "The CZI files themselves are not changed."])]
     assert list(seen[0].requested_schema["properties"]) == ["convert"]
     assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]

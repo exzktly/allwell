@@ -1844,6 +1844,8 @@ allwell/
 │   │                              responsibility callers can see (§6.1)
 │   ├── tab.py                  ← the pane itself — AnalyzeTab, assembled from the mixins below
 │   ├── form.py                 ← form builders + _collect_run_options
+│   ├── agent_form.py           ← the form without its window, for an AI agent's run: its controls as settings,
+│   │                              and its own checks (§6c)
 │   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
 │   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── agent_inspect.py        ← a folder of raw images told to an AI agent, and what `agent_run` reads of one (§6c)
@@ -1948,7 +1950,8 @@ allwell/
 │   │                              raw_dataset (an in-only dataset, for Concatenate and Subset),
 │   │                              pending_inputs (an input a queued job has still to write),
 │   │                              watched_source (which file a converter handed a watched
-│   │                              folder reads), agent_conversion and agent_change (what
+│   │                              folder reads), agent_settings (a conversion's settings as an AI agent
+│   │                              sees them), agent_conversion and agent_change (what
 │   │                              every conversion, and every other work on datasets, that
 │   │                              an AI agent asks for has in common)
 │   ├── concatenate/            ← Concatenate datasets (compute/apply/in_place/worker/view/controller/dashboard)
@@ -5346,6 +5349,8 @@ pages' controls read it again. Nothing is saved: a cutoff given here is that fig
 | Somebody… | An agent has it | What fails until then |
 |---|---|---|
 | adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
+| adds a control to the Analyze form | at once: `plan_run` takes it in `settings.other` | `test_agent_run_every_setting.py`, until it has a value to be compared with the form under |
+| adds a control to a converter's page | when it is a field of `ConversionSettings` | `test_agent_dataset_tools.py` |
 | adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it |
 | builds an input on a plot's page by hand, with no spec | when it is made a spec, or described in `_settings_extra.py` | the same file, until it is one of them or its reason is in `WITHOUT_A_SPEC` |
 | adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
@@ -28010,7 +28015,12 @@ three that read packed files.
 
 - **What a source is** comes from the file names in it. A folder that holds two formats, one TIFF file that may be a whole
   scan or one image, and several ND2 or OME-TIFF files are questions (`format`, `source`). A setting the format has no
-  use for is refused by name, so that it is not taken to be in force.
+  use for is refused by name, so that it is not taken to be in force, and so is one these files have no use for
+  (`Conversion.no_use`: a Z choice for one plane, a grid where the files name the wells).
+- **Every setting is a field of the request.** `datasets/core/agent_settings.py` says what each one is, with the label, help and
+  choices of the page's own control specs (`Conversion.page`), and words for the pickers the pages build by hand.
+  `list_conversion_settings` lists them for a source, with the timepoints and wells the files hold as choices; it needs no destination. A plan has
+  `settings_in_force`, as a run's has. `tests/test_agent_dataset_tools.py` fails for a control of a page that is no field.
 - **Asked, not guessed.** Where a page starts from a value a person can see and correct, the plan answers with
   `needs_an_answer`: the settings that would answer it, and a question. It does so for wells the files do not name and
   for how a grid was walked, for a Z stack nobody chose for, for one CZI file with others beside it, and for CZI files
@@ -28105,6 +28115,19 @@ and not guessed, an id that is a digest, everything worked out again at the star
   same values and holds the two specs and the two command lines equal. Nothing is read from `QSettings` or another
   dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults`; one that has no
   effect with the chosen method is left out, and one the person gave that would have none is refused.
+- **Every other setting of the form (`agent_form.py`).** `settings.other` is a mapping of the form's own control names to
+  values, checked and applied by `agent/settings.py` (§8's specs; *Every setting, for an agent*). `WindowlessForm` is put
+  together from the form's own section mixins over the form's typed state, so what stops a run is what stops it under the
+  Run button, in the same words. `_specs` reads the controls off the sections, so one that is added there reaches an agent with no edit; what
+  is written by hand is `FIELDS` (the request has a field for it, and the control's name is refused with that field's), `WITHHELD`
+  (the two that ask a run to read the names itself, which a plan has done), `CHANGES_NO_RESULT`, `FOLDERS`, and
+  `unused`, for a control the form leaves out by hiding a section or leaves on screen though no run reads it. `list_run_settings` lists them, first by
+  name and then a group at a time, with the reason under `not_now` for one that cannot be set. `tests/test_agent_run_every_setting.py` sets
+  every one of them on a real `AnalyzeTab` and holds the two specs and the two command lines equal, and fails for a control no value is given for.
+- **What the plan says of them.** `settings_in_force` has each setting that is not All-Well's default, who chose it (`the
+  request`, `the dataset`, `the app`), and `changes_results`. The approval form has a line for each. When the form is too long, the settings that
+  change no result go first, and how many went is said; wells whose results are replaced or added to never go. Folders that settings
+  name are under `folders`, and the server holds them to the ones the person allowed. The scratch folder is refused among the raw images.
 - **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
   answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
   them, with the pixel size; and where to run, when a connection is saved. A nanowell plate finds cells on its phase
@@ -28112,7 +28135,9 @@ and not guessed, an id that is a digest, everything worked out again at the star
 - **Results.** A well is *kept* when both the pipeline's skip rule and `remote_finished_wells.finished_here` call it
   finished under these settings (for a remote run the second, with the host's own arguments). Every other well that has
   output is named as *replaced* and, on this computer, forced, so that what is named is what is done. `replace` forces all.
-  `--incremental`, which changes results no plan named, is never used. A plan with nothing to run is refused.
+  *Force these wells* names wells to replace. *Fill in what's missing* (`--incremental`) keeps the finished wells and names the others that have
+  output as *added to*; it is refused where no well lacks anything, and for a well measured under other settings, whose rows would not be comparable.
+  A plan with nothing to run is refused.
 - **Raw images are never written** (`_keep_off_the_raw_images`). `out` is refused, by device and inode, when it is a
   folder of the input, holds one or lies in one, and so is a results folder holding a link that leads out of it or a second
   name of an input file. A linked folder inside `in` counts as the folder it leads to, and its files are part of the plan;

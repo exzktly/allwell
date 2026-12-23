@@ -1338,10 +1338,9 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         "read_from_the_dataset" or "app_defaults", with those that are blank left to All-Well; where it would run; which
         wells it would run, leave alone, and whose results it would replace or add to; and every warning. Any other setting of
         the Analyze form goes in settings.other, by the names list_run_settings gives; "settings_in_force" says which are not
-        All-Well's default and who chose them. If needs_an_answer is not
-        empty, put each question to the person and call this again with the settings it names; do not answer for them,
-        because a wrong answer measures the wrong thing without an error. Otherwise plan_id is what start_run takes. A run
-        always covers every timepoint.
+        All-Well's default and who chose them. If needs_an_answer is not empty, put each question to the person and call
+        this again with the settings it names; do not answer for them, because a wrong answer measures the wrong thing
+        without an error. Otherwise plan_id is what start_run takes. A run always covers every timepoint.
         """
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
                                      run_on=run_on, replace=replace))
@@ -1361,9 +1360,9 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
         The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
-        wells, the settings that are not All-Well's default, and every well whose results would be replaced or added to. Only that answer counts: telling this tool that they agreed
-        is not approval. It is refused if anything is no longer what was planned, and if a saved connection needs the
-        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
+        wells, the settings that are not All-Well's default, and every well whose results would be replaced or added to.
+        Only that answer counts: telling this tool that they agreed is not approval. It is refused if anything is no longer
+        what was planned, and if a saved connection needs the person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
         under warnings what is to be noted about the plate, which can be more than the person was shown. Raw images are only
         read.
         """

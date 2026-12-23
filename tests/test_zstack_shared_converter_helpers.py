@@ -1,8 +1,7 @@
 """The CZI and ND2 converters build their pages, params and plans through one shared set of helpers.
 
 The two converters were separate copies of one design, and each Z-stack row edited both copies of the same twenty-odd
-methods (audit A27). Their copies now live once: the view half in ``datasets/core/packed_page.PackedConverterPage`` (and ``datasets/core/z_rows_page.ZRowsMixin``, which
-the OME-TIFF page shares too),
+methods (audit A27). Their copies now live once: the view half in ``datasets/core/packed_page.PackedConverterPage``,
 the compute half in ``datasets/core/packed_form`` (``packed_problems``, ``parse_count``, ``timepoint_phrase``,
 ``params_for_depth``, ``per_well_progress``).
 
@@ -19,7 +18,6 @@ import pytest
 
 from datasets.core import packed_form
 from datasets.core.packed_page import PackedConverterPage
-from datasets.core.z_rows_page import ZRowsMixin
 from tests._packed_import_page import _set_source
 
 FORMATS = ["czi", "nd2"]
@@ -66,9 +64,9 @@ def fmt(request):
 
 @pytest.fixture
 def spied(monkeypatch):
-    """Every shared page method (the mixin's and the packed page's), replaced by a wrapper that records ``(name, instance, args)`` and calls through."""
+    """Every shared page method, replaced by a wrapper that records ``(name, instance, args)`` and calls through."""
     calls: list[tuple] = []
-    for owner, name, original in [(c, n, v) for c in (ZRowsMixin, PackedConverterPage) for n, v in vars(c).items()]:
+    for name, original in list(vars(PackedConverterPage).items()):
         if not callable(original) or name.startswith("__"):
             continue
 
@@ -77,7 +75,7 @@ def spied(monkeypatch):
             calls.append((__name, self, args, result))
             return result
 
-        monkeypatch.setattr(owner, name, wrapper)
+        monkeypatch.setattr(PackedConverterPage, name, wrapper)
     return calls
 
 
@@ -182,67 +180,3 @@ def test_a_conversion_reports_wells_through_the_shared_progress_adapter(fmt, mon
                       well_progress=lambda well, done, total: got.append(well))
     assert len(seen) == 1 and seen[0] is not None
     assert {"A01", "A02"} <= set(got)
-
-
-def _page_for(name: str, qapp):
-    """The real page of each of the three Convert tools, built the way the app builds it."""
-    if name == "czi":
-        from datasets.czi_import.controller import CziImportController as controller
-    elif name == "nd2":
-        pytest.importorskip("nd2")
-        from datasets.nd2_import.controller import Nd2ImportController as controller
-    else:
-        pytest.importorskip("tifffile")
-        from datasets.ome_import.controller import OmeImportController as controller
-    ctrl = controller(on_open_in_analyze=lambda *_a: None, on_add_to_queue=lambda *_a: None) \
-        if name != "ome" else controller(on_open_in_analyze=lambda *_a: None)
-    # No source is read here, so the readout would reset the Z state to "flat" after every change; it is the
-    # field readers and restorers that these cases measure, not the readout.
-    ctrl.page.refresh_readout = lambda: None
-    return ctrl, ctrl.page
-
-
-@pytest.mark.parametrize("name", ["czi", "nd2", "ome"])
-def test_the_plane_pick_reaches_the_raw_fields_through_the_shared_reader(name, qapp, spied):
-    ctrl, page = _page_for(name, qapp)
-    try:
-        page._state.z_offered = True
-        page._plane_pick.set_source_keys([0, 1, 2])
-        page._plane_pick._set_checked(1, False)                       # untick plane 2 of three
-        spied.clear()
-        raw = page.raw_fields()
-        assert raw.z_plane_indices == (0, 2)
-        assert raw.z_planes_ticked is True
-        assert [who for n, who, _a, _r in spied if n == "_plane_fields"] == [page]
-        assert page.params().z_plane_indices == (0, 2)
-
-        page._plane_pick._set_all(False)                              # None: nothing ticked
-        raw = page.raw_fields()
-        assert raw.z_plane_indices == ()
-        assert raw.z_planes_ticked is False
-        assert "Tick at least one Z-plane to convert." in raw.problems()
-
-        page._state.z_offered = False                                 # a flat source carries no plane fields
-        assert page._plane_fields() == {}
-        assert page.raw_fields().z_planes_ticked is True
-    finally:
-        ctrl.shutdown()
-        page.deleteLater()
-
-
-@pytest.mark.parametrize("name", ["czi", "nd2", "ome"])
-def test_a_queued_jobs_z_choice_is_restored_through_the_shared_reader(name, qapp, spied):
-    ctrl, page = _page_for(name, qapp)
-    try:
-        params = page.params()
-        from dataclasses import replace
-        params = replace(params, z_import="max", z_plane_stride=2, z_plane_indices=(0, 2), timepoint_stride=3)
-        spied.clear()
-        page.set_params(params)
-        assert {n for n, who, _a, _r in spied if who is page} >= {"_restore_z_rows", "_restore_timepoints"}
-        assert page._state.z_offered is True
-        assert (page._state.z_import, page._state.z_stride, page._plane_pick.subset()) == ("max", "2", (0, 2))
-        assert page._state.stride == "3"
-    finally:
-        ctrl.shutdown()
-        page.deleteLater()

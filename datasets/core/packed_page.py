@@ -13,7 +13,7 @@ log header and the verdict's suppression label use) and ``_DASHBOARD`` (its per-
 provide what the shared methods read: ``_state`` (a :class:`~datasets.core.packed_form.PackedFormState`), ``_binder``,
 ``_specs``, the signals ``runRequested`` / ``queueRequested``, ``refresh_readout`` and ``_dest_field`` / ``_source_field``.
 
-The two pages' behaviour is exactly what it was before the extraction; ``tests/test_zstack_shared_converter_helpers.py`` holds that
+The two pages' behaviour is exactly what it was before the extraction; ``tests/test_zstack_shared_helpers.py`` holds that
 both build through these methods.
 """
 
@@ -24,13 +24,16 @@ from typing import Any
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from core.safe import swallow
+from datasets.core.dataset_fields import promote_open_button
+from datasets.core.import_form import follow
 from datasets.core.tool_page import foot_row
 from datasets.core.timepoint_picker import TimepointPicker
 from datasets.core.z_plane_picker import ZPlanePicker, show_while_offered
-from datasets.core.z_rows_page import ZRowsMixin
 from ui import text_roles, theme
+from ui.controls import spec as k
 from ui.controls.binding import bound_of
-from ui.controls.build import render_actions
+from ui.controls.build import build_control, render_actions
+from widgets.field_fit import fit_field_width
 from widgets.form_grid import FormGrid
 
 #: Widths of the small numeric boxes. Named rather than written at the call site, both because ARCHITECTURE §8 asks for
@@ -39,16 +42,43 @@ _FIELD_W = 48
 _ORIGIN_W = 56
 
 
-class PackedConverterPage(ZRowsMixin):
+class PackedConverterPage:
     """The shared methods of a packed-file converter's page (see the module docstring for what a page supplies)."""
 
-    _BIND = "packed"
     #: The format's name as the user reads it, set by each page.
     _FORMAT = ""
     #: The page's per-well plate map class, set by each page.
     _DASHBOARD: type
-    #: The format's ``RawFields`` (each tool's own compute module defines it), set by each page.
-    _RAW_FIELDS: type
+
+    def _spec_widget(self, spec_id: str, *, after=None, width: int = 0):
+        """The widget for the spec *spec_id*, bound to the page's binder and followed into the state on every
+        change (a path field reports its own through ``stateChanged``)."""
+        spec = self._specs[spec_id]
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        bound = self._binder.attach(spec, widget, adapter, home=spec.place.home)
+        name = spec.bind.split(".", 1)[1]
+        if spec.kind == k.PATH:
+            widget.stateChanged.connect(lambda: setattr(self._state, name, widget.path()))
+        else:
+            follow(bound, self._binder.store, after or self.refresh_readout)
+        if width:
+            fit_field_width(widget, width)      # no narrower than "auto" or its value needs, at any text size
+        return widget
+
+    def _put(self, name: str, value) -> None:
+        """Set a form field from code (a queued job being shown): the state, the control showing it, and — when it
+        changed — the readout, as the box's own change signal used to."""
+        path = f"packed.{name}"
+        changed = self._binder.store.read(path) != value
+        self._binder.write(path, value)
+        if changed:
+            self.refresh_readout()
+
+    def _sub_heading(self, text: str, outer: QVBoxLayout) -> QLabel:
+        label = QLabel(text, self)
+        label.setProperty("textRole", "sectionHeading")
+        outer.addWidget(label)
+        return label
 
     def _build_params(self, outer: QVBoxLayout) -> None:
         self._sub_heading("Which well is which?", outer)
@@ -218,56 +248,16 @@ class PackedConverterPage(ZRowsMixin):
         self._dest_user_set = bool((path or "").strip())
         self.refresh_readout()
 
-    def raw_fields(self) -> Any:
-        """The fields exactly as typed, for validation that can say what is missing."""
-        return self._RAW_FIELDS(
-            well_source=self.well_source(),
-            rows=self._state.rows,
-            cols=self._state.cols,
-            fovs=self._state.fovs,
-            origin=self._state.origin,
-            workers=self._state.workers,
-            timepoint_stride=self._state.stride,
-            timepoint_subset=self._timepoint_pick.subset() or (),
-            timepoints_ticked=self._timepoint_pick.subset() is not None,
-            direction=str(self._state.direction or "row"),
-            serpentine=self._state.serpentine,
-            experiment=self._state.experiment,
-            well_subset=tuple(self._dashboard.selected_wells()),
-            # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
-            # marker has no key an earlier marker lacks and an interrupted run still resumes.
-            z_import=self._state.z_import if self._state.z_offered else None,
-            **self._plane_fields(),
-            **self._extra_raw_fields(),
-        )
+    def _plane_fields(self) -> dict:
+        """The plane stride and pick, carried only while the *Z stacks* rows are offered (a flat source has none)."""
+        if not self._state.z_offered:
+            return {}
+        pick = self._plane_pick.subset()
+        return {"z_plane_stride": self._state.z_stride, "z_plane_indices": pick or (),
+                "z_planes_ticked": pick is not None}
 
-    def _extra_raw_fields(self) -> dict:
-        """What a page adds to its ``RawFields`` beyond the shared set (CZI's whole-folder box)."""
-        return {}
-
-    def set_params(self, params: Any) -> None:
-        """Repopulate every field from *params* — the Job Queue's edit path."""
-        if params.well_source in ("file", "grid"):
-            self._put("well_source", params.well_source)
-        self._put("rows", str(params.grid_rows or ""))
-        self._put("cols", str(params.grid_cols or ""))
-        self._put("origin", params.origin or "A01")
-        self._put("fovs", "" if params.fovs_per_well is None
-                                else str(params.fovs_per_well))
-        self._put("workers", str(params.workers or ""))
-        self._restore_timepoints(params)
-        if params.direction in ("row", "col"):
-            self._put("direction", params.direction)
-        self._put("serpentine", bool(params.serpentine))
-        self._put("experiment", params.experiment or "")
-        self._restore_z_rows(params)
-        self._dashboard.set_selected_wells(params.well_subset)
-        self._restore_extra(params)
-        self._grid_host.setVisible(self.well_source() == "grid")
-        self.refresh_readout()
-
-    def _restore_extra(self, params: Any) -> None:
-        """What a page puts back beyond the shared set (CZI's whole-folder box)."""
+    def params(self) -> Any:
+        return self.raw_fields().to_params()
 
     def set_well_fraction(self, well_id: str, done: int, total: int) -> None:
         self._dashboard.set_well_progress(well_id, done, total)
@@ -278,10 +268,21 @@ class PackedConverterPage(ZRowsMixin):
     def clear_outcome(self) -> None:
         self._dashboard.clear_outcome()
 
+    def show_open_in_analyze(self, dest_root: str) -> None:
+        self._state.dest_root = dest_root
+        self._binder.refresh()
+        promote_open_button(self._open_btn, self._run_btn)
+
     def _set_reading(self, reading: bool) -> None:
         """Tell both pickers the source is being read (or no longer is)."""
         self._timepoint_pick.set_reading(reading)
         self._plane_pick.set_reading(reading)
+
+    def _set_z_offered(self, offered: bool) -> None:
+        """Show the *Z stacks* row when the source holds a stack, hide it when it does not."""
+        if self._state.z_offered != offered:
+            self._state.z_offered = offered
+            self._binder.refresh()
 
     def _set_verdict(self, text: str, tone: str) -> None:
         self._verdict.setText(text)

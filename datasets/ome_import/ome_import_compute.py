@@ -17,7 +17,6 @@ from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
-from datasets.core.packed_form import params_for_depth, timepoint_phrase
 
 from pipeline.explode_common import plan_z_phrase, planes_kept, resolve_z_import, timepoint_plan
 from pipeline.ome_explode import (
@@ -216,7 +215,14 @@ class ConversionPlan:
         it would otherwise print is indistinguishable from a plate that only
         ever had four timepoints (CLAUDE.md §7).
         """
-        return timepoint_phrase(self.n_timepoints, self.n_source_timepoints, self.timepoint_tokens)
+        if (not self.n_source_timepoints
+                or self.n_timepoints >= self.n_source_timepoints):
+            return f"{self.n_timepoints} timepoint(s)"
+        shown = ", ".join(self.timepoint_tokens[:4])
+        if len(self.timepoint_tokens) > 4:
+            shown += f", … {self.timepoint_tokens[-1]}"
+        return (f"{self.n_timepoints} of {self.n_source_timepoints} "
+                f"timepoint(s) ({shown})")
 
     @property
     def timepoint_warning(self) -> str:
@@ -230,7 +236,6 @@ class ConversionPlan:
         return self.timepoint_note
 
 
-# Not packed_form.parse_count: this one accepts "0" and negatives as (0, True), which the packed pages' does not.
 def parse_count(text: object) -> tuple[int | None, bool]:
     """Read a whole-number field as ``(value, well_formed)``.
 
@@ -787,7 +792,11 @@ def resolved_params(params: ConversionParams, source: OmeLayout) -> ConversionPa
     run, the markers it writes and the page's resume hint and destination rule all go through this one
     function, so none of them can disagree about whether one folder is a continuation of another.
     """
-    return params_for_depth(params, source.z_depths()[1])
+    deepest = source.z_depths()[1]
+    resolved = replace(params, z_import=resolve_z_import(params.z_import, deepest))
+    if deepest <= 1:
+        resolved = replace(resolved, z_plane_stride=1, z_plane_indices=())
+    return resolved
 
 
 def z_planes_phrase(layout: OmeLayout) -> str:

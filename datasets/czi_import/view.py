@@ -85,7 +85,6 @@ class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
 
     _FORMAT = "CZI"
     _DASHBOARD = CziImportDashboard
-    _RAW_FIELDS = RawFields
 
     runRequested = Signal()
     queueRequested = Signal()
@@ -334,15 +333,61 @@ class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         self._refresh_folder_box()
         self.refresh_readout()
 
-    def _extra_raw_fields(self) -> dict:
-        return {"use_folder": self.use_folder()}
+    def raw_fields(self) -> RawFields:
+        """The fields exactly as typed, for validation that can say what is missing."""
+        return RawFields(
+            well_source=self.well_source(),
+            rows=self._state.rows,
+            cols=self._state.cols,
+            fovs=self._state.fovs,
+            origin=self._state.origin,
+            workers=self._state.workers,
+            timepoint_stride=self._state.stride,
+            timepoint_subset=self._timepoint_pick.subset() or (),
+            timepoints_ticked=self._timepoint_pick.subset() is not None,
+            direction=str(self._state.direction or "row"),
+            serpentine=self._state.serpentine,
+            experiment=self._state.experiment,
+            well_subset=tuple(self._dashboard.selected_wells()),
+            use_folder=self.use_folder(),
+            # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
+            # marker has no key an earlier marker lacks and an interrupted run still resumes.
+            z_import=self._state.z_import if self._state.z_offered else None,
+            **self._plane_fields(),
+        )
 
-    def _restore_extra(self, params: ConversionParams) -> None:
+    def set_params(self, params: ConversionParams) -> None:
+        """Repopulate every field from *params* — the Job Queue's edit path."""
+        if params.well_source in ("file", "grid"):
+            self._put("well_source", params.well_source)
+        self._put("rows", str(params.grid_rows or ""))
+        self._put("cols", str(params.grid_cols or ""))
+        self._put("origin", params.origin or "A01")
+        self._put("fovs", "" if params.fovs_per_well is None
+                                else str(params.fovs_per_well))
+        self._put("workers", str(params.workers or ""))
+        self._put("stride",
+            "" if params.timepoint_stride in (0, 1)
+            else str(params.timepoint_stride))
+        self._timepoint_pick.set_subset(params.timepoint_subset)
+        if params.direction in ("row", "col"):
+            self._put("direction", params.direction)
+        self._put("serpentine", bool(params.serpentine))
+        self._put("experiment", params.experiment or "")
+        # A job that carries a Z choice came from a stacked source, so the choice stands before the scan has read
+        # the files again (a queued job is shown and launched back to back).
+        self._set_z_offered(params.z_import is not None)
+        self._put("z_import", params.z_import or "kept")
+        self._put("z_stride", "" if params.z_plane_stride in (0, 1) else str(params.z_plane_stride))
+        self._plane_pick.set_subset(params.z_plane_indices)
+        self._dashboard.set_selected_wells(params.well_subset)
         # A spec's answer is an answer, so it sticks the way a click does.
         self._folder_touched = True
         with QSignalBlocker(self._folder_cb):
             self._folder_cb.setChecked(bool(params.use_folder))
         self._refresh_folder_box()
+        self._grid_host.setVisible(self.well_source() == "grid")
+        self.refresh_readout()
 
     # ── run-state display ────────────────────────────────────────────────────
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -138,3 +139,48 @@ def test_the_caveat_does_not_claim_a_zero_spread_where_one_was_estimated():
     text = " ".join(rx.caveats(unit, rr.RareParams(control="control", fixed_threshold=0.5)))
     assert "the exceedance test's p is a large-sample approximation: it tends to come out too small" in text
     assert "estimated at zero" not in text
+
+
+PARAMS = rr.RareParams(control="control", fixed_threshold=0.5)
+
+
+def _p_of(unit, **how):
+    return rx.test_p(unit, "exceedance", PARAMS, 1, **how)
+
+
+def test_a_p_that_treats_nanowells_as_independent_says_so_beside_the_number():
+    """A's wells agree so closely that the spread between wells is estimated at zero, so its p counts nanowells. B's do not."""
+    a, b = _unit("A"), _unit("B")
+    p = f"p = {rx._num(a.primary.p)}"
+    assert _p_of(a) == (f"{p}, which treats nanowells as independent and tends to overstate the evidence (on wells alone, "
+                        "p = 0.0143)")
+    assert _p_of(a, short=True) == f"{p}, as if nanowells were independent (wells alone: p = 0.0143)"
+    assert rx.deciding_line(a, 1, PARAMS) == f"Deciding: exceedance test {_p_of(a)}."
+    assert _p_of(b) == _p_of(b, short=True) == f"p = {rx._num(b.primary.p)}"
+
+
+def _unit_of(controls, treated):
+    wells = _wells(treated, controls=controls)
+    return rr._run_unit("all", "drug", *wells, PARAMS)
+
+
+def test_with_more_wells_a_spread_estimated_at_zero_is_what_the_wells_say():
+    many = _unit_of([10] * 9, [24, 25] * 4)
+    assert many.primary.rho_zero and _p_of(many) == f"p = {rx._num(many.primary.p)}"
+
+
+def test_with_no_control_nanowell_past_the_cutoff_the_p_says_so_and_gives_the_lowest_of_the_wells():
+    """Whichever supporting test ran gives it, and only when every relabeling was gone through."""
+    unit = _unit_of([0, 0, 0, 0], [6, 7, 8])
+    p = f"p = {rx._num(unit.primary.p)}, which treats nanowells as independent and overstates the evidence"
+    known, unknown = replace(unit.a2_perm or unit.hc_perm, min_p=1 / 35, exhaustive=True), None
+    for hc, a2 in ((known, unknown), (unknown, known)):
+        assert _p_of(replace(unit, hc_perm=hc, a2_perm=a2)) == f"{p} (on wells alone, p ≥ 0.0286)"
+    assert _p_of(replace(unit, hc_perm=None, a2_perm=replace(known, exhaustive=False))) == p
+
+
+def test_a_group_with_nothing_past_the_cutoff_and_one_the_regression_did_not_test_get_no_such_words():
+    assert "independent" not in _p_of(_unit_of([0, 0, 0, 0], [0, 0, 0]))
+    tested = _unit_of([0, 0, 0, 0], [6, 7, 8])
+    other = replace(tested, exceedance={key: replace(result, method="another test") for key, result in tested.exceedance.items()})
+    assert rx.independence_note(tested) and math.isfinite(other.primary.p) and rx.independence_note(other) == ""

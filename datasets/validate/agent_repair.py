@@ -48,7 +48,7 @@ def _repairs(report: DatasetReport) -> list[dict]:
             "segmentation. All-Well no longer applies them. This cannot be undone.")))
     if report.misaddressed_nanowell_wells:
         wells = report.misaddressed_nanowell_wells
-        found.append(_repair("nanowell_addresses", ["out/nanowells/", "the measurement tables of these wells"], (
+        found.append(_repair("nanowell_addresses", ["out/nanowells/", f"the measurement tables of {', '.join(wells)}"], (
             f"Renames the nanowells of timepoints that were addressed in another frame, in {len(wells)} well(s): "
             f"{listed(wells)}. No measured value changes. The originals are kept in out/nanowells/{BACKUP_DIRNAME}/.")))
     return found

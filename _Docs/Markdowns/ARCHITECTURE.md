@@ -5545,10 +5545,13 @@ text as printed, and the reason when it has no picture.
   caption, one page with the caption on the next, several pages. A page is turned sideways when the figure then prints
   over 15% larger, up to its own size.
 - **A figure too tall for one page continues, cut only where nothing is drawn.** `empty_bands` finds the rows that hold
-  only background, and those that hold only the sides of a section's frame and its tint. A page ends in the tallest band that leaves
-  it nearly half full or more, between sections before inside one, and never just below a heading. All parts have one
-  scale. The Rare responders page, 22 in tall, is the figure this is for; its smallest text is `PlotType.micro`, so a
-  figure up to 11.7 in wide keeps 5 pt.
+  only background, and those that hold only the sides of a section's frame and its tint. `_cuts` weighs every way to cut the
+  figure at once and takes the cheapest: a page costs, and more the emptier it is left; a cut inside a section's frame costs
+  more than one between sections; a narrow gap costs more than a tall one; and a last part that leaves the caption no room
+  costs a page. A page never ends just below a heading. `plan` tries this at the scale the width allows and down to a fifth
+  smaller, never under 5 pt, so a section slightly taller than a page is kept whole. All parts have one scale. The Rare
+  responders page, 22 in tall, is the figure this is for; its smallest text is `PlotType.micro`, so a figure up to 11.7 in
+  wide keeps 5 pt.
 - **A plot with no picture has its page and its title, with the reason in the picture's place**: missing, unreadable,
   blank (one flat color), or copied from another dataset and not yet drawn. The status line counts them. A headless
   redraw that comes out blank is `not_drawn` in the manifest by the same check (`_pages.unreadable`).
@@ -17555,7 +17558,10 @@ uncorrected chances. **Every sentence the figure says is built once, from the re
 `cannot_detect` asks `rare_reach_compute.reach` about the group alone, since a correction over more groups only raises
 its q; `Unit.interpretation` and the table's `interpretation` keep the rule's answer, and the exported table has a
 `verdict` column beside it), `headline` (that verdict, then the counts past the cutoff in each condition and the wells
-behind them), `deciding_line`, `supporting_line` (each p marked when it is its permutation floor, and what a
+behind them), `deciding_line` (the exceedance test's p, with `independence_note` after it when that p treats nanowells as
+independent: no control nanowell past the cutoff, or at most `SMALL_SAMPLE_WELLS` wells and a spread estimated at zero.
+`test_p` carries the note to every place the figure prints the p, the block's heading, each comparison's caption and, in
+fewer words, over each group; the agent's answer has it in `says`), `supporting_line` (each p marked when it is its permutation floor, and what a
 supporting test finding what the deciding one did not usually means) and `caveats` — the permutation floor at or
 above the FDR, an exceedance regression with no control nanowell past the cutoff (ρ at its bound, so its p is
 effectively nanowell-level, with the floor of a whole-well test beside it), each treatment well with no Higher Criticism
@@ -27804,7 +27810,9 @@ three asks for approval: a change of groups can be put back from its answer, and
 - **Approval (`ask_the_person`, `ask_about_the_run`).** Each of the two starts has a parameter the SDK fills in with `Resolve`, which appears in no
   schema. Its function asks the worker for an unapproved start, which makes every check and answers with the plan, writes
   the question from that plan (`approval_question`, `run_question`) and returns it as an `Elicit`. The tool goes on only if
-  the person accepted *and* ticked the form's one box. A run's question names its folders, where it runs (host, partition,
+  the person accepted *and* ticked the form's one box. The box starts empty and is not in the schema's `required`, as Claude's
+  documentation asks, because clients differ in what they send for a required box that is left empty; a missing answer is a
+  no. A run's question names its folders, where it runs (host, partition,
   what is asked of it) and, however many there are, every well under `RESULTS THAT WILL BE REPLACED`. A client that declares no form elicitation is refused before that, with what to do
   instead. The protocol's `approved` is offered by no tool, so an agent has no argument that claims
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
@@ -27815,6 +27823,18 @@ three asks for approval: a change of groups can be put back from its answer, and
   no longer holds (`changed_question`). A new call of the tool is always asked anew. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
   `export_report` asks by the same means (`ask_before_replacing`), and only when `replace` is set and a report is there.
+- **How long a form is (`_form`).** Claude's chat shows 4,000 characters of a question (`LONGEST_FORM`), as one paragraph.
+  A form that would say more first writes the wells that are lost as runs (`A01 to A12`), and then leaves out whole lines in
+  this order: what is no longer so, settings and lists, differences, the lines that repeat what is new, notes; of one kind
+  the longest first. One line counts what was left out, by kind. A line that names the folders, where the work runs, or what
+  is replaced, deleted or written over is a plain `str` or a `_lost` line, and never left out. A 384-well plate fits, in the
+  form of a changed plan as well. File names have no shorter spelling: a list of them that still does not fit is cut, and its
+  own line says how many it has no room to name. Where the folders alone are too long there is no form, and the start is
+  refused. All-Well's answer names at most 100 unfinished files that are deleted; the form counts the others and says that
+  they are in the folders `in` and `out`.
+- **An answer that is no yes (`why_not_approved`).** The protocol tells apart *decline*, *cancel* and an accepted form
+  without the tick, and the refusal says which it was. A client may decline or cancel without showing the form, and nothing
+  tells that from the person doing it, so the refusal names both possibilities.
 - **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
@@ -27865,6 +27885,10 @@ serves every system. The manifest is `build_mcpb.manifest()`, of manifest versio
 `user_config` asks for the allowed folders and, optionally, the app. The same tree gives the same bytes. The file is
 neither signed nor committed. The packages are `requirements-agent.txt`'s, and `tests/test_agent_mcpb.py` holds the two together.
 Claude Code runs the same bundle, unpacked, with the one line in the manual.
+
+**A build with some of the features opens no dataset.** The *thin* and *plotting_only* profiles have no `agent.describe`
+service, which answers `open_dataset`. `Worker.open_dataset` refuses in such a build before the app is made, naming the
+profile and saying that the full app is needed.
 
 **Approval needs a client that shows forms.** A client that declares no form elicitation is refused by both starts, and
 there is no other way to approve. Claude's documentation describes forms for remote servers and for Claude Code; it says

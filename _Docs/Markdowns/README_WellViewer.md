@@ -8290,7 +8290,9 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   the window. Under the rows, every **⚠ caveat**, named by its comparison — too few wells for the supporting tests
   to reach significance at all, no control nanowell past the cutoff (so the spread between wells could not be
   estimated and the exceedance p treats nanowells as independent, which overstates the evidence), or nanowells too
-  extreme for Higher Criticism to see. "Not detected" is not evidence that there is no effect: read it with the
+  extreme for Higher Criticism to see. The second of these is also said beside the p itself wherever the figure prints it
+  (*p = 6.41e-05, as if nanowells were independent (wells alone: p ≥ 0.0286)*), and so is a spread between wells that a
+  design of 16 wells or fewer estimates at zero. "Not detected" is not evidence that there is no effect: read it with the
   caveats. The full report — every statistic, interval and q, each well's own count and p, the comparison tests
   that treat nanowells as independent, and every note — is on the **Details** page: press **Details** at the end of the row under the figure.
 
@@ -10470,8 +10472,9 @@ rather than a single panel.
     it was drawn with. The figure is the picture that was captured, at full
     quality. Its text prints at 5 points or larger: a wide figure turns its page
     sideways, and one too tall for a page (the Nanowells Rare responders test, for
-    example) continues over as many pages as it needs, broken between its
-    sections. A figure whose text cannot be kept that large says so above it, with
+    example) continues over several pages, broken between its sections where that
+    leaves the pages well filled, and printed a little smaller if its sections then
+    fit whole. A figure whose text cannot be kept that large says so above it, with
     the size it prints at. A plot whose picture is missing or blank keeps its page,
     which says why, and the status line counts them.
   - **PowerPoint deck (editable figures)** — a cover slide plus one slide per
@@ -13660,7 +13663,10 @@ standard way of giving an assistant such as Claude a tool on your computer.
 
 **Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
 and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
-shows such forms in an interactive session. Whether Claude Desktop shows them for an extension is not documented, and people have
+shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
+everything that would be replaced, deleted or written over. When it would be too long for Claude to show, it leaves out other
+things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
+named. Whether Claude Desktop shows them for an extension is not documented, and people have
 reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
 
@@ -14161,7 +14167,7 @@ evidence of no effect: read it with the caveats the figure prints under it, and 
   confirm nor rule out anything;
 - no control nanowell grew past the cutoff, so the regression cannot estimate the spread between wells (ρ at its
   bound) and its p behaves as if nanowells were independent, which overstates the evidence — with the smallest p a
-  test on whole wells could give;
+  test on whole wells could give. The figure says this beside the p as well, wherever it prints it;
 - Higher Criticism, in the HC+ form used here, leaves out nanowells whose p is at or below 1/n — with a control pool
   larger than a well those are exactly the most extreme ones, so it says nothing about them;
 - the control cutoff sits on a tie: more control nanowells share one value than the tail holds (a fold change of 0

@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
+from domain.unfinished_dataset import unfinished_note
 from review.core.channel_state_controller import recalculate_threshold, set_ratio_metrics
 from review.core.ui_helpers import (
     clear_notes_editors as _clear_notes_editors,
@@ -495,6 +496,18 @@ def _report_persistence_doc_state(ctx) -> None:
     ctx.notify.toast(msg, kind="warn", msec=12000)
 
 
+def _report_unfinished_dataset(ctx) -> None:
+    """Say that a Datasets tool has not finished writing the dataset that was loaded.
+
+    Its wells look like a whole small plate, so nothing Review shows would otherwise tell that some are missing."""
+    folder = ctx.state.dataset.data_dir
+    note = unfinished_note(Path(folder).parent) if folder and Path(folder).name.lower() == "out" else ""
+    if note:
+        logging.getLogger("review").warning("%s", note)
+        ctx.notify.set_status(note)
+        ctx.notify.toast(note, kind="warn", msec=12000)
+
+
 def _report_unusable_fov_labels(ctx) -> None:
     """Announce wells whose FOV labels don't identify their fields of view.
 
@@ -960,6 +973,7 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> None:
     # After the hydrators, because the flags are set by the first ``_doc.read``
     # and the loads above are what trigger it.
     _report_persistence_doc_state(ctx)
+    _report_unfinished_dataset(ctx)
     # The caches this load filled are given back if the app then sits in the
     # background (review/core/idle_memory.py).
     from review.core import idle_memory

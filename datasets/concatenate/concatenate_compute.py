@@ -39,7 +39,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.sidecar import without_per_run_blocks
-from util.acquisition_record import AcquisitionRecordError, read_record, scales_differ, z_record_differences
+from util.acquisition_record import AcquisitionRecordError, pixel_size_difference, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours, sort_key
 from domain.image_identity import PipelineSchema, load_schema
@@ -48,6 +48,7 @@ from datasets.core.dataset_paths import (
     DatasetPaths,
     dataset_wells,
     describe_well_collisions,
+    destination_clash,
     destination_is_complete_dataset,
     has_folder_mode_output,
     in_containers,  # noqa: F401 — re-exported for datasets.concatenate.apply
@@ -540,10 +541,7 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
                      for e in entries)
     for axis, a, b in (("x", first[0], second[0]), ("y", first[1], second[1])):
         if scales_differ(a, b):
-            return (f"The two datasets were imaged at different pixel sizes "
-                    f"({axis}: {a:g} and {b:g} µm per pixel). Their positions are "
-                    "kept as recorded, but intensities taken at different "
-                    "magnifications may not be comparable.")
+            return pixel_size_difference(axis, a, b)
     return ""
 
 
@@ -970,8 +968,9 @@ def build_merge_plan(ds1_root: Path | str, ds2_root: Path | str, dest_root: Path
     dest_root = Path(dest_root)
     dest = DatasetPaths(root=dest_root, in_dir=dest_root / "in", out_dir=dest_root / "out")
 
-    if dest.root in (ds1.root, ds2.root):
-        raise ConcatError("The destination must be a different folder from both datasets.")
+    clash = destination_clash(dest.root, ds1.root, ds2.root)
+    if clash:
+        raise ConcatError(clash)
 
     refuse_same_folder(ds1, ds2)
 

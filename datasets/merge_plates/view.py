@@ -32,7 +32,7 @@ from ui.controls.build import build_control, render_actions
 from datasets.core.log_panel import LogPanelMixin
 from util.well_token import canonical_well_label
 from widgets._support import set_variant
-from datasets.core.dataset_paths import preview_wells
+from datasets.core.dataset_paths import destination_clash, preview_wells
 from datasets.core.equation_row import build_equation_row
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from datasets.merge_plates.dashboard import MergePlatesDashboard
@@ -276,6 +276,9 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         d1, d2, dest = self.dataset1_path(), self.dataset2_path(), self.destination_path()
         if dest and (dest == d1 or dest == d2):
             return "Destination must be a different folder from both datasets."
+        clash = destination_clash(dest, *(d for d in (d1, d2) if d)) if dest else ""
+        if clash:
+            return clash
         if d1 and d1 == d2:
             return "Dataset 1 and Dataset 2 must be different folders."
         return ""

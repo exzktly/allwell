@@ -17,6 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 from collections.abc import Callable
 
+from domain.unfinished_dataset import refusal_as_source
 from widgets._support import set_variant
 
 
@@ -27,6 +28,11 @@ def is_dataset(root: Path) -> str:
     if not (root / "in").is_dir() or not (root / "out").is_dir():
         return "Needs an 'in' and an 'out' folder."
     return ""
+
+
+def is_whole_dataset(root: Path) -> str:
+    """:func:`is_dataset` for a page that copies *root*: a dataset nobody finished writing is no source."""
+    return is_dataset(root) or refusal_as_source(root)
 
 
 def is_free_destination(

@@ -698,7 +698,7 @@ def test_a_stopped_conversion_of_loose_images_is_carried_on(tmp_path, monkeypatc
     kept = (dest / "in" / "A10.zip").stat().st_mtime_ns
 
     # Until it is finished, whoever reads the folder is told that it is not.
-    note = "The tool in Datasets that was writing this dataset has not finished, so some wells may be missing."
+    note = "Zip Loose Folder in Datasets was writing this dataset and has not finished, so some wells may be missing."
     looked = agent_inspect.inspect_input(P.InspectInput(str(dest)))
     assert any(i["what"].startswith(note) for i in looked["irregular"]) and not looked["nothing_irregular"]
     ask = P.PlanRun(str(dest), run_on="this computer", settings=P.RunSettings(
@@ -780,7 +780,7 @@ def test_a_run_is_planned_on_the_conversion_and_again_on_its_dataset(tmp_path, k
     monkeypatch.setattr(jobs, "start", lambda *_a, **k: begun.append(k) or {})
     C.start(_start(source, dest, _plan(source, dest, **settings)["plan_id"], **settings))
     monkeypatch.setattr(jobs, "asked", lambda _id: {
-        "kind": "conversion", "writes": str(dest), "makes": json.loads(json.dumps(begun[0]["makes"]))})
+        "title": "t", "writes": str(dest), "makes": json.loads(json.dumps(begun[0]["makes"]))})
     state = {"state": jobs.DONE, "result": {"shortfall": None}}
     monkeypatch.setattr(jobs, "state", lambda _id: state["state"])
     monkeypatch.setattr(jobs, "status", lambda _id: state)
@@ -805,7 +805,7 @@ def test_a_run_reads_the_names_as_the_conversion_was_told_to(tmp_path, monkeypat
     monkeypatch.setattr(jobs, "start", lambda *_a, **k: begun.append(k) or {})
     C.start(_start(source, dest, _plan(source, dest, **settings)["plan_id"], **settings))
     assert (begun[0]["makes"]["schema"], begun[0]["makes"]["separator"]) == ("channel:well:timepoint:fov", "-")
-    monkeypatch.setattr(jobs, "asked", lambda _id: {"kind": "conversion", "writes": str(dest), "makes": begun[0]["makes"]})
+    monkeypatch.setattr(jobs, "asked", lambda _id: {"title": "t", "writes": str(dest), "makes": begun[0]["makes"]})
     state = {"state": next(iter(jobs.LIVE)), "result": {"shortfall": None}}
     monkeypatch.setattr(jobs, "state", lambda _id: state["state"])
     monkeypatch.setattr(jobs, "status", lambda _id: state)

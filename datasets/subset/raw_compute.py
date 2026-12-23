@@ -135,10 +135,15 @@ def member_planes(container: Path, name: str) -> list[int] | None:
 def planes_of_bytes(data: bytes) -> list[int] | None:
     """:func:`member_planes` for a member already read."""
     with zstack.open_stack(data) as st:
-        recorded = st.plane_indices
-        if recorded is not None:
-            return recorded
-        return list(range(st.depth)) if st.kind == "stack" else None
+        return planes_held(st)
+
+
+def planes_held(stack: zstack.StackSource) -> list[int] | None:
+    """The original indices of the planes an open *stack* holds, or ``None`` for an image that is no Z stack."""
+    recorded = stack.plane_indices
+    if recorded is not None:
+        return recorded
+    return list(range(stack.depth)) if stack.kind == "stack" else None
 
 
 def _member_names(container: Path) -> list[str]:
@@ -309,5 +314,5 @@ def require_axes(source: RawSource, axes: set[str]) -> None:
 
 __all__ = [
     "AXIS_FIELDS", "FROM_INFERRED", "FROM_RECORD", "FROM_TYPED", "RawSchemaError", "RawSource",
-    "member_planes", "planes_of_bytes", "refuse_unheld_planes", "require_axes", "resolve_raw_source",
+    "member_planes", "planes_held", "planes_of_bytes", "refuse_unheld_planes", "require_axes", "resolve_raw_source",
 ]

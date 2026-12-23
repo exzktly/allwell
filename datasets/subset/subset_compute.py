@@ -14,10 +14,13 @@ rewritten at all**. Filtering is a pure predicate over what's already there.
 from __future__ import annotations
 
 import json
+import os
+import socket
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from util.process_identity import process_started, still_running
 from util.timepoint import parse_hours
 from util.well_token import canonical_well_label
 from domain.image_identity import (
@@ -26,6 +29,7 @@ from domain.image_identity import (
     normalize_fov,
 )
 from domain.tp_match import tp_close
+from domain.unfinished_dataset import refusal_as_source
 from datasets.core.dataset_paths import (
     page0_wells_clause,
     make_dataset_api,
@@ -46,8 +50,9 @@ from datasets.core.containers import (
 )
 from datasets.core.member_names import discover_parsed_member
 from datasets.core.nanowell_tables import carried_nanowell_block, has_nanowell_tables, refuse_unusable_tables
-from datasets.core.dataset_paths import known_channel_tokens, refuse_unfinished_append
+from datasets.core.dataset_paths import destination_clash, known_channel_tokens, refuse_unfinished_append
 from datasets.core.raw_dataset import is_raw_dataset, raw_paths
+from datasets.subset.archive_checks import ArchiveProblem, refuse_ambiguous_archives, refuse_empty_stacks
 from datasets.subset.raw_compute import (
     RawSchemaError,
     RawSource,
@@ -250,6 +255,9 @@ def _check_destination(src: DatasetPaths, dest_root: Path | str) -> tuple[Datase
         raise SubsetError(
             "The destination must be a different folder from the source dataset."
         )
+    clash = destination_clash(dest.root, src.root)
+    if clash:
+        raise SubsetError(clash)
     if destination_is_complete_dataset(dest):
         raise SubsetError(
             f"The destination ({dest.root}) already holds a finished dataset "
@@ -361,6 +369,7 @@ def build_subset_plan(
     wells_kept = tuple(sorted(all_wells if filt.wells is None else (all_wells & filt.wells)))
     if not wells_kept:
         raise SubsetError("No wells match the requested filter.")
+    _check_archives(src, wells_kept, filt, schema, channels, in_place=False)
 
     # ``run_report`` and ``run_check`` describe what one run made of the source's whole input — which wells and
     # which FOV-groups or timepoints it failed. Carried, a subset that left out a damaged last frame went on
@@ -403,6 +412,38 @@ def read_in_place_marker(root: Path | str) -> dict | None:
     return loaded if isinstance(loaded, dict) else {}
 
 
+def this_process() -> dict:
+    """What an in-place edit's marker says of the process at it, for another one to see that it is still going."""
+    return {"pid": os.getpid(), "started": process_started(os.getpid()), "host": socket.gethostname()}
+
+
+def _edited_by_another(marker: dict) -> int | None:
+    """The process of this computer that is at the edit *marker* records now, or ``None``: it ended, it is this one, or the
+    marker names none that can be asked (another computer's, or one written without it)."""
+    process = marker.get("process")
+    if not isinstance(process, dict) or process.get("host") != socket.gethostname():
+        return None
+    pid, started = process.get("pid"), process.get("started")
+    return pid if isinstance(pid, int) and pid != os.getpid() and still_running(pid, started) else None
+
+
+def _check_archives(src: DatasetPaths, wells: tuple[str, ...], filt: SubsetFilter, schema: PipelineSchema,
+                    channels: tuple[str, ...], *, in_place: bool, resume: bool = False) -> None:
+    """Refuse archives of *wells* that the filter cannot be carried out on whole: see :mod:`datasets.subset.archive_checks`."""
+    def keeps(name: str) -> bool:
+        return member_matches(name, schema=schema, channels=channels, filt=filt)
+
+    inputs = in_containers(src)
+    results = {} if is_raw_dataset(src.root) else out_zips(src)
+    archives = [(well, held[well]) for held in (inputs, results) for well in wells if well in held and held[well].is_file()]
+    try:
+        refuse_ambiguous_archives(archives, keeps, in_place=in_place, cuts_planes=filt.cuts_planes)
+        if filt.cuts_planes and not resume:     # what an interrupted edit has already cut holds what it is to hold
+            refuse_empty_stacks(archives, keeps, filt.plane_indices, in_place=in_place)
+    except ArchiveProblem as exc:
+        raise SubsetError(str(exc)) from exc
+
+
 def describe_in_place_marker(marker: dict) -> str:
     """What an interrupted in-place edit keeps, as the page and the refusals say it."""
     parts = []
@@ -430,6 +471,9 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
     In place, a filter that keeps everything is refused too: it would rewrite nothing and say it had.
     """
     src = raw_paths(src_root)
+    unfinished = refusal_as_source(src.root, but_not=IN_PLACE_MARKER)
+    if unfinished:
+        raise SubsetError(f"The source dataset ({src.root}) can't be used. {unfinished}")
     refuse_unfinished_append(src.in_dir, label="The source dataset", error_cls=SubsetError)
     _refuse_well_collisions(src, "The source dataset")
     marker = read_in_place_marker(src.root)
@@ -444,6 +488,10 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
             raise SubsetError(
                 f"This dataset holds an interrupted in-place edit that kept {describe_in_place_marker(marker)}. Run "
                 "that same edit again to finish it first; until then its archives are partly cut.")
+        busy = _edited_by_another(marker)
+        if busy is not None:
+            raise SubsetError(f"All-Well is editing this dataset in place now, in another process ({busy}). Wait until that has "
+                              "ended.")
         schema, separator, resume = str(marker.get("schema") or ""), str(marker.get("separator") or ""), True
     try:
         source = resolve_raw_source(src, typed_schema=schema, typed_sep=separator,
@@ -488,9 +536,11 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
     else:
         dest, dest_is_restart = _check_destination(src, dest_root)
 
+    layout = load_schema(info) if source.fields else PipelineSchema()
+    channels = tuple(info.get("fluor_tokens") or ())
+    _check_archives(src, wells_kept, filt, layout, channels, in_place=in_place, resume=resume)
     return SubsetPlan(
-        src=src, dest=dest, schema=load_schema(info) if source.fields else PipelineSchema(),
-        channels=tuple(info.get("fluor_tokens") or ()), filt=filt, wells_kept=wells_kept, merged_info={},
+        src=src, dest=dest, schema=layout, channels=channels, filt=filt, wells_kept=wells_kept, merged_info={},
         dest_is_restart=dest_is_restart, raw_source=source, in_place=in_place, in_place_resume=resume,
     )
 
@@ -701,6 +751,7 @@ __all__ = [
     "out_csvs",
     "out_zips",
     "read_in_place_marker",
+    "this_process",
     "read_info",
     "resolve_dataset",
     "ROW_DROP",

@@ -12225,6 +12225,23 @@ Like the OME-TIFF converter, an ND2 conversion writes `in/acquisition.json` with
 each position's stage coordinates, the pixel size when the file was calibrated,
 and the tile size — see the end of [Convert OME-TIFF](#convert-ome-tiff).
 
+### A dataset that a tool did not finish
+
+Cancelling a tool, or closing All-Well while one runs, can leave a dataset that
+holds some of its wells and not the others. All-Well says so wherever you use it:
+under the folder's field in Concatenate, Merge Plates and Subset, which do not take
+it as a source; as the first finding of **Validate & Repair**; under Analyze's input
+field; and when Review opens it. The sentence names the page that was writing it.
+
+- **To finish it**, go to that page and start the same work again with the same
+  destination.
+- **To make it again from nothing**, delete the folder, or choose another destination.
+- **If you know that every well is there** and can no longer run the tool, for example because the
+  source files are gone, delete the hidden file that the message names (it begins with
+  `.aw_`).
+
+A destination inside a source's `in` or `out` folder is refused by the same three tools.
+
 ### Concatenate datasets
 
 Use this when the *same plate* was imaged in two separate sessions and you want a
@@ -12564,7 +12581,9 @@ say — the raw log says so and the findings are unaffected.
    re-zip the source, because Validate does not invent planes.
 2. If any findings are metadata-only (the sidecar's timepoint/FOV lists don't
    match what's on disk, or stale cell overrides), **Apply repairs** fixes
-   just that metadata. It never touches measurement CSVs or images — gating
+   just that metadata. It also removes unfinished files that a killed run left
+   behind (named `__aw_tmp_…`): Validate lists them first, and one that may still
+   be being written is listed apart and kept. It never touches measurement CSVs or images — gating
    thresholds, sample definitions, and every other saved setting are
    preserved untouched. If it's greyed out despite findings being listed,
    hover it — the tooltip explains when a finding genuinely can't be
@@ -12698,8 +12717,9 @@ Analyze has run on it. The page then shows three more things:
   what you untick from this dataset's own archives — for example to delete a
   timepoint or a channel you don't need. There is no destination, and the
   button reads **Remove from dataset**. Each well's archive is rewritten on its
-  own and then swapped in, so the edit needs only that much free space, never
-  room for a second copy. Nothing removed is kept anywhere, and it cannot be
+  own, read back to its last image and then swapped in, so the edit needs only that much free space, never
+  room for a second copy. If what was written does not read back whole, the well keeps its old archive and the edit
+  stops; run it again to finish it. Nothing removed is kept anywhere, and it cannot be
   undone. A well left with no images, and any well you untick, is deleted. If
   the edit is interrupted (cancelled, or the app closed part-way), choosing the
   folder again shows a warning naming what that edit keeps, with its choices
@@ -12708,6 +12728,11 @@ Analyze has run on it. The page then shows three more things:
   refuses to copy from the half-edited folder. Edit in place is not
   offered for an analysed dataset, whose results would go on describing the
   images removed.
+
+Two things are refused before anything is written, for a new folder as for an edit in place. An archive that holds two
+different images under one name: only one of them would be kept, so take the wrong one out of the archive first. And a
+choice of Z-planes that would leave some well's stack with no image, because that well was imaged at another depth: the
+message names the wells.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has
@@ -12884,7 +12909,8 @@ differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run o
 different plane ranges are not refused.
 
 The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
-so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
+so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Two plates that share no timepoint may have been imaged at different pixel sizes: they are merged, and
+the page and the log say so (*The two datasets were imaged at different pixel sizes (x: 0.5 and 1.3 µm per pixel). …*). Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
@@ -13712,14 +13738,24 @@ Claude is refused when no gate would be used any more, and has to remove them in
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
 
-**Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
-and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
+**Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
+be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
-everything that would be replaced, deleted or written over. When it would be too long for Claude to show, it leaves out other
+everything that would be replaced, deleted or written over. Folders and files are in quotation marks, because Claude shows a
+form as one paragraph. When it would be too long for Claude to show, it leaves out other
 things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
 named. Whether Claude Desktop shows them for an extension is not documented, and people have
 reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**Your raw images are changed only by two requests, and each is asked about by itself.** *Edit in place* of Subset / Split
+deletes the images you do not keep from the dataset, for good and with no copy: its form says so first, and names every well,
+timepoint, field, channel and Z plane that goes. *Add dataset 2 to dataset 1 in place* of Concatenate adds images to dataset 1's
+archives and leaves those that are there. Read these two forms before you accept them. Close the dataset in All-Well first;
+nothing starts while it is open there, while it is being analysed, or while another of Claude's jobs has not ended. If an
+addition is cut short by a crash, Claude can ask you to undo it, which gives the archives back as they were. If an edit is cut
+short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a recipe
+or of a watched folder.
 
 **If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
 `mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of

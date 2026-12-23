@@ -116,6 +116,7 @@ def use_own_state_folder() -> None:
     """Keep this process's logs, settings and caches in a folder of its own, starting from the person's settings."""
     import shutil
 
+    from agent.persons_files import APP_FOLDER_ENV
     from core.open_datasets import RECORDS_DIR_ENV, records_dir
     from services.remote_config import CONFIG_ENV, default_config_path
     from util.aw_safe import swallow
@@ -126,6 +127,8 @@ def use_own_state_folder() -> None:
     # So do the records of the windows that are open, which this process reads and never adds to.
     os.environ[RECORDS_DIR_ENV] = str(records_dir())
     shared = gui_state_dir()
+    # ... and the person's own queue and recipes, which are told of and never written.
+    os.environ[APP_FOLDER_ENV] = str(shared)
     own = shared / STATE_SUBDIR
     own.mkdir(parents=True, exist_ok=True)
     if (shared / SETTINGS_NAME).is_file():
@@ -238,16 +241,17 @@ class Worker:
         if not path.is_dir():
             raise Refused(f"{path} is not a folder.")
         from review.data.dataset_layout import resolve
-        from util.zip_append import refuse_if_pending
 
-        from agent.unfinished import refuse_unfinished_copy
+        from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 
         refuse_unfinished_copy(path)
         refuse_unfinished_copy(path.parent)     # the folder of results can be given in place of the dataset's
         layout = resolve(path)
         # The load would undo an addition a crash left half done, which rewrites the person's image archives.
         for folder in {layout.in_dir, path / "in"} - {None}:
-            refuse_if_pending(folder, _refuse)
+            pending = unfinished_addition(folder)
+            if pending:
+                raise Refused(pending)
         self._load(path, layout.out_dir)
         self.is_open = True
         return self.ask("agent.describe", params)
@@ -282,10 +286,6 @@ class Worker:
     def shutdown(self, _params) -> dict:
         self.stopping = True
         return {}
-
-
-def _refuse(message: str) -> None:
-    raise Refused(message)
 
 
 def _validate_dataset(_worker: Worker, params) -> dict:
@@ -369,6 +369,60 @@ def _stop_job(_worker: Worker, params) -> dict:
     return jobs.stop(params.job_id, params.force)
 
 
+def _list_jobs(_worker: Worker, _params) -> dict:
+    from agent import turns
+
+    return turns.listed()
+
+
+def _move_job(_worker: Worker, params) -> dict:
+    from agent import turns
+
+    return turns.move(params.job_id, params.before)
+
+
+def _list_recipes(_worker: Worker, _params) -> dict:
+    from agent import recipes
+
+    return recipes.listed()
+
+
+def _read_recipe(_worker: Worker, params) -> dict:
+    from agent import recipes
+
+    return recipes.read(params.name)
+
+
+def _save_recipe(_worker: Worker, params) -> dict:
+    from agent import recipes
+
+    return recipes.save(params.name, params.job_id)
+
+
+def _plan_recipe(_worker: Worker, params) -> dict:
+    from agent import recipes
+
+    return recipes.plan(params)
+
+
+def _start_recipe(_worker: Worker, params) -> dict:
+    from agent import recipes
+
+    return recipes.start(params)
+
+
+def _plan_watch(_worker: Worker, params) -> dict:
+    from agent import watches
+
+    return watches.plan(params)
+
+
+def _start_watch(_worker: Worker, params) -> dict:
+    from agent import watches
+
+    return watches.start(params)
+
+
 #: Every method this worker answers: a function of ``(worker, params)``, or the service that answers for the open dataset.
 METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
@@ -388,6 +442,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_conversion": _start_conversion,
     "plan_concatenate": _plan_dataset_change,
     "plan_subset": _plan_dataset_change,
+    "plan_undo_addition": _plan_dataset_change,
     "plan_merge_plates": _plan_dataset_change,
     "plan_repair": _plan_dataset_change,
     "start_dataset_change": _start_dataset_change,
@@ -396,6 +451,15 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_run": _start_run,
     "job_status": _job_status,
     "stop_job": _stop_job,
+    "list_jobs": _list_jobs,
+    "move_job": _move_job,
+    "list_recipes": _list_recipes,
+    "read_recipe": _read_recipe,
+    "save_recipe": _save_recipe,
+    "plan_recipe": _plan_recipe,
+    "start_recipe": _start_recipe,
+    "plan_watch": _plan_watch,
+    "start_watch": _start_watch,
     "read_plate_map": "agent.read_plate_map",
     "export_report": "agent.export_report",
     "save_groups": "agent.save_groups",

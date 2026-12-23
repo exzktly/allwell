@@ -127,15 +127,19 @@ def main() -> None:
         if request.method == "start_conversion" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_plan.json").read_text(encoding="utf-8"))
             result["source"]["path"], result["destination"]["path"] = request.params.source, request.params.destination
-        if request.method in ("plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair") or (
+        if request.method in ("plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair", "plan_undo_addition") or (
                 request.method == "start_dataset_change" and not request.params.approved):
-            # A plan's id is a folder it writes in, or "repair", so that a test can place it.
+            # A plan's id is a folder it writes in, or one of the other plans by its name, so that a test can place it.
             wanted = request.params
             plans = json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))
             planned = getattr(wanted, "plan_id", "")
-            result = plans["repair" if planned == "repair" or request.method == "plan_repair" else "copy"]
+            named = {"plan_repair": "repair", "plan_undo_addition": "undo"}.get(request.method) or (
+                {"plan_subset": "cut", "plan_concatenate": "add"}[request.method] if getattr(wanted, "in_place", False) else planned)
+            result = plans.get(named, plans["copy"])
             reads = [getattr(wanted, name, None) for name in ("dataset1", "dataset2", "source", "path")]
             writes = getattr(wanted, "destination", None) or (planned if "/" in planned else None)
+            if (Path(planned) / "plan").is_file():      # what is different now, as for a run
+                result |= json.loads((Path(planned) / "plan").read_text(encoding="utf-8"))
             result["folders"] = {"reads": [os.path.realpath(f"{r}/in") for r in reads if r],
                                  "writes": [os.path.realpath(f"{writes}/in")] if writes else []}
         if request.method == "export_report" and request.params.replace and not request.params.approved:
@@ -153,6 +157,42 @@ def main() -> None:
         if request.method == "inspect_input" and (Path(request.params.path) / "in").is_dir():
             folder = Path(request.params.path)
             result["dataset"] = {"input": str(folder / "in"), "output": str(folder / "out")}
+        if request.method in ("list_jobs", "move_job"):
+            job = {"title": "One", "state": "waiting"}
+            result = {"jobs": [{**job, "job_id": str(p), "folder": str(p)} for p in (journal.parent / "data" / "one", journal.parent / "secret")],
+                      "ended": [{**job, "job_id": "old", "folder": str(journal.parent / "secret")}], "persons_queue": {"note": "", "jobs": [
+                          {"title": t, "reads": [str(journal.parent / r)], "writes": [str(journal.parent / w)]}
+                          for t, r, w in (("mine", "data/a", "data/b"), ("reads out", "secret", "data/b"), ("writes out", "data/a", "secret"))]}}
+        if request.method == "read_recipe":
+            result = {"name": request.params.name, "fixed_paths": [request.params.name] if "/" in request.params.name else []}
+        if request.method == "plan_recipe" or request.method == "start_recipe" and not request.params.approved:
+            # The conversion's folder is what is applied to, or the plan's id; the step after it writes beside it.
+            here = Path(__file__)
+            convert, change, run = (json.loads(here.with_name(n).read_text(encoding="utf-8")) for n in (
+                "_agent_plan.json", "_agent_change_plans.json", "_agent_run_plan.json"))
+            source = getattr(request.params, "source", None) or request.params.plan_id
+            made = f"{source}_made"
+            convert["source"]["path"], convert["destination"]["path"] = source, made
+            change = change["copy"]
+            change["sources"][0] |= {"path": made, "made_by_job": "conversion-1"}
+            change["sources"], change["after_jobs"], change["would_write"]["images"] = change["sources"][:1], ["conversion-1"], None
+            change["folders"] = {"reads": [f"{made}/in"], "writes": [os.path.realpath(f"{source}_part/in")]}
+            run["dataset"] = {"path": made, "input": f"{made}/in", "output": f"{made}/out", "output_is_really": f"{made}/out"}
+            run["after_job"] = "dataset-change-2"
+            result = {"plan_id": "a1", "needs_an_answer": [], "recipe": "mine", "saved_by": "the person", "source": source, "steps": [
+                {"job_id": i, "method": m, "after_jobs": a, "plan": p} for i, m, a, p in (
+                    ("conversion-1", "plan_conversion", [], convert), ("dataset-change-2", "plan_concatenate", ["conversion-1"], change),
+                    ("run-3", "plan_run", ["dataset-change-2"], run))]}
+        if request.method == "plan_watch" or request.method == "start_watch" and not request.params.approved:
+            folder = getattr(request.params, "folder", None) or request.params.plan_id
+            result = {"plan_id": "a2", "needs_an_answer": [], "folder": folder, "files_there_now": None, "recipe": "mine",
+                      "settled_after_quiet_minutes": 5.0, "waits_for_new_files": True, "gives_up_after_hours": 48.0,
+                      "folders": {"reads": [folder], "writes": [f"{folder}_made", f"{folder}_made/in"]},
+                      "steps": [{"does": "Convert the files into a dataset", "settings": ["z import: kept"], "on": None,
+                                 "writes": f"{folder}_made", "runs_on": None},
+                                {"does": "Analyse", "settings": ["plate: ordinary"], "on": f"{folder}_made", "writes": f"{folder}_made/out",
+                                 "runs_on": {"name": "this computer", "kind": "this computer"}}],
+                      "must_stay_running": "This computer has to stay on.", "warnings": ["It does not exist yet."]}
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id

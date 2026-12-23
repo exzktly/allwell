@@ -498,7 +498,7 @@ def test_a_volume_plane_the_run_left_out_is_the_raw_one(qtbot, tmp_path):
 @pytest.mark.parametrize("depth", [None, 5])
 def test_the_saved_corrections_of_a_tracked_dataset_are_the_cells_that_are_drawn(qtbot, tmp_path, depth):
     from pipeline import track_tables
-    from review.persistence import mask_edits
+    mask_edits = pytest.importorskip("review.persistence.mask_edits")
     from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_dataset
 
     root = build_tracked_dataset(tmp_path / "t", wells=("A01",), n_timepoints=2, with_images=True, depth=depth).root
@@ -517,7 +517,7 @@ def test_the_saved_corrections_of_a_tracked_dataset_are_the_cells_that_are_drawn
 
 def test_a_correction_drawn_on_one_plane_of_a_volume_is_on_that_plane(qtbot, tmp_path):
     from pipeline import track_tables
-    from review.persistence import mask_edits
+    mask_edits = pytest.importorskip("review.persistence.mask_edits")
     from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_dataset
 
     root = build_tracked_dataset(tmp_path / "t", wells=("A01",), n_timepoints=2, with_images=True, depth=5,

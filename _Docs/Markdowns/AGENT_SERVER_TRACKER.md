@@ -26,7 +26,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
 | AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7 for a dataset open in the app | done | ruling R6; `tests/test_agent_save_groups.py`, `test_agent_save_plot_app.py`, `test_agent_saves_app.py` (slow); 113 mutations, one survivor (a clash of random ids). A window open on the same dataset is not yet detected: AG7 |
-| AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
+| AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | doing | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | done | ruling R7; `tests/test_agent_nanowells.py`, `test_agent_nanowells_app.py` (slow); the synthetic plate's planted answer is reproduced (4 of 34 past the cutoff in each treated well, 0 of 102 in controls). Moving average and Fixed cohort are not offered yet: AG26 |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG12) |

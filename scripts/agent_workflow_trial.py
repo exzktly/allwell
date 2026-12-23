@@ -90,7 +90,9 @@ def prepare(folder: Path) -> None:
 
 
 def _write(path: Path, what: dict) -> None:
-    path.write_text(json.dumps(what, indent=1), encoding="utf-8")
+    from util.json_write import write_json_atomic       # here, after the repository is on the path
+
+    write_json_atomic(path, what, indent=1)
 
 
 def approve(folder: Path) -> None:

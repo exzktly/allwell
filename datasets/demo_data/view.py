@@ -155,7 +155,7 @@ class SampleCard(Card):
         if not working:
             self.bar.setRange(0, 1)
             self.bar.setValue(0)
-        reason = state.reason or (state.action_reason if not state.action_enabled else "")
+        reason = "\n".join(t for t in (state.reason, state.action_reason if not state.action_enabled else "") if t)
         self.reason.setText(reason)
         text_roles.set_tone(self.reason, text_roles.FAILURE if state.reason and state.chip_tone == "failure" else None)
         self.reason.setVisible(bool(reason))
@@ -178,6 +178,12 @@ class SampleCard(Card):
             self.bar.setRange(0, 0)
             self.progress_text.setText({DOWNLOADING: STARTING_LINE,
                                         CHECKING: CHECKING_LINE, CONVERTING: CONVERTING_LINE}.get(stage, MAKING_LINE))
+
+    def say(self, text: str) -> None:
+        """Put *text* on the reason line in the failure tone until the next state: a press that was refused."""
+        self.reason.setText(text)
+        text_roles.set_tone(self.reason, text_roles.FAILURE)
+        self.reason.setVisible(bool(text))
 
     def ask_delete(self, held_bytes: int) -> None:
         """The inline confirmation, in place of the action row."""

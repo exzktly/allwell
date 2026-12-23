@@ -72,7 +72,8 @@ class CardState:
     action_reason: str = ""
     #: Cancel stands in the main button's place while the sample's work runs.
     cancellable: bool = False
-    #: The last attempt's reason, in the failure tone (``offline`` is drawn without one: nothing is broken).
+    #: The last attempt's reason, in the failure tone (``offline`` is drawn without one: nothing is broken), or a
+    #: notice of how it ended that is no failure (a cancel), in no tone.
     reason: str = ""
     can_delete: bool = False
     can_review: bool = False
@@ -119,7 +120,7 @@ def held_bytes(samples_root: Path, downloads: Path, sample: SampleEntry) -> int:
 def card_state(sample: SampleEntry, *, samples_root: Path, downloads: Path, working: str | None = None,
                busy_elsewhere: bool = False, failure: tuple[str, str] | None = None,
                check: CheckReport | None = None, converters: Mapping[str, object] | None = None,
-               tracking_problem: str | None = None, tracking_known: bool = True) -> CardState:
+               tracking_problem: str | None = None, tracking_known: bool = True, notice: str = "") -> CardState:
     """The state of *sample*'s card.
 
     *working* is the stage of this sample's running job, or ``None``; *busy_elsewhere* says another sample's job is
@@ -127,7 +128,7 @@ def card_state(sample: SampleEntry, *, samples_root: Path, downloads: Path, work
     diagnostic of the sample's run. *converters* holds the converters the build has, by sample id's need.
     *tracking_problem* is what stops tracking on this computer (``None`` when it can track, or the check has not
     answered); *tracking_known* is ``False`` when the page cannot ask (Analyze absent), and the note then says what
-    to set up.
+    to set up. *notice* is how the last attempt ended when that was no failure (a cancel), shown on a card at rest.
     """
     folder_files = [p for p in archive_files(downloads, sample) if p.is_file()]
     ready = is_ready(samples_root, sample)
@@ -162,8 +163,8 @@ def card_state(sample: SampleEntry, *, samples_root: Path, downloads: Path, work
         state, chip, action = DOWNLOADED, CHIP[DOWNLOADED], PREPARE_AND_ANALYZE
     else:
         state, chip, action = ABSENT, CHIP_NOT_DOWNLOADED, DOWNLOAD_AND_ANALYZE
-    reason = missing or (BUSY_ELSEWHERE if busy_elsewhere else "")
-    return CardState(state, chip, None, action=action, action_enabled=not reason, action_reason=reason,
+    why = missing or (BUSY_ELSEWHERE if busy_elsewhere else "")
+    return CardState(state, chip, None, action=action, action_enabled=not why, action_reason=why, reason=notice,
                      can_delete=held, note=note)
 
 

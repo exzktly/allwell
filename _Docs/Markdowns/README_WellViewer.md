@@ -11123,7 +11123,11 @@ Each card says what state the sample is in (**Not downloaded**, **Not made yet**
   sample. Nothing runs until you press Run, and you can change any setting first. A sample whose suggested settings
   have not been written yet reads **Open in Analyze** and hands over the folder alone.
 * **Try again** after a failure. The reason stays on the card: the host did not answer, there is no connection
-  (**Offline**), the download was damaged, or there is not enough space, with how much is needed and where.
+  (**Offline**), the download was damaged, there is not enough space (with how much is needed and where), or the
+  download folder could not be used.
+* **Cancel** stops the download or the preparation. A cancelled download keeps what had arrived, and the card says
+  so: the next try resumes the download from there. A sample left half prepared, because the app was closed or
+  stopped while it was converting, is cleared and prepared afresh the next time you press its button.
 
 Only one sample is downloaded or prepared at a time; the other cards say so until it finishes. A sample whose
 suggested settings track cells says on its card, before anything runs, when tracking is not set up on this computer,
@@ -11135,7 +11139,8 @@ made with settings the answers do not hold for, is reported as such rather than 
 the sample's results.
 
 **Delete** (asked inside the card, with the size it frees) removes the sample's folder, its results included, and the
-downloaded archive. Samples are kept in a `samples` folder in the app's own folder (`~/.allwell/samples` on macOS
+downloaded archive. It is refused while a run is still writing the sample's results, and the card says which
+process to stop or wait for. Samples are kept in a `samples` folder in the app's own folder (`~/.allwell/samples` on macOS
 and Linux, `%LOCALAPPDATA%\allwell\samples` on Windows); the page says where. The archives are kept in its
 `downloads` folder, or in the folder `ALLWELL_PUBLIC_DATA_DIR` names when it is set.
 

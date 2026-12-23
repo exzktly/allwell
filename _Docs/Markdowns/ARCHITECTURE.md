@@ -22699,15 +22699,26 @@ prepare callable, and names how it ended: *offline* when the cause is a name
 that does not resolve or no route (read from the exception's cause, never its
 text), the host not answering, a damaged download, no space, the folder
 failing, the preparation refusing, or a cancel (a cancelled download keeps its
-`.part`). The samples live in `gui_state_dir()/"samples"/<id>`. The main
+`.part`, and the card shows that the next try resumes it, as a notice in no
+tone). Errors of this computer's own (the download folder, anything unexpected)
+are wrapped in a sentence that names the error. Before preparing, the worker
+clears a sample folder that has no `demo.json`: that is what a preparation
+the app was closed or killed in the middle of left behind, and the prepare
+steps would otherwise refuse it as a folder that already holds files. The samples live in `gui_state_dir()/"samples"/<id>`. The main
 button downloads and prepares, then hands over; once ready it hands over at
 once: `DatasetsTab._open_in_analyze(folder, preset, settings_source="the sample
 “<title>”")` with a copy of the entry's `preset`, or the folder alone (*Open in
 Analyze*) while the preset is `None`. Each time the page is shown it re-checks
 every ready sample's run off the UI thread (`core.worker_bridge.run_off_thread`)
-and shows the `CheckReport`'s message in its tone. *Delete* removes the
+and shows the `CheckReport`'s message in its tone. Each check is keyed by the
+sample's generation, which a new preparation and a delete move on, so a check
+of the folder as it was is dropped when it lands; the controller's `_teardown`
+drops any that land after the app closes. *Delete* removes the
 sample's folder through `util.safe_delete.safe_rmtree` (inside the samples
-folder only) and the archive through `util.public_data.remove`.
+folder only) and the archive through `util.public_data.remove`, and is refused
+with the reason on the card while `pipeline.suspend.live_pipeline_pid` finds a
+pipeline writing into the sample's results folder: an Analyze run started from
+the hand-off is not this page's to stop.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own

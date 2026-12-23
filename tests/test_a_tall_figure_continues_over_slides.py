@@ -24,7 +24,7 @@ SECTIONS = ("Alpha", "Beta", "Gamma", "Delta")
 HEIGHTS = (3.0, 5.0, 4.0, 5.5)
 
 
-def _figure(width: float = 9.0, sections=SECTIONS, heights=HEIGHTS):
+def _figure(width: float = 9.0, sections=SECTIONS, heights=HEIGHTS, left: float = 0.15):
     from matplotlib.figure import Figure
     from matplotlib.lines import Line2D
 
@@ -35,7 +35,7 @@ def _figure(width: float = 9.0, sections=SECTIONS, heights=HEIGHTS):
         y0, y1 = (top - height + 0.15) / total, (top - 0.15) / total
         fig.add_artist(Line2D([0.02, 0.98, 0.98, 0.02, 0.02], [y0, y0, y1, y1, y0], color="#445566"))
         fig.text(0.05, y1 - 0.15 / total, f"{name} section", fontsize=7, va="top")
-        ax = fig.add_axes([0.15, y0 + 0.7 / total, 0.7, y1 - y0 - 1.3 / total])
+        ax = fig.add_axes([left, y0 + 0.7 / total, 0.85 - left, y1 - y0 - 1.3 / total])
         ax.bar(["a", "b"], [1, 2])
         ax.tick_params(labelsize=7)
         top -= height
@@ -100,9 +100,9 @@ def test_a_figure_that_fits_stays_on_one_slide_in_the_shared_place(tmp_path):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(_deck, "_place_vector", spy)
         _result, alone = _deck_of(tmp_path, small)
-        _result, both = _deck_of(tmp_path, _record(tmp_path, _figure()), small)
+        _result, both = _deck_of(tmp_path, _record(tmp_path, _figure(left=0.5)), small)
     assert len(alone) == 1 and len(both) == 5 and "small (" not in _texts(both[-1])
-    # The tall figure beside it does not shrink the place the others' axes share.
+    # The tall figure beside it, whose axes leave half its width free, does not shrink the place the others' axes share.
     assert isinstance(seen[0], AnchorBox) and seen[0] == seen[1]
 
 

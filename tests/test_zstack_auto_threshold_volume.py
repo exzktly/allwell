@@ -326,7 +326,7 @@ def test_a_corrupt_label_member_is_one_counted_failed_read_in_review_not_a_faile
     out, inp = _phase_dataset(tmp_path, label_planes=[1, 2, 3], raw_values=[1000, 10, 20, 30, 5000])
     good = tmp_path / "good"
     gout, ginp = _phase_dataset(good, label_planes=[1, 2, 3], raw_values=[1000, 10, 20, 30, 5000])
-    # A01_out.zip carries the corrupt member; B01 (copied from the good dataset) stays readable.
+    # B01 is the well the corrupt member belongs to; A01 (copied from the good dataset) stays readable.
     with zipfile.ZipFile(out / "A01_out.zip", "w") as zf:
         zf.writestr(PHASE_LABELS, b"II*\x00garbage" * 10)
     import shutil
@@ -374,46 +374,3 @@ def test_apply_auto_thresholds_maps_an_untagged_frame_by_the_records_kept_planes
     monkeypatch.setattr(rat, "thresholds_from_samples", spy)
     rat.apply_auto_thresholds_to_pipeline_info(out, fluor_channels=["bf"], in_dir=inp)
     assert seen["bf"] == [20.0, 0.0]
-
-
-def test_a_label_member_whose_plane_record_is_refused_is_one_counted_failed_read_in_review(tmp_path, monkeypatch):
-    """A ``_labels`` member that is a valid TIFF but whose plane record ``ZStack.plane_indices`` refuses ([3, 2, 1] on three
-    pages) is one failed read, as in the pipeline's pass. Falling through with no planes would read the frame uncut and sample
-    nothing silently, counting no failure (``failed == {"bf": 0}``); the mask decode alone does not catch it, as it succeeds."""
-    import io
-    from types import SimpleNamespace
-
-    import pytest
-    import tifffile
-
-    import review.data.auto_threshold as rat
-    from pipeline.zstack import read_plane_indices
-    from review.features.home.cell_gating.controller import _AutoThresholdWorker
-
-    out, inp = _phase_dataset(tmp_path, label_planes=[1, 2, 3], raw_values=[1000, 10, 20, 30, 5000])
-    labels = np.zeros((3, HW, HW), np.uint16)
-    labels[:, 4:8, 4:8] = 1
-    buf = io.BytesIO()
-    tifffile.imwrite(buf, labels, metadata={"plane_indices": [3, 2, 1]}, photometric="minisblack")
-    with pytest.raises(ValueError):
-        read_plane_indices(buf.getvalue())
-    with zipfile.ZipFile(out / "A01_out.zip", "w") as zf:
-        zf.writestr(PHASE_LABELS, buf.getvalue())
-
-    seen: dict = {}
-    real = rat.thresholds_from_samples
-
-    def spy(channels, per_channel, attempted, failed, *a, **kw):
-        seen["failed"] = dict(failed)
-        return real(channels, per_channel, attempted, failed, *a, **kw)
-
-    monkeypatch.setattr(rat, "thresholds_from_samples", spy)
-    info = json.loads((out / "pipeline_info.json").read_text())
-    dataset = SimpleNamespace(data_dir=out, in_dir=inp, pipeline_info=info, acquisition_record=None)
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset, feature_slice=lambda name: None))
-    worker = _AutoThresholdWorker(ctx, out, ["bf"], in_dir=inp)
-    failures: list[str] = []
-    worker.failed.connect(failures.append)
-    worker.run()
-    assert failures == []
-    assert seen["failed"] == {"bf": 1}

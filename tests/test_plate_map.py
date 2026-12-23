@@ -105,6 +105,22 @@ def test_a_title_over_a_grid_may_be_the_plates_and_the_answer_names_the_variable
         same = workbook(tmp_path / f"{sheet}.xlsx", **{sheet: lambda ws: grid(ws, 1, "Dose (nM)", {"A": [1, 2]})})
         assert not any("rename" in note for note in read(same).notes), sheet
 
+    # Nor when the corner names the values, the sheet holds two grids, or the "sheet" is a text file's name.
+    def corner(ws):
+        grid(ws, 1, None, {"A": [1, 2]})
+        put(ws, {"A1": "Dose"})
+
+    def two(ws):
+        grid(ws, 1, "Dose", {"A": [1, 2]})
+        grid(ws, 6, "Clone", {"A": ["x", "y"]})
+
+    for i, fill in enumerate((corner, two)):
+        got = read(workbook(tmp_path / f"n{i}.xlsx", Treatment=fill))
+        assert list(values(got))[0] == "Dose" and not any("rename" in note for note in got.notes), fill
+    (tmp_path / "Treatment.csv").write_text("Killing assay,,\n,1,2\nA,DMSO,X\n")
+    got = read(tmp_path / "Treatment.csv")
+    assert list(values(got)) == ["Killing assay"] and not any("rename" in note for note in got.notes)
+
 
 def test_a_new_name_is_for_a_variable_there_is_and_no_other_has_it(tmp_path):
     path = workbook(tmp_path / "map.xlsx", Dose=lambda ws: grid(ws, 1, None, {"A": [1, 2]}),

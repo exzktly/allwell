@@ -152,7 +152,6 @@ class _Reading:
         if not name:
             taken = {n.casefold() for n in self.entries}
             name = next(n for n in ("Variable", *(f"Variable {i}" for i in range(2, 999))) if n.casefold() not in taken)
-            or_else = ""
             self.unsure[name] = (f"What {where} shows is not named in the file, so it is called {name!r} here. Ask the person "
                                  "what it is.")
         name = next((n for n in self.entries if n.casefold() == name.casefold()), name)

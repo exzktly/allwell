@@ -72,6 +72,14 @@ def test_a_nanowell_run_says_once_that_it_estimates_no_cutoff(tmp_path, caplog):
     assert sum("'_labels' segmentation image" in r.message for r in caplog.records) == 2, "another run is still told"
 
 
+def test_a_nanowell_run_with_control_wells_is_still_told_that_they_gave_nothing(tmp_path, caplog):
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({"schema_version": 2}))
+    with caplog.at_level(logging.INFO):
+        run_auto_threshold_pass(_args(nuclear_token="PHASE", nanowell_format="100um", pos_control_well="B02",
+                                      neg_control_well="B11"), tmp_path, ["GFP", "PHASE"], LOG)
+    assert any("no threshold could be estimated" in r.message for r in caplog.records if r.levelno == logging.WARNING)
+
+
 # ── segmentation tokens ──────────────────────────────────────────────────────
 
 def test_segmentation_tokens_is_the_nuclear_token():

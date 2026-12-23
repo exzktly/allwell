@@ -589,7 +589,7 @@ def _measured(worked: _Worked, before: dict | None) -> dict:
     partial = [w for w in asked if w not in whole and wells.get(w, {}).get("covered_csv")]
     # Without a record of this run, only what is not there at all is known. What is there may be from an earlier one.
     there = {canonical_well_label(w) for w in wells_with_output(worked.output, worked.settled.opts["csv_prefix"])} \
-        if own is None and worked.output.is_dir() else set()
+        if own is None else set()
     unjudged = [w for w in asked if w in there]
     failed = [w for w in asked if w not in whole and w not in partial and w not in unjudged]
     reached = own is not None and not own["ended_early"]

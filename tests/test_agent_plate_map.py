@@ -32,13 +32,19 @@ def ask(ctx, path, **options) -> dict:
     return json.loads(P.encode_result(3, result))["result"]
 
 
-def test_the_answer_is_set_beside_the_open_dataset(shell_ctx, plate):
+def test_the_answer_is_set_beside_the_open_dataset(shell_ctx, plate, monkeypatch):
     ctx = shell_ctx[0]
     before = ctx.state.selection.variables, list(ctx.state.selection.selections)
     got = ask(ctx, plate)
     assert got["dataset"] == {"path": str(ctx.state.dataset.data_dir), "name": ctx.state.dataset.data_dir.name,
                               "wells_only_in_map": ["A03", "B03"], "wells_only_in_dataset": []}
     assert got["dataset_note"] == ""
+    home = ctx.state.dataset.data_dir
+    (home / "in").mkdir()
+    (home / "out").mkdir()
+    monkeypatch.setattr(ctx.state.dataset, "data_dir", home / "out")
+    assert (ask(ctx, plate)["dataset"]["path"], ask(ctx, plate)["dataset"]["name"]) == (str(home), home.name)
+    monkeypatch.setattr(ctx.state.dataset, "data_dir", home)
     assert got["group_sizes"] == [
         {"name": "5 µM · Taxol", "wells": 1, "wells_in_dataset": 0, "not_stated": []},
         {"name": "10 µM · Taxol", "wells": 2, "wells_in_dataset": 2, "not_stated": []},

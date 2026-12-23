@@ -528,7 +528,7 @@ def _told(*lines) -> list[dict]:
 
 def test_a_well_that_comes_out_short_is_named_while_the_run_goes_on():
     partial = "Well A02 \u2014 PARTIAL: 1 of 4 FOV-group(s) FAILED (2). The per-well CSV / out.zip cover only the 3."
-    told = [t["attention"] for t in _told("Well A01 failed (ValueError): no", partial, partial, "Well B01 \u2014 done.")
+    told = [t["attention"] for t in _told("Well B02 \u2014 starting", "Well A01 failed (ValueError): no", partial, partial)
             if "attention" in t]
     first = "A01 failed"
     assert told == [[first], [first, "A02: 1 of 4 FOV-group(s) failed; the CSV and out.zip cover the rest"]]

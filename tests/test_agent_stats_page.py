@@ -233,20 +233,86 @@ def test_the_spot_count_has_a_cutoff_of_its_own(ctx, plate):
     assert "Give one in cells as spot_cutoffs, or ask for another statistic." in said
 
 
-def test_a_ratio_and_a_shape_are_tested_on_every_counted_cell(ctx, plate):
-    from review.domain.ratio_models import RatioMetric
-
-    chan = ctx.state.channel
-    chan.set_ratio_metrics([RatioMetric("G/R", "gfp", "mean_intensity", "mcherry", "mean_intensity")])
-    chan.shape_features = ["shape_solidity"]
+def test_a_shape_is_tested_on_every_counted_cell(ctx, plate):
+    ctx.state.channel.shape_features = ["shape_solidity"]
     # A channel's cutoff is no cutoff of a value made from it.
     ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
-    for name, value in (("ratio:G/R", lambda c: c[GFP] / c["mcherry_mean_intensity"]), ("shape_solidity", "shape_solidity")):
-        got = ask(ctx, groups=GROUPS[:2], channel=name)
-        assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL, value))
-        assert got["cutoff"] == {"on_above": None, "is": f"{name} has no ON cutoff: every counted cell is used."}
-        assert "Ask for another statistic" in str(refusal(ctx, channel=name, statistic="fraction_on"))
-    assert refusal(ctx, channel="cy5").available == ["gfp", "mcherry", "dapi", "ratio:G/R", "shape_solidity"]
+    got = ask(ctx, groups=GROUPS[:2], channel="shape_solidity")
+    assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL, "shape_solidity"))
+    assert got["cutoff"] == {"on_above": None, "is": "shape_solidity has no ON cutoff: every counted cell is used."}
+    assert "Ask for another statistic" in str(refusal(ctx, channel="shape_solidity", statistic="fraction_on"))
+    said = str(refusal(ctx, channel="shape_solidity", cells={"on_cutoffs": {"shape_solidity": 0.5}}))
+    assert "on_cutoffs" in said
+
+
+#: Peak brightness for each spot runs from about 10 to 400, so the page's 50 leaves cells of every well out. No spot, no ratio.
+PER_SPOT = "ratio:per spot"
+FIXED = ("The Statistics page tests a ratio on the cells where it is above 50, a fixed number and not a cutoff of either channel.")
+
+
+def per_spot(cell) -> float:
+    return cell["gfp_max_intensity"] / cell["gfp_smfish_count"]
+
+
+@pytest.fixture
+def ratio(ctx):
+    from review.domain.ratio_models import RatioMetric
+
+    ctx.state.channel.set_ratio_metrics([RatioMetric("per spot", "gfp", "max_intensity", "gfp", "smfish_count"),
+                                         RatioMetric("small", "gfp", "mean_intensity", "dapi", "mean_intensity")])
+    return PER_SPOT
+
+
+@pytest.mark.parametrize("statistic, page_word", [("mean", "Mean (above threshold)"), ("median", "Median (above threshold)"),
+                                                  ("fraction_on", "Fraction above threshold"), ("mean_all", "Mean (all cells)")])
+@pytest.mark.parametrize("unit", ["well", "field"])
+def test_a_ratio_is_tested_with_the_cutoff_the_page_tests_it_with(ctx, plate, ratio, statistic, page_word, unit):
+    from review.domain.batch_models import BarGroup
+    from review.features.stats import controller as page
+
+    # Neither the channels' cutoffs nor the one Cell Gating has for the ratio is the page's.
+    ctx.state.cell_gating.thresh_frac_on.update({"gfp": 60.0, "mcherry": 40.0, ratio: 90.0})
+    got = ask(ctx, groups=GROUPS[:2], channel=ratio, statistic=statistic, replicate_unit=unit)
+    # The page as a person sets it, asked for its samples the way its Run button asks.
+    from review.features.agent._stats_page import channel_entries
+    stats = ctx.state.stats
+    stats.channel, stats.statistic = channel_entries(ctx)[ratio], page_word
+    assert page.stats_active_val_col(ctx) == ratio
+    for group, said in zip(GROUPS[:2], got["groups"], strict=True):
+        want = page.collect_group_values(ctx, BarGroup(group["name"], solo_wells=group["wells"]), 24.0,
+                                         val_col=page.stats_active_val_col(ctx), threshold=page.stats_active_threshold(ctx),
+                                         statistic=page.stats_active_statistic(ctx), use_fov=unit == "field")
+        assert [r["value"] for r in said["replicates"]] == want and len(want) >= 2
+        assert all(0 < r["cells_on"] < r["cells"] for r in said["replicates"]), "the cutoff leaves out some cells of each"
+    assert got["cutoff"]["on_above"] == 50.0
+
+
+def test_a_ratios_cutoff_is_stated_and_is_by_hand_the_cells_above_it(ctx, plate, ratio):
+    got = ask(ctx, groups=GROUPS[:2], channel=ratio)
+    has = lambda c: c["gfp_smfish_count"] > 0  # noqa: E731
+    want = well_means(plate, CTRL, per_spot, keep=lambda c: has(c) and per_spot(c) > 50)
+    assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(want)
+    assert want != pytest.approx(well_means(plate, CTRL, per_spot, keep=has))
+    assert got["cutoff"] == {"on_above": 50.0, "is": f"A cell is ON when its ratio:per spot is above 50. {FIXED}"}
+    ctx.state.cell_gating.thresh_frac_on[ratio] = 90.0
+    assert ask(ctx, groups=GROUPS[:2], channel=ratio)["cutoff"]["is"].endswith(
+        f"{FIXED} The cutoff that Cell Gating has saved for this ratio, 90, is not used here.")
+
+
+def test_a_ratio_whose_cells_are_all_below_the_pages_cutoff_says_what_to_ask_for(ctx, ratio):
+    said = str(refusal(ctx, groups=GROUPS[:2], channel="ratio:small"))
+    assert "'Ctrl' n = 0" in said and "none of its 10 counted cells at 24 h is ON" in said.replace("24h", "24 h")
+    assert said.endswith(f"{FIXED} Ask for mean_all to use every counted cell.")
+    assert ask(ctx, groups=GROUPS[:2], channel="ratio:small", statistic="mean_all")["groups"][0]["n"] == 3
+    one = [{"name": "a", "wells": ["B03"]}, {"name": "b", "wells": ["A01", "A02"]}]
+    assert "mean_all" not in str(refusal(ctx, groups=one, channel="ratio:small", statistic="mean_all"))
+    assert "mean_all" not in str(refusal(ctx, groups=one)), "only a ratio is tested so"
+
+
+def test_no_cutoff_can_be_given_for_a_ratio(ctx, ratio):
+    said = str(refusal(ctx, groups=GROUPS[:2], channel=ratio, cells={"spot_cutoffs": {"gfp": 4}}))
+    assert "spot_cutoffs" in said
+    assert refusal(ctx, channel="cy5").available[:3] == ["gfp", "mcherry", "dapi"]
 
 
 # ── what is listed is what is taken ──────────────────────────────────────────

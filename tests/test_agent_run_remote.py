@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from agent import protocol as P
 from agent.job_process import Job, Short, Stopped
 from analyze import agent_run as R
 from services.remote_config import write_remote
-from tests._standin_remote import FIELD_WELLS, StandinCluster, field_plate, shorten_deadlines, standin_env_ok
+from tests._standin_remote import FIELD_WELLS, StandinCluster, _blobs_tif, field_plate, shorten_deadlines, standin_env_ok
 
 pytestmark = pytest.mark.skipif(not standin_env_ok(), reason="needs bash and rsync")
 
@@ -254,6 +255,26 @@ def test_an_unfinished_well_is_named_and_measured_again_without_being_forced(clu
     R.run(dataclasses.asdict(_request(inp.parent)), _Watched(tmp_path))
     now = {w: (out / f"measurements_{w}.csv.gz").stat().st_mtime_ns for w in ("A01", "A02")}
     assert now["A02"] != old["A02"] and now["A01"] == old["A01"]
+
+
+def test_why_a_field_failed_on_the_host_is_told_from_what_came_back(cluster, tmp_path):
+    """The record was written there and fetched; the check that names the well short was made here, after the fetch."""
+    from agent.run_errors import run_errors
+
+    inp, out = field_plate(tmp_path, ("A01", "A02"))
+    with zipfile.ZipFile(inp / "A02.zip", "w") as zf:
+        for fov, good in {"1": True, "2": False}.items():
+            for channel in ("NIR", "GFP"):
+                zf.writestr(f"exp_{channel}_A02_{fov}_T01.tif", _blobs_tif(1) if good else b"II*\0 not an image")
+    with pytest.raises(Short) as ended:
+        R.run(dataclasses.asdict(_request(inp.parent)), _Watched(tmp_path))
+    assert ended.value.result["partial_wells"] == ["A02"] and ended.value.result["error_records"] == 1
+    got = run_errors(P.RunErrors(path=str(inp.parent)))
+    (cause,) = got["errors"]
+    assert (cause["belongs_to"], cause["wells"]["names"], cause["fields"]["examples"]) == (
+        "the latest run", ["A02"], [{"well": "A02", "field": "2", "timepoint": "T01"}])
+    assert cause["exception_type"] in cause["traceback_end"] and str(tmp_path) not in json.dumps(cause)
+    assert got["latest_run"]["started_at"] and [w["well"] for w in got["wells_not_whole"]["wells"]] == ["A02"]
 
 
 def test_a_node_that_dies_leaves_a_partial_run(cluster, tmp_path):

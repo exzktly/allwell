@@ -243,6 +243,24 @@ def test_a_folder_that_is_not_allowed_never_reaches_the_worker(tmp_path, tool):
     assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
 
 
+@pytest.mark.parametrize("link", ["in", "out", None])
+def test_what_is_known_of_a_raw_folder_is_withheld_when_its_images_or_results_lie_elsewhere(tmp_path, link):
+    plate = tmp_path / "data" / "plate"
+    (tmp_path / "secret").mkdir()
+    for name in ("in", "out"):
+        (plate / name).mkdir(parents=True) if name != link else None
+    if link:
+        plate.mkdir(parents=True, exist_ok=True)
+        (plate / link).symlink_to(tmp_path / "secret")
+
+    async def scenario(client):
+        result = await client.call_tool("inspect_input", {"path": str(plate)})
+        assert result.is_error is bool(link)
+        assert "is outside the folders" in words(result) if link else result.structured_content["dataset"]
+
+    talk(tmp_path, scenario)
+
+
 def test_a_restart_is_said_on_the_answer_and_on_an_error(tmp_path):
     plate = tmp_path / "data" / "plate"
 

@@ -242,7 +242,7 @@ class RenameGroup:
 @dataclass(frozen=True)
 class SavedDefinitions:
     """A dataset's saved groups and sample variables as its file holds them: ``save_groups``' ``before`` and ``after``.
-    ``None`` is a part the file does not have. Meant to be passed back unchanged, so a group is not typed further: a key
+    ``None`` is a part the file does not have, or for the current group one it does not name. Meant to be passed back unchanged, so a group is not typed further: a key
     this build does not know has to survive the round trip."""
 
     dataset: str

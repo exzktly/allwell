@@ -65,6 +65,7 @@ def test_every_kind_is_filed_as_a_plot_that_draws_itself_again(viewer_app, tmp_p
     from review.features.saved_plots.state import get_store
 
     folder, ctx = _dataset(tmp_path / "plate", gated=gated), viewer_app._ctx
+    (folder / "persistence.json").write_text(json.dumps({"schema_version": 1, "someone's": {"else": [1, 2.0]}}))
     viewer_app._load_path(folder)
     _give_doses(ctx)
     ctx.persistence.save("sample_variables")

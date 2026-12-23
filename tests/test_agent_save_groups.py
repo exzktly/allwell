@@ -201,6 +201,17 @@ def test_the_group_marked_current_moves_only_when_it_is_gone(plate):
     assert ctx.state.selection.selections == []
 
 
+@pytest.mark.parametrize("marked", [{"current_id": None}, {}])
+def test_a_file_that_marks_no_group_current_is_put_back_as_it_was(plate, marked):
+    groups = {"schema_version": 2, **marked, "selections": [MINE, CTRL], "well_labels": {}, "notes": "", "plot_groups": []}
+    (plate / "pipeline_info.json").write_text(json.dumps({**SAVED, "sample_definitions": groups}, indent=2))
+    ctx, original = _ctx(plate), (plate / "pipeline_info.json").read_bytes()
+    first = _ask(ctx, plate_map=MAP)
+    assert first["after"]["current_group_id"] is None
+    _ask(ctx, restore=first["before"])
+    assert (plate / "pipeline_info.json").read_bytes() == original
+
+
 def test_a_name_that_other_settings_still_use_is_told(plate):
     ctx = _ctx(plate)
     answer = _ask(ctx, remove=["Mine"], rename=[{"name": "Ctrl", "new_name": "C"}])

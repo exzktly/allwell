@@ -14,7 +14,16 @@ from tests.test_agent_draw_plot_app import _dataset
 
 
 def _points(card) -> int:
-    return sum(len(np.asarray(c.get_offsets())) for ax in card.figure.axes for c in ax.collections)
+    """The dots drawn: markers of a line on the per-cell page, a collection on the per-group one."""
+    axes = card.figure.axes
+    return (sum(len(np.asarray(c.get_offsets())) for ax in axes for c in ax.collections)
+            + sum(len(line.get_xdata()) for ax in axes for line in ax.lines if line.get_linestyle() == "None"))
+
+
+def _blank(card) -> None:
+    for ax in card.figure.axes:
+        ax.clear()
+    assert _points(card) == 0
 
 
 @pytest.mark.parametrize("mode, key", [("cells", "_scatter_card"), ("aggregate", "_scatter_agg_card")])
@@ -27,6 +36,7 @@ def test_a_saved_scatter_plot_is_redrawn_on_its_own_card(viewer_app, tmp_path, m
     viewer_app._sel_add(name="b", wells=["B02", "B01"], replicates=None, source="user", make_current=True)
     viewer_app._notebook.setCurrentByName("Scatter Plot")
     ctx.runtime.scatter.set_mode(mode)
+    ctx.runtime.scatter.tp_selections = dict.fromkeys(ctx.runtime.scatter.tp_selections, True)
     ctx.features.redraw(ctx, "Scatter Plot")
     card = ctx.widgets.get(key)
     shown = _points(card)
@@ -35,9 +45,9 @@ def test_a_saved_scatter_plot_is_redrawn_on_its_own_card(viewer_app, tmp_path, m
     record = get_store(ctx).records[-1]
     # The other page is showing when it is asked for.
     ctx.runtime.scatter.set_mode("aggregate" if mode == "cells" else "cells")
-    card.figure.clear()
+    _blank(card)
     drawn = ctx.features.query("saved_plots.render", ctx, record)
     assert not drawn.reason and _points(card) == shown
     record.svg_filename = ""
-    card.figure.clear()
+    _blank(card)
     assert regenerate_missing_vectors(ctx, get_store(ctx), [record]) and _points(card) == shown

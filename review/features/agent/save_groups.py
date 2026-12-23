@@ -59,7 +59,7 @@ def save_groups(ctx, params: SaveGroups) -> dict:
         had = before.variables is not None
         after = SavedDefinitions(
             before.dataset, edit.groups if edit.groups or before.groups is not None else None,
-            _still_there(before.current_group_id, edit.groups),
+            _current(before, edit.groups),
             sv.to_block(edit.variables) if had or edit.variables.variables else None)
         if edit.variables == sv.from_block(before.variables):
             after = replace(after, variables=before.variables)
@@ -105,17 +105,21 @@ def _groups_block(was, after: SavedDefinitions):
     """The groups' block with *after*'s groups in it and the rest as it *was*."""
     block = {"schema_version": 2, "selections": [], "current_id": "", "well_labels": {}, "notes": "", "plot_groups": []} \
         if was is ABSENT else copy.deepcopy(was)
-    for key, value in (("selections", after.groups), ("current_id", after.current_group_id)):
-        if value is None:
-            block.pop(key, None)
-        else:
-            block[key] = value
+    if after.groups is None:
+        block.pop("selections", None)
+        block.pop("current_id", None)
+    else:
+        block["selections"] = after.groups
+        if after.current_group_id is not None or "current_id" in block:
+            block["current_id"] = after.current_group_id
     return ABSENT if after.groups is None and not any(block.get(key) for key in _SHARED) else block
 
 
-def _still_there(current: str | None, groups: list[dict]) -> str | None:
-    """The group marked current, or the first one when that is gone, as the app chooses."""
-    if any(g["id"] == current for g in groups):
+def _current(before: SavedDefinitions, groups: list[dict]) -> str | None:
+    """The group marked current, or the first one when that is gone, as the app chooses. A file that marks none among
+    its groups goes on marking none, which is what puts it back as it was."""
+    current = before.current_group_id
+    if any(g["id"] == current for g in groups) or (current is None and before.groups is not None):
         return current
     return groups[0]["id"] if groups else ("" if current is not None else None)
 

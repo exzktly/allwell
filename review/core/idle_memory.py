@@ -5,7 +5,7 @@ Review keeps what it has read so a redraw does not read it again: the well rows
 threshold-free populations built from them (``review/data/population_store.py``,
 up to an eighth), the decoded image pixels (``review/data/image_discovery.py``,
 up to 15% of memory and at most 2 GiB) and the nanowell frames the Image Table
-read, plus whatever a feature registers with :func:`register_releaser` (the Image Browser's edited label stacks). All of it grows with the dataset, and all of it used to be held for as
+read. All of it grows with the dataset, and all of it used to be held for as
 long as the dataset stayed open, whether or not anyone was looking at the
 window. On Windows memory a process holds and does not touch is moved to the
 page file, so a large plate left open in the background held gigabytes of page
@@ -35,7 +35,6 @@ from __future__ import annotations
 import logging
 import os
 import weakref
-from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
@@ -95,22 +94,6 @@ def _drop_image_table_frames(ctx) -> int:
     return freed
 
 
-#: Releasers that features register (``register_releaser``), by name: each is called with the context and returns the
-#: bytes it freed. ``review/core`` may not import a feature, so a feature that keeps its own bulky cache (the Image
-#: Browser's edited label stacks) hands the release a callable at import time instead.
-_RELEASERS: dict[str, Callable[[object], int]] = {}
-
-
-def register_releaser(name: str, releaser: Callable[[object], int]) -> None:
-    """Have the idle release call *releaser(ctx)* too, counting the bytes it returns. Registering a name again replaces it."""
-    _RELEASERS[name] = releaser
-
-
-def unregister_releaser(name: str) -> None:
-    """Take *name* back out of the idle release (a no-op when it is not registered)."""
-    _RELEASERS.pop(name, None)
-
-
 def release_idle_memory(ctx) -> int:
     """Empty Review's dataset caches; return the bytes they held. See the module docstring."""
     from review.data.image_repository import ImageRepository
@@ -127,9 +110,6 @@ def release_idle_memory(ctx) -> int:
         freed += (getattr(state, "images", None) or ImageRepository).release_decoded()
     with swallow("idle release: image table frames"):
         freed += _drop_image_table_frames(ctx)
-    for name, releaser in list(_RELEASERS.items()):
-        with swallow(f"idle release: {name}"):
-            freed += int(releaser(ctx))
     if freed:
         _logger.info("App idle for %g min: released %.0f MiB of cached data (%d well(s) of rows); "
                      "it is read back from disk when next needed", idle_minutes(), freed / 2**20, wells)

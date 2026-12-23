@@ -94,20 +94,12 @@ class WellFrames:
 
 @dataclass
 class FieldStacks:
-    """One field's frames as arrays: ``labels`` ``int32`` and ``images``, both ``(T, Y, X)`` in a 2-D run and
-    ``(T, Z, Y, X)`` in a whole-volume run (``z_handling`` ``volume``), where ``Z`` is the label stack's depth and
-    ``z_plane_indices`` names the **acquisition** index of each ``Z`` position (the raw planes in ``images`` are the
-    ones at those indices, paired by index and never by position). ``shape_px`` is ``(Y, X)`` in both.
-
-    Only the reading half of the step knows the volume shape so far: every function below that takes a
-    :class:`FieldStacks` and is not yet volume-aware (:func:`correct_stacks`, :func:`track_field`,
-    :func:`_link_runs`, :func:`_plane_index_by_timepoint`) refuses one through :func:`_require_2d`.
+    """One field's frames as arrays: ``labels`` ``(T, Y, X)`` ``int32`` and ``images`` ``(T, Y, X)``.
 
     ``plane_indices`` has one entry per frame: the 0-based plane of the raw member the frame *is* (page 0 of a stack
     read with no Z handling, or the plane ``plane``, ``best_focus`` or a phase channel's own best plane took), and
-    ``None`` for a projection, for a 2-D member and for every frame of a volume. ``z_planes`` is the depth of the
-    deepest raw member of the field (1 for 2-D input), whatever the handling, a whole-volume run included (the label
-    stack's depth is the length of ``z_plane_indices``).
+    ``None`` for a projection and for a 2-D member. ``z_planes`` is the depth of the deepest raw member of the field
+    (1 for 2-D input), whatever the handling.
     """
 
     fov: str
@@ -117,18 +109,6 @@ class FieldStacks:
     shape_px: tuple[int, int]
     plane_indices: tuple[int | None, ...] = ()
     z_planes: int = 1
-    z_plane_indices: tuple[int, ...] | None = None
-
-    @property
-    def is_volume(self) -> bool:
-        """Whether the arrays carry a Z axis, ``(T, Z, Y, X)``."""
-        return self.labels.ndim == 4
-
-
-def _require_2d(stacks: FieldStacks, who: str) -> None:
-    """Refuse a volume field where the code below it reads ``(T, Y, X)``: it would misread an axis, not fail."""
-    if stacks.is_volume:
-        raise ValueError(f"{who} takes a (T, Y, X) stack; volume tracking is rows K2-K4")
 
 
 def _schema_fields(schema: str | Sequence[str]) -> list[str]:
@@ -464,7 +444,6 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
     none after (the record's ``n_cells_shifted_out``). Such a cell still gets a row, which is built from the
     uncorrected masks, and has no link. With drift correction off the step passes a zero *drift*.
     """
-    _require_2d(stacks, "correct_stacks")
     drift = np.asarray(drift)
     n_frames = stacks.labels.shape[0]
     if drift.shape != (n_frames, 2):
@@ -483,7 +462,7 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
 
 
 def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize: int, *,
-                       stack_planes: int = 1, stack_itemsize: int = 0, depth: int = 1) -> int:
+                       stack_planes: int = 1, stack_itemsize: int = 0) -> int:
     """What a field's arrays need at their peak: the label and image stacks, each held raw and drift-corrected,
     plus what ``Trackastra.track`` allocates on top of the arrays it is given (Trackastra 0.5.3): an
     ``np.zeros_like`` of the label stack (``int32``, 4 bytes a pixel; ``utils.py`` ``graph_to_ctc`` via
@@ -492,13 +471,9 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
     A raw member of ``stack_planes`` planes (itemsize ``stack_itemsize``) is decoded one at a time to be reduced
     to one frame, and the reduction works on a ``float32`` copy of it: when ``stack_planes`` is above 1 that
     transient, ``stack_planes * rows * cols * (stack_itemsize + 4)``, is added. ``image_itemsize`` is the itemsize
-    of the frame that is kept (4 under ``mean``, the member's otherwise).
-
-    A whole-volume field holds ``depth`` planes of every frame in both stacks, raw and corrected, and Trackastra's two
-    copies, so each of those terms is multiplied by ``depth`` (the voxel count); the single-member transient above is
-    a 2-D reduction's and is not."""
+    of the frame that is kept (4 under ``mean``, the member's otherwise)."""
     rows, cols = shape_px
-    need = depth * n_frames * rows * cols * (2 * (4 + image_itemsize) + 4 + 4)
+    need = n_frames * rows * cols * (2 * (4 + image_itemsize) + 4 + 4)
     if stack_planes > 1:
         need += stack_planes * rows * cols * (stack_itemsize + 4)
     return need
@@ -649,114 +624,6 @@ def _raw_header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...],
     return (rows, columns), dtype, depth
 
 
-def _stack_images(images: Sequence[np.ndarray]) -> np.ndarray:
-    """The frames of a field as one array: their dtype when they all share one, ``float32`` otherwise."""
-    dtypes = {image.dtype for image in images}
-    return np.stack(images) if len(dtypes) == 1 else np.stack(images).astype(np.float32)
-
-
-def _label_plane_indices(label_source, raw_source, considered: tuple, label_member: str, raw_member: str) -> tuple[int, ...]:
-    """The acquisition index of each plane of a volume run's label stack: the one place those planes are named.
-
-    The label member's own record (``write_stack(plane_indices=)``, :func:`pipeline.zstack.read_plane_indices`) when it
-    carries one; otherwise the planes the Z request considers in the raw member (*considered*, the ``considered_pages`` of that member, the rule the run wrote
-    the stack under, which also honours a cut raw member's own record). A count that differs from the label stack's
-    depth is refused naming both numbers: the raw planes could not be matched to the label planes, and guessing would pair
-    a mask with the wrong optical section. Every index must be a plane the raw member holds.
-    """
-    from pipeline.zstack import read_plane_indices
-
-    try:
-        own = read_plane_indices(label_source)
-    except ValueError as exc:
-        raise FieldSkipped(f"{label_member}: {exc}") from exc
-    if own is not None:
-        return tuple(own)
-    planes = considered[3]
-    if len(planes) != label_source.depth:
-        raise FieldSkipped(
-            f"{label_member} holds {label_source.depth} planes but the Z request names {len(planes)} planes of "
-            f"{raw_member} ({raw_source.depth} planes): the raw planes cannot be matched to the label planes"
-        )
-    return tuple(planes)
-
-
-def _volume_frame_plan(label_data: bytes, raw_data: bytes, z_spec, label_member: str, raw_member: str) -> tuple:
-    """``(shape, label depth, raw dtype, plane indices, raw pages, raw depth)`` of one frame of a volume field from its headers."""
-    from pipeline.io import PlaneRequestError, considered_pages
-    from pipeline.zstack import open_stack
-
-    try:
-        with open_stack(label_data) as lst, open_stack(raw_data) as rst:
-            rows, columns, _ldtype, ldepth = lst.header()
-            raw_rows, raw_columns, raw_dtype, raw_depth = rst.header()
-            if ldepth < 2:
-                raise FieldSkipped(f"{label_member} is a single plane; a whole-volume run writes its labels as a stack")
-            if (raw_rows, raw_columns) != (rows, columns):
-                raise FieldSkipped(f"{raw_member} is {(raw_rows, raw_columns)}, {label_member} is {(rows, columns)}")
-            considered = considered_pages(rst, z_spec, raw_member)
-            indices = _label_plane_indices(lst, rst, considered, label_member, raw_member)
-            try:
-                pages = tuple(considered[0].page_of(i, rst.depth) for i in indices)
-            except ValueError as exc:   # a plane the raw member does not hold: the one rule's own sentence
-                raise FieldSkipped(f"{raw_member}: {exc}") from exc
-    except (ValueError, PlaneRequestError) as exc:   # the reader would not guess at this file: say why
-        raise FieldSkipped(f"{label_member}: {exc}") from exc
-    return (rows, columns), ldepth, raw_dtype, indices, pages, raw_depth
-
-
-def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, limit: int) -> FieldStacks:
-    """A whole-volume field's stacks, ``(T, Z, Y, X)``: each label stack whole and, from the raw member of its frame,
-    the planes at the label planes' acquisition indices (:func:`_label_plane_indices`), paired by index and never by
-    position. Every header is read and the memory counted before any pixel."""
-    from pipeline.tiff_codecs import MissingCodecError
-    from pipeline.zstack import open_stack, read_stack
-
-    plans = [
-        _volume_frame_plan(labels_zip.read(f.member), raw_zip.read(raw), z_spec, f.member, raw)
-        for f, raw in zip(members, raw_members)
-    ]
-    shape, depth, _, indices, _, _ = plans[0]
-    for (frame_shape, frame_depth, _, frame_indices, _, _), f in zip(plans, members):
-        if frame_shape != shape:
-            raise FieldSkipped(f"{f.member} is {frame_shape}, the field's other frames are {shape}")
-        if frame_depth != depth:
-            raise FieldSkipped(
-                f"{f.member} holds {frame_depth} planes, the field's other frames hold {depth}: a field is "
-                "tracked on one set of planes"
-            )
-        if frame_indices != indices:
-            raise FieldSkipped(
-                f"{f.member} has the planes {frame_indices}, the field's other frames have {indices}"
-            )
-    itemsize = max(plan[2].itemsize for plan in plans)
-    need = field_memory_bytes(len(members), (shape[0], shape[1]), itemsize, depth=depth)
-    if need > limit:
-        raise FieldSkipped(
-            f"the field's stacks need {_size_text(need)} and the limit here is {_size_text(limit)} "
-            "(ALLWELL_TRACK_MAX_STACK_GB)"
-        )
-    labels: list[np.ndarray] = []
-    images: list[np.ndarray] = []
-    try:
-        for f, raw, plan in zip(members, raw_members, plans):
-            labels.append(_as_int32(read_stack(labels_zip.read(f.member)), f.member))
-            with open_stack(raw_zip.read(raw)) as rst:
-                images.append(np.stack([rst.plane(page) for page in plan[4]]))
-    except MissingCodecError:
-        raise                       # an install problem, said as one, not a field to skip
-    return FieldStacks(
-        fov=fov,
-        timepoints=tuple(f.timepoint for f in members),
-        labels=np.stack(labels),
-        images=_stack_images(images),
-        shape_px=(int(shape[0]), int(shape[1])),
-        plane_indices=(None,) * len(members),
-        z_planes=max(plan[5] for plan in plans),
-        z_plane_indices=indices,
-    )
-
-
 def read_field_stacks(
     in_zip: Path, out_zip: Path, frames: WellFrames, fov: str, *, max_bytes: int | None = None,
     z_spec=None, phase: bool = False,
@@ -785,8 +652,6 @@ def read_field_stacks(
     raw_members = [_raw_member_for(f.member, frames.raw, in_zip) for f in members]
     limit = stack_limit_bytes() if max_bytes is None else max_bytes
     with _open_archive(out_zip) as labels_zip, _open_archive(in_zip) as raw_zip:
-        if z_spec is not None and z_spec.handling == "volume":
-            return _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, limit)
         shape, _ = _header(labels_zip, members[0].member)
         itemsize = 0
         depth = 1
@@ -808,7 +673,9 @@ def read_field_stacks(
             )
         label_stack = np.stack([_as_int32(_read_2d(labels_zip, f.member, shape), f.member) for f in members])
         read = [_read_raw_plane(raw_zip, member, shape, z_spec, phase=phase) for member in raw_members]
-    image_stack = _stack_images([image for image, _ in read])
+    images = [image for image, _ in read]
+    dtypes = {image.dtype for image in images}
+    image_stack = np.stack(images) if len(dtypes) == 1 else np.stack(images).astype(np.float32)
     return FieldStacks(
         fov=fov,
         timepoints=tuple(f.timepoint for f in members),
@@ -1518,7 +1385,6 @@ def _link_runs(
     Each run of consecutive well timepoints is linked on its own, whole or one window at a time and stitched,
     so no edge joins two runs.
     """
-    _require_2d(stacks, "_link_runs")
     position = {token: k for k, token in enumerate(stacks.timepoints)}
     parts: list[pd.DataFrame] = []
     conflicts = 0
@@ -1557,7 +1423,6 @@ def _link_runs(
 def _plane_index_by_timepoint(stacks: FieldStacks) -> dict[str, int] | None:
     """``{timepoint: plane index}`` for the frames that are one plane of their member, ``None`` when none is
     (every frame a projection, or 2-D input). What a film of the field shows, for a reader that says which plane."""
-    _require_2d(stacks, "_plane_index_by_timepoint")
     found = {
         token: int(index) for token, index in zip(stacks.timepoints, stacks.plane_indices) if index is not None
     }
@@ -1581,7 +1446,6 @@ def track_field(
     centroids plus the drift. :class:`FieldSkipped` (no cell at all, or too dense to tile) and
     :class:`pipeline.track_tables.TrackingRefused` (a nucleus id that does not fit a node id) propagate.
     """
-    _require_2d(stacks, "track_field")
     n_frames = stacks.labels.shape[0]
     top = int(stacks.labels.max()) if stacks.labels.size else 0
     tt.check_ids_fit(top, tt.NODE_ID_BASE, fov=stacks.fov)
@@ -1672,7 +1536,7 @@ def z_provenance(z_spec, phase_plane: bool) -> dict:
 def z_spec_from_record(record: Mapping) -> tuple[object, bool]:
     """The :class:`pipeline.zstack.ZSpec` and the phase flag a record's ``provenance["z"]`` describes.
 
-    ``(None, False)`` for a record with no ``z`` (a well the launcher did not track) and for a run with no handling. The pair is what
+    ``(None, False)`` for a format-1 record (which has no ``z``) and for a run with no handling. The pair is what
     :func:`read_field_stacks` is given to read the frames as the step saw them, for a reader that shows them.
     """
     from pipeline.zstack import ZSpec
@@ -1787,6 +1651,11 @@ def track_well(
     frames = list_well_frames(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
+    if old_record is not None and old_record.get("format_version") != tt.RECORD_FORMAT_VERSION:
+        # Said, never silent: nothing in the record says what Z handling an earlier build read the frames under, so
+        # no field of it can be kept.
+        print(f"well {well}: its tracks are linked again once, because the tracking record's format changed "
+              f"(format {old_record.get('format_version')}, now {tt.RECORD_FORMAT_VERSION}).", file=sys.stderr)
     well_tps = list(frames.timepoints)
     fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
     listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}
@@ -2060,10 +1929,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", choices=DEVICES, default="auto")
     parser.add_argument("--tile_max_cells", type=_positive_int, default=tt.TILE_MAX_CELLS,
                         help="cells in one frame above which a field is tiled")
-    # The run's Z request, with the pipeline's own names and meanings. The tuple is ``pipeline.zstack.REDUCTIONS``
-    # plus ``EVERY_PLANE``, written out because importing that module here would import tifffile at module scope.
-    # ``volume`` reads each label stack whole and the raw planes at its planes (``read_field_stacks``).
-    parser.add_argument("--z_handling", choices=("max", "mean", "best_focus", "plane", "volume"), default=None,
+    # The run's Z request, with the pipeline's own names and meanings. The tuple is ``pipeline.zstack.REDUCTIONS``,
+    # written out because importing that module here would import tifffile at module scope. ``volume`` is not a
+    # choice: tracking a whole volume is not built.
+    parser.add_argument("--z_handling", choices=("max", "mean", "best_focus", "plane"), default=None,
                         help="the Z handling the run measured on: the raw nuclear frame is read the same way")
     parser.add_argument("--z_plane_index", type=int, default=None, help="the plane for --z_handling plane, from 0")
     parser.add_argument("--z_range_index", default=None, help="the planes considered, A:B inclusive, from 0")

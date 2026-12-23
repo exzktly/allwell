@@ -22,8 +22,6 @@ import numpy as np
 import pandas as pd
 import tifffile
 
-from pipeline.zstack import write_stack
-
 SCHEMA = "experiment:channel:well:fov:timepoint"
 SEP = "_"
 TOKEN = "DAPI"
@@ -75,23 +73,12 @@ def build_well(
     changed: dict[tuple[str, str], np.ndarray] | None = None,
     extra_raw: tuple[tuple[str, str], ...] = (),
     stack_planes: int = 1,
-    label_planes: int = 1,
-    label_extent: tuple[int, int] | None = None,
-    label_indices: tuple[int, ...] | None = None,
-    raw_indices: tuple[int, ...] | None = None,
 ) -> tuple[Path, Path]:
     """Write ``A01.zip`` and ``A01_out.zip`` into *folder*; *changed* replaces a label frame, *extra_raw* adds a
     nuclear image with no label image (a timepoint only the raw archive knows).
 
     With ``stack_planes`` above 1 each raw member is a stack of that many planes whose plane *k* is the frame a
-    single-plane well holds times ``k + 1``, so the last plane is the brightest.
-
-    With ``label_planes`` above 1 each label member is a stack of that many pages, as a whole-volume run writes it
-    (``write_stack``), holding the frame's discs on the pages ``label_extent`` names (first and last, inclusive; every
-    page by default) and nothing on the others. ``label_indices`` tags the stack with the acquisition index of each page
-    (``write_stack(plane_indices=)``); without it the stack carries no record of its planes. ``raw_indices`` does the same for
-    the raw stacks, which then stand for a dataset whose converter kept only those acquisition planes (its length is
-    ``stack_planes``)."""
+    single-plane well holds times ``k + 1``, so the last plane is the brightest."""
     changed = changed or {}
     folder.mkdir(parents=True, exist_ok=True)
     in_zip, out_zip = folder / f"{WELL}.zip", folder / f"{WELL}_out.zip"
@@ -100,23 +87,11 @@ def build_well(
             for tp in timepoints:
                 labels = changed.get((fov, tp), discs(fov, tp))
                 single = (labels > 0).astype(np.uint16) * 900 + 100
-                if stack_planes > 1 and raw_indices is not None:
-                    buffer = io.BytesIO()
-                    write_stack(buffer, np.stack([single * (k + 1) for k in range(stack_planes)]), z_step_um=None,
-                                plane_indices=raw_indices)
-                    raw.writestr(raw_member(fov, tp), buffer.getvalue())
-                elif stack_planes > 1:
+                if stack_planes > 1:
                     raw.writestr(raw_member(fov, tp), stack_tif(np.stack([single * (k + 1) for k in range(stack_planes)])))
                 else:
                     raw.writestr(raw_member(fov, tp), tif(single))
-                if label_planes > 1:
-                    first, last = label_extent or (0, label_planes - 1)
-                    pages = np.stack([labels if first <= k <= last else np.zeros_like(labels) for k in range(label_planes)])
-                    buffer = io.BytesIO()
-                    write_stack(buffer, pages, z_step_um=None, plane_indices=label_indices)
-                    out.writestr(label_member(fov, tp), buffer.getvalue())
-                else:
-                    out.writestr(label_member(fov, tp), tif(labels))
+                out.writestr(label_member(fov, tp), tif(labels))
         # what a real output archive holds beside the label images, none of which is a field's frame
         out.writestr("overview_labels.tif", tif(np.ones(SHAPE, dtype=np.uint16)))
         out.writestr(f"__MACOSX/._{label_member('1', 'T1')}", b"not a tiff")

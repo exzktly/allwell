@@ -1395,10 +1395,9 @@ corrected (`_tophat`) images are **stacks**: one page per plane the run measured
 input each page is (so a run over a range of planes, or every second plane, says so) and the spacing between its planes in
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
 red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
-the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is
-estimated for a whole-volume run from its stacks read whole: each sampled cell is a 3-D cell's mean over its voxels, the
-number its CSV holds, and the log line says the cells are counted per 3-D cell. Cell Gating's *Auto-threshold* button reads
-such a dataset the same way, so the two give the same default.
+the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is not
+estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
+*Auto-threshold* button says the same on such a dataset and estimates nothing.
 
 A whole-volume plate measured by an earlier build of this work wrote no image archive for its wells. A remote Resume or
 re-run sends such a well whole and it gains its masks. A local Resume (incremental) that finds the well's CSV keeps it as up
@@ -2052,7 +2051,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
-    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
+    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the
@@ -4256,8 +4255,6 @@ Two helpers sit beside the fraction-on section:
   background pixels, to derive sensible ON cutoffs for every channel at once.
   Cells are sampled from the masks as you have edited them in the track editor,
   so a deleted or redrawn cell counts as it now stands.
-  On a whole-volume dataset each cell is sampled once, as a 3-D cell: its mean over
-  every voxel of the measured planes, not its mean on one plane.
 - **Optimize ON cutoff…** — opens the optimizer in its own window (which you can
   leave open while you read the CDFs behind it). Pick two wells and a timepoint,
   and it applies the cutoff that best separates them, opening a validation graph
@@ -8579,8 +8576,10 @@ same once for the whole track. There is no Z control on the page: the track and 
 flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
-plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane, as its numbers were. On a **whole-volume run**, re-measuring reads every plane the run measured and gives the cell
+the run's own 3-D numbers (volume, Z centroid, Z extent, and the shape of its footprint), never a number from one plane;
+it refuses, and says so, when it is given a mask for a single plane only. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
+plane.
 
 #### The tracking files
 

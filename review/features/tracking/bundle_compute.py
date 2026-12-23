@@ -329,7 +329,7 @@ def write_bundle(
     )
     try:
         # The frames the step linked: under a Z handling it reduced each stack, and sending page 0 as the nuclear
-        # image would show the editor a frame the linker never saw. A record with no ``z`` reads as no handling.
+        # image would show the editor a frame the linker never saw. A format-1 record reads as no handling.
         z_spec, phase = tracking.z_spec_from_record(record)
         if z_spec is not None:                  # the record's indices are the acquisition's; a member that does not say which planes it holds is mapped by the dataset's list
             from pipeline.zstack_record import recorded_plane_kept

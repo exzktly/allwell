@@ -27,8 +27,8 @@ about from the source.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 
-from services.input_resolution_service import ZProbe
 from tests._remotes import add_remote
 
 
@@ -135,8 +135,8 @@ def test_focus_reaches_every_single_section(qapp, analyze_tab):
     analyze_tab._remote_cb.setCurrentIndex(analyze_tab._remote_cb.count() - 1)
     # Z stack is on screen only once the input scan has found stacks: hand the form the scan's answer for a plate of
     # five-plane stacks, as the scan does when the input field names one.
-    # The scan's own type, so a field the form starts reading is never missing from a hand-made stand-in.
-    analyze_tab._on_z_probe_changed(ZProbe(planes=5, sampled=1, mixed=False, z_step_um=None, z_import="kept"))
+    analyze_tab._on_z_probe_changed(SimpleNamespace(planes=5, has_stacks=True, planes_subset=False, planes_kept=None,
+                                                    z_import="kept", acquired_planes=None))
     reached = {}
     for nanowell in (True, False):
         analyze_tab._nanowell_cb.setChecked(nanowell)

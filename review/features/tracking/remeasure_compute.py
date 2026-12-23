@@ -77,10 +77,10 @@ class VolumeMeasure:
     indices: tuple[int, ...]
 
 
-def volume_measure(info: dict, record: dict | None, depth: int | None, indices) -> VolumeMeasure:
+def volume_measure(info: dict, record: dict | None, depth: int, indices) -> VolumeMeasure:
     """The run's :class:`VolumeMeasure`, derived as the run derived it: ``plan_volume`` over the sidecar's recorded
     ``execution_options`` (the run's whole ``vars(args)``, with the Z step and pixel size the run used already filled in) and
-    the input's acquisition *record*, at the plate's *depth* (``None``: the record's own held depth, as ``plan_volume`` falls back to)."""
+    the input's acquisition *record*, at the *depth* the stacks hold."""
     options = info.get("execution_options") if isinstance(info.get("execution_options"), dict) else {}
     return VolumeMeasure(plan_volume(SimpleNamespace(**options), record, depth=depth), tuple(int(i) for i in indices))
 
@@ -112,15 +112,6 @@ class QuantSettings:
     """Why the focus column cannot be produced (``""`` when it can, or when the run did not measure focus)."""
     volume: VolumeMeasure | None = None
     """Set by the reader for a whole-volume run: the frames are stacks and the measurement is the 3-D one."""
-
-
-def _is_volume_run(info: dict, options: dict) -> bool:
-    """Whether the run measured the whole volume: its ``z`` block says so, or failing that its recorded ``--z_handling``.
-
-    A volume run's focus is read from the cell labels (``centre_plane_focus``), never at seed nuclei, so the seeded-watershed
-    shortfall does not apply to it."""
-    block = info.get("z") if isinstance(info.get("z"), dict) else {}
-    return (block.get("handling") or options.get("z_handling")) == "volume"
 
 
 def settings_from_pipeline_info(info: dict | None) -> QuantSettings:
@@ -157,7 +148,7 @@ def settings_from_pipeline_info(info: dict | None) -> QuantSettings:
         measure_focus, focus_why = False, NO_FOCUS_RECORD
     else:
         measure_focus = not bool(options["no_focus_metric"])
-        if measure_focus and segmentation == SEEDED_WATERSHED and not _is_volume_run(info, options):
+        if measure_focus and segmentation == SEEDED_WATERSHED:
             measure_focus, focus_why = False, NO_FOCUS_SEEDS
     phase = str(options.get("phase_token") or info.get("phase_token") or "").strip().lower()
     return QuantSettings(
@@ -194,19 +185,6 @@ def refused(reason: str) -> RemeasureResult:
     return RemeasureResult(refusal=reason)
 
 
-def _correction_kwargs(settings: QuantSettings, nuclear_path: Path) -> dict[str, Any]:
-    """The arguments the run gave ``_correct_image_group`` (all but the frames and ``smfish_tokens``), as one dict that the
-    2-D and the whole-volume corrections both use. The plate-wide models are empty: a run that needed them is refused."""
-    return dict(
-        nuclear_path=nuclear_path, nuclear_token=settings.nuclear_token, fluor_tokens=list(settings.fluor_tokens),
-        tophat_nir=settings.tophat_nir, tophat_radius_nir=settings.tophat_radius_nir,
-        tophat_fluor=list(settings.tophat_fluor), tophat_radius_fluor=list(settings.tophat_radius_fluor),
-        fft_small_nir=settings.fft_small_nir, fft_small_fluor=list(settings.fft_small_fluor),
-        flatfield_mode=settings.flatfield_mode, flatfield_models={}, background_method=settings.background_method,
-        background_models={}, mesh_ratio=settings.mesh_ratio, mesh_sigma=settings.mesh_sigma,
-        schema=list(settings.schema), sep=settings.sep, phase_token=settings.phase_token)
-
-
 def correct_frames(nir_raw: np.ndarray, fluor_raws: list[np.ndarray], settings: QuantSettings,
                    nuclear_path: Path) -> tuple[np.ndarray, list[np.ndarray]]:
     """The run's own correction of one group's raw frames: ``(nir_corr, fluor_tophat)``.
@@ -215,18 +193,31 @@ def correct_frames(nir_raw: np.ndarray, fluor_raws: list[np.ndarray], settings: 
     does not use). The same function the pipeline calls, with the arguments it called it with.
     """
     _nir_raw, _fluor_raws, nir_corr, fluor_tophat, _fluor_corr = pm._correct_image_group(
-        nir_raw, list(fluor_raws), smfish_tokens=list(settings.smfish_tokens), **_correction_kwargs(settings, nuclear_path))
+        nir_raw, list(fluor_raws), nuclear_path=nuclear_path, nuclear_token=settings.nuclear_token,
+        fluor_tokens=list(settings.fluor_tokens), tophat_nir=settings.tophat_nir,
+        tophat_radius_nir=settings.tophat_radius_nir, tophat_fluor=list(settings.tophat_fluor),
+        tophat_radius_fluor=list(settings.tophat_radius_fluor), fft_small_nir=settings.fft_small_nir,
+        fft_small_fluor=list(settings.fft_small_fluor), flatfield_mode=settings.flatfield_mode,
+        flatfield_models={}, background_method=settings.background_method, background_models={},
+        smfish_tokens=list(settings.smfish_tokens), mesh_ratio=settings.mesh_ratio, mesh_sigma=settings.mesh_sigma,
+        schema=list(settings.schema), sep=settings.sep, phase_token=settings.phase_token,
+    )
     return nir_corr, fluor_tophat
 
 
 def correct_volume_frames(nir_stack: np.ndarray, fluor_stacks: list[np.ndarray], settings: QuantSettings,
                           nuclear_path: Path, plan: VolumePlan) -> tuple[np.ndarray, list[np.ndarray]]:
     """:func:`correct_frames` for a whole-volume run: ``(nir_corr, fluor_tophat)`` as ``ZYX`` stacks, by the run's own
-    ``correct_volume`` (the 2-D correction on each plane, one Gaussian flat-field per channel) with the arguments it was given
-    (a whole-volume run passes no smFISH tokens)."""
+    ``correct_volume`` (the 2-D correction on each plane, one Gaussian flat-field per channel) with the arguments it was given."""
     _raw, _fluor_raws, nir_corr, fluor_tophat, _corr = correct_volume(
-        pm._correct_image_group, nir_stack, list(fluor_stacks), plan=plan, smfish_tokens=(),
-        **_correction_kwargs(settings, nuclear_path))
+        pm._correct_image_group, nir_stack, list(fluor_stacks), plan=plan, nuclear_path=nuclear_path,
+        nuclear_token=settings.nuclear_token, fluor_tokens=list(settings.fluor_tokens), tophat_nir=settings.tophat_nir,
+        tophat_radius_nir=settings.tophat_radius_nir, tophat_fluor=list(settings.tophat_fluor),
+        tophat_radius_fluor=list(settings.tophat_radius_fluor), fft_small_nir=settings.fft_small_nir,
+        fft_small_fluor=list(settings.fft_small_fluor), flatfield_mode=settings.flatfield_mode, flatfield_models={},
+        background_method=settings.background_method, background_models={}, smfish_tokens=(),
+        mesh_ratio=settings.mesh_ratio, mesh_sigma=settings.mesh_sigma, schema=list(settings.schema), sep=settings.sep,
+        phase_token=settings.phase_token)
     return nir_corr, fluor_tophat
 
 

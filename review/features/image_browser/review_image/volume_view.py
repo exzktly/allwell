@@ -10,7 +10,6 @@ from collections import OrderedDict
 
 import numpy as np
 
-from review.core import idle_memory
 from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import cell_plane_span, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
@@ -51,20 +50,9 @@ _EDITED: OrderedDict[tuple, tuple[np.ndarray, tuple[int, ...]]] = OrderedDict()
 _EDITED_MAX = 4
 
 
-def clear_edited() -> int:
-    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them,
-    and the idle-memory release registers :func:`release_edited`); return the bytes they held."""
-    held = sum(int(stack.nbytes) for stack, _planes in _EDITED.values())
+def clear_edited() -> None:
+    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them)."""
     _EDITED.clear()
-    return held
-
-
-def release_edited(_ctx) -> int:
-    """The idle-memory release's hook (``review/core/idle_memory.py``): empty the kept stacks, return their bytes."""
-    return clear_edited()
-
-
-idle_memory.register_releaser("image browser: edited label stacks", release_edited)
 
 
 def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:

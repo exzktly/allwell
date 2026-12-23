@@ -115,11 +115,10 @@ def _values(plate, model, summary, params) -> list[dict]:
             continue            # a panel holds a slot for a well with no row at this timepoint
         values = np.asarray(swarm.values, dtype=float)
         row = {"group": swarm.group, "well": swarm.well, "timepoint_h": nd.hours_of(plate.data, name) if name else None,
-               "nanowells": int(said["n_used"]), "median": float(np.median(values)) if len(values) else None,
+               "nanowells": int(said["n_used"]), "well_value": said["median"],
+               "median": float(np.median(values)) if len(values) else None,
                "q1": said["q1"], "q3": said["q3"], "min": values.min() if len(values) else None,
                "max": values.max() if len(values) else None, "without_a_value": swarm.excluded}
-        if said["statistic"] == "mean":
-            row["mean"] = said["median"]        # the page's name for the well's one value, whichever it is
         if params.responding_above is not None:
             row["fraction_responding"] = said["fraction_responding"]
         rows.append(row)

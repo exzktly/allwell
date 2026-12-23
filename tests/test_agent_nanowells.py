@@ -111,6 +111,7 @@ def test_a_beeswarm_is_of_the_nanowells_the_base_rules_keep(ctx):
     for row in got["values"]:
         want = late(row["well"])
         q1, _m, q3 = statistics.quantiles(want, n=4, method="inclusive")
+        assert row["well_value"] == row["median"]
         assert (row["nanowells"], row["min"], row["median"], row["max"], row["q1"], row["q3"]) == (
             20, min(want), statistics.median(want), max(want), q1, q3)
     for group, asked in zip(got["groups"], GROUPS):
@@ -236,6 +237,21 @@ def test_a_scatter_gate_of_the_dataset_is_a_rule_by_its_name(ctx):
                                             "x0": 30.0, "x1": 99.0, "y0": 1.5, "y1": 2.5}]
     got = draw(ctx, groups=[GROUPS[0]], rules=conditions({"field": "gate", "op": "in", "values": ["Big"], "at": "any"}))
     assert [r["nanowells"] for r in got["values"]] == [3, 3, 3] and got["values"][0]["min"] == 44
+
+
+def test_a_gate_is_judged_on_the_counts_it_was_drawn_on_not_on_those_it_leaves(ctx):
+    """The gate leaves out every cell outside it, so on the counts that are left a nanowell of 14 cells has none, which is
+    inside a gate for few cells."""
+    from review.data.data_loading import get_rows
+
+    ctx.state.cell_gating.scatter_gates = [{"name": "Few", "x_col": "nw::n", "y_col": "nw::tp_order",
+                                            "x0": -0.5, "x1": 10.5, "y0": 1.5, "y1": 2.5}]
+    few = [q for q in KEPT if COUNTS["B01"]["t_d"][q] <= 10]
+    frame = get_rows(ctx, "B01")
+    frame["Gate_Pass"] = ((frame["timepoint"] != "t_d") | frame["nw_q"].isin(few)).astype(int)
+    got = draw(ctx, groups=[{"name": "a", "wells": ["B01"]}],
+               rules=conditions({"field": "gate", "op": "in", "values": ["Few"], "at": "latest"}))
+    assert got["values"][0]["nanowells"] == len(few) < 20 and got["values"][0]["max"] <= 10
 
 
 @pytest.mark.parametrize(("at", "kept"), [({"at": "latest"}, 17), ({"at_timepoint_h": 10}, 17), ({"at": "first"}, 20), ({}, 20),
@@ -472,6 +488,9 @@ def test_the_answer_is_the_pages_own(qtbot, plate, monkeypatch):
             unit.interpretation, *(None if v != v else v for v in (unit.primary.p, unit.q["exceedance"])),
             unit.primary.perm and unit.primary.perm.p, unit.thresholds["all"])
     assert got["treatments"][0]["relabeling"]["p"] and got["treatments"][1]["relabeling"]["p"] is None
+    # Beside a second treatment, three wells alone are no longer enough: 1 in 35 twice over is above 0.05.
+    assert got["treatments"][0]["could_be_detected"]["possible_if_only_this_group_responds"] is False
+    assert rare(ctx)["treatments"][0]["could_be_detected"]["possible_if_only_this_group_responds"] is True
 
 
 @pytest.mark.parametrize("treatments", [2, 5])

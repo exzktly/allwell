@@ -219,20 +219,16 @@ def _report(result) -> list[str]:
 
 # ── the pictures ─────────────────────────────────────────────────────────────
 def _pictures(fig, dpi: int) -> tuple[list[str], list[dict]]:
-    """The page as pictures short enough to be read, cut only between its parts: the verdicts with the test that decides
-    them first, and the supporting tests after."""
+    """The page as pictures short enough to be read, cut only between its parts (:func:`_segments`)."""
     from matplotlib.transforms import Bbox
 
     width, height = fig.get_size_inches()
     parts: list[list] = []           # [what it shows, top, bottom], inches from the page's top
-    before = ""
     for name, top, bottom in _segments(fig, height):
-        ends = before == _BLOCKS["exceedance"] != name
-        if not parts or ends or bottom - parts[-1][1] > _PART_IN:
+        if not parts or bottom - parts[-1][1] > _PART_IN:
             parts.append([[], top, bottom])
         parts[-1][0].append(name)
         parts[-1][2] = bottom
-        before = name
     pictures, shows = [], []
     for i, (names, top, bottom) in enumerate(parts):
         buf = io.BytesIO()

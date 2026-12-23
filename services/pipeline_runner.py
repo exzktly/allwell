@@ -954,7 +954,7 @@ class RunEventQueue(queue.Queue):
 
     def __init__(self, maxsize: int = 0) -> None:
         super().__init__(maxsize)
-        self._on_error: Callable[[], None] | None = None
+        self._on_error: Callable[[str], None] | None = None
 
     def put(self, item, block: bool = True, timeout: float | None = None) -> None:
         # Before the put, not after: the snapshot has to be of the flags as
@@ -962,7 +962,7 @@ class RunEventQueue(queue.Queue):
         # blocks for as long as the GUI takes to drain it.
         if (isinstance(item, tuple) and item and item[0] == "error"
                 and self._on_error is not None):
-            self._on_error()
+            self._on_error(str(item[1]) if len(item) > 1 else "")
         super().put(item, block, timeout)
 
 
@@ -1161,6 +1161,7 @@ class PipelineRunner:
         # flag set at the moment of failure is the only answer available there
         # — and it is the same discipline the two snapshots above already use.
         self._had_error = False
+        self._error_message = ""
         # The ``RunSpec.to_json()`` payload for the run in flight, recorded
         # into the journal so a run that dies can be offered back with the
         # settings it had. ``None`` for a caller that supplies none.
@@ -1448,6 +1449,7 @@ class PipelineRunner:
         self._error_was_stopped = False
         self._error_was_suspended = False
         self._had_error = False
+        self._error_message = ""
         # Cleared per run rather than at ``close_run``: a setup-phase failure
         # returns before the journal is ever opened, and a stale directory
         # from the previous run would then be closed in this run's name.
@@ -1791,15 +1793,18 @@ class PipelineRunner:
         """
         return self._error_was_stopped, self._error_was_suspended
 
-    def _latch_error_state(self) -> None:
+    def _latch_error_state(self, message: str = "") -> None:
         """Record that this run failed, and how things stood when it did.
 
         Called by :class:`RunEventQueue` for every ``("error", …)`` event put on
         the queue, whoever puts it — so a failure reported by the input resolver
         (which is handed ``log_q`` directly) is bookkept exactly like one the
         runner raises itself. Idempotent by construction: a second failure
-        re-snapshots flags that only ever move from unset to set.
+        re-snapshots flags that only ever move from unset to set. The first
+        failure's *message* is kept for the run journal: what follows it is
+        usually its consequence.
         """
+        self._error_message = self._error_message or message.strip()
         self._error_was_stopped = self._stop_requested.is_set()
         self._error_was_suspended = self._suspend_requested.is_set()
         self._had_error = True
@@ -2264,7 +2269,9 @@ class PipelineRunner:
             # failed cannot close the record still standing from the run
             # before it — which the index is holding open precisely so that
             # run can be offered for resume.
-            run_journal.close_run(output_dir, outcome=self._journal_outcome(),
+            outcome = self._journal_outcome()
+            run_journal.close_run(output_dir, outcome=outcome,
+                                  message=self._error_message if outcome == "error" else "",
                                   run_token=self._journal_token)
         except OSError:
             swallowed(f"could not close the run journal in {output_dir}")

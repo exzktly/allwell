@@ -7,12 +7,32 @@ good output). One helper for the Bar and Line tabs, so they cannot word it diffe
 
 from __future__ import annotations
 
+import math
+
 from widgets.plot_card import follows_theme
 from ui import theme
 
 #: The panels' replacement text. Named so tests and both tabs share it.
 ON_CUT_NOT_SET_NOTE = ("ON threshold not set — every cell counts as above it.\n"
                        "Set one in the band or in Cell Gating.")
+
+
+def cut_applies(ctx, val_col: str, *, channel: str | None = None) -> bool:
+    """Whether an ON cutoff chooses which cells *val_col*'s mean is taken over, so a title may say "above threshold".
+
+    False where every included cell is in the ON population: a shape or a nanowell metric has no cutoff, a spot count
+    starts at one below any tally, and a channel whose cutoff nobody set may start at one that cuts nothing
+    (``on_cut_not_set``). A thresholding gate chooses the cells whatever the column."""
+    from review.core.channel_state_controller import on_cut_not_set, on_cutoff_for_column
+    from review.domain.metric_registry import CUTOFF_INTENSITY, cutoff_kind_for_column
+    from review.domain.stats_compute import _thresh_on_col
+
+    if _thresh_on_col(ctx) is not None:
+        return True
+    cutoff = on_cutoff_for_column(ctx, val_col, channel=channel)
+    if cutoff_kind_for_column(val_col) != CUTOFF_INTENSITY:
+        return cutoff >= 0
+    return math.isfinite(cutoff) and not on_cut_not_set(ctx, val_col, channel=channel)
 
 
 def blank_for_unset_cut(*axes) -> None:

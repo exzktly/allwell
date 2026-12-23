@@ -22,6 +22,7 @@ from . import _agent_data as nd
 from . import controller as nwc
 from . import rare_donor_compute as donors
 from . import rare_export_compute as rx
+from ._agent_keep import keep_figure
 from ._rare_render import needed_height
 from .distribution_compute import metric_column
 from .rare_data_compute import exclusion_counts
@@ -36,7 +37,7 @@ NO_DONOR = "none"
 
 
 def rare_responders(ctx, params: NanowellTest) -> dict:
-    """The test *params* asks for as ``png``, ``more_png`` and ``drawn``, or :class:`Refused`."""
+    """The test *params* asks for as ``png``, ``more_png``, ``drawn`` and ``figure_id``, or :class:`Refused`."""
     _need_control(params)
     plate = nd.read_plate(ctx, params)
     channel, timepoint = nd.check_metric(plate, params)
@@ -59,7 +60,8 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
     }
     if not plate.base.is_active():
         drawn["warnings"].insert(0, nd.LIFTED)
-    return jsonable({"png": pictures[0], "more_png": pictures[1:], "drawn": drawn})
+    return jsonable({"png": pictures[0], "more_png": pictures[1:], "drawn": drawn,
+                     "figure_id": keep_figure(ctx, fig, drawn)})
 
 
 def _need_control(params: NanowellTest) -> None:

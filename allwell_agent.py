@@ -19,14 +19,16 @@ reply. Standard input is kept the same way, so a program the app starts cannot s
 **The dataset is changed only by the requests that say so.** A write suspension over it
 (``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
 every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``, ``save_plot`` and
-``remove_saved_plot`` each let their own block of one file through it (``review/persistence/checked_update.py``).
+``remove_saved_plot`` each let their own block of one file through it (``review/persistence/checked_update.py``), and are
+refused while a window on this computer has the dataset open (``agent/open_windows.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
 files or analysing a plate is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.
 
 **The person's running app is not disturbed.** The worker keeps its own state folder inside the app's
 (:func:`use_own_state_folder`): sharing it would truncate the boot log of a window that is open, and would put every
-dataset an agent looks at into the person's recent list.
+dataset an agent looks at into the person's recent list. Only the windows' records of what they have open are read there
+(``core/open_datasets.py``); the worker records nothing itself.
 
 **No dialog can hold it up.** Offscreen, a message box waits for a click that never comes. Every call that would open one
 raises :class:`DialogRefused` instead, carrying what the dialog says, so opening the wrong folder answers in the app's
@@ -79,12 +81,15 @@ def use_own_state_folder() -> None:
     """Keep this process's logs, settings and caches in a folder of its own, starting from the person's settings."""
     import shutil
 
+    from core.open_datasets import RECORDS_DIR_ENV, records_dir
     from services.remote_config import CONFIG_ENV, default_config_path
     from util.aw_safe import swallow
     from util.state_dir import DESKTOP_ENV, SETTINGS_NAME, STATE_DIR_ENV, gui_state_dir
 
     # The person's connections stay where they saved them, whatever folder this process then calls its own.
     os.environ[CONFIG_ENV] = str(default_config_path())
+    # So do the records of the windows that are open, which this process reads and never adds to.
+    os.environ[RECORDS_DIR_ENV] = str(records_dir())
     shared = gui_state_dir()
     own = shared / STATE_SUBDIR
     own.mkdir(parents=True, exist_ok=True)
@@ -240,6 +245,24 @@ def _refuse(message: str) -> None:
     raise Refused(message)
 
 
+def _validate_dataset(_worker: Worker, params) -> dict:
+    from datasets.validate.agent_validate import validate
+
+    return validate(params)
+
+
+def _run_errors(_worker: Worker, params) -> dict:
+    from agent.run_errors import run_errors
+
+    return run_errors(params)
+
+
+def _inspect_input(_worker: Worker, params) -> dict:
+    from analyze.agent_inspect import inspect_input
+
+    return inspect_input(params)
+
+
 def _plan_conversion(_worker: Worker, params) -> dict:
     from datasets.czi_import.agent_conversion import plan
 
@@ -295,6 +318,9 @@ def _stop_job(_worker: Worker, params) -> dict:
 METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
     "describe_dataset": "agent.describe",
+    "validate_dataset": _validate_dataset,
+    "run_errors": _run_errors,
+    "inspect_input": _inspect_input,
     "draw_plot": "agent.draw_plot",
     "list_settings": "agent.list_settings",
     "compare_groups": "agent.compare_groups",
@@ -310,6 +336,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "job_status": _job_status,
     "stop_job": _stop_job,
     "read_plate_map": "agent.read_plate_map",
+    "export_report": "agent.export_report",
     "save_groups": "agent.save_groups",
     "save_plot": "agent.save_plot",
     "remove_saved_plot": "agent.remove_saved_plot",

@@ -22,15 +22,17 @@ from review.data.metric_labels import (
 def test_titles_are_generic_above_threshold_for_every_metric(metric_key):
     # smFISH counts must read the same as intensities — no "thresholds
     # ignored" / "detected spots" wording anymore.
-    assert threshold_qualifier(metric_key) == " (above threshold)"
     assert fraction_title(metric_key) == "Fraction of cells above threshold"
     assert events_total_title(metric_key) == "Events above threshold (N)"
     assert events_per_fov_title(metric_key, "SD") == "Mean events above threshold per FOV ± SD"
 
 
+def test_the_qualifier_is_there_only_when_a_cutoff_applies():
+    assert (threshold_qualifier(True), threshold_qualifier(False)) == (" (above threshold)", "")
+
+
 def test_smfish_titles_no_longer_claim_thresholds_ignored():
     for text in (
-        threshold_qualifier("smfish_count"),
         fraction_title("smfish_count"),
         events_total_title("smfish_count"),
         events_per_fov_title("smfish_count", "SEM"),

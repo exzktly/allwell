@@ -366,6 +366,21 @@ class ReadPlateMap:
 
 
 @dataclass(frozen=True)
+class ExportReport:
+    """Saved plots written to one PDF at *destination*. ``plots`` holds ids ``describe_dataset`` lists; empty means all.
+
+    ``approved`` is the MCP server's word that the person said yes to writing over the earlier report that is there.
+    A request to ``replace`` without it writes nothing, and answers with what would be replaced. No tool offers it.
+    """
+
+    destination: str
+    plots: list[str] = field(default_factory=list)
+    title: str = ""
+    replace: bool = False
+    approved: bool = False
+
+
+@dataclass(frozen=True)
 class PlateMapValue:
     """One value and its wells. *label* is without the variable's unit; *number* is null for a name, such as DMSO."""
 
@@ -467,6 +482,7 @@ METHODS: dict[str, type] = {
     "job_status": JobStatus,
     "stop_job": StopJob,
     "read_plate_map": ReadPlateMap,
+    "export_report": ExportReport,
     "save_groups": SaveGroups,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
@@ -477,7 +493,7 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
-                                    "test_nanowells", "read_plate_map", "save_groups", "save_plot",
+                                    "test_nanowells", "read_plate_map", "export_report", "save_groups", "save_plot",
                                     "remove_saved_plot"})
 
 

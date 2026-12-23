@@ -501,6 +501,24 @@ def test_a_stopped_conversion_is_finished_and_not_done_again(tmp_path, monkeypat
         _plan(source, dest, timepoint_stride=2)
 
 
+def test_a_window_with_the_destination_open_is_told_and_does_not_stop_it(tmp_path):
+    from agent import open_windows
+    from core.open_datasets import WindowRecord
+
+    source, dest, window = _source(tmp_path), tmp_path / "o", WindowRecord()
+    _run(tmp_path, source, dest, well_subset=["B02"])
+    window.holds(source)
+    planned = _plan(source, dest)
+    assert open_windows.WRITES not in planned["warnings"]
+    for folder in (dest / "out", dest):
+        window.holds(folder)
+        shown = C.start(_request(source, dest, planned["plan_id"], approved=False))
+        assert open_windows.WRITES in shown["warnings"] and shown["plan_id"] == planned["plan_id"]
+        assert [t for t in shown["warnings"] if t != open_windows.WRITES] == planned["warnings"]
+    assert sorted(_run(tmp_path, source, dest)["wells"]) == ["A01", "A10", "B02", "C03"]
+    window.close()
+
+
 def test_wells_converted_before_are_named_as_replaced_and_are_part_of_what_is_approved(tmp_path, begun):
     source, dest = _source(tmp_path), tmp_path / "o"
     both = {"well_subset": ["A01", "B02"]}

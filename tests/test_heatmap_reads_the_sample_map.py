@@ -183,7 +183,8 @@ def drawn(monkeypatch):
                 # colour-scale cache — reached even with the cell value stubbed.
                 cell_gating=types.SimpleNamespace(
                     use_scatter_thresh=False, use_scatter_gates=False,
-                    scatter_gates=[], thresh_choices=None, selected_gate=None),
+                    scatter_gates=[], thresh_choices=None, selected_gate=None,
+                    thresh_frac_on={"gfp": 5.0}),
                 heatmap=types.SimpleNamespace(
                     tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=False,

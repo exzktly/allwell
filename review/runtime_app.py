@@ -170,6 +170,7 @@ from review.core.tab_controller import on_central_pane_changed, build_centre_shi
 from review.core.ui_helpers import apply_theme, mute_color, norm_timepoint, toast, show_progress, step_progress, toggle_log
 from review.core.centre_view import drain_pending_centre_builders
 from review.core.plot_toggles import toggle_sem, toggle_fov_replicates, refresh_fov_btn_state
+from core.open_datasets import WindowRecord
 from core.worker_bridge import stop_runtime_callable, stop_runtime_workers
 
 
@@ -801,6 +802,7 @@ def main() -> None:
     win = QMainWindow()
     win.setWindowTitle("Well Viewer")
     app = ReviewApp(data_path=args.data_dir)
+    app._app_state.dataset.window_record = WindowRecord()
     win.setCentralWidget(app)
     win.resize(1400, 900)
     win.show()

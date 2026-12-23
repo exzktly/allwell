@@ -527,7 +527,8 @@ class BarBatchExportPanel(BatchExportPanel):
                             left=0.13, right=0.97)
         fig.suptitle(f"{grp.name}  \u2014  {tp_title}",
                      fontsize=theme.PlotType.emph, fontweight="bold", color=theme.CPub.text, y=0.97)
-        _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
+        _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
+        _ch = _ch_key.upper()
         from review.data.metric_labels import (
             METRIC_KEY_TO_LABEL as _MLB,
             threshold_qualifier, fraction_title,
@@ -535,7 +536,9 @@ class BarBatchExportPanel(BatchExportPanel):
         )
         _metric_key = self._selected_export_metric_key("_bar_channel_cb")
         _metric_label = _MLB.get(_metric_key, "Mean Intensity")
-        _thr_q = threshold_qualifier(_metric_key)
+        from review.core.threshold_note import cut_applies
+        _thr_q = threshold_qualifier(cut_applies(
+            self._ctx, self._export_val_col_for("_bar_channel_cb"), channel=self._resolved_channel_key(_ch_key)))
         # The plain token, and the controls the *exported* figure used. Passing
         # the reference itself printed its dataclass repr into the title; its
         # sibling in ``base_panel`` was converted and this one was not.

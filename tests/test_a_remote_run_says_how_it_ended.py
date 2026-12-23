@@ -394,3 +394,31 @@ def test_stop_while_queued_cancels_the_job_and_says_stopped(qtbot, tmp_path, mon
     assert tab._dashboard.headline_text() == "Cancelled — stopped"
     assert not any("already finished" in t for t in texts), texts
     assert _outcome(out) == "stopped"
+
+
+def test_the_journal_keeps_what_the_failure_said(tmp_path, monkeypatch, host):
+    """A run that fails before any well does leaves no error record, so the journal is the only place that can say why."""
+    from services.run_journal import read_journal
+
+    _r, out = _runner(tmp_path, monkeypatch, lines=[DONE, TIMELIMIT, SUSPEND], rc=0)
+    message = read_journal(out).message
+    assert message.startswith("Remote pipeline was terminated: the scheduler ended job 4242 at its time limit. ")
+    assert "resume from the Analyze banner" in message, "with what to do about it"
+
+
+def test_the_first_failure_is_the_one_kept_and_a_stop_keeps_none(tmp_path, monkeypatch):
+    from services import run_journal
+    from services.pipeline_runner import PipelineRunner
+
+    monkeypatch.setattr(run_journal, "index_path", lambda: tmp_path / "index.json")
+    for stopped, kept in ((False, "the cause"), (True, "")):
+        out = tmp_path / f"out{stopped}"
+        out.mkdir()
+        r = PipelineRunner()
+        r._open_journal(tmp_path / "in", out, [], {})
+        r.log_q.put(("error", "the cause\n"))
+        r.log_q.put(("error", "what followed\n"))
+        if stopped:
+            r._stop_requested.set()
+        r._close_journal()
+        assert run_journal.read_journal(out).message == kept

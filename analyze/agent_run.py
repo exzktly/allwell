@@ -31,9 +31,10 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent import jobs, plans
+from agent import jobs, open_windows, plans
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, StartRun, need, read_params
+from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
 from analyze.agent_run_settings import SAID, Dataset, Settled, by_origin, settle
 from analyze.nanowell_hook import nanowell_modules
 from analyze.run_spec import _earlier_run_still_alive
@@ -47,7 +48,7 @@ from services.remote_config import RemoteHost, launcher_time_seconds, load_remot
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
-from util.acquisition_record import AcquisitionRecordError, read_record_file, recorded_pixel_size_um
+from util.acquisition_record import AcquisitionRecordError
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.well_token import canonical_well_label
 from util.zip_append import pending_refusal
@@ -229,20 +230,14 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         raise Refused(str(exc)) from exc
     fields: dict[str, set[str]] = {well: set() for well in input_well_containers(input_dir)}
     timepoints: set[str] = set()
-    keys = names.schema.split(":")
-    for stem in names.stems:
-        parts = stem.split(names.separator)
-        if len(parts) != len(keys):
-            continue
-        named = dict(zip(keys, parts))
-        well = canonical_well_label(named.get("well", ""))
-        if well in fields:
-            fields[well].add(named.get("fov", ""))
-        if named.get("timepoint"):
-            timepoints.add(named["timepoint"])
-    probe, nanowells = probe_z_stacks(input_dir), nanowell_modules()
+    for image in filter(None, (image_of(stem, names) for stem in names.stems)):
+        if image.well in fields:
+            fields[image.well].add(image.field or "")
+        if image.timepoint:
+            timepoints.add(image.timepoint)
+    probe = probe_z_stacks(input_dir)
     try:
-        pixel = recorded_pixel_size_um(read_record_file(input_dir / "acquisition.json"))
+        pixel = pixel_size_um(input_dir)
     except (AcquisitionRecordError, OSError) as exc:
         raise Refused(f"The acquisition record in {input_dir} cannot be read: {exc}") from exc
     return input_dir, output_dir, Dataset(
@@ -250,8 +245,7 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         wells={well: len(fields[well]) for well in sorted(fields, key=_well_order)},
         timepoints=sorted(timepoints, key=natural_key), z_planes=probe.planes if probe.has_stacks else 1,
         pixel_size_um=pixel,
-        tiles_need_describing=nanowells is not None and nanowells[1].tiles_need_describing(str(folder)),
-        shortfall=names.shortfall)
+        tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall)
 
 
 def _followed(job_id: str) -> tuple[Path, dict | None]:
@@ -299,7 +293,7 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
     host, where = _where(request.run_on)
     settled = settle(request.settings, data, str(folder))
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
-                     after_job=request.after_job, waiting=makes is not None, warnings=list(settled.warnings))
+                     after_job=request.after_job, waiting=makes is not None, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
     if input_dir.is_dir():
         worked.files = _keep_off_the_raw_images(input_dir, output_dir)
     alive = _earlier_run_still_alive(worked.spec) if not worked.waiting else None

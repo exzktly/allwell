@@ -331,6 +331,9 @@ class StackSource:
     def __init__(self, tif: tifffile.TiffFile, name: object) -> None:
         self._tif = tif
         self.name = name
+        if not tif.series:
+            # What tifffile raises for a file it cannot begin to read; one it can begin and finds empty gave an IndexError.
+            raise tifffile.TiffFileError("This TIFF file holds no image: it is damaged, or was not copied whole.")
         series = tif.series[0]
         self._series = series
         self.axes: str = series.axes

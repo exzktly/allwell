@@ -49,6 +49,7 @@ _boot_diag.boot("PySide6 imported OK")
 from ui import help_topics
 from ui import theme as theme_v2
 from core.log_view import append_entry, entries_text, log_formatter
+from core.open_datasets import WindowRecord
 from core.panes import pane_index
 from core import gui_busy as _gui_busy
 from core import user_activity as _user_activity
@@ -510,6 +511,7 @@ class AllWellApp(QMainWindow):
         rl.addWidget(self._central_host, 1)
 
         self._review = ReviewApp(parent=None)
+        self._review._app_state.dataset.window_record = WindowRecord()
         ch_layout.addWidget(self._review, 1)
         # Back-compat for code paths that read self._nb (legacy after the
         # outer-stack retirement) — point it at ReviewApp's central
@@ -2354,6 +2356,8 @@ class AllWellApp(QMainWindow):
                 teardown_review_pane(self._review)
             except Exception:
                 swallowed()
+            # Last: until all of the above has stopped, this window may still write in the dataset.
+            self._review._app_state.dataset.window_record.close()
         super().closeEvent(event)
 
 def _analyze_run_busy(analyze) -> bool:

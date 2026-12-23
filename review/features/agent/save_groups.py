@@ -19,6 +19,7 @@ import copy
 from collections import Counter
 from dataclasses import dataclass, replace
 
+from agent import open_windows
 from agent.protocol import Refused, SavedDefinitions, SaveGroups, jsonable
 from domain.selections_format import block_is_v2, make_selection, validate_repair
 from review.domain import sample_variables as sv
@@ -31,9 +32,6 @@ from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace
 GROUPS_BLOCK, VARIABLES_BLOCK = "sample_definitions", variables_io.BLOCK_KEY
 #: What the groups' block holds besides the groups; a block that is left with none of it has nothing in it.
 _SHARED = ("well_labels", "notes", "plot_groups")
-
-OTHER_WINDOW = ("An All-Well window that has this dataset open shows these changes only once the dataset is opened again, "
-                "and the next change to groups or variables made in it writes its own over them.")
 
 
 @dataclass
@@ -62,6 +60,7 @@ def save_groups(ctx, params: SaveGroups) -> dict:
             sv.to_block(edit.variables))
         if edit.variables == sv.from_block(before.variables):
             after = replace(after, variables=before.variables)
+    open_windows.refuse_if_open(ctx.state.dataset.data_dir)
     try:
         replace_blocks(ctx, path, {GROUPS_BLOCK: _groups_block(read[GROUPS_BLOCK], after),
                                    VARIABLES_BLOCK: ABSENT if after.variables is None else after.variables}, read)
@@ -75,7 +74,7 @@ def save_groups(ctx, params: SaveGroups) -> dict:
         "saved_to": str(path), "before": before, "after": after, "changes": _changes(before, after),
         "wells_only_in_map": edit.not_in_dataset if edit else [],
         "groups_left_out_as_empty": edit.empty if edit else [],
-        "still_named_elsewhere": _named_elsewhere(ctx, before, after), "note": OTHER_WINDOW})
+        "still_named_elsewhere": _named_elsewhere(ctx, before, after), "note": open_windows.SAVED})
 
 
 # ── the file ───────────────────────────────────────────────────────────────
@@ -130,8 +129,9 @@ def _reload(ctx) -> None:
     sel = ctx.state.selection
     sel.selections, sel.current_selection_id, sel.plot_groups = [], None, []
     groups_io.load_from_pipeline_info(ctx)
-    line_order.load_from_data_dir(ctx)
+    # The variables first: the saved order names their values.
     variables_io.load_from_data_dir(ctx)
+    line_order.load_from_data_dir(ctx)
     invalidate_stats_cache(ctx)
 
 

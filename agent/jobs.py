@@ -176,6 +176,11 @@ def _writing_near(folder: Path, besides: set) -> str | None:
     return None
 
 
+def writing_in(folder: Path) -> str | None:
+    """The job that is writing in *folder* now, if one is."""
+    return _writing_near(folder, set())
+
+
 def _forget_old() -> None:
     ended = [job_id for job_id in _all() if state(job_id) not in LIVE]
     for job_id in ended[KEEP:]:

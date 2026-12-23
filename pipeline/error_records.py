@@ -196,6 +196,9 @@ class ErrorRecord:
     exception_type: str
     remedy: str
     mtime: float
+    #: The ``Written:`` header, UTC: when the record was made, by the clock of the computer that made it. Unlike the
+    #: file's own time it survives every way of copying a folder. Empty in a record written before the header existed.
+    written: str = ""
 
     @property
     def needs_force(self) -> bool:
@@ -230,7 +233,14 @@ def read_record(path: Path) -> ErrorRecord | None:
         remedy = REMEDY_FORCE
     return ErrorRecord(
         path=path, well=well, run=fields.get("run", ""), fov_group=fields.get("fov-group", ""),
-        exception_type=fields.get("exception type", ""), remedy=remedy, mtime=mtime)
+        exception_type=fields.get("exception type", ""), remedy=remedy, mtime=mtime,
+        written=fields.get("written", ""))
+
+
+def record_text(record: ErrorRecord) -> str:
+    """What *record* holds under its header: a traceback, or a note's own words. Raises ``OSError``."""
+    head, blank, text = record.path.read_text(encoding="utf-8", errors="replace").partition("\n\n")
+    return text if blank else head
 
 
 def standing_records(output_dir: Path | str) -> list[ErrorRecord]:

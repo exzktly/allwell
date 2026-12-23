@@ -16,13 +16,13 @@ as its code. Section 4 specifies each row under the same id.
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
-| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | doing | |
+| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | done | |
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
 | AG4 | Draw the six plots, answering with what was drawn | AG0 | done | `tests/test_agent_draw_params.py`, `test_agent_draw_plot_app.py` (slow); a starting cutoff is the app's, not the dataset's (`_cutoffs.py`), and AG5 takes the same rule at its merge |
 | AG5 | Compare groups with a named test | AG0 | done | `tests/test_agent_compare.py`, `test_agent_compare_app.py` (slow) |
-| AG6 | Show a field's image with its cell outlines | AG0 | todo | |
-| AG7 | A dataset open in the app at the same time | AG1 | doing | |
-| AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
+| AG6 | Show a field's image with its cell outlines | AG0 | doing | |
+| AG7 | A dataset open in the app at the same time | AG1 | done | |
+| AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | doing | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
 | AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7 for a dataset open in the app | done | ruling R6; `tests/test_agent_save_groups.py`, `test_agent_save_plot_app.py`, `test_agent_saves_app.py` (slow); 113 mutations, one survivor (a clash of random ids). A window open on the same dataset is not yet detected: AG7 |
@@ -32,16 +32,21 @@ as its code. Section 4 specifies each row under the same id.
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG12) |
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | done | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | done | target workflow, step 4; the app has no plate map file reader |
-| AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | doing | target workflow, step 6; `saved_plots.report_pdf` |
-| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |
-| AG21 | Defects of the app's own figures that an agent's report would carry | none | doing | the first is fixed in AG11's branch, the second goes with AG19: a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
-| AG22 | Saved plot settings that name a member by its old label | AG18 | doing | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
-| AG23 | Defects of the Rare responders figure | AG19 | todo | found by AG14: treatments in alphabetical order ("1 uM, 10 nM, 100 nM") rather than the order given; "not detected" said for too few wells to detect anything; the Higher Criticism title wraps and squeezes its plot; the last line points to "Details", which a report does not have |
-| AG24 | Defects of saved plots and Cell Gating found by AG11 | AG19 | todo | pooling, Observations and the nanowell metric are missing from a person's saved plots outside Bar Plots, so the current setting leaks into the replay; Cell Gating's text fields keep old cutoffs after a restore without any, and committing one writes them back; line order and the fold-change control do not follow an agent's group rename |
+| AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | done | target workflow, step 6; `saved_plots.report_pdf` |
+| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | doing | section 6; a first pass by script reached the PDF |
+| AG21 | Defects of the app's own figures that an agent's report would carry | none | done | the first is fixed in AG11's branch, the second goes with AG19: a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
+| AG22 | Saved plot settings that name a member by its old label | AG18 | done | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
+| AG23 | Defects of the Rare responders figure | AG19 | todo | found by AG14: treatments in alphabetical order ("1 uM, 10 nM, 100 nM") rather than the order given; "not detected" said for too few wells to detect anything; the Higher Criticism title wraps and squeezes its plot; the last line points to "Details", which a report does not have; the page's own saved beeswarm has its "At 24h" heading in near-white on white, and an agent's says "At t_d · 10 h" |
+| AG24 | Defects of saved plots and Cell Gating found by AG11 | AG19 | todo | pooling, Observations and the nanowell metric are missing from a person's saved plots outside Bar Plots, so the current setting leaks into the replay; Cell Gating's text fields keep old cutoffs after a restore without any, and committing one writes them back; line order and the fold-change control do not follow an agent's group rename; the figures of the Scatter tab and of the Nanowells page ignore Interval and Offset (whether they should follow them is the user's to say); a tall figure is tiny on its one PowerPoint slide |
 | AG25 | Every setting of the app: the shared mechanism, and the six plots with their appearance | AG4, AG19 | doing | ruling R8 |
 | AG26 | Every setting of the Nanowells page | AG25, AG14 | todo | ruling R8; Moving average (with centered), baseline window, Fixed cohort, violin smoothing, histogram bins, excluded wells and the Statistics view's other tests are the ones known to be missing |
 | AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
+| AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | todo | ruling R9 |
+| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | todo | ruling R9 |
+| AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
+| AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
+| AG33 | Two things AG7 found by reading and did not reproduce: the standalone viewer (`review/runtime_app.py::main`) flushes no pending save when it closes; a test in `test_agent_worker.py` leaves `ALLWELL_REMOTES` set for the tests after it | AG7 | todo | reproduce each first |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured
@@ -76,6 +81,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R6 | May an agent edit the person's own groups? | Yes, and add its own. Ruled by the user. |
 | R7 | Which nanowells does an agent draw and test by default? | Rings at distance 21 or less from the central nanowell, and more than 5 starting cells at the selected first timepoint. As the page's Subset: match all, `ring` ≤ 21 and `n0` ≥ 6 (counts are whole), with that timepoint as the Baseline. Ruled by the user. These are the base rules, and other rules are added to them: a nanowell must pass both, and the rules of a request or of the dataset's active subset never replace them. Ruled by the user. They are also the app's own default, on the Nanowells page and wherever its Subset is used (AG15). Ruled by the user. **The assistant's reading, not ruled:** a dataset whose page settings were already saved keeps them, so no figure already made changes; and the agent lifts the base rules only when the person asks for that outright, which the answer then says. |
 | R8 | Which of the app's settings may an agent adjust? | Every parameter available in the app itself. Ruled by the user, asked about Moving average and Fixed cohort and answered for all. A control left out is therefore a defect unless it holds no parameter (a zoom, a splitter, a page's scroll). It includes gates and cutoffs, which stay each dataset's own (R3). R4 still holds: raw input is never written, and replacing results is approved by the person. |
+| R9 | Which of the Datasets tools may an agent run? | All of them, not only Convert CZI. Ruled by the user. R4 binds each: raw input is never written over, and what replaces results is approved. Whether a tool's in-place mode, which rewrites the raw images' own archives, may be used at all is a question put to the user; until it is answered an agent is offered only the forms that write a new dataset. |
 
 ## 4. Specification
 
@@ -298,6 +304,21 @@ may set is derived from those, never from a second list written by hand.
   control changes it: compare with the app, not with the request.
 - Settings that are not control specs (the Subset editor, a gate drawn by hand, the arrangement of replicate sets) are
   enumerated by reading each page, and each has a request that covers it.
+
+### AG29 to AG31. The other Datasets tools
+
+Each tool gets the two steps of AG16: a plan that writes nothing, says what would be read, made, kept and replaced, asks
+what only the person knows and gives a `plan_id`; and a start the person approves on a form, which refuses when anything
+planned has changed. The work is a job (`agent/jobs.py`), done by the tool's own Qt-free `*_compute.py` and `apply.py`,
+with nothing copied from them. One pair of requests taking the tool's name and its settings (AG25's mechanism) is
+preferred to a pair per tool, so that a tool added to the app needs a line and not a new pair.
+
+- The guard: every tool of the Datasets pane, taken from the pane's own registry, is offered or exempt with a reason.
+- Sources are hashed before and after in a test for each tool, and a destination that is, holds or lies inside a source is
+  refused.
+- A result links onward as a conversion does: a run, or another of these tools, can wait for it.
+- Recipes and Watch folder start work later, with nobody there. The approval is given when one is set up, names all it
+  may do and where it may write, and work outside that is refused and reported.
 
 ## 5. How the rows are built
 

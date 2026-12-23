@@ -240,11 +240,14 @@ def test_the_pdf_report_pages_a_copied_plot_with_its_note(tmp_path):
 
     class _Pdf:
         def savefig(self, fig):
-            for ax in fig.axes:
-                texts.extend(t.get_text() for t in ax.texts)
+            texts.extend(t.get_text() for t in fig.texts)
 
-    _report._plot_page(_Pdf(), rec, image_path=None, summary="")
-    assert any(t.startswith("Copied from plateA") for t in texts), texts
+        def get_pagecount(self):
+            return 1
+
+    said = _report._write_plot(_Pdf(), rec, image_path=None, svg_path=None, caption="", since_saved="")
+    assert any(t.startswith("Not drawn: Copied from plateA") for t in texts), texts
+    assert said.reason.startswith("Copied from plateA") and said.pages == (2,)
 
 
 # ── the dialog ──────────────────────────────────────────────────────────────

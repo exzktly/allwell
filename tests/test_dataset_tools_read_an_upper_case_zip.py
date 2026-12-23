@@ -26,6 +26,13 @@ def _plate(root: Path) -> Path:
     return in_dir
 
 
+def test_a_planned_run_and_its_coverage_check_count_it(tmp_path):
+    from services.remote_staging import input_well_containers
+
+    in_dir = _plate(tmp_path)
+    assert input_well_containers(in_dir) == {"A01": in_dir / "A01.ZIP"}
+
+
 def test_zip_files_in_reads_any_case_and_skips_sidecars(tmp_path):
     in_dir = _plate(tmp_path)
     assert zip_files_in(in_dir) == [in_dir / "A01.ZIP"]

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from agent import jobs, plans
+from agent import jobs, open_windows, plans
 from agent.job_process import Job, Stopped
 from agent.protocol import ConversionSettings, PlanConversion, Refused, StartConversion, read_params
 from datasets.core.convert_marker import read_gap_notes, read_gap_record, read_gap_unreadable, refusal_before_reading
@@ -283,7 +283,8 @@ def _holds(dest: Path) -> dict:
 
 def _warnings(worked: _Worked, would: dict | None) -> list[str]:
     czi, plan = worked.czi, worked.plan
-    said = [czi.timepoint_note, czi.shortfall_note, plan.uneven_note if plan else "", worked.resume_hint]
+    said = [czi.timepoint_note, czi.shortfall_note, plan.uneven_note if plan else "", worked.resume_hint,
+            *open_windows.warnings(worked.dest, worked.dest / "out")]
     short = sum(lay.short_stacks for lay in czi.layouts)
     if short:
         said.append(f"{short} stack(s) hold fewer Z planes than their channel does elsewhere. They are converted from the "

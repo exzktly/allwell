@@ -55,7 +55,14 @@ class _PanelStub:
 
     def __init__(self):
         self._ctx = SimpleNamespace(
-            state=SimpleNamespace(plot=SimpleNamespace()))
+            state=SimpleNamespace(
+                plot=SimpleNamespace(), selection=SimpleNamespace(variables=None),
+                channel=SimpleNamespace(active_channel="gfp", ratio_index={}),
+                cell_gating=SimpleNamespace(use_scatter_thresh=False, scatter_gates=[], thresh_choices=None,
+                                            selected_gate=None, thresh_frac_on={"gfp": 5.0})))
+
+    def _export_val_col_for(self, _attr):
+        return "gfp_mean_intensity"
 
 
 def _data():

@@ -36,7 +36,7 @@ _MARGIN = 43.2
 _LEADING = 1.35
 #: The most a small picture is enlarged: past this its text outgrows the page's own.
 _MAX_SCALE = 1.5
-#: How much larger a figure must come out sideways before the page is turned.
+#: How much larger a figure must come out sideways, up to its own size, before the page is turned.
 _TURN_GAIN = 1.15
 #: A continued page is filled at least this far before a cut is taken, and a cut needs this much empty height.
 _MIN_FILL, _MIN_GAP_PT = 0.45, 4.0
@@ -199,7 +199,7 @@ def plan(picture: Picture, room) -> Layout:
 
     def best(layouts) -> Layout:
         upright, turned = layouts
-        return turned if turned.scale > upright.scale * _TURN_GAIN else upright
+        return turned if min(1.0, turned.scale) > upright.scale * _TURN_GAIN else upright
 
     def readable(layout: Layout) -> bool:
         return picture.text_pt * layout.scale >= MIN_TEXT_PT

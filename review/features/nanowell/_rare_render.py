@@ -290,7 +290,7 @@ def _label_strata(ax, unit, strata, log_axis: bool, publication: bool, *, cutoff
         if xy is None or not len(xy[0]):
             continue
         treated_c, _control_c, pair = _ecdf_colours(unit, stratum, strata, i, publication, muted)
-        level = 0.78 - 0.56 * i / (len(strata) - 1) if len(strata) > 1 else 0.5   # spread over the panel's height
+        level = 0.78 - 0.56 * i / (len(strata) - 1) if len(strata) > 1 else 0.65   # clear of the cutoff's label
         x = float(xy[0][min(int(np.searchsorted(xy[1], level)), len(xy[0]) - 1)])
         dot = ax.scatter([x], [level], s=14, color=treated_c, zorder=5, gid=f"rare-ecdf-dot:{stratum}")
         if pair is not None:
@@ -300,7 +300,7 @@ def _label_strata(ax, unit, strata, log_axis: bool, publication: bool, *, cutoff
                          fontsize=_SMALL_PT, color=ink, gid=f"rare-ecdf-label:{stratum}"))
     cuts = [c for c in (_cut_x(unit, s, log_axis) for s in strata) if np.isfinite(c)] if cutoff else []
     if cuts:
-        # At the foot of the dashed line, clear of the stratum labels, which sit at mid-height.
+        # At the foot of the dashed line, clear of the stratum labels, which sit above it.
         _ink(ax.annotate("control cutoff", (max(cuts) if unit.sign > 0 else min(cuts), 0.02), textcoords="offset points",
                          xytext=(-3, 0), rotation=90, ha="right", va="bottom", fontsize=_SMALL_PT, color=ink,
                          gid="rare-cutoff-label"))

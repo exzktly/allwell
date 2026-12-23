@@ -220,7 +220,9 @@ def build_saved_plots_report(
     vector_path_for = vector_path_for or (lambda r: None)
     title = title.strip() or REPORT_TITLE
 
-    with PdfPages(str(out_path), metadata={"Title": title, "Creator": REPORT_CREATOR}) as pdf:
+    # Type 42 keeps every letter a letter: as Type 3, an ellipsis or a ≤ is a drawing that cannot be searched or copied.
+    # Held until the file is closed, which is when Matplotlib writes the fonts.
+    with rc_overrides({"pdf.fonttype": 42}), PdfPages(str(out_path), metadata={"Title": title, "Creator": REPORT_CREATOR}) as pdf:
         if cover is None:
             _cover_page(pdf, title=title, dataset_name=dataset_name, count=len(recs))
         else:

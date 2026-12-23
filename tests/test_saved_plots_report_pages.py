@@ -1,0 +1,263 @@
+"""The Saved Plots PDF, measured in the PDF itself: how small a figure's text prints, where the pages break, that nothing
+runs off a page, and that a plot with no picture says so in its place.
+
+A figure is saved here as the app saves one: a 300-dpi PNG and its vector twin, which records the text's sizes.
+"""
+
+from __future__ import annotations
+
+import re
+from types import SimpleNamespace
+
+import matplotlib
+import numpy as np
+import pytest
+
+matplotlib.use("Agg")
+from matplotlib.figure import Figure  # noqa: E402
+
+from review.features.saved_plots import _pages as P  # noqa: E402
+from review.features.saved_plots._report import build_saved_plots_report, is_a_saved_plots_report  # noqa: E402
+from tests._pdf_pages import read_pdf  # noqa: E402
+
+MARGIN = 43.2
+
+
+def _figure(folder, name, width, height, *, sections=1, text=6.0, frame=False, headed=False, dpi=150):
+    """A figure of *sections* plots down the page, saved as PNG and SVG; *frame* boxes them all in one border."""
+    fig = Figure(figsize=(width, height))
+    for n in range(sections):
+        ax = fig.add_axes([0.1, 1 - (n + 0.85) / sections, 0.8, 0.6 / sections])
+        ax.plot([0, 1], [0, 1])
+        ax.tick_params(labelsize=text)
+        if headed:
+            fig.text(0.1, 1 - (n + 0.12) / sections, f"heading {n}", fontsize=text, va="top")
+    if frame:
+        from matplotlib.patches import Rectangle
+        fig.add_artist(Rectangle((0.02, 0.005), 0.96, 0.99, fill=False, transform=fig.transFigure))
+    png, svg = folder / f"{name}.png", folder / f"{name}.svg"
+    fig.savefig(png, dpi=dpi)
+    with matplotlib.rc_context({"svg.fonttype": "none"}):
+        fig.savefig(svg)
+    return png, svg
+
+
+def _rec(rid="p", title="Dose", tab="Bar Plots", summary="Tab: Bar Plots\nWells (1): A01", **more):
+    return SimpleNamespace(id=rid, title=title, tab=tab, created_at="2026-01-01T10:00:00", summary=summary, **more)
+
+
+def _report(tmp_path, records, pictures, **how):
+    out = tmp_path / "r.pdf"
+    built = build_saved_plots_report(records, lambda r: (pictures.get(r.id) or (None, None))[0], out,
+                                     vector_path_for=lambda r: (pictures.get(r.id) or (None, None))[1], **how)
+    pages = read_pdf(out)
+    assert len(pages) == built.pages and all(page.holds_everything() for page in pages)
+    return built, pages
+
+
+# ── how small the text prints ────────────────────────────────────────────────
+
+def test_a_figure_taller_than_a_page_continues_at_a_size_that_can_be_read(tmp_path):
+    """The reported figure: 11.4 × 22.6 in with 6 pt text, which shrunk to one page printed at under 2 pt."""
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "tall", 11.4, 22.6, sections=6)})
+    plot, = built.plots
+    assert plot.pages == tuple(range(2, len(pages) + 1)) and len(plot.pages) > 1
+    shown = pages[1:]
+    scales = {round(page.pictures[0][2] / (11.4 * 72), 3) for page in shown}
+    assert len(scales) == 1, "every part of one figure is at one size"
+    scale, = scales
+    assert plot.smallest_text_pt == pytest.approx(6 * scale, abs=0.06) and 6 * scale >= P.MIN_TEXT_PT
+    assert sum(page.pictures[0][3] for page in shown) == pytest.approx(22.6 * 72 * scale, abs=1), "a row was lost"
+    assert all("Dose" in page.text for page in shown)
+    assert f"continued, page {len(shown)} of {len(shown)}" in shown[-1].text and "continued" not in shown[0].text
+    assert "Wells (1): A01" in shown[-1].text and "Wells (1): A01" not in shown[0].text
+
+
+def test_a_figure_that_can_be_read_on_one_page_stays_on_one(tmp_path):
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "one", 7, 5)})
+    assert built.plots[0].pages == (2,) and pages[1].width < pages[1].height
+    assert built.plots[0].smallest_text_pt >= P.MIN_TEXT_PT
+    assert "smallest text" not in pages[1].text
+
+
+def test_a_wide_figure_turns_the_page(tmp_path):
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "wide", 11, 5)})
+    assert pages[1].width > pages[1].height and built.plots[0].pages == (2,)
+    assert built.plots[0].smallest_text_pt >= P.MIN_TEXT_PT
+
+
+def test_a_caption_moves_to_the_next_page_before_the_figure_is_shrunk_for_it(tmp_path):
+    summary = "Tab: Bar Plots\n" + "\n".join(f"Setting {n}: on" for n in range(40))
+    built, pages = _report(tmp_path, [_rec(summary=summary)], {"p": _figure(tmp_path, "a", 8, 9)})
+    assert built.plots[0].pages == (2, 3) and built.plots[0].smallest_text_pt >= P.MIN_TEXT_PT
+    assert "Setting" not in pages[1].text and "Setting 39: on" in pages[2].text and "settings" in pages[2].text
+
+
+@pytest.mark.parametrize("size, advice", [((30, 8), "from a narrower window"), ((9, 40), "its panels one at a time")])
+def test_text_that_cannot_be_kept_readable_is_said_in_points(tmp_path, size, advice):
+    """Too wide for either page, or too tall with one plot from top to bottom and so nowhere to break."""
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "big", *size, dpi=60)})
+    plot = built.plots[0]
+    assert plot.smallest_text_pt < P.MIN_TEXT_PT and not plot.reason
+    printed = float(re.search(r"prints at about ([\d.]+) pt, under the 5 pt", pages[1].words())[1])
+    assert printed == plot.smallest_text_pt == pytest.approx(6 * pages[1].pictures[0][2] / (size[0] * 72), abs=0.06)
+    assert advice in pages[1].words()
+
+
+def test_a_save_without_its_vector_twin_is_laid_out_for_the_apps_smallest_text(tmp_path):
+    png, _svg = _figure(tmp_path, "tall", 11.4, 22.6, sections=6)
+    built, pages = _report(tmp_path, [_rec()], {"p": (png, None)})
+    assert built.plots[0].smallest_text_pt is None and len(built.plots[0].pages) > 1
+    wide = _figure(tmp_path, "w", 30, 8, dpi=60)[0]
+    _built, pages = _report(tmp_path, [_rec()], {"p": (wide, None)})
+    assert re.search(r"about [\d.]+ pt or less, under", pages[1].words())
+
+
+def test_the_picture_keeps_its_own_pixels(tmp_path):
+    png, svg = _figure(tmp_path, "a", 7, 5, dpi=300)
+    _built, pages = _report(tmp_path, [_rec()], {"p": (png, svg)})
+    sizes = [tuple(map(int, m)) for m in re.findall(rb"/Width (\d+) /Height (\d+)",
+                                                    (tmp_path / "r.pdf").read_bytes(), re.S)]
+    assert (2100, 1500) in sizes
+
+
+def test_a_small_picture_is_not_blown_up_past_its_page(tmp_path):
+    _built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "s", 2, 1.5)})
+    assert pages[1].pictures[0][2] == pytest.approx(2 * 72 * 1.5, abs=0.5)
+
+
+# ── where a figure is cut ────────────────────────────────────────────────────
+
+def _strip(*bands) -> np.ndarray:
+    """A 200-px wide picture of ``(rows, kind)``: ``ink``, ``gap``, or ``frame`` (only the sides of a border)."""
+    rows = []
+    for count, kind in bands:
+        row = np.full((count, 200, 3), 255, np.uint8)
+        if kind == "ink":
+            row[:, 2:198] = 0
+        elif kind == "frame":
+            row[:, [2, 197]] = 0
+        elif kind == "axis":
+            row[:, [2, 60]] = 0
+        rows.append(row)
+    return np.concatenate(rows)
+
+
+def _planned(pixels, height=100.0):
+    picture = P.Picture(pixels, 200.0, float(len(pixels)), 5.0, True)
+    return P.plan(picture, lambda turned: (200.0 if not turned else 100.0, height, height))
+
+
+def test_a_page_ends_between_sections_rather_than_inside_ones_frame():
+    pixels = _strip((60, "ink"), (8, "gap"), (10, "ink"), (20, "frame"), (62, "ink"))
+    assert _planned(pixels).rows == ((0, 64), (64, 160))
+
+
+def test_a_frame_with_no_section_break_is_cut_where_only_its_sides_are():
+    pixels = _strip((70, "ink"), (20, "frame"), (70, "ink"))
+    assert _planned(pixels).rows == ((0, 80), (80, 160))
+
+
+def test_an_axis_line_is_never_taken_for_a_frame():
+    pixels = _strip((70, "ink"), (20, "axis"), (70, "ink"))
+    layout = _planned(pixels)
+    assert layout.rows == ((0, 160),) and layout.scale < 1
+
+
+def test_a_page_never_ends_in_a_heading():
+    """The gap under the heading is the taller, and the cut still goes above it."""
+    pixels = _strip((70, "ink"), (10, "gap"), (6, "ink"), (12, "gap"), (62, "ink"))
+    assert _planned(pixels).rows == ((0, 75), (75, 160))
+
+
+def test_a_page_is_filled_before_it_ends():
+    pixels = _strip((10, "ink"), (30, "gap"), (30, "ink"), (6, "gap"), (90, "ink"))
+    assert _planned(pixels).rows == ((0, 73), (73, 166))
+
+
+def test_a_picture_with_no_ink_is_one_band():
+    assert P.empty_bands(np.full((9, 20, 3), 255, np.uint8), 4) == ([(0, 9)], [])
+
+
+def test_the_real_figures_sections_are_not_sliced(tmp_path):
+    """Each page of a headed figure starts with a heading: the heading's own rows are whole in one part."""
+    png, svg = _figure(tmp_path, "h", 11.4, 22.6, sections=6, frame=True, headed=True)
+    picture, _ = P.read_picture(png, svg)
+    layout = P.plan(picture, lambda turned: (705.0, 380.0, 450.0) if turned else (525.0, 580.0, 650.0))
+    assert len(layout.rows) > 1
+    for top, _bottom in layout.rows[1:]:
+        row = picture.pixels[top].min(axis=1)
+        assert (row[40:-40] > 250).all(), "the cut goes through ink"
+
+
+# ── text ─────────────────────────────────────────────────────────────────────
+
+def test_long_titles_group_names_and_settings_wrap_inside_the_page(tmp_path):
+    names = "; ".join(f"Anti-PD1 + CTLA4 bispecific 10 ug/mL day {n} (A0{n % 9})" for n in range(24))
+    unbroken = "Subset: " + "x" * 300
+    rec = _rec(title="A title that says a great deal about this figure " * 9, summary=f"Tab: Nanowells\nGroups (24): {names}\n{unbroken}")
+    built, pages = _report(tmp_path, [rec], {"p": _figure(tmp_path, "a", 7, 5)})
+    right = max(page.text_box[2] for page in pages[1:])
+    assert right <= min(page.width for page in pages[1:]) - MARGIN + 2
+    said = " ".join(page.words() for page in pages[1:])
+    assert "day 23 (A05)" in said and "…" in said
+    assert said.replace(" ", "").count("x" * 300) == 1, "a word longer than a line is broken, not cut"
+    assert min(size for page in pages for size in page.type_sizes) >= 8
+
+
+def test_markup_in_a_name_is_printed_and_not_read(tmp_path):
+    rec = _rec(title="Cost $5 and $6_a$", summary="Tab: x\nGroups: a$b_c$ ≤ 5 µM")
+    _built, pages = _report(tmp_path, [rec], {"p": _figure(tmp_path, "a", 7, 5)}, title="Up $1^2$", dataset_name="p$x$")
+    assert "Cost $5 and $6_a$" in pages[1].text and "a$b_c$ ≤ 5 µM" in pages[1].text
+    assert "Up $1^2$" in pages[0].text and "p$x$" in pages[0].text
+
+
+def test_a_caption_longer_than_a_page_continues(tmp_path):
+    summary = "\n".join(f"Setting {n}: on" for n in range(150))
+    built, pages = _report(tmp_path, [_rec(summary=summary)], {"p": _figure(tmp_path, "a", 7, 5)})
+    said = " ".join(page.words() for page in pages)
+    assert [n for n in range(150) if said.count(f"Setting {n}: on") != 1] == []
+    assert "settings, continued" in pages[-1].text
+
+
+def test_the_reports_own_title_is_on_the_cover_and_the_file_is_still_a_report(tmp_path):
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "a", 7, 5)}, title="  Screen of 12 March " + "long " * 30)
+    assert "Screen of 12 March" in pages[0].text and "Saved Plots Report" not in pages[0].text
+    assert is_a_saved_plots_report(tmp_path / "r.pdf") and built.title.startswith("Screen of 12 March")
+
+
+# ── a plot with no picture ───────────────────────────────────────────────────
+
+def _flat(path, shade=255):
+    from PIL import Image
+    Image.new("RGB", (300, 200), (shade, shade, shade)).save(path)
+    return path
+
+
+@pytest.mark.parametrize("make, reason", [
+    (lambda d: _flat(d / "b.png"), "its picture is blank"), (lambda d: _flat(d / "g.png", 90), "its picture is blank"),
+    (lambda d: d / "gone.png", r"its picture is missing \(gone.png\)"), (lambda d: None, "no picture of it was saved"),
+    (lambda d: (d / "t.png").write_bytes(b"\x89PNG\r\n\x1a\nxx") and d / "t.png", "its picture could not be read"),
+    (lambda d: (d / "n.png").write_bytes(b"not a picture") and d / "n.png", "its picture could not be read")])
+def test_a_plot_with_no_picture_is_a_named_page_and_an_outcome(tmp_path, make, reason):
+    good = _figure(tmp_path, "a", 7, 5)
+    built, pages = _report(tmp_path, [_rec("bad", "Lost one"), _rec("p")], {"bad": (make(tmp_path), None), "p": good})
+    lost, fine = built.plots
+    assert re.search(reason, lost.reason) and lost.smallest_text_pt is None and fine.reason == ""
+    assert (lost.pages, fine.pages) == ((2,), (3,)) and built.not_drawn() == [lost]
+    assert "Lost one" in pages[1].text and re.search("Not drawn: " + reason, pages[1].words()) and pages[1].pictures == []
+
+
+def test_a_redraw_that_comes_out_blank_is_not_listed_as_drawn(tmp_path):
+    assert P.unreadable(_flat(tmp_path / "b.png").read_bytes()).startswith("its picture is blank")
+    assert "could not be read" in P.unreadable(b"png")
+    assert P.unreadable(_figure(tmp_path, "a", 3, 2)[0].read_bytes()) == ""
+
+
+def test_only_a_report_is_taken_for_one(tmp_path):
+    fig = Figure()
+    fig.text(0.5, 0.5, "/Creator (AllWell)")
+    fig.savefig(tmp_path / "figure.pdf")
+    (tmp_path / "text.pdf").write_text("/Creator (AllWell)")
+    (tmp_path / "empty.pdf").write_bytes(b"")
+    assert not any(is_a_saved_plots_report(tmp_path / f"{n}.pdf") for n in ("figure", "text", "empty"))

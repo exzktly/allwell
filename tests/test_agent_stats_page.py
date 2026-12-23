@@ -267,5 +267,9 @@ def test_every_test_and_what_it_needs_is_listed(ctx):
     (group,) = got["groups"]
     rows = {r["name"]: r for r in listed(ctx, group=group["group"], settings={"test": label_of("paired", parametric=True)})["settings"]}
     assert rows["var_a"]["choices"] and "not_now" not in rows["var_a"] and "which only" in rows["control"]["not_now"]
-    assert not rows["var_a"]["value"], "a person's pick on the page is not said to be in force"
+    with pytest.raises(Refused, match="Unknown test 'Guess'"):
+        listed(ctx, settings={"test": "Guess"})
+    tried = listed(ctx, group=group["group"], settings={"test": label_of("paired", parametric=True), "var_a": "Dose"})
+    assert tried["settings_in_force"][0]["reads"] == "Dose" and next(r for r in tried["settings"] if r["name"] == "var_a")["value"]
+    assert rows["var_a"]["value"] is None, "a person's pick on the page is not said to be in force"
     assert _page(ctx) == before

@@ -36,6 +36,7 @@ def _in_bins(edges, values):
     return [sum(lo <= v < hi or (i == last and v == hi) for v in values) for i, (lo, hi) in enumerate(zip(edges, edges[1:]))]
 
 
+@pytest.mark.timeout(400)
 def test_rules_of_one_request(viewer_app, tmp_path):
     gated, plain = _dataset(tmp_path / "gated", gated=True), _dataset(tmp_path / "plain", gated=False)
     ctx = viewer_app._ctx

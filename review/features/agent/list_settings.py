@@ -20,8 +20,8 @@ from ._drawn_gates import every_gate
 from ._quality_page import defaults as quality_defaults
 from ._quality_page import settings as quality_page
 from ._settings import InForce
-from ._stats_page import channel_entries, tests_listed
-from ._stats_page import page as statistics_page
+from ._stats_page import NEEDS, channel_entries, tests_listed
+from ._stats_page import NEEDS, page as statistics_page
 from .describe import _cutoffs, _gates
 from .draw import drawing
 
@@ -58,11 +58,17 @@ def _of_a_page(ctx, params: ListSettings) -> dict:
     if params.kind == "Statistics" and channels:
         channel = need(params.channel or channels[0], channels, "channel")
         groups = [BarGroup(rset.name, solo_wells=list(rset.wells)) for rset in plot_replicate_sets(ctx)]
-        with statistics_page(ctx, channel=channel, test=params.settings.get("test") or tests_listed()[0]["test"],
-                             groups=groups) as page:
+        tests = [row["test"] for row in tests_listed()]
+        test = need(params.settings.get("test", tests[0]), tests, "test")
+        with statistics_page(ctx, channel=channel, test=test, groups=groups) as page:
             before, given = page.values(), {name: v for name, v in params.settings.items() if name != "test"}
             page.apply(given)
-            return {**_listed(page, params, before), "channel": channel, "tests": tests_listed(),
+            out = _listed(page, params, before)
+            for row in out.get("settings", []):
+                # The page's picker reads as its first entry, which nobody chose: a test needs it given.
+                if row["name"] in NEEDS.values() and row["name"] not in given:
+                    row.update(value=None, default=None)
+            return {**out, "channel": channel, "tests": tests_listed(),
                     "settings_in_force": page.not_default(given, before, before)}
     if params.channel is not None:
         raise Refused(f"{params.kind} does not depend on a channel. Leave it out.")

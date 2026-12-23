@@ -28,6 +28,8 @@ _SWITCHES = (("exclude_flagged_fields", "Fields the run flagged are left out."),
 def in_force(ctx, block: dict, channel: str) -> dict:
     """*block* is the gating the figure was drawn with, as ``build_gating_block`` spells it: the dataset's saved one, with
     what a setting changed for this figure."""
+    # A block also says that no starting cutoff was used, which is no gate a dataset has.
+    block = {key: value for key, value in block.items() if key != "starting_cutoffs"}
     floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
     cutoff = own_cutoff(ctx, channel)
     if cutoff is None:

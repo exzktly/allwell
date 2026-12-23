@@ -175,9 +175,11 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
 
     ctx = _shell(shell_ctx)
     ctx.state.qc.params = QCParams()
-    assert _draw_filters.in_force(ctx, {}, "gfp") == {
-        "saved": False, "inclusion_floors": {}, "on_cutoff": None, "in_words": [_draw_filters.NONE_SAVED],
-        "other_exclusions": []}
+    # What a figure records says that no starting cutoff was used, with or without a gate; that is not one.
+    for nothing in ({}, {"starting_cutoffs": False}):
+        assert _draw_filters.in_force(ctx, nothing, "gfp") == {
+            "saved": False, "inclusion_floors": {}, "on_cutoff": None, "in_words": [_draw_filters.NONE_SAVED],
+            "other_exclusions": []}
 
     said = _draw_filters.in_force(ctx, {"fluor_gates": {"mcherry": 5.0}}, "gfp")
     assert said["inclusion_floors"] == {"mcherry": 5.0} and said["in_words"] == [

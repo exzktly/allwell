@@ -166,7 +166,7 @@ def _refresh_notice(ctx) -> None:
     if notice is None:
         return
     cover = page_coverage(ctx)
-    if cover is None or not cover.has_notice or tracking_empty_reason(ctx) is not None:
+    if cover is None or not cover.partial or tracking_empty_reason(ctx) is not None:
         notice.hide()
         return
     notice.setMessage(caption_compute.notice_lead(cover), caption_compute.notice_text(cover))

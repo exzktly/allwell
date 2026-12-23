@@ -52,14 +52,6 @@ if write != "none":
         cells, table = tracked(_FILE_CELLS, _FILE_FIELDS)
         record = make_record(_FILE_FIELDS, well=well)
         tt_exchange = lambda path: path.write_bytes(b"PK")
-    elif write == "mixed":      # field 001 tracked, 002 skipped, 003 failed with a traceback in its reason
-        from pipeline import track_tables as tt
-        fields = {"001": _FILE_FIELDS["001"],
-                  "002": tt.untracked_field("skipped", "too large to track: the field needs 9 MB"),
-                  "003": tt.untracked_field("failed", "RuntimeError: linker blew up\\nTraceback (most recent call last):\\n  boom")}
-        cells, table = tracked([c for c in _FILE_CELLS if c[0] == "001"], fields)
-        record = make_record(fields, well=well)
-        tt_exchange = None
     else:
         from pipeline import track_tables as tt
         fields = {"001": tt.untracked_field("skipped", "Trackastra is not installed here")}

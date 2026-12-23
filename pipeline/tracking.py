@@ -44,7 +44,6 @@ import os
 import sys
 import tempfile
 import traceback
-import warnings
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -487,7 +486,6 @@ def correct_stacks(
     if scratch is None:
         labels, images = np.empty_like(stacks.labels), np.empty_like(stacks.images)
     else:
-        scratch.require(stacks.labels.nbytes + stacks.images.nbytes)     # the corrected pair, beside the raw one
         labels = scratch.empty(stacks.labels.shape, stacks.labels.dtype)
         images = scratch.empty(stacks.images.shape, stacks.images.dtype)
     shifted_out = 0
@@ -501,24 +499,12 @@ def correct_stacks(
     return labels, images, shifted_out
 
 
-#: What ``Trackastra.track`` allocates on top of the arrays it is given, per voxel (Trackastra 0.5.3): an ``np.zeros_like``
-#: of the label stack (``int32``, 4 bytes; ``utils.py`` ``graph_to_ctc`` via ``model_api.py``) and a ``float32`` copy of the
-#: image stack (4 bytes; ``utils/utils.py``).
-TRACKASTRA_BYTES_PER_VOXEL = 4 + 4
-
-#: What the linker holds of one window it is given, per voxel: the label crop it is handed (``int32``, 4 bytes) and its own
-#: :data:`TRACKASTRA_BYTES_PER_VOXEL`. This counts those allocations and nothing else, so it is a **floor** and not a
-#: measurement: host memory for 4-D input has not been measured (tracker M6 recorded GPU memory only), and the
-#: interpreter, Torch and Trackastra's passes over the window are not in it (:func:`track_field` says what else is left
-#: out).
-LINK_BYTES_PER_VOXEL = 4 + TRACKASTRA_BYTES_PER_VOXEL
-
-
 def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize: int, *,
                        stack_planes: int = 1, stack_itemsize: int = 0, depth: int = 1) -> int:
     """What a field's arrays need at their peak: the label and image stacks, each held raw and drift-corrected,
-    plus what ``Trackastra.track`` allocates on top of the arrays it is given
-    (:data:`TRACKASTRA_BYTES_PER_VOXEL`, a pixel's worth of each).
+    plus what ``Trackastra.track`` allocates on top of the arrays it is given (Trackastra 0.5.3): an
+    ``np.zeros_like`` of the label stack (``int32``, 4 bytes a pixel; ``utils.py`` ``graph_to_ctc`` via
+    ``model_api.py``) and a ``float32`` copy of the image stack (4 bytes a pixel; ``utils/utils.py``).
 
     A raw member of ``stack_planes`` planes (itemsize ``stack_itemsize``) is decoded one at a time to be reduced
     to one frame, and the reduction works on a ``float32`` copy of it: when ``stack_planes`` is above 1 that
@@ -531,7 +517,7 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
     (0.7 GB for the CHO volumes), so the figure is derived from the allocations Trackastra 0.5.3 makes, scaled by the voxel
     count, and is the formula's and not a measurement."""
     rows, cols = shape_px
-    need = depth * n_frames * rows * cols * (2 * (4 + image_itemsize) + TRACKASTRA_BYTES_PER_VOXEL)
+    need = depth * n_frames * rows * cols * (2 * (4 + image_itemsize) + 4 + 4)
     if stack_planes > 1:
         need += stack_planes * rows * cols * (stack_itemsize + 4)
     return need
@@ -556,6 +542,11 @@ def stack_limit_bytes() -> int:
     return int(limit)
 
 
+#: What the linker holds of one window it is given, per voxel: the label crop (``int32``, 4 bytes), the ``int32``
+#: ``np.zeros_like`` of it and the ``float32`` copy of the images that ``Trackastra.track`` allocates (4 + 4; Trackastra
+#: 0.5.3, as in :func:`field_memory_bytes`). Host memory for 4-D input has not been measured (tracker M6 recorded GPU
+#: memory only), so this is the allocations counted and not a measurement.
+LINK_BYTES_PER_VOXEL = 12
 
 
 @dataclass(frozen=True)
@@ -579,16 +570,11 @@ class FieldScratch:
     """Node-local disk for the stacks of one field that is above the in-memory limit.
 
     :meth:`empty` returns an ``np.memmap`` in a folder made on first use under
-    :func:`pipeline.nanowell_tiles.local_temp_dir` (the node's own disk, never a network share or a RAM disk: on a node
-    that is ``/scratch`` when it is mounted, then ``$SLURM_TMPDIR``, ``$TMPDIR`` and the system's temporary directory), and
-    :meth:`close` removes the folder; the caller calls it in a ``finally`` (:func:`track_well`) **after every array
-    made here has been let go**: Windows refuses to delete a file that is still mapped, and on POSIX the unlinked
-    file's disk is returned only when the last map goes, so a map kept alive past :meth:`close` is a field's disk
-    held for the next field's read. Where the platform allows (not Windows) each file is unlinked as soon as it is
-    mapped, so the disk is returned even when the process is ended without running ``finally`` (the launcher stops a
-    suspended step with SIGTERM). The folder itself is not: a step killed that way leaves an empty ``allwell_track_*``
-    folder behind, which holds no data. A field that never
-    needs the disk never makes the folder.
+    :func:`pipeline.nanowell_tiles.local_temp_dir` (the node's own disk, never a network share or a RAM disk), and
+    :meth:`close` removes the folder; :func:`field_scratch` calls it in a ``finally``. Where the platform allows
+    (not Windows, which refuses to delete a mapped file) each file is unlinked as soon as it is mapped, so the disk
+    is returned even when the process is ended without running ``finally`` (the launcher stops a suspended step
+    with SIGTERM); the folder is removed either way. A field that never needs the disk never makes the folder.
     """
 
     def __init__(self) -> None:
@@ -631,6 +617,16 @@ class FieldScratch:
         folder, self._folder = self._folder, None
         if folder is not None:
             shutil.rmtree(folder)
+
+
+@contextlib.contextmanager
+def field_scratch() -> Iterator[FieldScratch]:
+    """A :class:`FieldScratch` that is closed on the way out, however the block ends."""
+    scratch = FieldScratch()
+    try:
+        yield scratch
+    finally:
+        scratch.close()
 
 
 def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str:
@@ -759,15 +755,10 @@ def _raw_header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...],
     return (rows, columns), dtype, depth
 
 
-def _common_dtype(dtypes) -> np.dtype:
-    """The one dtype a field's frames are kept in: theirs when they all share one, ``float32`` otherwise."""
-    distinct = set(dtypes)
-    return next(iter(distinct)) if len(distinct) == 1 else np.dtype(np.float32)
-
-
 def _stack_images(images: Sequence[np.ndarray]) -> np.ndarray:
-    """The frames of a field as one array, in :func:`_common_dtype` of them."""
-    return np.stack(images).astype(_common_dtype(image.dtype for image in images), copy=False)
+    """The frames of a field as one array: their dtype when they all share one, ``float32`` otherwise."""
+    dtypes = {image.dtype for image in images}
+    return np.stack(images) if len(dtypes) == 1 else np.stack(images).astype(np.float32)
 
 
 def _label_plane_indices(label_source, raw_source, considered: tuple, label_member: str, raw_member: str) -> tuple[int, ...]:
@@ -871,10 +862,10 @@ def _read_volume_field(
     images: list[np.ndarray] = []
     try:
         if streamed:
-            image_dtype = _common_dtype(plan[2] for plan in plans)
-            # only what is written now; the drift-corrected pair, when the run corrects drift, asks for its own
-            # (:func:`correct_stacks`), so a run without drift correction is not refused for disk it never uses
-            scratch.require(int(np.prod(kept)) * (4 + image_dtype.itemsize))
+            dtypes = {plan[2] for plan in plans}
+            image_dtype = next(iter(dtypes)) if len(dtypes) == 1 else np.dtype(np.float32)
+            # the raw and the corrected stack of each, as they are written once and shifted once
+            scratch.require(2 * int(np.prod(kept)) * (4 + image_dtype.itemsize))
             labels_out = scratch.empty(kept, np.int32)
             images_out = scratch.empty(kept, image_dtype)
             for t, (f, raw, plan) in enumerate(zip(members, raw_members, plans)):
@@ -1208,13 +1199,10 @@ def plan_tiles(
         narrowest = min(min(np.diff(plan.row_edges)), min(np.diff(plan.col_edges)))
         if narrowest < 2 * overlap:
             if busiest <= max_cells:
-                cut = (
-                    "even uncut it needs" if last == (1, 1)
-                    else f"the smallest tiles it can be cut into ({last[0]} × {last[1]} grid) still need"
-                )
                 raise FieldSkipped(
-                    f"too large to track: {cut} {_size_text(budget.need(last_px))} to be linked and the limit here "
-                    f"is {_size_text(budget.limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
+                    f"too large to track: the smallest tiles it can be cut into ({last[0]} × {last[1]} grid) "
+                    f"still need {_size_text(budget.need(last_px))} to be linked and the limit here is "
+                    f"{_size_text(budget.limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
                 )
             raise FieldSkipped(
                 f"too dense to tile: a {last[0]} × {last[1]} grid still has {busiest} cells in one tile, "
@@ -1833,21 +1821,6 @@ def _drift_masks(labels: np.ndarray) -> np.ndarray:
     return np.stack([footprint_union(frame) for frame in labels]) if labels.ndim == 4 else labels
 
 
-def resident_bytes(stacks: FieldStacks, drift_correction: bool) -> int:
-    """What a streamed volume field holds in memory whatever window the linker is given, counted from its shape.
-
-    Drift correction builds the ``(T, Y, X)`` boolean stack of footprint masks (:func:`_drift_masks`, one byte a
-    pixel) and, a frame at a time, the ``(Z, Y, X)`` boolean copy of a frame's labels that
-    :func:`pipeline.zstack_cells.footprint_union` reduces to one footprint. Both are counted against the limit before
-    the window is sized, although the masks are let go once the drift is estimated, because nothing here knows when the
-    allocator hands those pages back. A run without drift correction builds neither, and this is 0.
-    """
-    if not drift_correction:
-        return 0
-    frames, depth, rows, cols = (int(n) for n in stacks.labels.shape)
-    return (frames + depth) * rows * cols
-
-
 def track_field(
     stacks: FieldStacks,
     well_timepoints: Sequence[str],
@@ -1871,32 +1844,14 @@ def track_field(
     A *streamed* field (:attr:`FieldStacks.streamed`) has its stacks on disk: the drift-corrected stacks are written to
     *scratch* (required) one frame at a time, and the linker is given windows sliced from the files. What is resident is
     then one window's :data:`LINK_BYTES_PER_VOXEL`, so the grid is made fine enough that the largest window costs no
-    more than *limit* (:func:`stack_limit_bytes` when ``None``) less :func:`resident_bytes`, or the field is skipped
-    with the figure (:func:`plan_tiles`).
-
-    **The figure is a floor.** It counts the allocations that can be counted from the shape: the window's
-    :data:`LINK_BYTES_PER_VOXEL` and the drift masks. It does not count the per-frame transient of :func:`cell_centroids`
-    (about 69 bytes for each foreground voxel of a frame), Trackastra's own passes over the window, or the interpreter and
-    Torch, which tracker M6's re-run on the CHO volumes put at 1.4 GB of host memory with the interpreter and Torch
-    included. A field the figure admits can therefore still run a host out of memory when ``ALLWELL_TRACK_MAX_STACK_GB``
-    is set near what the host has; the default takes half of what is available.
+    more than *limit* (:func:`stack_limit_bytes` when ``None``), or the field is skipped with the figure
+    (:func:`plan_tiles`).
     """
     n_frames = stacks.labels.shape[0]
     top = int(stacks.labels.max()) if stacks.labels.size else 0
     tt.check_ids_fit(top, tt.NODE_ID_BASE, fov=stacks.fov)
     if top <= 0:
         raise FieldSkipped(f"field {stacks.fov!r} has no cell in any of its frames")
-    # What is resident depends on the shape alone, so a field whose masks by themselves reach the limit is skipped here,
-    # before a mask is built, the drift estimated or a frame corrected; the window is sized from the rest below.
-    total = resident = 0
-    if stacks.streamed:
-        total = stack_limit_bytes() if limit is None else limit
-        resident = resident_bytes(stacks, drift_correction)
-        if resident >= total:
-            raise FieldSkipped(
-                f"too large to track: the masks drift correction needs come to {_size_text(resident)} alone, and the "
-                f"limit here is {_size_text(total)} (ALLWELL_TRACK_MAX_STACK_GB); with drift correction off those masks are not built"
-            )
     if drift_correction:
         drift, not_estimated = estimate_drift(_drift_masks(stacks.labels))
         corrected_labels, corrected_images, shifted_out = correct_stacks(
@@ -1913,7 +1868,8 @@ def track_field(
     if stacks.streamed:
         longest = max((len(run) for run in runs), default=1)
         budget = WindowBudget(
-            total - resident, max(longest, 1) * int(stacks.labels.shape[1]) * LINK_BYTES_PER_VOXEL
+            stack_limit_bytes() if limit is None else limit,
+            max(longest, 1) * int(stacks.labels.shape[1]) * LINK_BYTES_PER_VOXEL,
         )
     plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells, budget=budget)
     edges, conflicts = _link_runs(
@@ -2123,21 +2079,6 @@ def _carried_rows(
     return rows.reset_index(drop=True)
 
 
-def _track_one_field(
-    in_zip: Path, out_zip: Path, frames: WellFrames, fov: str, well_timepoints: Sequence[str], *,
-    scratch: FieldScratch, z_spec, phase: bool, **track_kwargs,
-) -> tuple[pd.DataFrame, dict]:
-    """Read one field and link it: :func:`read_field_stacks` then :func:`track_field`.
-
-    A function of its own so that the field's stacks, which are ``np.memmap`` files when it is streamed, are locals
-    of this frame and no other: when it returns or raises they are let go, and the caller can remove the *scratch*
-    folder (:meth:`FieldScratch.close`) with nothing still mapped. Read and tracked inside the caller's own frame, they
-    would outlive the call and still be mapped when the folder is removed.
-    """
-    stacks = read_field_stacks(in_zip, out_zip, frames, fov, z_spec=z_spec, phase=phase, scratch=scratch)
-    return track_field(stacks, well_timepoints, scratch=scratch, **track_kwargs)
-
-
 def track_well(
     *,
     in_zip: Path,
@@ -2251,16 +2192,21 @@ def track_well(
             entries[fov] = entry
             pieces.append(carried)
             continue
-        scratch = FieldScratch()
         try:
-            rows, entry = _track_one_field(
-                in_zip, out_zip, frames, fov, well_tps, scratch=scratch, z_spec=z_spec, phase=z["phase_plane"],
-                mode=mode, model=model, drift_correction=drift_correction, device=device, max_cells=tile_max_cells,
-            )
+            with field_scratch() as scratch:     # the disk a streamed field uses is returned however this ends
+                stacks = read_field_stacks(
+                    in_zip, out_zip, frames, fov, z_spec=z_spec, phase=z["phase_plane"], scratch=scratch
+                )
+                rows, entry = track_field(
+                    stacks, well_tps, mode=mode, model=model, drift_correction=drift_correction, device=device,
+                    max_cells=tile_max_cells, scratch=scratch,
+                )
         except TrackingUnavailable as err:
             return all_skipped(str(err), weights)
         except FieldSkipped as err:
-            # kept as the field's reason, which the launcher puts in the run log and Review shows
+            # said in the run log (the launcher relays the step's output), and kept as the field's reason, which
+            # Review shows where the well has no track at all
+            print(f"Well {well} — PARTIAL tracking: field {fov} was not tracked ({err})", file=sys.stderr, flush=True)
             entries[fov] = tt.untracked_field("skipped", str(err), timepoints=listed[fov], labels_digest=digest)
         except tt.TrackingRefused as err:
             entries[fov] = tt.untracked_field("failed", str(err), timepoints=listed[fov], labels_digest=digest)
@@ -2272,8 +2218,6 @@ def track_well(
         else:
             entries[fov] = {**entry, "labels_digest": digest}
             pieces.append(rows)
-        finally:
-            scratch.close()      # after the clause above has released its exception and, with it, the helper's stacks
 
     record = _well_record(weights=weights, fields=entries, **shared)
     if pieces:
@@ -2338,22 +2282,18 @@ def _field_graph(nx, rows: pd.DataFrame, *, index_of: Mapping[str, int], base: i
     """The field's cells as a ``networkx.DiGraph``: a node per cell, an edge from each cell's predecessor to it.
 
     A node's id is ``node_id(timepoint_index, nucleus_id, base)``; its attributes are ``t`` (the timepoint index),
-    ``y`` and ``x`` (the **corrected** row and column in pixels), ``nucleus_id``, ``fov`` and ``timepoint``. A volume field's
-    rows carry ``z_index`` (:data:`pipeline.track_tables.LINK_OPTIONAL_COLUMNS`), and each node then has ``z`` too: the cell's
-    Z centroid in original plane indices, as the link table stores it. A 2-D field's nodes have no ``z``.
+    ``y`` and ``x`` (the **corrected** row and column in pixels), ``nucleus_id``, ``fov`` and ``timepoint``.
     """
     graph = nx.DiGraph()
     columns = ("timepoint", "nucleus_id", "corrected_row_px", "corrected_col_px", "prev_timepoint", "prev_nucleus_id")
     cells = list(zip(*(rows[c].tolist() for c in columns)))
-    z_values = rows["z_index"].tolist() if "z_index" in rows.columns else None
-    for position, (token, nucleus, row, col, _, _) in enumerate(cells):
+    for token, nucleus, row, col, _, _ in cells:
         if str(token) not in index_of:
             raise tt.TrackFormatError(f"field {fov!r} has a cell at timepoint {str(token)!r}, which the well lacks")
         t = index_of[str(token)]
-        position_z = {} if z_values is None else {"z": float(z_values[position])}
         graph.add_node(
             tt.node_id(t, int(nucleus), base),
-            t=t, **position_z, y=float(row), x=float(col), nucleus_id=int(nucleus), fov=str(fov), timepoint=str(token),
+            t=t, y=float(row), x=float(col), nucleus_id=int(nucleus), fov=str(fov), timepoint=str(token),
         )
     for token, nucleus, _, _, prev_token, prev_nucleus in cells:
         if pd.isna(prev_nucleus):
@@ -2372,51 +2312,19 @@ def _field_graph(nx, rows: pd.DataFrame, *, index_of: Mapping[str, int], base: i
     return graph
 
 
-def _write_geff(
-    graph, store_path: Path, *, extra: dict, volume: bool = False,
-    um_per_px: float | None = None, um_per_plane_index: float | None = None,
-) -> None:
+def _write_geff(graph, store_path: Path, *, extra: dict) -> None:
     """Write *graph* as a GEFF store (zarr format 2) at *store_path*, with *extra* in the store's metadata.
 
     The one place ``geff`` is imported. ``geff.write`` accepts no ``extra`` keyword, so the metadata is read back
     and written again with it.
-
-    A 2-D field has the axes ``t, y, x`` (units none, ``pixel``, ``pixel``). A *volume* field has ``t, z, y, x``
-    (units none, ``plane``, ``pixel``, ``pixel``), and its nodes carry ``z`` (:func:`_field_graph`). **The stored values stay
-    in pixels and original plane indices; the micrometre scales go into the axis metadata.** When the installed ``geff``'s
-    ``write`` has ``axis_scales`` and ``scaled_units``, a known *um_per_plane_index* is the ``z`` axis's scale and a known
-    *um_per_px* is ``y``'s and ``x``'s, each with the scaled unit ``micrometer`` (an unknown one is left unset), so a
-    reader multiplies the stored value by the scale to get micrometres. When it has none, the units stay ``plane`` and
-    ``pixel`` and the scales that are known (only those) go in the store's extra metadata as ``allwell_um_per_px`` and
-    ``allwell_um_per_plane_index``. When neither scale is known, neither axis scales nor extra keys are written. The installed version is read from the signature, not assumed: ``geff`` arrives
-    as a dependency of Trackastra and is not pinned here.
     """
-    import inspect
-
     import geff
 
-    if not volume:
-        axes = {"axis_names": ["t", "y", "x"], "axis_types": ["time", "space", "space"], "axis_units": [None, "pixel", "pixel"]}
-    else:
-        axes = {
-            "axis_names": ["t", "z", "y", "x"], "axis_types": ["time", "space", "space", "space"],
-            "axis_units": [None, "plane", "pixel", "pixel"],
-        }
-        known = {key: value for key, value in (("allwell_um_per_px", um_per_px), ("allwell_um_per_plane_index", um_per_plane_index))
-                 if value is not None}
-        if not known:
-            pass  # neither scale is known: nothing is written for them, neither axis scales nor extra keys
-        elif {"axis_scales", "scaled_units"} <= set(inspect.signature(geff.write).parameters):
-            scales = [None, um_per_plane_index, um_per_px, um_per_px]
-            axes["axis_scales"] = scales
-            axes["scaled_units"] = [None if v is None else "micrometer" for v in scales]
-        else:
-            extra = {**extra, **known}
-    with warnings.catch_warnings():
-        # ``plane`` is deliberate: the stored z is an original plane index, unscaled; geff warns that it is not an
-        # OME-Zarr unit, once per field, which is noise in the run log.
-        warnings.filterwarnings("ignore", message=r"Spatial unit plane not in valid OME-Zarr units", category=UserWarning)
-        geff.write(graph, store_path, zarr_format=2, **axes)
+    geff.write(
+        graph, store_path,
+        axis_names=["t", "y", "x"], axis_types=["time", "space", "space"], axis_units=[None, "pixel", "pixel"],
+        zarr_format=2,
+    )
     _, metadata = geff.read(store_path)
     metadata.model_copy(update={"extra": extra}).write(store_path)
 
@@ -2434,8 +2342,7 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
     For each field whose status is ``tracked`` and that has rows in *links* (the link table with its derived
     columns), in ascending string order, under the folder ``<fov>/`` (``_/`` for the empty token):
     ``tracks.geff/…``, ``man_track.txt`` (:func:`ctc_rows`) and ``timepoints.txt`` (the well's tokens, one per line).
-    No mask is copied (so a volume run has no ZYX mask stack to write: the export is the graph, the track table and the
-    timepoints). A volume field's GEFF has the axes ``t, z, y, x`` (:func:`_write_geff`). The archive is published atomically (:func:`util.zip_write.atomic_zip`); a failure leaves
+    No mask is copied. The archive is published atomically (:func:`util.zip_write.atomic_zip`); a failure leaves
     nothing at *path* but what was there before. When no field has rows to write, :class:`util.zip_write.ZipWriteError`
     is raised and nothing is published (a direct caller, such as a later re-export, must expect it). ``networkx`` and
     ``geff`` are imported only here.
@@ -2447,8 +2354,6 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
     base = int(record["parameters"]["node_id_base"])
     fovs = links["fov"].astype("string")
     tracked = sorted(str(fov) for fov, entry in record["fields"].items() if entry["status"] == "tracked")
-    volume_run = (record["provenance"].get("z") or {}).get("handling") == "volume"
-    parameters = record["parameters"]
     with atomic_zip(path) as archive:
         for fov in tracked:
             rows = links[(fovs == fov).to_numpy()]
@@ -2456,18 +2361,12 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
                 continue
             folder = fov or _EMPTY_FIELD_FOLDER
             graph = _field_graph(nx, rows, index_of=index_of, base=base, fov=fov)
-            volume = volume_run and "z_index" in rows.columns
             extra = {"allwell": {"node_id_base": base, "timepoints": list(timepoints), "well": well, "fov": fov}}
             # Beside the archive and named as its staging files are, so that a step that is killed here leaves
             # something `pipeline.tracking_launch.remove_well_files` removes with the well's other staging files.
             with tempfile.TemporaryDirectory(prefix=f"__aw_tmp_{Path(path).name}.geff-", dir=Path(path).parent) as scratch:
                 store = Path(scratch) / "tracks.geff"
-                axes = (
-                    {"volume": True, "um_per_px": parameters.get("um_per_px"),
-                     "um_per_plane_index": parameters.get("um_per_plane_index")}
-                    if volume else {}
-                )
-                _write_geff(graph, store, extra=extra, **axes)  # a 2-D field's call is the one it always was
+                _write_geff(graph, store, extra=extra)
                 for member in sorted(p for p in store.rglob("*") if p.is_file()):
                     name = f"{folder}/tracks.geff/{member.relative_to(store).as_posix()}"
                     _add_member(archive, name, member.read_bytes())

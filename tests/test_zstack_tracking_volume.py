@@ -9,7 +9,6 @@ wrong order, changes the array.
 from __future__ import annotations
 
 import io
-import os
 import re
 import zipfile
 
@@ -505,19 +504,17 @@ def test_the_disk_is_given_back_when_the_linker_raises(tmp_path, monkeypatch):
     assert list(scratch_root.iterdir()) == []
 
 
-def test_a_field_whose_tile_cannot_fit_is_skipped_with_the_figure_and_the_page_says_why(tmp_path, monkeypatch, capsys):
+def test_a_field_whose_tile_cannot_fit_is_named_in_the_summary(tmp_path, monkeypatch, capsys):
     limit = 100_000                        # one 5-plane, 6-frame window of the whole 48 x 48 field costs 829,440 B
     code, watcher, scratch_root, record = _run_volume(tmp_path, monkeypatch, limit=limit)
     reason = (
-        "too large to track: even uncut it needs "
+        "too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need "
         f"{trk._size_text(829_440)} to be linked and the limit here is {trk._size_text(limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
     )
-    assert reason.startswith("too large to track: even uncut it needs 1 MB")
+    assert reason.startswith("too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need 1 MB")
     assert watcher.seen == []              # nothing was linked
     assert {f: (e["status"], e["reason"]) for f, e in record["fields"].items()}["1"] == ("skipped", reason)
-    # the step says nothing of it on its own streams: the launcher reads the record and says it once, as one line that
-    # is not a partial well's (tests/test_track_untracked_fields.py)
-    assert "PARTIAL" not in capsys.readouterr().err
+    assert f"Well A01 — PARTIAL tracking: field 1 was not tracked ({reason})" in capsys.readouterr().err.splitlines()
     assert list(scratch_root.iterdir()) == []
     # the page: a well none of whose fields could be tracked says why, in the sentence the step wrote
     from review.features.tracking.collect import well_status
@@ -548,175 +545,9 @@ def test_the_corrected_stacks_of_a_streamed_field_are_files_with_the_same_pixels
     stacks = trk.FieldStacks(fov="1", timepoints=("T1", "T2", "T3"), labels=labels, images=images, shape_px=(48, 48))
     want = trk.correct_stacks(stacks, drift)
     monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: tmp_path)
-    scratch = trk.FieldScratch()
-    try:
+    with trk.field_scratch() as scratch:
         got = trk.correct_stacks(stacks, drift, scratch)
         assert isinstance(got[0], np.memmap) and isinstance(got[1], np.memmap)
         assert np.array_equal(got[0], want[0]) and np.array_equal(got[1], want[1]) and got[2] == want[2]
         assert got[1].dtype == np.uint16
-        del got
-    finally:
-        scratch.close()
     assert list(tmp_path.iterdir()) == []
-
-
-# --- K15, round two: the maps, the figures and the budget ---------------------------------------------------------
-
-
-def _mapped_under(folder) -> list[str]:
-    """The lines of ``/proc/self/maps`` that name a file under *folder* (a file unlinked while mapped reads ``(deleted)``)."""
-    with open("/proc/self/maps") as maps:
-        return [line.strip() for line in maps if str(folder) in line]
-
-
-needs_proc = pytest.mark.skipif(not os.path.exists("/proc/self/maps"), reason="the maps of this process are read from /proc")
-
-
-@needs_proc
-def test_nothing_is_still_mapped_when_a_streamed_fields_folder_is_removed(tmp_path, monkeypatch):
-    """Windows cannot delete a mapped file, and on POSIX a map held past ``close`` is a field's disk held for the next
-    field's read. Read at the moment ``close`` runs, with drift correction on so the corrected pair exists too."""
-    seen: list[tuple[str, list[str], list[str]]] = []
-    real_close = trk.FieldScratch.close
-
-    def close(self):
-        folder = self._folder
-        seen.append((str(folder), _mapped_under(folder) if folder is not None else [], os.listdir(folder) if folder else []))
-        real_close(self)
-
-    monkeypatch.setattr(trk.FieldScratch, "close", close)
-    linker = wf.install_stubs(monkeypatch)
-    monkeypatch.setattr(trk, "stack_limit_bytes", lambda: STREAM_LIMIT_BYTES)
-    scratch_root = tmp_path / "scratch"
-    scratch_root.mkdir()
-    monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: scratch_root)
-    in_zip, out_zip = wf.build_well(tmp_path / "well", stack_planes=5, label_planes=5, label_extent=(1, 3))
-    drifting = [a for a in wf.argv(in_zip, out_zip, tmp_path / "well" / "tracks", "--z_handling", "volume") if a != "--no_drift"]
-    assert trk.main(drifting) == 0
-    streamed = [entry for entry in seen if entry[0] != "None"]
-    assert streamed and linker.calls, "no field was streamed, so nothing below was measured"
-    for folder, mapped, _files in streamed:
-        assert mapped == [], f"{len(mapped)} map(s) of {folder} were still held when it was removed: {mapped[:2]}"
-    assert list(scratch_root.iterdir()) == []
-
-
-@needs_proc
-def test_the_check_sees_a_map_that_is_held(tmp_path, monkeypatch):
-    """The shape of a0056e91c: the field's stacks a local of the caller, so they are mapped when ``close`` runs."""
-    monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: tmp_path)
-    scratch = trk.FieldScratch()
-    held = scratch.empty((2, 4, 4), np.uint16)
-    assert _mapped_under(scratch._folder), "a live map is not seen, so the test above could not fail"
-    del held
-    assert _mapped_under(scratch._folder) == []
-    scratch.close()
-
-
-def test_the_scratch_disk_is_asked_for_what_will_be_written(tmp_path, monkeypatch):
-    """Without drift correction one pair (labels int32 + images uint16) is written; with it, a second pair is asked for
-    when the corrected stacks are about to be."""
-    asked: list[int] = []
-    real = trk.FieldScratch.require
-    monkeypatch.setattr(trk.FieldScratch, "require", lambda self, n: (asked.append(n), real(self, n))[1])
-    pair, short_pair = 6 * 5 * 48 * 48 * (4 + 2), 5 * 5 * 48 * 48 * (4 + 2)         # the fixture's fields of 6 and 5 frames
-    assert _run_volume(tmp_path, monkeypatch, limit=STREAM_LIMIT_BYTES, name="nodrift")[0] == 0
-    assert asked == [pair, short_pair]
-    monkeypatch.undo()
-    asked.clear()
-    monkeypatch.setattr(trk.FieldScratch, "require", lambda self, n: (asked.append(n), real(self, n))[1])
-    wf.install_stubs(monkeypatch)
-    monkeypatch.setattr(trk, "stack_limit_bytes", lambda: STREAM_LIMIT_BYTES)
-    monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: tmp_path)
-    in_zip, out_zip = wf.build_well(tmp_path / "drift", stack_planes=5, label_planes=5, label_extent=(1, 3))
-    drifting = [a for a in wf.argv(in_zip, out_zip, tmp_path / "drift" / "tracks", "--z_handling", "volume") if a != "--no_drift"]
-    assert trk.main(drifting) == 0
-    assert asked == [pair, pair, short_pair, short_pair]
-
-
-def test_the_figures_the_streaming_is_sized_by_are_named_once():
-    assert trk.TRACKASTRA_BYTES_PER_VOXEL == 8 and trk.LINK_BYTES_PER_VOXEL == 4 + trk.TRACKASTRA_BYTES_PER_VOXEL
-    # the figure of the field the plan names: 50 frames of 2048 x 2048, 30 planes, 16-bit
-    assert trk.field_memory_bytes(50, (2048, 2048), 2, depth=30) == 125_829_120_000
-    assert trk.field_memory_bytes(1, (1, 1), 2) == 2 * (4 + 2) + trk.TRACKASTRA_BYTES_PER_VOXEL
-
-
-def test_frames_of_one_dtype_keep_it_and_of_two_become_float32_in_both_readings():
-    same = [np.zeros((2, 2), np.uint16), np.ones((2, 2), np.uint16)]
-    mixed = [np.zeros((2, 2), np.uint16), np.ones((2, 2), np.uint8)]
-    assert trk._stack_images(same).dtype == np.uint16 and trk._stack_images(mixed).dtype == np.float32
-    assert trk._common_dtype(a.dtype for a in same) == np.uint16 and trk._common_dtype(a.dtype for a in mixed) == np.float32
-    assert np.array_equal(trk._stack_images(mixed)[1], np.ones((2, 2), np.float32))
-
-
-def _streamed(tmp_path, monkeypatch, timepoints=("T1", "T2", "T3"), depth=2, size=48):
-    """A streamed volume field of *timepoints* frames (a cell on every plane) whose stacks are real memmap files."""
-    monkeypatch.setattr("pipeline.nanowell_tiles.local_temp_dir", lambda environ=None: tmp_path)
-    scratch = trk.FieldScratch()
-    labels = scratch.empty((len(timepoints), depth, size, size), np.int32)
-    images = scratch.empty((len(timepoints), depth, size, size), np.uint16)
-    labels[:, :, 10:20, 10:20] = 1
-    stacks = trk.FieldStacks(
-        fov="1", timepoints=tuple(timepoints), labels=labels, images=images, shape_px=(size, size),
-        z_planes=depth, z_plane_indices=tuple(range(depth)), streamed=True,
-    )
-    return scratch, stacks
-
-
-class _Stop(Exception):
-    pass
-
-
-def _budget_given(stacks, scratch, monkeypatch, *, drift: bool, limit: int, well=("T1", "T2", "T3", "T4", "T5", "T6")):
-    """The ``WindowBudget`` ``track_field`` hands ``plan_tiles`` (the run stops there), or the ``FieldSkipped`` it raised."""
-    got = {}
-
-    def plan(centroids, shape_px, *, max_cells, budget):
-        got["budget"] = budget
-        raise _Stop
-
-    monkeypatch.setattr(trk, "plan_tiles", plan)
-    with pytest.raises((_Stop, trk.FieldSkipped)) as caught:
-        trk.track_field(stacks, well, mode="greedy", model="ctc", drift_correction=drift, scratch=scratch, limit=limit)
-    return got.get("budget"), caught.value
-
-
-def test_the_window_is_sized_after_the_masks_drift_correction_holds(tmp_path, monkeypatch):
-    scratch, stacks = _streamed(tmp_path, monkeypatch)
-    try:
-        limit = 10_000_000
-        resident = (3 + 2) * 48 * 48                  # the (T, Y, X) masks and one frame's (Z, Y, X) copy, a byte each
-        assert trk.resident_bytes(stacks, True) == resident == 11_520 and trk.resident_bytes(stacks, False) == 0
-        with_drift, _ = _budget_given(stacks, scratch, monkeypatch, drift=True, limit=limit)
-        without, _ = _budget_given(stacks, scratch, monkeypatch, drift=False, limit=limit)
-        assert without.limit == limit and with_drift.limit == limit - resident
-        assert with_drift.bytes_per_px == without.bytes_per_px == 3 * 2 * trk.LINK_BYTES_PER_VOXEL
-        assert with_drift.max_px < without.max_px
-        # a limit the masks alone use up is a skipped field, in the figure's own words, not a window of nothing, and
-        # it is skipped before any mask is built: the drift is never estimated, a frame never corrected
-        called: list[str] = []
-        for name in ("_drift_masks", "estimate_drift", "correct_stacks", "cell_centroids"):
-            real = getattr(trk, name)
-            monkeypatch.setattr(trk, name, lambda *a, _n=name, _r=real, **k: (called.append(_n), _r(*a, **k))[1])
-        _, skipped = _budget_given(stacks, scratch, monkeypatch, drift=True, limit=resident)
-        assert isinstance(skipped, trk.FieldSkipped)
-        assert str(skipped) == (
-            f"too large to track: the masks drift correction needs come to {trk._size_text(resident)} alone, and the "
-            f"limit here is {trk._size_text(resident)} (ALLWELL_TRACK_MAX_STACK_GB); with drift correction off those masks are not built"
-        )
-        assert called == []
-    finally:
-        del stacks
-        scratch.close()
-
-
-def test_a_field_split_at_a_gap_is_sized_by_its_longest_run_and_not_by_its_frames(tmp_path, monkeypatch):
-    """Four frames in two runs of two (T3 is missing): a window holds two frames, so a reading of the field's four
-    frames, or of the well's six, would price the window at twice or three times what it costs."""
-    scratch, stacks = _streamed(tmp_path, monkeypatch, timepoints=("T1", "T2", "T4", "T5"))
-    try:
-        assert [len(run) for run in trk.split_at_gaps(stacks.timepoints, ("T1", "T2", "T3", "T4", "T5", "T6"))] == [2, 2]
-        budget, _ = _budget_given(stacks, scratch, monkeypatch, drift=False, limit=10_000_000)
-        assert budget.bytes_per_px == 2 * 2 * trk.LINK_BYTES_PER_VOXEL            # 2 frames x 2 planes, not 4 or 6
-    finally:
-        del stacks
-        scratch.close()

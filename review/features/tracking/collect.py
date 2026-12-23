@@ -19,7 +19,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pipeline.tracking_launch import untracked_fields
 from review.data import track_join, track_store
 from review.features.tracking import units_compute
 from review.features.tracking.time_compute import well_hours
@@ -43,13 +42,11 @@ class WellStatus:
 
     ``kind`` is ``usable`` (one or more fields are ``tracked`` or ``unverified``), ``stale`` (no field is usable
     and one or more are out of date), ``failed`` (every field failed or was skipped), ``untracked`` or
-    ``unreadable``. ``reason`` is empty for a usable well. ``untracked`` holds ``(field, reason)`` for each field of a
-    **usable** well that was skipped or failed, so the page can say which of its fields are not drawn.
+    ``unreadable``. ``reason`` is empty for a usable well.
     """
 
     kind: str
     reason: str = ""
-    untracked: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,20 +65,21 @@ class WellData:
     column: str = ""
 
 
-def _first_line(text: object, chars: int | None = REASON_CHARS) -> str:
+def _first_line(text: object) -> str:
     lines = str(text or "").strip().splitlines()
-    return lines[0].strip()[:chars] if lines else ""
-
-
-def _untracked_fields(record: dict) -> list[tuple[str, str, str]]:
-    """``(field, status, reason)`` of each field the record says was skipped or failed, the reason cut to its first line
-    but not shortened (:func:`_first_line`). The reading is :func:`pipeline.tracking_launch.untracked_fields`, which the run log uses too."""
-    return [(fov, status, _first_line(reason, None)) for fov, status, reason in untracked_fields(record)]
+    return lines[0].strip()[:REASON_CHARS] if lines else ""
 
 
 def _field_reason(record: dict, status: str) -> str:
     """The first line of the reason of the first field (in field order) whose record status is *status*."""
-    return next((reason[:REASON_CHARS] for _fov, field_status, reason in _untracked_fields(record) if field_status == status), "")
+    fields = record.get("fields") if isinstance(record, dict) else None
+    if not isinstance(fields, dict):
+        return ""
+    for fov in sorted(fields):
+        entry = fields[fov]
+        if isinstance(entry, dict) and entry.get("status") == status:
+            return _first_line(entry.get("reason"))
+    return ""
 
 
 def well_status(tracks: track_store.WellTracks) -> WellStatus:
@@ -93,7 +91,7 @@ def well_status(tracks: track_store.WellTracks) -> WellStatus:
         return WellStatus("unreadable", why)
     states = set(tracks.field_states.values())
     if states & {"tracked", "unverified"}:
-        return WellStatus("usable", "", tuple((fov, reason) for fov, _status, reason in _untracked_fields(tracks.record or {})))
+        return WellStatus("usable", "")
     if "stale" in states:
         return WellStatus("stale", "tracks are out of date")
     verb, status = ("failed", "failed") if "failed" in states or not states else ("skipped", "skipped")

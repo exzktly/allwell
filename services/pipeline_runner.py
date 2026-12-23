@@ -252,10 +252,6 @@ _RE_TRACK_WELL = re.compile(r"Well (\S+?): tracked (\d+) of (\d+) fields")
 # tracking environment is not ready. The reason is the line's own words, shown in the well's hover text.
 _RE_TRACK_FAILED = re.compile(r"Well (\S+?): tracking failed \((?P<why>.*)\)\. Measurements are complete")
 _RE_TRACK_SKIPPED = re.compile(r"Well (\S+?): not tracked \((?P<why>.*)\)\.\s*$")
-# A field of a tracked well that was not tracked, and why (``pipeline.tracking_launch.UNTRACKED_FIELD_LINE``). The well's
-# measurements are whole and its other fields are tracked, so it changes nothing on the plate; the line is kept under a
-# full queue (``carries_state``) because it is the run log's only statement of which field is missing.
-_RE_TRACK_FIELD_UNTRACKED = re.compile(r"Well (\S+?): field (\S+) not tracked \((?P<why>.*)\)\.\s*$")
 # Incremental mode: a well with no new FOVs is a cheap no-op — it never emits
 # "— done.", so it needs its own terminal marker to count + colour on the plate.
 _RE_WELL_UPTODATE = re.compile(r"Well (\S+)\s+\S+\s+up to date")
@@ -523,7 +519,6 @@ def parse_well_transfer(line: str) -> tuple[str, str, float] | None:
 #: counts, transfer fractions) still drop, because the next one replaces them.
 _STATE_PATTERNS: tuple[re.Pattern, ...] = (
     _RE_MODE_WELLS, _RE_WELL_START, _RE_WELL_DONE_ID, _RE_WELL_FAIL, _RE_WELL_UPTODATE, _RE_TRACK_WELL,
-    _RE_TRACK_FIELD_UNTRACKED,
     _RE_WELL_SKIP, _RE_REMOTE_UPTODATE, _RE_WELL_WORKER_FAIL, _RE_WELL_NOT_STARTED,
     *(p for p, _why in _PARTIAL_MARKERS), _RE_REMOTE_UP_WELL, _RE_FETCH_ZIP, _RE_FETCH_CSV,
     _RE_THRESH_WELL, _RE_SCHED_REQUEST, _RE_SCHED_HANDED, _RE_SCHED_EARLY_ENDED, _RE_SCHED_GRANTED, _RE_SCHED_QUEUED,

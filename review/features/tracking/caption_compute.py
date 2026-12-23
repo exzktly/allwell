@@ -34,20 +34,12 @@ class Coverage:
     """Which of the selected wells are drawn.
 
     ``selected`` is the number of selected wells, ``left_out`` is each well with no usable tracks and its reason, in
-    sorted well order, ``groups`` is every group's :class:`GroupCoverage`, and ``fields_left_out`` is each ``(well, field,
-    reason)`` of a drawn well whose field was skipped or failed, in sorted well order.
+    sorted well order, and ``groups`` is every group's :class:`GroupCoverage`.
     """
 
     selected: int
     left_out: tuple[tuple[str, str], ...]
     groups: tuple[GroupCoverage, ...]
-    fields_left_out: tuple[tuple[str, str, str], ...] = ()
-
-    @property
-    def has_notice(self) -> bool:
-        """Whether the page says something about what it left out: a well with no usable tracks while others are
-        drawn, or a drawn well with a field that was not tracked."""
-        return self.partial or bool(self.fields_left_out)
 
     @property
     def partial(self) -> bool:
@@ -70,36 +62,23 @@ def coverage(groups, statuses) -> Coverage:
     left_out = tuple((w, statuses[w].reason) for w in wells if statuses[w].kind != "usable")
     cover = tuple(GroupCoverage(g.name, sum(1 for w in g.wells if statuses[w].kind == "usable"), len(g.wells))
                   for g in groups)
-    fields = tuple((w, fov, why) for w in wells if statuses[w].kind == "usable"
-                   for fov, why in getattr(statuses[w], "untracked", ()))
-    return Coverage(len(wells), left_out, cover, fields)
+    return Coverage(len(wells), left_out, cover)
 
 
 def notice_lead(cover: Coverage) -> str:
-    """``<k> of <n> selected wells have no tracks.``, and ``1 of <n> selected wells has no tracks.`` for one. With every
-    selected well drawn and some of their fields not, ``<m> of <n> selected wells have a field that was not tracked.``"""
+    """``<k> of <n> selected wells have no tracks.``, and ``1 of <n> selected wells has no tracks.`` for one."""
     k = len(cover.left_out)
-    if k == 0:
-        m = len({well for well, _fov, _why in cover.fields_left_out})
-        return f"{m} of {cover.selected} selected wells {'has' if m == 1 else 'have'} a field that was not tracked."
     return f"{k} of {cover.selected} selected wells {'has' if k == 1 else 'have'} no tracks."
 
 
 def notice_text(cover: Coverage) -> str:
-    """``<WELL>: <reason>.`` for each left-out well (at most five), ``And <j> more.``, then
-    ``<WELL> field <fov>: <reason>.`` for each field of a drawn well that was not tracked (at most five, ``And <j> more
-    fields.``), then what the figures are drawn from."""
+    """``<WELL>: <reason>.`` for each left-out well (at most five), ``And <j> more.``, then what the figures are
+    drawn from."""
     shown = cover.left_out[:NOTICE_WELLS]
     sentences = [f"{well}: {reason}." for well, reason in shown]
     if len(cover.left_out) > NOTICE_WELLS:
         sentences.append(f"And {len(cover.left_out) - NOTICE_WELLS} more.")
-    sentences.extend(f"{well} field {fov}: {reason}." for well, fov, reason in cover.fields_left_out[:NOTICE_WELLS])
-    if len(cover.fields_left_out) > NOTICE_WELLS:
-        sentences.append(f"And {len(cover.fields_left_out) - NOTICE_WELLS} more fields.")
-    if cover.left_out:
-        sentences.append(f"The figures are drawn from the other {cover.selected - len(cover.left_out)}, and say so.")
-    else:
-        sentences.append("The figures are drawn from the fields that were tracked.")
+    sentences.append(f"The figures are drawn from the other {cover.selected - len(cover.left_out)}, and say so.")
     return " ".join(sentences)
 
 

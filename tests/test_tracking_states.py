@@ -19,7 +19,7 @@ import pytest
 
 from review.features.tracking import caption_compute as cc
 from tests._minimal_shell import build_page
-from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_dataset
+from tests.fixtures.tracked_dataset import build_tracked_dataset
 
 pytest.importorskip("tifffile")
 
@@ -208,65 +208,3 @@ def test_the_drawn_figure_names_the_well_it_left_out_first(qtbot, tmp_path, clea
     assert any(g.startswith("track:A01:") for g in gids) and any(g.startswith("track:A02:") for g in gids)
     assert not any("B01" in g for g in gids)
     assert len(ctx.widgets.get("_tr_fig").axes) == 2                                         # B01's group has nothing to draw
-
-
-# ── a well with some fields tracked and one that was not (row K15) ───────────────────────────────────────────
-
-
-FIELD_REASON = "too large to track: even uncut it needs 1 MB to be linked"
-
-
-def _skip_field(out_dir, well, fov, reason=FIELD_REASON):
-    """Rewrite one field of a written record as the step writes a field it skipped, and nothing else."""
-    import json
-
-    from pipeline import track_tables as tt
-
-    path = out_dir / tt.TRACKS_DIR / f"{well}_record.json"
-    record = json.loads(path.read_text())
-    record["fields"][fov] = tt.untracked_field("skipped", reason, timepoints=record["fields"][fov]["timepoints"])
-    path.write_text(json.dumps(record))
-
-
-def test_coverage_names_the_fields_of_a_drawn_well_that_were_not_tracked():
-    from review.features.tracking.collect import WellStatus
-
-    groups = [_Group("A01", ("A01",)), _Group("A02", ("A02",))]
-    cover = cc.coverage(groups, {"A01": WellStatus("usable", "", (("002", "too large"),)), "A02": USABLE})
-    assert cover.fields_left_out == (("A01", "002", "too large"),) and cover.has_notice and not cover.partial
-    assert cc.notice_lead(cover) == "1 of 2 selected wells has a field that was not tracked."
-    assert cc.notice_text(cover) == "A01 field 002: too large. The figures are drawn from the fields that were tracked."
-    # the lead counts wells, not fields: one well with two untracked fields is one well
-    two = cc.coverage(groups, {"A01": WellStatus("usable", "", (("002", "too large"), ("003", "too large"))), "A02": USABLE})
-    assert len(two.fields_left_out) == 2
-    assert cc.notice_lead(two) == "1 of 2 selected wells has a field that was not tracked."
-    # a well that is not drawn is named by its own reason, and its fields are not listed twice
-    both = cc.coverage(groups, {"A01": WellStatus("usable", "", (("002", "too large"),)), "A02": _Status("failed", OOM)})
-    assert cc.notice_lead(both) == "1 of 2 selected wells has no tracks."
-    assert cc.notice_text(both) == (
-        f"A02: {OOM}. A01 field 002: too large. The figures are drawn from the other 1, and say so.")
-
-
-def test_the_page_says_which_field_of_a_drawn_well_was_not_tracked(qtbot, tmp_path, clean_memo):
-    """Built through the page's own builder and the real collection: A01 has fields 001 (tracked) and 002 (skipped), A02
-    both tracked. Every selected well is drawn, and the notice still says what is missing from A01."""
-    from review.features.tracking import controller
-    from review.features.tracking.collect import well_status
-    from review.data import track_store
-
-    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01", "A02"), fovs=("001", "002"), gap_fov=None)
-    _skip_field(ds.out_dir, "A01", "002")
-    ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
-    notice = ctx.widgets.get_or_none("_tr_notice")
-    st = _select_and_collect(qtbot, ctx, "A01", "A02")
-    assert st.data["A01"].status.kind == st.data["A02"].status.kind == "usable"
-    assert st.data["A01"].status.untracked == (("002", FIELD_REASON),) and st.data["A02"].status.untracked == ()
-    assert controller.tracking_empty_reason(ctx) is None
-    assert not notice.isHidden()
-    assert notice.lead() == "1 of 2 selected wells has a field that was not tracked."
-    assert notice.text() == f"A01 field 002: {FIELD_REASON}. The figures are drawn from the fields that were tracked."
-    # the well whose every field was skipped keeps its own sentence, which reads the same record the same way
-    _skip_field(ds.out_dir, "A01", "001")
-    clean_memo.clear_memo()
-    shown = well_status(track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR))
-    assert (shown.kind, shown.reason) == ("failed", f"tracking skipped ({FIELD_REASON[:80]})")

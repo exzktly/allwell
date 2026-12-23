@@ -8684,12 +8684,10 @@ on its own, so a track never crosses from one field to another. A well that fail
 record and in the log, and does not stop the run or stop the well being sealed.
 A whole-volume field too big to hold in memory is still tracked: its images are kept on the computer's own disk while it is
 linked, in pieces if need be, and the disk is given back when the field is done. A field that cannot be tracked even so (a piece
-is still too large for the memory limit, or the disk has no room) is skipped, and the log names it with the reason: `Well A01:
-field 1 not tracked (too large to track: …)`. The run's closing summary lists these fields in a block of their own, **Wells with
-fields not tracked**, which is not the PARTIAL block: the well's measurements are whole, the run does not end with an error for
-it, and re-running with `--incremental` would not help. The Tracking page gives the reason for a well none of whose fields could
-be tracked, and for a well with some fields tracked its notice names each field that was not (`A01 field 2: …`). On the run
-dashboard a tracked run gains a **Tracking** row.
+is still too large for the memory limit, or the disk has no room) is skipped, and the log names it with the reason: `Well A01 —
+PARTIAL tracking: field 1 was not tracked (too large to track: …)`. The Tracking page gives the reason for a well none of whose
+fields could be tracked. On the run dashboard a tracked run gains a
+**Tracking** row.
 
 #### Stacks: which image Tracking shows, and which it re-measures
 
@@ -8713,12 +8711,7 @@ the well, and a well whose tracking files did not all arrive is not counted as d
 - `<WELL>_tracks.csv.gz` — one row per track: where it starts and ends and how it moved.
 - `<WELL>_exchange.zip` — the tracks in two standard exchange formats, for other software: for each field, a GEFF store
   (`tracks.geff`), a Cell Tracking Challenge track table (`man_track.txt`) and the well's timepoint list
-  (`timepoints.txt`). It holds no masks. In a whole-volume run a field's GEFF store has the axes `t, z, y, x` and each cell
-  carries its Z position (`z`, in original plane numbers counted from 0); the stored values stay in pixels and planes, and
-  the micrometre scales (the pixel size and the distance between two original planes, when the acquisition record states
-  them) are written as the axes' scales, or, if the GEFF library installed in the tracking environment has no axis
-  scales, in the store's extra metadata as `allwell_um_per_px` and `allwell_um_per_plane_index`. A 2-D run's archive
-  has the axes `t, y, x`. A scale the record does not state is not written at all.
+  (`timepoints.txt`). It holds no masks.
 - `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
   interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
   not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.

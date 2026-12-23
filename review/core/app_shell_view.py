@@ -125,6 +125,7 @@ def _fill_dataset_menu(win, menu) -> None:
     # ``plate3_run2`` from ``plate3_run2`` on another drive.
     menu.setToolTipsVisible(True)
     owned_action(menu, "Open…").triggered.connect(lambda _=False: win._browse())
+    _add_sample_datasets(win, menu)
     _add_recent_datasets(win, menu)
     _add_palette(menu)
     _add_dataset_tools(win, menu)
@@ -137,6 +138,19 @@ def _add_palette(menu) -> None:
 
     menu.addSeparator()
     add_palette_entries(menu)
+
+
+#: The widget-registry key of the callable that shows Datasets ▸ Sample Data. The window that has that pane
+#: registers it; a Review without one offers no such row.
+SAMPLE_DATASETS_KEY = "_sample_datasets"
+
+
+def _add_sample_datasets(win, menu) -> None:
+    """``Sample datasets…``, under ``Open…``: the sample data the app can download or make (ruling S4)."""
+    registry = getattr(getattr(win, "_ctx", None), "widgets", None)
+    show = registry.get_or_none(SAMPLE_DATASETS_KEY) if registry is not None else None
+    if callable(show):
+        owned_action(menu, "Sample datasets…").triggered.connect(lambda _checked=False: show())
 
 
 #: The widget-registry key of the callable that lists the window's dataset

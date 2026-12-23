@@ -11129,6 +11129,16 @@ Each card says what state the sample is in (**Not downloaded**, **Not made yet**
   so: the next try resumes the download from there. A sample left half prepared, because the app was closed or
   stopped while it was converting, is cleared and prepared afresh the next time you press its button.
 
+**Other ways in.** Analyze's arrow beside **Browse…** has **Sample dataset**, one entry per sample: a ready one is
+opened in Analyze with its settings, as its card does it; any other opens its card. The dataset menu at the head of
+the rail has **Sample datasets…** under **Open…**, which opens this page.
+
+**The strip in Analyze.** After a sample fills the form, the Data card says *Filled from the sample “…”*, and how
+many settings you have changed since. The count, and **Reset to sample** (which puts the form back and applies the
+sample's settings again), wait for the folder to be scanned. The strip goes away when you choose another input
+folder. When the sample's settings track cells and Trackastra is not set up on this computer, the strip says so
+before you run.
+
 Only one sample is downloaded or prepared at a time; the other cards say so until it finishes. A sample whose
 suggested settings track cells says on its card, before anything runs, when tracking is not set up on this computer,
 because Analyze refuses a tracked run it cannot do.

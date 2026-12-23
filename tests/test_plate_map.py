@@ -78,15 +78,16 @@ def test_grids_side_by_side_and_below_each_other_keep_their_own_titles(tmp_path)
     def fill(ws):
         grid(ws, 1, "Drug", {"B": ["X", "Y"], "C": ["X", "Y"]}, columns=[2, 3])        # the inner wells only
         put(ws, {"F2": "Dose nM", "G2": 2, "H2": 3, "F3": "b", "G3": 5, "H3": 7, "F4": "c", "G4": 5, "H4": 7})
-        grid(ws, 6, "Clone", {"B": ["A", "B", "C"], "C": ["C", "A", "B"]}, columns=[2, 3, 4])   # values that are letters
-        put(ws, {"A11": "A", "B11": "HeLa", "A12": "B", "B12": "U2OS"})                # a legend, not more rows
+        grid(ws, 6, "Clone", {"B": ["A", "B", "C"], "C": ["C", "A", "B"], "D": ["A"]},
+             columns=[2, 3, 4])                                                         # values that are letters
+        put(ws, {"A12": "A", "B12": "HeLa", "A13": "D", "B13": "U2OS"})                # a legend, not more rows
 
     got = read(workbook(tmp_path / "map.xlsx", Sheet1=fill))
     assert values(got) == {"Drug": {"X": "B02 C02", "Y": "B03 C03"}, "Dose": {"5 nM": "B02 C02", "7 nM": "B03 C03"},
-                           "Clone": {"A": "B02 C03", "B": "B03 C04", "C": "B04 C02"}}
+                           "Clone": {"A": "B02 C03 D02", "B": "B03 C04", "C": "B04 C02"}}
     assert [s.named_by for s in got.sources] == ["the title above it, Sheet1!A1", "the grid's corner, Sheet1!F2",
                                                  "the title above it, Sheet1!A6"]
-    assert [u.text for u in got.not_used] == ["A", "HeLa", "B", "U2OS"]
+    assert [u.text for u in got.not_used] == ["A", "HeLa", "D", "U2OS"]
 
 
 def test_a_grid_nobody_named_is_said_to_be_nameless(tmp_path):
@@ -103,6 +104,12 @@ def test_a_grid_nobody_named_is_said_to_be_nameless(tmp_path):
     # A sheet with two grids names neither.
     two = workbook(tmp_path / "two.xlsx", Dose=lambda ws: (grid(ws, 1, None, {"A": [1, 2]}), grid(ws, 5, None, {"A": [3, 4]})))
     assert list(values(read(two))) == ["Variable", "Variable 2"]
+
+
+def test_a_longer_grid_below_a_shorter_one_is_a_grid_of_its_own(tmp_path):
+    got = read(workbook(tmp_path / "map.xlsx", Sheet1=lambda ws: (
+        grid(ws, 1, "Dose", {"A": [1, 2]}), grid(ws, 5, "Drug", {"A": ["x", "y"], "B": ["y", "y"]}, columns=[3, 4]))))
+    assert values(got) == {"Dose": {"1": "A01", "2": "A02"}, "Drug": {"x": "A03", "y": "A04 B03 B04"}}
 
 
 def test_a_plate_drawn_as_two_grids_with_the_same_numbers_is_one(tmp_path):
@@ -145,7 +152,7 @@ def test_a_larger_plate_is_refused_not_read_as_its_corner(tmp_path):
     assert "runs to A13" in refusal(wide)
 
 
-@pytest.mark.parametrize("letters", [["A", "A", "B"], ["A", None, "B"]])
+@pytest.mark.parametrize("letters", [["A", "A", "B"], ["A", None, "B"], ["A", "A"]])
 def test_a_grid_with_several_lines_per_row_is_refused(tmp_path, letters):
     def fill(ws):
         grid(ws, 1, "Dose", {"A": [1, 2]})
@@ -214,6 +221,11 @@ def test_the_column_headed_well_wins_over_values_that_look_like_wells(tmp_path):
 def test_a_list_whose_values_look_like_a_grid_is_still_a_list(tmp_path):
     got = read(text(tmp_path, "Drug,Low,High,Well\nZ,1,2,B2\nA,3,4,B3\nB,5,6,A1\n"))
     assert got.layout == "list" and values(got)["Drug"] == {"Z": "B02", "A": "B03", "B": "A01"}
+    # Without a column that says Well, too.
+    got = read(text(tmp_path, "Spot,Drug,Dose\nB2,Z,1\nB3,A,10\n"))
+    assert got.layout == "list" and values(got)["Drug"] == {"Z": "B02", "A": "B03"}
+    got = read(text(tmp_path, "Row,Column,Dose\nA,1,2\nB,1,3\n"))
+    assert got.layout == "list" and values(got) == {"Dose": {"2": "A01", "3": "B01"}}
 
 
 def test_a_list_without_headings_is_said_to_be_nameless(tmp_path):

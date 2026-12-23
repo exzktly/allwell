@@ -16,11 +16,12 @@ import csv
 import hashlib
 import json
 import statistics
+import time
 from pathlib import Path
 
 import pytest
 
-from tests._real_agent import RealAgent, agent_python
+from tests._real_agent import RealAgent, agent_python, says_yes
 from tests._standin_remote import StandinCluster, remote_output_wells, standin_env_ok
 
 pytestmark = pytest.mark.skipif(not standin_env_ok(), reason="needs bash and rsync")
@@ -61,6 +62,7 @@ def _read_the_maps(agent, folder: Path) -> dict:
     book = agent.do("read_plate_map", path=str(folder / "map.xlsx"))
     text = agent.do("read_plate_map", path=str(folder / "map.tsv"))
     assert (book["layout"], text["layout"]) == ("grid", "list")
+    assert "the sheet is named 'Treatment'" in book["notes"][0], "the title above the grid is the plate's"
     assert {g["wells"] for g in text["group_sizes"]} == {1} and "leave_out" in " ".join(text["notes"])
     text = agent.do("read_plate_map", path=str(folder / "map.tsv"), leave_out=["Replicate"])
     given = {painted.VEHICLE: painted.CONTROL, painted.DRUG: sorted([*painted.TREATED, painted.ONLY_IN_MAP])}
@@ -84,6 +86,13 @@ def _convert(agent, plate, folder: Path) -> tuple[str, Path]:
     return begun["job_id"], folder / "plate"
 
 
+def _once_ended(agent, job: str) -> bool:
+    deadline = time.monotonic() + 120
+    while not (ended := (agent.state / "agent" / "jobs" / job / "result.json").exists()) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return ended
+
+
 def _run_after(agent, conversion: str) -> str:
     open_questions = agent.do("plan_run", after_job=conversion, settings={"plate": "nanowell"})
     assert [q["settings"] for q in open_questions["needs_an_answer"]] == [["nanowell_format"], ["run_on"]]
@@ -94,11 +103,15 @@ def _run_after(agent, conversion: str) -> str:
     settings = planned["settings"]
     assert settings["read_from_the_dataset"]["nuclear_token"] == "PHASE", "the phase channel is the second of the files"
     assert "GFP" in settings["read_from_the_dataset"]["fluor_tokens"]
+    # The form is open until the conversion has ended. The images then have notes of their own, the run is the same, and the
+    # person is asked once; the notes come with the answer.
+    agent.person = lambda form: _once_ended(agent, conversion) and says_yes(form)
     begun = agent.do("start_run", **ask, plan_id=planned["plan_id"])
-    # Asked again when the conversion ends while the form is open, because the images then have warnings of their own.
-    questions = agent.asked[1:]
-    assert 1 <= len(questions) <= 2 and all("run All-Well's analysis on a plate" in q for q in questions)
-    question = questions[-1]
+    assert any("still being converted" in text for text in planned["warnings"])
+    assert not any("still being converted" in text for text in begun["warnings"])
+    assert any(text.startswith("Overlap: A01 at 0h, A01 at 24h, ") for text in begun["warnings"]), begun["warnings"]
+    question, = agent.asked[1:]
+    assert "run All-Well's analysis on a plate" in question
     assert f"Runs on: {HOST} (through Slurm: host standin, partition cpu, time limit 01:00:00)" in question
     assert "Cells are found in PHASE" in question and f"Starts when the conversion {conversion} has ended whole" in question
     return begun["job_id"]
@@ -226,6 +239,7 @@ def test_from_czi_files_to_the_report_in_one_session(tmp_path, cluster):
         design = agent.do("nanowell_test_design", control_wells=len(given[painted.VEHICLE]), treatment_wells=[len(here)])
         assert design["treatments"][0]["possible"] is True
 
+        assert [j["job_id"] for j in agent.do("job_status")["jobs"]] == [run, conversion]
         converted = agent.follow(conversion, limit_s=120)
         assert converted["state"] == "done" and converted["result"]["wells"] == painted.WELLS, converted
         assert converted["result"]["shortfall"] is None

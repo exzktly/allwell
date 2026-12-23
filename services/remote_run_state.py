@@ -200,20 +200,6 @@ class _RemoteRun:
     #: they are still this run's to release and pull again once its final pass re-anchors them.
     nanowell_adopted_holds: set[str] = field(default_factory=set)
 
-    def replaces_local(self, well: str) -> bool:
-        """Whether this run's output for *well* is the whole well, to be placed over the local copy.
-
-        A forced well (``--force``, or the well named under ``--force_wells``) is uploaded in full
-        (``remote_staging``) and measured again from scratch on the host, so what comes back is every row of the
-        well, measured under this run's settings: merging it into the local CSV would keep the old rows and drop
-        the new ones that share their ``(well, fov, timepoint, nucleus_id)`` key.
-        """
-        return self.force or well in self.force_wells
-
-    def merges_into_local(self, well: str) -> bool:
-        """Whether *well*'s fetched output is partial — the new fields only — and is merged into the local copy."""
-        return self.incremental and not self.replaces_local(well)
-
     def __post_init__(self) -> None:
         # A remote incremental run uploads only the new fields and analyses them alone, without the earlier
         # timepoints' roster, template or grid; a nanowell well would come back as only its new timepoints and

@@ -287,12 +287,11 @@ def _emit_focus_flags(args: list[str], opts: dict) -> None:
 
 
 def _emit_classical_flags(args: list[str], opts: dict, segmentation_method: str) -> None:
-    """The classical segmenter's foreground method, seed rule and nucleus diameter, sent for that method alone (no other reads them, and sending
+    """The classical segmenter's foreground method and seed rule, sent for that method alone (no other reads them, and sending
     them would only re-key its run). A blank or missing value is the parser's default."""
     if segmentation_method != "classical_threshold":
         return
-    for flag, key in (("--classical_foreground", "classical_foreground"), ("--classical_seeds", "classical_seeds"),
-                      ("--expected_nucleus_um", "expected_nucleus_um")):
+    for flag, key in (("--classical_foreground", "classical_foreground"), ("--classical_seeds", "classical_seeds")):
         value = str(opts.get(key) or "").strip()
         if value:
             args += [flag, value]

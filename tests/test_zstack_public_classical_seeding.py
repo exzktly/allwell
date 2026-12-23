@@ -59,14 +59,10 @@ def test_the_max_projection_gives_the_truths_nuclei_within_one(stacks, seq):
     assert {"01": found == 9, "02": found == 5}[seq], "measured with Li and the spacing rule: exactly 9 and 5 (10 and 5 with Otsu)"
 
 
-#: The default seed rule (h-maxima on the distance map, ``classical_segment.SEED_H_FRACTION`` of a 10 um nucleus's radius, 1 um) on the
-#: maximum projection, measured: 10 objects on sequence 01 (10 nuclei, all matched) and 8 on sequence 02 (4 nuclei, all matched: the
-#: textured tall nuclei split into extra small objects beside them). The spacing rule gives 9 and 5. Neither is the truth's count.
-#: Before the plane's seeds were taken from the distance map cropped by the spacing rule's border band (the rule ``peak_local_max``
-#: applies, which seeds a nucleus cut by the border at the band's inner edge) the counts were 11 and 12: the markers in that band were
-#: extra objects at the border, and 12 on sequence 02 was the worst of the cases. Dropping instead every marker that touches the band
-#: gave 7 and 7 and matched 7 of sequence 01's 10, because the spacing rule does not leave a border-cut nucleus unlabelled.
-PROJECTION_OBJECTS_DEFAULT_SEEDS = {"01": 10, "02": 8}
+#: The default seed rule (h-maxima on the distance map, ``classical_segment.SEED_H_UM``) on the maximum projection, measured:
+#: 11 objects on sequence 01 (10 nuclei, all but one matched) and 12 on sequence 02 (4 nuclei, all matched: the textured tall
+#: nuclei split into extra small objects beside them). The spacing rule gives 9 and 5. Neither is the truth's count.
+PROJECTION_OBJECTS_DEFAULT_SEEDS = {"01": 11, "02": 12}
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
@@ -147,10 +143,8 @@ def test_without_the_pixel_size_it_is_the_old_over_segmentation(stacks, seq):
     """Five pixels and no smoothing, with Li's threshold: 91 and 36 objects (188 and 64 with Otsu), against 10 and 4 nuclei."""
     raw, _truth = stacks[seq]
     assert _count(segment_classical(raw.max(0), seeds="spacing")) == {"01": 91, "02": 36}[seq]
-    # Without a pixel size the default rule is the spacing rule, because a depth in micrometres cannot be scaled (D2) ...
-    assert np.array_equal(segment_classical(raw.max(0)), segment_classical(raw.max(0), seeds="spacing"))
-    # ... and asking for the depth of the dip anyway uses a depth of one pixel, which texture exceeds: 145 and 46 objects.
-    assert _count(segment_classical(raw.max(0), seeds="h_maxima")) == {"01": 145, "02": 46}[seq]
+    # Without a pixel size the default rule's h is one pixel, which texture exceeds: 156 and 49 objects.
+    assert _count(segment_classical(raw.max(0))) == {"01": 156, "02": 49}[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))

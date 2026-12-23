@@ -21,7 +21,6 @@ from analyze.form_controls import (
     CELLPOSE_NUCLEI_CHANNEL,
     CLASSICAL_FOREGROUND,
     CLASSICAL_FOREGROUND_OPTIONS,
-    CLASSICAL_NUCLEUS,
     CLASSICAL_SEEDS,
     CLASSICAL_SEEDS_OPTIONS,
     CYTOPLASM,
@@ -194,16 +193,13 @@ class AnalyzeSegParamsMixin:
         adopt(CLASSICAL_FOREGROUND, self._classical_foreground_cb, self._form_binder)
         f_cell.layout().addWidget(self._classical_foreground_cb)
         f_cell.layout().addStretch(1)
-        s_cell = self._row(cl, "Split touching nuclei")
+        s_cell = self._row(cl, "Split")
         self._classical_seeds_cb = ValueCombo(CLASSICAL_SEEDS_OPTIONS, cl)
         self._classical_seeds_cb.setMaximumWidth(2 * self._SEG_METHOD_CB_W)
         self._form_state.classical_seeds = self._classical_seeds_cb.value()
         adopt(CLASSICAL_SEEDS, self._classical_seeds_cb, self._form_binder)
         s_cell.layout().addWidget(self._classical_seeds_cb)
         s_cell.layout().addStretch(1)
-        n_cell = self._row(cl, "Nucleus diameter (µm)")
-        self._expected_nucleus_um_edit = self._spec_entry(n_cell, CLASSICAL_NUCLEUS)
-        n_cell.layout().addStretch(1)
         self._seg_param_stack.addPage("classical_threshold", cl)
 
         self._build_cellpose_diameter_row(sec)

@@ -223,23 +223,16 @@ def namers(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, dict[s
                     continue
                 if text in by_path:
                     hit = text
-                else:
-                    hits = [p for p in tracked if _string_names_path(text, p)]
+                elif "/" in text and "." in text.rsplit("/", 1)[-1]:
+                    hits = [p for p in tracked if p.endswith("/" + text)]
                     hit = hits[0] if len(hits) == 1 else None
+                else:
+                    hit = None
                 if hit is None or hit in rosters:
                     continue
                 by = out.setdefault(hit, {})
                 by[rel] = by.get(rel, False) or runs
     return out
-
-
-def _string_names_path(text: str, path: str) -> bool:
-    """Whether the string *text* names the tracked file *path*: exactly, or as the tail of a path that is written
-    relative to a folder (``x/run_me.py`` names ``tools/x/run_me.py``) when it has a folder and a file extension.
-    The one rule :func:`namers` and :func:`_definitions_naming` share."""
-    if text == path:
-        return True
-    return "/" in text and "." in text.rsplit("/", 1)[-1] and path.endswith("/" + text)
 
 
 def named_files(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, tuple[str, bool]]:
@@ -764,22 +757,6 @@ SKIP = 3
 ALL = "*"
 
 
-def _definitions_naming(tree: Tree, test: str, path: str) -> set[str] | None:
-    """The names defined in *test* whose bodies name the file *path* as something to run (and every definition of
-    *test* that uses one of them); ``None`` when *test* cannot be read or names it outside any definition."""
-    info = tree.file(test)
-    if info is None:
-        return None
-    found: set[str] = set()
-    for key, node in info.defined.items():
-        _, other = _path_strings(node)
-        if any(_string_names_path(text.strip().removeprefix("./"), path) for text in other):
-            if key.endswith(_WHOLE):
-                return None
-            found.add(_leaf(key))
-    return _widen(found, info.defined) if found else None
-
-
 def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
               named: dict[str, dict[str, bool]] | None = None) -> dict[str, tuple[str, str]]:
     """Every roster file of *gate* that the Python *changes* (path -> affected names, ``None`` for undecidable)
@@ -822,11 +799,6 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
         names = affected[path]
         for test in runners.get(path, []):
             _hit(test, path, f"reaches {path}, which the lane test {test} runs")
-            # A lane test that runs the file is itself changed in what it does, and other tests borrow it (a helper
-            # class that starts the subprocess): go on through the definitions that name the file.
-            ran = _definitions_naming(tree, test, path)
-            if ran is None or ran:
-                _merge(test, ran, path)
         if path == CONFTEST:
             whole, asked = _conftest_reaches(names, tree, rosters)
             if whole:
@@ -843,8 +815,7 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
                 elif found[1]:
                     _hit(importer, path, f"the lane test {importer} uses "
                                          f"{', '.join(sorted(found[1] - {'<the module>'})[:3])}")
-                # A lane test is reached, but it is also a module other tests import from (a constant, a fixture
-                # class, a helper): go on through it, so those tests are reached by what it reached.
+                continue
             reaction = tree.reaction(importer, path, names)
             if reaction is None or reaction:
                 _merge(importer, reaction, path)
@@ -1135,9 +1106,6 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
                 out[ALL] = why
         elif path in rosters:
             out.setdefault(path, "a test file in this lane that changed")
-            if path.endswith(".py"):
-                # Other tests import from it (a constant, a helper class): what changed in it reaches them.
-                python[path] = affected_names(_source_at(base, path, root), _read(root, path))
         elif any(re.search(pattern, path) for pattern in GATES[gate][1]):
             out[ALL] = f"{path} is part of the harness that runs the lane"
         else:

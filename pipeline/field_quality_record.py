@@ -347,7 +347,7 @@ def read_field_quality_block(info_path) -> dict | None:
 
 
 def merge_fetched_field_quality(info_path, prior_block: dict | None, *,
-                                incremental: bool = False, replaced_wells=()) -> bool:
+                                incremental: bool = False) -> bool:
     """Fold *prior_block* back into the sidecar a remote fetch just overwrote.
 
     The same defect :func:`pipeline.run_report.merge_fetched_run_report`
@@ -376,9 +376,7 @@ def merge_fetched_field_quality(info_path, prior_block: dict | None, *,
     records survive for every well the fetched block does not mention. With
     *incremental*, a well both sides hold is merged by
     :func:`merge_well_records` instead, because an incremental run's record
-    covers only the fields it re-measured — except the wells in *replaced_wells* (the ones the run forced, which it
-    measured again whole): their prior records are dropped when the fetched block holds the well, so its record stands alone as it does on
-    a non-incremental run. The
+    covers only the fields it re-measured. The
     derived fields are recomputed from the merged map rather than merged
     themselves, so they cannot disagree with the wells they summarise.
     Returns True iff the file was rewritten.
@@ -397,9 +395,7 @@ def merge_fetched_field_quality(info_path, prior_block: dict | None, *,
     prior_wells = prior_block.get("wells")
     if not isinstance(prior_wells, dict):
         return False
-    replaced = set(replaced_wells) & set(fetched_wells or ())
-    merged = merge_wells({w: r for w, r in prior_wells.items() if w not in replaced}, fetched_wells,
-                         incremental=incremental)
+    merged = merge_wells(prior_wells, fetched_wells, incremental=incremental)
     if merged == fetched_wells:
         return False
     info[FIELD_QUALITY_BLOCK] = block_of(merged)

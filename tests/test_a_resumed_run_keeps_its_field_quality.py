@@ -230,8 +230,15 @@ def test_a_full_remote_run_still_replaces_the_record(tmp_path):
     assert _fovs(read_field_quality_block(info)["wells"]["C01"]) == ["F001"]
 
 
-# The remote verifier's use of the merge is driven through ``FetchedOutputVerifier.verify`` in
-# ``tests/test_incremental_force_wells_replaces_rows.py`` (a remote-lane file: it needs the stand-in host).
+def test_the_remote_fetch_tells_the_merge_the_run_was_incremental():
+    """The flag is the whole fix on the remote side, so the call must pass it."""
+    import inspect
+
+    from services import remote_fetch
+
+    src = inspect.getsource(remote_fetch)
+    assert "merge_fetched_field_quality(info_path, prior_field_quality, " \
+           "incremental=run.incremental)" in src
 
 
 def test_logging_names_the_merged_plate(tmp_path, caplog):

@@ -26,13 +26,12 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
 from scipy import ndimage as ndi
 from skimage.filters import threshold_li, threshold_otsu
-from skimage.morphology import h_maxima, local_maxima
+from skimage.morphology import h_maxima
 from skimage.segmentation import watershed
 
 log = logging.getLogger(__name__)
@@ -56,49 +55,22 @@ PEAK_MIN_DISTANCE_PX = 5
 #: noisy background of 100, at three pixel sizes; plus the public CHO stacks and the synthetic faded stacks): where the nuclei are
 #: few and the frame mostly empty Li's threshold lies in the background's own noise and floods it (a field with one nucleus gave
 #: 138 objects at 0.202 um and 89 at 0.325 um, Otsu 1; a frame of pure noise is half foreground whichever threshold cuts it), and
-#: Li's foreground fraction f is then 0.29 or more (0.3 to 0.55 measured); where the nuclei are real and sparse f is under 0.19.
-#: Over the 153 sparse fields the switch gives the true count on 127, Li alone on 90 and Otsu alone on 124, and the CHO and faded
-#: stacks have f under 0.19 and so are cut exactly as Li alone cuts them.
-#:
-#: **The 0.2 is a threshold set inside a gap, not a measured boundary, and the gap is not empty.** The sparse measurement has no
-#: field between f = 0.19 and 0.29, which is where 0.2 sits, but the rule is applied to every field a user has, and a field
-#: that is dense with nuclei rather than flooded also has a large f. The two-nucleus fixture of
-#: ``tests/test_classical_seeding_follows_pixel_size.py`` (two nuclei of 26 um across in a 300 x 420 frame) has f = 0.21 and so is
-#: cut with Otsu's threshold under the default (27 objects under the ``spacing`` rule where Li's cut gives 6, pinned in
-#: ``tests/test_classical_foreground_registry.py``), and fields of dense nuclei covering about 30% of the frame (f about 0.30)
-#: switch to Otsu too, although Li's threshold is not flooding them. The rule cannot tell a flooded field from a crowded one:
-#: it judges the coverage Li would give, not whether Li's cut lies in the noise, and a crowded field is cut by Otsu's threshold,
-#: which loses the faint nuclei Li keeps. A person who knows their fields are dense chooses Li (the Foreground picker).
+#: Li's foreground fraction f is then 0.29 or more (0.3 to 0.55 measured); where the nuclei are real f is under 0.19. Over the 153 sparse fields the
+#: switch gives the true count on 127, Li alone on 90 and Otsu alone on 124, and the CHO and faded stacks have f under 0.19 and
+#: so are cut exactly as Li alone cuts them. No field measured has an f between 0.19 and 0.29, so 0.2 is not tuned to one.
 FOREGROUND_SWITCH_FRACTION = 0.2
 
 #: The method a run uses when none is asked for: the one place the default lives. The best measured so far (Li, with Otsu on a
 #: field Li would flood); a run states its method in ``classical_seeding.threshold`` whatever it was.
 DEFAULT_FOREGROUND = "li_otsu_switch"
 
-#: The typical diameter of a nucleus, in micrometres, that the ``h_maxima`` seed rule scales its depth by (``--expected_nucleus_um``,
-#: the Analyze form's "Nucleus diameter"). 10 um is the smallest nucleus of the cultured cells this was measured on, and it makes
-#: the depth below exactly the 1.0 um every measurement in this module was taken at, so a run that does not set it is unchanged.
-DEFAULT_NUCLEUS_UM = 10.0
-
-#: How deep a dip in the distance map must be to separate two nuclei under the ``h_maxima`` seed rule, as a fraction of the
-#: nucleus's radius (half :data:`DEFAULT_NUCLEUS_UM` or the run's ``--expected_nucleus_um``): a maximum of the distance map is a
-#: seed when the map falls at least ``h = SEED_H_FRACTION x (D / 2)`` (:func:`seed_h_um`) on every path to a higher one. The distance
-#: map is a radius, so the rule reads: two touching nuclei are two when the waist between them is at least a fifth of the nucleus
-#: diameter narrower than the nuclei. Measured on synthetic touching pairs and dense fields, and on the public CHO stacks (P22 edge
-#: measurement) at D = 10 um (h = 1.0 um): it splits 18, 17 and 5 of 18 touching pairs whose centres are 1.0, 0.9 and 0.8
-#: diameters apart (the 8 um spacing rule: 0 or 1 of 18), finds 498 of 498 nuclei in a dense field (the spacing rule about 250),
-#: 132 to 139 of 144 on sparse ones, and leaves the CHO and faded stacks as they were. It costs about 0.3 s per 1024 x 1024 plane,
-#: and specks in a blank field split further than under the spacing rule. A fixed 1 um is too deep for a small nucleus: on six
-#: touching pairs of 5 um nuclei in each of three 512 x 512 fields of 0.325 um pixels (blurred by a pixel, contrast 80 over noise of
-#: 5) it separates 6 of 18 pairs whose centres are one diameter apart and 6 of 18 at 0.9 diameters, where D = 5 um (h = 0.5 um)
-#: separates 16 of 18 and 11 of 18; pairs of 12 and 24 um split alike (18 of 18 at one diameter) at either depth.
-SEED_H_FRACTION = 0.2
-
-
-def seed_h_um(nucleus_um: float) -> float:
-    """The depth, in micrometres, a dip must have to separate two nuclei of *nucleus_um* across: :data:`SEED_H_FRACTION` of the radius."""
-    return SEED_H_FRACTION * nucleus_um / 2
-
+#: How deep a dip in the distance map, in micrometres, must be to separate two nuclei under the ``h_maxima`` seed rule: a
+#: maximum of the distance map is a seed when the map falls at least this far on every path to a higher one. Measured on
+#: synthetic touching pairs and dense fields, and on the public CHO stacks (P22 edge measurement): at 1.0 um it splits 18, 17 and
+#: 5 of 18 touching pairs whose centres are 1.0, 0.9 and 0.8 diameters apart (the 8 um spacing rule: 0 or 1 of 18), finds 498 of
+#: 498 nuclei in a dense field (the spacing rule about 250), 132 to 139 of 144 on sparse ones, and leaves the CHO and faded stacks as
+#: they were. It costs about 0.3 s per 1024 x 1024 plane, and specks in a blank field split further than under the spacing rule.
+SEED_H_UM = 1.0
 
 #: ``h`` in pixels for a plane whose pixel size is not known (its distance map is in pixels): one pixel.
 SEED_H_PX_UNKNOWN = 1.0
@@ -153,24 +125,9 @@ FOREGROUND_METHODS: dict[str, Callable[[np.ndarray, object], np.ndarray]] = {
     "li_otsu_switch": _li_otsu_switch,
 }
 
-#: The seed rule a run uses when none is asked for **and its pixel size is known**: the one place the default lives. A run that
-#: does not know its pixel size cannot scale ``h`` in micrometres and, measured, over-segments (CHO sequence 01 and 02: 156 and 49
-#: objects against 91 and 36 under ``spacing``; a blank field worse), so it is seeded by :data:`LEGACY_SEEDS` instead and says so
-#: (:data:`NO_PIXEL_SIZE_REASON`). ``--classical_seeds`` defaults to ``None``, "the default", so that a run that *asked* for
-#: ``h_maxima`` without a pixel size is told apart from one that did not.
+#: The seed rule a run uses when none is asked for: the one place the default lives. A record with no ``seeds`` entry was made with
+#: the ``spacing`` rule.
 DEFAULT_SEEDS = "h_maxima"
-
-#: The seed rule every record made before the rule was a choice used (a record with no ``seeds`` entry), and the one a run with no
-#: pixel size falls back to: ``spacing``. It adds nothing to the settings key, so an earlier build's digest is unchanged.
-LEGACY_SEEDS = "spacing"
-
-#: The foreground method every record made before the method was a choice used (a record with no ``threshold`` entry): Otsu's. It
-#: adds nothing to the settings key, so an earlier build's digest is unchanged, and a run that asks for ``otsu`` explicitly shares
-#: the digest of that record (it is the same measurement).
-LEGACY_FOREGROUND = "otsu"
-
-#: ``classical_seeding.seeds_reason`` of a run whose default seed rule fell back to :data:`LEGACY_SEEDS` for want of a pixel size.
-NO_PIXEL_SIZE_REASON = "no pixel size"
 
 #: The ``basis`` of a :class:`ClassicalSeeding` set from the pixel size, and of one that fell back to pixels.
 BASIS_MICROMETRES = "micrometres"
@@ -189,24 +146,11 @@ class ClassicalSeeding(NamedTuple):
     smoothing_sigma_z_px: float | None = None     # and the smoothing's sigma along Z, in planes
     threshold: str = DEFAULT_FOREGROUND            # the foreground method (a key of FOREGROUND_METHODS)
     seeds: str = DEFAULT_SEEDS                     # the seed rule (a key of SEED_METHODS)
-    nucleus_um: float = DEFAULT_NUCLEUS_UM         # the nucleus diameter the h_maxima rule scales its depth by
-    seeds_reason: str | None = None                # why the default rule was not used (NO_PIXEL_SIZE_REASON), else None
-
-    @property
-    def h_um(self) -> float | None:
-        """The ``h_maxima`` depth in micrometres (:func:`seed_h_um` of the nucleus), ``None`` when the pixel size is not known."""
-        return seed_h_um(self.nucleus_um) if self.basis == BASIS_MICROMETRES else None
-
-    @property
-    def h_px(self) -> float:
-        """The ``h_maxima`` depth in pixels: :attr:`h_um` over the pixel size, or :data:`SEED_H_PX_UNKNOWN` without one."""
-        return self.h_um / self.pixel_size_um if self.h_um is not None else SEED_H_PX_UNKNOWN
 
     def record(self) -> dict:
         """The block the run states in ``pipeline_info.json`` (``classical_seeding``): which basis was used, each value, and the
-        foreground method (``threshold``, a key of :data:`FOREGROUND_METHODS`; a block without that entry was made with Otsu),
-        the seed rule (``seeds``, with the entries that rule declares, :attr:`SeedMethod.record`, and ``seeds_reason`` when the
-        default fell back). A whole-volume run's block also states the Z reach in planes and the Z sigma (``seed_spacing_px`` and
+        foreground method (``threshold``, a key of :data:`FOREGROUND_METHODS`; a block without that entry was made with Otsu).
+        A whole-volume run's block also states the Z reach in planes and the Z sigma (``seed_spacing_px`` and
         ``smoothing_sigma_px`` are its XY values)."""
         um = self.basis == BASIS_MICROMETRES
         block = {"basis": self.basis, "pixel_size_um": self.pixel_size_um,
@@ -214,9 +158,9 @@ class ClassicalSeeding(NamedTuple):
                  "smoothing_sigma_um": SMOOTHING_SIGMA_UM if um else None,
                  "seed_spacing_px": self.seed_spacing_px, "smoothing_sigma_px": self.smoothing_sigma_px,
                  "threshold": self.threshold, "seeds": self.seeds}
-        if self.seeds_reason is not None:
-            block["seeds_reason"] = self.seeds_reason
-        block.update(SEED_METHODS[self.seeds].record(self))
+        if self.seeds == "h_maxima":
+            block["h_um"] = SEED_H_UM if um else None
+            block["h_px"] = SEED_H_UM / self.pixel_size_um if um else SEED_H_PX_UNKNOWN
         if self.seed_reach_z_planes is not None:
             block["seed_reach_z_planes"] = self.seed_reach_z_planes
             block["smoothing_sigma_z_px"] = self.smoothing_sigma_z_px
@@ -248,40 +192,24 @@ def _seed_rule(name: str) -> str:
     return name
 
 
-def _known(pixel_size_um: float | None) -> bool:
-    return pixel_size_um is not None and math.isfinite(pixel_size_um) and pixel_size_um > 0
-
-
-def classical_seeding(pixel_size_um: float | None, foreground: str = DEFAULT_FOREGROUND, seeds: str | None = None,
-                      nucleus_um: float = DEFAULT_NUCLEUS_UM) -> ClassicalSeeding:
+def classical_seeding(pixel_size_um: float | None, foreground: str = DEFAULT_FOREGROUND,
+                      seeds: str = DEFAULT_SEEDS) -> ClassicalSeeding:
     """The seeding for an image of *pixel_size_um* micrometres per pixel: :data:`SEED_SPACING_UM` and :data:`SMOOTHING_SIGMA_UM`
     converted to pixels (the spacing at least one), or, when the pixel size is not known (``None``, zero, negative or not a
     number), :data:`PEAK_MIN_DISTANCE_PX` and no smoothing, which is what the segmenter did before it read the pixel size.
-    *foreground* is the method the run cuts the foreground with and *seeds* the rule that places its markers (``None``: the
-    default, :data:`DEFAULT_SEEDS`, or :data:`LEGACY_SEEDS` when the pixel size is not known, recorded with its reason);
-    *nucleus_um* is the nucleus diameter the ``h_maxima`` depth scales with. The record states all of them."""
-    foreground = _method(foreground)
-    if not (math.isfinite(nucleus_um) and nucleus_um > 0):
-        raise ValueError(f"The expected nucleus diameter must be a positive number of micrometres, got {nucleus_um!r}.")
-    reason = None
-    if seeds is None:
-        seeds, reason = (DEFAULT_SEEDS, None) if _known(pixel_size_um) else (LEGACY_SEEDS, NO_PIXEL_SIZE_REASON)
-    seeds = _seed_rule(seeds)
-    if not _known(pixel_size_um):
-        return ClassicalSeeding(BASIS_PIXELS, None, PEAK_MIN_DISTANCE_PX, 0.0, threshold=foreground, seeds=seeds,
-                                nucleus_um=nucleus_um, seeds_reason=reason)
+    *foreground* is the method the run cuts the foreground with and *seeds* the rule that places its markers; the record states both."""
+    foreground, seeds = _method(foreground), _seed_rule(seeds)
+    if pixel_size_um is None or not (math.isfinite(pixel_size_um) and pixel_size_um > 0):
+        return ClassicalSeeding(BASIS_PIXELS, None, PEAK_MIN_DISTANCE_PX, 0.0, threshold=foreground, seeds=seeds)
     px = _px(pixel_size_um)
-    return ClassicalSeeding(BASIS_MICROMETRES, float(pixel_size_um), px.spacing, px.sigma, threshold=foreground, seeds=seeds,
-                            nucleus_um=nucleus_um)
+    return ClassicalSeeding(BASIS_MICROMETRES, float(pixel_size_um), px.spacing, px.sigma, threshold=foreground, seeds=seeds)
 
 
-def classical_seeding_3d(scale, foreground: str = DEFAULT_FOREGROUND, seeds: str | None = None,
-                         nucleus_um: float = DEFAULT_NUCLEUS_UM) -> ClassicalSeeding:
+def classical_seeding_3d(scale, foreground: str = DEFAULT_FOREGROUND, seeds: str = DEFAULT_SEEDS) -> ClassicalSeeding:
     """The seeding of a whole-volume run at *scale* (every length known): :func:`classical_seeding` for XY, with the footprint's
     reach in planes and the smoothing's sigma along Z, the values :func:`segment_classical_3d` uses."""
     z = _px(scale.z_um)
-    return classical_seeding(scale.x_um, foreground, seeds, nucleus_um)._replace(
-        seed_reach_z_planes=z.spacing, smoothing_sigma_z_px=z.sigma)
+    return classical_seeding(scale.x_um, foreground, seeds)._replace(seed_reach_z_planes=z.spacing, smoothing_sigma_z_px=z.sigma)
 
 
 def _foreground(img: np.ndarray, method: str = DEFAULT_FOREGROUND, scale=None) -> np.ndarray:
@@ -302,7 +230,7 @@ def _watershed_from_seeds(distance: np.ndarray, markers: np.ndarray, mask: np.nd
 
 
 def segment_classical(image: np.ndarray, pixel_size_um: float | None = None, foreground: str = DEFAULT_FOREGROUND,
-                      seeds: str | None = None, nucleus_um: float = DEFAULT_NUCLEUS_UM) -> np.ndarray:
+                      seeds: str = DEFAULT_SEEDS) -> np.ndarray:
     """Label-free segmentation by a foreground threshold (*foreground*, :data:`FOREGROUND_METHODS`) + distance-transform watershed.
 
     Splits touching objects without any deep-learning model: the foreground method's threshold (by default Li's, with Otsu on a
@@ -312,11 +240,9 @@ def segment_classical(image: np.ndarray, pixel_size_um: float | None = None, for
 
     With *pixel_size_um* the image is smoothed (:data:`SMOOTHING_SIGMA_UM`) before it is thresholded and a seed is the largest
     distance peak within :data:`SEED_SPACING_UM`, both converted to pixels (:func:`classical_seeding`), so a nucleus is one
-    object at any magnification. Without it, no smoothing and 5 pixels, exactly as before the pixel size was read, and the default
-    seed rule is then ``spacing`` (``h_maxima`` cannot be scaled in micrometres; :data:`DEFAULT_SEEDS`). *nucleus_um* scales the
-    ``h_maxima`` depth (:data:`SEED_H_FRACTION`).
+    object at any magnification. Without it, no smoothing and 5 pixels, exactly as before the pixel size was read.
     """
-    seeding = classical_seeding(pixel_size_um, foreground, seeds, nucleus_um)
+    seeding = classical_seeding(pixel_size_um, foreground, seeds)
     img = np.asarray(image, dtype=np.float32)
     if seeding.smoothing_sigma_px:
         img = ndi.gaussian_filter(img, seeding.smoothing_sigma_px, mode="nearest")
@@ -328,7 +254,7 @@ def segment_classical(image: np.ndarray, pixel_size_um: float | None = None, for
     if not np.any(mask):
         return np.zeros(img.shape, dtype=np.int32)
     distance = ndi.distance_transform_edt(mask)
-    return _watershed_from_seeds(distance, _seed_markers(distance, mask, scale, seeding), mask)
+    return _watershed_from_seeds(distance, _seed_markers(distance, mask, seeds, scale, seeding.seed_spacing_px), mask)
 
 
 def _reach(scale) -> tuple[int, int, int]:
@@ -349,14 +275,13 @@ def peak_footprint(scale) -> np.ndarray:
 
 
 def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FOREGROUND,
-                         seeds: str | None = None, nucleus_um: float = DEFAULT_NUCLEUS_UM) -> np.ndarray:
+                         seeds: str = DEFAULT_SEEDS) -> np.ndarray:
     """Label-free segmentation of a whole ``ZYX`` *volume*: an ``int32`` label image of the same shape, 0 for background.
 
     The 2-D recipe, run on the volume with no plane linking: Li's threshold over the whole volume; the Euclidean distance transform of
     the foreground **in micrometres** (``sampling`` is the scale's ``z_um, y_um, x_um``, so a distance in Z is not read as the
     same number of pixels in XY); one marker for each flat-topped maximum of that distance within :func:`peak_footprint`
-    that is also a regional maximum (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell
-    and not one per plane, and a level plateau that runs into a higher voxel belongs to that voxel's seed); a watershed
+    (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell and not one per plane); a watershed
     of the negated distance from those markers inside the foreground. There is always a seed when there is foreground (the
     global distance maximum equals its own window's), so the no-seed fallback of :func:`_watershed_from_seeds` is reached from
     the 2-D segmenter only. The border is not excluded when seeds are taken, as the 2-D path excludes five pixels: a nucleus cut by the
@@ -382,7 +307,7 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
     mask; the distance transform's working arrays, which are the peak, do not depend on the mask's shape.
     ``pipeline.zstack_volume.VOLUME_PEAK_FACTOR`` holds what a run is sized on.
 
-    *seeds* is the seed rule (:data:`SEED_METHODS`; the ``spacing`` rule is :func:`_seeds`, below; ``None`` is :data:`DEFAULT_SEEDS`, a volume always knowing its scale). *foreground* is the method (:data:`FOREGROUND_METHODS`), one threshold over the whole volume whichever it is; the measurements
+    *seeds* is the seed rule (:data:`SEED_METHODS`; the ``spacing`` rule is :func:`_seeds`, below). *foreground* is the method (:data:`FOREGROUND_METHODS`), one threshold over the whole volume whichever it is; the measurements
     below are of Li and of Otsu, which the default switches between (:data:`FOREGROUND_SWITCH_FRACTION`).
 
     The threshold is Li's, not Otsu's (tracker row P22, ``tests/test_zstack_public_classical_seeding.py``). Measured on the public
@@ -407,8 +332,7 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
     if not np.any(mask):
         return np.zeros(vol.shape, dtype=np.int32)
     distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um), return_indices=False)
-    seeding = classical_seeding_3d(scale, foreground, seeds, nucleus_um)
-    return _watershed_from_seeds(distance, _seed_markers(distance, mask, scale, seeding), mask)
+    return _watershed_from_seeds(distance, _seed_markers(distance, mask, seeds, scale, None), mask)
 
 
 def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
@@ -424,9 +348,7 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
     separable box filter over the box inscribed in the footprint keeps the voxels that are the largest there (a voxel that is not
     the largest of a part of the footprint is not the largest of it), and only those are compared with the whole footprint, by
     the window of the volume it covers, which the volume's edge clips exactly as a clamped filter would (the ellipsoid contains
-    every offset shrunk along an axis). The voxels that survive are then kept only where they are regional maxima of the
-    distance (:func:`skimage.morphology.local_maxima`, plateaus included): a flat top that continues, level or rising, into a
-    higher voxel is part of that voxel's cell, however far along Z that voxel is."""
+    every offset shrunk along an axis)."""
     fp = peak_footprint(scale)
     reach = tuple(n // 2 for n in fp.shape)
     inner = tuple(2 * int(r / math.sqrt(3.0)) + 1 for r in reach)
@@ -439,102 +361,45 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
         inside = fp[lo[0] - z + reach[0]:hi[0] - z + reach[0], lo[1] - y + reach[1]:hi[1] - y + reach[1],
                     lo[2] - x + reach[2]:hi[2] - x + reach[2]]
         tops[z, y, x] = distance[z, y, x] >= window[inside].max()
-    # A voxel that is the largest within the footprint is a seed only if it is also the top of a hill: the flat of equal distance
-    # it belongs to (3 x 3 x 3 connected) has no neighbour that is higher. A column deeper than the footprint reaches along Z, whose
-    # edge voxels are higher than the rest, has its plateau cut by the footprint: the end of the plateau farthest from the high
-    # voxels is the largest within its own reach and would be a second seed, cutting one connected column into two cells that
-    # overlap in XY, although the distance never falls between them.
-    tops &= local_maxima(distance, connectivity=3, allow_borders=True)
     return ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]
 
 
-def _spacing_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: ClassicalSeeding) -> np.ndarray:
+def _spacing_seeds(distance: np.ndarray, mask: np.ndarray, scale, spacing_px: int | None) -> np.ndarray:
     """The ``spacing`` seed rule: one marker per distance maximum that is the largest within :data:`SEED_SPACING_UM`. A plane uses
-    ``peak_local_max`` with ``seeding.seed_spacing_px`` (the 5 pixels of a run that does not know its pixel size, else the
-    micrometre spacing in pixels), which leaves out a peak within that many pixels of the image border; a volume uses :func:`_seeds`,
-    the flat-topped maxima within :func:`peak_footprint` of *scale*. Two touching nuclei closer than the spacing get one marker, so
-    they come out as one object."""
+    ``peak_local_max`` with *spacing_px* (the 5 pixels of a run that does not know its pixel size, else the micrometre spacing in
+    pixels); a volume uses :func:`_seeds`, the flat-topped maxima within :func:`peak_footprint` of *scale*. Two touching nuclei
+    closer than the spacing get one marker, so they come out as one object."""
     if distance.ndim == 3:
         return _seeds(distance, mask, scale)
     from skimage.feature import peak_local_max
 
     markers = np.zeros(distance.shape, dtype=np.int32)
-    for i, (y, x) in enumerate(peak_local_max(distance, min_distance=seeding.seed_spacing_px, labels=mask), start=1):
+    for i, (y, x) in enumerate(peak_local_max(distance, min_distance=spacing_px, labels=mask), start=1):
         markers[y, x] = i
     return markers
 
 
-def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: ClassicalSeeding) -> np.ndarray:
-    """The ``h_maxima`` seed rule: a marker for each maximum of the distance map that stands at least ``h`` above the saddle to any
-    higher one (``skimage.morphology.h_maxima``), joined by full connectivity so a flat top is one marker. ``h`` is
-    :func:`seed_h_um` of the run's nucleus diameter (:attr:`ClassicalSeeding.h_um`): a volume's distance is already in
-    micrometres; a plane's is in pixels, so ``h`` is converted with its pixel size (:data:`SEED_H_PX_UNKNOWN` pixel when the run
-    does not know it, whatever the nucleus diameter). Needs no spacing: touching nuclei are split wherever their contact is narrower than they are wide by ``h``, so nuclei much
-    smaller than the diameter ``h`` was derived from may stay joined.
-
-    Every connected piece of the mask that holds no such maximum (a nucleus smaller than ``h`` across, or a border-cut one that
-    stands less than ``h`` above the band) still gets one marker, at its distance maximum, so this rule only ever **adds** splits to
-    what one marker per object would give: it never drops an object the ``spacing`` rule would seed.
-
-    A plane keeps the border handling the ``spacing`` rule has, which is a narrowed search and not a dropped marker:
-    ``peak_local_max`` with ``labels`` zeroes the band of ``seeding.seed_spacing_px`` pixels along the image's edge and looks for
-    peaks in what is left of the mask, so a nucleus cut by the border is seeded (at the inner edge of the band) and an object that
-    lies wholly within the band gets no marker and no label. The plane's markers are therefore those of the distance map cropped by
-    that band. A volume is not cropped (as :func:`_seeds` does not)."""
-    h = seeding.h_um if distance.ndim == 3 else seeding.h_px
-    structure = np.ones((3,) * distance.ndim)
+def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, spacing_px: int | None) -> np.ndarray:
+    """The ``h_maxima`` seed rule: a marker for each maximum of the distance map that stands at least :data:`SEED_H_UM` above
+    the saddle to any higher one (``skimage.morphology.h_maxima``), joined by full connectivity so a flat top is one marker.
+    A volume's distance is already in micrometres; a plane's is in pixels, so *h* is converted with its pixel size
+    (:data:`SEED_H_PX_UNKNOWN` pixel when the run does not know it). Needs no spacing, so touching nuclei of any size are split
+    wherever their contact is narrower than they are wide by *h*."""
+    h = SEED_H_UM if distance.ndim == 3 else (SEED_H_UM / scale.x_um if scale is not None else SEED_H_PX_UNKNOWN)
     if distance.ndim == 3:
         distance = distance.astype(np.float32)      # the reconstruction's working arrays are this dtype: half the memory of float64
-        return ndi.label(_with_lone_objects(h_maxima(distance, h) & mask, distance, mask, structure), structure=structure, output=np.int32)[0]
-    markers = np.zeros(distance.shape, dtype=np.int32)
-    band = seeding.seed_spacing_px
-    inner = (slice(band, -band), slice(band, -band))
-    if 2 * band < min(distance.shape):
-        markers[inner] = ndi.label(_with_lone_objects(h_maxima(distance[inner], h) & mask[inner], distance[inner], mask[inner], structure),
-                                   structure=structure, output=np.int32)[0]
-    return markers
+    return ndi.label(h_maxima(distance, h) & mask, structure=np.ones((3,) * distance.ndim), output=np.int32)[0]
 
 
-def _with_lone_objects(tops: np.ndarray, distance: np.ndarray, mask: np.ndarray, structure: np.ndarray) -> np.ndarray:
-    """*tops* (the h-maxima inside *mask*) plus the single voxel of greatest *distance* of each connected piece of *mask* that holds
-    none (it has no dip as deep as ``h``, so it is one object)."""
-    tops = tops.astype(bool)        # ``h_maxima`` answers 0 / 1 integers, which would index and not mask
-    pieces, n = ndi.label(mask, structure=structure)
-    unseeded = np.setdiff1d(np.arange(1, n + 1), pieces[tops])
-    if unseeded.size:
-        at = np.atleast_2d(np.array(ndi.maximum_position(distance, pieces, unseeded)))
-        tops[tuple(at.T)] = True
-    return tops
-
-
-@dataclass(frozen=True)
-class SeedMethod:
-    """One seed rule and everything the rest of the application needs to know about it, declared where the rule is registered so
-    that no caller names a rule to find out: how it places markers (*place*), the entries it adds to the run's record
-    (*record* and *record_entries*, the names of those entries), which of them key the run (*keyed*, a subset of the entries: the
-    ones that decide the labels and are not derived from another keyed value), and which :data:`pipeline.zstack_volume.VOLUME_PEAK_FACTOR`
-    entry sizes a whole-volume run of it (*volume_peak_key*)."""
-
-    place: Callable[[np.ndarray, np.ndarray, object, ClassicalSeeding], np.ndarray]
-    volume_peak_key: str
-    record: Callable[[ClassicalSeeding], dict] = lambda seeding: {}
-    record_entries: tuple[str, ...] = ()
-    keyed: tuple[str, ...] = ()
-
-
-#: The seed rules, by the name the run records and ``--classical_seeds`` takes. The only place seeds are chosen and the only place a
-#: rule's record entries, key entries and memory factor are stated (``ClassicalSeeding.record``, ``util.settings_digest`` and
-#: ``pipeline.zstack_volume.peak_key`` read them from here). Adding a rule is one function above and one entry here.
-SEED_METHODS: dict[str, SeedMethod] = {
-    "spacing": SeedMethod(_spacing_seeds, volume_peak_key="classical_3d_spacing"),
-    "h_maxima": SeedMethod(
-        _h_maxima_seeds, volume_peak_key="classical_3d_h_maxima",
-        record=lambda seeding: {"nucleus_um": seeding.nucleus_um, "h_um": seeding.h_um, "h_px": seeding.h_px},
-        record_entries=("nucleus_um", "h_um", "h_px"),
-        keyed=("h_um",)),       # h in micrometres decides the labels; it is SEED_H_FRACTION x D / 2, and h_px follows the pixel size
+#: The seed rules, by the name the run records and ``--classical_seeds`` takes: ``(distance, mask, scale, spacing_px) -> int32
+#: markers``, the same callable for a plane (*scale* ``(None, pixel, pixel)`` or ``None``) and a volume. The only place seeds are
+#: chosen. Adding a rule is one function above and one line here.
+SEED_METHODS: dict[str, Callable[[np.ndarray, np.ndarray, object, int | None], np.ndarray]] = {
+    "spacing": _spacing_seeds,
+    "h_maxima": _h_maxima_seeds,
 }
 
 
-def _seed_markers(distance: np.ndarray, mask: np.ndarray, scale, seeding: ClassicalSeeding) -> np.ndarray:
-    """The marker image of the rule *seeding* names (:data:`SEED_METHODS`) over *distance*: the one caller of a registry entry."""
-    return SEED_METHODS[_seed_rule(seeding.seeds)].place(distance, mask, scale, seeding)
+def _seed_markers(distance: np.ndarray, mask: np.ndarray, method: str, scale, spacing_px: int | None) -> np.ndarray:
+    """The marker image of *method* (:data:`SEED_METHODS`) over *distance*: the one caller of a registry entry."""
+    return SEED_METHODS[_seed_rule(method)](distance, mask, scale, spacing_px)

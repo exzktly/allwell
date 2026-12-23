@@ -146,12 +146,7 @@ def measured(measurement: str, case: str, fn: Callable[[], dict | None], **facts
 def render_cells(timepoints: int, planes: int, side: int, cells: int, *, seed: int = 0,
                  radius: float = 9.0, anisotropy: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
     """``(images, labels)``, each ``(T, Z, Y, X)``: bright ellipsoids on a dim noisy field, drifting a pixel or two a
-    frame. The labels are the truth the images were drawn from.
-
-    Each cell is flat-topped with a soft edge whose half-brightness contour is the ellipsoid's surface, where its label
-    ends, so a segmenter that outlines what it sees is scored against the boundary it can see. (A Gaussian cell whose
-    label ran out to where it had faded to an eighth of its peak scored every Cellpose case 0: the masks covered the
-    bright core, about a quarter of the label, so no overlap reached 0.5.)"""
+    frame. The labels are the truth the images were drawn from."""
     rng = np.random.default_rng(seed)
     images = np.empty((timepoints, planes, side, side), np.float32)
     labels = np.zeros((timepoints, planes, side, side), np.int32)
@@ -159,7 +154,7 @@ def render_cells(timepoints: int, planes: int, side: int, cells: int, *, seed: i
     centres = np.column_stack([rng.uniform(0, planes - 1, cells),
                                rng.uniform(margin, side - margin, cells),
                                rng.uniform(margin, side - margin, cells)])
-    reach = int(np.ceil(1.5 * radius)) + 1  # the soft edge has faded into the noise by 1.5 radii
+    reach = int(np.ceil(radius)) + 1
     zz = np.arange(planes, dtype=np.float32)[:, None, None]
     for t in range(timepoints):
         frame = rng.normal(100.0, 8.0, (planes, side, side)).astype(np.float32)
@@ -169,7 +164,7 @@ def render_cells(timepoints: int, planes: int, side: int, cells: int, *, seed: i
             yy = np.arange(y0, y1, dtype=np.float32)[None, :, None]
             xx = np.arange(x0, x1, dtype=np.float32)[None, None, :]
             d2 = ((zz - cz) * anisotropy / radius) ** 2 + ((yy - cy) / radius) ** 2 + ((xx - cx) / radius) ** 2
-            frame[:, y0:y1, x0:x1] += 600.0 / (1.0 + np.exp(8.0 * (np.sqrt(d2) - 1.0)))
+            frame[:, y0:y1, x0:x1] += 600.0 * np.exp(-2.0 * d2)
             inside = d2 <= 1.0
             labels[t, :, y0:y1, x0:x1][inside] = i
         images[t] = frame

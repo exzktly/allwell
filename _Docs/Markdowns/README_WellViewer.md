@@ -1547,13 +1547,13 @@ Scrolling the mouse wheel over a dropdown or number box scrolls the page, not th
   the field, and then Otsu's; the run log says each time it took Otsu's. Over 153
   synthetic fields of known nuclei the default counted 127 right, Li alone 90 and
   Otsu alone 124; on the public CHO stacks and on stacks of fading nuclei it cuts
-  exactly as Li does. Because the switch judges how much of the field Li's cut would cover, a field crowded with nuclei (about a third of it) is also cut with Otsu's threshold, which loses dim nuclei Li keeps; choose Li for crowded fields. Choose Li or Otsu alone to force one. **Split touching nuclei** (`--classical_seeds`) chooses how touching nuclei are told apart: **By depth of the dip** (the default) gives a nucleus its own seed wherever the waist between it and a neighbour is at least a fifth of the nucleus diameter narrower than the nuclei, so touching nuclei are split (nuclei much smaller than that diameter may stay joined) (in tests, two touching 6 µm nuclei are two objects, where the spacing rule gives one); **By minimum spacing (8 µm)** (`spacing`) allows one seed per 8 µm and merges touching nuclei closer than that. The depth follows the **Nucleus diameter (µm)** box (`--expected_nucleus_um`, 10 by default), the diameter of the smallest nuclei you need told apart: set it smaller for small nuclei (touching 5 µm nuclei: 16 of 18 pairs split at 5, 6 of 18 at 10). The split by depth of the dip needs the dataset's pixel size; a run without one splits by minimum spacing instead, and the run log and `pipeline_info.json` (`seeds_reason`) say so. It smooths the image by 0.6 µm
+  exactly as Li does. Choose Li or Otsu alone to force one. **Split** (`--classical_seeds`) chooses how touching nuclei are told apart: **by depth of the dip** (`h_maxima`, the default) gives a nucleus its own seed wherever the neck between it and a neighbour is at least 1 µm narrower than the nucleus is wide, whatever its size, so touching nuclei are split (in tests, two touching 6 µm nuclei are two objects, where the spacing rule gives one); **by minimum spacing (8 µm)** (`spacing`) allows one seed per 8 µm and merges touching nuclei closer than that. It smooths the image by 0.6 µm
   first, and (under the spacing rule) seeds at 8 µm; both are converted to pixels with the dataset's pixel size (the
   acquisition record's, or `--pixel_size_um` on a whole-volume run), so a
   nucleus is one object at any magnification. A dataset with no recorded pixel
   size is split at 5 pixels with no smoothing, as before. `pipeline_info.json`
   records which was used (`classical_seeding`, with the foreground method as
-  `threshold` and the seed rule as `seeds`, with `nucleus_um` and `h_um` for the split by depth of the dip). Wells measured with another foreground method or seed rule, or by an earlier
+  `threshold` and the seed rule as `seeds`). Wells measured with another foreground method or seed rule, or by an earlier
   version that always used Otsu and the spacing rule, are not added to by Fill in what's missing: it
   stops and names the threshold method as the difference, and Force re-runs them.
 - **Cytoplasm channel** (StarDist + watershed only).
@@ -2048,10 +2048,7 @@ skip what is done".
     process in full; complete wells are left untouched. A well measured with
     other settings than this run's is refused, never added to: the run stops before
     it writes anything, says what differs when the folder records it, and points at **Force these wells**
-    (to measure that well again in full) or **Redo it**. A well named under
-    **Force these wells** is measured again in full even in this run, and its rows,
-    images and records are replaced by the new ones — nothing of its earlier output
-    is kept — while every other well is left as it was. The same holds on a remote
+    (to measure that well again in full) or **Redo it**. The same holds on a remote
     host, including a run the app made incremental itself by downloading wells an
     earlier attempt finished there. Datasets → *Validate &
     Repair* → **Complete this run in Analyze** chooses this for you.

@@ -401,7 +401,7 @@ def test_the_classical_foreground_picker_is_a_spec_on_the_classical_page_only(ta
     combo = tab._classical_foreground_cb
     assert bound_of(combo).spec.id == "analyze_classical_foreground"
     assert [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())] == [
-        ("li_otsu_switch", "Li, Otsu on sparse fields (default)"),
+        ("li_otsu_switch", "Foreground: Li, Otsu on sparse fields (default)"),
         ("li", "Li (minimum cross-entropy)"),
         ("otsu", "Otsu")]
     assert combo.value() == tab._form_state.classical_foreground == "li_otsu_switch" and combo.toolTip()
@@ -419,12 +419,8 @@ def test_the_classical_seed_picker_is_a_spec_on_the_classical_page_and_reaches_t
     combo = tab._classical_seeds_cb
     assert bound_of(combo).spec.id == "analyze_classical_seeds"
     assert [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())] == [
-        ("", "By depth of the dip (default)"), ("spacing", "By minimum spacing (8 µm)")]
-    assert combo.value() == tab._form_state.classical_seeds == "" and combo.toolTip()
-    assert bound_of(combo).spec.label == "Split touching nuclei"
-    assert "--classical_seeds" not in build_pipeline_args(Path("process_microscopy.py"), Path("in"), Path("out"),
-                                                         {**tab._collect_run_spec().opts, "segmentation_method": "classical_threshold"}), \
-        "the default sends no flag, so the run decides it from the pixel size"
+        ("h_maxima", "Split touching nuclei: by depth of the dip (default)"), ("spacing", "by minimum spacing (8 µm)")]
+    assert combo.value() == tab._form_state.classical_seeds == "h_maxima" and combo.toolTip()
     tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
     assert tab._seg_param_stack.currentWidget().isAncestorOf(combo)
     combo.setValue("spacing")
@@ -433,49 +429,10 @@ def test_the_classical_seed_picker_is_a_spec_on_the_classical_page_and_reaches_t
     argv = build_pipeline_args(Path("process_microscopy.py"), Path("in"), Path("out"), opts)
     assert argv[argv.index("--classical_seeds") + 1] == "spacing"
     tab._apply_pipeline_info({"schema_version": 2, "execution_options": {
-        "segmentation_method": "classical_threshold", "nuclear_token": "DAPI", "classical_seeds": "",
+        "segmentation_method": "classical_threshold", "classical_seeds": "h_maxima", "nuclear_token": "DAPI",
         "fluor_tokens": ["GFP"], "filename_schema": "experiment:channel:well:fov:timepoint",
         "filename_sep": "_"}})
-    assert combo.value() == "" == tab._form_state.classical_seeds, "a run recorded with the default restores the default"
-
-
-def test_the_nucleus_diameter_is_a_spec_on_the_classical_page_and_reaches_the_run(tab):
-    from analyze.tab import _numeric_option_errors
-    """The Nucleus diameter box: shown with the classical method only, ships 10, is sent for a classical run and no other, is
-    refused when it is not a length above zero, and is restored from a recorded run."""
-    from pathlib import Path
-
-    from services.pipeline_service import build_pipeline_args
-
-    edit = tab._expected_nucleus_um_edit
-    assert bound_of(edit).spec.id == "analyze_expected_nucleus_um" and bound_of(edit).spec.label == "Nucleus diameter (µm)"
-    assert edit.text() == tab._form_state.expected_nucleus_um == "10" and edit.toolTip().startswith("The diameter of the smallest nuclei you need told apart.")
-    for method in ("stardist_nuclei", "cellpose", "classical_threshold"):
-        tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData(method))
-        assert tab._seg_param_stack.currentWidget().isAncestorOf(edit) == (method == "classical_threshold"), method
-    edit.setText("5")
-    assert tab._form_state.expected_nucleus_um == "5"
-    opts = tab._collect_run_spec().opts
-    assert opts["expected_nucleus_um"] == "5"
-    run = lambda o: build_pipeline_args(Path("process_microscopy.py"), Path("in"), Path("out"), o)  # noqa: E731
-    argv = run({**opts, "segmentation_method": "classical_threshold"})
-    assert argv[argv.index("--expected_nucleus_um") + 1] == "5"
-    assert "--expected_nucleus_um" not in run({**opts, "segmentation_method": "stardist_nuclei"})
-    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
-    for typed in ("0", "-3", "wide", "nan"):
-        edit.setText(typed)
-        assert any("Nucleus diameter must be a number of micrometres above zero" in e
-                   for e in _numeric_option_errors(tab._collect_run_options())), typed
-    edit.setText("")
-    assert not any("Nucleus diameter" in e for e in _numeric_option_errors(tab._collect_run_options()))
-    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("cellpose"))
-    edit.setText("0")
-    assert not any("Nucleus diameter" in e for e in _numeric_option_errors(tab._collect_run_options())), "unread by another engine"
-    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
-    tab._apply_pipeline_info({"schema_version": 2, "execution_options": {
-        "segmentation_method": "classical_threshold", "expected_nucleus_um": 7.5, "nuclear_token": "DAPI",
-        "fluor_tokens": ["GFP"], "filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_"}})
-    assert edit.text() == "7.5" == tab._form_state.expected_nucleus_um
+    assert combo.value() == "h_maxima"
 
 
 def test_the_classical_foreground_the_run_collects_is_the_state_and_is_sent_for_a_classical_run_only(tab):

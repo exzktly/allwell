@@ -17841,7 +17841,8 @@ noted:
   the image's mean to a tolerance derived from the image itself, so it is deterministic) and `li_otsu_switch` (Li's foreground, unless
   it covers more than `FOREGROUND_SWITCH_FRACTION` = 0.2 of the smoothed image, then Otsu's, logging that it did; on a sparse field
   Li's cut lies in the background's noise: one nucleus gave 138 objects at 0.202 µm and 89 at 0.325 µm where Otsu gave 1; over 153
-  synthetic sparse fields of known nuclei the switch counted 127 right, Li alone 90, Otsu alone 124; the 0.2 sits in a gap of the sparse measurement that is not empty: a two-nucleus fixture at 0.21 and fields of dense nuclei at about 0.30 also go to Otsu, because the rule judges the coverage Li would give and not whether its cut floods; the CHO and faded stacks are under it, so are cut exactly as Li alone cuts them).
+  synthetic sparse fields of known nuclei the switch counted 127 right, Li alone 90, Otsu alone 124; no measured field has a Li
+  foreground fraction between 0.19 and 0.29, and the CHO and faded stacks are under it, so are cut exactly as Li alone cuts them).
   Each is one threshold over everything given, so a dim plane of a stack is judged against the stack. **Adding a method is one
   function and one line in `FOREGROUND_METHODS`, plus a display label in `analyze.form_controls.CLASSICAL_FOREGROUND_OPTIONS`**
   (the registry test fails until the form lists every method); the command line's `--classical_foreground` choices
@@ -17852,7 +17853,7 @@ noted:
   the flag only for a classical run by `services.pipeline_service.build_pipeline_args`), passed through `process_image_group`
   (`classical_foreground=`), `_segment_image_group`, `segment_volume` and `segment_classical` / `segment_classical_3d`. Li takes in dim,
   diffuse signal that Otsu leaves out, so a Li mask can include a nucleus's halo or an embryo's autofluorescence; that is what keeps
-  the dim and deep nuclei (below). **The seed rule is swappable the same way, and each entry says what it needs.** `SEED_METHODS` maps a name to a `SeedMethod`: its `place` function `(distance, mask, scale, seeding) -> int32 markers` (a plane's or a volume's; `seeding` is the run's `ClassicalSeeding`), the entries it adds to the record (`record` and `record_entries`), which of them key the run (`keyed`) and the `VOLUME_PEAK_FACTOR` entry that sizes its whole-volume run (`volume_peak_key`). `_seed_markers` is the one dispatch (the watershed, `_watershed_from_seeds`, consumes whichever markers; `tests/test_classical_foreground_registry.py` holds by AST that `peak_local_max`, `h_maxima` and `_seeds` are referenced only inside a function the registry names). `ClassicalSeeding.record()`, `util.settings_digest` and `pipeline.zstack_volume.peak_key` read those declarations; none of them names a rule (a test holds that `settings_digest` carries no rule or entry name). `spacing` is the earlier rule (`peak_local_max` with the micrometre spacing in a plane, `_seeds`' flat-topped regional maxima within `peak_footprint` in a volume); `h_maxima` is `skimage.morphology.h_maxima` on the distance map with a depth `h` = `SEED_H_FRACTION` (0.2) of the nucleus radius, the nucleus diameter *D* being the run's `--expected_nucleus_um` (`DEFAULT_NUCLEUS_UM` = 10 µm, which makes `h` the 1.0 µm every measurement was taken at): the map is a radius, so two touching nuclei are two when the waist between them is at least a fifth of *D* narrower than the nuclei. A plane's distance is in pixels so `h` is `h_um / pixel_um` pixels, one pixel when the pixel size is unknown (asked for explicitly: the log says so); a volume's is in micrometres through `sampling`, held in float32 for the reconstruction. Maxima are joined by full connectivity so a flat top is one marker. Every connected piece of the mask with no h-maximum (a nucleus smaller than `h`, a border-cut one standing less than `h` above the band) still gets one marker at its distance maximum, so the rule only adds splits to one marker per object. In a plane the search is over the distance map cropped by the border band the `spacing` rule's `peak_local_max` applies (`seed_spacing_px` pixels along the edge, which is zeroed before it looks for peaks): a nucleus cut by the border is still seeded, at the band's inner edge, and an object lying wholly in the band gets none; a volume's border is not excluded. It splits touching nuclei the 8 µm rule merges (measured at *D* = 10 µm: 18, 17 and 5 of 18 touching pairs at 1.0, 0.9 and 0.8 diameters against 0 or 1; 498 of 498 nuclei in a dense field against about 250), leaves the CHO and faded stacks nearly as they were (the CHO maximum projection gives 10 and 8 objects against the spacing rule's 9 and 5), costs about 0.3 s per 1024 x 1024 plane, and splits specks in a blank field further; in a chain of touching nuclei it can still merge or split differently by pixel size. A fixed 1 µm was too deep for small nuclei (5 µm pairs: 6 of 18 split; *D* = 5 µm: 16 of 18). **The default is `h_maxima` only when the pixel size is known** (`DEFAULT_SEEDS`; `--classical_seeds` defaults to `None`, "the default"): a depth in micrometres cannot be scaled without it and over-segments (CHO: 145 and 46 objects against `spacing`'s 91 and 36), so a run with no pixel size is seeded by `spacing` and the block says so (`seeds: "spacing"`, `seeds_reason: "no pixel size"`) as does the log. `--classical_seeds {spacing,h_maxima}` (choices from the registry), `--expected_nucleus_um` (a length above zero), the form's **Split touching nuclei** picker (`analyze_classical_seeds`, whose default value is `""`, no flag) and **Nucleus diameter (µm)** box (`analyze_expected_nucleus_um`, validated by `analyze.domain.fields._classical_errors`), and the block's `seeds`, `nucleus_um`, `h_um` / `h_px` follow it. The settings key: the three flags are in `NOT_KEYED_ON` and keyed through the block. `util.settings_digest._classical_seeds` keys `seeds` and the entries the rule's registry entry marks keyed (`h_um`, so a change of *D* that changes the depth is a different run; `classical_seeds`, phrase `the classical segmenter's seed rule`) unless the rule is `LEGACY_SEEDS` (`spacing`), so a record with no entry is exactly a `spacing` record and keeps its digest; likewise Otsu (`LEGACY_FOREGROUND`) adds nothing, so an explicit `otsu` run has the digest of a record with no `threshold` entry. The 3-D memory model follows the rule the run uses: `h_maxima` adds a transient of about 87 bytes a voxel, so `VOLUME_PEAK_FACTOR["classical_3d_h_maxima"]` is 40 (measured 30.8 to 31.1) and `["classical_3d_spacing"]` is 24 (measured 18.5); the worker planner reads the rule (`peak_key(plan, method, classical_seeds)`). Its seed spacing under the `spacing` rule (8 µm: a distance peak
+  the dim and deep nuclei (below). **The seed rule is swappable the same way.** `SEED_METHODS` maps a name to `(distance, mask, scale, spacing_px) -> int32 markers`, a plane's or a volume's, and `_seed_markers` is the one dispatch (the watershed, `_watershed_from_seeds`, consumes whichever markers; `tests/test_classical_foreground_registry.py` holds by AST that `peak_local_max`, `h_maxima` and `_seeds` are referenced only inside registry functions). `spacing` is the earlier rule (`peak_local_max` with the micrometre spacing in a plane, `_seeds`' flat-topped regional maxima within `peak_footprint` in a volume); `h_maxima` (`DEFAULT_SEEDS`) is `skimage.morphology.h_maxima` on the distance map with `h` = `SEED_H_UM` = 1.0 µm (a plane's distance is in pixels so `h` is `1 / pixel_um` pixels, one pixel when the pixel size is unknown; a volume's is in micrometres through `sampling`, held in float32 for the reconstruction), maxima joined by full connectivity so a flat top is one marker. It splits touching nuclei the 8 µm rule merges (measured: 18, 17 and 5 of 18 touching pairs at 1.0, 0.9 and 0.8 diameters against 0 or 1; 498 of 498 nuclei in a dense field against about 250), leaves the CHO and faded stacks as they were, costs about 0.3 s per 1024 x 1024 plane, and splits specks in a blank field further; in a chain of touching nuclei it can still merge or split differently by pixel size. `--classical_seeds {spacing,h_maxima}` (choices from the registry), the form's **Split touching nuclei** picker (`analyze_classical_seeds`), the block's `seeds` and (for `h_maxima`) `h_um` / `h_px`, and the settings key follow it: `util.settings_digest._classical_seeds` keys `seeds` and `h_um` on their own (`classical_seeds`, phrase `the classical segmenter's seed rule`) only when the rule is not `spacing`, so a record with no entry is exactly a `spacing` record and keeps its digest. The 3-D memory model follows: `h_maxima` adds a transient of about 87 bytes a voxel, so `VOLUME_PEAK_FACTOR["classical_3d"]` is 40 (measured 31.1 for the default rule, 18.6 for `spacing`). Its seed spacing under the `spacing` rule (8 µm: a distance peak
   must be the largest within it) and the Gaussian smoothing applied before the threshold (σ 0.6 µm) are set in micrometres and
   converted with the dataset's XY pixel size (`pipeline.classical_segment.classical_seeding`): the run's `--pixel_size_um`
   (a whole-volume run's flag) else the acquisition record's, through `pipeline.zstack_volume.stated_scale`, the one rule the
@@ -18411,8 +18412,7 @@ parent process supervises the per-well worker pool:
   byte-identical copy the host archived. The `Remedy: force` notes a *local*
   download writes (`<well>_local_csv_cut_short.txt`,
   `<well>_local_zip_unreadable.txt`) never reached the host, so neither path
-  can retire them; once a remote run that forced the well (`--force`, or the
-  well named under `--force_wells`, in an incremental run too: `_RemoteRun.replaces_local`) has
+  can retire them; once a forced, non-incremental remote run of the well has
   been fetched and verified whole, the verifier archives them itself
   (`FetchedOutputVerifier._retire_answered_force_notes` →
   `error_records.retire_force_notes`). Readers go through `current_records`,
@@ -21344,12 +21344,7 @@ After a non-incremental pull `retire_superseded_csvs` removes the other spelling
 every CSV that arrived, because a stale plain `x.csv` from an earlier run would
 otherwise shadow the freshly fetched `x.csv.gz`. An incremental fetch merges the
 partial into the local CSV (`pipeline.io.merge_fetched_csvs`) and recompresses the
-result — except for a **forced well** (`--force`, or a well named under `--force_wells`): it was uploaded in full
-(`remote_staging`) and measured again whole, so what comes back is the well, and the fetch places it over the local copy
-as a non-incremental fetch does (`_RemoteRun.merges_into_local` / `replaces_local` decide it, per well: the CSV, the
-archive, the record of finished groups and the field-quality block all follow it). Merging it would keep the old row
-wherever its `(well, fov, timepoint, nucleus_id)` met a new one and drop the new row, under a settings record that names
-the new settings. The end-of-run retry and the verification step use the same helpers and the same per-well decision.
+result. The end-of-run retry and the verification step use the same helpers.
 
 ### 6.6 The remote conda environment, and one definition of "it exists"
 
@@ -25429,7 +25424,7 @@ per-field checkpoints, resume). The path, in order:
   `min_distance` over the same physical reach), after the volume is smoothed with a Gaussian of `SMOOTHING_SIGMA_UM` (0.6 µm along
   each axis, in its voxels) and before it is thresholded. The footprint is too large for a maximum filter at a fine pixel
   size (53,000 voxels at 0.202 µm), so `_seeds` keeps the voxels that are the largest within the box inscribed in it
-  (a separable filter) and compares only those with the whole footprint. A voxel that is the largest within the footprint is a seed only if it is also a regional maximum of the distance (`skimage.morphology.local_maxima`, plateaus included), so the far end of a level plateau that rises into a higher voxel beyond the footprint's reach (a column touching the volume's edge) is not a second seed. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
+  (a separable filter) and compares only those with the whole footprint. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
   per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
   `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, whose no-seed fallback (the mask's connected
@@ -25607,9 +25602,7 @@ measured as completely as one that ran straight through.
 An `--incremental` run — Resume — re-measures only the fields a well is
 missing, so its record is **added to** the well's earlier one rather than put
 in its place (`field_quality_record.merge_well_records`: fields keyed by
-`(fov, timepoint)`, `measured_of` the larger of the two) — except for a well forced under `--force_wells`, which is
-measured again whole and whose earlier record is dropped (`well_skip.replaced_wells_of`; on a remote fetch
-`merge_fetched_field_quality(replaced_wells=…)`). Locally,
+`(fov, timepoint)`, `measured_of` the larger of the two). Locally,
 `write_pipeline_info` drops the block when it rewrites the sidecar at the start
 of the run, so `main` reads the block first and hands it to
 `finalize_field_quality` as `prior_block`, which merges before it writes or
@@ -28508,9 +28501,7 @@ ninety-six.
    - a well with new groups → segments just those, then **merges**:
      `merge_records_into_csv` appends the new rows (dedup by
      `(well, fov, timepoint, nucleus_id)`) and `merge_images_into_zip` adds the
-     new images to `<well>_out.zip`. A well named under `--force_wells` takes neither merge: `well_skip.incremental_for_well`
-     runs it as a whole, non-incremental well, so `write_well_csv` and `compress_images_to_zip` replace its rows and archive
-     and `record_well_settings` rewrites its record. `merge_well_records` (and the remote fetch's `merge_fetched_csvs`) go
+     new images to `<well>_out.zip`. `merge_well_records` (and the remote fetch's `merge_fetched_csvs`) go
      through `merge_records_into_gz_csv`, which writes the well's `.csv.gz`
      directly and never a plain file: it scans the existing archive for its
      header and key columns only, and when no column is new it copies the
@@ -28771,17 +28762,6 @@ you're in before you type the command.
     test helper under `tests/`, and any test module a roster file borrows from,
     so `tests/_fake_remote.py` (nine remote test files) reaches the remote lane.
     The lane runs when the change reaches a roster file or a file one runs.
-    A roster file is not where the walk ends: a test module that other tests
-    import from (`tests/test_zstack_public_tracking.py` takes `_Plate` from
-    `tests/test_zstack_public_cho.py`, which starts `process_microscopy.py`)
-    is followed like any other module, so a test that reaches a change only
-    through another test's helper is selected with it. This holds whichever
-    way the first test is reached: through its own imports, through a file it
-    runs (the walk continues from the definitions that name that file, and
-    from every definition that uses one of them), or because it changed
-    itself, in which case what changed in it (a constant, a helper class) is
-    followed into the tests that take it. A test that changed is selected
-    whatever else is, and a test that takes only names nothing reached is not.
     Files are read up front and parsed only when the change reaches a module
     whose name they contain: a change that reaches nothing parses a few
     hundred files in a few seconds, and one that reaches far parses about a

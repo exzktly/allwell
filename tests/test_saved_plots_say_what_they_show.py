@@ -104,6 +104,11 @@ def test_a_measurement_is_named_as_the_plots_name_it(channel, metric, bank, word
     assert [line for line in lines if line.startswith("Thresh")] == cut
 
 
+def test_a_measurement_whose_metric_is_not_recorded_keeps_every_cutoff_of_its_channel():
+    cuts = {"thresh_frac_on": {"gfp": 9.0, "rfp": 1.0}, "thresh_count_on": {"gfp": 4.0}}
+    assert D.cutoff_lines([("gfp", "")], cuts) == ["ThreshFracOn[gfp]: 9", "ThreshCountOn[gfp]: 4"]
+
+
 def test_corrected_hours_are_marked_as_they_are_on_the_plot():
     title, _lines = _said("Bar Plots", {"timepoint": 6.0}, time_scale=4.0)
     assert title == "GFP Total Intensity at 24 h, filename value × 4 by group"
@@ -164,11 +169,28 @@ def test_a_nanowell_figure_says_how_its_values_were_averaged_and_cut():
     assert "Moving average over 3 timepoints (trailing)" in stats and "Responding above: 7" not in stats
 
 
+def test_a_nanowell_figure_names_only_the_settings_its_metric_and_view_read():
+    chosen = {"moving": 3, "cohort": True, "baseline": "tp:24h"}
+    averaged = ("Moving average over 3 timepoints (trailing)", "Fixed cohort: only nanowells with a value at every timepoint")
+    for change, baseline, average in (({"view": "trajectories"}, False, True), ({"view": "array"}, False, False),
+                                      ({"view": "array", "metric": "count_fc"}, True, False),
+                                      ({"view": "extremes"}, True, False),
+                                      ({"view": "distribution", "metric": "growth_rate"}, False, False)):
+        lines = _said("Nanowells", {**NW, **chosen, **change})[1]
+        assert ("Baseline: 24 h" in lines, averaged[0] in lines, averaged[1] in lines) == (baseline, average, average), change
+
+
+def test_a_metric_this_version_does_not_know_leaves_the_plot_under_its_tab():
+    title, lines = _said("Nanowells", {**NW, "metric": "from_a_later_version"})
+    assert title == "Nanowells" and GROUPS in lines
+
+
 def test_a_nanowell_test_other_than_the_rare_one_says_what_was_compared():
-    from review.features.nanowell.statistics_compute import TESTS, test_spec
+    from review.features.nanowell.statistics_compute import TESTS
     key = next(t["key"] for t in TESTS if t["kind"] != "rare")
+    assert key == "welch"
     title, lines = _said("Nanowells", {**NW, "stats_test": key, "stats_unit": "wells"})
-    assert title.startswith(test_spec(key)["label"].split(" (")[0] + ": Cell count at 24 h")
+    assert title == "t-test: Cell count at 24 h", "it compares every pair, so none is against the control"
     assert any(line.startswith("Compared: ") for line in lines) and not any("Looks for" in line for line in lines)
 
 

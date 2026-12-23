@@ -10,7 +10,7 @@ Reached by Saved Plots through a lazy proxy (``saved_plots/_describe.py``). Qt-f
 from __future__ import annotations
 
 from review.features.nanowell import moving_compute
-from review.features.nanowell.distribution_compute import BASELINE_METRICS, METRICS, PER_NANOWELL, metric_column, metric_label
+from review.features.nanowell.distribution_compute import BASELINE_METRICS, PER_NANOWELL, metric_column, metric_label
 from review.features.nanowell.distribution_style_compute import AUTO, STYLES
 from review.features.nanowell.series_compute import baseline_text
 from review.features.nanowell.statistics_compute import UNIT_LABELS, test_spec
@@ -26,8 +26,6 @@ _VIEW_TITLES = {"qc": "Nanowell QC", "identity": "Identity check", "array": "Arr
 def _metric(block: dict, channel: str) -> tuple[str, str]:
     """The metric's key and its label, a fluorescence metric naming the channel it was drawn for."""
     key = str(block.get("metric") or "n")
-    if key not in METRICS:
-        return key, key
     return key, metric_label(key, str(block.get("channel") or channel or "").upper() or None)
 
 
@@ -44,7 +42,7 @@ def _title(block: dict, key: str, label: str, grouping: str) -> str:
         return _VIEW_TITLES[view] + at
     if view == "statistics":
         test = test_spec(block.get("stats_test"))
-        name = "Rare responders" if test["kind"] == "rare" else test["label"].split(" (")[0]
+        name = test["label"].split(" (")[0]
         control = f", against {block['control']}" if test["kind"] != "pairwise" and block.get("control") else ""
         return f"{name}: {label}{at}{control}"
     if view != "distribution":
@@ -91,9 +89,7 @@ def _values_from(block: dict, key: str, view: str, channel: str) -> list[str]:
         lines.append(f"Baseline: {timepoint_label(baseline_text(baseline)) if baseline.startswith('tp:') else baseline_text(baseline)}")
     if key in PER_NANOWELL or view not in ("distribution", "trajectories", "statistics"):
         return lines
-    needs_channel = key in METRICS and METRICS[key][1]
-    drawn_channel = str(block.get("channel") or channel or "")
-    column = metric_column(key, drawn_channel) if key in METRICS and (drawn_channel or not needs_channel) else key
+    column = metric_column(key, str(block.get("channel") or channel or ""))
     average = moving_compute.figure_tag(block.get("moving") or 0, column, baseline, block.get("baseline_moving") or 0,
                                         bool(block.get("moving_centred")))
     if average:

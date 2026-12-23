@@ -143,10 +143,7 @@ def test_a_volume_cell_re_measures_to_the_row_the_pipeline_wrote(tmp_path, step_
         for column in want:
             assert _same(got[column], want[column]), (column, got[column], want[column])
     assert "volume_um3" in result.rows[0] and "centroid_z_um" in result.rows[0]
-    # Which id the edge cell has depends on where its seed falls in the raster order of the volume (the last plane, for a
-    # column whose edge voxels are the highest), so read it from the labels rather than assuming it is 1.
-    edge = int(labels[DEPTH // 2, 12, 0])
-    assert edge in BOXES and {r["nucleus_id"]: r["qc_touches_border"] for r in result.rows} == {edge: 1, 3 - edge: 0}
+    assert result.rows[0]["qc_touches_border"] == 1 and result.rows[1]["qc_touches_border"] == 0
 
 
 def test_an_edited_volume_cell_is_measured_in_3d_on_the_effective_spacing(tmp_path):

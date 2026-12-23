@@ -45,17 +45,6 @@ __all__ = [
 ]
 
 
-def _positive_micrometres(text: str) -> float:
-    """*text* as a finite length above zero (argparse's ``type`` for a size in micrometres), else an argparse error."""
-    try:
-        value = float(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a number of micrometres") from None
-    if not (math.isfinite(value) and value > 0):
-        raise argparse.ArgumentTypeError(f"{text!r} is not a length above zero")
-    return value
-
-
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=(
@@ -115,46 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
             "(default) and 'stardist_seeded_watershed_cell' (StarDist seeds + "
             "cytoplasm watershed) need a fluorescent stain. 'cellpose' is general "
             "Cellpose (tune --cellpose_model/diameter/flow/cellprob, optional "
-            "--cellpose_nuclei_channel). 'classical_threshold' is a foreground threshold (--classical_foreground) + "
+            "--cellpose_nuclei_channel). 'classical_threshold' is a Li (minimum cross-entropy) threshold + "
             "watershed. 'cellpose_labelfree' is a Cellpose cyto3 preset that "
             "segments the --phase_token (brightfield) channel."
-        ),
-    )
-    # Imported here, not at module scope: the form imports this module, and the segmenter pulls in scipy and scikit-image.
-    from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, FOREGROUND_METHODS, SEED_METHODS
-
-    p.add_argument(
-        "--classical_foreground",
-        default=DEFAULT_FOREGROUND,
-        choices=tuple(FOREGROUND_METHODS),
-        help=(
-            "How the 'classical_threshold' segmenter cuts the foreground, one of pipeline.classical_segment.FOREGROUND_METHODS. "
-            "'otsu' is Otsu's threshold; 'li' is Li's minimum cross-entropy threshold; 'li_otsu_switch' (default) is Li's, "
-            "with Otsu's on a field where Li's foreground would cover more than 0.2 of the image (a sparse field, where Li "
-            "floods the background). Read by no other segmentation method."
-        ),
-    )
-    p.add_argument(
-        "--classical_seeds",
-        default=None,
-        choices=tuple(SEED_METHODS),
-        help=(
-            "How the 'classical_threshold' segmenter places one marker per nucleus before the watershed, one of "
-            "pipeline.classical_segment.SEED_METHODS. 'h_maxima' seeds every peak of the distance map that stands "
-            "a fifth of the nucleus radius (--expected_nucleus_um) above the saddle to a higher one, so touching nuclei are "
-            "split; 'spacing' keeps one seed per 8 um neighbourhood, which merges touching nuclei closer than that. "
-            "Not given: 'h_maxima', or 'spacing' when the pixel size is not known (a depth in micrometres cannot be scaled "
-            "without it, and the run says so). Read by no other segmentation method."
-        ),
-    )
-    p.add_argument(
-        "--expected_nucleus_um",
-        type=_positive_micrometres,
-        default=DEFAULT_NUCLEUS_UM,
-        help=(
-            "The typical diameter of a nucleus, in micrometres, which the 'h_maxima' seed rule scales its depth by "
-            "(a fifth of the radius): a smaller nucleus splits touching neighbours by a shallower dip. 10 um reproduces a "
-            "fixed depth of 1 um. Read by the 'classical_threshold' segmenter's 'h_maxima' rule only."
         ),
     )
     p.add_argument(

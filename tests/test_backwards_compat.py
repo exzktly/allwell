@@ -332,7 +332,7 @@ def test_an_old_conversion_still_resumes(tmp_path):
 
 def test_an_old_run_is_measured_again_under_the_li_threshold_and_that_run_is_then_reused(tmp_path, monkeypatch, caplog):
     """The fixture is a classical run an earlier build measured with the Otsu threshold (tracker row P22: the classical segmenter
-    thresholds with Li, or Otsu on a sparse field, by default now, and the foreground method is part of the settings key). So the fixed digest the old build wrote is not
+    thresholds with Li now, and the threshold method is part of the settings key). So the fixed digest the old build wrote is not
     the key of a run without Z flags any longer: the plain re-run measures both wells again (it never mixes the two thresholds),
     records the digest of this build, and a second plain re-run finds both finished and measures none, as the Z flags (none here)
     never entered the key."""
@@ -351,14 +351,7 @@ def test_an_old_run_is_measured_again_under_the_li_threshold_and_that_run_is_the
     opts = vars(run_options_from_argv(argv))
     for flag in ("z_handling", "z_plane_index", "z_range_index", "z_step_every"):
         assert opts[flag] is None, flag                            # the run asks for no Z handling
-    assert opts["classical_seeding"]["threshold"] == "li_otsu_switch"       # the default foreground method, recorded
-    # The original guard, over the options as the Otsu build had them (no threshold entry): this build computes, for a run
-    # without Z flags, exactly the digest that build recorded. The Z flags never entered the key, and neither does the absence
-    # of a threshold entry.
-    otsu_era = {**opts, "classical_seeding": {k: v for k, v in opts["classical_seeding"].items()
-                                              if k not in ("threshold", "seeds", "h_um", "h_px")}}      # Otsu and the spacing rule
-    assert primary_settings_key(settings_key_for(otsu_era)) == recorded["A01"] == "fc3278898d1fc0b7", (
-        "the digest this build computes for the old run's arguments is not the one the old build recorded")
+    assert opts["classical_seeding"]["threshold"] == "li"
     key = settings_key_for(opts)
     assert recorded["A01"] not in settings_key_aliases(key), "an Otsu-era digest is not accepted as this run's"
 

@@ -146,16 +146,12 @@ def test_the_resolved_method_is_in_the_digest(tmp_path, monkeypatch):
 
 
 def test_each_method_has_a_peak_factor_and_the_run_is_held_to_its_own():
-    assert set(VOLUME_PEAK_FACTOR) >= {"linked", "classical_3d_spacing", "classical_3d_h_maxima"}
-    assert (VOLUME_PEAK_FACTOR["classical_3d_spacing"], VOLUME_PEAK_FACTOR["classical_3d_h_maxima"]) == (24.0, 40.0)
+    assert set(VOLUME_PEAK_FACTOR) >= {"linked", "classical_3d"}
     three_d = plan_volume(_args(), _record(), depth=11)
     linked = plan_volume(_args(z_volume_method="linked"), _record(), depth=11)
-    assert peak_key(three_d, "classical_threshold") == "classical_3d_h_maxima" == peak_key(three_d, "classical_threshold", "h_maxima")
-    assert peak_key(three_d, "classical_threshold", "spacing") == "classical_3d_spacing", "the worker planner reads the seed rule"
+    assert peak_key(three_d, "classical_threshold") == "classical_3d"
     assert peak_key(linked, "classical_threshold") == "linked" and peak_key(linked, "stardist_nuclei") == "linked"
-    assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_h_maxima")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
-    assert (zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_spacing")[0]
-            > zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_h_maxima")[0]), "a spacing run fits more wells than an h_maxima one"
+    assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
 
 
 def test_a_cylinder_through_every_plane_is_one_cell():
@@ -168,10 +164,8 @@ def test_a_cylinder_through_every_plane_is_one_cell():
     assert _ids(labels) == {1} and ((volume > 0) <= (labels > 0)).all() and (labels > 0).sum() == 4147, "the 3,487 voxels and a rim"
     # The same cylinder with its brightness varying 10 % voxel to voxel (the mask is the same; a wrong seed rule that read the
     # image and not the distance would split it) and with a speckle of dropped voxels on its rim: 20 % of them, which moves Li's
-    # mask by 20 voxels of 4,147 and leaves one cell. A larger speckle can split it: `_seeds` has a fragility of its own, tied
-    # distance maxima that are not joined, which depends on the seed and on how much of the rim is dropped, and it is the same
-    # under Otsu (measured over seeds 0-5 and a dropped fraction of 0.10 to 0.40: Otsu splits 6 of 36 and Li 7 of 36; at 20 % Otsu
-    # splits this test's own seed into two). The fixture uses a value at which this seed does not split under Li.
+    # mask by 20 voxels of 4,147 and leaves one cell (at 30 % it moves 33 and the two exactly tied, unjoined distance maxima make
+    # two seeds, which Otsu's mask, cut higher, did not show).
     rng = np.random.default_rng(1)
     noisy = volume * (1 + 0.1 * rng.random(volume.shape)).astype(np.float32)
     rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.2)
@@ -223,11 +217,10 @@ def _dumbbell():
 
 
 def test_the_segmenter_uses_the_anisotropic_footprint():
-    # (the footprint is the ``spacing`` seed rule's, so that rule is asked for)
     # Planes 2 um apart: the footprint reaches 4 planes (8 um) in Z, so the small ball's peak, 14 um from the large one's, stands
     # alone: two cells. A footprint of the same XY radius that reaches 8 planes (16 um, the isotropic one) contains the large
     # ball's higher peak and removes the small one: one cell.
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0), seeds="spacing"))) == 2
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 2
     assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (9, 17, 17)
 
 
@@ -236,9 +229,7 @@ def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
     for the isotropic one is one cell."""
     real = classical_segment.peak_footprint
     monkeypatch.setattr(classical_segment, "peak_footprint", lambda scale: real(VolumeScale(1.0, 1.0, 1.0)))
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0), seeds="spacing"))) == 1
-    # The default rule needs no footprint: it splits the dumbbell at its neck whichever footprint is in force.
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 2
+    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 1
 
 
 def _the_base_segment_classical(image):
@@ -284,9 +275,9 @@ def test_the_two_d_segmenter_is_byte_identical_to_the_base():
     edge[1:5, 30:34] = 5                           # two blobs within 5 px of the edge: no seed, so connected components
     assert _ids(_the_base_segment_classical(edge)) == {1, 2}
     for case in (image, single, edge, np.zeros((20, 20), np.float32), np.full((20, 20), 3, np.float32)):
-        got, want = segment_classical(case, None, seeds="spacing"), _the_base_segment_classical(case)
+        got, want = segment_classical(case), _the_base_segment_classical(case)
         assert got.dtype == want.dtype == np.int32 and np.array_equal(got, want)
-    assert len(_ids(segment_classical(image, None, seeds="spacing"))) >= 5, "the fixture splits, so the watershed path is the one compared"
+    assert len(_ids(segment_classical(image))) >= 5, "the fixture splits, so the watershed path is the one compared"
 
 
 def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
@@ -300,24 +291,3 @@ def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
 def test_every_engine_with_a_3d_path_has_a_measured_peak_factor():
     assert set(PEAK_KEY_3D) == set(BUILT_3D)
     assert all(key in VOLUME_PEAK_FACTOR for key in PEAK_KEY_3D.values())
-
-
-@pytest.mark.parametrize("rule", ["spacing", "h_maxima"])
-@pytest.mark.parametrize("depth, z_um", [(4, 3.0), (7, 1.5)])
-def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um, rule):
-    """Two 6 x 6 columns through every plane, pixels 0.5 um, one touching the left edge, brighter with depth (800 + 20 per plane:
-    the smoothed mask is then a little wider at the last plane, and without the ramp the old footprint happened to hold).
-    The volume's border makes the distance higher there, so the edge column has a higher voxel at the last plane (x = 0) and a
-    plateau of lower, level distance along the rest of its depth. Depth 4 at 3 um (``--z_step_every 2`` over 1.5 um planes,
-    a reach of 3 planes) and depth 7 at 1.5 um (reach 5 planes): the far end of the plateau lay outside the ellipsoidal
-    footprint of the high voxel, was the largest within its own, and became a second seed, so the one column became two
-    overlapping cells: 3 labels for 2 columns. The wrong answer here is 3, never 2 by luck."""
-    volume = np.zeros((depth, 40, 40), np.float32)
-    rising = (800 + 20 * np.arange(depth, dtype=np.float32))[:, None, None]     # a nucleus brighter with depth, as the pipeline's fixture
-    volume[:, 10:16, 0:6] = 1.0                                             # touches the left edge
-    volume[:, 24:30, 20:26] = 1.0
-    volume *= rising
-    labels = segment_classical_3d(volume, VolumeScale(z_um, 0.5, 0.5), seeds=rule)       # the h_maxima rule too: one seed, never two
-    assert _ids(labels) == {1, 2}
-    for sl in ((slice(None), slice(10, 16), slice(0, 6)), (slice(None), slice(24, 30), slice(20, 26))):
-        assert len(set(np.unique(labels[sl]).tolist()) - {0}) == 1, "one column, one id, through every plane"

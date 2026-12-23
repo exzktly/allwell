@@ -125,27 +125,20 @@ _THRESHOLD_SENTENCE = "What differs: the classical segmenter's threshold method.
 
 def _made_with_otsu(plate: Path) -> None:
     """Leave *plate*'s output as an earlier build that thresholded with Otsu recorded it: the sidecar's seeding block without its
-    ``threshold`` entry, and each well's digest the key of those options without it, which is the digest the Otsu build wrote (a
-    record with no entry adds nothing to the key; ``test_classical_threshold_is_li.py`` pins that digest to a committed string)."""
+    ``threshold`` entry, and each well's digest the key of those options (a record with no entry reads as Otsu)."""
     import json
 
     from pipeline.settings_record import SETTINGS_DIRNAME
-    from util.settings_digest import KEYED_ON, _payload
+    from util.settings_digest import primary_settings_key, settings_key_for
 
     info_path = plate / "out" / "pipeline_info.json"
     info = json.loads(info_path.read_text())
-    options = info["execution_options"]
-    assert options["classical_seeding"].pop("threshold") == "li", "the run being rewritten was made with Li"
-    info["classical_seeding"] = options["classical_seeding"]
+    block = info["execution_options"]["classical_seeding"]
+    assert block.pop("threshold") == "li", "the run being rewritten was made with Li"
+    info["classical_seeding"] = block
     info_path.write_text(json.dumps(info))
-    # The digest the Otsu build wrote, built here without asking the code under test how it treats a missing entry: this build's
-    # payload for the Li options, less the one entry that build never had, hashed the way that build hashed it.
-    payload = _payload({**options, "classical_seeding": {**options["classical_seeding"], "threshold": "li"}}, KEYED_ON,
-                       skip_nanowell_outside_mode=True, skip_cellpose_outside_method=True)
-    payload.pop("classical_threshold")
-    key = hashlib.blake2b("|".join(f"{k}={payload[k]}" for k in sorted(payload)).encode(), digest_size=8).hexdigest()
+    key = primary_settings_key(settings_key_for(info["execution_options"]))
     record = plate / "out" / SETTINGS_DIRNAME / "C01.json"
-    assert key != json.loads(record.read_text())["digest"], "the Otsu-era key is not the Li run's"
     record.write_text(json.dumps({**json.loads(record.read_text()), "digest": key}))
 
 

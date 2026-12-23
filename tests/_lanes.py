@@ -405,7 +405,6 @@ PUBLIC_DATA_FILES: dict[str, str] = {
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,
 #: the bootstrap and the Remotes dialogs. ``scripts/test.sh --remote``.
 REMOTE_FILES: dict[str, str] = {
-    "test_incremental_force_wells_replaces_rows.py": "A well forced under --incremental ends with the new run's rows, archive, field-quality record and settings record, locally and in a remote fetch, and the plate's other wells are untouched (tracker row P23)",
     "test_remote_volume_runs.py": "A remote whole-volume run's archive (stacked masks, overlay), CSV and plane tags travel through the fetch, retry, listings, reuse and Resume as a 2-D well's do (tracker row V12)",
     "test_remote_key_derives_the_seeding.py": "The remote client's settings key carries the classical seeding the acquisition record gives (and a volume run's record pixel size), so finished_here, the incremental refusal, the recovery and the checkpoint stamps agree with the key the host recorded (tracker row P21)",
     "test_zstack_incremental_refusal_remote.py": "An incremental remote run, or one the app made incremental by recovery, never adds to a well measured here with other settings (tracker row P12)",

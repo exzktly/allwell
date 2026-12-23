@@ -37,6 +37,10 @@
 # the failures; finish one that did not end with `ALLWELL_RESUME=1 scripts/test.sh [lane]`, which runs only the test
 # files no run at this commit settled, plus what the changes since can reach.
 #
+# Before pytest starts it prints how long the run is likely to take, from the recorded runs
+# (scripts/run_estimate.py); and on a branch that changes the harness together with feature code it warns that every
+# lane runs whole (scripts/change_scope.py --harness-warning). Neither ever stops a run.
+#
 # NOT covered here: the `slow` full-app tests. Each builds a real ReviewApp
 # whose Qt objects are never reclaimed in-process (~40 MB/test), so a bulk run
 # hangs or gets OOM-killed. Run those a file or two at a time, as the last
@@ -44,6 +48,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# A branch that changes the harness and feature code together runs every lane whole on every round: say so first.
+if [[ -f scripts/change_scope.py ]]; then
+    python scripts/change_scope.py --harness-warning > /dev/null || true
+fi
 
 # Qt must not look for a display; matplotlib must not look for a GUI backend.
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
@@ -293,6 +302,20 @@ workers="${ALLWELL_TEST_WORKERS:-auto}"
 if [[ "$workers" != "0" ]] && python -c "import xdist" 2>/dev/null; then
     XDIST=(-n "$workers" --dist "$DIST")
 fi
+# The worker count this run will have, for its record and its estimate; a -n of the caller's own wins.
+nworkers=1
+if (( ${#XDIST[@]} > 0 )); then
+    nworkers="$workers"
+    prev=""
+    for arg in "$@"; do
+        [[ "$prev" == -n || "$prev" == --numprocesses ]] && nworkers="$arg"
+        [[ "$arg" == -n?* ]] && nworkers="${arg#-n}"
+        [[ "$arg" == --numprocesses=* ]] && nworkers="${arg#*=}"
+        prev="$arg"
+    done
+    [[ "$nworkers" == auto ]] && nworkers=$(nproc 2> /dev/null || echo 4)
+    [[ "$nworkers" =~ ^[1-9][0-9]*$ ]] || nworkers=1
+fi
 
 # Every run writes a JUnit report, so a run whose summary never printed still names what failed. A worker
 # that crashes is recorded there as a failure of the test it was running ("worker 'gw0' crashed while
@@ -328,7 +351,7 @@ if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWE
     [[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]] && dirty=1
     stem="$results_dir/$LANE_NAME-$sha-$(date -u +%Y%m%dT%H%M%SZ)"
     export ALLWELL_TEST_RESULTS="$stem"
-    export ALLWELL_TEST_RESULTS_HEAD="lane=$LANE_NAME commit=$sha dirty=$dirty"
+    export ALLWELL_TEST_RESULTS_HEAD="lane=$LANE_NAME commit=$sha dirty=$dirty workers=$nworkers"
     RESULTS=(-p tests._results_log)
     echo "scripts/test.sh: results -> $stem.results (python scripts/lane_status.py reads them)" >&2
     # Memory every 30 s for as long as pytest runs (exec keeps this shell's pid), so a run that may have brought the
@@ -349,6 +372,14 @@ if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWE
             done
         ) > /dev/null 2>&1 &
     fi
+fi
+
+# How long this is likely to take, from the recorded runs of this lane: the files the lane was narrowed to, or the
+# files named, or the whole lane. It only prints.
+if [[ -f scripts/run_estimate.py ]]; then
+    estimate_args=(--lane "$LANE_NAME" --workers "$nworkers")
+    [[ -n "${LANE_ARGS[*]:-}" ]] && estimate_args+=(--files-from "$LANE_FILES")
+    python scripts/run_estimate.py "${estimate_args[@]}" -- "$@" || true
 fi
 
 # Every run gets a base temp directory of its own. Left to pytest, every run in the container draws a numbered

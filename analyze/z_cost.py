@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, fit_workers, measured_pages, peak_key
+from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, measured_pages, fit_workers, peak_key
 
 
 def _plan(method: str) -> VolumePlan:

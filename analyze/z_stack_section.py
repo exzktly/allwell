@@ -18,7 +18,6 @@ dataset's timepoints keep different planes no number means one plane, and a plan
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from types import SimpleNamespace
 
 from PySide6.QtCore import QSignalBlocker
@@ -121,7 +120,6 @@ class ZStackSection:
         self._z_notes: list[str] = []
         #: The last restore, kept until the scan of the input it came with answers (``_z_reapply_restore``).
         self._z_restored: tuple | None = None     # (settings, Z settings as left, notes said)
-        self._z_restore_sets_input = False        # True while the restore's own hand-off writes the input path
         self._z_notes_of: tuple | None = None
         #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
@@ -207,33 +205,15 @@ class ZStackSection:
             self._z_restored = None
 
     def forget_z_restore(self) -> None:
-        """End a pending restore: the folder was chosen by some route other than the restore, so the scan that answers
-        is that folder's and not the restore's."""
+        """End a pending restore: the person chose a folder, so the scan that answers is theirs and not the restore's."""
         self._z_restored = None
-
-    @contextmanager
-    def z_restore_sets_input(self):
-        """Mark the input path writes that belong to a restore (the sidecar's own recorded folder, and the hand-off's
-        spelling of the dataset folder that follows it); every other change of the input path ends the restore
-        (:meth:`_on_input_path_changed`)."""
-        before, self._z_restore_sets_input = self._z_restore_sets_input, True
-        try:
-            yield
-        finally:
-            self._z_restore_sets_input = before
-
-    def _on_input_path_changed(self) -> None:
-        """A change of the input path that is not the restore's own ends the restore, whichever route made it: Browse, a
-        job selected or edited in the Job Queue, the queued-output menu, Import loose's Open in Analyze."""
-        if not self._z_restore_sets_input:
-            self.forget_z_restore()
 
     def _z_reapply_restore(self, settings_before: tuple) -> None:
         """When the scan of a restored input answers, put the restored scale back against that input's record and say again
         what the restore could not keep. It stands only while the whole of the Z settings is as the restore left them
         (*settings_before*, taken before the scan's own clamping): a setting the person changed since is theirs. The input
         path is not compared, because the hand-off that follows a restore sets its own spelling of the folder (the dataset
-        folder, not the recorded one); any other change of the input path ends the restore in :meth:`_on_input_path_changed`."""
+        folder, not the recorded one); a folder the person chooses instead ends the restore in :meth:`forget_z_restore`."""
         restored, self._z_restored = self._z_restored, None
         if restored is None:
             return
@@ -519,9 +499,7 @@ class ZStackSection:
         (the run was given none: its stacks, if any, were read at their first plane, and a form collected on an input with
         no stacks carries none) puts the card back to a fresh form's. Whatever cannot be restored as recorded is said on
         the card: a plane or a range beyond the stack is clamped, a value that cannot be read or a handling this card does
-        not offer is replaced by the default. A restore still waiting on its scan ends here: whatever this call restores is
-        the one that waits now."""
-        self.forget_z_restore()
+        not offer is replaced by the default."""
         if "z_handling" not in d:
             return
         handling = d.get("z_handling")

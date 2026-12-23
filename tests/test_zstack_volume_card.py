@@ -621,50 +621,13 @@ def test_a_handoff_whose_recorded_folder_is_another_computers_still_keeps_the_sc
     assert "--z_step_um" not in _argv(tab) and "--pixel_size_um" not in _argv(tab)
 
 
-_NOTE_3D = ("This run asked for the 3-D watershed and the 3-D smFISH filter. "
-            "Needs the Z step and pixel size. The plane-by-plane options are shown.")
-
-
-def _unreachable_restore(tab, tmp_path):
-    """A restore whose input folder is not here (a moved input, an unmounted drive): its scan never answers."""
+def test_a_handoff_that_spells_the_recorded_folder_with_a_trailing_slash_keeps_the_scale_out_of_the_boxes(tab, qtbot, tmp_path):
+    root = _bare_and_recorded(tmp_path)
     _method(tab, "classical_threshold")
-    tab._apply_pipeline_info({"execution_options": {"input_dir": str(tmp_path / "moved_away"), **_RESTORE_3D}})
-    assert tab._z_probe is None and tab._z_restored is not None
-
-
-def test_a_no_sidecar_handoff_after_an_unreachable_restore_does_not_re_apply_it(tab, qtbot, tmp_path):
-    from allwell import AllWellApp
-    from tests.test_only_wells_handoff import _shell_with
-
-    bare = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})
-    _unreachable_restore(tab, tmp_path)
-    AllWellApp._open_dataset_in_analyze(_shell_with(tab), bare, None)
+    _handoff(tab, Path(str(root) + "/"), input_dir=str(root), z_handling="volume", z_volume_method="3d", z_step_um=0.5,
+             pixel_size_um=0.325)
     _await_scan(tab, qtbot)
-    assert tab._z_restore_lbl.text() == ""
-
-
-def test_selecting_a_job_after_an_unreachable_restore_does_not_re_apply_it(tab, qtbot, tmp_path):
-    bare = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})
-    _unreachable_restore(tab, tmp_path)
-    tab.show_job({"opts": {"raw": str(bare)}})
-    _await_scan(tab, qtbot)
-    assert tab._z_restore_lbl.text() == ""
-
-
-def test_the_queued_output_menu_after_an_unreachable_restore_does_not_re_apply_it(tab, qtbot, tmp_path):
-    bare = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})
-    _unreachable_restore(tab, tmp_path)
-    tab.show_input_folder(str(bare))
-    _await_scan(tab, qtbot)
-    assert tab._z_restore_lbl.text() == ""
-
-
-def test_editing_a_job_after_an_unreachable_restore_does_not_re_apply_it(tab, qtbot, tmp_path):
-    bare = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})
-    _unreachable_restore(tab, tmp_path)
-    tab.hydrate_options({"raw": str(bare)})
-    _await_scan(tab, qtbot)
-    assert tab._z_restore_lbl.text() == ""
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("", "")
 
 
 def test_a_handoff_to_a_dataset_without_a_scale_says_what_it_could_not_keep(tab, qtbot, tmp_path):

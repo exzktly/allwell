@@ -118,6 +118,7 @@ ANALYZE_SECTION_HELP: dict[str, str] = {
 #: Datasets rail label (the ``_Feature.name`` values in ``datasets/tab.py``,
 #: which are also the ``RailNav`` keys) -> manual heading.
 DATASETS_PAGE_HELP: dict[str, str] = {
+    "Sample Data": "Sample datasets",
     "Concatenate Datasets": "Concatenate datasets",
     "Convert OME-TIFF": "Convert OME-TIFF",
     "Convert CZI": "Convert CZI",

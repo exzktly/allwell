@@ -43,12 +43,12 @@ scripts/test.sh                                # THE test command — CI runs th
 scripts/test.sh --nanowell                     # the nanowell end-to-end lane (gated)
 scripts/test.sh --nanowell-features            # the other nanowell tests (gated)
 scripts/test.sh --remote                       # the remote / HPC tests (gated)
-scripts/test.sh --public-data                  # the Z-stack work's tests on the two public datasets (gated; downloads
-                                               # ~217 MB into ~/.cache/allwell-zstack-data once)
+scripts/test.sh --public-data                  # the tests on the public datasets — the Z-stack work's and the sample datasets' (gated;
+                                               # downloads ~353 MB into ~/.cache/allwell-zstack-data once)
 scripts/test.sh --gl                           # the 3-D view on real OpenGL (Mesa llvmpipe under Xvfb): needs
                                                # tests/requirements-gl.txt and Xvfb; skips without them, except
                                                # under ALLWELL_GL_REQUIRED=1, which CI sets
-python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
+python scripts/fetch_public_data.py [cho|tubhiswt|bbbc050|bbbc050-gt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
 ALLWELL_AGENT_PYTHON=<agent env>/bin/python scripts/test.sh tests/test_agent_workflow.py   # an agent's whole session,
                                                # CZI files to PDF (about 2.5 min; skips without that Python, §6c)
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
@@ -107,7 +107,7 @@ the container**:
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
   - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
-    work's tests on two public datasets (today the archives' shape checks and the best-focus score on CHO). They are fetched by
+    work's tests and the sample datasets' on four public archives (CHO and tubhiswt for the Z-stack work: shape checks and the best-focus score on CHO; BBBC050's mouse embryos and their ground truth for the in-app samples). They are fetched by
     `scripts/fetch_public_data.py` into `$ALLWELL_PUBLIC_DATA_DIR` (default
     `~/.cache/allwell-zstack-data`), checked against a recorded size and SHA-256,
     and never committed. A fetch the network refuses **skips** the test with the
@@ -893,6 +893,8 @@ below. A time the user gives for a particular restart replaces it for that resta
 
 **Unfinished agent work goes to GitHub every ten minutes.** A worker or reviewer that is stopped by a usage limit, a container reclaim or a restart loses whatever it had not committed and pushed, and its transcript lives only in the container. So whenever subagents are working on a branch of their own, the orchestrating session runs a background loop that, every ten minutes, (1) snapshots each agent worktree's uncommitted changes as a commit on top of the agent's HEAD and force-pushes it to `wip/<agent-dir>` — built from a temporary copy of the index (`GIT_INDEX_FILE`, `git add -A`, `write-tree`, `commit-tree`), so the agent's own index, worktree and branch are never touched, and skipping any tree holding `.env`, credential or secret files — and (2) pushes the agents' gzipped transcripts and the orchestrator's briefs and state notes to a transcripts branch, refusing any file that holds a token or the user's email. (3) rebuilds a **hand-off branch for every open tracker row**, `wip/<row>-handoff`: the row's own branch at its current head plus one commit adding `_handoff/<row>/`, which holds a `README.md` saying where the row stands, what comes next and which user rulings bind it; `transcripts/` with the gzipped transcript and `.meta.json` of every agent that worked on the row (builders, reviewers, fixers, the spec writer); `notes/` with its briefs, fix briefs, review reports and rulings; and `logs/` with the small logs, probes and mutation scripts of its rounds. Each tracker row names its hand-off branch, so a new session, or a different assistant, picks the row up from GitHub alone. The folder is deleted before the row's pull request opens. A row the user pauses (moved to a later pull request) keeps its hand-off branch, and its tracker row says so.
 
+(4) pushes the test-run records of the last two days, those of runs still in progress included, so a run cut off loses at most the results since the last pass (`.results`, `.collected` and `.mem` under `${TMPDIR:-/tmp}/allwell-test-reports`, §2), one gzipped file per record, as a single commit force-pushed to `wip/test-reports`, so a container restart or a cleared `/tmp` does not take with it what `ALLWELL_RESUME=1` resumes from. After such a restart, copy back any record the container lacks before resuming a lane: `git fetch origin wip/test-reports`, then for each file in `FETCH_HEAD` that is missing locally, `git cat-file blob FETCH_HEAD:<name>.gz | gunzip -c` into the reports directory, never over a record that exists.
+
 Start the loop in the same turn as the first agent, restart it when its background time limit ends, and stop it when the last agent has finished. **Do not maintain the loop's lists by hand.** The worktrees it snapshots are found by globbing `.claude/worktrees/*`, and it saves every agent's transcript whatever its task is named. A hand-edited worktree list was once broken by an append to the wrong line; the loop then died, and for ten hours nothing was saved while it was believed to be running. So check that the loop is alive, and that its newest `wip/` push is minutes old, whenever you report status. A finished row is still pushed by the agent itself to its own branch; the loop is for what is not finished yet. Nothing that took more than a few minutes of wall time may exist only in a container.
 
 **When the backup branches are deleted.** Each kind has a condition that can be checked, and nothing is deleted on a belief.
@@ -1237,6 +1239,58 @@ below answers one of those mistakes.
    state** list: the test-gate slots, the disk free, and the backup loop's last pass. End with one line on what a
    rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
    reports and the record at the moment of writing.
+
+## 6.4 Build what was asked for, at the cost it is worth
+
+The request was "a quick way to download test or demo movies for a diagnostic run". It took more than twelve hours of
+wall time and a large share of the user's quota. The code that came out was correct, and almost none of the cost was
+in writing it. Every cost below was a choice made by the coordinating session, and each one is a rule now.
+
+1. **Offer the smallest version that does the job before planning a large one.** The user asked for a tracker
+   written "with the help of a UI expert and an expert software architect". The experts were briefed with no budget,
+   so they designed everything a full feature could hold, and all of it was then built: a resumable downloader with
+   cross-process locks, an offline renderer, an answer-key checker, three samples, licence research, presets measured
+   on real data, a page with nine card states, three entry points and an Analyze strip, in eleven rows. A one-page
+   version (one card per sample, download, open in Analyze) would have met the request in an hour or two. Before a
+   design is turned into rows, put the smallest workable version and the full design side by side, each with a
+   wall-time estimate, and let the user choose. An expert's design is a menu, not an order. When the user asks for an
+   expert's help, they are asking for a better plan, not for a bigger one.
+2. **Changes to the harness or CI go in their own small pull request, first.** The downloader row edited `ci.yml`,
+   `slow-lane.yml` and `tests/_lanes.py` (cache keys and a lane trigger). `scripts/lane_needed.py` answers ALL for a
+   harness file, so from then on every row branched from it ran the whole fast lane, about 23,000 tests, on every
+   round, and test selection saved nothing for the rest of the night. Land that kind of edit on `main` by itself
+   before the feature branches start, so the feature's rows are selected normally.
+3. **Count what a test round costs before choosing who runs it.** With `ALLWELL_TEST_WORKERS=1`, which keeps several
+   workers from running the container out of memory, a whole fast lane took 60 to 100 minutes. Several hit an agent's
+   90-minute shell limit and needed `ALLWELL_RESUME=1`. With four rows each taking a build round and a fix round, that
+   was most of the night spent on waiting, not on work. A row's worker runs its own selection (`scripts/test.sh` with
+   no file arguments, which selects when nothing in the harness changed), and the whole lane runs once, on the
+   integration branch, before the pull request. If the arithmetic says a row will spend more time testing than
+   building, say so in the plan.
+   **On a shared container, run one heavy lane at a time with several workers, not several lanes with one each.**
+   The same fast lane takes about four minutes with four workers on a quiet container (§2's timing table) and took
+   60 to 100 minutes tonight, each with one worker beside two or three other lanes. Several lanes at once do not
+   finish sooner than the same lanes one after another, and each one waits longer for its result. Queue them.
+4. **Find out whether the data is fit before building around it.** The worm-embryo sample was downloaded, converted,
+   given a preset and wired to the page by three rows before a measurement showed it has no nuclei to count. The best
+   settings found the polar body. The replacement then took a research row and a build row of its own. For anything
+   whose value depends on its contents (a sample dataset, a fixture, a benchmark), run the ten-minute check of what it
+   contains first: download it, segment one frame, compare with the truth.
+5. **Rows that only run in a chain are a schedule, not parallel work.** D7 and D8 waited on D6, D10 on D8, and D11
+   arrived late. Six agents in flight did not shorten a critical path that ran through nearly every row. Order the
+   rows by what blocks what, build stand-ins (fake archives, stand-in presets) so the dependent rows start at once,
+   and say how long the critical path is before claiming parallel workers will speed it up.
+6. **Re-estimate out loud when the estimate moves.** The first plan had no wall-time figure at all, and the user
+   learned the cost from the clock. Give a figure with the plan. When the expected finish moves by more than half
+   again, stop and tell the user what moved it, and offer to cut scope, instead of folding the delay into the next
+   status table.
+7. **A first review that rejects every row means the build briefs are missing something.** Every row (D1/D2, D3/D4,
+   D6, D7, D8) was rejected once. The findings were real: a half-made sample that could never be prepared again, a
+   detection box that overrode the preset, tests that a mutation left green. §6.2's done-checklist was in every brief,
+   and the builders reported mutations they had run, but they never mutated the branches the reviewer later found
+   untested. After the second row rejected for the same kind of finding (tests a mutation leaves green), the brief for
+   the next row should have named that kind of finding explicitly, together with the reviewer's mutations to repeat.
+   Make the rest of the briefs say what the earlier reviews found.
 
 ## 7. Diagnosing a wrong number
 

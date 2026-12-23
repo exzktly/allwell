@@ -21,6 +21,8 @@ CHECKABLE_ACTIONS: dict[tuple[str, str], str] = {
 #: ``pending Snn`` names the row of the surfaces plan that removes it; one
 #: starting ``kept`` is permanent and says why.
 SUBMENUS: dict[tuple[str, str], str] = {
+    ('analyze/run_spec.py', 'AnalyzeRunMixin._fill_browse_menu'):
+        'kept: one level — Sample dataset and Output of a queued job are two lists that can fill the input, each under its name; a queue list alone stays the menu itself',
     ('analyze/presets.py', 'AnalyzePresetsMixin._rebuild_presets_menu'):
         'kept: one level — Delete needs the name of the preset to delete, and listing the names to load and the names to delete in one list would make a load one slip from a deletion',
     ('datasets/job_queue/row.py', 'JobRow._add_chain_submenu'):

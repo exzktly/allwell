@@ -520,8 +520,8 @@ def test_current_help_page_is_safe_before_the_rail_exists(qapp, tmp_path):
 
 def test_the_rail_lists_the_tools_under_their_groups_and_nothing_naming_the_pane(qapp,
                                                                                   tmp_path):
-    """The left column is the tool list under the design language's three eyebrows — Combine, Convert, Maintain
-    (ARCHITECTURE.md §8, *The pages*, #1375) — with nothing restating the pane.
+    """The left column is the tool list under its eyebrows — Get started (Sample Data), then the design language's
+    Combine, Convert, Maintain (ARCHITECTURE.md §8, *The pages*, #1375) — with nothing restating the pane.
 
     It carried a "DATASETS" caption above the rail, under a comment claiming
     it matched Review's sidebar. Review has no such thing — its rail head is
@@ -550,7 +550,7 @@ def test_the_rail_lists_the_tools_under_their_groups_and_nothing_naming_the_pane
                 want.append(group.upper())           # an eyebrow, set in capitals
             want.append(feat.name)
         assert texts == want
-        assert [t for t in texts if t.isupper()] == ["COMBINE", "CONVERT", "MAINTAIN"]
+        assert [t for t in texts if t.isupper()] == ["GET STARTED", "COMBINE", "CONVERT", "MAINTAIN"]
     finally:
         tab.shutdown()
 

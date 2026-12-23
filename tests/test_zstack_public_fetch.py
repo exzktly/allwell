@@ -1,4 +1,4 @@
-"""The public-data fetch script and its test helper, offline.
+"""The public-data fetch, its command line and its test helper, offline.
 
 A local "dataset" is served by a ``file://`` URL into a scratch cache, so none of this reaches a network; the
 one test that wants a refusal points at a port nothing listens on. The real archives are the public-data lane's
@@ -7,31 +7,46 @@ one test that wants a refusal points at a port nothing listens on. The real arch
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
 from tests import _lanes
-from tests._public_data import REQUIRED_VAR, extract, fetch_module, require
+from tests._public_data import REQUIRED_VAR, extract, require
+from util import public_data
+from util.public_archives import ARCHIVES, PublicArchive
 
+ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = bytes(range(256)) * 40
 SHA = hashlib.sha256(PAYLOAD).hexdigest()
+
+
+def files(cache):
+    """What the cache holds, lock files apart."""
+    return sorted(p.name for p in cache.iterdir() if p.suffix != ".lock") if cache.exists() else []
+
+
+def _cli():
+    spec = importlib.util.spec_from_file_location("fetch_public_data_cli", ROOT / "scripts" / "fetch_public_data.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.fixture
 def served(tmp_path, monkeypatch):
     """A one-file dataset ``fake`` whose source is a local file; returns ``(fetcher, source, cache)``."""
-    fetcher = fetch_module()
+    fetcher = public_data
     source = tmp_path / "source" / "fake.zip"
     source.parent.mkdir()
     source.write_bytes(PAYLOAD)
     cache = tmp_path / "cache"
     monkeypatch.setenv("ALLWELL_PUBLIC_DATA_DIR", str(cache))
     monkeypatch.delenv(REQUIRED_VAR, raising=False)
-    monkeypatch.setitem(fetcher.DATASETS, "fake", fetcher.PublicDataset(
+    monkeypatch.setitem(ARCHIVES, "fake", PublicArchive(
         name="fake", url=source.as_uri(), filename="fake.zip", size=len(PAYLOAD), sha256=SHA))
     return fetcher, source, cache
 
@@ -42,7 +57,7 @@ def test_a_good_download_is_verified_and_stamped(served):
     assert path == cache / "fake.zip"
     assert path.read_bytes() == PAYLOAD
     assert (cache / "fake.zip.verified").read_text().strip() == f"{SHA} {len(PAYLOAD)} {path.stat().st_mtime_ns}"
-    assert sorted(p.name for p in cache.iterdir()) == ["fake.zip", "fake.zip.verified"]
+    assert files(cache) == ["fake.zip", "fake.zip.verified"]
 
 
 def test_a_cached_file_is_not_hashed_again(served, monkeypatch):
@@ -77,7 +92,7 @@ def test_a_wrong_hash_is_deleted_and_named(served):
         error = exc
     assert error is not None, f"no exception was raised and {path} exists"
     assert SHA in str(error) and hashlib.sha256(wrong).hexdigest() in str(error)
-    assert list(cache.iterdir()) == [], "a wrong file, a partial one or a stamp was left behind"
+    assert files(cache) == [], "a wrong file, a partial one or a stamp was left behind"
 
 
 def test_a_short_file_is_corrupt_not_unavailable(served):
@@ -87,13 +102,13 @@ def test_a_short_file_is_corrupt_not_unavailable(served):
         fetcher.fetch("fake")
     assert not isinstance(caught.value, fetcher.PublicDataUnavailable)
     assert f"{len(PAYLOAD) - 1} bytes, expected {len(PAYLOAD)}" in str(caught.value)
-    assert list(cache.iterdir()) == []
+    assert files(cache) == []
 
 
 def _refused(fetcher, monkeypatch):
     for var in ("no_proxy", "NO_PROXY"):
         monkeypatch.setenv(var, "*")   # a proxy in the environment must not answer for a closed port
-    monkeypatch.setitem(fetcher.DATASETS, "fake", fetcher.PublicDataset(
+    monkeypatch.setitem(ARCHIVES, "fake", PublicArchive(
         name="fake", url="http://127.0.0.1:9/fake.zip", filename="fake.zip", size=len(PAYLOAD), sha256=SHA))
 
 
@@ -104,7 +119,7 @@ def test_a_refused_url_is_unavailable_and_names_the_host(served, monkeypatch):
         fetcher.fetch("fake", timeout=5)
     assert "127.0.0.1:9" in str(caught.value)
     assert caught.value.__cause__ is not None
-    assert not cache.exists() or list(cache.iterdir()) == []
+    assert files(cache) == []
 
 
 def test_require_skips_with_the_reason(served, monkeypatch):
@@ -134,6 +149,15 @@ def test_require_fails_a_corrupt_download_even_when_the_data_is_not_required(ser
     assert str(caught.value).startswith("fake is corrupt: ")
 
 
+def test_require_fails_when_the_cache_folder_itself_fails_even_when_the_data_is_not_required(served):
+    fetcher, source, cache = served
+    (cache / "fake.zip.part").mkdir(parents=True)   # this machine's fault, never a reason to skip
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as caught:
+        require("fake")
+    assert caught.type is pytest.fail.Exception
+    assert str(caught.value).startswith("fake could not be written to the cache: PublicDataLocalError: ")
+
+
 def test_require_returns_the_verified_path_without_the_network(served, monkeypatch):
     fetcher, source, cache = served
     assert require("fake") == cache / "fake.zip"
@@ -156,31 +180,15 @@ def test_extract_makes_its_own_directory_under_the_worker_scratch(served, tmp_pa
     assert not list(one.parent.rglob("two.txt"))
 
 
-def test_the_manifest_holds_the_sizes_and_hashes_of_section_4a():
-    fetcher = fetch_module()
-    assert {n: (d.filename, d.size, d.sha256) for n, d in fetcher.DATASETS.items() if n != "fake"} == {
-        "cho": ("Fluo-N3DH-CHO.zip", 108_592_002,
-                "48d7e32b6408dddd04f1b6e4153e91f19181b405f4c75610629a25e05d40fe77"),
-        "tubhiswt": ("tubhiswt-4D.zip", 108_469_270,
-                     "5302ba69f9ab99743b92b2338f9e46743b71ba3c33a65efc55efc25e1414073c"),
-    }
-    assert fetcher.DATASETS["cho"].url.startswith("https://") and fetcher.DATASETS["tubhiswt"].url.startswith("https://")
-
-
-def test_loading_the_script_reaches_no_network(monkeypatch):
-    import urllib.request
-
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("a download at import time"))
-    monkeypatch.delitem(sys.modules, "fetch_public_data", raising=False)
-    assert fetch_module().DATASETS
-
-
-def test_the_default_cache_is_outside_the_tree(monkeypatch):
-    fetcher = fetch_module()
+def test_the_default_cache_is_outside_the_tree(monkeypatch, tmp_path):
+    fetcher = public_data
     monkeypatch.delenv("ALLWELL_PUBLIC_DATA_DIR", raising=False)
     assert fetcher.cache_dir() == Path.home() / ".cache" / "allwell-zstack-data"
     monkeypatch.setenv("ALLWELL_PUBLIC_DATA_DIR", "/somewhere/else")
     assert fetcher.cache_dir() == Path("/somewhere/else")
+    assert fetcher.cache_dir(tmp_path) == Path("/somewhere/else")   # the variable wins over a caller's default
+    monkeypatch.delenv("ALLWELL_PUBLIC_DATA_DIR")
+    assert fetcher.cache_dir(tmp_path) == tmp_path
 
 
 def test_no_test_outside_the_lane_asks_for_a_dataset():
@@ -198,56 +206,32 @@ def test_no_test_outside_the_lane_asks_for_a_dataset():
 def test_check_downloads_nothing(served, monkeypatch, capsys):
     fetcher, source, cache = served
     monkeypatch.setattr(fetcher.urllib.request, "urlopen", lambda *a, **k: pytest.fail("--check opened a URL"))
-    assert fetcher.main(["cho", "--check"]) == 1   # nothing cached: reported, not fetched
+    assert _cli().main(["cho", "--check"]) == 1   # nothing cached: reported, not fetched
     assert "not cached" in capsys.readouterr().out
-    assert not cache.exists() or list(cache.iterdir()) == []
+    assert files(cache) == []
     assert fetcher.check("fake") == (cache / "fake.zip", "not cached")
 
 
-# ── the loader and the classification the every-page tour relies on ──────────────────────────────────────────────────
-
-def _fake_script(tmp_path, body: str):
-    script = tmp_path / "fake_fetch.py"
-    script.write_text(body)
-    return script
-
-
-def test_a_second_thread_never_gets_a_half_built_fetch_module(tmp_path, monkeypatch):
-    import threading
-
-    from tests import _public_data
-
-    monkeypatch.setitem(sys.modules, "fetch_public_data", None)   # undo removes the fake; delitem would leave it
-    monkeypatch.setattr(_public_data, "_SCRIPT", _fake_script(tmp_path, "import time\ntime.sleep(0.5)\nFINISHED = True\n"))
-    seen: list[bool] = []
-
-    def ask():
-        seen.append(hasattr(_public_data.fetch_module(), "FINISHED"))
-
-    threads = [threading.Thread(target=ask) for _ in range(2)]
-    threads[0].start()
-    while sys.modules.get("fetch_public_data") is None and threads[0].is_alive():
-        pass   # the first thread has registered the module and is inside its slow exec
-    threads[1].start()
-    for thread in threads:
-        thread.join()
-    assert seen == [True, True], "a thread was handed the module before its exec finished"
+def test_the_command_line_fetches_and_says_why_it_could_not(served, monkeypatch, capsys):
+    fetcher, source, cache = served
+    cli = _cli()
+    monkeypatch.setitem(ARCHIVES, "cho", PublicArchive("cho", source.as_uri(), "cho.zip", len(PAYLOAD), SHA))
+    assert cli.main(["cho"]) == 0 and ": verified" in capsys.readouterr().out
+    monkeypatch.setitem(ARCHIVES, "cho", PublicArchive("cho", source.as_uri(), "other.zip", len(PAYLOAD) + 1, SHA))
+    assert cli.main(["cho"]) == 1
+    assert "PublicDataCorrupt: other.zip" in capsys.readouterr().out
+    monkeypatch.setitem(ARCHIVES, "cho", PublicArchive("cho", source.as_uri(), "third.zip", len(PAYLOAD), SHA))
+    (cache / "third.zip.part").mkdir()
+    assert cli.main(["cho"]) == 1
+    assert "PublicDataLocalError: " in capsys.readouterr().out
 
 
-def test_a_fetch_module_that_failed_to_load_is_not_left_registered(tmp_path, monkeypatch):
-    from tests import _public_data
-
-    monkeypatch.setitem(sys.modules, "fetch_public_data", None)   # undo removes the fake; delitem would leave it
-    monkeypatch.setattr(_public_data, "_SCRIPT", _fake_script(tmp_path, "raise RuntimeError('broken script')\n"))
-    with pytest.raises(RuntimeError, match="broken script"):
-        _public_data.fetch_module()
-    assert sys.modules.get("fetch_public_data") is None
-
+# ── the classification the every-page tour relies on ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("raised, expected", [
     (lambda: pytest.skip("no network"), ("skip", "no network")),
     (lambda: pytest.fail("required and refused", pytrace=False), ("fail", "required and refused")),
-    (lambda: (_ for _ in ()).throw(fetch_module().PublicDataCorrupt("bad hash")), ("fail", "bad hash")),
+    (lambda: (_ for _ in ()).throw(public_data.PublicDataCorrupt("bad hash")), ("fail", "bad hash")),
 ])
 def test_a_missing_public_archive_is_classified_not_raised(raised, expected, monkeypatch):
     from tests import _page_datasets

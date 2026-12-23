@@ -210,6 +210,8 @@ NOT_A_RUN = {
         "the seam itself: it starts the worker and announces the run",
     ("datasets/concatenate/controller.py", "_start_undo"):
         "undoes an unfinished in-place addition; not a run of the tool",
+    ("datasets/demo_data/controller.py", "_start"):
+        "downloads and prepares a sample dataset; Sample Data is not a queueable tool and emits no jobFinished",
 }
 
 

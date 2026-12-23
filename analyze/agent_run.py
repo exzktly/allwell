@@ -21,6 +21,7 @@ everything else in ``remotes.toml`` stay here, and a host that wants a password 
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import importlib.util
 import os
@@ -42,7 +43,7 @@ from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
 from pipeline.well_skip import finished_output
 from services.input_resolution_service import probe_z_stacks, resolve_input_output
-from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress
+from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
 from services.remote_config import RemoteHost, launcher_time_seconds, load_remotes, render_slurm_time
 from services.remote_finished_wells import finished_here
@@ -177,23 +178,29 @@ def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
     of the input that is a link counts as the folder it leads to, and each folder is read once, so a loop of links ends.
     The output folder may be a link to a bigger disk. It may not be a folder of the input, hold one or lie in one, and
     nothing in it may lead out of it or be a second name of an input file.
+
+    A conversion that is still running renames each archive once it is whole, so a file listed a moment ago may be gone.
+    It is no image to keep off, and the run looks again when the conversion has ended.
     """
-    files, folders, holders = [], set(), set()
+    raw, folders, holders = {}, set(), set()
     for at, dirs, names in os.walk(input_dir, followlinks=True):
         folder = Path(at)
         if plans.file_id(folder) in folders:
             dirs.clear()
             continue
         folders.add(plans.file_id(folder))
-        here = [folder / name for name in names if (folder / name).is_file()]
-        files += here
+        here = []
+        for path in (folder / name for name in names):
+            with contextlib.suppress(FileNotFoundError):
+                if path.is_file():
+                    raw[path] = plans.file_id(path)
+                    here.append(path)
         holders |= {plans.file_id(parent) for path in (folder, *here) for parent in path.resolve().parents}
     real = output_dir.resolve()
     there = next(place for place in (real, *real.parents) if place.exists())
     if plans.file_id(there) in folders or (there == real and plans.file_id(real) in holders):
         raise Refused(f"{output_dir} is, holds or lies in a folder of raw images. Raw images are never written over, so "
                       "the results folder must be a place of its own.")
-    raw = {plans.file_id(file) for file in files}
     for at, dirs, names in os.walk(real):
         for name in (*dirs, *names):
             here = Path(at) / name
@@ -201,10 +208,10 @@ def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
                 if not here.resolve().is_relative_to(real):
                     raise Refused(f"{here} is a link that leads out of the results folder, so writing results could change "
                                   "what it leads to. Remove the link, or choose another dataset folder.")
-            elif here.is_file() and here.stat().st_nlink > 1 and plans.file_id(here) in raw:
+            elif here.is_file() and here.stat().st_nlink > 1 and plans.file_id(here) in raw.values():
                 raise Refused(f"{here} is a second name of a raw image file. Raw images are never written over, so take it "
                               "out of the results folder.")
-    return sorted(files)
+    return sorted(raw)
 
 
 def _well_order(well: str) -> tuple:
@@ -491,6 +498,15 @@ def run(instructions: dict, job: Job) -> dict:
     return result
 
 
+def _live(line: str) -> str:
+    """A line meant for the window's status bar, in words. One well's transfer is written there for a gauge to read."""
+    transfer = parse_well_transfer(line)
+    if transfer is None:
+        return line.strip()
+    well, way, share = transfer
+    return f"{'Sending' if way == 'up' else 'Fetching'} {well}: {share:.0%}"
+
+
 def _follow(runner: PipelineRunner, job: Job) -> list[str]:
     """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order."""
     tracker, reasons, stopping = ProgressTracker(), [], False
@@ -512,7 +528,7 @@ def _follow(runner: PipelineRunner, job: Job) -> list[str]:
         if kind not in ("line", "error", "done"):
             continue
         if is_transient_progress(value):
-            job.progress(stage=value.strip())
+            job.progress(stage=_live(value))
             continue
         job.log(value)
         for event, what in tracker.parse(value):

@@ -504,7 +504,7 @@ sys.exit(2)
 #:
 #: * ``AW_NODE_SEGMENTER_FROM`` (the checkout): Cellpose is not installed here, so its segmenter becomes the
 #:   suite's deterministic stand-in (``tests/_nanowell_run_fixture.threshold_segmenter``), as
-#:   ``tests/test_nanowell_cli.py`` does;
+#:   ``tests/test_nanowell_cli.py`` does, with the arguments ``AW_NODE_SEGMENTER_OPTIONS`` (JSON) holds, if any;
 #: * ``AW_NODE_BLIND`` (``<well>:<timepoint>``): that one (well, timepoint) finds neither its square nor its
 #:   boundary, so the end-of-run re-anchoring has to place it from the rest of the plate — the patch
 #:   ``tests/test_nanowell_reanchor.py`` makes to ``locate_timepoint`` and ``resolve_origin``.
@@ -526,7 +526,8 @@ def _segmenter(module):
     sys.path.append(_FROM)
     from tests._nanowell_run_fixture import threshold_segmenter
 
-    module.cellpose_segmenter = lambda *a, **k: threshold_segmenter()
+    options = __import__("json").loads(os.environ.get("AW_NODE_SEGMENTER_OPTIONS") or "{}")
+    module.cellpose_segmenter = lambda *a, **k: threshold_segmenter(**options)
 
 
 def _locate(module):
@@ -629,7 +630,10 @@ class StandinCluster(StandinHost):
             f'PYTHONPATH="{self.site}" exec "{sys.executable}" "$@"\n', encoding="utf-8")
         python.chmod(0o755)
         monkeypatch.setenv("AW_CLUSTER_DIR", str(self.cluster))
-        monkeypatch.setenv("AW_STANDIN_PATH", f"{node_bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+        # The far end of a transfer runs rsync too, and this machine's need not lie in a system folder.
+        rsync_dir = Path(os.environ["AW_REAL_RSYNC"]).parent
+        monkeypatch.setenv("AW_STANDIN_PATH", os.pathsep.join(
+            dict.fromkeys(map(str, (node_bin, rsync_dir, "/usr/bin", "/bin")))))
         monkeypatch.setenv("AW_STANDIN_RSYNC_VIA_SSH", "1")
         monkeypatch.setenv("AW_STANDIN_HANG_S", "30")
         from services import remote_transport
@@ -637,11 +641,24 @@ class StandinCluster(StandinHost):
         # The transport's own retry, kept but short: a fault that fires once is what it exists for.
         monkeypatch.setattr(remote_transport, "_RSYNC_RETRY_DELAYS", (0.2, 0.4, 0.8))
 
-    def segment_nanowells_with_a_stand_in(self, monkeypatch, *, blind: str = "") -> None:
+    def answer_every_process(self, monkeypatch) -> None:
+        """Put the two stand-ins on ``PATH`` as ``ssh`` and ``rsync``, for app code that runs in processes of its own,
+        where this process's patched resolvers do not reach (an agent's worker and the job it starts)."""
+        named = self.ssh.parent / "named"
+        named.mkdir()
+        (named / "ssh").symlink_to(self.ssh)
+        (named / "rsync").symlink_to(self.rsync)
+        monkeypatch.setenv("PATH", f"{named}{os.pathsep}{os.environ['PATH']}")
+
+    def segment_nanowells_with_a_stand_in(self, monkeypatch, *, blind: str = "", **options) -> None:
         """Make the node's pipeline count nanowell cells with the suite's threshold stand-in (no Cellpose here),
-        and, with *blind* (``"<well>:<timepoint>"``), leave that one unable to anchor itself."""
+        given *options*, and, with *blind* (``"<well>:<timepoint>"``), leave that one unable to anchor itself."""
         (self.site / "sitecustomize.py").write_text(textwrap.dedent(_NODE_SITECUSTOMIZE), encoding="utf-8")
         monkeypatch.setenv("AW_NODE_SEGMENTER_FROM", str(Path(__file__).resolve().parent.parent))
+        if options:
+            import json
+
+            monkeypatch.setenv("AW_NODE_SEGMENTER_OPTIONS", json.dumps(options))
         if blind:
             monkeypatch.setenv("AW_NODE_BLIND", blind)
 

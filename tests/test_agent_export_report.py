@@ -182,3 +182,13 @@ def test_the_window_writes_the_same_report(plate, tmp_path, monkeypatch):
     mine, theirs = (["".join(p.text.split("Generated")[:1]) for p in read_pdf(tmp_path / n)] for n in ("w.pdf", "a.pdf"))
     assert mine == theirs
     assert said == ["Saved Plots report → w.pdf (3 plots, 4 pages; 1 could not be drawn, each named on its page)"]
+
+
+def test_the_reader_of_a_report_finds_a_page_that_ends_in_a_carriage_return():
+    """About one page in 256 does, and a report was then said to have a page too few."""
+    import zlib
+
+    from tests._pdf_pages import _drawing_commands
+
+    page = next(p for p in (b"/DeviceRGB CS %d" % n for n in range(100_000)) if zlib.compress(p).endswith(b"\r"))
+    assert _drawing_commands(b"stream\n" + zlib.compress(page) + b"\nendstream") == [page.decode()]

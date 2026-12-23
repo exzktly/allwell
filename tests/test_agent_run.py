@@ -507,6 +507,20 @@ def test_the_job_ends_only_after_the_runner_has_cleaned_up(tmp_path):
     assert cleaned == [1]
 
 
+def test_a_wells_transfer_is_told_in_words(tmp_path):
+    """The window reads these lines into a gauge; a job's stage is read by an agent and by the person it tells."""
+    from queue import SimpleQueue
+    from types import SimpleNamespace
+
+    queue, stages = SimpleQueue(), []
+    for line in ("[remote] ⋯ xfer up A02 1.0000", "[remote] ⋯ xfer down B04 0.4180", "[remote] ⋯ waiting for a node"):
+        queue.put(("line", line))
+    queue.put(("finished", None))
+    job = SimpleNamespace(stop_asked=lambda: False, progress=lambda **how: stages.append(how["stage"]))
+    R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: None), job)
+    assert stages == ["Sending A02: 100%", "Fetching B04: 42%", "[remote] ⋯ waiting for a node"]
+
+
 # ── after a conversion ──────────────────────────────────────────────────────
 
 MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,
@@ -591,6 +605,26 @@ def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(convertin
 
     result = R.run(dataclasses.asdict(_request(dest, planned["plan_id"], after_job=job_id)), _Waits(tmp_path))
     assert result["wells_measured"] == list(WELLS)
+
+
+def test_a_run_is_planned_while_the_conversion_renames_an_archive(converting, monkeypatch):
+    """Each archive is written under another name first. One is renamed between being found and being looked at."""
+    dest, job_id, _end = converting
+    (dest / "in").mkdir(parents=True)
+    (dest / "in" / "A01.zip").write_bytes(b"whole")
+    being_written = dest / "in" / "__aw_tmp_A02.zip.pid1"
+    being_written.write_bytes(b"half")
+    is_file = Path.is_file
+
+    def found_and_then_renamed(path):
+        found = is_file(path)
+        if path == being_written and found:
+            path.rename(dest / "in" / "A02.zip")
+        return found
+
+    monkeypatch.setattr(Path, "is_file", found_and_then_renamed)
+    planned = _plan(dest, after_job=job_id)
+    assert planned["plan_id"] and (dest / "in" / "A02.zip").exists()
 
 
 def test_a_start_after_the_conversion_ended_is_still_the_one_planned(converting, begun):

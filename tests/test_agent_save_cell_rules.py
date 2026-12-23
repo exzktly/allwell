@@ -62,7 +62,9 @@ def refusal(ctx, plate, **asked) -> str:
 
 
 def files(plate) -> dict:
-    return {p.name: p.read_bytes() for p in sorted(plate.iterdir()) if p.is_file()}
+    """What each file holds: the tables to the byte, the two records as what they say. ``provenance.jsonl`` is the app's own log."""
+    return {p.name: json.loads(p.read_text()) if p.suffix == ".json" else p.read_bytes()
+            for p in sorted(plate.iterdir()) if p.is_file() and p.name != "provenance.jsonl"}
 
 
 def state(ctx) -> dict:
@@ -119,7 +121,7 @@ def test_it_is_put_back_exactly_and_a_second_change_keeps_the_first(opened, plat
     assert info(plate)["cell_gating"]["thresh_frac_on"] == {"gfp": 60, "mcherry": 33} and quality(plate)["min_area"] == 150
     assert second["before"] == first["after"] and len(second["saved_to"]) == 2
     back = save(ctx, restore=second["before"])
-    assert info(plate) == json.loads(was["pipeline_info.json"]) and quality(plate) is None
+    assert info(plate) == was["pipeline_info.json"] and quality(plate) is None
     assert back["after"] == first["after"] and back["changes"] == []
     assert measured(ctx) == pytest.approx(by_hand(plate, keep=lambda c: c[GFP] > 60)), "and is in force again"
     assert save(ctx, restore=first["before"])["after"]["gating"] is None and "cell_gating" not in info(plate)
@@ -194,13 +196,13 @@ def test_a_gate_is_moved_and_renamed_and_keeps_its_use(opened, plate):
     ctx = opened(plate)
     other = {**GATE, "name": "Other", "x_min": 0, "x_max": 20}
     save(ctx, add_gates=[GATE, other], cells={"gates_to_count": ["Bright"], "gates_to_be_on": ["Bright", "Other"]})
-    got = save(ctx, change_gates=[{"name": "Bright", "new_name": "Mid", "x_max": 65}])
+    got = save(ctx, change_gates=[{"name": "Bright", "new_name": "Mid", "x_min": 52, "x_max": 78}])
     block = info(plate)["cell_gating"]
-    assert [(g["name"], g["x0"], g["x1"]) for g in block["scatter_gates"]] == [("Mid", 40, 65), ("Other", 0, 20)]
+    assert [(g["name"], g["x0"], g["x1"]) for g in block["scatter_gates"]] == [("Mid", 52, 78), ("Other", 0, 20)]
     assert block["scatter_gate_choices_gating"] == ["Mid"] and sorted(block["scatter_gate_choices_thresh"]) == ["Mid", "Other"]
-    assert got["in_words"] == ["Gate 'Bright' is now called 'Mid'. A cell is inside gate 'Mid' when its gfp is from 40 to 65 and "
+    assert got["in_words"] == ["Gate 'Bright' is now called 'Mid'. A cell is inside gate 'Mid' when its gfp is from 52 to 78 and "
                                "its mcherry is from 30 to 70."]
-    assert measured(ctx) == pytest.approx(by_hand(plate, keep=lambda c: 40 <= c[GFP] <= 65 and 30 <= c[RED] <= 70))
+    assert measured(ctx) == pytest.approx(by_hand(plate, keep=lambda c: 52 <= c[GFP] <= 78 and 30 <= c[RED] <= 70))
 
 
 def test_a_gate_is_removed_and_with_the_last_one_a_layer_uses_the_layer(opened, plate):
@@ -219,7 +221,7 @@ def test_a_gate_is_removed_and_with_the_last_one_a_layer_uses_the_layer(opened, 
 @pytest.mark.parametrize(("asked", "says"), [
     ({"add_gates": [GATE]}, "All-Well keeps a dataset's gates only while one of them is used, so 'Bright' would be lost."),
     ({"add_gates": [{**GATE, "x_min": 80}]}, "x_min of gate 'Bright' (80) has to be below its x_max (80)."),
-    ({"add_gates": [{**GATE, "y_max": float("inf")}]}, "y_max of gate 'Bright' takes a number, not inf."),
+    ({"add_gates": [{**GATE, "y_max": float("inf")}]}, "params.add_gates[0].y_max must be a finite number."),
     ({"add_gates": [{**GATE, "x": "cy5"}]}, "Unknown channel on x 'cy5'."),
     ({"add_gates": [{**GATE, "y_property": "Nope"}]}, "Unknown property on y 'Nope'."),
     ({"add_gates": [{**GATE, "y_property": "Max Intensity"}]}, "This dataset's tables have no Max Intensity of mcherry"),

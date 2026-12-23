@@ -7,8 +7,6 @@ on and is never carried to another.
 
 from __future__ import annotations
 
-import math
-
 from agent.protocol import Gate, GateChange, Refused, need
 from review.core.channel_state_controller import metric_options
 from review.data.metric_labels import METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, split_metric_col
@@ -126,9 +124,6 @@ def _column(ctx, channel: str, label: str, axis: str) -> str:
 
 
 def _need_a_box(name: str, box: dict[str, float]) -> None:
-    for bound, value in box.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise Refused(f"{bound} of gate {name!r} takes a number, not {value!r}.")
     for axis in _AXES:
         low, high = box[f"{axis}_min"], box[f"{axis}_max"]
         if not low < high:

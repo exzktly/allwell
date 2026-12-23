@@ -72,10 +72,9 @@ def test_a_filter_for_one_request_leaves_out_what_it_says(ctx, plate, quality, k
 
 
 def test_a_saved_filter_is_turned_off_for_one_request(ctx, plate):
-    from review.domain.qc_params import QCParams
-    from review.features.qc.controller import finish_qc_recompute, reproject_verdicts
+    from review.features.qc.controller import finish_qc_recompute, get_qc_params, reproject_verdicts
 
-    ctx.state.qc.params = QCParams(enabled=True, min_area=200)
+    ctx.state.qc.params = replace(get_qc_params(ctx), enabled=True, min_area=200)
     finish_qc_recompute(ctx, reproject_verdicts(ctx))
     saved = by_hand(plate, lambda c: c["area_px"] >= 200)
     assert values(ask(ctx, {})) == pytest.approx(saved)

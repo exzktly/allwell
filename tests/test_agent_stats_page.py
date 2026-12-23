@@ -40,7 +40,7 @@ def ctx(qtbot, plate):
         vset, variable = sv.new_variable(vset, name)
         for label in sorted(set(of.values())):
             vset = sv.add_value(vset, variable, label)
-            value = next(v.id for v in vset.variable(variable).values if v.label == label)
+            value = next(v.id for v in vset.by_id(variable).values if v.label == label)
             vset = sv.assign(vset, variable, [w for w, at in of.items() if at == label], value)
     ctx.state.selection.variables = vset
     return ctx

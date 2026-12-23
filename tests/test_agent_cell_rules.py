@@ -17,7 +17,7 @@ from tests.fixtures.compare_dataset import CTRL, DRUG, build_compare_dataset, by
 GROUPS = [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}]
 WELCH = "t-test (Welch, unequal var)"
 BOX = dict(x_col="gfp_mean_intensity", y_col="mcherry_mean_intensity", x0=0.0, x1=999.0, y1=999.0)
-GATES = [dict(BOX, name="High", y0=50.0), dict(BOX, name="Top", y0=70.0)]
+GATES = [dict(BOX, name="High", y0=50.0), dict(BOX, name="Top", y0=62.0)]
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +88,7 @@ def test_a_cutoff_for_one_request_gives_the_share_above_it(ctx, plate, saved, as
             "The dataset has no ON cutoff saved for gfp, and none was saved now.")}]
     assert _held(ctx) == before
     if saved:
-        assert ask(ctx)["cutoff"]["on_above"] == 88.0
+        assert ask(ctx, statistic="fraction_on")["cutoff"]["on_above"] == 88.0
     else:
         assert "no cutoff of its own for gfp" in ask(ctx)["cutoff"]["is"]
     assert "for_this_request" not in ask(ctx)
@@ -156,7 +156,7 @@ def _with_gates(ctx, **on):
 def test_which_saved_gates_apply_can_be_said_for_one_request(ctx, plate):
     _with_gates(ctx, use_scatter_gates=True, gating_choices={"Top"})
     before = _held(ctx)
-    assert values(ask(ctx)) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 70.0)))
+    assert values(ask(ctx)) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 62.0)))
     got = ask(ctx, cells={"gates_to_count": ["High"]})
     assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 50.0)))
     assert [g["name"] for g in got["gates"]] == ["High"]
@@ -231,8 +231,8 @@ def test_rules_that_say_nothing_are_no_rules(ctx):
 
 
 def test_a_pass_that_fails_is_an_error_and_not_an_answer(ctx, monkeypatch):
-    from review.features.home.cell_gating import controller
+    from review.features.agent import _cell_rules
 
-    monkeypatch.setattr(controller, "cell_gating_recompute_now", lambda _ctx: False)
+    monkeypatch.setattr(_cell_rules, "_recompute", lambda _ctx: False)
     with pytest.raises(RuntimeError, match="the gating pass failed"):
         ask(ctx, cells={"inclusion_floors": {"mcherry": 40.0}})

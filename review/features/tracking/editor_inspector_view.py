@@ -78,9 +78,8 @@ from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout,
 
 from core import app_settings as settings
 from core.worker_bridge import run_off_thread
-from review.data import dataset_dims, frame_load, track_join, track_store
+from review.data import frame_load, track_join, track_store
 from review.data.focus_gate import focus_label
-from review.domain import z_view
 from review.features.tracking import _inspector_reads as reads
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_header_compute as hc
@@ -826,15 +825,13 @@ class InspectorFeed(QObject):
     @staticmethod
     def _z_position(editor, timepoint: str, label: int) -> str:
         """The *Z position* line of the cell on show: a whole-volume run's links carry ``z_index``, a 2-D dataset's do not and get
-        no line. The Z scale is the run's own record's (``track_store.record_z_scale``), the depth the one the Z bar says: the planes
-        acquired (``z_view.acquired_total``, the held pages' count on a dataset no cut touched), left out when a cut's is unknown."""
+        no line. The Z scale is the run's own record's (``track_store.record_z_scale``), the depth the one the Z bar says."""
         links = editor._links
         if "z_index" not in links.columns:
             return ""
         record = track_join.load_for(editor.ctx, editor.well).record
         return ic.z_position_of(links, editor.fov, timepoint, label, track_store.record_z_scale(record),
-                                z_view.acquired_total(frame_load.dataset_depth(editor.ctx) or None,
-                                                      *dataset_dims.source_planes(editor.ctx)))
+                                frame_load.dataset_depth(editor.ctx) or None)
 
     def _holding_back(self) -> bool:
         """Whether the held rows may carry a *withdrawn* edit's values: a landing is awaited and an operation was taken out of

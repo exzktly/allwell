@@ -97,17 +97,17 @@ def _ops(ds, frames: list[tuple[str, int]], label: int = 1) -> list[dict]:
 
 
 class Decodes:
-    """The real ``read_label_stack`` (the reader the track store decodes a frame with) counting which members it is asked for."""
+    """The real ``read_label_frame`` counting which members it is asked for."""
 
     def __init__(self, monkeypatch):
         self.members: list[str] = []
-        real = effective_mask.read_label_stack
+        real = effective_mask.read_label_frame
 
         def counting(archive, member):
             self.members.append(member)
             return real(archive, member)
 
-        monkeypatch.setattr(effective_mask, "read_label_stack", counting)
+        monkeypatch.setattr(effective_mask, "read_label_frame", counting)
 
     def take(self) -> list[str]:
         taken, self.members = self.members, []
@@ -170,9 +170,9 @@ def test_a_failed_read_is_not_kept(dataset, monkeypatch):
     """A frame that could not be read says why now and is read again next time; a kept failure would hide a repaired
     archive."""
     mask_file.append_ops(dataset.out_dir, WELL, _ops(dataset, [("001", 0)]))
-    real = effective_mask.read_label_stack
-    monkeypatch.setattr(effective_mask, "read_label_stack", lambda *a: (_ for _ in ()).throw(OSError("gone")))
+    real = effective_mask.read_label_frame
+    monkeypatch.setattr(effective_mask, "read_label_frame", lambda *a: (_ for _ in ()).throw(OSError("gone")))
     broken = _load(dataset)
     assert broken.mask_report.applied == () and "gone" in broken.mask_report.not_applicable[0][1]
-    monkeypatch.setattr(effective_mask, "read_label_stack", real)
+    monkeypatch.setattr(effective_mask, "read_label_frame", real)
     assert len(_load(dataset).mask_report.applied) == 1

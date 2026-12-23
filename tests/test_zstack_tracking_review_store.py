@@ -18,7 +18,6 @@ import pandas as pd
 import pytest
 
 pytest.importorskip("tifffile")
-pytest.importorskip("review.features.tracking.units_compute")      # the whole file skips when the feature is absent
 
 from pipeline import track_tables as tt  # noqa: E402
 from pipeline import tracking as trk  # noqa: E402
@@ -275,99 +274,18 @@ def test_a_2d_dataset_s_cell_has_no_z_position_line(tmp_path):
     assert [m.name for m in cell.measures] == []
 
 
-def _say_z_block(ds, planes_total=5, plane_indices=CUT):
-    """Write the ``z`` block a whole-volume run puts in ``pipeline_info.json``: its ``planes_total`` is the planes the files HOLD."""
-    import json
-
-    path = ds.out_dir / "pipeline_info.json"
-    info = json.loads(path.read_text())
-    info["z"] = {"handling": "volume", "planes_total": planes_total, "plane_indices": list(plane_indices)}
-    path.write_text(json.dumps(info))
-
-
-def _z_position_line(qtbot, ds, tracks):
+def test_the_editors_inspector_asks_the_stores_scale_and_the_z_bars_depth(qtbot, tmp_path, monkeypatch):
+    """The wiring: the inspector's own reader of the line takes the scale from the record the store holds and the depth from the
+    dataset the Z bar reads (a pipeline_info ``z`` block's ``planes_total``), through the real page's context."""
+    from review.data import frame_load
     from review.features.tracking import editor_inspector_view as view
 
+    ds = _volume(tmp_path, z_step_um=2.5)
     ctx = _page(qtbot, ds)
+    monkeypatch.setattr(frame_load, "dataset_depth", lambda _ctx, z_block=None: 11)
+    tracks = _load(ds)
     editor = SimpleNamespace(ctx=ctx, well="A01", fov="001", _links=tracks.links)
     cls = next(c for c in vars(view).values() if isinstance(c, type) and hasattr(c, "_z_position"))
-    return ctx, editor, cls
-
-
-def test_the_editors_inspector_counts_a_cut_datasets_planes_against_the_acquired_stack(qtbot, tmp_path):
-    """The wiring, with nothing patched: the files hold five pages (the run block's ``planes_total``) but they are acquisition
-    planes 1, 3, 5, 7, 9 of ten, so a cell on plane 6 reads ``plane 6 of 10``; ``of 5`` would be the held pages, the false total
-    the Z bar never prints. The scale is the record's the store holds."""
-    ds = _volume(tmp_path, z_step_um=2.5)
-    _say_z_block(ds)
-    tracks = _load(ds)
-    ctx, editor, cls = _z_position_line(qtbot, ds, tracks)
-    assert cls._z_position(editor, "02h00m", 1) == "12.5 µm (plane 6 of 10)"
+    assert cls._z_position(editor, "02h00m", 1) == "12.5 µm (plane 6 of 11)"
     editor_2d = SimpleNamespace(ctx=ctx, well="A01", fov="001", _links=tracks.links.drop(columns=["z_index"]))
     assert cls._z_position(editor_2d, "02h00m", 1) == ""
-
-
-def test_the_editors_inspector_counts_an_uncut_datasets_planes_against_its_held_pages(qtbot, tmp_path):
-    ds = _volume(tmp_path, plane_indices=None, z_step_um=2.5)
-    _say_z_block(ds, plane_indices=range(5))
-    tracks = _load(ds)
-    _ctx, editor, cls = _z_position_line(qtbot, ds, tracks)
-    assert cls._z_position(editor, "02h00m", 1) == "5.0 µm (plane 3 of 5)"
-
-
-@pytest.mark.parametrize("held, kept, acquired, total", [
-    (5, CUT, 10, 10),        # a cut: the planes acquired
-    (5, None, None, 5),      # no cut: the held pages are the stack
-    (5, CUT, None, None),    # a cut of unknown acquired depth: no total, never "of 5"
-])
-def test_the_acquired_total_is_the_z_bars_rule(held, kept, acquired, total):
-    from review.domain import z_view
-
-    assert z_view.acquired_total(held, kept, acquired) == total
-
-
-# ── the Motility view in three dimensions ──────────────────────────────────────────────────────────────────
-
-
-def _motility(qtbot, ds):
-    from review.features.tracking import motility_compute as mc
-
-    ctx = _page(qtbot, ds)
-    data = ctx.state.feature_slice("tracking").data
-    return data, mc.collect_motility(data, [("A01", ["A01"])], min_steps=10, msd_min_steps=10, max_lag_steps=3)
-
-
-def test_motility_speed_and_msd_are_in_three_dimensions(qtbot, tmp_path):
-    """Only track 1 is 10 frames long. It steps 2 px (1.5 µm) in X, and where it sinks two planes (2 µm) the step is 2.5 µm:
-    9 steps of 1.5 and 2 of 2.5. Speed is their mean over the half-hour frame, 18.5 / 11 / 0.5; the lag-1 MSD is
-    (9 * 1.5**2 + 2 * 2.5**2) / 11. The XY-only values (3.0 µm/h, 2.25 µm²) are what a view that dropped Z would show."""
-    _data, motility = _motility(qtbot, _volume(tmp_path))
-    assert motility.speed_label == "Speed (µm/h)"
-    assert motility.speed["A01"].tolist() == pytest.approx([18.5 / 11 / 0.5])
-    lag_h, msd, frames = motility.msd["A01"]
-    assert frames == (1, 2, 3)
-    assert msd[0] == pytest.approx((9 * 1.5**2 + 2 * 2.5**2) / 11)
-    assert lag_h.tolist() == [0.5, 1.0, 1.5]
-
-
-def test_the_motility_page_has_one_pixel_size_the_records(qtbot, tmp_path):
-    """The acquisition record says 0.75 µm a pixel and the run, as it ran, 0.5: the table's 3-D columns (``step_um``) were made
-    with 0.5, so the MSD and the paths must be too, not 0.75. A step is then hypot(2 * 0.5, 2) = sqrt(5) where Z moves and 1
-    elsewhere; the path of track 1 ends 22 px * 0.5 = 11 µm from its start."""
-    import json
-
-    ds = _volume(tmp_path)
-    record_file = tt.record_path(ds.out_dir / tt.TRACKS_DIR, "A01")
-    record = json.loads(record_file.read_text())
-    assert record["parameters"]["um_per_px"] == PIXEL
-    record["parameters"]["um_per_px"] = 0.5
-    record_file.write_text(json.dumps(record))
-    data, motility = _motility(qtbot, ds)
-    wd = data["A01"]
-    assert wd.units.um_per_px == 0.5 == track_store.record_scales(record)["um_per_px"]
-    assert motility.speed["A01"].tolist() == pytest.approx([(9 * 1.0 + 2 * math.sqrt(5)) / 11 / 0.5], rel=1e-4)    # step_um is stored to four places
-    assert motility.msd["A01"][1][0] == pytest.approx((9 * 1.0 + 2 * 5.0) / 11)
-    line = next(p for p in motility.paths["A01"] if p.key == ("A01", 1))
-    assert line.x[-1] == pytest.approx(11.0)
-
-

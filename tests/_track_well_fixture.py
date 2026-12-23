@@ -180,11 +180,10 @@ class Linker:
         return [call[0] for call in self.calls]
 
 
-def stub_write_geff(graph, store_path, *, extra, **axes) -> None:
+def stub_write_geff(graph, store_path, *, extra) -> None:
     """Stands in for ``pipeline.tracking._write_geff``, the one place ``geff`` is imported (it is not in the test
     stack): a directory with one file saying which nodes (id and attributes), edges and extra block the real call
-    would have got. A volume field's call also passes its axis arguments (``volume``, ``um_per_px``,
-    ``um_per_plane_index``), which the file then records under ``axes``; a 2-D field's call passes none."""
+    would have got."""
     store_path = Path(store_path)
     store_path.mkdir(parents=True)
     # created out of sorted order, so the member order of the archive is the exporter's, not the file system's
@@ -196,7 +195,6 @@ def stub_write_geff(graph, store_path, *, extra, **axes) -> None:
                 "nodes": [[node, graph.nodes[node]] for node in sorted(graph.nodes)],
                 "edges": sorted(graph.edges),
                 "extra": extra,
-                **({"axes": axes} if axes else {}),
             },
             sort_keys=True,
         )

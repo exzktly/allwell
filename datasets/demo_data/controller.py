@@ -183,7 +183,7 @@ class DemoDataController(DatasetToolController):
 
     def _start(self, sample_id: str, *, analyze_after: bool) -> None:
         prepare = self._preparers().get(sample_id)
-        if prepare is None or self.is_busy():
+        if prepare is None:
             return
         sample = self._by_id[sample_id]
         self._failures.pop(sample_id, None)

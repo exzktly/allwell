@@ -244,9 +244,6 @@ def _build_job_queue(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | 
     return controller.page, controller.shutdown
 
 
-#: The Sample Data page's name in the rail.
-SAMPLE_PAGE = "Sample Data"
-
 #: The wording behind each dataset input's Browse arrow. One place, so the
 #: Datasets pages and Analyze say the same thing.
 QUEUED_OUTPUT_MENU = "Output of a queued job"
@@ -303,7 +300,7 @@ def _scroll_to(card: QWidget) -> None:
 
 
 _FEATURES: tuple[_Feature, ...] = (
-    _Feature(name=SAMPLE_PAGE, icon="download", build=_build_demo_data, group="Get started"),
+    _Feature(name="Sample Data", icon="download", build=_build_demo_data, group="Get started"),
     _Feature(name="Concatenate Datasets", icon="copy", build=_build_concatenate,
              kind="concatenate", group="Combine"),
     _Feature(name="Merge Plates", icon="layout-grid", build=_build_merge_plates,
@@ -324,6 +321,10 @@ _FEATURES: tuple[_Feature, ...] = (
              kind="watch_folder", group="Maintain"),
     _Feature(name="Automation", icon="waypoints", build=_build_automation, group="Maintain"),
 )
+
+
+#: The Sample Data page's name in the rail.
+SAMPLE_PAGE = next(feat.name for feat in _FEATURES if feat.build is _build_demo_data)
 
 
 class DatasetsTab(QWidget):

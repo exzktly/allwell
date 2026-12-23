@@ -182,6 +182,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a4d07e45c8b55e7aa` | Implement N6 stage-1 half |
 | `agent-a4d698c9ac42e5917` | Re-review V9 round 4 (Opus) |
 | `agent-a4e02e49bb0c1c907` | R24 Image Table volume fix |
+| `agent-a4ea3b2588b725855` | Review D8 Sample Data page |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
 | `agent-a4eec06f2bf62bfe4` | Fix R9 after review |
 | `agent-a4f06de74932216ed` | Slow-lane coverage survey |

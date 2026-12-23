@@ -35,8 +35,8 @@ SEGMENTER = {"level": 1.17, "smooth": 0.6, "min_px": 12}
 PIXEL_UM = 1.3
 _CELL_UM = 4.5
 _PLAN = TilePlan(2, 2, (600, 600), 0.1, PIXEL_UM)
-#: Where a nanowell's cells can lie, far enough apart that no two touch.
-_PLACES = [(dx, dy) for dx in range(-33, 34, 11) for dy in range(-33, 34, 11) if np.hypot(dx, dy) <= 35]
+#: Where a nanowell's cells can lie: far enough apart that the stand-in never takes two for one, so every count is exact.
+_PLACES = [(dx, dy) for dx in range(-36, 37, 12) for dy in range(-36, 37, 12) if np.hypot(dx, dy) <= 38]
 
 
 @dataclass
@@ -93,7 +93,7 @@ def write_plate(folder: Path) -> Plate:
             for k, (address, (x, y)) in enumerate(zip(seen.array.addresses, seen.sites_um)):
                 counts = plate.cells.setdefault((well, *address), _counts(well, k, rng)) if t == 0 else (
                     plate.cells[(well, *address)])
-                order, (jx, jy) = rng.permutation(len(_PLACES)), rng.uniform(-6, 6, 2)
+                order, (jx, jy) = rng.permutation(len(_PLACES)), rng.uniform(-4, 4, 2)
                 for i in range(counts[t]):
                     dx, dy = _PLACES[order[i]]
                     _paint(seen.images, seen.true_left_top_um, x + dx + jx, y + dy + jy, 0.35)

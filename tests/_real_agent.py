@@ -63,6 +63,10 @@ def server_command(python: str, allow: list[Path], logs: Path) -> list[str]:
     return [python, "-m", "agent.mcp_server", "--app-python", sys.executable, *allowed, "--log-dir", str(logs)]
 
 
+def _children(pid: int) -> list[int]:
+    return [int(child) for task in Path(f"/proc/{pid}/task").iterdir() for child in (task / "children").read_text().split()]
+
+
 class RealAgent:
     """One client session. ``person`` answers what the client asks them, and ``asked`` holds what they were shown."""
 
@@ -111,6 +115,12 @@ class RealAgent:
         got = self.call(tool, **arguments)
         assert got.is_error, f"{tool} was not refused: {got.text[:2000]}"
         return got.text
+
+    def worker(self) -> int:
+        """The process id of the All-Well worker that serves this session: the server's child, the client's grandchild."""
+        (server,) = _children(self.proc.pid)
+        (worker,) = _children(server)
+        return worker
 
     def follow(self, job_id: str, *, limit_s: float) -> dict:
         """The job's last status, once it has ended."""

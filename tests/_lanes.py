@@ -191,6 +191,7 @@ UI_LANE_FILES: dict[str, str] = {
 #: ``tests/test_the_fast_lane_stays_fast.py`` holds every entry to a real file
 #: and the CI workflow to running this lane.
 NANOWELL_E2E_FILES = {
+    "test_agent_workflow.py": "an agent's whole session, CZI files to the PDF, through a real MCP client, server and worker and a run on the stand-in Slurm cluster; 130 s, and skipped without ALLWELL_AGENT_PYTHON",
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
     "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks, and a run under One plane through the task that watches its opens, its tile cache and its thread sizing; about 80 s",
     "test_zstack_nanowell_volume_run.py": "a Whole volume run on rendered seven-plane stacks with known answers, end to end through process_microscopy.main: counts per nanowell (a cell over three planes, a stacked pair, a seam cell, a leaning cell), integrated fluorescence, volumes and Z centres, confluence and focus on the locating plane, the 2-D path unchanged, and the linked and 3d methods told apart by a stand-in engine that labels each as its real one does (two more runs, plus one with no Z step that falls back to linked); about 80 s",

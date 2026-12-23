@@ -42,7 +42,7 @@ from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
 from pipeline.well_skip import finished_output
 from services.input_resolution_service import probe_z_stacks, resolve_input_output
-from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress
+from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
 from services.remote_config import RemoteHost, launcher_time_seconds, load_remotes, render_slurm_time
 from services.remote_finished_wells import finished_here
@@ -491,6 +491,15 @@ def run(instructions: dict, job: Job) -> dict:
     return result
 
 
+def _live(line: str) -> str:
+    """A line meant for the window's status bar, in words. One well's transfer is written there for a gauge to read."""
+    transfer = parse_well_transfer(line)
+    if transfer is None:
+        return line.strip()
+    well, way, share = transfer
+    return f"{'Sending' if way == 'up' else 'Fetching'} {well}: {share:.0%}"
+
+
 def _follow(runner: PipelineRunner, job: Job) -> list[str]:
     """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order."""
     tracker, reasons, stopping = ProgressTracker(), [], False
@@ -512,7 +521,7 @@ def _follow(runner: PipelineRunner, job: Job) -> list[str]:
         if kind not in ("line", "error", "done"):
             continue
         if is_transient_progress(value):
-            job.progress(stage=value.strip())
+            job.progress(stage=_live(value))
             continue
         job.log(value)
         for event, what in tracker.parse(value):

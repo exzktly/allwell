@@ -20,6 +20,7 @@ from review.core.channel_state_controller import (
     get_all_fluor_gates, metric_options, on_cutoff_for_column, ratio_label_for)
 from review.data.data_loading import get_timepoints_with_rows
 from review.data.metric_labels import METRIC_LABEL_TO_KEY, SMFISH_SPOTS3D_SUFFIX, SMFISH_SUFFIX
+from review.domain.channel_roles import phase_channel
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON
 from review.domain.qc_params import dataset_size_unit, is_nanowell_run
@@ -60,15 +61,18 @@ def describe(ctx, _params=None) -> dict:
 
 # ── what was measured ────────────────────────────────────────────────────────
 def _channels(ctx) -> list[dict]:
-    """Every value a plot can be drawn of. ``name`` is what the other methods take; ``label`` is what a figure writes."""
+    """Every value a plot can be drawn of. ``name`` is what the other methods take; ``label`` is what a figure writes.
+
+    A phase image is measured like the others, and its brightness is not fluorescence, so it has a kind of its own."""
     channel = ctx.state.channel
     columns = {c for s in ctx.state.dataset.summaries.values() for c in s.columns}
+    phase = phase_channel(ctx.state.dataset.pipeline_info or {})
     out = []
     for name in channel.fluor_channels:
         keys = [METRIC_LABEL_TO_KEY[o.value] for o in metric_options(ctx, channel_entry=name.upper(), smfish_channel=name)
                 if o.enabled]
         # The app's Property list offers every intensity metric; a table that lacks one draws nothing for it.
-        out.append({"name": name, "label": name.upper(), "kind": "fluorescence",
+        out.append({"name": name, "label": name.upper(), "kind": "phase" if name == phase else "fluorescence",
                     "metrics": [k for k in keys if f"{name}_{k}" in columns]})
     out += [{"name": r.key(), "label": ratio_label_for(ctx, r), "kind": "ratio", "metrics": []}
             for r in channel.ratio_metrics]
@@ -149,6 +153,7 @@ def _cutoffs(ctx) -> list[dict]:
     gating, channel = ctx.state.cell_gating, ctx.state.channel
     by_gate = [str(g.get("name") or "") for g in _selected_gates(gating, gating.thresh_choices)] \
         if gating.use_scatter_thresh else []
+    phase = phase_channel(ctx.state.dataset.pipeline_info or {})
     out = []
     for name in channel.fluor_channels:
         row = {"channel": name, "on_above": own_cutoff(ctx, name)}

@@ -630,7 +630,10 @@ class StandinCluster(StandinHost):
             f'PYTHONPATH="{self.site}" exec "{sys.executable}" "$@"\n', encoding="utf-8")
         python.chmod(0o755)
         monkeypatch.setenv("AW_CLUSTER_DIR", str(self.cluster))
-        monkeypatch.setenv("AW_STANDIN_PATH", f"{node_bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+        # The far end of a transfer runs rsync too, and this machine's need not lie in a system folder.
+        rsync_dir = Path(os.environ["AW_REAL_RSYNC"]).parent
+        monkeypatch.setenv("AW_STANDIN_PATH", os.pathsep.join(
+            dict.fromkeys(map(str, (node_bin, rsync_dir, "/usr/bin", "/bin")))))
         monkeypatch.setenv("AW_STANDIN_RSYNC_VIA_SSH", "1")
         monkeypatch.setenv("AW_STANDIN_HANG_S", "30")
         from services import remote_transport

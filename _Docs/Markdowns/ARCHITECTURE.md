@@ -27605,12 +27605,38 @@ cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendere
 `test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. `test_agent_mcp_server.py` (the tools
-through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment and in CI. It is
+through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 
 ```
 <agent env>/bin/python -m pytest --noconftest -p no:cacheprovider tests/test_agent_mcp_server.py
 ```
+
+**The parts together.** Two files run in the suite's environment and start a real client, the real server and the real
+worker, each in a process of its own (`tests/_real_agent.py`; the client is `tests/_mcp_client_process.py`, in the
+server's environment, spoken to in JSON lines). `ALLWELL_AGENT_PYTHON` names that environment's Python. Without it they
+skip and say so; `ALLWELL_AGENT_REQUIRED=1` makes the skip a failure.
+
+```
+export ALLWELL_AGENT_PYTHON=<agent env>/bin/python
+scripts/test.sh tests/test_agent_workflow.py                      # nanowell end-to-end lane; needs rsync
+scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
+```
+
+- `test_agent_workflow.py` is one session from CZI files to the PDF: conversion, a run chained to it on the stand-in Slurm
+  cluster, both plate maps, groups, the exceedance test, beeswarms, both saved, the report. Its plate
+  (`tests/_nanowell_czi_plate.py`) is painted cell by cell, and every step is held to what was painted. Only Cellpose is
+  replaced, by a threshold, on the cluster's side.
+- `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
+  middle of one, and a person who says no or cannot be asked.
+
+The CI job `agent` runs all three files when a change touches the agent's code or tests, and on every push to `main`.
+`scripts/agent_workflow_trial.py` prepares the same plate for a language model to work on from a person's request, and
+checks what it made; it is no test, and its docstring says how it is run.
+
+**A question can be asked twice.** The MCP SDK works a tool's question out again once it is answered, and asks again when
+its text has changed. `start_run` after a conversion is such a case: a conversion that ends while the form is open lets the
+plan read the real images, whose warnings are then in the question. Nothing starts until the text approved is the text in force.
 
 ## 7. The widget library (`widgets/`)
 

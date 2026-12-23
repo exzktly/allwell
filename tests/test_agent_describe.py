@@ -75,6 +75,12 @@ def test_channels_carry_the_metrics_their_tables_hold(ctx):
     assert (by_name["ratio:G/R"]["kind"], by_name["shape_area"]["kind"]) == ("ratio", "shape")
 
 
+def test_a_phase_channel_is_not_called_fluorescence(ctx):
+    ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "phase_token": "DAPI"}
+    kinds = {c["name"]: c["kind"] for c in describe(ctx)["channels"]}
+    assert kinds == {"gfp": "fluorescence", "mcherry": "fluorescence", "dapi": "phase"}
+
+
 def test_groups_and_variables_name_their_wells(ctx):
     sel = ctx.state.selection
     # Neither the groups nor their wells are in plate order, and one well is not on this plate.

@@ -507,6 +507,20 @@ def test_the_job_ends_only_after_the_runner_has_cleaned_up(tmp_path):
     assert cleaned == [1]
 
 
+def test_a_wells_transfer_is_told_in_words(tmp_path):
+    """The window reads these lines into a gauge; a job's stage is read by an agent and by the person it tells."""
+    from queue import SimpleQueue
+    from types import SimpleNamespace
+
+    queue, stages = SimpleQueue(), []
+    for line in ("[remote] ⋯ xfer up A02 1.0000", "[remote] ⋯ xfer down B04 0.4180", "[remote] ⋯ waiting for a node"):
+        queue.put(("line", line))
+    queue.put(("finished", None))
+    job = SimpleNamespace(stop_asked=lambda: False, progress=lambda **how: stages.append(how["stage"]))
+    R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: None), job)
+    assert stages == ["Sending A02: 100%", "Fetching B04: 42%", "[remote] ⋯ waiting for a node"]
+
+
 # ── after a conversion ──────────────────────────────────────────────────────
 
 MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,

@@ -246,6 +246,7 @@ def test_download_and_analyze_fetches_prepares_then_hands_over_with_the_preset(q
     assert kwargs == {"settings_source": "the sample “CHO nuclei (3-D, over time)”"}
     assert args[1] is not preset                                  # a copy: Analyze may not change the catalogue
     assert (card.chip.text(), card.main.text()) == ("Ready", "Analyze with suggested settings")
+    assert not card._progress_row.isVisibleTo(card)                # the bar goes with the work
 
 
 def test_tubhiswt_is_prepared_with_the_ome_converter_and_its_params(qtbot, page):
@@ -321,11 +322,24 @@ def test_while_one_sample_works_the_others_wait_and_cancel_stops_it(qtbot, page)
     synthetic.main.click()                                         # pressed anyway: nothing starts
     assert ctrl._worker.sample.id == "cho"
     cho.cancel.click()
+    assert not cho.cancel.isEnabled()                              # heard, before the worker has stopped
     _finish(qtbot, ctrl)
     assert prepare.calls == [] and handed == []
-    assert (cho.chip.text(), cho.main.text(), cho.reason.isVisibleTo(cho)) == (
-        "Not downloaded", "Download and analyze", False)
+    assert (cho.chip.text(), cho.main.text(), cho.reason.text()) == (
+        "Not downloaded", "Download and analyze", worker_mod.DOWNLOAD_CANCELLED)
+    assert cho.reason.isVisibleTo(cho) and cho.reason.property("textTone") == ""     # a notice, not a failure
     assert synthetic.main.isEnabled()
+    cho.main.click()                                               # the next try: its Cancel can be pressed
+    assert fetch.started.wait(10)
+    assert cho.cancel.isVisibleTo(cho) and cho.cancel.isEnabled()
+    assert cho.reason.text() == ""                                 # the notice went with the new attempt
+    fetch.release.set()
+    _finish(qtbot, ctrl)
+    assert cho.chip.text() == "Ready"
+    import shutil
+    shutil.rmtree(ctrl.samples_root() / "cho")                     # removed outside the app: no old notice returns
+    ctrl.refresh()
+    assert (cho.chip.text(), cho.reason.text()) == ("Downloaded", "")
 
 
 @pytest.mark.parametrize("error, chip, reason", [
@@ -339,7 +353,8 @@ def test_while_one_sample_works_the_others_wait_and_cancel_stops_it(qtbot, page)
     (public_data.PublicDataNoSpace("Not enough free space to download Fluo-N3DH-CHO.zip into /x: 10 bytes free, "
                                    "5,000,001 needed"), "Failed", "Not enough space: needs 6 MB in {downloads}."),
     (public_data.PublicDataLocalError("/x/Fluo-N3DH-CHO.zip.part: read-only"), "Failed",
-     "/x/Fluo-N3DH-CHO.zip.part: read-only"),
+     "The download folder could not be used (/x/Fluo-N3DH-CHO.zip.part: read-only)."),
+    (KeyError("members"), "Failed", "The sample could not be prepared (KeyError: 'members')."),
 ])
 def test_each_way_a_download_fails_is_named_on_the_card(qtbot, page, error, chip, reason):
     ctrl, _fetch, prepare, handed = page(fetch=_Fetch(error=error))
@@ -350,6 +365,7 @@ def test_each_way_a_download_fails_is_named_on_the_card(qtbot, page, error, chip
     assert (card.chip.text(), card.reason.text(), card.main.text()) == (
         chip, reason.format(downloads=ctrl.downloads()), "Try again")
     assert card.reason.isVisibleTo(card)
+    assert card.reason.property("textTone") == ("failure" if chip == "Failed" else "")   # offline: nothing broken
 
 
 def test_a_preparation_that_refuses_is_a_failure_and_try_again_runs_it_again(qtbot, page, monkeypatch):
@@ -501,3 +517,214 @@ def test_progress_reaches_the_page_once_a_megabyte_and_always_at_the_end(qapp, t
         w._on_progress(done, 2_000_100)
     assert got == [(0, 2_000_100), (1_000_000, 2_000_100), (2_000_001, 2_000_100), (2_000_100, 2_000_100),
                    (2_000_100, 2_000_100)]
+
+
+# ── what an unfinished preparation leaves, and what may not be deleted ──────
+
+class _Converting:
+    """A prepare step that writes part of a dataset, then waits until *release*; it then dies as a process killed
+    mid-conversion would, with its files left behind (the real steps' clean-up never runs)."""
+
+    def __init__(self) -> None:
+        self.started, self.release = threading.Event(), threading.Event()
+
+    def __call__(self, archive, dest, *converters, log=None, cancelled=None):
+        (dest / "in").mkdir(parents=True)
+        (dest / "in" / "A01.zip").write_bytes(b"half a well")
+        self.started.set()
+        self.release.wait(30)                       # deaf to the cancel, like a conversion inside one big file
+        raise RuntimeError("the process was gone")
+
+
+def test_a_half_made_sample_folder_is_cleared_and_made_again(qtbot, page):
+    ctrl, *_ = page()
+    folder = ctrl.samples_root() / "synthetic"
+    (folder / "in").mkdir(parents=True)
+    (folder / "in" / "A01.zip").write_bytes(b"half")
+    beside = ctrl.samples_root() / "kept"
+    beside.mkdir()
+    (beside / "mine.txt").write_text("not the sample's")
+    card = ctrl.page.cards["synthetic"]
+    assert card.chip.text() == "Not made yet"
+    card.main.click()
+    _finish(qtbot, ctrl)
+    assert (card.chip.text(), card.reason.text()) == ("Ready", "")
+    assert (folder / "demo.json").is_file() and (folder / "in" / "A01.zip").read_bytes() != b"half"
+    assert (beside / "mine.txt").read_text() == "not the sample's"
+
+
+def test_a_sample_left_half_converted_by_closing_the_app_is_prepared_on_the_next_start(qtbot, page, monkeypatch):
+    ctrl, fetch, _prepare, _handed = page()
+    converting = _Converting()
+    monkeypatch.setattr(demo_data_compute, "prepare_cho", converting)
+    ctrl.page.cards["cho"].main.click()
+    assert converting.started.wait(10)
+    qtbot.wait(100)
+    assert ctrl.page.cards["cho"].chip.text() == "Converting"
+    ctrl.shutdown()                                  # the app closes; the conversion does not stop in its 2 s
+    converting.release.set()
+    _finish(qtbot, ctrl)
+    folder = ctrl.samples_root() / "cho"
+    assert (folder / "in" / "A01.zip").is_file() and not (folder / "demo.json").exists()
+    again, _fetch2, prepare, handed = page()          # the next session, over the same samples folder
+    card = again.page.cards["cho"]
+    assert card.main.text() == "Prepare and analyze"
+    card.main.click()
+    _finish(qtbot, again)
+    assert (card.chip.text(), card.reason.text()) == ("Ready", "")
+    assert len(prepare.calls) == 1 and len(handed) == 1 and not (folder / "in" / "A01.zip").exists()
+
+
+def test_a_ready_sample_folder_is_never_cleared_by_the_worker(qapp, tmp_path):
+    dest = tmp_path / "samples" / "synthetic"
+    _ready(tmp_path / "samples", "synthetic")
+    seen = []
+    w = worker_mod.SampleWorker(catalogue.entry("synthetic"), dest=dest, downloads=tmp_path / "dl",
+                                prepare=lambda _a, d, **_k: seen.append((d / "demo.json").is_file()),
+                                samples_root=tmp_path / "samples")
+    w.run()
+    assert seen == [True]
+
+
+def _heartbeat(folder, pid):
+    from pipeline.suspend import ALIVE_FILENAME
+    (folder / "out").mkdir(parents=True, exist_ok=True)
+    (folder / "out" / ALIVE_FILENAME).write_text(str(pid))
+
+
+def test_delete_is_refused_while_a_pipeline_writes_the_samples_results(qtbot, page):
+    import os
+
+    from datasets.demo_data.controller import DELETE_RUNNING
+    ctrl, *_ = page()
+    card = ctrl.page.cards["synthetic"]
+    card.main.click()
+    _finish(qtbot, ctrl)
+    folder = ctrl.samples_root() / "synthetic"
+    _heartbeat(folder, os.getpid())                  # a live process, with a fresh heartbeat
+    card.delete.click()
+    assert not card.confirm.isVisibleTo(card)
+    assert card.reason.text() == DELETE_RUNNING.format(pid=os.getpid())
+    assert card.reason.isVisibleTo(card) and card.reason.property("textTone") == "failure"
+    assert (folder / "demo.json").is_file()
+    (folder / "out" / ".aw_pipeline.alive").unlink()     # the run ended: the confirmation opens
+    card.delete.click()
+    assert card.confirm.isVisibleTo(card)
+    _heartbeat(folder, os.getpid())                  # and a run started while it was open: still refused
+    card.confirm_delete.click()
+    assert (folder / "demo.json").is_file() and card.reason.text() == DELETE_RUNNING.format(pid=os.getpid())
+
+
+def test_delete_is_not_heard_for_the_sample_being_worked_on(qtbot, page):
+    fetch = _Fetch(hold=True)
+    ctrl, *_ = page(fetch=fetch)
+    part = ctrl.downloads() / (ARCHIVES["cho"].filename + ".part")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(b"arrived")
+    ctrl.page.cards["cho"].main.click()
+    assert fetch.started.wait(10)
+    ctrl.page.deleteConfirmed.emit("cho")            # e.g. a confirmation left open in another entry point
+    assert part.is_file()
+    fetch.release.set()
+    _finish(qtbot, ctrl)
+
+
+def test_work_that_starts_closes_an_open_delete_confirmation(qtbot, page):
+    ctrl, *_ = page()
+    part = ctrl.downloads() / (ARCHIVES["cho"].filename + ".part")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(b"arrived")
+    ctrl.refresh()
+    card = ctrl.page.cards["cho"]
+    card.delete.click()
+    assert card.confirm.isVisibleTo(card)
+    ctrl.page.actionPressed.emit("cho")              # started from elsewhere than the hidden main button
+    assert not card.confirm.isVisibleTo(card) and card.actions.isVisibleTo(card)
+    _finish(qtbot, ctrl)
+
+
+def test_the_progress_line_follows_the_stage_from_download_to_conversion(qtbot, page, monkeypatch):
+    ctrl, *_ = page()
+    converting = _Converting()
+    monkeypatch.setattr(demo_data_compute, "prepare_cho", converting)
+    card = ctrl.page.cards["cho"]
+    card.main.click()
+    assert converting.started.wait(10)
+    qtbot.waitUntil(lambda: card.chip.text() == "Converting")
+    assert card.progress_text.text() == "Converting to a plate…"
+    assert (card.bar.minimum(), card.bar.maximum()) == (0, 0)         # a moving bar, not the download's bytes
+    converting.release.set()
+    _finish(qtbot, ctrl)
+
+
+def test_a_tracking_check_that_raises_says_what_to_set_up(qtbot, page):
+    def broken():
+        raise AttributeError("no Track cells section")
+
+    ctrl, *_ = page(presets={"cho": TRACKED}, tracking_problem=broken)
+    card = ctrl.page.cards["cho"]
+    assert card.note.text() == card_compute.TRACKING_NOTE.format(problem=card_compute.TRACKING_UNKNOWN)
+
+
+def test_a_dataset_the_planner_gives_no_output_folder_is_checked_in_its_results_folder(monkeypatch, tmp_path):
+    import types
+
+    import services.input_resolution_service as planner
+    from datasets.demo_data.controller import results_dir
+    monkeypatch.setattr(planner, "plan_input_layout", lambda _folder: types.SimpleNamespace(output_dir=None))
+    assert results_dir(tmp_path) == tmp_path / "results"
+
+
+# ── the diagnostic checks: one at a time, and never a stale one ─────────────
+
+class _SlowCheck:
+    def __init__(self) -> None:
+        self.calls, self.release = [], threading.Event()
+
+    def __call__(self, root, out=None):
+        self.calls.append(root)
+        self.release.wait(30)
+        return CheckReport("passed", "Diagnostic passed: 64 of 64 nuclei found.")
+
+
+def _ready_synthetic(qtbot, page, monkeypatch):
+    ctrl, *_ = page()
+    ctrl.page.cards["synthetic"].main.click()
+    _finish(qtbot, ctrl)
+    slow = _SlowCheck()
+    monkeypatch.setattr(check_compute, "check_result", slow)
+    return ctrl, slow
+
+
+def test_a_check_already_running_is_not_started_twice(qtbot, page, monkeypatch):
+    ctrl, slow = _ready_synthetic(qtbot, page, monkeypatch)
+    ctrl.refresh_checks()
+    ctrl.refresh_checks()
+    slow.release.set()
+    qtbot.waitUntil(lambda: not ctrl._bridges)
+    assert len(slow.calls) == 1
+    assert ctrl.page.cards["synthetic"].diagnostic.text() == "Diagnostic passed: 64 of 64 nuclei found."
+
+
+def test_a_check_of_the_sample_before_it_was_made_again_is_dropped(qtbot, page, monkeypatch):
+    ctrl, slow = _ready_synthetic(qtbot, page, monkeypatch)
+    card = ctrl.page.cards["synthetic"]
+    ctrl.refresh_checks()                            # checks the plate as it is now…
+    card.delete.click()
+    card.confirm_delete.click()                      # …which is deleted and drawn again before the check lands
+    card.main.click()
+    _finish(qtbot, ctrl)
+    slow.release.set()
+    qtbot.waitUntil(lambda: len(slow.calls) == 1 and not ctrl._bridges)
+    assert "synthetic" not in ctrl._checks and not card.diagnostic.isVisibleTo(card)
+
+
+def test_a_check_landing_after_the_app_closed_touches_no_card(qtbot, page, monkeypatch):
+    ctrl, slow = _ready_synthetic(qtbot, page, monkeypatch)
+    ctrl.refresh_checks()
+    ctrl.shutdown()
+    slow.release.set()
+    qtbot.waitUntil(lambda: not ctrl._bridges)
+    assert "synthetic" not in ctrl._checks and ctrl.page.cards["synthetic"].diagnostic.text() == ""
+    ctrl.refresh_checks()                            # and nothing new starts
+    assert not ctrl._bridges and len(slow.calls) == 1

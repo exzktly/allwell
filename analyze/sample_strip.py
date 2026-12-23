@@ -3,7 +3,7 @@
 ``datasets/tab.py`` calls :meth:`AnalyzeSampleStripMixin.show_sample_strip` once it has handed a sample over (the
 Datasets pane passes the sample's title and suggested settings in; Analyze imports nothing from it).
 
-**What is counted.** The baseline is the whole run-options dict read once the folder's Z scan has answered
+**What is counted.** The baseline is the whole run-options dict, with the two run-time detection boxes, read once the folder's Z scan has answered
 (:meth:`~AnalyzeSampleStripMixin._sample_settled`): a whole-volume restore is put back against the folder's own record
 only then, so a count taken earlier would report the scan's work as the reader's. From then on every option that
 differs from the baseline counts, unless it reads what the sample's settings ask for (a Z step typed as the value the
@@ -32,19 +32,32 @@ TRACKING_NOTE = "Its settings track cells, which needs Trackastra on this comput
 TRACKING_NOT_IN_BUILD = "Its settings track cells, which this build of All-Well cannot do on this computer."
 RESET = "Reset to sample"
 
+#: The run-time detection boxes, by the key each is counted under. The hand-off of a sample unticks both
+#: (``AllWellApp._open_dataset_in_analyze``); they ride on the run beside its options, so they are read here too.
+DETECT_BOXES = (("auto_detect", "_auto_detect_cb"), ("add_detected_channels", "_add_detected_channels_cb"))
+
 #: How often the strip re-reads the form, in milliseconds: rows, pickers and plain fields have no one change signal.
 POLL_MS = 300
 
 
-def _same(a, b) -> bool:
-    """Whether two run-option values are the same setting (the settings spell a number as text or as a number)."""
-    if isinstance(a, bool) or isinstance(b, bool):
-        return bool(a) == bool(b)
-    a, b = ("" if a is None else a), ("" if b is None else b)
+def _plain(value):
+    """A run option in one form, whether the form reads it back as text or a sample's settings state it typed: unset
+    (``None``, ``""``, an unticked flag) is ``""`` and a number is a number, so ``"10.0"`` and ``10.0`` are one."""
+    if value is None or value is False or value == "":
+        return ""
+    if value is True:
+        return True
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
     try:
-        return float(a) == float(b)
+        return float(value)
     except (TypeError, ValueError):
-        return a == b
+        return value
+
+
+def _same(a, b) -> bool:
+    """Whether two run-option values are the same setting."""
+    return _plain(a) == _plain(b)
 
 
 class AnalyzeSampleStripMixin:
@@ -85,10 +98,19 @@ class AnalyzeSampleStripMixin:
             return True
         return self._z_probe is not None and self._z_probe_folder == wanted
 
+    def _sample_form(self) -> dict:
+        """Everything counted: the run options, and the run-time detection boxes beside them."""
+        form = self._collect_run_options()
+        for key, attr in DETECT_BOXES:
+            box = getattr(self, attr, None)
+            if box is not None:
+                form[key] = box.isChecked()
+        return form
+
     def _sample_changes(self) -> int:
         """How many settings differ from the form as the sample filled it."""
         _title, options, _folder = self._sample
-        now, then = self._collect_run_options(), self._sample_baseline
+        now, then = self._sample_form(), self._sample_baseline
         spelled = _opts_as_pinfo_keys(now)
         return sum(1 for key in set(now) | set(then)
                    if key != "raw" and not _same(now.get(key), then.get(key))
@@ -115,7 +137,7 @@ class AnalyzeSampleStripMixin:
             self._clear_sample_strip()
             return
         if self._sample_baseline is None and self._sample_settled():
-            self._sample_baseline = self._collect_run_options()
+            self._sample_baseline = self._sample_form()
         count = self._sample_changes() if self._sample_baseline is not None else 0
         lead = (FILLED_CHANGED.format(title=title, n=count, settings="setting" if count == 1 else "settings")
                 if count else FILLED.format(title=title))
@@ -134,4 +156,7 @@ class AnalyzeSampleStripMixin:
             return
         self.hydrate_options(self._sample_baseline, set_input_path=False)
         self._apply_pipeline_info({"execution_options": dict(self._sample[1])}, set_input_path=False)
+        for key, attr in DETECT_BOXES:
+            if key in self._sample_baseline:
+                getattr(self, attr).setChecked(self._sample_baseline[key])
         self._update_sample_strip()

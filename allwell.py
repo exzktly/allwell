@@ -2119,13 +2119,24 @@ class AllWellApp(QMainWindow):
 
         *settings_source* says where *pipeline_info* came from when a caller made
         it (a sample dataset's suggested settings) rather than reading the
-        dataset's sidecar; empty means the sidecar.
+        dataset's sidecar; empty means the sidecar. Settings with a source also
+        untick both run-time detection boxes (*Detect schema & channels* and
+        *Also add channels found*), which would otherwise replace the channels
+        those settings name.
         """
         if self._analyze is None:
             return
         self._nb.setCurrentIndex(1)
         if pipeline_info and hasattr(self._analyze, "_apply_pipeline_info"):
             self._analyze._apply_pipeline_info(pipeline_info)
+        if pipeline_info and settings_source:
+            # Settings a caller made (a sample's suggested settings) name the schema and every channel, and run-time
+            # detection is not part of them: left ticked from earlier work, either box replaces those channels when
+            # Run is pressed, or refuses the run (CHO's files carry one channel, the segmentation one).
+            for name in ("_auto_detect_cb", "_add_detected_channels_cb"):
+                box = getattr(self._analyze, name, None)
+                if box is not None:
+                    box.setChecked(False)
         edit = getattr(self._analyze, "_input_edit", None)
         if edit is not None:
             edit.setEnabled(True)

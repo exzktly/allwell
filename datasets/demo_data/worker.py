@@ -8,7 +8,13 @@ prepare steps between files.
 
 Each way the work can end is named for the card (``failed(state, reason)``): the network not answering, no
 connection at all (*offline*), a damaged download, a full disk, the download folder failing, the preparation
-refusing, or a cancel. A cancelled download keeps what had arrived, so the reason says the next try carries on.
+refusing, or a cancel. A cancelled download keeps what had arrived, so the reason says the next try resumes it.
+An error of this computer's own (the download folder, or anything unexpected) is wrapped in a sentence that says
+what could not be done, with the error named inside it.
+
+A sample folder that is not ready (it has no ``demo.json``, which the prepare steps write last) is what a
+preparation that never finished left behind: the app was closed or killed while it converted. It is the app's own,
+so it is cleared before the next preparation rather than refused as a folder that already holds files.
 """
 from __future__ import annotations
 
@@ -24,6 +30,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from datasets.demo_data.card_compute import CHECKING, CONVERTING, DOWNLOADING, FAILED, MAKING, OFFLINE
+from datasets.demo_data.check_compute import ANSWER_KEY_NAME
 from datasets.demo_data.catalogue import SampleEntry
 from datasets.demo_data.demo_data_compute import PrepareCancelled, PrepareError
 from util import public_data
@@ -31,6 +38,7 @@ from util.public_archives import ARCHIVES
 from util.public_data import (
     DownloadCancelled, PublicDataCorrupt, PublicDataLocalError, PublicDataNoSpace, PublicDataUnavailable,
 )
+from util.safe_delete import safe_rmtree
 
 log = logging.getLogger(__name__)
 
@@ -41,8 +49,10 @@ NO_ANSWER = "{host} did not answer ({reason})."
 NO_CONNECTION = "No connection to {host}."
 DAMAGED = "The download is damaged (its checksum does not match) and was deleted."
 NO_SPACE = "Not enough space: needs {n} MB in {folder}."
-DOWNLOAD_CANCELLED = "Download cancelled. What had arrived is kept, and the next try carries on from it."
+DOWNLOAD_CANCELLED = "Download cancelled. What had arrived is kept, and the next try resumes the download from there."
 PREPARE_CANCELLED = "Cancelled. Nothing was kept."
+LOCAL_ERROR = "The download folder could not be used ({error})."
+UNEXPECTED = "The sample could not be prepared ({error})."
 
 #: The socket errors that mean this computer has no route out, rather than a host that would not talk.
 _NO_ROUTE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN}
@@ -82,10 +92,13 @@ class SampleWorker(QThread):
     succeeded = Signal(str)              # the sample's dataset folder
     failed = Signal(str, str)            # (FAILED, OFFLINE or CANCELLED, the reason in the card's words)
 
-    def __init__(self, sample: SampleEntry, *, dest: Path, downloads: Path, prepare: Prepare, parent=None) -> None:
+    def __init__(self, sample: SampleEntry, *, dest: Path, downloads: Path, prepare: Prepare,
+                 samples_root: Path | None = None, parent=None) -> None:
         super().__init__(parent)
         self.sample = sample
         self._dest, self._downloads, self._prepare = Path(dest), Path(downloads), prepare
+        #: The folder the samples live in: a not-ready sample folder inside it is cleared before preparing.
+        self._root = Path(samples_root) if samples_root is not None else self._dest.parent
         self._last_mb = -1
 
     def _on_progress(self, done: int, total: int) -> None:
@@ -93,6 +106,12 @@ class SampleWorker(QThread):
         if mb != self._last_mb or done == total:   # a signal per megabyte, not per 64 KiB read
             self._last_mb = mb
             self.progress.emit(done, total)
+
+    def _clear_unfinished(self) -> None:
+        """Remove what an unfinished preparation left in the sample's folder: a folder with no ``demo.json``."""
+        if self._dest.exists() and not (self._dest / ANSWER_KEY_NAME).is_file():
+            self.logLine.emit(f"Clearing what an unfinished preparation left in {self._dest}")
+            safe_rmtree(self._dest, inside=self._root)
 
     def run(self) -> None:  # noqa: D102 — QThread
         sample = self.sample
@@ -104,6 +123,7 @@ class SampleWorker(QThread):
                 archive = public_data.fetch(sample.archive, dest_dir=self._downloads, progress=self._on_progress,
                                             cancelled=self.isInterruptionRequested)
             self.stage.emit(CONVERTING if sample.archive else MAKING)
+            self._clear_unfinished()
             self._prepare(archive, self._dest, log=self.logLine.emit, cancelled=self.isInterruptionRequested)
         except DownloadCancelled:
             self.failed.emit(CANCELLED, DOWNLOAD_CANCELLED)
@@ -123,12 +143,13 @@ class SampleWorker(QThread):
             log.warning("sample %s: %s", sample.id, exc)
             self.failed.emit(FAILED, NO_SPACE.format(n=_space_needed(exc, sample), folder=self._downloads))
         except PublicDataLocalError as exc:
-            self.failed.emit(FAILED, str(exc))
+            log.warning("sample %s: %s", sample.id, exc)
+            self.failed.emit(FAILED, LOCAL_ERROR.format(error=exc))
         except PrepareError as exc:   # the preparation's own refusal, written for the card
             log.warning("preparing sample %s refused: %s", sample.id, exc)
             self.failed.emit(FAILED, str(exc))
-        except Exception as exc:   # anything else, FileExistsError included: named with its type
+        except Exception as exc:   # anything else: named with its type inside the card's sentence
             log.warning("preparing sample %s failed", sample.id, exc_info=True)
-            self.failed.emit(FAILED, f"{type(exc).__name__}: {exc}")
+            self.failed.emit(FAILED, UNEXPECTED.format(error=f"{type(exc).__name__}: {exc}"))
         else:
             self.succeeded.emit(str(self._dest))

@@ -182,6 +182,42 @@ def test_a_prepared_sample_is_handed_to_analyze_with_its_settings(qtbot, rig, sa
     assert form._sample_strip.action_button().text() == "Reset to sample"
 
 
+@pytest.mark.parametrize("sample_id", SAMPLES)
+def test_no_setting_reads_as_changed_after_the_hand_off_or_a_reset(qtbot, rig, sample_id):
+    """On the catalogue's own measured settings: a number the form reads back as text is not a change."""
+    _handed_over(qtbot, rig, sample_id)
+    _datasets, form, _shell = rig
+    _settled(qtbot, form)
+    whole = f"Filled from the sample “{catalogue.entry(sample_id).title}”."
+    qtbot.wait(700)                                                # a few re-reads of the form
+    assert (_lead(form), form._sample_changes()) == (whole, 0)
+
+    form._csv_prefix_edit.setText("mine")
+    qtbot.waitUntil(lambda: _lead(form).endswith("with 1 setting changed."))
+    form._sample_strip.action_button().click()
+    qtbot.wait(700)
+    assert (_lead(form), form._sample_changes()) == (whole, 0)
+
+
+def test_a_re_ticked_detection_box_is_a_change_and_reset_unticks_it(qtbot, rig):
+    _handed_over(qtbot, rig, "tubhiswt")
+    _datasets, form, _shell = rig
+    _settled(qtbot, form)
+    assert not form._auto_detect_cb.isChecked()                    # the hand-off unticks it
+    form._auto_detect_cb.setChecked(True)
+    qtbot.waitUntil(lambda: _lead(form).endswith("with 1 setting changed."))
+    form._sample_strip.action_button().click()
+    assert not form._auto_detect_cb.isChecked()
+    assert _lead(form) == f"Filled from the sample “{catalogue.entry('tubhiswt').title}”."
+
+
+def test_the_strip_reads_a_stated_number_and_its_text_as_one_setting():
+    from analyze.sample_strip import _same
+
+    assert _same("10.0", 10.0) and _same("", None) and _same(None, False) and _same(["0"], [0.0])
+    assert not _same("10.0", 20.0) and not _same("", 0) and not _same("0", True)
+
+
 @pytest.mark.parametrize("sample_id", ["cho", "tubhiswt"])
 def test_an_unprepared_sample_opens_its_card(qtbot, rig, sample_id):
     datasets, form, shell = rig

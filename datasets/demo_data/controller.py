@@ -9,7 +9,9 @@ as the settings. A sample with no preset yet is handed over as a folder alone, a
 Where things are kept: each sample's dataset in ``<samples root>/<id>``, the downloaded archives in
 ``<samples root>/downloads`` (``$ALLWELL_PUBLIC_DATA_DIR`` when set, as ``util.public_data.cache_dir`` reads it), the
 samples root being ``util.state_dir.gui_state_dir()/"samples"``. *Delete* removes the sample's folder, results and
-all, and its downloaded files through ``util.public_data.remove``.
+all, and its downloaded files through ``util.public_data.remove``; it is refused, with the reason on the card, while
+a pipeline is writing into the sample's results folder (``pipeline.suspend.live_pipeline_pid``), since an Analyze
+run started from the hand-off is not this page's to stop.
 
 The converters are passed in (``converters``) by ``datasets/tab.py``, because a Datasets tool imports no other tool
 (ARCHITECTURE §6b): ``{"loose": convert_to_new_destination, "ome": convert, "ome_params": ConversionParams}``. A
@@ -17,7 +19,9 @@ sample whose converter is missing stays on the page, disabled, with the reason.
 
 After a run the card shows the diagnostic of ``check_compute.check_result``, checked off the UI thread against the
 folder Analyze writes the sample's results to (the input planner's output folder, ``<sample>/out``), whenever the
-page is shown. *tracking_problem* is Analyze's own answer to "what stops tracking on this computer", so a sample
+page is shown. Each check carries the sample's generation, which a new preparation and a delete move on, so a check
+that was already running when the sample changed is dropped when it lands, as is any check landing after the page
+was torn down. *tracking_problem* is Analyze's own answer to "what stops tracking on this computer", so a sample
 whose settings track cells says so before anything runs (ruling S3).
 """
 from __future__ import annotations
@@ -41,6 +45,8 @@ _logger = logging.getLogger("review")
 
 SETTINGS_SOURCE = "the sample “{title}”"
 DELETE_FAILED = "Could not delete it: {error}"
+DELETE_RUNNING = ("Not deleted: a pipeline (process {pid}) is writing this sample's results. Stop the run or let it "
+                  "finish, then delete it.")
 
 
 def default_samples_root() -> Path:
@@ -85,9 +91,17 @@ class DemoDataController(DatasetToolController):
         #: The sample whose job succeeded and is handed to Analyze once its worker has finished.
         self._pending_hand_off = ""
         self._failures: dict[str, tuple[str, str]] = {}
+        #: How each sample's last attempt ended when that was no failure (a cancel), shown on the card at rest.
+        self._notices: dict[str, str] = {}
         self._checks: dict[str, check_compute.CheckReport] = {}
-        #: The diagnostic checks in flight, kept so their bridges are not collected before they deliver.
-        self._bridges: dict[str, object] = {}
+        #: Each sample's generation: moved on by a new preparation and by a delete, so a check of the sample as it
+        #: was before is dropped when it lands.
+        self._generation: dict[str, int] = {}
+        #: The diagnostic checks in flight, by ``(sample id, generation)``, kept so their bridges are not collected
+        #: before they deliver.
+        self._bridges: dict[tuple[str, int], object] = {}
+        #: Set by the app's teardown: a check landing after it touches no card.
+        self._closed = False
         self.page = SampleDataPage(self._samples, str(self._root))
         self.page.actionPressed.connect(self._on_action)
         self.page.cancelPressed.connect(self._on_cancel)
@@ -144,7 +158,8 @@ class DemoDataController(DatasetToolController):
             working=self._stage if running == sample_id else None,
             busy_elsewhere=running is not None and running != sample_id,
             failure=self._failures.get(sample_id), check=self._checks.get(sample_id),
-            converters=self._preparers(), tracking_problem=problem, tracking_known=known)
+            converters=self._preparers(), tracking_problem=problem, tracking_known=known,
+            notice=self._notices.get(sample_id, ""))
 
     def refresh(self) -> None:
         for sid, card in self.page.cards.items():
@@ -153,23 +168,42 @@ class DemoDataController(DatasetToolController):
     def refresh_checks(self) -> None:
         """Check each ready sample's run against its answer key, off the UI thread, then show what each found."""
         self.refresh()
+        if self._closed:
+            return
         for sample in self._samples:
-            if sample.id in self._bridges or not card_compute.is_ready(self._root, sample):
+            key = (sample.id, self._generation.get(sample.id, 0))
+            if key in self._bridges or not card_compute.is_ready(self._root, sample):
                 continue
             folder = sample_dir(self._root, sample)
-            self._bridges[sample.id] = run_off_thread(
+            self._bridges[key] = run_off_thread(
                 lambda f=folder: _check(f),
-                on_done=lambda report, s=sample.id: self._on_checked(s, report),
-                on_failed=lambda message, s=sample.id: self._on_check_failed(s, message))
+                on_done=lambda report, k=key: self._on_checked(k, report),
+                on_failed=lambda message, k=key: self._on_check_failed(k, message))
 
-    def _on_checked(self, sample_id: str, report) -> None:
-        self._bridges.pop(sample_id, None)
-        self._checks[sample_id] = report
-        self.page.cards[sample_id].show_state(self.state_of(sample_id))
+    def _current(self, key: tuple[str, int]) -> bool:
+        """Whether a check of *key* still describes the sample: the page is up and the sample has not changed."""
+        self._bridges.pop(key, None)
+        sample_id, generation = key
+        return not self._closed and generation == self._generation.get(sample_id, 0)
 
-    def _on_check_failed(self, sample_id: str, message: str) -> None:
-        self._bridges.pop(sample_id, None)
-        _logger.warning("checking sample %s's run failed: %s", sample_id, message)
+    def _on_checked(self, key: tuple[str, int], report) -> None:
+        if not self._current(key):
+            return
+        self._checks[key[0]] = report
+        self.page.cards[key[0]].show_state(self.state_of(key[0]))
+
+    def _on_check_failed(self, key: tuple[str, int], message: str) -> None:
+        if self._current(key):
+            _logger.warning("checking sample %s's run failed: %s", key[0], message)
+
+    def _changed(self, sample_id: str) -> None:
+        """The sample's folder is about to change: forget its check and drop any check still running."""
+        self._generation[sample_id] = self._generation.get(sample_id, 0) + 1
+        self._checks.pop(sample_id, None)
+
+    def _teardown(self) -> None:
+        """On app close: a diagnostic check landing after this touches no card, whose widgets are going."""
+        self._closed = True
 
     # ── the buttons ──────────────────────────────────────────────────────────
     def _on_action(self, sample_id: str) -> None:
@@ -187,11 +221,12 @@ class DemoDataController(DatasetToolController):
             return
         sample = self._by_id[sample_id]
         self._failures.pop(sample_id, None)
-        self._checks.pop(sample_id, None)
+        self._notices.pop(sample_id, None)
+        self._changed(sample_id)
         self._analyze_after = analyze_after
         self._stage = card_compute.DOWNLOADING if sample.archive else card_compute.MAKING
         worker = SampleWorker(sample, dest=sample_dir(self._root, sample), downloads=self._downloads,
-                              prepare=prepare, parent=self)
+                              prepare=prepare, samples_root=self._root, parent=self)
         worker.stage.connect(self._on_stage)
         worker.progress.connect(self._on_progress)
         worker.logLine.connect(lambda line: _logger.info("sample %s: %s", sample_id, line))
@@ -227,6 +262,7 @@ class DemoDataController(DatasetToolController):
             self._failures[sample_id] = (state, reason)
         elif state == CANCELLED:
             self._failures.pop(sample_id, None)
+            self._notices[sample_id] = reason
             _logger.info("sample %s: %s", sample_id, reason)
 
     def _on_finished(self) -> None:
@@ -261,7 +297,31 @@ class DemoDataController(DatasetToolController):
         if self._on_open_in_review is not None:
             self._on_open_in_review(str(sample_dir(self._root, self._by_id[sample_id])))
 
+    def _writer_of(self, sample_id: str) -> int | None:
+        """The pid of a pipeline writing into the sample's results folder, or ``None``."""
+        from pipeline.suspend import live_pipeline_pid
+        folder = sample_dir(self._root, self._by_id[sample_id])
+        if not folder.is_dir():
+            return None
+        try:
+            return live_pipeline_pid(results_dir(folder))
+        except Exception:
+            swallowed(f"asking whether a pipeline writes into sample {sample_id}", logger=_logger)
+            return None
+
+    def _refused_delete(self, sample_id: str) -> bool:
+        """Say on the card why Delete is refused, when a pipeline is writing into the sample; whether it was."""
+        pid = self._writer_of(sample_id)
+        if pid is None:
+            return False
+        card = self.page.cards[sample_id]
+        card.close_confirm()
+        card.say(DELETE_RUNNING.format(pid=pid))
+        return True
+
     def _on_delete_asked(self, sample_id: str) -> None:
+        if self._refused_delete(sample_id):
+            return
         sample = self._by_id[sample_id]
         self.page.cards[sample_id].ask_delete(card_compute.held_bytes(self._root, self._downloads, sample))
 
@@ -270,7 +330,11 @@ class DemoDataController(DatasetToolController):
         sample is being worked on."""
         if self.is_busy() and self._worker.sample.id == sample_id:
             return
+        if self._refused_delete(sample_id):   # asked again: a run may have started since the confirmation opened
+            return
         sample = self._by_id[sample_id]
+        self._changed(sample_id)
+        self._notices.pop(sample_id, None)
         try:
             safe_rmtree(sample_dir(self._root, sample), inside=self._root)
             if sample.archive:
@@ -280,6 +344,5 @@ class DemoDataController(DatasetToolController):
             self._failures[sample_id] = (FAILED, DELETE_FAILED.format(error=exc))
         else:
             self._failures.pop(sample_id, None)
-        self._checks.pop(sample_id, None)
         self.page.cards[sample_id].close_confirm()
         self.refresh()

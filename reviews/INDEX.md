@@ -451,6 +451,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab5f57a990dccc2c7` | Re-review E6 round 2 |
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
 | `agent-ab6bf35a52b88fa9c` | Implement H6 (remote channel slot) |
+| `agent-ab744b0fda8a8a802` | Demo D10 entry points + strip |
 | `agent-ab7ee5a0e19ea6f06` | Fix Z-stack row N10 |
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
 | `agent-ab9803f0520a11dca` | Spec rows P (pipeline) |

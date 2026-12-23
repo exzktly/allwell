@@ -42,7 +42,7 @@ from analyze.run_spec import _earlier_run_still_alive
 from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
 from pipeline.well_skip import finished_output
-from services.input_resolution_service import probe_z_stacks, resolve_input_output
+from services.input_resolution_service import probe_z_stacks, resolve_input_output, unfinished_dataset_note
 from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
 from services.remote_config import RemoteHost, launcher_time_seconds, load_remotes, render_slurm_time
@@ -302,6 +302,9 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
     settled = settle(request.settings, data, str(folder))
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
                      after_job=request.after_job, waiting=makes is not None, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
+    unfinished = "" if worked.waiting else unfinished_dataset_note(input_dir)
+    if unfinished:
+        worked.warnings.append(unfinished)
     if input_dir.is_dir():
         worked.files = _keep_off_the_raw_images(input_dir, output_dir)
     alive = _earlier_run_still_alive(worked.spec) if not worked.waiting else None

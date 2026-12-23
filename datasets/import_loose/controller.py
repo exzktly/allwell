@@ -7,14 +7,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from util.aw_safe import swallowed
 from datasets.core.dataset_paths import shorten_headline
 from datasets.import_loose.view import ImportLoosePage
-from datasets.import_loose.worker import ImportLooseWorker
+from datasets.import_loose.import_loose_compute import unreadable_sentence
+from datasets.import_loose.worker import ImageCheck, ImportLooseWorker
 from datasets.core.tool_controller import DatasetToolController
+
+
+#: How long the folder and the schema must have been still before the images are opened: a schema is typed.
+_SETTLE_MS = 400
 
 
 class ImportLooseController(DatasetToolController):
@@ -43,10 +48,62 @@ class ImportLooseController(DatasetToolController):
         self._last_result: tuple[bool, str, str] = (False, "", "")
         self._launch_source_root = ""
 
+        self._image_check: ImageCheck | None = None
+        self._check_due = False
+        self._images: tuple = ()
+        #: What was found of each image, by path, size and time, so that a changed schema opens none of them again.
+        self._known_images: dict = {}
+        self._check_timer = QTimer(self)
+        self._check_timer.setSingleShot(True)
+        self._check_timer.setInterval(_SETTLE_MS)
+        self._check_timer.timeout.connect(self._check_images)
+
         self.page = ImportLoosePage()
+        self.page.imagesFound.connect(self._on_images_found)
         self.page.runRequested.connect(self._on_run)
         self.page.queueRequested.connect(self._on_queue_requested)
         self.page.openInAnalyzeRequested.connect(self._on_open_in_analyze_requested)
+
+    # ── the images, before a run ─────────────────────────────────────────────
+    def _on_images_found(self, files: tuple) -> None:
+        """Have *files* looked at: a damaged one is packed like any other, so the page says it while there is a choice."""
+        self._stop_image_check()
+        self._images = files
+        if files:
+            self.page.show_image_note(files, f"Checking that the {len(files)} image(s) can be read…")
+            self._check_timer.start()
+
+    def _check_images(self) -> None:
+        self._check_due = True
+        if self._image_check is not None:
+            return      # one at a time: the end of the one that was stopped starts this one
+        self._check_due = False
+        check = self._image_check = ImageCheck(self._images, self._known_images, self)
+        check.checked.connect(self._on_images_checked)
+        check.finished.connect(self._on_check_finished)
+        check.start()
+
+    def _on_images_checked(self, files: tuple, bad: list) -> None:
+        if files is self._images and not self.is_busy():     # drawing the readout would arm the buttons a run has locked
+            self.page.show_image_note(files, unreadable_sentence(bad, self.page.filename_schema().split(":")))
+
+    def _on_check_finished(self) -> None:
+        check, self._image_check = self._image_check, None
+        if check is not None:
+            check.deleteLater()
+        if self._check_due:
+            self._check_images()
+
+    def _stop_image_check(self) -> None:
+        self._check_timer.stop()
+        self._check_due = False
+        if self._image_check is not None:
+            self._image_check.requestInterruption()
+
+    def _teardown(self) -> None:
+        self._stop_image_check()
+        if self._image_check is not None:
+            self._image_check.wait(2000)
 
     def _on_run(self) -> None:
         if self.page.in_place() and not self._confirm_in_place():
@@ -56,6 +113,9 @@ class ImportLooseController(DatasetToolController):
     def _launch(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
+        # The run looks at the images itself.
+        self._stop_image_check()
+        self.page.show_image_note(self._images, "")
         self.page.clear_log()
         self.page.dashboard.reset()
         # The worker walks the folder itself before it reports its wells, which
@@ -187,6 +247,7 @@ class ImportLooseController(DatasetToolController):
         """
         tail = ["The loose originals are deleted once each well is safely "
                 "zipped. This can't be undone."]
+        tail = [*self.page.image_notes(), *tail]
         note = self.page.unmatched_note()
         if note:
             tail.insert(0, note)

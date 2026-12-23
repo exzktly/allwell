@@ -1282,7 +1282,8 @@ Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`, `z`
 - `channel` and `well` are **required** and must appear exactly once.
 - `fov` is optional — single-FOV acquisitions work fine without it.
 - `ignore` consumes a token without using it (e.g. an experiment-version
-  prefix).
+  prefix). A word that is none of these, such as a misspelt `chanel`, is read as `ignore`, and a line under
+  `Schema string` names it.
 - `z` marks a position that numbers the Z-planes of one image (`z00`, `z01`, ...). It may appear at most once,
   and it is **Z plane** in the Position dropdowns. A run refuses per-plane files: stack them first with
   Datasets → Zip loose folder. The picker offers five positions; a sixth position for `z` is typed into the
@@ -12703,6 +12704,13 @@ goes through first.
    the readout names a couple of the files that did not match — usually enough
    to spot a wrong separator at a glance.
 
+   The readout also names what would be packed and perhaps should not be. **Two files for one image**
+   (`GFP_A01_f1.tif` and `GFP_A01_f01.tif`, which are one field spelled twice) would both go into the archive and count as
+   two fields. **Damaged files** — empty, no TIFF, or cut short while they were copied — would be packed as they are and
+   fail in the analysis. Each image is opened for this, so for a large folder the readout says *Checking that the N
+   image(s) can be read…* for a while. Neither holds **Zip folder** back. If you start sooner, or from the queue, the
+   run checks for itself and names these files in its summary.
+
    **Per-plane files.** If a microscope wrote one file per Z-plane
    (`exp_GFP_A01_f0_t0_z01.tif`, `…_z02.tif`, …), put **Z plane** at the position
    that numbers them. The readout then adds `11 Z-planes per image, stacked into
@@ -12764,6 +12772,13 @@ goes through first.
    that same plate fills in as each well is zipped, the same graphical
    progress view Analyze itself uses. On success, **Open dataset in Analyze**
    sends the resulting folder there.
+
+**If a run into a new folder is interrupted, running it again finishes it.** Point the same source at the same
+destination with the same schema and separator, and the readout says *"Resuming an interrupted run: 12 well(s) are already
+converted and will be kept"*; only the missing wells are zipped. If the schema, the separator, the source or any of the
+images has changed since, the run is refused instead, because the wells already there would not match the rest: empty the
+folder or choose another. Until it is finished, Analyze says under its input field that the tool that was writing the
+dataset has not finished and that wells may be missing. It says so for every tool in Datasets that makes a new dataset.
 
 Files that don't match the schema are left alone and reported rather than
 guessed at; a broken symlink is skipped rather than crashing the conversion

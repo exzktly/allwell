@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from pipeline.cli_args import (
-    Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING, build_parser, settings_key_from_argv, z_options_from_args)
+    Z_VOLUME_NOT_BUILT, build_parser, settings_key_from_argv, z_options_from_args)
 
 BASE = ["--input_dir", "a", "--output_dir", "b"]
 
@@ -82,13 +82,11 @@ def test_planes_and_volume_are_refused_with_their_sentences():
     with pytest.raises(Refused) as planes:
         _parsed("--z_handling", "planes")
     assert str(planes.value) == "Each plane separately is not available yet."
-    for flags in (("--segmentation_method", "cellpose"), ("--segmentation_method", "cellpose_labelfree")):
+    for flags in (("--segmentation_method", "cellpose"), ("--segmentation_method", "cellpose_labelfree"),
+                  ("--track", "greedy")):
         with pytest.raises(Refused) as volume:
             _parsed("--z_handling", "volume", *flags)
         assert str(volume.value) == Z_VOLUME_NOT_BUILT
-    with pytest.raises(Refused) as tracked:
-        _parsed("--z_handling", "volume", "--track", "greedy")
-    assert str(tracked.value) == Z_VOLUME_WITH_TRACKING == "Whole volume is not yet available with tracking."
     # StarDist and the classical segmenter measure a volume by plane linking, which needs no refusal.
     assert _parsed("--z_handling", "volume").z_handling == "volume"
     assert _parsed("--z_handling", "volume", "--segmentation_method", "classical_threshold").z_handling == "volume"
@@ -99,10 +97,10 @@ def test_nanowell_with_a_z_handling_is_accepted():
     assert (args.z_handling, args.nanowell_format) == ("max", "100um")
     plane = _parsed("--z_handling", "plane", "--z_plane_index", "2", "--nanowell_format", "100um", "--phase_token", "BF")
     assert (plane.z_handling, plane.z_plane_index) == ("plane", 2)
-    # No volume path exists for a nanowell run yet: the refusal stays, in its own words.
+    # No volume path exists for a nanowell run yet: the refusal stays.
     with pytest.raises(Refused) as volume:
         _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
-    assert str(volume.value) == Z_VOLUME_WITH_NANOWELL == "Whole volume is not yet available in nanowell mode."
+    assert str(volume.value) == Z_VOLUME_NOT_BUILT
 
 
 def test_z_with_track_is_accepted():

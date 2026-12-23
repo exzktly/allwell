@@ -236,13 +236,6 @@ def count_metric_of_column(col: str) -> str:
 VOLUME_ONLY_METRICS = frozenset({"smfish_spots3d"})
 
 
-def metric_column_exists_here(metric_key: str, volume: bool) -> bool:
-    """Whether a dataset (a whole-volume one when *volume*) can carry *metric_key*'s column at all: a metric only a
-    whole-volume run writes (:data:`VOLUME_ONLY_METRICS`) has none in any other. The one rule the Property lists, the Cell
-    Gating table's headers and cells and the rebuild's dead-edit sweep ask."""
-    return volume or metric_key not in VOLUME_ONLY_METRICS
-
-
 def channel_supports_metric(metric_key: str, channel_entry: str, channel_state) -> bool:
     """True when *metric_key* can be drawn for *channel_entry*: always for a metric that is not in
     :data:`COLUMN_METRIC_CHANNELS`, else only when the dataset carries that metric's column for the channel (case-folded as

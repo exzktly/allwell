@@ -35,7 +35,7 @@ from review.data.data_loading import (
 )
 from review.domain.channel_roles import default_fluor_channel, order_fluor_channels
 from review.domain.gating_state import (
-    COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
+    COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
     resolve_gate_key,
 )
 from review.domain.heatmap_metrics import (
@@ -1493,31 +1493,20 @@ ON_SPOTS3D_TIP = (
 )
 
 
-#: Each count bank's quick-edit tooltip by :attr:`CutoffBank.kind`: ``(its words, its words where it counts voxels)``.
-_QUICK_EDIT_COUNT_TIPS = {"count": (ON_COUNT_TIP, ON_VOXELS_TIP), "spots3d": (ON_SPOTS3D_TIP, ON_SPOTS3D_TIP)}
-
-
-def count_cutoff_tip(bank: CutoffBank, volume: bool) -> str:
-    """The Plotting band quick-edit's words for *bank*'s cutoff, in a dataset that is a whole-volume run when *volume*
-    (:data:`_QUICK_EDIT_COUNT_TIPS`): the one place the Cell Gating box and its header ask for the voxel wording, so a
-    further volume bank is not labelled ThreshCountOn."""
-    spots_tip, voxels_tip = _QUICK_EDIT_COUNT_TIPS[bank.kind]
-    return voxels_tip if bank_counts_voxels(bank, volume) else spots_tip
-
-
 def quick_edit_cutoff_tip(ctx, channel: str | None = None) -> str:
     """The tooltip of an ON-cutoff quick-edit, by the cutoff it edits now (:func:`quick_edit_cutoff_is_count`)."""
     if not quick_edit_cutoff_is_count(ctx, channel):
         return ON_INTENSITY_TIP
-    bank = count_bank_for_metric(ctx.state.channel.active_metric)
-    return count_cutoff_tip(bank, quick_edit_cutoff_is_voxels(ctx, channel))
+    if ctx.state.channel.active_metric == "smfish_spots3d":
+        return ON_SPOTS3D_TIP
+    return ON_VOXELS_TIP if quick_edit_cutoff_is_voxels(ctx, channel) else ON_COUNT_TIP
 
 
 def quick_edit_cutoff_is_voxels(ctx, channel: str | None = None) -> bool:
     """True when a quick-edit is editing the voxel count's cutoff in a whole-volume dataset: the count it cuts is of voxels
     there (Cell Gating heads it "voxel count"), so the box is captioned and explained as that and not as spots."""
-    return (quick_edit_cutoff_is_count(ctx, channel)
-            and bank_counts_voxels(count_bank_for_metric(ctx.state.channel.active_metric), dataset_is_volume(ctx)))
+    return (quick_edit_cutoff_is_count(ctx, channel) and ctx.state.channel.active_metric == "smfish_count"
+            and dataset_is_volume(ctx))
 
 
 def on_cutoff_caption(count: bool, *, voxels: bool = False) -> str:

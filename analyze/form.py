@@ -164,7 +164,6 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # The state follows the display on every change, typed or set (a pick, a preset, a sidecar, a queued job),
         # before anything reacts to it; every reader reads the state.
         self._input_edit.textChanged.connect(lambda text: setattr(self._form_state, "input_dir", text))
-        self._input_edit.textChanged.connect(lambda _: self._on_input_path_changed())
         self._input_edit.textChanged.connect(lambda _: (self.forget_carried_run_problems(), self._refresh_output()))
         self._form_binder.refresh()
 

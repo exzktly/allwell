@@ -141,13 +141,8 @@ class CutoffBank:
     3-D spot count) are the same machinery over different columns, so every site that walks "each cutoff" walks
     :data:`CUTOFF_BANKS` instead of naming them. A further cutoff is still a row here *plus* the places that name a bank's
     field by hand: its ``CellGatingState`` field, its ``build_gating_block`` keyword (and its entry in that function's
-    bank/values pairing), its tooltip words (``_COUNT_CELL_TEXT`` in the Cell Gating controller, the header tooltip in
-    ``gating_compute._COUNT_HEADER_TIPS``, the Plotting band's quick-edit tooltip in
-    ``channel_state_controller._QUICK_EDIT_COUNT_TIPS``), its key in ``pipeline.zstack_record.has_user_gating`` (written by
-    hand because the pipeline may not import this module), the feature-service functions and runtime-edits registration the
-    row names, and the metric it judges existing at all (``MetricDef``, ``COLUMN_METRIC_CHANNELS``, the ``ChannelState``
-    field, the detection in ``data_loading``, ``VOLUME_ONLY_METRICS`` / ``NO_COLUMN_TIPS`` as it needs). The header's column,
-    the box's grid column and whether the column exists in a dataset are derived from this table and the metric registry.
+    bank/values pairing), its words in the Cell Gating controller's ``_COUNT_CELL_TEXT``, and the feature-service
+    functions and runtime-edits registration the row names.
     """
 
     kind: str            # the key the edit handlers and the table walks go by
@@ -159,7 +154,6 @@ class CutoffBank:
     changed_service: str  # the feature service that applies an edit of the bank
     load_service: str     # the feature service that pushes the slice's values onto the bank's edits
     quantity: str         # what the cutoff cuts, as a message names it ("intensity", "spot count", "3-D spot count")
-    volume_quantity: str = ""  # what it cuts in a whole-volume dataset when that differs from ``quantity`` (``""``: the same)
 
 
 FRAC_BANK = CutoffBank(
@@ -169,7 +163,7 @@ FRAC_BANK = CutoffBank(
 COUNT_BANK = CutoffBank(
     "count", "thresh_count_on", "thresh_count_edits", "ThreshCountOn", "smfish_count",
     lambda channel, seg="": default_thresh_count_on(channel),
-    "cell_gating.threshold_count_on_changed", "cell_gating.load_threshold_count_on", "spot count", "voxel count")
+    "cell_gating.threshold_count_on_changed", "cell_gating.load_threshold_count_on", "spot count")
 SPOTS3D_BANK = CutoffBank(
     "spots3d", "thresh_spots3d_on", "thresh_spots3d_edits", "ThreshSpots3DOn", "smfish_spots3d",
     lambda channel, seg="": default_thresh_spots3d_on(channel),
@@ -179,18 +173,6 @@ SPOTS3D_BANK = CutoffBank(
 CUTOFF_BANKS: tuple[CutoffBank, ...] = (FRAC_BANK, COUNT_BANK, SPOTS3D_BANK)
 #: The banks that cut a count metric (everything but the intensity one).
 COUNT_CUTOFF_BANKS: tuple[CutoffBank, ...] = tuple(b for b in CUTOFF_BANKS if b.metric_key)
-
-
-def bank_quantity(bank: CutoffBank, volume: bool) -> str:
-    """What *bank*'s cutoff cuts, as a header or a message names it, in a dataset that is a whole-volume run when *volume*:
-    ThreshCountOn cuts a cell's **voxels** there ("voxel count") and its spots in any other ("spot count"). The one rule the
-    Cell Gating header, the Plotting band's quick-edit, the Cell Gating box's tooltip and the scatter's cut-cells notice ask."""
-    return bank.volume_quantity if volume and bank.volume_quantity else bank.quantity
-
-
-def bank_counts_voxels(bank: CutoffBank, volume: bool) -> bool:
-    """Whether *bank*'s cutoff counts voxels (:func:`bank_quantity` is its :attr:`CutoffBank.volume_quantity`) here."""
-    return bool(volume and bank.volume_quantity)
 
 
 def cutoff_bank(kind: str) -> CutoffBank:

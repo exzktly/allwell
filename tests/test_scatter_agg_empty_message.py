@@ -78,16 +78,3 @@ def test_neither_message_asks_the_user_to_pick_wells(sink):
 def test_nothing_is_recorded_when_the_plot_succeeds():
     ctx = _ctx({"A01": _well_df([0, 3, 5, 0, 2, 1])})
     assert _cut_sink_for(ctx) == {}
-
-
-@pytest.mark.parametrize(("z_block", "quantity"), [
-    (None, "spot count"),
-    ({"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "z_step_um": 0.5}, "voxel count"),
-])
-def test_the_cut_cells_notice_names_what_the_cutoff_counts_in_this_dataset(z_block, quantity):
-    """ThreshCountOn cuts voxels in a whole-volume dataset and spots in any other, and the notice says which, in the words
-    the Cell Gating header uses (``voxel count`` / ``spot count``)."""
-    ctx = _ctx({"A01": _well_df([0, 3, 5, 0, 2, 1])}, thresh_count_on={"w3cy5": 500.0})
-    ctx.state.dataset.pipeline_info = {"z": z_block} if z_block else {}
-    msg = agg_empty_message(ctx, _cut_sink_for(ctx))
-    assert f"W3CY5 {quantity} > 500 kept 0 of 6 cells." in msg

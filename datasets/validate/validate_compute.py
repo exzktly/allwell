@@ -68,7 +68,7 @@ from pipeline.completeness import (
 from pipeline.incremental_keys import fov_keys_from_member_names
 from pipeline import zstack
 from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, timepoint_depth, validate_against_archives
-from util.z_words import planes_phrase, step_clause
+from util.z_words import planes_phrase
 from util.timepoint import label as timepoint_label, parse_hours, sort_key as tp_sort_key
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
@@ -1516,7 +1516,9 @@ def _z_record_findings(record, info) -> list[Finding]:
         by_channel = z.get("z_planes_by_channel")
         if by_channel:
             text += " (" + ", ".join(f"{name} {planes_phrase(int(n))}" for name, n in by_channel.items()) + ")"
-        text += step_clause(z.get("z_step_um"))
+        step = z.get("z_step_um")
+        if isinstance(step, (int, float)) and not isinstance(step, bool):
+            text += f", {step:g} µm apart"
         parts.append(text)
     block = (info or {}).get("z")
     key = z_measurement(info or {})

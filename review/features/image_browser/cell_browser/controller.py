@@ -48,15 +48,12 @@ class _CellThumb(QLabel):
         super().mousePressEvent(ev)
 
 
-def make_cell_thumb(ctx, rgb, desc, z_token: str = "", z_note: str = "") -> QWidget:
-    """Build one grid tile for a composed cell (placeholder when rgb is None). *z_token* is the tile's Z identity token on a
-    whole-volume dataset (``Z:center 6/11``), added to the tooltip; ``""`` elsewhere. *z_note* is the sentence for a cell with no
-    pixels on its centre plane (``cell_crop.NO_CENTRE_PIXELS_NOTE``), added under it."""
+def make_cell_thumb(ctx, rgb, desc) -> QWidget:
+    """Build one grid tile for a composed cell (placeholder when rgb is None)."""
     thumb = _CellThumb(ctx, desc)
     tp = hours_label(desc.timepoint_h) if desc.timepoint_h == desc.timepoint_h else "time unknown"
     thumb.setToolTip(
-        f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}" + (f"\n{z_token}" if z_token else "")
-        + (f"\n{z_note}" if z_note else ""))
+        f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}")
     if rgb is None:
         thumb.setText("No image")
     else:
@@ -233,7 +230,7 @@ def on_cell_ready(ctx, payload: dict) -> None:
     ctx.runtime.cell_browser.extent_by_channel = dict(payload.get("extents") or {})   # the page so far (P3)
     rgb = payload.get("rgb")
     desc = payload["desc"]
-    tile = make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""))
+    tile = make_cell_thumb(ctx, rgb, desc)
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
     if grid is None:
         return

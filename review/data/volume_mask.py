@@ -17,17 +17,13 @@ Qt-free. Reads go through ``ImageRepository`` (the one door, ``tests/test_one_im
 from __future__ import annotations
 
 import logging
-from collections import OrderedDict
 
 import numpy as np
 
 from pipeline.zstack import held_planes, plane_index, plane_number
-from review.data.image_discovery import source_stamp
-from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import ZRead, ZView, is_look_only, measured_read
 
-__all__ = ["cell_plane_span", "clear_edited", "edited_stack", "footprints", "is_volume", "look_only", "plane_slice", "shown_plane",
-           "stack_of"]
+__all__ = ["cell_plane_span", "footprints", "is_volume", "look_only", "plane_slice", "shown_plane", "stack_of"]
 
 _logger = logging.getLogger("review")
 
@@ -111,42 +107,3 @@ def cell_plane_span(ref, label: int, kept: tuple[int, ...] | None = None) -> tup
     if not here:
         return None
     return plane_number(min(here)), plane_number(max(here))
-
-
-_EDITED: OrderedDict[tuple, tuple[np.ndarray, tuple[int, ...]]] = OrderedDict()
-_EDITED_MAX = 4
-
-
-def clear_edited() -> int:
-    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them,
-    and the idle-memory release calls it to give the memory back); return the bytes they held."""
-    held = sum(int(stack.nbytes) for stack, _planes in _EDITED.values())
-    _EDITED.clear()
-    return held
-
-
-def edited_stack(ctx, mask_ref, well: str, fov, tp) -> tuple[np.ndarray, tuple[int, ...]] | None:
-    """``(labels, planes)``: *mask_ref*'s whole label stack with the saved mask corrections applied to every plane
-    (``edit_frame_mask`` with the stack and each page's acquisition plane), and the acquisition plane index of each page; ``None``
-    when the stack does not decode.
-
-    Whether a redraw may grow a cell onto a plane or an erase would split a cell depends on the cell's other planes, so a
-    plane's slice is read from the edited whole, never edited alone. The result is kept per field, per state of the label file
-    (its modification time and size) and per corrections file state, at most :data:`_EDITED_MAX` stacks (an 11 x 2048 x 2048
-    ``int32`` stack is 185 MB), so stepping the Z bar or cutting a page of tiles from one field applies the corrections, and
-    decodes the stack, once. Segmentation's plane view (``volume_view.edit_mask``) and the cell tiles
-    (``review.data.cell_crop``) both read it, so a tile and the page draw the same edited cell."""
-    from review.data.dataset_dims import source_planes
-
-    key = (getattr(mask_ref, "full_path_str", id(mask_ref)), source_stamp(mask_ref), str(well), str(fov), str(tp),
-           mask_signature(ctx, well))
-    found = _EDITED.get(key)
-    if found is None:
-        stack = stack_of(mask_ref, source_planes(ctx)[0])
-        if stack is None:
-            return None
-        found = (np.asarray(edit_frame_mask(ctx, well, fov, tp, stack[0], plane_indices=stack[1])), stack[1])
-        _EDITED[key] = found
-        while len(_EDITED) > _EDITED_MAX:
-            _EDITED.popitem(last=False)
-    return found

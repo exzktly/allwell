@@ -32,8 +32,7 @@ def agg_empty_message(ctx, cut_sink: dict | None) -> str:
     the axis, the channel, the cutoff, and how many cells it kept, and point at
     the control that changes it.
     """
-    from review.data.dataset_dims import dataset_is_volume
-    from review.domain.gating_state import FRAC_BANK, bank_quantity, count_bank_for_metric
+    from review.domain.gating_state import FRAC_BANK, count_bank_for_metric
     from review.domain.metric_registry import CUTOFF_COUNT, count_metric_of_column, cutoff_kind_for_column
 
     axis = next((a for a in ("X", "Y") if a in (cut_sink or {})), None)
@@ -67,7 +66,7 @@ def agg_empty_message(ctx, cut_sink: dict | None) -> str:
     col = str(info.get("col", ""))
     is_count = cutoff_kind_for_column(col) == CUTOFF_COUNT
     bank = count_bank_for_metric(count_metric_of_column(col)) if is_count else FRAC_BANK
-    quantity, knob = bank_quantity(bank, dataset_is_volume(ctx)), bank.label
+    quantity, knob = bank.quantity, bank.label
     detail = (f"Every cell on the {axis} axis was cut by the ON cutoff:\n"
               f"{channel} {quantity} > {cutoff:g} kept 0 of {n_total:,} cells.")
     remedy = f"Lower {knob} for {channel} in\nHome → Cell Gating."

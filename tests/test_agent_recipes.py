@@ -327,6 +327,7 @@ def test_a_watch_starts_once_and_only_as_planned(tmp_path):
     (tmp_path / "new" / "x").unlink()
     begun = watches.start(asked)
     assert "switched off or restarted, the watch is over" in begun["must_stay_running"]
+    (tmp_path / "new" / "x").touch()        # what its own work writes must not read as a changed plan
     with pytest.raises(P.Refused, match="started before"):
         watches.start(asked)
     assert len(jobs.every()) == 1
@@ -395,6 +396,44 @@ def test_what_was_not_approved_is_not_done_and_says_why(tmp_path, monkeypatch, m
     with pytest.raises(Failed, match=rf"^Settled. Nothing was done with it, .*({says})"):
         _settled(tmp_path, monkeypatch, meanwhile, **more)
     assert [jobs.asked(j)["kind"] for j in jobs.every()] == ["watch"]
+
+
+def _planned(tmp_path, method, **answer):
+    new = str(tmp_path / "new")
+    whole = {"source": {"path": str(tmp_path / "inbox")}, "destination": {"path": new, "holds": {"count": 0}}, "would_write": {},
+             "dataset": {"input": new + "/in", "output_is_really": new + "/out"}, "would_do": {}, "run_on": "here",
+             "folders": {"reads": [new], "writes": [new]}, "needs_an_answer": []}
+    return steps.Planned("j", app_jobs.Step(method, None), {**whole, **answer})
+
+
+@pytest.mark.parametrize("method, answer, says", [
+    ("plan_conversion", {"source": {"path": "/private"}}, "step 1 would use /private, which the person did not approve"),
+    ("plan_conversion", {"destination": {"path": "/other", "holds": {"count": 0}}}, "step 1 would use /other, /other/in, /other/out,"),
+    ("plan_run", {"dataset": {"input": "/x/in", "output_is_really": "/y/out"}}, "step 1 would use /x/in, /y/out,"),
+    ("plan_subset", {"folders": {"reads": ["/x"], "writes": []}}, "step 1 would use /x,"),
+    ("plan_run", {"would_do": {"replaces_wells": ["A01"]}}, "would write where something is already"),
+    ("plan_run", {"would_do": {"keeps_wells": ["A01"]}}, "would write where something is already"),
+    ("plan_subset", {"would_write": {"clears_leftovers": {"count": 1}}}, "would write where something is already"),
+    ("plan_conversion", {"destination": {"path": "NEW", "holds": {"count": 3}}}, "would write where something is already"),
+    ("plan_run", {"run_on": "elsewhere"}, "step 1 would run on elsewhere, and the person approved here")])
+def test_the_last_look_before_a_watch_starts_anything(tmp_path, method, answer, says):
+    """The planners refuse most of this first. What they would let pass is still held to what was approved."""
+    (tmp_path / "inbox").mkdir()
+    new = str(tmp_path / "new")
+    if answer.get("destination", {}).get("path") == "NEW":
+        answer = {"destination": {**answer["destination"], "path": new}}
+    record = {"folder": str(tmp_path / "inbox"), "doing": [{"job_id": "j", "runs_on": "here"}],
+              "reads": [str(tmp_path / "inbox")], "writes": [new, new + "/in", new + "/out"]}
+    watches._refuse_what_was_not_approved(record, [_planned(tmp_path, method)])
+    with pytest.raises(P.Refused, match=says):
+        watches._refuse_what_was_not_approved(record, [_planned(tmp_path, method, **answer)])
+
+
+def test_a_watched_folder_that_became_a_link_is_left_alone(tmp_path):
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "inbox").symlink_to(tmp_path / "secret")
+    with pytest.raises(P.Refused, match="really lies somewhere else: .*secret"):
+        watches._refuse_what_was_not_approved({"folder": str(tmp_path / "inbox")}, [])
 
 
 def test_a_run_that_would_go_elsewhere_than_approved_is_not_started(tmp_path, monkeypatch):

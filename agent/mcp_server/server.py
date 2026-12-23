@@ -52,8 +52,9 @@ nanowells at ring 21 or less with more than 5 starting cells; tell the person so
 it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
 the control if the person has not said.
 
-To make a dataset from CZI files, call plan_conversion, put its needs_an_answer questions to the person, then call
-start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status.
+To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
+needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id;
+follow that with job_status.
 
 To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
 plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
@@ -169,7 +170,29 @@ class ConversionSettings(BaseModel):
     well_subset: list[str] = Field(default=[], description="Wells to convert. Empty means all.")
     workers: int = Field(default=0, description="Processes to use. 0 lets All-Well choose.")
     use_folder: bool | None = Field(
-        default=None, description="When the source is one file: convert every CZI file beside it too, as one plate.")
+        default=None, description="CZI only, when the source is one file: convert every CZI file beside it too, as one plate.")
+    format: Literal["czi", "nd2", "ome_tiff", "loose_images"] | None = Field(
+        default=None, description='What the source is. Leave out unless plan_conversion asks. "ome_tiff" is one TIFF file that '
+                                  'holds a whole scan, "loose_images" a folder of TIFF files that are one image each.')
+    frame_order: Literal["single", "pos_in_time", "time_in_pos"] | None = Field(
+        default=None, description='OME-TIFF only, when the file is one long sequence of frames: "single", every frame is '
+                                  'another place; "pos_in_time", all places at one timepoint, then at the next; '
+                                  '"time_in_pos", all timepoints of one place, then the next place.')
+    well_order: list[str] = Field(
+        default=[], description="OME-TIFF only: every well in the order it was imaged, in place of the grid settings, for a "
+                                "scan that is no full rectangle.")
+    flip_x: bool = Field(default=False, description="OME-TIFF only: suggest the layout with left and right exchanged. "
+                                                    "Changes the suggestion alone.")
+    flip_y: bool = Field(default=False, description="OME-TIFF only: suggest the layout with top and bottom exchanged. "
+                                                    "Changes the suggestion alone.")
+    filename_schema: str | None = Field(
+        default=None, description="Loose images only: what each part of a file's name is, with colons between, for example "
+                                  '"experiment:channel:well:fov:timepoint". Other parts are "z" and "ignore".')
+    filename_separator: str | None = Field(
+        default=None, description='Loose images only: what stands between the parts of a name, for example "_".')
+    leave_out_unmatched: bool | None = Field(
+        default=None, description="Loose images only: go on without the images whose names give no well. Only when the person "
+                                  "has seen which they are.")
 
 
 class RunSettings(BaseModel):
@@ -260,7 +283,8 @@ At = Annotated[float | None, Field(description="The timepoint in hours, as open_
 First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
                                                   "fold change is from. Left out: each well's earliest.")]
 Rules = Annotated[NanowellRules, Field(description="Conditions beyond the base rules, and whether to lift those.")]
-Source = Annotated[str, Field(description="The absolute path of a folder of CZI files, or of one CZI file.")]
+Source = Annotated[str, Field(description=(
+    "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
 Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
                                                "cannot be a folder that holds the source files.")]
 Settings = Annotated[ConversionSettings, Field(description="How to convert. Leave out what the person has not said.")]
@@ -320,6 +344,23 @@ def _form(lines: list[str]) -> str:
     return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
 
 
+#: What each format's files are called on the form.
+SOURCES = {"czi": "CZI files", "nd2": "ND2 files", "ome_tiff": "OME-TIFF files", "loose_images": "loose images"}
+
+
+def _as_told(settings: dict) -> list[str]:
+    """What the images' places rest on that no file says: an answer the person gave, or one an agent gave for them."""
+    if settings.get("filename_schema"):
+        return [f"File names are read as: {settings['filename_schema']}, with {settings['filename_separator']!r} between the parts"]
+    if settings.get("well_order"):
+        return [f"Wells in the order they were imaged: {_some(settings['well_order'])}"]
+    if settings.get("well_source", "grid") == "file" or not settings.get("grid_rows"):
+        return []
+    return [f"Wells are laid out as: {settings['grid_rows']} row(s) by {settings['grid_cols']} column(s) from "
+            f"{settings['origin']}, {'along rows' if settings['direction'] == 'row' else 'down columns'}, "
+            f"{'every second line backwards' if settings['serpentine'] else 'every line the same way'}"]
+
+
 def approval_question(plan: dict) -> str:
     """What the person reads before a conversion starts, from the plan All-Well made and not from what an agent says.
 
@@ -327,11 +368,13 @@ def approval_question(plan: dict) -> str:
     would be asked again. So it carries nothing that moves by itself, such as the free space.
     """
     source, dest, would = plan["source"], plan["destination"], plan["would_write"]
-    lines = ["An AI agent asks to convert CZI files into an All-Well dataset.", "",
+    what = SOURCES[source["format"]]
+    lines = [f"An AI agent asks to convert {what} into an All-Well dataset.", "",
              f"From: {source['path']} ({source['files']['count']} file(s), {_size(source['bytes'])})",
              f"To: {dest['path']}",
              f"Wells to write ({len(would['wells'])}): {_some(would['wells'])}",
              f"What it makes: {plan['summary']}",
+             *_as_told(plan["settings"]),
              f"Size: about {_size(would['about_bytes'])}"]
     if not dest["exists"]:
         lines.append("Already there: nothing. The folder will be made.")
@@ -342,8 +385,9 @@ def approval_question(plan: dict) -> str:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     if would["replaces_wells"]:
         lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
+    lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
     lines += [f"Note: {text}" for text in plan["warnings"]]
-    lines += ["", "The CZI files themselves are not changed."]
+    lines += ["", f"The {what} themselves are not changed."]
     return _form(lines)
 
 
@@ -505,7 +549,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """Look at a folder of raw images before it is analysed: what its names say (wells, fields, timepoints, channels), Z
         planes, pixel size, and what is missing or uneven between wells.
 
-        way_on names the tool that takes it further, plan_conversion for CZI files. It reads names and headers, not pixels.
+        way_on names the tool that takes it further, plan_conversion for files that are no dataset yet. It reads names and headers, not pixels.
         To see results, use open_dataset.
         """
         found = await ask("inspect_input", path=path)
@@ -670,13 +714,15 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     @tool
     async def plan_conversion(source: Source, destination: Destination,
                               settings: Settings = ConversionSettings()) -> Annotated[CallToolResult, Answer]:
-        """Work out what converting CZI files into an All-Well dataset would do. Writes no dataset.
+        """Work out what converting CZI, ND2 or OME-TIFF files, or a folder of loose TIFF images, into an All-Well dataset
+        would do. Writes no dataset.
 
-        The answer lists the wells, fields, channels, timepoints and Z planes found, the settings in force, what is at
-        the destination, what would be written and roughly how large, and every warning All-Well shows a person. If
-        needs_an_answer is not empty, put each question to the person and call this again with the settings it names; do
-        not answer for them, because a wrong answer can put images in the wrong wells. Otherwise plan_id is what
-        start_conversion takes. The first look at many files can take minutes.
+        The answer lists the wells, fields, channels, timepoints and Z planes found, what is left out, the settings in
+        force, what is at the destination, what would be written and roughly how large, and every warning All-Well shows a
+        person. If needs_an_answer is not empty, put each question to the person and call this again with the settings it
+        names; do not answer for them, because a wrong answer can put images in the wrong wells. A question's suggested
+        settings are All-Well's reading of the files: show them to the person, and send them only if they agree.
+        Otherwise plan_id is what start_conversion takes. The first look at many files can take minutes.
         """
         return said(await ask("plan_conversion", source=source, destination=destination,
                               settings=settings.model_dump()))
@@ -695,7 +741,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
                              settings: ConversionSettings) -> Elicit[Approval]:
-        must_be_able_to_ask(ctx, "convert the files in All-Well themselves: Datasets, Convert CZI")
+        must_be_able_to_ask(ctx, "convert the files in All-Well themselves, on its Datasets pane")
         plan = await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
                          settings=settings.model_dump(), approved=False)
         return Elicit(approval_question(plan), Approval)
@@ -705,13 +751,13 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         plan_id: Annotated[str, Field(description="The plan_id of plan_conversion's answer to these same arguments.")],
         settings: Settings = ConversionSettings(), *, approval,
     ) -> Annotated[CallToolResult, Answer]:
-        """Convert CZI files into an All-Well dataset, as plan_conversion planned it. Writes files.
+        """Convert files into an All-Well dataset, as plan_conversion planned it. Writes files.
 
         The person is asked to approve it in their own client, and sees the source, the destination, the wells, the size
         and what is already there. Only that answer counts: telling this tool that they agreed is not approval. It is
         refused if the files, the destination or the settings are no longer what was planned. The conversion runs by
-        itself and continues if this connection ends: the answer carries a job_id for job_status. CZI files are never
-        changed.
+        itself and continues if this connection ends: the answer carries a job_id for job_status. The source files
+        are never changed.
         """
         must_be_approved(approval, "convert", "conversion")
         return said(await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,

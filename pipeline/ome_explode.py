@@ -1124,6 +1124,14 @@ def _referenced_filenames(ome_xml: str | None) -> list[str]:
     return names
 
 
+def companion_files(ome_path: Path | str) -> list[Path]:
+    """The other files a multi-file OME-TIFF's metadata names, where they would be: beside *ome_path*."""
+    ome_path = Path(ome_path)
+    with tifffile.TiffFile(str(ome_path)) as tf:
+        names = _referenced_filenames(tf.ome_metadata)
+    return [ome_path.parent / name for name in names if name.lower() != ome_path.name.lower()]
+
+
 def _missing_companion_files(ome_xml: str | None, ome_path: Path) -> list[str]:
     """Companion files the OME-XML names that are not beside *ome_path*."""
     directory = ome_path.parent
@@ -1288,10 +1296,15 @@ def _page_axes(series) -> str:
     return str(getattr(keyframe, "axes", "YX")).upper()
 
 
+def _series_length(series, axes: str, axis: str) -> int:
+    """How many entries *series* holds along *axis* (1 when it has no such axis)."""
+    axes = axes.upper()
+    return int(series.shape[axes.index(axis)]) if axis in axes else 1
+
+
 def _series_depth(series, axes: str) -> int:
     """How many Z-planes *series* holds (1 when it has no Z axis)."""
-    axes = axes.upper()
-    return int(series.shape[axes.index("Z")]) if "Z" in axes else 1
+    return _series_length(series, axes, "Z")
 
 
 @contextmanager
@@ -1332,6 +1345,16 @@ def _read_page(series, axes: str, t: int, c: int, z: int) -> np.ndarray:
     page = _series_page(series, axes, {"T": t, "C": c, "Z": z})
     return first_2d_plane(page.asarray(), f"OME-TIFF plane (T {t}, C {c}, Z {z})",
                           axes=_page_axes(series))
+
+
+def read_end_image(ome_path: Path | str, *, last: bool) -> np.ndarray:
+    """The file's first image, or its last, read as the conversion reads it: whether it can be, without converting."""
+    with tifffile.TiffFile(str(ome_path)) as tf:
+        series = tf.series[-1 if last else 0]
+        axes = str(series.axes).upper()
+        t, c, z = (_series_length(series, axes, axis) - 1 if last else 0 for axis in "TCZ")
+        with _files_open([_series_page(series, axes, {"T": t, "C": c, "Z": z})]):
+            return _read_page(series, axes, t, c, z)
 
 
 def _series_stack(series, axes: str, t: int, c: int, planes=None) -> np.ndarray:

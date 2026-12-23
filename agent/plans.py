@@ -2,7 +2,7 @@
 
 A plan's id is a digest of everything that decides what the work would do, so a start whose id no longer matches is not
 the work that was planned. The record behind each id is kept in the worker's state folder, to be able to say what
-changed. What goes in a record is its own module's business (``datasets/czi_import/agent_conversion.py``,
+changed. What goes in a record is its own module's business (``datasets/core/agent_conversion.py``,
 ``analyze/agent_run.py``).
 """
 

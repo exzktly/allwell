@@ -264,13 +264,13 @@ def _inspect_input(_worker: Worker, params) -> dict:
 
 
 def _plan_conversion(_worker: Worker, params) -> dict:
-    from datasets.czi_import.agent_conversion import plan
+    from datasets.agent_conversion import plan
 
     return plan(params)
 
 
 def _start_conversion(_worker: Worker, params) -> dict:
-    from datasets.czi_import.agent_conversion import start
+    from datasets.agent_conversion import start
 
     return start(params)
 

@@ -28,7 +28,7 @@ def read_config(argv: list[str] | None = None) -> Config:
         prog="python -m agent.mcp_server",
         description="All-Well's MCP server. An AI agent's client starts it and speaks to it over standard input and "
                     "output. It reads what is in the allowed folders, and writes there only what you approve when "
-                    "your client asks you, such as converting CZI files into a new dataset. It never writes over raw "
+                    "your client asks you, such as converting microscope files into a new dataset. It never writes over raw "
                     "image files.")
     parser.add_argument("--app-python", required=True, metavar="PYTHON",
                         help="the Python All-Well itself runs in, which is not the one running this server")

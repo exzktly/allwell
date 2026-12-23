@@ -524,7 +524,7 @@ def test_a_wells_transfer_is_told_in_words(tmp_path):
 # ── after a conversion ──────────────────────────────────────────────────────
 
 MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,
-         "pixel_size_um": 0.65}
+         "pixel_size_um": 0.65, "schema": "experiment:channel:well:fov:timepoint", "separator": "_"}
 
 
 def _conversion(plate, *, alive=True, **result) -> tuple[str, subprocess.Popen]:

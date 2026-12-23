@@ -429,8 +429,9 @@ def discover_czi_files(source: Path | str) -> list[Path]:
     if source.is_file():
         return [source] if source.suffix.lower() in CZI_SUFFIXES else []
     if source.is_dir():
+        # A hidden name is the twin (``._x.czi``) macOS writes beside every file on a USB stick or a network share.
         return sorted((p for p in files_in(source)
-                       if p.suffix.lower() in CZI_SUFFIXES),
+                       if p.suffix.lower() in CZI_SUFFIXES and not p.name.startswith(".")),
                       key=lambda p: natural_key(p.name))
     return []
 

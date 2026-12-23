@@ -73,8 +73,9 @@ plan_id. Give plan_run only what the person said: it states where every other se
 "partial" did not measure everything: say what is missing before anything is concluded from it.
 
 Each of these is a job. To follow one, call job_status with its job_id and wait_s 110: it answers as soon as the job ends
-or needs attention, so never call it in quick succession. A job goes on when this session ends. If one will take hours, tell the
-person after a few waits how far it is and its job_id, and end your turn. list_jobs has every job and why one waits.
+or needs attention, so never call it in quick succession. A job goes on when this session ends. If one will take hours,
+tell the person after a few waits how far it is and its job_id, and end your turn. list_jobs has every job, also of earlier
+sessions, and why one waits.
 
 Any step can be planned while a job still makes its dataset (after_job for a run, after_jobs for the others). To do a chain
 again on other files, save_recipe and plan_recipe. To start work when a microscope has finished writing a folder,

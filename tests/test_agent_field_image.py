@@ -184,6 +184,8 @@ def test_a_window_a_few_pixels_set_says_which_would_show_the_rest(qtbot, tmp_pat
     assert drawn["window"]["image_99.5_percentile"] == pytest.approx(bright)
     assert len(drawn["notes"]) == 1 and f"below {bright:.6g}. Ask again with window_high near that" in drawn["notes"][0]
     assert ask(ctx, **AS_IS, window_high=bright)[1]["notes"] == []
+    assert ask(ctx, **AS_IS, window_high=60000)[1]["notes"] == [], "chosen, so not a few pixels' doing"
+    assert ask(ctx, **AS_IS, window_low=10)[1]["notes"] == drawn["notes"], "the pixels still set the high end"
 
 
 def test_an_image_of_one_value_is_black_and_says_so(qtbot, tmp_path):
@@ -191,6 +193,23 @@ def test_an_image_of_one_value_is_black_and_says_so(qtbot, tmp_path):
     edit_archive(root / "out" / "A01_out.zip", {f"{name_of('A01', 'GFP', '1', 24)}_tophat.tif": tif(np.full(SHAPE, 7, np.uint16))})
     rgb, drawn = ask(opened(qtbot, root), **AS_IS, outlines=False)
     assert not rgb.any() and drawn["notes"] == ["Every pixel of this image is 7, so the picture is black."]
+
+
+def test_an_image_with_no_number_in_it_is_refused(qtbot, tmp_path):
+    root = build_field_image_dataset(tmp_path / "p")
+    edit_archive(root / "out" / "A01_out.zip",
+                 {f"{name_of('A01', 'GFP', '1', 24)}_tophat.tif": tif(np.full(SHAPE, np.nan, np.float32))})
+    assert "holds no picture. File: " in str(refusal(opened(qtbot, root), **AS_IS))
+
+
+def test_a_shrunk_image_is_averaged_and_a_ring_past_the_edge_does_not_come_back_on_the_other_side():
+    from review.features.agent._field_picture import compose
+
+    stripes = np.zeros((40, 40), np.uint8)
+    stripes[:, ::2] = 200
+    assert (compose(stripes, (20, 20)) == 100).all()
+    ringed = compose(np.zeros((40, 40), np.uint8), (40, 40), rings=[(0, 20, 8, RED)])
+    assert (ringed == RED).all(axis=-1)[:, :12].any() and not ringed[:, 12:].any()
 
 
 # ── the table against the label map ──────────────────────────────────────────
@@ -324,6 +343,20 @@ def test_a_timepoint_whose_name_is_not_its_hours(qtbot, tmp_path):
     np.testing.assert_array_equal(rgb, gray(corrected_of("A01", "GFP", "1", 24.0)))
     assert refusal(ctx, **{**PLAIN, "timepoint_h": 48}).available == [5.0, 24.0]
     assert ask(ctx, **{**AS_IS, "timepoint_h": 24})[1]["image"]["member"].endswith("48h_tophat.tif")
+
+
+def test_two_files_that_would_share_an_hour_are_one_timepoint_the_tables(qtbot, tmp_path):
+    """``48h`` is hour 24 in the table, and ``24h``, whose field held no cell, is in no row."""
+    import pandas as pd
+
+    root = build_field_image_dataset(tmp_path / "p")
+    for table in (root / "out").glob("measurements_*.csv"):
+        rows = pd.read_csv(table)
+        rows = rows[rows["timepoint_hours"] == 48.0].assign(timepoint_hours=24.0)
+        rows.to_csv(table, index=False)
+    ctx = opened(qtbot, root)
+    assert ask(ctx, **PLAIN)[1]["image"]["member"].endswith("48h_tophat.tif")
+    assert refusal(ctx, **{**PLAIN, "timepoint_h": 48}).available == [24.0]
 
 
 # ── kinds of dataset ─────────────────────────────────────────────────────────
@@ -480,6 +513,23 @@ def test_the_saved_corrections_of_a_tracked_dataset_are_the_cells_that_are_drawn
     assert edited["outlines"]["drawn"]["cells"] == 3 and len(edited["notes"]) == 1 and "edited" in edited["notes"][0]
     assert edited["outlines"]["in_the_label_map_but_not_measured"]["cells"] == 0
     assert ask(ctx, **{**VOLUME, "timepoint_h": 0})[1]["outlines"]["drawn"]["cells"] == 4
+
+
+def test_a_correction_drawn_on_one_plane_of_a_volume_is_on_that_plane(qtbot, tmp_path):
+    from pipeline import track_tables
+    from review.persistence import mask_edits
+    from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_dataset
+
+    root = build_tracked_dataset(tmp_path / "t", wells=("A01",), n_timepoints=2, with_images=True, depth=5,
+                                 plane_indices=(0, 2, 3, 5, 8)).root
+    token = "00h30m"
+    made_on = track_tables.frame_checksums(root / "out" / "A01_out.zip", schema=SCHEMA, sep=SEPARATOR)[("001", token)]
+    mask_edits.append_ops(root / "out", "A01", [{
+        "op": "paint", "fov": "001", "timepoint": token, "label": 30, "plane_index": 3, "rle": [4 * 64 + 4, 2],
+        "frames": {token: made_on}, "source": "all-well", "batch": "b1"}])
+    ctx = opened(qtbot, root)
+    cells = {p: ask(ctx, **VOLUME, plane=p)[1]["outlines"]["drawn"]["cells"] for p in (3, 4, 6)}
+    assert cells == {3: 2, 4: 5, 6: 3}
 
 
 # ── nanowells ────────────────────────────────────────────────────────────────

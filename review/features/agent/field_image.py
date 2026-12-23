@@ -14,7 +14,6 @@ cell are counted and named, and the second is drawn in its own color, because a 
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from dataclasses import dataclass
 
@@ -129,10 +128,6 @@ def _check_shape(params: FieldImage) -> None:
         raise Refused(f"max_px must be from {low} to {high}, not {params.max_px}.")
     if params.plane is not None and params.projection is not None:
         raise Refused("Ask for one plane or for a projection of the planes, not both.")
-    for name in ("window_low", "window_high"):
-        value = getattr(params, name)
-        if value is not None and not math.isfinite(value):
-            raise Refused(f"{name} must be a number, not {value}.")
 
 
 # ── which files ──────────────────────────────────────────────────────────────
@@ -323,7 +318,7 @@ def _window(values: np.ndarray, params: FieldImage, notes: list[str]) -> dict:
         high = low + 1.0
         notes.append(f"Every pixel of this image is {lowest:g}, so the picture is black.")
     middle, bright = (float(v) for v in np.percentile(finite, [50, 99.5]))
-    if not set_by_hand and highest > lowest and bright - low < 0.5 * (high - low):
+    if params.window_high is None and highest > lowest and bright - low < 0.5 * (high - low):
         notes.append(f"A few very bright pixels set this window, so most of the picture is dark: 99.5% of pixels are below "
                      f"{bright:.6g}. Ask again with window_high near that to see the rest.")
     return {"low": low, "high": high,

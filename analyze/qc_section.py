@@ -188,16 +188,6 @@ class AnalyzeQCSectionMixin:
         background method."""
         return bool(self._form_state.nanowell_on)
 
-    def _correction_options(self) -> dict:
-        """The run options of the Image correction section. A nanowell run sends none of them: it would not apply
-        them, and a hidden "From blank well(s)" left over from a standard run would otherwise still ask for a
-        Background well before the run could start."""
-        if self._corrections_unused():
-            return {"flatfield": "none", "background": "none", "background_well": "", "background_well_map": ""}
-        return {"flatfield": self._form_state.flatfield, "background": self._form_state.background,
-                "background_well": self._form_state.background_well.strip(),
-                "background_well_map": self._background_map_value()}
-
     def _hide_corrections_for_nanowells(self, on: bool) -> None:
         """Hide the Image correction section while Nanowell array is chosen: none of it applies to such a run."""
         body = getattr(self, "_image_correction_body", None)

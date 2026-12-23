@@ -245,6 +245,23 @@ def default_values() -> dict:
     return out
 
 
+def option_values(state) -> dict:
+    """The section's run options: every key present, the format empty while the mode is off."""
+    values = state.nanowell
+    out = {"nanowell_format": values.get("nanowell_format") if state.nanowell_on else ""}
+    for key, _label, _attr, _tip in FIELDS + CUSTOM_FIELDS + GRID_FIELDS:
+        out[key] = str(values.get(key, "")).strip()
+    out["nanowell_scan"] = values.get("nanowell_scan") or SCAN_CHOICES[0]
+    out["nanowell_geometry"] = values.get("nanowell_geometry") or GEOMETRY_CHOICES[0][0]
+    out["nanowell_cellpose_model"] = values.get("nanowell_cellpose_model") or CELLPOSE_MODEL_CHOICES[0][0]
+    out["nanowell_segment_on"] = values.get("nanowell_segment_on") or SEGMENT_ON_CHOICES[0][0]
+    out["nanowell_segment_scope"] = values.get("nanowell_segment_scope") or SEGMENT_SCOPE_CHOICES[0][0]
+    out["nanowell_resize"] = values.get("nanowell_resize") or RESIZE_CHOICES[0][0]
+    out["nanowell_fluor_background"] = values.get("nanowell_fluor_background") or FLUOR_BACKGROUND_CHOICES[0][0]
+    out[REGISTRATION_FROM_KEY] = str(values.get(REGISTRATION_FROM_KEY, "")).strip()
+    return out
+
+
 SPECS: tuple[ControlSpec, ...] = (
     NANOWELL_MODE, PLATE_TYPE, PLATE_FORMAT, GEOMETRY, CELLPOSE_MODEL, SEGMENT_ON, SEGMENT_SCOPE, RESIZE,
     FLUOR_BACKGROUND, SCAN_ORDER, *FIELD_SPECS.values(), REGISTRATION, REGISTRATION_BROWSE, TEST_DETECTION)

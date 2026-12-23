@@ -15410,7 +15410,7 @@ directly below Segmentation) holds the plate format, the array geometry (*Hexago
 from the image*, which sends `--nanowell_geometry infer`; `GEOMETRY_CHOICES` in `domain/nanowell_fields.py`), the
 margin, the square's edge angle and the occlusion and
 clipping thresholds; a blank number sends no flag and the pipeline's default applies. **The Image correction section is hidden in nanowell mode** (`qc_section._hide_corrections_for_nanowells`) and
-sends no correction (`_correction_options`); the pipeline also builds no model and plans no blank for a nanowell run
+sends no correction (`correction_options`); the pipeline also builds no model and plans no blank for a nanowell run
 given one on the command line (`pipeline.empty_well.corrections_built`, read by `process_microscopy`'s model builds
 and by `plan_blank_groups`): a nanowell well goes to `nanowell_task.run_zip_task`, which reads neither. **The count's own settings sit
 with segmentation**: the cell count is its own Cellpose call with its own model, input and cell size, and reads none

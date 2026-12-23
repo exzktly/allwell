@@ -24,9 +24,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import row_choice, row_text
-from analyze.z_volume_rule import stride_of
+from analyze.z_volume_rule import range_text, stride_of, whole_number
 from analyze.z_volume_rule import three_d_blocked as rule_blocked
-from pipeline.zstack import EVERY_PLANE, REDUCTIONS
+from pipeline.zstack import EVERY_PLANE, REDUCTIONS, plane_index
 from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
 from ui.controls import spec as k
@@ -42,6 +42,8 @@ VOLUME_HANDLINGS = tuple((handling, HANDLING_WORDS[handling]) for handling in EV
 #: Every value of ``--z_handling`` the card offers, by value.
 OFFERED = dict(HANDLINGS + VOLUME_HANDLINGS)
 DEFAULT_HANDLING = "max"
+#: The card's run options on an input with no stacks.
+NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}
 
 #: The most planes either bound of the *Planes* range takes; the section narrows it to the stack's depth.
 MAX_PLANES = 9999
@@ -227,3 +229,43 @@ SMFISH_FILTER = row_choice(
             "alone.", visible=_whole_volume_and_smfish, disabled=_no_stacks)
 
 SPECS: tuple[ControlSpec, ...] = (MEASURE_ON, PLANE, PLANES, STEP, Z_STEP, PIXEL_SIZE, VOLUME_METHOD, SMFISH_FILTER)
+
+
+def option_values(store, depth: int | None) -> dict:
+    """The card's run options for stacks of *depth* planes (``1``: none, ``None``: the scan has not answered), as
+    ``ZStackSection._z_option_values`` describes them."""
+    state = store.form
+    if depth == 1 or (depth is None and not z_setting_non_default(store)):
+        return dict(NO_Z_OPTIONS)
+    out = dict(NO_Z_OPTIONS, z_handling=state.z_handling)
+    if state.z_handling == "plane":
+        number = whole_number(state.z_plane)
+        if (number is not None and number >= 1 and not state.z_kept_unknown
+                and (depth is None or (number in state.z_kept if state.z_kept else number <= depth))):
+            out["z_plane_index"] = plane_index(number)
+        return out
+    held = state.z_range
+    whole = (state.z_kept[0], state.z_kept[-1]) if state.z_kept else (1, depth if depth is not None else (state.z_stacks or 1))
+    if held is not None and tuple(held) != whole:
+        out["z_range_index"] = range_text(plane_index(held[0]), plane_index(held[1]))
+    step = stride(store)
+    if step > 1:
+        out["z_step_every"] = step
+    if state.z_handling == "volume":
+        out.update(_volume_option_values(store))
+    return out
+
+
+def _volume_option_values(store) -> dict:
+    """A whole-volume run's own options, each the value that will run (the 3-D ones read ``linked`` / ``per_plane`` with no
+    Z step, as the pipeline would resolve them), each only where its engine or channel makes the choice meaningful."""
+    state = store.form
+    out: dict = {}
+    if _volume_method_applies(store):
+        out["z_volume_method"] = state.z_volume_method_shown
+    if state.has_smfish:
+        out["smfish_filter_z"] = state.smfish_filter_z_shown
+    for key, typed in (("z_step_um", state.z_step_typed), ("pixel_size_um", state.pixel_size_typed)):
+        if typed is not None:
+            out[key] = typed
+    return out

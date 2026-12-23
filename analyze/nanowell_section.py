@@ -35,6 +35,7 @@ from analyze.nanowell_controls import (  # the fields' tables live beside their 
     FLUOR_BACKGROUND_TIP as _FLUOR_BACKGROUND_TIP,
     GRID_FIELDS as _GRID_FIELDS,
     REGISTRATION_TIP as _REGISTRATION_TIP,
+    option_values,
 )
 
 def settings_from_opts(opts: dict):
@@ -391,22 +392,8 @@ class AnalyzeNanowellSectionMixin:
         self._refresh_segmentation_hints()
 
     def _nanowell_option_values(self) -> dict:
-        """The section's run options: every key present, the format empty while the mode is off."""
-        on = self._form_state.nanowell_on
-        values = self._form_state.nanowell
-        out = {"nanowell_format": values.get("nanowell_format") if on else ""}
-        for key, _label, _attr, _tip in _FIELDS + _CUSTOM_FIELDS + _GRID_FIELDS:
-            out[key] = str(values.get(key, "")).strip()
-        out["nanowell_scan"] = values.get("nanowell_scan") or SCAN_CHOICES[0]
-        out["nanowell_geometry"] = values.get("nanowell_geometry") or GEOMETRY_CHOICES[0][0]
-        out["nanowell_cellpose_model"] = values.get("nanowell_cellpose_model") or CELLPOSE_MODEL_CHOICES[0][0]
-        out["nanowell_segment_on"] = values.get("nanowell_segment_on") or SEGMENT_ON_CHOICES[0][0]
-        out["nanowell_segment_scope"] = values.get("nanowell_segment_scope") or SEGMENT_SCOPE_CHOICES[0][0]
-        out["nanowell_resize"] = values.get("nanowell_resize") or RESIZE_CHOICES[0][0]
-        out["nanowell_fluor_background"] = (values.get("nanowell_fluor_background")
-                                            or FLUOR_BACKGROUND_CHOICES[0][0])
-        out[REGISTRATION_FROM_KEY] = str(values.get(REGISTRATION_FROM_KEY, "")).strip()
-        return out
+        """The section's run options (``analyze.nanowell_controls.option_values``)."""
+        return option_values(self._form_state)
 
     def _apply_nanowell_settings(self, d: dict) -> None:
         """Restore the section from argparse-style keys (a sidecar's ``execution_options``, or a job's ``opts``).

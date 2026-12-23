@@ -89,13 +89,13 @@ def test_the_three_fields_send_the_expanded_wells_to_the_pipeline(form):
     """Through the real fields, the run options and the argv builder."""
     from pathlib import Path
 
-    from analyze.well_scope import well_scope_options
+    from analyze.domain.run_options import well_scope_options
     from services.pipeline_service import build_pipeline_args
 
     form._only_wells_edit.setText("A01:B02")
     form._skip_wells_edit.setText("B02")
     form._force_wells_edit.setText("A1:A2")
-    opts = well_scope_options(form)
+    opts = well_scope_options(form._form_state)
     assert opts == {"only_wells": ["A01", "A02", "B01", "B02"], "skip_wells": ["B02"],
                     "force_wells": ["A01", "A02"]}
 

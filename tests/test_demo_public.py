@@ -12,6 +12,7 @@ from __future__ import annotations
 import subprocess
 
 import pandas as pd
+import pytest
 
 from datasets.demo_data import demo_data_compute
 from datasets.demo_data.catalogue import entry
@@ -41,6 +42,7 @@ def _run(qtbot, monkeypatch, sample_id, dataset) -> pd.DataFrame:
 
 
 def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
+    pytest.importorskip("analyze.tracking_section")     # CHO's preset tracks, which a build without Tracking cannot
     dataset = scratch_dir("demo-cho") / "cho"
     demo_data_compute.prepare_cho(require("cho"), dataset, il_apply.convert_to_new_destination)
     rows = _run(qtbot, monkeypatch, "cho", dataset)

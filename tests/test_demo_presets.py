@@ -29,16 +29,19 @@ def _dirty(form) -> None:
     for name, value in (("_csv_prefix_edit", "stale"), ("_nuclear_token_edit", "old"),
                         ("_expected_nucleus_um_edit", "33"), ("_min_nucleus_area_edit", "999"),
                         ("_tophat_radius_nir_edit", "7"), ("_tophat_radius_fluor_edit", "8"),
-                        ("_fft_small_nir_edit", "3"), ("_fft_small_fluor_edit", "4"),
-                        ("_track_interval_edit", "77")):
+                        ("_fft_small_nir_edit", "3"), ("_fft_small_fluor_edit", "4")):
         getattr(form, name).setText(value)
-    for name in ("_no_tophat_nir_cb", "_no_tophat_fluor_cb", "_qc_remove_debris_cb", "_track_on_cb"):
+    for name in ("_no_tophat_nir_cb", "_no_tophat_fluor_cb", "_qc_remove_debris_cb"):
         getattr(form, name).setChecked(True)
-    for name in ("_auto_threshold_cb", "_run_check_cb", "_track_drift_cb"):
+    for name in ("_auto_threshold_cb", "_run_check_cb"):
         getattr(form, name).setChecked(False)
     _pick(form._classical_foreground_cb, "otsu")
     _pick(form._classical_seeds_cb, "spacing")
-    _pick(form._track_mode_combo, "greedy_nodiv")
+    if hasattr(form, "_track_on_cb"):       # a build without the Tracking feature has no such controls
+        form._track_interval_edit.setText("77")
+        form._track_on_cb.setChecked(True)
+        form._track_drift_cb.setChecked(False)
+        _pick(form._track_mode_combo, "greedy_nodiv")
     form._background_cb.setValue("robust_mesh")
     form._flatfield_cb.setValue("gaussian")
     form._set_fluor_rows(["x", "y"], smfish=["x"], phase="y")
@@ -88,6 +91,11 @@ def _same(got, want) -> bool:
     return got == want
 
 
+def _tracking():
+    """The Analyze form's tracking section; a build without the Tracking feature has none, and CHO's preset asks for it."""
+    return pytest.importorskip("analyze.tracking_section")
+
+
 def test_every_sample_has_a_preset():
     assert [sample.id for sample in CATALOGUE if not sample.preset] == []
 
@@ -95,6 +103,8 @@ def test_every_sample_has_a_preset():
 @pytest.mark.parametrize("sample_id", [sample.id for sample in CATALOGUE])
 def test_the_preset_reaches_the_run_key_by_key(qtbot, monkeypatch, tmp_path, sample_id):
     preset = entry(sample_id).preset
+    if preset["execution_options"]["track"]:
+        _tracking()
     dataset = _dataset(sample_id, tmp_path / sample_id)
     form = handed_off_form(qtbot, monkeypatch, dataset, preset, before=_dirty)
     argv = app_argv(form, monkeypatch)
@@ -115,6 +125,7 @@ def test_the_preset_reaches_the_run_key_by_key(qtbot, monkeypatch, tmp_path, sam
 
 def test_the_cho_run_tracks_a_whole_volume(qtbot, monkeypatch, tmp_path):
     """S3: always tracked, 3-D, with the model that links volumes and the challenge's 9.5 minute step."""
+    _tracking()
     form = handed_off_form(qtbot, monkeypatch, _dataset("cho", tmp_path / "cho"), entry("cho").preset)
     got = _parsed(app_argv(form, monkeypatch))
     assert (got["z_handling"], got["z_volume_method"], got["expected_nucleus_um"]) == ("volume", "3d", 20.0)
@@ -123,8 +134,7 @@ def test_the_cho_run_tracks_a_whole_volume(qtbot, monkeypatch, tmp_path):
 
 def test_the_cho_preset_is_refused_without_trackastra(qtbot, monkeypatch, tmp_path):
     """S3: tracking is on, so a computer with no tracking Python gets the form's own reason, not an untracked run."""
-    import analyze.tracking_section as tracking
-
+    tracking = _tracking()
     form = handed_off_form(qtbot, monkeypatch, _dataset("cho", tmp_path / "cho"), entry("cho").preset)
     form._form_state.track_local = "unset"
     assert form._tracking_validation_error(check_input=False) == tracking.UNSET_PROBLEM

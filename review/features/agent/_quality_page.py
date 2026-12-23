@@ -9,6 +9,7 @@ drawn, saved or re-applied to the cells by it.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -18,8 +19,8 @@ from agent.settings import Settings, Source
 from review.core.lazy import lazy, lazy_names
 from review.core.population_band import ALL_CELLS
 from review.data.border_gate import border_status
-from review.data.field_quality_cache import exclusion_can_apply
-from review.data.focus_gate import focus_gate_can_apply
+from review.data.field_quality_cache import exclusion_can_apply, field_quality_status
+from review.data.focus_gate import focus_gate_can_apply, focus_status
 from review.domain.nanowell_rim_focus import MAX_FRACTION, MIN_FRACTION
 from review.domain.qc_params import (
     CIRCULARITY_COL, REGION_AREA_COL, SOLIDITY_COL, QCParams, _pos, dataset_size_unit, is_nanowell_run, size_unit_clause,
@@ -64,7 +65,11 @@ class QualityStore:
         return type(self._gate).arm_tip(self, which, name, ok, nothing)
 
     def arm_reason(self, which: str, name: str, nothing: str) -> str | None:
-        return type(self._gate).arm_reason(self, which, name, nothing)
+        if (why := type(self._gate).arm_reason(self, which, name, nothing)) is None:
+            return None
+        # The panel's own reason points at the line it has underneath, which an agent does not see.
+        line, _register = (field_quality_status if which == "fq" else focus_status)(self.ctx)
+        return line or why
 
     def read(self, path: str) -> Any:
         what, _, name = path.partition(".")
@@ -145,7 +150,7 @@ def _specs() -> tuple[ControlSpec, ...]:
 def settings(ctx) -> Settings:
     """The page as an agent sees it."""
     store = QualityStore(ctx)
-    return Settings(PAGE, lambda: [Source(lambda: (*_gate_specs(), *_specs()), store)])
+    return Settings(PAGE, lambda: [Source(lambda: (*_gate_specs(), *_specs()), store)], where="on this dataset")
 
 
 def defaults(ctx) -> dict[str, Any]:
@@ -166,12 +171,23 @@ def put(ctx, given: Mapping[str, Any], *, to_keep: bool) -> list[dict]:
     before = page.values()
     # Everywhere else in the rules null is none; a text box is empty for that.
     kinds = {name: s.spec.kind for name, s in page.offered().items()}
-    given = {name: "" if value is None and kinds.get(name) == k.TEXT else value for name, value in given.items()}
+    given = {name: _bound_or_none(name, value) if kinds.get(name) == k.TEXT and not name.endswith("_label") else value
+             for name, value in given.items()}
     page.apply(given)
     _need_an_effect(ctx, given, to_keep)
     offered = page.offered()
     return [{"rule": name, "label": offered[name].label(), "value": value, "saved": before[name]}
             for name, value in page.values().items() if value != before[name] or name in given]
+
+
+def _bound_or_none(name: str, value: Any) -> Any:
+    """A bound as its text box takes it: 0 and null are no bound, as on the panel, which reads anything else it cannot use as none
+    too."""
+    if value is None or value == "" or (value == 0 and not isinstance(value, bool)):
+        return ""
+    if isinstance(value, bool) or (number := _pos(value)) is None or not math.isfinite(number):
+        raise Refused(f"{name} takes a number above 0, or null for no bound, not {value!r}.")
+    return value
 
 
 def _need_an_effect(ctx, given: Mapping[str, Any], to_keep: bool) -> None:

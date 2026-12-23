@@ -318,6 +318,8 @@ class Settings:
     fields: Mapping[str, str] = field(default_factory=dict)
     #: ``{spec id: why an agent does not set it}``.
     withheld: Mapping[str, str] = field(default_factory=dict)
+    #: What a setting that has no use now is refused for.
+    where: str = "on this figure"
 
     def every(self) -> dict[str, Setting]:
         """Every control of the page that holds a value, offered or not, in the page's order."""
@@ -403,7 +405,7 @@ class Settings:
         for name, asked in given.items():
             setting = offered[name]
             if why := setting.why_not():
-                raise Refused(f"{name} ({setting.label()}) cannot be set on this figure: {why}")
+                raise Refused(f"{name} ({setting.label()}) cannot be set {self.where}: {why}")
             for panel, value in _parts(setting, asked):
                 if not _on(setting, panel, lambda s=setting, v=value: s.holds(v)):
                     reads = _on(setting, panel, setting.said)

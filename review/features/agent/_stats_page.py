@@ -104,7 +104,8 @@ def page(ctx, *, channel: str, test: str, groups: Iterable) -> Iterator[Settings
         stats.control = stats.var_a = stats.var_b = ""
         chan.active_metric = "mean_intensity"
         store = _Quiet(ctx)
-        yield Settings(PAGE, lambda: [Source(lambda: import_module(_CONTROLS).SPECS, store, why_hidden=_which_test_needs)], FIELDS)
+        yield Settings(PAGE, lambda: [Source(lambda: import_module(_CONTROLS).SPECS, store, why_hidden=_which_test_needs)], FIELDS,
+                       where="for this test")
     finally:
         chan.active_metric = metric
         for name, value in kept.items():

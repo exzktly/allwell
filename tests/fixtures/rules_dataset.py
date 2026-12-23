@@ -1,7 +1,7 @@
 """The compare plate with more measured of each cell, for the rules that say which cells count.
 
 ``gfp_max_intensity`` is no multiple of the mean, ``gfp_smfish_count`` is a spot count, areas run from 100 to 300 px, and solidity,
-circularity and contact with the image border each leave out other cells. ``rows`` reads the tables back, so a test works its
+circularity, focus and contact with the image border each leave out other cells. ``rows`` reads the tables back, so a test works its
 numbers out from the files.
 """
 
@@ -28,7 +28,8 @@ def build_rules_dataset(dest: Path, **info) -> Path:
         for i, cell in enumerate(cells):
             cell |= {"area_px": 100 + rng.randrange(201), "gfp_max_intensity": round(rng.uniform(100, 400), 3),
                      "gfp_smfish_count": rng.randrange(12), "shape_solidity": round(rng.uniform(0.5, 1.0), 3),
-                     "shape_circularity": round(rng.uniform(0.3, 1.0), 3), "qc_touches_border": int(i % 4 == 0)}
+                     "shape_circularity": round(rng.uniform(0.3, 1.0), 3), "qc_touches_border": int(i % 4 == 0),
+                     "qc_edge_focus": round(rng.uniform(0.1, 1.0), 3)}
         with path.open("w", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=list(cells[0]))
             writer.writeheader()

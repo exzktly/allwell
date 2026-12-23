@@ -55,6 +55,7 @@ def refusal(ctx, quality: dict) -> str:
     ({"qc_enabled": True, "qc_min_solidity": 0.7}, lambda c: c["shape_solidity"] >= 0.7),
     ({"qc_enabled": True, "qc_min_circularity": 0.6}, lambda c: c["shape_circularity"] >= 0.6),
     ({"qc_enabled": True, "qc_max_circularity": 0.8}, lambda c: c["shape_circularity"] <= 0.8),
+    ({"qc_soft_cells": True, "qc_focus_min": 0.4}, lambda c: c["qc_edge_focus"] >= 0.4),
     ({"size_class_1_label": "Small", "size_class_1_max": 180, "size_class_2_label": "Large", "size_class_2_min": 181,
       "population": "Large"}, lambda c: c["area_px"] >= 181),
     ({"size_class_1_label": "Small", "size_class_1_max": 180, "size_class_2_label": "Large", "size_class_2_min": 181,
@@ -93,15 +94,19 @@ def test_the_cells_at_the_border_can_be_counted_for_one_request(ctx, plate):
 
 
 @pytest.mark.parametrize(("quality", "says"), [
-    ({"qc_nope": 1}, "qc_nope"),
+    ({"qc_nope": 1}, "Unknown setting of Quality filters 'qc_nope'."),
     ({"qc_enabled": "yes"}, "qc_enabled takes true or false, not 'yes'."),
     ({"qc_enabled": True}, "qc_enabled would leave nothing out: no bound is set."),
-    ({"qc_min_area": 150}, "qc_min_area"),
-    ({"qc_min_area": "wide", "qc_enabled": True}, "qc_min_area"),
+    ({"qc_min_area": 150}, "Turn on the QC debris gate to edit its bounds."),
+    ({"qc_min_area": "wide", "qc_enabled": True}, "qc_min_area takes a number above 0, or null for no bound, not 'wide'."),
+    ({"qc_min_area": -3, "qc_enabled": True}, "qc_min_area takes a number above 0, or null for no bound, not -3."),
+    ({"qc_min_area": True, "qc_enabled": True}, "qc_min_area takes a number above 0, or null for no bound, not True."),
+    ({"qc_focus_min": 0.4}, "qc_focus_min is used only while out-of-focus cells are left out."),
+    ({"qc_flagged_fields": True}, "This dataset was analysed before field quality was recorded"),
     ({"qc_enabled": True, "qc_max_region_area": 90}, "qc_max_region_area would leave nothing out: this dataset's tables have no "),
-    ({"nanowell_focus": True}, "nanowell_focus"),
-    ({"nanowell_focus_percent": 50}, "nanowell_focus_percent"),
-    ({"population": "Large"}, "population"),
+    ({"nanowell_focus": True}, "This dataset is not a nanowell run"),
+    ({"nanowell_focus_percent": 50}, "This dataset is not a nanowell run"),
+    ({"population": "Large"}, "No size classes are set."),
     ({"size_class_1_label": "Small", "size_class_1_max": 180, "size_class_2_label": "Large", "size_class_2_min": 181},
      "Size classes leave every cell in, so they change nothing here until population names one."),
     ({"size_class_1_label": "Small", "size_class_1_max": 180, "size_class_2_label": "Large", "size_class_2_min": 150},
@@ -111,6 +116,26 @@ def test_a_filter_that_cannot_work_is_refused(ctx, plate, quality, says):
     said = refusal(ctx, quality)
     assert says in said, said
     assert values(ask(ctx, {})) == pytest.approx(by_hand(plate))
+
+
+def test_the_nanowell_focus_rule_and_a_bound_of_nothing(ctx):
+    """Through the rules themselves: the figure of a nanowell run is not needed to see what is kept."""
+    from review.features.agent import _quality_page as Q
+
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "nanowell": {}}
+    ctx.state.qc.params = None
+    with pytest.raises(Refused, match="used only while out-of-focus nanowells are left out"):
+        Q.put(ctx, {"nanowell_focus": False, "nanowell_focus_percent": 60}, to_keep=True)
+    assert ctx.state.qc.params.exclude_soft_nanowells is False
+    rows = Q.put(ctx, {"nanowell_focus": True, "nanowell_focus_percent": 60}, to_keep=True)
+    assert [(r["rule"], r["value"]) for r in rows] == [("nanowell_focus", True), ("nanowell_focus_percent", 60)]
+    params = ctx.state.qc.params
+    assert params.exclude_soft_nanowells is True and params.nanowell_focus_fraction == pytest.approx(0.6)
+    Q.put(ctx, {"qc_enabled": True, "qc_min_area": 90, "qc_max_area": 0}, to_keep=True)
+    assert (ctx.state.qc.params.min_area, ctx.state.qc.params.max_area) == (90, None)
+    # Kept with the dataset, two classes with no population are its own to have.
+    Q.put(ctx, {"size_class_1_label": "S", "size_class_1_max": 180, "size_class_2_label": "L", "size_class_2_min": 181}, to_keep=True)
+    assert ctx.state.qc.params.size_classes.labels == ("S", "L") and ctx.state.qc.params.population is None
 
 
 def test_a_border_filter_without_the_column_is_refused(ctx, plate):

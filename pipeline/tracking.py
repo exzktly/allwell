@@ -44,7 +44,6 @@ import os
 import sys
 import tempfile
 import traceback
-import warnings
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -2111,22 +2110,18 @@ def _field_graph(nx, rows: pd.DataFrame, *, index_of: Mapping[str, int], base: i
     """The field's cells as a ``networkx.DiGraph``: a node per cell, an edge from each cell's predecessor to it.
 
     A node's id is ``node_id(timepoint_index, nucleus_id, base)``; its attributes are ``t`` (the timepoint index),
-    ``y`` and ``x`` (the **corrected** row and column in pixels), ``nucleus_id``, ``fov`` and ``timepoint``. A volume field's
-    rows carry ``z_index`` (:data:`pipeline.track_tables.LINK_OPTIONAL_COLUMNS`), and each node then has ``z`` too: the cell's
-    Z centroid in original plane indices, as the link table stores it. A 2-D field's nodes have no ``z``.
+    ``y`` and ``x`` (the **corrected** row and column in pixels), ``nucleus_id``, ``fov`` and ``timepoint``.
     """
     graph = nx.DiGraph()
     columns = ("timepoint", "nucleus_id", "corrected_row_px", "corrected_col_px", "prev_timepoint", "prev_nucleus_id")
     cells = list(zip(*(rows[c].tolist() for c in columns)))
-    z_values = rows["z_index"].tolist() if "z_index" in rows.columns else None
-    for position, (token, nucleus, row, col, _, _) in enumerate(cells):
+    for token, nucleus, row, col, _, _ in cells:
         if str(token) not in index_of:
             raise tt.TrackFormatError(f"field {fov!r} has a cell at timepoint {str(token)!r}, which the well lacks")
         t = index_of[str(token)]
-        position_z = {} if z_values is None else {"z": float(z_values[position])}
         graph.add_node(
             tt.node_id(t, int(nucleus), base),
-            t=t, **position_z, y=float(row), x=float(col), nucleus_id=int(nucleus), fov=str(fov), timepoint=str(token),
+            t=t, y=float(row), x=float(col), nucleus_id=int(nucleus), fov=str(fov), timepoint=str(token),
         )
     for token, nucleus, _, _, prev_token, prev_nucleus in cells:
         if pd.isna(prev_nucleus):
@@ -2145,51 +2140,19 @@ def _field_graph(nx, rows: pd.DataFrame, *, index_of: Mapping[str, int], base: i
     return graph
 
 
-def _write_geff(
-    graph, store_path: Path, *, extra: dict, volume: bool = False,
-    um_per_px: float | None = None, um_per_plane_index: float | None = None,
-) -> None:
+def _write_geff(graph, store_path: Path, *, extra: dict) -> None:
     """Write *graph* as a GEFF store (zarr format 2) at *store_path*, with *extra* in the store's metadata.
 
     The one place ``geff`` is imported. ``geff.write`` accepts no ``extra`` keyword, so the metadata is read back
     and written again with it.
-
-    A 2-D field has the axes ``t, y, x`` (units none, ``pixel``, ``pixel``). A *volume* field has ``t, z, y, x``
-    (units none, ``plane``, ``pixel``, ``pixel``), and its nodes carry ``z`` (:func:`_field_graph`). **The stored values stay
-    in pixels and original plane indices; the micrometre scales go into the axis metadata.** When the installed ``geff``'s
-    ``write`` has ``axis_scales`` and ``scaled_units``, a known *um_per_plane_index* is the ``z`` axis's scale and a known
-    *um_per_px* is ``y``'s and ``x``'s, each with the scaled unit ``micrometer`` (an unknown one is left unset), so a
-    reader multiplies the stored value by the scale to get micrometres. When it has none, the units stay ``plane`` and
-    ``pixel`` and the scales that are known (only those) go in the store's extra metadata as ``allwell_um_per_px`` and
-    ``allwell_um_per_plane_index``. When neither scale is known, neither axis scales nor extra keys are written. The installed version is read from the signature, not assumed: ``geff`` arrives
-    as a dependency of Trackastra and is not pinned here.
     """
-    import inspect
-
     import geff
 
-    if not volume:
-        axes = {"axis_names": ["t", "y", "x"], "axis_types": ["time", "space", "space"], "axis_units": [None, "pixel", "pixel"]}
-    else:
-        axes = {
-            "axis_names": ["t", "z", "y", "x"], "axis_types": ["time", "space", "space", "space"],
-            "axis_units": [None, "plane", "pixel", "pixel"],
-        }
-        known = {key: value for key, value in (("allwell_um_per_px", um_per_px), ("allwell_um_per_plane_index", um_per_plane_index))
-                 if value is not None}
-        if not known:
-            pass  # neither scale is known: nothing is written for them, neither axis scales nor extra keys
-        elif {"axis_scales", "scaled_units"} <= set(inspect.signature(geff.write).parameters):
-            scales = [None, um_per_plane_index, um_per_px, um_per_px]
-            axes["axis_scales"] = scales
-            axes["scaled_units"] = [None if v is None else "micrometer" for v in scales]
-        else:
-            extra = {**extra, **known}
-    with warnings.catch_warnings():
-        # ``plane`` is deliberate: the stored z is an original plane index, unscaled; geff warns that it is not an
-        # OME-Zarr unit, once per field, which is noise in the run log.
-        warnings.filterwarnings("ignore", message=r"Spatial unit plane not in valid OME-Zarr units", category=UserWarning)
-        geff.write(graph, store_path, zarr_format=2, **axes)
+    geff.write(
+        graph, store_path,
+        axis_names=["t", "y", "x"], axis_types=["time", "space", "space"], axis_units=[None, "pixel", "pixel"],
+        zarr_format=2,
+    )
     _, metadata = geff.read(store_path)
     metadata.model_copy(update={"extra": extra}).write(store_path)
 
@@ -2207,8 +2170,7 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
     For each field whose status is ``tracked`` and that has rows in *links* (the link table with its derived
     columns), in ascending string order, under the folder ``<fov>/`` (``_/`` for the empty token):
     ``tracks.geff/…``, ``man_track.txt`` (:func:`ctc_rows`) and ``timepoints.txt`` (the well's tokens, one per line).
-    No mask is copied (so a volume run has no ZYX mask stack to write: the export is the graph, the track table and the
-    timepoints). A volume field's GEFF has the axes ``t, z, y, x`` (:func:`_write_geff`). The archive is published atomically (:func:`util.zip_write.atomic_zip`); a failure leaves
+    No mask is copied. The archive is published atomically (:func:`util.zip_write.atomic_zip`); a failure leaves
     nothing at *path* but what was there before. When no field has rows to write, :class:`util.zip_write.ZipWriteError`
     is raised and nothing is published (a direct caller, such as a later re-export, must expect it). ``networkx`` and
     ``geff`` are imported only here.
@@ -2220,8 +2182,6 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
     base = int(record["parameters"]["node_id_base"])
     fovs = links["fov"].astype("string")
     tracked = sorted(str(fov) for fov, entry in record["fields"].items() if entry["status"] == "tracked")
-    volume_run = (record["provenance"].get("z") or {}).get("handling") == "volume"
-    parameters = record["parameters"]
     with atomic_zip(path) as archive:
         for fov in tracked:
             rows = links[(fovs == fov).to_numpy()]
@@ -2229,18 +2189,12 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
                 continue
             folder = fov or _EMPTY_FIELD_FOLDER
             graph = _field_graph(nx, rows, index_of=index_of, base=base, fov=fov)
-            volume = volume_run and "z_index" in rows.columns
             extra = {"allwell": {"node_id_base": base, "timepoints": list(timepoints), "well": well, "fov": fov}}
             # Beside the archive and named as its staging files are, so that a step that is killed here leaves
             # something `pipeline.tracking_launch.remove_well_files` removes with the well's other staging files.
             with tempfile.TemporaryDirectory(prefix=f"__aw_tmp_{Path(path).name}.geff-", dir=Path(path).parent) as scratch:
                 store = Path(scratch) / "tracks.geff"
-                axes = (
-                    {"volume": True, "um_per_px": parameters.get("um_per_px"),
-                     "um_per_plane_index": parameters.get("um_per_plane_index")}
-                    if volume else {}
-                )
-                _write_geff(graph, store, extra=extra, **axes)  # a 2-D field's call is the one it always was
+                _write_geff(graph, store, extra=extra)
                 for member in sorted(p for p in store.rglob("*") if p.is_file()):
                     name = f"{folder}/tracks.geff/{member.relative_to(store).as_posix()}"
                     _add_member(archive, name, member.read_bytes())

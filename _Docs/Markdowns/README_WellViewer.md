@@ -8707,12 +8707,7 @@ the well, and a well whose tracking files did not all arrive is not counted as d
 - `<WELL>_tracks.csv.gz` — one row per track: where it starts and ends and how it moved.
 - `<WELL>_exchange.zip` — the tracks in two standard exchange formats, for other software: for each field, a GEFF store
   (`tracks.geff`), a Cell Tracking Challenge track table (`man_track.txt`) and the well's timepoint list
-  (`timepoints.txt`). It holds no masks. In a whole-volume run a field's GEFF store has the axes `t, z, y, x` and each cell
-  carries its Z position (`z`, in original plane numbers counted from 0); the stored values stay in pixels and planes, and
-  the micrometre scales (the pixel size and the distance between two original planes, when the acquisition record states
-  them) are written as the axes' scales, or, if the GEFF library installed in the tracking environment has no axis
-  scales, in the store's extra metadata as `allwell_um_per_px` and `allwell_um_per_plane_index`. A 2-D run's archive
-  has the axes `t, y, x`. A scale the record does not state is not written at all.
+  (`timepoints.txt`). It holds no masks.
 - `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
   interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
   not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.

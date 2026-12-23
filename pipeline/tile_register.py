@@ -1065,15 +1065,13 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     ys = cy - half + (np.arange(n) + 0.5) * pixel_size_um
     gx, gy = np.meshgrid(xs, ys)
     disk = np.hypot(gx - cx, gy - cy) <= diameter_um / 2
+    total = np.zeros((planes, n, n))
     weight = np.zeros((n, n))
     counts = {}
     covered_any = np.zeros((n, n), dtype=bool)
-    # The sampling geometry is the crop's, so it is made once per tile; a tile's pixels are read one plane at a time
-    # below, so a stack's float64 copy is one plane of it and never the whole of it.
-    sampled = []
     for name in sorted(tiles):
         image, left, top = tiles[name]
-        stack = np.asarray(image).reshape(planes, *np.shape(image)[-2:])
+        stack = np.asarray(image, dtype=np.float64).reshape(planes, *np.shape(image)[-2:])
         height, width = stack.shape[1:]
         u = (gx - left) / pixel_size_um - 0.5
         v = (gy - top) / pixel_size_um - 0.5
@@ -1082,17 +1080,14 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
             continue
         ramp = np.minimum.reduce([u + 1, width - u, v + 1, height - v])
         w = np.where(inside, np.maximum(ramp, 1e-3), 0.0)
-        sampled.append((stack, u, v, w))
+        for k in range(planes):
+            total[k] += ndimage.map_coordinates(stack[k], [v, u], order=1, mode="nearest") * w
         weight += w
         covered_any |= inside
         counts[name] = int((inside & disk).sum())
     crop = np.full((planes, n, n), np.nan, dtype=np.float32)
     ok = weight > 0
-    for k in range(planes):
-        total = np.zeros((n, n))
-        for stack, u, v, w in sampled:
-            total += ndimage.map_coordinates(np.asarray(stack[k], dtype=np.float64), [v, u], order=1, mode="nearest") * w
-        crop[k][ok] = (total[ok] / weight[ok]).astype(np.float32)
+    crop[:, ok] = (total[:, ok] / weight[ok]).astype(np.float32)
     if depth is None:
         crop = crop[0]
     disk_total = int(disk.sum())

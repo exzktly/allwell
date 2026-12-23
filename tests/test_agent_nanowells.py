@@ -352,10 +352,7 @@ def test_a_build_without_the_page_offers_no_nanowell_tool(monkeypatch):
 
     real = registry.build_feature_registry
     assert {"draw_nanowells", "test_nanowells"} <= set(allwell_agent.available_methods())
-    without = type(real())()
-    for feature in real()._by_name.values():
-        if feature.name != "Nanowells":
-            without.register(feature)
+    without = type(real())(feature for feature in real()._by_name.values() if feature.name != "Nanowells")
     monkeypatch.setattr(registry, "build_feature_registry", lambda: without)
     assert not {"draw_nanowells", "test_nanowells"} & set(allwell_agent.available_methods())
     assert "no Nanowells page" in refused(_design, 4, [3])

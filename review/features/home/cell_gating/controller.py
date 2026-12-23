@@ -576,13 +576,15 @@ def _load_threshold_edits(ctx, bank: CutoffBank) -> None:
     Only the channels a bank has an edit for are seeded — the count banks exist for the channels carrying their column, a
     3-D spot cutoff only in a whole-volume dataset — so a stored cutoff for a channel without one simply has no widget to
     seed; the slice stays the source of truth either way.
+
+    Every edit is written, a channel the slice holds no value for with the value it starts at. The edits outlive a
+    dataset, and committing any one of them reads all of them back (:func:`_cell_gating_sync_gate_state`): one left as it
+    was would put the previous dataset's cutoff into this one, and then into its file.
     """
-    edits = getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}
-    if not edits:
-        return
-    for channel, value in getattr(ctx.state.cell_gating, bank.values_attr).items():
-        if channel in edits:
-            edits[channel].setText(str(value))
+    values = getattr(ctx.state.cell_gating, bank.values_attr)
+    for channel, edit in (getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}).items():
+        value = values.get(channel)
+        edit.setText(str(bank.default(channel, seg_channel_token_of(ctx)) if value is None else value))
 
 
 def cell_gating_load_threshold_frac_on(ctx) -> None:
@@ -612,11 +614,9 @@ def cell_gating_apply_persisted_state(ctx) -> None:
     never touches widgets itself, keeping it ``ctx``-native (this is the feature
     seam it delegates the mirror to).
     """
-    fluor_edits = ctx.runtime.cell_gating.fluor_gate_edits or {}
-    for channel, value in ctx.state.cell_gating.fluor_gates.items():
-        edit = fluor_edits.get(channel)
-        if edit is not None:
-            edit.setText(str(value))
+    # Every edit, a channel with no gate included, for the reason in ``_load_threshold_edits``.
+    for channel, edit in (ctx.runtime.cell_gating.fluor_gate_edits or {}).items():
+        edit.setText(str(ctx.state.cell_gating.fluor_gates.get(channel, 0.0)))
     for bank in CUTOFF_BANKS:
         _load_threshold_edits(ctx, bank)
     for attr, flag in (
@@ -628,6 +628,10 @@ def cell_gating_apply_persisted_state(ctx) -> None:
             blocked = cb.blockSignals(True)
             try:
                 cb.setChecked(flag)
+                if not flag and cb.isChecked() and cb.group() is not None:
+                    # One of an exclusive pair is switched off only by choosing the other.
+                    for other in cb.group().buttons():
+                        other.setChecked(other is not cb)
             finally:
                 cb.blockSignals(blocked)
     _cell_gating_refresh_gate_filter(ctx)

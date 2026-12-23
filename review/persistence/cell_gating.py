@@ -142,6 +142,10 @@ def load_from_pipeline_info(ctx) -> bool:
     block = read_gating_params(state.dataset.data_dir)
     _note_sidecar_block(ctx, block)
     if not block:
+        # A tab built for an earlier dataset still shows that one's cutoffs, and a commit reads every field back.
+        runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
+        if runtime is not None and runtime.fluor_gate_edits is not None:
+            _mirror_gating_to_widgets(ctx)
         return False
     return apply_gating_block(ctx, block)
 

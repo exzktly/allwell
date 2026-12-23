@@ -342,8 +342,6 @@ def _caption(plate, panel: _Panel, *, several: bool) -> list[str]:
 
 def _values(plate, panel: _Panel) -> list[str]:
     """The nanowell's other measurements, as the page writes them under a crop. The line above holds its count or state."""
-    if not _known(panel.row.get("n")):
-        return []
     return crop_metric_lines(panel.row, match_channel(panel.channel, plate.data.channels) if panel.channel else None, plate.sizes)[1:]
 
 

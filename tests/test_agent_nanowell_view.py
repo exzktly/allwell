@@ -187,6 +187,9 @@ def test_the_extremes_are_the_pages_own(qtbot, ctx, page, monkeypatch):
     (wargs, want) = drawn[-1]
     assert [r.site for r in args[1].largest] == [r.site for r in wargs[1].largest]
     assert [r.value for r in args[1].smallest] == [r.value for r in wargs[1].smallest]
+    # The page's note counts those out of focus over both wells on it, and the answer over the one well it shows.
+    (mine, blurred), (pages, blurred_there) = (one.pop("note").split(" Out of focus, left out: ") for one in (kw, want))
+    assert mine == pages and blurred.startswith("1 nanowell-timepoint ") and blurred_there.startswith("2 nanowell-timepoints ")
     assert {k: v for k, v in kw.items() if isinstance(v, (bool, int, str, list, tuple))} == {
         k: v for k, v in want.items() if isinstance(v, (bool, int, str, list, tuple))}
     assert [(r["q"], r["r"], r["value"]) for r in got["largest"]] == [(*NINE, 1.5)]
@@ -278,6 +281,7 @@ def test_the_rows_are_the_pages_own_and_come_in_pages(qtbot, ctx, page, monkeypa
     (wargs, want) = drawn[-1]
     assert [(title, [r.site for r in rows]) for title, rows in args[2]] == [(title, [r.site for r in rows]) for title, rows in wargs[2]]
     assert {k: v for k, v in kw.items() if isinstance(v, (bool, str))} == {k: v for k, v in want.items() if isinstance(v, (bool, str))}
+    assert all(args[3][r.site][tp].image is not None for _title, rows in args[2] for r in rows for tp in ("0h", "24h")), "every column"
     assert [r["value"] for r in got["shown"]] == [9.0, 9.0, 8.0, 8.0] and got["not_a_real_array"] is None
     assert got["range"] == {"low": 8.0, "high": 9.0} and got["nanowells_in_range"] == 4
 
@@ -313,6 +317,41 @@ def test_the_gallery_takes_the_range_as_it_is_given(ctx):
 ])
 def test_what_the_gallery_cannot_be_is_refused(ctx, asked, words):
     assert words in refused(view, ctx, "gallery", **asked)
+
+
+def test_a_closer_look_waits_for_the_tiles_at_full_resolution(ctx, monkeypatch):
+    """The app draws a coarse copy of a tile first and reads the full one when the view needs it; an answer is drawn once."""
+    from review.features.nanowell import full_montage_compute as fmc
+
+    asked = {"center_on": {"q": 1, "r": 0}, "settings": {"array_image": "tiles"}, "window_low": 0, "window_high": 3000}
+    want = picture(view(ctx, "array", **asked))             # these tiles are too small to have a coarse copy
+    monkeypatch.setattr(fmc, "MIN_LEVEL_SIDE", 8)
+    assert np.array_equal(picture(view(ctx, "array", **asked)), want)
+
+
+def test_a_plane_a_person_left_on_the_page_is_named_and_not_used(ctx):
+    from review.domain.z_view import ZView
+
+    page_state(ctx).z_view = ZView("plane", 1)
+    assert "The plane or projection chosen on the page's Z bar" in crops(ctx, NINE)["drawn"]["saved_page_settings_not_applied"]
+
+
+def test_an_array_whose_images_are_gone_is_refused(qtbot, plate, tmp_path):
+    import shutil
+
+    copy = shutil.copytree(plate, tmp_path / "copy")
+    ctx = opened(qtbot, copy)
+    for image in [*(copy / "in").glob("*"), *(copy / "out").rglob("*montage*")]:
+        image.unlink()
+    for archive in (copy / "out" / "nanowells").glob("*.zip"):
+        archive.unlink()
+    for source in ("montage", "tiles"):
+        assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": source})
+    assert view(ctx, "array", settings={"array_image": "off"})["drawn"]["window"] is None
+
+
+def test_the_phase_image_is_named_in_any_case(ctx):
+    assert crops(ctx, NINE, channel="PHASE")["drawn"]["image_of"] == "phase"
 
 
 def test_a_picture_of_too_many_crops_is_refused(ctx, monkeypatch):
@@ -354,12 +393,23 @@ def test_crops_take_the_saved_display_range_when_asked(ctx):
 
 
 # ── more on a crop ───────────────────────────────────────────────────────────
-def test_several_channels_are_a_row_each_on_a_window_each(ctx):
+def test_several_channels_are_a_row_each_on_a_window_each(ctx, monkeypatch):
+    from review.features.nanowell import _agent_crop
+
     got = crops(ctx, NINE, EIGHT, more_channels=["GFP"])["drawn"]
     assert got["image_of"] == ["phase", "GFP"]
     assert [(w["image_of"], w["high"] > 5000) for w in got["window"]] == [("phase", False), ("GFP", True)]
     said = [[(p["image_of"], p["panel"]["row"], p["panel"]["column"]) for p in n["timepoints"]] for n in got["nanowells"]]
     assert {c for one in said for c, _r, _col in one} == {"phase", "GFP"} and len({(r, c) for one in said for _i, r, c in one}) == 4
+    # Over two timepoints a new channel is a new row, also of the same nanowell.
+    over_time = crops(ctx, NINE, more_channels=["GFP"], timepoints_h=[0, 24])["drawn"]["nanowells"][0]["timepoints"]
+    assert {(p["image_of"], p["panel"]["row"]) for p in over_time} == {("phase", 1), ("GFP", 2)}
+    lines, real = [], _agent_crop._caption
+    monkeypatch.setattr(_agent_crop, "_caption", lambda *a, **kw: lines.append(real(*a, **kw)) or lines[-1])
+    crops(ctx, NINE, more_channels=["GFP"])
+    assert [one[0] for one in lines] == ["A01 · nanowell 0,0 · phase", "A01 · nanowell 0,0 · GFP"]
+    monkeypatch.setattr(_agent_crop, "MAX_PANELS", 3)
+    assert "That is 4 panels and a picture holds 3" in refused(crops, ctx, NINE, EIGHT, more_channels=["GFP"])
     assert "named more than once: GFP" in refused(crops, ctx, NINE, channel="GFP", more_channels=["gfp"])
     assert "each with its own" in refused(crops, ctx, NINE, more_channels=["GFP"], window_low=1, window_high=2)
 
@@ -406,6 +456,14 @@ def test_size_classes_color_the_cells_by_the_datasets_rule(ctx):
     assert has(got["second"], colors["Large"]) and not has(got["second"], colors["Small"])
     assert has(got["neither"], colors["counted, in neither size class"]) and not has(got["neither"], colors["Small"])
     assert not has(crops(ctx, NINE), colors["Small"]), "not asked for"
+    # The third nanowell is out of focus, so its cells are not counted, whatever class they would be in.
+    ctx.state.qc.params = QCParams(size_classes=SizeClassRule.of(("Small", None, 60), ("Large", 61, None)))
+    blurred = crops(ctx, (2, 0), size_classes=True)
+    held = blurred["drawn"]["nanowells"][0]["timepoints"][0]["picture"]["cells_in_the_picture"]
+    assert held["by_size_class"] == {"Small": 0, "Large": 0, "neither": 0} and held["excluded"] > 0
+    assert has(blurred, colors["excluded"]) and not has(blurred, colors["Small"])
+    ctx.state.qc.params = QCParams(size_classes=SizeClassRule.of(("Small", None, 60), ("Large", 61, None), unit="µm²"))
+    assert "in another unit than its cells' areas" in refused(crops, ctx, NINE, size_classes=True)
 
 
 def has(got: dict, color: str) -> bool:

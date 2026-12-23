@@ -127,7 +127,7 @@ def _array_window(plate, image) -> dict | None:
 def _of_the_tiles_only(plate, params: NanowellView) -> None:
     """Refuse what only the raw tiles have, when the array is drawn on something else."""
     layers = plate.asked.layers
-    if layers.image == "tiles" and not layers.lattice():
+    if layers.image == "tiles":             # never under lattice positions, which the page draws with no image
         return
     has = "phase only and is drawn as the run saved it" if layers.image == "montage" and not layers.lattice() else "not drawn"
     given = {"image_channel": bool(plate.asked.image_channel), "plane": params.plane is not None,

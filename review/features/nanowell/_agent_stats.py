@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import base64
 import io
-import math
 from dataclasses import replace
 
 from agent.protocol import NanowellTest, Refused, jsonable, need
@@ -128,7 +127,6 @@ def _comparison(c) -> dict:
         return {**out, "not_computed": c.undefined}
     out |= {"statistic": c.stat_name, "value": c.stat, "p": c.p, "p_adjusted": c.p_adj if c.adjusted else None}
     if c.effect is not None and c.effect.ok:
-        low, high = (v if v is not None and math.isfinite(v) else None for v in (c.effect.lo, c.effect.hi))
-        out |= {"hedges_g": c.effect.g, "difference_of_means": c.effect.diff, "difference_low": low, "difference_high": high,
+        out |= {"hedges_g": c.effect.g, "difference_of_means": c.effect.diff, "difference_low": c.effect.lo, "difference_high": c.effect.hi,
                 "interval_percent": c.effect.level}
     return out

@@ -241,6 +241,13 @@ def test_an_overall_test_and_its_effect_sizes_are_stated(ctx):
     assert got["report"][0].startswith("t-test (Welch") and "compares the conditions behind the groups" in got["values_are"]
 
 
+def test_an_overall_test_that_cannot_be_run_says_so(ctx):
+    """One well to a group leaves the groups no spread to compare."""
+    lone = [{"name": "Drug", "wells": ["B01", "B03"]}, {"name": "Two", "wells": ["A03"]}, {"name": "More", "wells": ["A02"]}]
+    got = answer(ctx, "test_nanowells", groups=lone, metric="n", timepoint_h=24, test="welch", compare="groups")["drawn"]
+    assert list(got["omnibus"]) == ["not_run"] and got["omnibus"]["not_run"]
+
+
 def other_test(ctx, **asked):
     return answer(ctx, "test_nanowells", **{"groups": GROUPS, "metric": "n", "timepoint_h": 24, **asked})["drawn"]
 
@@ -296,6 +303,7 @@ def test_another_test_than_the_one_asked_for_is_refused(ctx, monkeypatch, wrong)
     ({"excluded_wells": ["H12"]}, {}, "Unknown choice of excluded_wells 'H12'"),
     ({"layer_cells": True}, {}, 'a setting of nanowell_view with view "array"'),
     ({"popout_layout": "hex"}, {}, 'nanowell_view with view "gallery"'),
+    ({"moving_kind": True, "moving": 4}, {"timepoint_h": 10}, "needs an odd number of timepoints"),
     ({"goto": "nanowell 2,0"}, {}, "nanowell_image shows nanowells by their addresses"),
     ({"decor_colour_by": "Dose"}, {}, "this dataset has no sample variables"),
 ])
@@ -335,8 +343,17 @@ def test_a_page_left_over_from_another_dataset_changes_no_number(ctx):
     assert all(word in named for word in ("Moving average over 5 timepoints, centered", "Fixed cohort", "Baseline", "Exclude well: A01"))
 
 
-def test_a_centered_window_that_cannot_be_even_says_what_the_page_would_make_of_it(ctx):
-    assert "3" in refused(figure, ctx, {"moving_kind": True, "moving": 4}, timepoint_h=10)
+def test_the_exceedance_test_refuses_a_fixed_cohort_as_the_page_does_not_use_it(ctx):
+    from review.features.nanowell import _rare_controller as rc
+
+    assert f"cohort (Fixed cohort) cannot be set on this test: {rc.NOT_APPLIED}" in refused(rare, ctx, {"cohort": True})
+
+
+def test_what_a_fold_change_is_measured_from_is_said(ctx):
+    said = lambda *a, **kw: draw(ctx, *a, metric="count_fc", **kw)["rules"]["first_timepoint"]["is"]  # noqa: E731
+    assert said({"baseline": "First measurable"}) == "each nanowell's own first timepoint at which it was measured"
+    assert said(first_timepoint_h=3) == "the first timepoint asked for"
+    assert "differs between these wells" in said()
 
 
 # ── appearance ───────────────────────────────────────────────────────────────
@@ -418,8 +435,8 @@ def test_a_saved_subset_narrows_what_the_request_keeps(ctx):
 @pytest.mark.parametrize("kind, has, has_not", [
     ("Nanowells", {"moving", "cohort", "dist_smooth", "excluded_wells"}, {"layer_cells", "popout_layout", "crop_cells"}),
     ("Nanowell test", {"moving", "cohort", "excluded_wells"}, {"dist_smooth", "layer_cells"}),
-    ("Nanowell array", {"layer_cells", "array_image"}, {"moving", "excluded_wells", "popout_layout"}),
-    ("Nanowell extremes", {"extremes_n", "crop_cells"}, {"moving", "layer_cells"}),
+    ("Nanowell array", {"layer_cells", "array_image"}, {"moving", "excluded_wells", "popout_layout", "cohort", "baseline_moving"}),
+    ("Nanowell extremes", {"extremes_n", "crop_cells"}, {"moving", "layer_cells", "cohort", "baseline_moving"}),
     ("Nanowell gallery", {"popout_layout", "popout_colour", "moving", "crop_cells"}, {"layer_cells", "extremes_n"}),
 ])
 def test_each_picture_lists_its_own_settings(ctx, kind, has, has_not):
@@ -440,6 +457,7 @@ def test_what_the_page_has_saved_is_not_listed_as_what_a_request_starts_from(ctx
     page_state(ctx).moving = 5
     (row,) = [r for r in answer(ctx, "list_settings", kind="Nanowells", group="Smoothing")["settings"] if r["name"] == "moving"]
     assert row["value"] == row["default"] != 5
-    (row,) = [r for r in answer(ctx, "list_settings", kind="Nanowells", group="Smoothing", settings={"moving": 3})["settings"]
-              if r["name"] == "moving"]
+    got = answer(ctx, "list_settings", kind="Nanowells", group="Smoothing", settings={"moving": 3})
+    (row,) = [r for r in got["settings"] if r["name"] == "moving"]
+    assert [(r["name"], r["value"]) for r in got["settings_in_force"]] == [("moving", 3)]
     assert row["value"] == 3

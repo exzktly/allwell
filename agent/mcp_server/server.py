@@ -749,8 +749,8 @@ def sample_question(plan: dict) -> str:
         lines.append(f"What it makes: {len(makes['wells'])} well(s), {makes['fields']} field(s), channel(s) {_some(makes['channels'])}, "
                      f"{makes['timepoints']} timepoint(s), {makes['z_planes']} Z plane(s), about {_size(disk['dataset_bytes'])}")
     if plan["unpacks_beside_it"]:
-        lines.append("While it works, the images it takes from the file are in a new folder beside the dataset's, which it removes at "
-                     "the end")
+        lines.append("While it works, the images it takes from the file are in a new folder beside the dataset's. It removes that at "
+                     "the end, and any such folder there that an earlier one was killed over")
     if plan["terms"]:
         lines.append(" ".join(plan["terms"].split("\n")))
     if plan["credit"]:

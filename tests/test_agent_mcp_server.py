@@ -1159,7 +1159,8 @@ def test_the_form_of_a_sample_names_the_download_the_folders_and_the_terms():
         "What is sent: a plain request for that file, with nothing about you or your data in it.",
         'The dataset is made in: "/data/cho".',
         "What it makes: 1 well(s), 2 field(s), channel(s) nuc, 10 timepoint(s), 5 Z plane(s), about 9.5 MB.",
-        "While it works, the images it takes from the file are in a new folder beside the dataset's, which it removes at the end.",
+        "While it works, the images it takes from the file are in a new folder beside the dataset's. It removes that at the end, "
+        "and any such folder there that an earlier one was killed over.",
         "Free for research. Cite the paper.", "Images by the lab.", "", "None of your own files is read or changed."]
     part = server.sample_question(_sample("/data/cho", here=40_000_000))
     assert "Download: 58 MB from" in part and "Another 40 MB of it is on this computer already." in part

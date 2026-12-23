@@ -237,16 +237,17 @@ class Worker:
         if not path.is_dir():
             raise Refused(f"{path} is not a folder.")
         from review.data.dataset_layout import resolve
-        from util.zip_append import refuse_if_pending
 
-        from agent.unfinished import refuse_unfinished_copy
+        from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 
         refuse_unfinished_copy(path)
         refuse_unfinished_copy(path.parent)     # the folder of results can be given in place of the dataset's
         layout = resolve(path)
         # The load would undo an addition a crash left half done, which rewrites the person's image archives.
         for folder in {layout.in_dir, path / "in"} - {None}:
-            refuse_if_pending(folder, _refuse)
+            pending = unfinished_addition(folder)
+            if pending:
+                raise Refused(pending)
         self._load(path, layout.out_dir)
         self.is_open = True
         return self.ask("agent.describe", params)
@@ -281,10 +282,6 @@ class Worker:
     def shutdown(self, _params) -> dict:
         self.stopping = True
         return {}
-
-
-def _refuse(message: str) -> None:
-    raise Refused(message)
 
 
 def _validate_dataset(_worker: Worker, params) -> dict:
@@ -440,6 +437,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_conversion": _start_conversion,
     "plan_concatenate": _plan_dataset_change,
     "plan_subset": _plan_dataset_change,
+    "plan_undo_addition": _plan_dataset_change,
     "plan_merge_plates": _plan_dataset_change,
     "plan_repair": _plan_dataset_change,
     "start_dataset_change": _start_dataset_change,

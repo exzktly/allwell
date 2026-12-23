@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from agent import jobs
 from agent.protocol import Refused
 from pipeline.file_lock import exclusive_file_lock
-from services.job_lanes import WATCH, conflicts
+from services.job_lanes import LOCAL, WATCH, conflicts
 from util.json_write import write_json_atomic
 
 if TYPE_CHECKING:
@@ -124,6 +124,11 @@ def waits_for(job_id: str) -> str | None:
     return None
 
 
+def would_wait_for(reads: set[str], writes: set[str]) -> str | None:
+    """A job that one on this computer with these folders would have to wait for if it were begun now, or ``None``."""
+    return next((q.called for q in _live() if q.lane == LOCAL or conflicts((reads, writes), q.folders)), None)
+
+
 def wait(job_id: str, job: Job) -> None:
     """Return when it is this job's turn, having taken it. Raises when it was stopped first, or never can begin."""
     from agent.job_process import Stopped
@@ -221,3 +226,11 @@ def persons_queue() -> dict:
         told.append({"title": job.label or KIND_LABEL.get(job.kind, job.kind), "kind": KIND_LABEL.get(job.kind, job.kind),
                      "state": job.state, "message": job.message, "reads": sorted(reads), "writes": sorted(writes)})
     return {"jobs": told, "note": PERSONS_QUEUE if told else "The person's own Job Queue is empty."}
+
+
+def persons_job_at(reads: set[str], writes: set[str]) -> str | None:
+    """A job of the person's own queue that is running, by what a window last saved, and uses these folders."""
+    from services.job_queue import JobState
+
+    return next((job["title"] for job in persons_queue()["jobs"] if job["state"] == JobState.RUNNING
+                 and conflicts((reads, writes), (set(job["reads"]), set(job["writes"])))), None)

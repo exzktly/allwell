@@ -343,3 +343,90 @@ def test_subset_to_the_wells_that_were_only_missing_says_missing(tmp_path, in_pl
     assert read_gap_record(out) == {"A02": 1}
     assert read_gap_unreadable(out) == {}          # A01's count went with A01
     assert _header(out) == "Some images were missing from the source and were skipped."
+
+
+# ── one name twice in one archive ───────────────────────────────────────────
+
+def _corrected(src, well="A01", tp="0h"):
+    """The archive a corrected image was added to under the same name: every reader gives the later one."""
+    name = _name(well, tp, "f0", "GFP")
+    with pytest.warns(UserWarning, match="Duplicate name"), zipfile.ZipFile(src / "in" / f"{well}.zip", "a") as archive:
+        archive.writestr(name, b"corrected")
+    return name
+
+
+@pytest.mark.parametrize("filt", [{"timepoint_labels": frozenset({"0h"})}, {"channels": frozenset({"GFP"})}])
+def test_in_place_never_deletes_the_later_of_two_files_with_one_name(tmp_path, filt):
+    """The rewrite kept the first of them, so the edit deleted an image that was to stay, and the one a reader sees."""
+    src = _raw(tmp_path / "src")
+    name = _corrected(src)
+    before = {p.name: p.read_bytes() for p in (src / "in").iterdir()}
+    with pytest.raises(SubsetError, match=f"A01.zip holds two different files called '{name}'.*Nothing was changed"):
+        build_subset_plan(src, src, SubsetFilter(**filt), in_place=True)
+    assert {p.name: p.read_bytes() for p in (src / "in").iterdir()} == before
+
+
+def test_in_place_leaves_a_well_it_does_not_rewrite_as_it_is_whatever_its_names(tmp_path):
+    src = _raw(tmp_path / "src")
+    name = _corrected(src)
+    _run(src, src, SubsetFilter(wells=frozenset({"A01"})), in_place=True)
+    with zipfile.ZipFile(src / "in" / "A01.zip") as archive:
+        assert archive.read(name) == b"corrected"
+    # What goes may be there twice, and so may the same image.
+    src = _raw(tmp_path / "again")
+    gone = _corrected(src, tp="48h")
+    with pytest.warns(UserWarning), zipfile.ZipFile(src / "in" / "A02.zip", "a") as archive:
+        archive.writestr(_name("A02", "0h", "f0", "GFP"), b"A02f0GFP0h")
+    _run(src, src, SubsetFilter(timepoint_labels=frozenset({"0h", "24h"})), in_place=True)
+    assert gone not in _members(src, "A01") and len(_members(src, "A02")) == 8
+
+
+def test_in_place_refuses_an_archive_it_cannot_read_before_it_changes_any(tmp_path):
+    src = _raw(tmp_path / "src", record=False)
+    schema = {"schema": "experiment:channel:well:fov:timepoint", "separator": "_"}
+    (src / "in" / "B01.zip").write_bytes(b"not a zip")
+    before = {p.name: p.read_bytes() for p in (src / "in").iterdir()}
+    with pytest.raises(SubsetError, match="B01"):
+        build_subset_plan(src, src, SubsetFilter(timepoint_labels=frozenset({"0h"})), in_place=True, **schema)
+    assert {p.name: p.read_bytes() for p in (src / "in").iterdir()} == before
+
+
+# ── who is at an edit in place ──────────────────────────────────────────────
+
+def test_an_edit_another_process_is_at_is_not_finished_beside_it(tmp_path):
+    import os
+    import socket
+
+    from datasets.subset.subset_compute import this_process
+    from util.process_identity import process_started
+
+    src, filt = _raw(tmp_path / "src"), SubsetFilter(timepoint_labels=frozenset({"0h"}))
+    marker = {"schema": "", "separator": "_", "filter": filt.as_json()}
+    alive = {"pid": os.getppid(), "started": process_started(os.getppid()), "host": socket.gethostname()}
+
+    def ask(process):
+        (src / IN_PLACE_MARKER).write_text(json.dumps({**marker, "schema": "experiment:channel:well:fov:timepoint", "process": process}))
+        return build_subset_plan(src, src, filt, in_place=True)
+
+    with pytest.raises(SubsetError, match=f"editing this dataset in place now, in another process \\({os.getppid()}\\)"):
+        ask(alive)
+    for gone in (None, this_process(), {**alive, "started": "linux:1"}, {**alive, "host": "another"}):
+        assert ask(gone).in_place_resume
+
+
+def test_an_edit_that_is_given_up_can_be_finished_while_its_process_lives_on(tmp_path):
+    src, filt = _raw(tmp_path / "src"), SubsetFilter(timepoint_labels=frozenset({"0h"}))
+    plan = build_subset_plan(src, src, filt, in_place=True)
+    looked = iter([False, True, True, True])
+    with pytest.raises(SubsetError, match="Cancelled"):
+        execute_plan(plan, is_cancelled=lambda: next(looked))
+    marker = json.loads((src / IN_PLACE_MARKER).read_text())
+    assert "process" not in marker and marker["filter"] == filt.as_json()
+
+
+def test_what_a_killed_edit_was_writing_is_swept_when_it_is_finished(tmp_path):
+    src, filt = _raw(tmp_path / "src"), SubsetFilter(timepoint_labels=frozenset({"0h"}))
+    left = src / "in" / f"__aw_tmp_.A01.zip{STAGING_SUFFIX}.pid12"
+    left.write_bytes(b"half")
+    _run(src, src, filt, in_place=True)
+    assert not left.exists() and len(_members(src, "A01")) == 4

@@ -349,22 +349,8 @@ def test_a_well_left_without_an_image_is_said_before_and_after(tmp_path):
     assert "a copy of the whole dataset" in _cut(source, tmp_path / "x")["warnings"][0]
 
 
-@pytest.mark.parametrize("ask", [
-    lambda one, two: P.PlanConcatenate(one, two, gap="2h", in_place=True),
-    lambda one, two: P.PlanConcatenate(one, two, one + "/new", gap="2h", in_place=True),
-    lambda one, two: P.PlanSubset(one, wells=["A01"], in_place=True)])
-def test_the_modes_that_change_raw_archives_are_refused_by_name(tmp_path, ask):
-    one, two = _raw(tmp_path / "d1"), _raw(tmp_path / "d2")
-    before = _bytes(tmp_path / "d1")
-    with pytest.raises(P.Refused, match="in place is for the person, in All-Well itself.*own raw archives"):
-        A.plan(ask(str(one), str(two)))
-    assert _bytes(tmp_path / "d1") == before
-    for plan in (_join(one, two, tmp_path / "new", gap="2h"), _cut(one, tmp_path / "new")):
-        assert "for the person" in plan["not_offered"][0]
-
-
 def test_a_destination_must_be_given(tmp_path):
-    with pytest.raises(P.Refused, match="Give a destination"):
+    with pytest.raises(P.Refused, match="Give a destination.*Or set in_place, which changes this dataset's own raw archives"):
         A.plan(P.PlanSubset(str(_raw(tmp_path / "d"))))
 
 
@@ -375,7 +361,7 @@ def test_an_unfinished_addition_is_not_undone_for_an_agent(tmp_path):
     assert zip_append.pending_journals(one / "in")
     before = _bytes(one)
     for first, second in ((one, two), (two, one)):
-        with pytest.raises(P.Refused, match="unfinished in-place addition"):
+        with pytest.raises(P.Refused, match="unfinished in-place addition.*plan_undo_addition works out undoing it"):
             _join(first, second, tmp_path / "new", gap="2h")
     with pytest.raises(P.Refused, match="unfinished in-place addition"):
         _cut(one, tmp_path / "new")
@@ -494,7 +480,7 @@ def test_a_folder_that_was_not_finished_is_no_source(tmp_path, marker):
 def test_the_markers_are_the_tools_own():
     assert set(COPIES) == {concatenate_compute.IN_PROGRESS_MARKER, subset_compute.IN_PROGRESS_MARKER,
                            merge_plates_compute.IN_PROGRESS_MARKER}
-    assert {c.MARKER for t, c in A.CHANGES.items() if t != "repair"} <= set(COPIES)
+    assert {c.MARKER for t, c in A.CHANGES.items() if t not in ("repair", "undo_addition")} <= set(COPIES)
 
 
 # ── starting ────────────────────────────────────────────────────────────────

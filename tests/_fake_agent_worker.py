@@ -127,13 +127,15 @@ def main() -> None:
         if request.method == "start_conversion" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_plan.json").read_text(encoding="utf-8"))
             result["source"]["path"], result["destination"]["path"] = request.params.source, request.params.destination
-        if request.method in ("plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair") or (
+        if request.method in ("plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair", "plan_undo_addition") or (
                 request.method == "start_dataset_change" and not request.params.approved):
-            # A plan's id is a folder it writes in, or "repair", so that a test can place it.
+            # A plan's id is a folder it writes in, or one of the other plans by its name, so that a test can place it.
             wanted = request.params
             plans = json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))
             planned = getattr(wanted, "plan_id", "")
-            result = plans["repair" if planned == "repair" or request.method == "plan_repair" else "copy"]
+            named = {"plan_repair": "repair", "plan_undo_addition": "undo"}.get(request.method) or (
+                {"plan_subset": "cut", "plan_concatenate": "add"}[request.method] if getattr(wanted, "in_place", False) else planned)
+            result = plans.get(named, plans["copy"])
             reads = [getattr(wanted, name, None) for name in ("dataset1", "dataset2", "source", "path")]
             writes = getattr(wanted, "destination", None) or (planned if "/" in planned else None)
             if (Path(planned) / "plan").is_file():      # what is different now, as for a run

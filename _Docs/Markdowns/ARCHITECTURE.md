@@ -1943,7 +1943,8 @@ allwell/
 │   ├── agent_conversion.py     ← the converters planned and started by an AI agent (§6c): which one a
 │   │                              source is for; each tool's half is its own agent_conversion.py
 │   ├── agent_change.py         ← Concatenate, Subset, Merge plates and Repair planned and started by an AI
-│   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py
+│   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py, and
+│   │                              <tool>/agent_in_place.py where it changes raw archives
 │   ├── tab.py                  ← the pane itself — DatasetsTab, and the _FEATURES roster
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
@@ -1956,7 +1957,8 @@ allwell/
 │   │                              watched_source (which file a converter handed a watched
 │   │                              folder reads), agent_conversion and agent_change (what
 │   │                              every conversion, and every other work on datasets, that
-│   │                              an AI agent asks for has in common)
+│   │                              an AI agent asks for has in common), agent_in_place (the same
+│   │                              for its three ways of changing raw archives)
 │   ├── concatenate/            ← Concatenate datasets (compute/apply/in_place/worker/view/controller/dashboard)
 │   ├── merge_plates/           ← Merge two plates into one, remapping wells
 │   ├── subset/                 ← Subset / Split a dataset by well, FOV or timepoint (and, for an
@@ -24747,6 +24749,13 @@ check exactly as the planner does, shows the recorded choice with the wells, tim
 Edit in place locked, relabels the run **Finish the interrupted edit**, and offers no queueing; `SubsetController._launch`
 then builds the filter from the marker (`SubsetFilter.from_json`, which refuses anything that is not exactly what
 `as_json` wrote). A marker that cannot be read is shown and offers no run, since what it was keeping is unknown.
+The marker also names the process that is at the edit (`subset_compute.this_process`: pid, start time, computer), and the
+planner refuses to finish an edit that a live process on this computer is still doing; a process that gives an edit up takes its
+name out. What a killed process was still writing (`__aw_tmp_*.subset-staging.pid*`) is removed with the staged archives when
+the edit is finished. **Two members of one name** are refused before the marker is written
+(`_refuse_ambiguous_archives`): `zipfile` gives every reader the later of them and `copy_container_members` keeps the first, so
+the rewrite would delete the image that is in use. Only an archive that is rewritten and members that stay count, and two
+members with the same bytes are one image. An archive that cannot be read is refused there too.
 Rebuilding the filter from the pickers could not work — the partly cut archives no longer match the record the
 pickers would otherwise be read from — and could not be safe, since any other filter deletes images that edit meant
 to keep; the planner's equality check against the marker refuses one regardless
@@ -27890,9 +27899,9 @@ dataset. Each tool's half (`concatenate/agent_concatenate.py`, `subset/agent_sub
   otherwise it is a question, although the page starts from dataset 1's usual interval. Where dataset 2's wells go on a
   merged plate is a question when both plates use a well of the same name, with every place that is free. What Subset is
   told to keep and the source does not hold is refused by name, since the planner alone would keep the rest.
-- **Raw archives are never written.** In-place Concatenate and in-place Subset are refused by name: the first writes into
-  dataset 1's archives and the second deletes from them. The page's worker undoes an unfinished in-place addition before it
-  plans, which rewrites archives as well, so for an agent such a source is refused instead. A destination that is a source,
+- **Raw archives are written only in place, by a request that says so** (next section). The page's worker undoes an unfinished
+  in-place addition before it plans, which rewrites archives, so for an agent such a source is refused and
+  `plan_undo_addition` is named. A destination that is a source,
   lies in one or holds one is refused, links resolved (`keep_apart`), and folders that a source's linked archives really lie
   in count as the source.
 - **A copy that does not reach its end** is cleared: the tool's own marker, written first and removed last, says that what is
@@ -27906,6 +27915,46 @@ dataset. Each tool's half (`concatenate/agent_concatenate.py`, `subset/agent_sub
   once it has begun.
 - **Allowed folders.** An id says nothing of where, so each answer has `folders`, the real place of everything read and
   written, and the server checks them on the plan and again before the person is asked.
+
+### Changing raw archives in place (`datasets/core/agent_in_place.py`)
+
+An agent changes raw image files in three ways only: `plan_subset` with `in_place` deletes what is not kept, `plan_concatenate`
+with `in_place` adds dataset 2's images to dataset 1's archives, and `plan_undo_addition` puts back what an addition that was
+cut short had changed. `datasets.agent_change.IN_PLACE` has the class for each, and `InPlace` what they share. All of it is
+the pages' own code: `subset/apply_raw.py`, `concatenate/in_place.py` and `util/zip_append.py`, whose order of writing is what
+protects the only copy of the images. They keep the plan, id and `start_dataset_change` of the section above, and add:
+
+- **One approval for one change.** The form (`server.in_place_question`) begins with `asks`, the sentence that says what is
+  at stake, then `told`, every name under `deletes`, the notes, and `last`. A plan in place takes no `after_jobs`,
+  promises nothing (`makes` is empty), so nothing can be planned to follow it, and recipes and watches refuse such a step
+  (`app_jobs.refuse_in_place`).
+- **It never waits in the queue.** `before_starting` refuses while any other job of an agent on this computer has not ended, or
+  one elsewhere touches the dataset (`turns.would_wait_for`). It is asked before the form is shown, at the start, and in the
+  job. The job works the plan out again from every file as its last act before the first byte is written.
+- **Nobody else is at the dataset:** no All-Well window of this user on this computer has it open, no analysis runs in its
+  `out`, and no running job of the person's queue reads or writes it (`turns.persons_job_at`). What cannot be seen, a window
+  of another user or computer, is said on the form.
+- **The archives are the dataset's own.** One that is a link is refused. One with a second name on the disk is refused for an
+  addition, which writes into the file; Subset puts a new file in its place, so there the other name keeps the old one.
+  A linked `in` counts as the folder it leads to, in `folders`.
+- **An interrupted edit** is finished by `plan_subset` with `in_place` and nothing chosen, which takes the filter and the schema
+  from the marker. Any other filter is the planner's to refuse.
+- **An undo** is only the ordinary one. The page's second questions (undo although the writer may be alive, keep the
+  archives as they are) are the person's. When the addition had been committed before the process ended, only its notes are
+  taken away.
+
+What is there after the job's process is killed:
+
+| Killed | On the disk | The way on |
+|---|---|---|
+| Subset, before the first archive is swapped | the marker, and every image | finish the edit |
+| Subset, later | the marker; some wells hold only what is kept, the rest everything | finish the edit |
+| Concatenate, before its commit | journals; archives with part of the addition, one of them perhaps unreadable until it is undone | `plan_undo_addition`, which gives the old bytes back |
+| Concatenate, after its commit | every added image, checked; perhaps leftover journals, the touched wells' old track files and no provenance line | `plan_undo_addition` removes journals; planning the addition again says that it is there |
+| The undo | the journals of what is not put back yet | `plan_undo_addition` again |
+
+`tests/test_agent_in_place.py` kills the job's own process at each of these points (`tests/_in_place_job.py`) and compares every
+image's bytes.
 
 ### Running the analysis (`analyze/agent_run.py`)
 
@@ -28001,7 +28050,8 @@ run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. It holds what is the same for every format, with CZI files;
 `test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_change.py` has the work
-on datasets, each tool once through the real worker and a real job, with the sources compared byte for byte.
+on datasets, each tool once through the real worker and a real job, with the sources compared byte for byte, and
+`test_agent_in_place.py` what changes raw archives, with the job's process killed at each point.
 `test_agent_turns.py` has whose turn it is, with processes that do nothing else; `test_agent_chains.py` a chain of four jobs from CZI
 files, saved as a recipe, run on other files and then by a watch, all through the real worker and pipeline; and
 `test_agent_recipes.py` what recipes and watches refuse. `test_agent_mcp_server.py` (the tools

@@ -7,8 +7,8 @@ page's planner and executor without the page. Here is what none of them may diff
 **What a plan stands for** is a record with the request itself in it, so a start names only the plan's id: the request is
 worked out again from what was kept, against the disk as it is then, and once more by the job before it writes.
 
-**Raw images are never written.** A copy goes into a folder of its own, which may not lie in a source nor hold one
-(:func:`keep_apart`), and what the pages can do to raw archives in place is refused by name (:data:`IN_PLACE`).
+**A copy never writes raw images.** It goes into a folder of its own, which may not lie in a source nor hold one
+(:func:`keep_apart`). What changes raw archives in place is no :class:`Copy` but ``core/agent_in_place.py``.
 
 **A copy that ends early leaves nothing that looks like a dataset.** The tools leave what they had copied, for a rerun to
 clear; half a raw plate is then a folder of whole archives, which any reader takes for a small plate. So the job clears it
@@ -34,7 +34,7 @@ from typing import Any, ClassVar
 from agent import jobs, links, open_windows, plans
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import Refused
-from agent.unfinished import refuse_unfinished_source
+from agent.unfinished import refuse_unfinished_source, unfinished_addition
 from datasets.core.agent_conversion import can_be_made, plain
 from datasets.core import stand_in
 from datasets.core.containers import clear_destination
@@ -45,7 +45,6 @@ from datasets.core.dataset_paths import (
     dataset_wells,
     in_containers,
     named_in_problem,
-    refuse_unfinished_append,
     z_summary,
 )
 from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError, dataset_pixel_size_um, read_record, scales_differ
@@ -56,9 +55,6 @@ from util.well_token import canonical_well_label
 #: The folders of ``out`` whose files the tools carry. The rest of its folders are caches and logs.
 _CARRIED_FOLDERS = ("nanowells", "tracks")
 _CARRIED_FILES = (".csv", ".zip", ".json")
-
-IN_PLACE = ("{tool} in place is for the person, in All-Well itself: it {does}, and an agent never changes raw image files. "
-            "Give a destination, to make a new dataset and leave the images as they are.")
 
 
 def paths_of(root: Path) -> DatasetPaths:
@@ -259,7 +255,6 @@ class Copy(Change):
 
     ERRORS: ClassVar[tuple[type[Exception], ...]]
     MARKER: ClassVar[str]
-    IN_PLACE_DOES: ClassVar[str] = ""
     IF_IT_STOPS = ("The source datasets are as they were. Unless the result says otherwise, what had been copied was cleared "
                    "away. A process that was killed clears nothing: then the destination holds part of a copy, and it is not "
                    "a dataset. Either way, plan it again with the same datasets and destination and start it: it begins from "
@@ -336,13 +331,9 @@ class Copy(Change):
 
     def work_out(self, *, running: bool) -> None:
         request = self.request
-        if getattr(request, "in_place", False) and request.after_jobs:
-            raise Refused(f"{self.NAME} in place cannot wait for a job: it changes raw image files, and what it would change is "
-                          "not there to be seen and approved yet. Wait until the job has ended (job_status), and ask then.")
-        if getattr(request, "in_place", False):
-            raise Refused(IN_PLACE.format(tool=self.NAME, does=self.IN_PLACE_DOES))
         if request.destination is None:
-            raise Refused("Give a destination: the folder of the new dataset.")
+            raise Refused("Give a destination: the folder of the new dataset."
+                          + (" Or set in_place, which changes this dataset's own raw archives." if hasattr(request, "in_place") else ""))
         self.dest = self.writes = plans.absolute(request.destination, "destination")
         self._follow_the_jobs()
         for root in self.waiting:
@@ -355,7 +346,9 @@ class Copy(Change):
             if not root.is_dir():
                 raise Refused(f"{root} is not a folder.")
             refuse_unfinished_source(root)
-            refuse_unfinished_append(root / "in", label=root.name, error_cls=Refused)
+            pending = unfinished_addition(root / "in")
+            if pending:
+                raise Refused(pending)
             self.refuse_if_written(root)
         keep_apart(self.dest, self.reads)
         problem = named_in_problem(self.dest)

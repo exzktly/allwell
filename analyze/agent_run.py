@@ -35,7 +35,7 @@ from pathlib import Path
 from agent import app_jobs, jobs, links, open_windows, plans
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, RunSettings, StartRun, need, read_params
-from agent.unfinished import refuse_unfinished_copy
+from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
 from analyze.agent_run_settings import GRID, SAID, Dataset, Settled, by_origin, settle
 from analyze.nanowell_hook import nanowell_modules
@@ -56,7 +56,6 @@ from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError
 from util.channel_roles import quantified_channel_tokens
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.well_token import canonical_well_label
-from util.zip_append import pending_refusal
 
 #: What the agent calls a run that goes to no connection.
 HERE = "this computer"
@@ -244,7 +243,7 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         input_dir, output_dir = resolve_input_output(folder)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
-    pending = pending_refusal(input_dir)
+    pending = unfinished_addition(input_dir)
     if pending:
         raise Refused(pending)
     try:

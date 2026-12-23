@@ -1,4 +1,5 @@
-"""The Datasets tools that work on datasets, asked for by an AI agent: Concatenate, Subset, Merge plates, and Repair.
+"""The Datasets tools that work on datasets, asked for by an AI agent: Concatenate, Subset, Merge plates, and Repair. The
+first two can also change a dataset in place, and what an addition in place left half done can be undone.
 
 Each has a plan request of its own, because they share no settings: one request for all would have a dozen fields of which
 most are wrong for any one tool. They share one start, which takes the plan's id and nothing else. The id stands for the
@@ -17,27 +18,33 @@ from agent.protocol import (
     PlanMergePlates,
     PlanRepair,
     PlanSubset,
+    PlanUndoAddition,
     Refused,
     StartDatasetChange,
     read_params,
 )
 from datasets.concatenate.agent_concatenate import Concatenate
+from datasets.concatenate.agent_in_place import ConcatenateInPlace, UndoAddition
 from datasets.core.agent_change import Change
 from datasets.merge_plates.agent_merge import MergePlates
+from datasets.subset.agent_in_place import SubsetInPlace
 from datasets.subset.agent_subset import Subset
 from datasets.validate.agent_repair import Repair
 
-CHANGES: dict[str, type[Change]] = {c.TOOL: c for c in (Concatenate, Subset, MergePlates, Repair)}
+CHANGES: dict[str, type[Change]] = {c.TOOL: c for c in (Concatenate, Subset, MergePlates, Repair, UndoAddition)}
+#: The same tool where it changes the dataset itself.
+IN_PLACE: dict[str, type[Change]] = {c.TOOL: c for c in (ConcatenateInPlace, SubsetInPlace)}
+AnyPlan = PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair | PlanUndoAddition
 _WORK = "dataset change"
 
 
 def _work_out(tool: str, request: Any, *, running: bool = False) -> Change:
-    worked = CHANGES[tool](request)
+    worked = (IN_PLACE if getattr(request, "in_place", False) else CHANGES)[tool](request)
     worked.work_out(running=running)
     return worked
 
 
-def plan_with_promise(request: PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair) -> tuple[dict, dict | None]:
+def plan_with_promise(request: AnyPlan) -> tuple[dict, dict | None]:
     """What *request* would do, and what the dataset will hold for a step that follows. Nothing is written but the note of
     what this plan's id stands for."""
     (tool,) = (name for name, c in CHANGES.items() if METHODS[c.PLAN_METHOD] is type(request))
@@ -49,7 +56,7 @@ def plan_with_promise(request: PlanConcatenate | PlanSubset | PlanMergePlates | 
     return answer, worked.promise()
 
 
-def plan(request: PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair) -> dict:
+def plan(request: AnyPlan) -> dict:
     """What *request* would do."""
     return plan_with_promise(request)[0]
 

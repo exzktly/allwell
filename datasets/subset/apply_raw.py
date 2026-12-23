@@ -48,6 +48,7 @@ from datasets.subset.subset_compute import (
     SubsetPlan,
     in_containers,
     member_matches,
+    read_in_place_marker,
     this_process,
     timepoint_kept,
 )
@@ -229,6 +230,30 @@ def execute_raw_plan(
     workers: int = 0,
 ) -> str:
     """Carry out a raw *plan* (``plan.raw``); see the module docstring. Returns a summary line."""
+    try:
+        return _execute(plan, emit, cancelled, report, report_fraction, workers)
+    except BaseException:
+        if plan.in_place:
+            _no_longer_at_it(plan.dest.root)
+        raise
+
+
+def _no_longer_at_it(root: Path) -> None:
+    """Take this process out of the marker of an edit it gave up, which another one may then finish while this one lives on."""
+    with swallow(f"noting that the edit of {root} was given up"):
+        marker = read_in_place_marker(root)
+        if marker and marker.pop("process", None):
+            write_json_atomic(root / IN_PLACE_MARKER, marker)
+
+
+def _execute(
+    plan: SubsetPlan,
+    emit: Callable[[str], None],
+    cancelled: Callable[[], bool],
+    report: Callable[[str, str], None],
+    report_fraction: Callable[[str, int, int], None],
+    workers: int,
+) -> str:
     record = None
     try:
         record = read_record(plan.src.root)

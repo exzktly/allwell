@@ -197,6 +197,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "plan_merge_plates": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
                               "destination": str(tmp_path / "data" / "new"), "dataset2_first_well": "E05", "after_jobs": []},
         "plan_repair": {"path": str(tmp_path / "data" / "plate")},
+        "plan_undo_addition": {"path": str(tmp_path / "data" / "plate")},
         "start_dataset_change": {"plan_id": "9f3c"},
         "list_run_targets": {},
         "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
@@ -755,11 +756,14 @@ def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_p
 
 # ── work on datasets, and the person's approval of it ───────────────────────
 
+UNSEEN = "Note: A window of another user or on another computer that has this dataset open cannot be seen from here."
+
+
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-@pytest.mark.parametrize("kind", ["copy", "repair"])
+@pytest.mark.parametrize("kind", ["copy", "repair", "cut", "add", "undo"])
 def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
     seen = []
-    plan_id = "repair" if kind == "repair" else str(tmp_path / "data" / "new")
+    plan_id = str(tmp_path / "data" / "new") if kind == "copy" else kind
 
     async def scenario(client):
         result = await client.call_tool("start_dataset_change", {"plan_id": plan_id})
@@ -785,7 +789,22 @@ def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
         "Repair: Drops 1 saved inclusion or exclusion(s) of cells that were made on an earlier segmentation. All-Well no longer "
         "applies them. This cannot be undone.", "  WRITES OVER: out/cell_overrides.json",
         "Repair: Removes 1 unfinished file(s) that a killed process left in out: __aw_tmp_A01_out.zip.pid1.",
-        "  WRITES OVER: out/__aw_tmp_A01_out.zip.pid1", "", "The raw images are not changed."]}[kind]
+        "  WRITES OVER: out/__aw_tmp_A01_out.zip.pid1", "", "The raw images are not changed."], "cut": [
+        "An AI agent asks to DELETE raw images from a dataset for good. No copy of them is kept, and nothing can bring them back.",
+        "", "Dataset: /data/p1 (3 well(s), 3 timepoint(s), 36 image(s))",
+        "WILL BE DELETED FOR GOOD: 28 of 36 image(s), about 3.4 GB", "WILL BE DELETED FOR GOOD, whole wells (1): C03",
+        "WILL BE DELETED FOR GOOD, timepoints (2): 6h, 9h?Written: never", UNSEEN, "",
+        "What stays: 8 image(s), in wells A01, B02. If the work is stopped part-way, some wells are cut and others are not, and "
+        "this same edit has to be finished."], "add": [
+        "An AI agent asks to ADD images to a dataset's own raw archives. The images that are in them stay.", "",
+        "Dataset 1, which is changed: /data/p1 (3 well(s), 3 timepoint(s), 36 image(s))",
+        "ADDED: 24 image(s), about 1.2 GB, at 30h, 33h", UNSEEN, "",
+        "Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as "
+        "they were. Once it has finished there is no undo."], "undo": [
+        "An AI agent asks to undo an addition to a dataset's own raw archives that was cut short.", "", "Dataset: /data/p1",
+        "Archives put back as they were before it (1): A01.zip, 12 file(s)",
+        "WILL BE DELETED FOR GOOD, archives the addition had begun to make (1): D04.zip", UNSEEN, "",
+        "Every image the dataset held before the addition stays. The dataset the images were added from is not touched."]}[kind]
     assert [p.message.splitlines() for p in seen] == [lines]
     assert list(seen[0].requested_schema["properties"]) == ["agree"]
     starts = _starts(tmp_path, "start_dataset_change")
@@ -825,6 +844,8 @@ def test_work_on_datasets_stays_inside_the_allowed_folders(tmp_path):
                 # Seen only in the answer, which is then withheld.
                 ("plan_merge_plates", {"dataset1": ok, "dataset2": linked, "destination": new}),
                 ("plan_subset", {"source": linked, "destination": new}), ("plan_repair", {"path": linked}),
+                ("plan_subset", {"source": linked, "in_place": True}), ("plan_undo_addition", {"path": linked}),
+                ("plan_concatenate", {"dataset1": linked, "dataset2": ok, "in_place": True}),
                 ("start_dataset_change", {"plan_id": out}), ("start_dataset_change", {"plan_id": linked})]:
             result = await client.call_tool(tool, arguments)
             assert result.is_error and "is outside the folders" in words(result), (tool, arguments, words(result))

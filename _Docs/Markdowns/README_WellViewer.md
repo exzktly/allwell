@@ -12658,7 +12658,9 @@ Analyze has run on it. The page then shows three more things:
   pressing it finishes exactly that edit and nothing else. Until then Subset
   refuses to copy from the half-edited folder. Edit in place is not
   offered for an analysed dataset, whose results would go on describing the
-  images removed.
+  images removed. An archive that holds two different images under one name is
+  refused before anything is changed, since only one of them would be kept:
+  take the wrong one out of the archive first.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has
@@ -13613,11 +13615,20 @@ standard way of giving an assistant such as Claude a tool on your computer.
    Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
    again.
 
-**Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
-and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
+**Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
+be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Whether Claude Desktop shows them for an extension is not documented, and people have
 reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**Your raw images are changed only by two requests, and each is asked about by itself.** *Edit in place* of Subset / Split
+deletes the images you do not keep from the dataset, for good and with no copy: its form says so first, and names every well,
+timepoint, field, channel and Z plane that goes. *Add dataset 2 to dataset 1 in place* of Concatenate adds images to dataset 1's
+archives and leaves those that are there. Read these two forms before you accept them. Close the dataset in All-Well first;
+nothing starts while it is open there, while it is being analysed, or while another of Claude's jobs has not ended. If an
+addition is cut short by a crash, Claude can ask you to undo it, which gives the archives back as they were. If an edit is cut
+short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a recipe
+or of a watched folder.
 
 **If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
 `mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of

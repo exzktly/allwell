@@ -4,8 +4,8 @@ The page fills in the gap between the two datasets and the person can correct it
 taken here too, and said. Dataset 1's usual interval is only a guess, so an agent is asked for the gap instead: a wrong one
 puts every later timepoint at a wrong time with nothing else amiss.
 
-Not offered, and refused by name: adding dataset 2 to dataset 1's own archives, and undoing such an addition that did not
-finish, which the page's worker does by itself before it plans. Both rewrite raw archives.
+Adding dataset 2 to dataset 1's own archives, and undoing such an addition that did not finish, which the page's worker does
+by itself before it plans, are ``agent_in_place.py``: both rewrite raw archives, and each is approved by itself.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from datasets.concatenate.concatenate_compute import (
     KIND_ANALYSED,
     KIND_ANALYSED_RAW,
     ConcatError,
+    MergePlan,
     build_merge_plan,
     default_gap,
     format_gap,
@@ -40,7 +41,6 @@ _FROM = {GAP_ENTERED: "as given", GAP_RECORDED: "as the two acquisition records 
 class Concatenate(Copy):
     TOOL, NAME, PLAN_METHOD = "concatenate", "Concatenate", "plan_concatenate"
     ERRORS, MARKER = (ConcatError, DatasetPathsError), IN_PROGRESS_MARKER
-    IN_PLACE_DOES = "adds dataset 2's images to dataset 1's own raw archives"
 
     def __init__(self, request: PlanConcatenate) -> None:
         super().__init__(request)
@@ -54,7 +54,7 @@ class Concatenate(Copy):
                         Source("dataset 2", second, info2, kind == KIND_ANALYSED)]
         self.differ = differences(*self.sources, "wells", "channels")
         # Planned with any gap first, so that what cannot be joined at all is refused before the person is asked about it.
-        plan = build_merge_plan(first, second, self.dest, gap_hours=1.0 if gap is None else gap)
+        plan = self._ask_the_planner(1.0 if gap is None else gap)
         if gap is None:
             default = default_gap(ds1, ds2, info1, info2)
             if default.source != GAP_RECORDED:
@@ -63,8 +63,11 @@ class Concatenate(Copy):
                     f"How long after dataset 1's last timepoint ({format_gap(plan.ds1_last_hours)}) was dataset 2's first "
                     f"image taken? The files do not say.{usual} Give it like 24h, 90m or 1d 6h.")))
                 return
-            plan = build_merge_plan(first, second, self.dest)
+            plan = self._ask_the_planner(None)
         self.plan = plan
+
+    def _ask_the_planner(self, gap_hours: float | None) -> MergePlan:
+        return build_merge_plan(*map(self.at, self.reads), self.dest, gap_hours=gap_hours)
 
     def _new_labels(self) -> list[str]:
         return [remap_timepoint_label(t, self.plan.offset_hours, self.plan.tp_format) for t in self.sources[1].timepoints]
@@ -99,16 +102,14 @@ class Concatenate(Copy):
                         "whole new dataset.")
         if not plan.raw and (plan.merged_info.get("cell_gating") or plan.merged_info.get("sample_definitions")):
             said.append("Dataset 1's gates and sample definitions apply to dataset 2's cells too.")
-        tracked = sorted({w for s in self.sources for w in wells_with_track_files(s.root / "out")})
-        if tracked:
-            said.append(f"{listed(tracked)}: {TRACKS_NOT_CARRIED}")
+        said += self._tracks()
         if plan.nanowell_link is not None:
             said += plan.nanowell_link.summary()
         return said
 
-    def not_offered(self) -> list[str]:
-        return ["Adding dataset 2 to dataset 1 in place, and undoing such an addition that did not finish: both change raw "
-                "image archives, so they are for the person, on All-Well's Concatenate page."]
+    def _tracks(self) -> list[str]:
+        tracked = sorted({w for s in self.sources for w in wells_with_track_files(s.root / "out")})
+        return [f"{listed(tracked)}: {TRACKS_NOT_CARRIED}"] if tracked else []
 
     def next_step(self) -> str:
         if self.plan.raw:

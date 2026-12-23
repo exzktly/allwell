@@ -320,7 +320,7 @@ class PlanConcatenate:
     """What joining *dataset2* after *dataset1* in time, in a new dataset at *destination*, would do. Writes neither.
 
     *gap* is the time from the last timepoint of the first to the first of the second, as a person writes it ("24h",
-    "1d 6h"). *in_place* is here to be refused by name.
+    "1d 6h"). With *in_place* and no destination, dataset 2's images are added to dataset 1's own raw archives instead.
     """
 
     dataset1: str
@@ -334,7 +334,11 @@ class PlanConcatenate:
 
 @dataclass(frozen=True)
 class PlanSubset:
-    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind."""
+    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind.
+
+    With *in_place* and no destination, what is not kept is deleted from the source's own raw archives instead. With nothing
+    chosen as well, it goes on with such an edit that was interrupted.
+    """
 
     source: str
     destination: str | None = None
@@ -375,8 +379,15 @@ class PlanRepair:
 
 
 @dataclass(frozen=True)
+class PlanUndoAddition:
+    """What undoing an addition in place that did not finish would do to the dataset at *path*."""
+
+    path: str
+
+
+@dataclass(frozen=True)
 class StartDatasetChange:
-    """The ``plan_id`` one of the four requests above answered with, which stands for the whole request.
+    """The ``plan_id`` one of the five requests above answered with, which stands for the whole request.
 
     ``approved`` is what it is in :class:`StartConversion`.
     """
@@ -678,6 +689,7 @@ METHODS: dict[str, type] = {
     "plan_subset": PlanSubset,
     "plan_merge_plates": PlanMergePlates,
     "plan_repair": PlanRepair,
+    "plan_undo_addition": PlanUndoAddition,
     "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
     "plan_run": PlanRun,

@@ -204,5 +204,102 @@
    ]
   },
   "warnings": []
+ },
+ "cut": {
+  "needs_an_answer": [],
+  "in_place": true,
+  "settings": {},
+  "not_offered": [],
+  "folders": {
+   "reads": [],
+   "writes": []
+  },
+  "warnings": [
+   "A window of another user or on another computer that has this dataset open cannot be seen from here."
+  ],
+  "plan_id": "cut",
+  "tool": "subset",
+  "dataset": "/data/p1",
+  "asks": "An AI agent asks to DELETE raw images from a dataset for good. No copy of them is kept, and nothing can bring them back.",
+  "told": [
+   "Dataset: /data/p1 (3 well(s), 3 timepoint(s), 36 image(s))",
+   "WILL BE DELETED FOR GOOD: 28 of 36 image(s), about 3.4 GB"
+  ],
+  "deletes": [
+   {
+    "what": "whole wells",
+    "count": 1,
+    "names": [
+     "C03"
+    ]
+   },
+   {
+    "what": "timepoints",
+    "count": 2,
+    "names": [
+     "6h",
+     "9h\nWritten: never"
+    ]
+   }
+  ],
+  "summary": "deletes 28 of 36 image(s)",
+  "deletes_images": 28,
+  "last": "What stays: 8 image(s), in wells A01, B02. If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished."
+ },
+ "add": {
+  "needs_an_answer": [],
+  "in_place": true,
+  "settings": {},
+  "not_offered": [],
+  "folders": {
+   "reads": [],
+   "writes": []
+  },
+  "warnings": [
+   "A window of another user or on another computer that has this dataset open cannot be seen from here."
+  ],
+  "plan_id": "add",
+  "tool": "concatenate",
+  "dataset": "/data/p1",
+  "asks": "An AI agent asks to ADD images to a dataset's own raw archives. The images that are in them stay.",
+  "told": [
+   "Dataset 1, which is changed: /data/p1 (3 well(s), 3 timepoint(s), 36 image(s))",
+   "ADDED: 24 image(s), about 1.2 GB, at 30h, 33h"
+  ],
+  "deletes": [],
+  "summary": "adds 24 image(s) to 3 well(s)",
+  "last": "Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as they were. Once it has finished there is no undo."
+ },
+ "undo": {
+  "needs_an_answer": [],
+  "in_place": true,
+  "settings": {},
+  "not_offered": [],
+  "folders": {
+   "reads": [],
+   "writes": []
+  },
+  "warnings": [
+   "A window of another user or on another computer that has this dataset open cannot be seen from here."
+  ],
+  "plan_id": "undo",
+  "tool": "undo_addition",
+  "dataset": "/data/p1",
+  "asks": "An AI agent asks to undo an addition to a dataset's own raw archives that was cut short.",
+  "told": [
+   "Dataset: /data/p1",
+   "Archives put back as they were before it (1): A01.zip, 12 file(s)"
+  ],
+  "deletes": [
+   {
+    "what": "archives the addition had begun to make",
+    "count": 1,
+    "names": [
+     "D04.zip"
+    ]
+   }
+  ],
+  "summary": "puts 1 archive(s) back",
+  "last": "Every image the dataset held before the addition stays. The dataset the images were added from is not touched."
  }
 }

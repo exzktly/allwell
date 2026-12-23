@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
@@ -33,6 +33,7 @@ from services.job_kinds import INPUT_TARGETS
 from widgets.rail_nav import RailNav
 from widgets.page_stack import NamedPageStack
 from datasets.concatenate.controller import ConcatenateController
+from datasets.demo_data import card_compute, catalogue
 from datasets.demo_data.controller import DemoDataController
 from datasets.import_loose.controller import ImportLooseController
 from datasets.job_queue.controller import JobQueueController
@@ -86,11 +87,42 @@ def _build_demo_data(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | 
 
     tracking = getattr(tab._analyze_controller, "_local_tracking_problem", None)
     controller = DemoDataController(
-        on_open_in_analyze=tab._open_in_analyze, on_open_in_review=tab._open_in_review,
+        on_open_in_analyze=tab._open_sample_in_analyze, on_open_in_review=tab._open_in_review,
         converters={"loose": convert_to_new_destination, "ome": convert, "ome_params": ConversionParams},
         tracking_problem=tracking if callable(tracking) else None)
     tab._controllers["demo_data"] = controller
+    _offer_sample_datasets(tab, controller)
     return controller.page, controller.shutdown
+
+
+#: The wording of the list behind Analyze's Browse arrow (``_offer_sample_datasets``).
+SAMPLE_MENU = "Sample dataset"
+SAMPLE_MENU_EMPTY = "No sample datasets"
+SAMPLE_MENU_TIP = ("Browse for a folder — or, from the arrow, choose a sample dataset or the output of a job in the "
+                   "Job Queue.")
+SAMPLE_READY = "{title} — ready"
+SAMPLE_NOT_MADE = "{title} — not made yet"
+SAMPLE_NOT_DOWNLOADED = "{title} — not downloaded"
+
+
+def _offer_sample_datasets(tab: "DatasetsTab", controller) -> None:
+    """Put "Sample dataset ▸" behind Analyze's Browse arrow, one entry per catalogue sample (ruling S4). Offered
+    before the Job Queue offers its list, so it is the upper of the two. Duck-typed, like the queue's."""
+    offer = getattr(tab._analyze_controller, "offer_sample_datasets", None)
+    if callable(offer):
+        offer(SAMPLE_MENU, lambda: _sample_entries(controller), tab.open_sample, SAMPLE_MENU_EMPTY,
+              SAMPLE_MENU_TIP)
+
+
+def _sample_entries(controller) -> list[tuple[str, str]]:
+    entries = []
+    for sample in catalogue.CATALOGUE:
+        if controller.state_of(sample.id).state == card_compute.READY:
+            label = SAMPLE_READY
+        else:
+            label = SAMPLE_NOT_DOWNLOADED if sample.archive else SAMPLE_NOT_MADE
+        entries.append((sample.id, label.format(title=sample.title)))
+    return entries
 
 
 def _build_concatenate(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | None]:
@@ -212,6 +244,9 @@ def _build_job_queue(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | 
     return controller.page, controller.shutdown
 
 
+#: The Sample Data page's name in the rail.
+SAMPLE_PAGE = "Sample Data"
+
 #: The wording behind each dataset input's Browse arrow. One place, so the
 #: Datasets pages and Analyze say the same thing.
 QUEUED_OUTPUT_MENU = "Output of a queued job"
@@ -258,8 +293,17 @@ def _fill_from_queue(controller, kind: str, target: str, job_id: str, fill) -> N
     controller.show_links(kind)
 
 
+def _scroll_to(card: QWidget) -> None:
+    """Scroll the area holding *card* so that the card's top is at the top of the view."""
+    area = card.parentWidget()
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    if area is not None:
+        area.verticalScrollBar().setValue(card.mapTo(area.widget(), QPoint(0, 0)).y())
+
+
 _FEATURES: tuple[_Feature, ...] = (
-    _Feature(name="Sample Data", icon="download", build=_build_demo_data, group="Get started"),
+    _Feature(name=SAMPLE_PAGE, icon="download", build=_build_demo_data, group="Get started"),
     _Feature(name="Concatenate Datasets", icon="copy", build=_build_concatenate,
              kind="concatenate", group="Combine"),
     _Feature(name="Merge Plates", icon="layout-grid", build=_build_merge_plates,
@@ -686,6 +730,44 @@ class DatasetsTab(QWidget):
                 Path(dataset_root), pipeline_info or {}, incremental=incremental,
                 force_wells=list(force_wells or []),
                 only_wells=list(only_wells or []), settings_source=settings_source)
+
+    # ── sample datasets (the entry points outside the page, ruling S4) ──────
+    def open_sample(self, sample_id: str) -> None:
+        """A sample picked from Analyze's Browse arrow: a prepared one is handed to Analyze as its card does it;
+        any other opens its card."""
+        controller = self._controllers.get("demo_data")
+        if controller is None:
+            return
+        if controller.state_of(sample_id).state == card_compute.READY:
+            controller.hand_off(sample_id)
+        else:
+            self.show_sample_datasets(sample_id)
+
+    def show_sample_datasets(self, sample_id: str | None = None) -> bool:
+        """Show the Sample Data page, with *sample_id*'s card at the top of the view. ``False`` in a build without
+        it."""
+        controller = self._controllers.get("demo_data")
+        if controller is None:
+            return False
+        if self._on_reveal_datasets is not None:
+            self._on_reveal_datasets()
+        self._show_page(SAMPLE_PAGE)
+        card = controller.page.cards.get(sample_id) if sample_id else None
+        if card is not None:
+            QTimer.singleShot(0, card, lambda: _scroll_to(card))     # after the page has been laid out
+        return True
+
+    def has_sample_datasets(self) -> bool:
+        return "demo_data" in self._controllers
+
+    def _open_sample_in_analyze(self, dataset_root: str, preset: dict | None = None, *,
+                                settings_source: str = "") -> None:
+        """The Sample Data page's hand-off: the same one every tool makes, then Analyze is told which sample filled
+        the form, so it can count the settings changed since and offer them again."""
+        self._open_in_analyze(dataset_root, preset, settings_source=settings_source)
+        show = getattr(self._analyze_controller, "show_sample_strip", None)
+        if preset and callable(show) and self._on_open_in_analyze is not None:
+            show(catalogue.entry(Path(dataset_root).name).title, preset, str(Path(dataset_root)))
 
     def shutdown(self) -> None:
         """Stop any running feature workers (called on app close)."""

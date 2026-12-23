@@ -560,6 +560,9 @@ class AllWellApp(QMainWindow):
             analyze_controller=self._analyze,
         )
         self._review.mountDatasetsPane(self._datasets)
+        if self._datasets.has_sample_datasets():
+            # The dataset menu's "Sample datasets…"; the key is ``app_shell_view.SAMPLE_DATASETS_KEY``.
+            self._review._ctx.widgets.register("_sample_datasets", self._datasets.show_sample_datasets)
         self._install_mode_bar_sync()
         # Noted from launch, so a recipe opening its result in Review can tell whether
         # someone is using the app before it moves the window.

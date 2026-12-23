@@ -47,6 +47,7 @@ from analyze.domain.run_log import RunLogFile
 from analyze.preflight import AnalyzePreflightMixin
 from analyze.progress import AnalyzeProgressMixin
 from analyze.run_spec import AnalyzeRunMixin
+from analyze.sample_strip import AnalyzeSampleStripMixin
 from analyze.suspend import AnalyzeSuspendMixin
 from analyze.log_pane import AnalyzeLogPaneMixin
 from analyze.form import (  # form builders (split out)
@@ -79,7 +80,7 @@ _POLL_MAX_LINES = 500
 class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInputMixin,
                  AnalyzeLogPaneMixin, AnalyzePreflightMixin,
                  AnalyzeProgressMixin, AnalyzeRunMixin, AnalyzeSuspendMixin,
-                 AnalyzeTabFormMixin, QWidget):
+                 AnalyzeSampleStripMixin, AnalyzeTabFormMixin, QWidget):
     """Left: pipeline options form.  Right: live subprocess log."""
 
     # Positive-latch completion signal for a job queue: emitted exactly once

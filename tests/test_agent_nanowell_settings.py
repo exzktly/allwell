@@ -199,7 +199,7 @@ OTHERS = {
 
 
 @pytest.mark.parametrize("name", OTHERS)
-def test_another_test_is_the_pages_own(qtbot, ctx, page, name):
+def test_another_test_is_the_pages_own(qtbot, ctx, page, monkeypatch, name):
     """Its samples, statistic and p values are those of the page's own figure, set by its own controls."""
     asked, settings = OTHERS[name]
     for well in settings.get("excluded_wells", ()):
@@ -211,7 +211,11 @@ def test_another_test_is_the_pages_own(qtbot, ctx, page, name):
              stats_unit={"groups": "wells", "wells": "nanowells"}[asked["compare"]],
              **{k: v for k, v in settings.items() if k != "excluded_wells"})
     nwc.set_control(page, asked.get("control", ""))
-    want = st.model
+    qtbot.waitUntil(lambda: not st.computing and not st.fetching, timeout=20000)
+    drawn, real = [], nwc.draw_view
+    monkeypatch.setattr(nwc, "draw_view", lambda *a, **kw: drawn.append(real(*a, **kw)) or drawn[-1])
+    nwc.redraw(page)
+    want = drawn[-1][1]
     got = answer(ctx, "test_nanowells", **{"groups": GROUPS, "metric": "n", "timepoint_h": 24, "settings": settings, **asked})["drawn"]
     assert [(s["name"], s["n"], s["mean"]) for s in got["samples"]] == [(s.name, s.n, s.mean()) for s in want.samples]
     assert [(c["a"], c["b"], c.get("p"), c.get("value"), c.get("p_adjusted")) for c in got["comparisons"]] == [
@@ -300,10 +304,9 @@ def test_a_setting_with_no_effect_there_is_refused_in_the_apps_words(ctx, settin
 
 
 def test_a_setting_that_happens_to_change_nothing_says_so(ctx):
-    """Every nanowell of A04 kept has a value at every timepoint, once those that lack one are left out by a rule."""
-    whole = {"conditions": [{"field": "n", "op": "ge", "a": 0, "at": "every"}]}
-    rows = {r["name"]: r for r in draw(ctx, {"cohort": True, "moving": 3}, rules=whole)["settings_in_force"]}
-    assert rows["cohort"].get("changed_nothing") is True and "changed_nothing" not in rows["moving"]
+    """No rim of this plate was found out of focus, so how sharp one must be decides nothing."""
+    rows = {r["name"]: r for r in draw(ctx, {"rim_pct": 40, "moving": 3})["settings_in_force"]}
+    assert rows["rim_pct"].get("changed_nothing") is True and "changed_nothing" not in rows["moving"]
 
 
 def test_the_rare_test_says_which_setting_changed_nothing(ctx):

@@ -118,3 +118,38 @@ def test_a_beeswarm_and_an_exceedance_test_are_saved_and_printed_as_one_report(t
         width, height = image.size
     assert sum(h for *_xy, _w, h in pieces) / pieces[0][2] == pytest.approx(height / width, rel=0.01)
     assert "Drug: rare responders detected" in " ".join(pages[n - 1].words() for n in tall["pages"])
+
+
+def test_settings_pictures_and_a_save_go_through_the_worker(tmp_path):
+    """A setting of the page, a picture it draws, and saving how it opens and putting that back, in the app itself."""
+    root = painted.build(tmp_path / "plate")
+    before = _snapshot(root)
+    out = root / "out"
+    asked = {"groups": [{"name": "One", "wells": ["A01"]}, {"name": "Two", "wells": ["A02"]}], "metric": "n", "timepoint_h": 24}
+    with AgentProcess(tmp_path) as worker:
+        assert {"nanowell_view", "save_nanowell_settings"} <= set(worker.hello["methods"])
+        assert worker.ask("open_dataset", path=str(root))["ok"]
+        listed = worker.ask("list_settings", kind="Nanowells", group="Smoothing")["result"]
+        assert "moving" in {row["name"] for row in listed["settings"]}
+        got = worker.ask("draw_nanowells", **asked, settings={"moving": 2})["result"]["drawn"]
+        # 24 h is the second timepoint, so each value is its mean with 0 h: 6 and 9 cells, 7 and 8.
+        assert [(r["well"], r["min"], r["max"]) for r in got["values"]] == [("A01", 7.5, 7.5), ("A02", 7.5, 7.5)]
+        assert [(r["name"], r["from"]) for r in got["settings_in_force"]] == [("moving", "the request")]
+        plain = worker.ask("draw_nanowells", **asked)["result"]["drawn"]
+        assert [(r["min"], r["max"]) for r in plain["values"]] == [(8.0, 9.0)] * 2 and plain["settings_in_force"] == []
+        gallery = worker.ask("nanowell_view", view="gallery", **asked, value_low=9, settings={"popout_layout": "hex"})["result"]
+        assert base64.b64decode(gallery["png"]).startswith(b"\x89PNG")
+        assert [(r["well"], r["q"], r["r"]) for r in gallery["drawn"]["shown"]] == [("A01", 0, 0), ("A02", 0, 0)]
+        assert _snapshot(root) == before, "nothing was saved yet"
+
+        saved = worker.ask("save_nanowell_settings", settings={"moving": 2})["result"]
+        assert json.loads((out / "persistence.json").read_text())["nanowell"]["moving"] == 2
+        assert worker.ask("open_dataset", path=str(root))["ok"]
+        again = worker.ask("draw_nanowells", **asked)["result"]["drawn"]
+        assert again["values"] == plain["values"]
+        assert any("Moving average over 2 timepoints" in said for said in again["saved_page_settings_not_applied"])
+        assert worker.ask("save_nanowell_settings", restore=saved["before"])["result"]["restored"] is True
+        assert "nanowell" not in json.loads((out / "persistence.json").read_text())
+    after = _snapshot(root)
+    assert {k: v for k, v in after.items() if not k.endswith("persistence.json")} == {
+        k: v for k, v in before.items() if not k.endswith("persistence.json")}

@@ -351,16 +351,15 @@ def test_the_appearance_of_the_marks_changes_the_picture_and_no_number(ctx, styl
 
 @pytest.fixture
 def with_variables(ctx):
-    """Two sample variables that cut across both the groups and the order of the wells."""
+    """Two sample variables, one value to a group. By dose the control comes first, and the request names it last."""
     from review.domain import sample_variables as sv
 
     line = sv.Variable(id="v1", name="Cell line", kind=sv.TEXT, unit="",
                        values=(sv.VariableValue("h", "HeLa", None), sv.VariableValue("u", "U2OS", None)))
     dose = sv.Variable(id="v2", name="Dose", kind=sv.TEXT, unit="",
                        values=(sv.VariableValue("lo", "low", None), sv.VariableValue("hi", "high", None)))
-    wells = sorted(CONTROL + DRUG)
     ctx.state.selection.variables = sv.VariableSet(variables=(line, dose), assignments={
-        "v1": {w: "u" if i % 2 else "h" for i, w in enumerate(wells)}, "v2": {w: "hi" if i % 3 else "lo" for i, w in enumerate(wells)}})
+        "v1": {w: "h" if w in DRUG else "u" for w in DRUG + CONTROL}, "v2": {w: "hi" if w in DRUG else "lo" for w in DRUG + CONTROL}})
     return ctx
 
 
@@ -382,6 +381,7 @@ def test_color_by_and_split_by_are_the_request_s_and_move_no_number(with_variabl
     assert asked_for.colour_name == "Cell line" and set(asked_for.bands.values()) == {"low", "high"}
     assert set(asked_for.sub_bands.values()) == {"HeLa", "U2OS"}
     assert got["png"] != plain["png"]
+    assert (plain["drawn"]["values"][0]["group"], got["drawn"]["values"][0]["group"]) == ("Drug", "Untreated"), "by band"
     order = lambda drawn: sorted((r["group"], r["well"], r["nanowells"], r["median"]) for r in drawn["values"])  # noqa: E731
     assert order(got["drawn"]) == order(plain["drawn"])
     assert {r["name"] for r in got["drawn"]["settings_in_force"]} == {color, split, then}

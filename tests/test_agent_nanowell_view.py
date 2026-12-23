@@ -83,6 +83,10 @@ def crops(ctx, *sites, **asked) -> dict:
 
 
 def spy(monkeypatch, module, name: str) -> list:
+    """The calls of ``module.name``. A request with settings is drawn again without each, to say which did nothing; not here."""
+    from review.features.nanowell import _agent_page
+
+    monkeypatch.setattr(_agent_page.InForce, "find_idle", lambda *_a: None)
     calls, real = [], getattr(module, name)
 
     def called(*args, **kw):
@@ -155,7 +159,8 @@ def test_a_closer_look_is_of_the_nanowell_asked_for(ctx, monkeypatch):
     ({"image_channel": "GFP"}, "image_channel would change nothing: the array's image is phase only"),
     ({"window_low": 0, "window_high": 9}, "window_low would change nothing"),
     ({"image_channel": "GFP", "settings": {"array_image": "off"}}, "the array's image is not drawn"),
-    ({"image_channel": "GFP", "settings": {"array_image": "tiles", "array_positions": "lattice"}}, "image_channel"),
+    ({"image_channel": "GFP", "settings": {"array_image": "tiles", "array_positions": "lattice"}}, "Lattice positions have no image under them"),
+    ({"image_channel": "GFP", "settings": {"array_positions": "lattice"}}, "the array's image is not drawn"),
     ({"plane": 2, "settings": {"array_image": "tiles"}}, "single planes"),
     ({"well": None}, "is of one well"),
     ({"groups": GROUPS}, "groups is of the view gallery"),

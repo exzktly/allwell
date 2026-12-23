@@ -123,9 +123,9 @@ def test_a_dataset_with_no_cutoff_uses_every_cell(ctx, plate):
     assert (medians["statistic_is"], medians["statistics_page_setting"]) == ("the median gfp of each well's counted cells", None)
     assert "(0) was not applied" in ask(ctx, channel="dapi")["cutoff"]["is"], "the segmentation channel starts at 0"
     said = refusal(ctx, statistic="fraction_on")
-    assert str(said) == ("fraction_on needs a cutoff that says when a cell is ON, and this dataset has none saved for gfp. Set one "
-                         "on Cell Gating, or ask for another statistic. Available: mean, median.")
-    assert said.available == ["mean", "median"]
+    assert str(said) == ("fraction_on needs a cutoff that says when a cell is ON, and this dataset has none saved for gfp. Give one "
+                         "in cells as on_cutoffs, or ask for another statistic. Available: mean, median, mean_all.")
+    assert said.available == ["mean", "median", "mean_all"]
 
 
 def test_the_datasets_own_cutoff_decides_which_cells_are_on(ctx, plate):
@@ -281,18 +281,11 @@ def test_a_well_with_unusable_field_labels_is_one_replicate_and_said_so(ctx):
 
 
 # ── refusals ─────────────────────────────────────────────────────────────────
-def test_only_the_pairwise_tests_are_here(ctx):
-    from review.features.stats.controller import TESTS
+def test_an_unknown_test_is_refused_with_every_test_of_the_page(ctx):
+    from review.features.stats.controller import TEST_LABELS
 
-    here = [t["label"] for t in TESTS if t["kind"] == "pairwise"]
-    assert here == [WELCH, STUDENT, "Wilcoxon rank-sum", "Mann-Whitney U"]
-    for test in TESTS:
-        if test["label"] not in here:
-            said = refusal(ctx, test=test["label"])
-            assert str(said) == f"{test['label']!r} is a test of All-Well's that is not available here yet. Available: {', '.join(here)}."
-            assert said.available == here
     said = refusal(ctx, test="t-test")
-    assert str(said).startswith("Unknown test 't-test'. Available: t-test (Welch") and said.available == here
+    assert str(said).startswith("Unknown test 't-test'. Available: t-test (Welch") and said.available == list(TEST_LABELS)
 
 
 @pytest.mark.parametrize(("asked", "says", "available"), [
@@ -328,16 +321,6 @@ def test_a_refusal_names_a_dozen_silent_replicates_and_counts_the_rest(ctx):
     ctx.state.cell_gating.fluor_gates["mcherry"] = 79.9
     said = str(refusal(ctx, replicate_unit="field", groups=GROUPS))
     assert said.count(" at 24 h") == C.MAX_REASONS and said.endswith("; and 8 more.")
-
-
-def test_a_ratio_and_a_shape_are_refused_as_what_they_are(ctx):
-    from review.domain.ratio_models import RatioMetric
-
-    ctx.state.channel.ratio_metrics = [RatioMetric("G/R", "gfp", "mean_intensity", "mcherry", "mean_intensity")]
-    ctx.state.channel.shape_features = ["shape_area"]
-    for name in ("ratio:G/R", "shape_area"):
-        assert str(refusal(ctx, channel=name)) == (f"{name!r} is not a fluorescence channel, and only those can be compared here "
-                                                   "yet. Available: gfp, mcherry, dapi.")
 
 
 def test_a_build_without_statistics_says_so(ctx, monkeypatch):

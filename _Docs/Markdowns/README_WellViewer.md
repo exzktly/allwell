@@ -13697,6 +13697,18 @@ the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for
 own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
 settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
 
+**You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
+without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,
+choice of your gates, fields and quality filters. The answer has the exact counts and says what your dataset has saved instead,
+which stays as it is. Every test of the Statistics page can be asked for; for Dunnett's test, a paired test and the two-way ANOVA
+Claude has to say which group is the control, or which sample variables to use.
+
+**Claude can also save them, when you ask it to.** It can set or remove the dataset's ON cutoffs and inclusion floors, choose the
+fields and quality filters, and add, move, rename, use or remove the gates of the Scatter Plot. Your figures use them from then on.
+Ask Claude to undo it and everything is put back as it was. It is refused while the dataset is open in an All-Well window on this
+computer. Gates and cutoffs are never copied from one dataset to another. All-Well keeps a drawn gate only while it is used, so
+Claude is refused when no gate would be used any more, and has to remove them instead.
+
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
 

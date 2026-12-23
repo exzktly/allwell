@@ -36,8 +36,10 @@ FAILED = "failed"
 
 #: The plot tabs an agent can draw, by the names the app shows.
 PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, or what ``CellRules`` holds.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters"]
 ReplicateUnit = Literal["well", "field"]
-Statistic = Literal["mean", "median", "fraction_on"]
+Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
 NanowellAt = Literal["first", "earliest", "latest", "any", "every"]
 
@@ -50,11 +52,12 @@ class Refused(Exception):
         self.available = available
 
 
-def need(value, allowed, what: str) -> None:
-    """Refuse *value* unless it is one of *allowed*, saying what is."""
+def need(value, allowed, what: str) -> Any:
+    """*value*, or a refusal that says what is allowed unless it is one of *allowed*."""
     allowed = list(allowed)
     if value not in allowed:
         raise Refused(f"Unknown {what} {value!r}. Available: {', '.join(map(str, allowed)) or 'none'}.", allowed)
+    return value
 
 
 @dataclass(frozen=True)
@@ -92,13 +95,85 @@ class InspectInput:
 
 
 @dataclass(frozen=True)
+class CellRules:
+    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
+
+    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
+    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    that count, ``[]`` all of them. ``quality`` is ``{name: value}`` for the quality filters, by the names
+    ``list_settings`` gives for them.
+    """
+
+    on_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs_3d: dict = field(default_factory=dict)
+    inclusion_floors: dict = field(default_factory=dict)
+    gates_to_count: list[str] | None = None
+    gates_to_be_on: list[str] | None = None
+    fields: list[str] | None = None
+    quality: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Gate:
+    """A gate drawn on two measured values of a cell: a box, its edges inside."""
+
+    name: str
+    x: str
+    y: str
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    x_property: str = "Mean Intensity"
+    y_property: str = "Mean Intensity"
+
+
+@dataclass(frozen=True)
+class GateChange:
+    """Another name or other edges for the saved gate ``name``. What is left out stays."""
+
+    name: str
+    new_name: str | None = None
+    x_min: float | None = None
+    x_max: float | None = None
+    y_min: float | None = None
+    y_max: float | None = None
+
+
+@dataclass(frozen=True)
+class SavedCellRules:
+    """What a dataset has saved on Cell Gating, as its files hold it: ``save_cell_rules``' ``before`` and ``after``."""
+
+    dataset: str
+    gating: dict | None = None
+    quality: dict | None = None
+
+
+@dataclass(frozen=True)
+class SaveCellRules:
+    """Changes to the gates, cutoffs and quality filters saved with the dataset, all of them made or none.
+
+    ``cells`` holds rules as a request gives them to one figure, saved here instead. ``restore`` is the ``before`` of an
+    earlier answer, alone.
+    """
+
+    cells: CellRules | None = None
+    add_gates: list[Gate] = field(default_factory=list)
+    change_gates: list[GateChange] = field(default_factory=list)
+    remove_gates: list[str] = field(default_factory=list)
+    restore: SavedCellRules | None = None
+
+
+@dataclass(frozen=True)
 class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
     ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
     dataset's own setting, which the answer states. ``settings`` is ``{name: value}`` for any of the plot's other
     settings, by the names ``list_settings`` gives. ``timepoint_h`` is one timepoint, under the name the other methods
-    have for it, and goes into ``timepoints_h``.
+    have for it, and goes into ``timepoints_h``. ``cells`` says which cells count, for this figure alone.
     """
 
     kind: PlotKind
@@ -111,6 +186,7 @@ class DrawPlot:
     dpi: int = 80
     settings: dict = field(default_factory=dict)
     timepoint_h: float | None = None
+    cells: CellRules | None = None
 
     def __post_init__(self) -> None:
         if self.timepoint_h is not None:
@@ -122,13 +198,13 @@ class DrawPlot:
 
 @dataclass(frozen=True)
 class ListSettings:
-    """The settings of one plot: their names by group, or with ``group`` everything about those of one group.
+    """The settings of one plot, of the tests or of the quality filters: their names by group, or with ``group`` everything about those of one group.
 
     They are read off the plot drawn on ``channel`` (``None``: the dataset's first) with ``settings`` in force, because
     what a plot offers can depend on both.
     """
 
-    kind: PlotKind
+    kind: SettingsPage
     group: str | None = None
     channel: str | None = None
     settings: dict = field(default_factory=dict)
@@ -136,7 +212,11 @@ class ListSettings:
 
 @dataclass(frozen=True)
 class CompareGroups:
-    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose."""
+    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose.
+
+    ``settings`` is ``{name: value}`` for the Statistics page's other controls, by the names ``list_settings`` gives.
+    ``statistic`` ``mean`` is of the ON cells where there is a cutoff, ``mean_all`` of every counted cell.
+    """
 
     groups: list[Group]
     channel: str
@@ -144,6 +224,8 @@ class CompareGroups:
     test: str
     replicate_unit: ReplicateUnit
     statistic: Statistic = "mean"
+    cells: CellRules | None = None
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -622,6 +704,7 @@ METHODS: dict[str, type] = {
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
     "save_groups": SaveGroups,
+    "save_cell_rules": SaveCellRules,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
     "shutdown": Shutdown,
@@ -630,7 +713,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

@@ -213,6 +213,8 @@ def _said(record) -> dict:
     return {**record.params, "export_axis_prefs": prefs, "thresholds": record.thresholds}
 
 
+# Every control of a plot is moved and drawn: minutes, where the runner gives a test 90 s.
+@pytest.mark.timeout(1200)
 @pytest.mark.parametrize("kind", list(REQUESTS))
 def test_a_setting_does_what_the_apps_control_does(plate, kind):
     from review.features.agent import _settings_pages
@@ -296,6 +298,7 @@ def _in_force(drawn, *, by="the request") -> dict:
     return {row["name"]: row["value"] for row in drawn["settings_in_force"] if row["from"] == by}
 
 
+@pytest.mark.timeout(1200)
 def test_a_figure_with_settings_is_saved_drawn_again_and_leaves_the_app_as_it_was(plate):
     """Over a person's busy view: the values read off the figure, what is filed, what is refused, and nothing left behind."""
     ctx, folder = plate
@@ -384,7 +387,7 @@ def _refusals(ctx, before) -> None:
             ("Bar Plots", {"timepoints": [24]}, "timepoints is set by the request's own timepoints_h"),
             ("Bar Plots", {"group_by": "line"}, "the request names its groups"),
             ("Bar Plots", {"axis_target": "1"}, "Give those a value for each panel instead"),
-            ("Bar Plots", {"gate_names": ["a"]}, "it renames the dataset's own gates"),
+            ("Bar Plots", {"gate_names": ["a"]}, "it gives the dataset's gates other names on one figure"),
             ("Bar Plots", {"heatmap_value_format": "%.1f"}, "The cell number format is the heat map's"),
             ("Bar Plots", {"value_format": "{}", "value_labels": True}, "it is not a printf format"),
             ("Bar Plots", {"layout_tight": True, "layout_constrained": True}, "they cannot hold together"),

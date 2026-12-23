@@ -285,6 +285,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
         target_ts_per_col = [float(target_t)] * n
     frac_vals: list[float] = []
     shapes: list[tuple] = []        # (x, colour, values drawn, median of every cell)
+    of: list[dict] = []             # what each shape is of, for ``column_histogram.note_counts``
 
     columns: list[ColumnCells] = []
     try:
@@ -329,11 +330,12 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
             # Every cell's median when the shape is drawn from a sample.
             median = cells.median(spec) if cells.sampled else float(np.median(vals))
             shapes.append((xi, color, np.asarray(vals, dtype=float), median))
+            of.append({"group": lbl, "timepoint": col_tp, "sampled": bool(cells.sampled)})
     finally:
         finish_columns(ax_mean, columns)
 
     if shape == "histogram":
-        label = _draw_histogram_shapes(ctx, ax_mean, shapes, bar_w, bins=bins, log=log,
+        label = _draw_histogram_shapes(ctx, ax_mean, shapes, bar_w, of=of, bins=bins, log=log,
                                        integer=cell_scale is None)
     else:
         _draw_violin_shapes(ax_mean, shapes, bar_w, bw)
@@ -415,11 +417,11 @@ HISTOGRAM_GID = "bar-histogram"
 HISTOGRAM_NOTE_GID = "bar-histogram-note"
 
 
-def _draw_histogram_shapes(ctx, ax_mean, shapes, bar_w: float, *, bins: int, log: bool, integer: bool) -> str:
+def _draw_histogram_shapes(ctx, ax_mean, shapes, bar_w: float, *, of: list[dict], bins: int, log: bool, integer: bool) -> str:
     """Every column's histogram on the figure's shared edges and width scale; the title's words for it.
 
     *integer* (no fold change rescales the values) bins a count metric on whole numbers."""
-    from review.domain.column_histogram import column_histograms
+    from review.domain.column_histogram import column_histograms, note_counts
     from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column
 
     count = integer and cutoff_kind_for_column(ctx.state.channel.active_val_col) == CUTOFF_COUNT
@@ -428,8 +430,10 @@ def _draw_histogram_shapes(ctx, ax_mean, shapes, bar_w: float, *, bins: int, log
         bottoms, heights, lefts, widths = hist.bars(i, xi, bar_w)
         if not len(bottoms):
             continue
-        for patch in ax_mean.barh(bottoms, widths, height=heights, left=lefts, align="edge", color=color,
-                                  alpha=0.55, linewidth=0, zorder=2):
+        bars = ax_mean.barh(bottoms, widths, height=heights, left=lefts, align="edge", color=color, alpha=0.55,
+                            linewidth=0, zorder=2)
+        note_counts(bars, edges=hist.edges, counts=hist.probs[i] * hist.n[i], **of[i])
+        for patch in bars:
             patch.set_gid(HISTOGRAM_GID)
     note = hist.note("column")
     if note:

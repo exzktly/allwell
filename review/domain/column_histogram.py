@@ -152,6 +152,19 @@ def _percent(p: float) -> str:
     return f"{p * 100:.2g}%"
 
 
+def note_counts(bars, *, group: str, timepoint: float | None, edges, counts, sampled: bool = False) -> None:
+    """Keep on *bars* (the container a renderer has just drawn) the histogram they show, for :func:`counts_drawn`. *sampled*:
+    the counts are of a sample of the group's values, as the bars are."""
+    bars.aw_histogram = {"group": group, "timepoint": timepoint, "edges": [float(e) for e in edges],
+                         "counts": [int(round(float(c))) for c in counts], "sampled": sampled}
+
+
+def counts_drawn(fig) -> list[dict]:
+    """Every histogram on *fig*, in the order drawn, as :func:`note_counts` kept it. They live on the bars, so a figure drawn
+    again has only its own."""
+    return [bars.aw_histogram for ax in fig.axes for bars in ax.containers if hasattr(bars, "aw_histogram")]
+
+
 def column_histograms(samples, bins, *, integer: bool = False, log: bool = False) -> ColumnHistograms:
     """The histograms of *samples* (one sequence of values per column) at *bins* bins, sharing edges and one width
     scale. *integer* bins on whole numbers (ignored when *log*); *log* spaces the bins in log space."""

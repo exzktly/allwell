@@ -52,6 +52,7 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "save_cell_rules": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
@@ -165,6 +166,11 @@ def test_only_what_the_worker_answers_is_offered(tmp_path):
     assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
 
 
+CELLS = {"on_cutoffs": {"rfp": 40.0}, "spot_cutoffs": {"rfp": None}, "spot_cutoffs_3d": {"rfp": 3.0},
+         "inclusion_floors": {"gfp": 5.5}, "gates_to_count": [], "gates_to_be_on": ["Both"], "fields": ["3"],
+         "quality": {"qc_enabled": True, "qc_min_area": 80.5, "size_class_1_label": "T", "qc_max_area": None}}
+
+
 def test_every_argument_reaches_the_worker(tmp_path):
     """Each set away from its default, so one that is dropped or crossed with another shows."""
     calls = {
@@ -175,10 +181,11 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "inspect_input": {"path": str(tmp_path / "data")},
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
                       "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None,
-                      "settings": PLOT_SETTINGS},
+                      "settings": PLOT_SETTINGS, "cells": CELLS},
         "list_settings": {"kind": "Line Graphs", "group": "Axes", "channel": "rfp", "settings": PLOT_SETTINGS},
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
-                           "replicate_unit": "field", "statistic": "fraction_on"},
+                           "replicate_unit": "field", "statistic": "fraction_on",
+                           "settings": {"control": "a"}, "cells": CELLS},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},
@@ -224,6 +231,12 @@ def test_every_argument_reaches_the_worker(tmp_path):
                 "groups": GROUPS},
             "restore": {"dataset": "/d", "groups": [{"id": "ab", "a key of a later version": [1.0]}],
                         "current_group_id": "ab", "variables": None}},
+        "save_cell_rules": {
+            "cells": CELLS, "add_gates": [{"name": "Both", "x": "gfp", "y": "rfp", "x_min": 1.0, "x_max": 2.0, "y_min": 3.0,
+                                           "y_max": 4.0, "x_property": "Max Intensity", "y_property": "Median Intensity"}],
+            "change_gates": [{"name": "Old", "new_name": "New", "x_min": 5.0, "x_max": 6.0, "y_min": 7.0, "y_max": 8.0}],
+            "remove_gates": ["Gone"],
+            "restore": {"dataset": "/d", "gating": {"thresh_frac_on": {"gfp": 60.0}}, "quality": None}},
         "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
         "remove_saved_plot": {"plot_id": "p7"},
     }
@@ -1207,7 +1220,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert "start_conversion and start_run write files, and only after the person has approved it" in said
     assert "in their own client, and so does start_dataset_change." in said
-    assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
+    assert "save_groups, save_cell_rules, save_plot and remove_saved_plot change what is saved with the open dataset" in said
     assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 

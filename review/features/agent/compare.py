@@ -1,8 +1,9 @@
 """``agent.compare_groups``: do groups of wells differ in one channel at one timepoint, by a named test.
 
 The samples, the tests, the adjustment and the effect sizes are the Statistics tab's own functions, called with their
-settings as arguments. Nothing of the app's state is written, so nothing has to be put back, whether the request is
-answered, refused or crashes. The answer is written from the settings the functions were given (:class:`_Settings`) and
+settings as arguments, so nothing of the app's state has to be written and put back. Two things a request can give are the
+exception, and each puts back what it wrote: rules of its own for which cells count (``_cell_rules``), and the page's other
+settings (``_stats_page``). The answer is written from the settings the functions were given (:class:`_Settings`) and
 from what they returned, never from the request.
 
 **Which cells a value is of.** The dataset's own gates and ON cutoffs apply and are stated. A readout channel with no
@@ -26,34 +27,40 @@ from agent.protocol import CompareGroups, Refused, need
 from domain.text_columns import fov_text
 from domain.tp_match import tp_close, tp_close_mask
 from review.core.lazy import lazy, lazy_names
-from review.data.data_loading import get_rows, get_timepoints_with_rows
-from review.data.metric_labels import split_metric_col
+from review.data.data_loading import get_rows, get_timepoints_with_rows, resolve_value_series
 from review.domain.batch_models import BarGroup
 from review.domain.qc_params import is_nanowell_run
 from review.domain.significance import p_phrase
+from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 from review.domain.stats_compute import _thresh_on_col
 from review.domain.time_rescale import rescale_for, why_not_a_filename_hour
 from review.domain.time_rescale import stated as both_hours
 from util.timepoint import label as timepoint_label
 
-from ._cutoffs import own_cutoff, starting_cutoff
+from ._cell_rules import asked, for_this_request, said
+from ._cutoffs import starting_cutoff
+from ._other_tests import answer as _other_test
+from ._stats_page import Chosen, Value, channel_entries, choose
 from .describe import _gates, _notices, _quality_filters, _selected_gates
 
-_test_labels, _test_spec, _replicates, _pair_tests, _adjust, _effects = lazy_names(
-    "review.features.stats.controller", "test_labels", "test_spec", "collect_group_replicates", "_run_pair_tests",
-    "_bh_adjust", "_pair_effect_sizes")
+_test_labels, _test_spec, _per_cell, _replicates, _pair_tests, _adjust, _effects = lazy_names(
+    "review.features.stats.controller", "test_labels", "test_spec", "collect_group_per_cell_values",
+    "collect_group_replicates", "_run_pair_tests", "_bh_adjust", "_pair_effect_sizes")
 _omnibus = lazy("review.domain.stats_tests", "omnibus")
 
 #: The request's statistics as the Statistics tab knows them: its key, and its label in the tab's list.
 _WITH_CUTOFF = {"mean": ("mean", "Mean (above threshold)"), "median": ("median", "Median (above threshold)"),
-                "fraction_on": ("fraction", "Fraction above threshold")}
+                "fraction_on": ("fraction", "Fraction above threshold"), "mean_all": ("mean_all", "Mean (all cells)")}
 #: The same where every counted cell is used. The tab has no median of all cells.
-_ALL_CELLS = {"mean": ("mean_all", "Mean (all cells)"), "median": ("median", None)}
+_ALL_CELLS = {"mean": ("mean_all", "Mean (all cells)"), "median": ("median", None), "mean_all": ("mean_all", "Mean (all cells)")}
 
 FIELDS_ARE_NOT_SAMPLES = (
     "Each field counts as one sample here, but fields of one well are not independent samples: they share the well's "
     "cells, treatment and handling. These p-values are therefore smaller than the experiment supports. Compare wells to "
     "ask whether the treatment has an effect.")
+CELLS_ARE_NOT_SAMPLES = (
+    "Each cell counts as one sample here, but cells of one well are not independent samples. This test says whether two wells' cells "
+    "are spread differently, not whether a treatment has an effect.")
 NO_GATES = "This dataset has no gates, so none were applied."
 NOT_BY_NANOWELL = ("This is a nanowell run. The values are of all counted cells of a well, whichever nanowell they are in; "
                    "the Nanowells page's Subset was not applied. test_nanowells and draw_nanowells work by nanowell.")
@@ -75,6 +82,11 @@ class _Settings:
     cutoff: float
     timepoint: float
     use_fov: bool
+    value: Value
+
+    @property
+    def kind(self) -> str:
+        return _test_spec(self.test)["kind"]
 
     @property
     def unit(self) -> str:
@@ -87,41 +99,89 @@ def compare_groups(ctx, params: CompareGroups) -> dict:
         raise Refused("This build of All-Well cannot compare groups: it has no Statistics page.")
     _check_test(params.test)
     _check_groups(params.groups, sorted(ctx.state.dataset.well_paths))
-    _check_channel(ctx, params.channel)
-    settings = _settings(ctx, params)
+    need(params.channel, channel_entries(ctx), "channel")
+    with for_this_request(ctx, params.cells, [params.channel]):
+        return _compare(ctx, params)
+
+
+def _compare(ctx, params: CompareGroups) -> dict:
+    """The comparison of a request whose names are known, with the rules it gave in force."""
     groups = [BarGroup(g.name, solo_wells=list(g.wells)) for g in params.groups]
+    chosen = choose(ctx, params, groups)
+    settings = _settings(ctx, params, chosen.value)
+    if settings.kind == "ks":
+        return _of_two_wells(ctx, params, settings, groups, chosen)
     stated = [_group(ctx, group, settings) for group in groups]
     _refuse_too_few(stated, settings)
     samples = [(g["name"], [r["value"] for r in g["replicates"]]) for g in stated]
+    if settings.kind != "pairwise":
+        done = _other_test(ctx, spec=_test_spec(settings.test), groups=groups, samples=samples, chosen=chosen,
+                           wells=[w for g in groups for w in g.wells], target_t=settings.timepoint, val_col=settings.val_col,
+                           threshold=settings.cutoff, statistic=settings.statistic, use_fov=settings.use_fov)
+        return {**_stated(ctx, params, settings, chosen), "groups": stated, **done, "notes": _notes(ctx, settings)}
     results = _pair_tests(samples, settings.test, False)
     adjusted = _adjust(results)
-    channel, metric, _label = split_metric_col(settings.val_col)
     return {
-        "test": settings.test,
-        "statistic": params.statistic,
-        "statistic_is": _value_is(ctx, settings, channel),
-        "statistics_page_setting": settings.label,
-        "channel": channel, "metric": metric, "timepoint_h": settings.timepoint,
-        "time_correction": both_hours([settings.timepoint], rescale_for(ctx.state.plot)),
-        "replicate_unit": settings.unit,
-        "gates": _gates(ctx), "quality_filters": _quality_filters(ctx), "cutoff": _cutoff(ctx, settings, channel),
-        "spread": "SD of the replicate values",
+        **_stated(ctx, params, settings, chosen),
         "groups": stated,
         "overall_test": _overall(samples, settings),
-        "comparisons": [_comparison(result, adjusted.get(i), effect, dict(samples))
-                        for i, (result, effect) in enumerate(zip(results, _effects(samples), strict=True))],
+        "comparisons": _comparisons(results, adjusted, samples),
         "adjustment": _adjustment(adjusted, results),
         "notes": _notes(ctx, settings),
     }
 
 
+def _comparisons(results, adjusted: dict, samples) -> list[dict]:
+    return [_comparison(result, adjusted.get(i), effect, dict(samples))
+            for i, (result, effect) in enumerate(zip(results, _effects(samples), strict=True))]
+
+
+def _of_two_wells(ctx, params: CompareGroups, settings: _Settings, groups: list[BarGroup], chosen: Chosen) -> dict:
+    """The Kolmogorov-Smirnov test, whose samples are the cells of two wells and not replicates."""
+    if len(groups) != 2 or any(len(g.wells) != 1 for g in groups):
+        raise Refused(f"{settings.test} compares the cells of one well with those of another, so it takes two groups of one well "
+                      f"each, not {', '.join(f'{g.name!r} of {len(g.wells)}' for g in groups)}.")
+    if params.statistic != "mean":
+        raise Refused(f"{settings.test} compares the cells' own values, so statistic changes nothing. Leave it out.")
+    if is_class_ratio_column(settings.val_col):
+        raise Refused(class_ratio_not_per_cell(settings.val_col))
+    samples = [(g.name, _per_cell(ctx, g, settings.timepoint, val_col=settings.val_col, threshold=settings.cutoff)) for g in groups]
+    for group, (name, values) in zip(groups, samples, strict=True):
+        if not values:
+            raise Refused(f"Group {name!r} has no cell to compare: {_why_silent(ctx, get_rows(ctx, group.wells[0]), settings)}.")
+    ((a, b, name, statistic, p, why),) = _pair_tests(samples, settings.test, True)
+    row = {"a": a, "b": b, "statistic_name": name, "statistic": statistic, "p": p, "p_adjusted": None, "in_words": p_phrase(p)}
+    if p is None:
+        row["not_computed"] = why
+    return {**_stated(ctx, params, settings, chosen), "replicate_unit": None, "statistic": None, "statistics_page_setting": None,
+            "statistic_is": f"the {chosen.value.words} of each {'ON' if _on_applies(ctx, settings) else 'counted'} cell",
+            "groups": [{"name": n, "wells": g.wells, "n_cells": len(v), "median": _pystats.median(v)}
+                       for g, (n, v) in zip(groups, samples, strict=True)],
+            "comparisons": [row], "adjustment": _adjustment({}, [(a, b, name, statistic, p, why)]),
+            "notes": [CELLS_ARE_NOT_SAMPLES, *_notes(ctx, settings)]}
+
+
+def _stated(ctx, params: CompareGroups, settings: _Settings, chosen: Chosen) -> dict:
+    """What was tested, on which cells."""
+    channel, metric = chosen.value.channel, chosen.value.metric
+    return {
+        "test": settings.test,
+        "statistic": params.statistic,
+        "statistic_is": _value_is(ctx, settings),
+        "statistics_page_setting": settings.label,
+        "channel": channel, "metric": metric, "timepoint_h": settings.timepoint,
+        "time_correction": both_hours([settings.timepoint], rescale_for(ctx.state.plot)),
+        "replicate_unit": settings.unit,
+        "gates": _gates(ctx), "quality_filters": _quality_filters(ctx), "cutoff": _cutoff(ctx, settings),
+        **({"for_this_request": rules} if (rules := said(ctx)) else {}),
+        "spread": "SD of the replicate values",
+        "settings_in_force": chosen.in_force,
+    }
+
+
 # ── what may be asked ────────────────────────────────────────────────────────
 def _check_test(test: str) -> None:
-    here = _test_labels("pairwise")
-    if test in _test_labels() and test not in here:
-        raise Refused(f"{test!r} is a test of All-Well's that is not available here yet. Available: {', '.join(here)}.",
-                      here)
-    need(test, here, "test")
+    need(test, _test_labels(), "test")
 
 
 def _check_groups(groups, wells: list[str]) -> None:
@@ -146,32 +206,29 @@ def _check_groups(groups, wells: list[str]) -> None:
             holder[well] = group.name
 
 
-def _check_channel(ctx, name: str) -> None:
-    channel = ctx.state.channel
-    here = list(channel.fluor_channels)
-    if name in {*(r.key() for r in channel.ratio_metrics), *(channel.shape_features or ())}:
-        raise Refused(f"{name!r} is not a fluorescence channel, and only those can be compared here yet. "
-                      f"Available: {', '.join(here) or 'none'}.", here)
-    need(name, here, "channel")
-
-
-def _settings(ctx, params: CompareGroups) -> _Settings:
+def _settings(ctx, params: CompareGroups, value: Value) -> _Settings:
     offered = get_timepoints_with_rows(ctx)
     timepoint = next((t for t in offered if tp_close(t, params.timepoint_h)), None)
     if timepoint is None:
         if why := why_not_a_filename_hour(params.timepoint_h, offered, rescale_for(ctx.state.plot)):
             raise Refused(why, list(offered))
         need(params.timepoint_h, offered, "timepoint in hours")
-    val_col = f"{params.channel}_mean_intensity"
-    cutoff = own_cutoff(ctx, params.channel)
+    cutoff = value.cutoff
     in_use = _WITH_CUTOFF if cutoff is not None or _thresh_on_col(ctx) else _ALL_CELLS
+    for name in ("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d"):
+        if name != value.cut_by and params.cells is not None and getattr(params.cells, name):
+            raise Refused(f"{name} changes nothing in a test of {value.column}: " + (
+                f"{value.cut_by} says which of its cells are ON." if value.cut_by else "it has no ON cutoff."))
     if params.statistic not in in_use:
+        give = f"Give one in cells as {value.cut_by}, or ask" if value.cut_by else "Ask"
         raise Refused(f"{params.statistic} needs a cutoff that says when a cell is ON, and this dataset has none saved for "
-                      f"{params.channel}. Set one on Cell Gating, or ask for another statistic. "
+                      f"{params.channel}. {give} for another statistic. "
                       f"Available: {', '.join(in_use)}.", list(in_use))
+    if is_class_ratio_column(value.column) and params.statistic != "mean":
+        raise Refused(f"{value.words} is one number for each {params.replicate_unit}, so statistic changes nothing. Leave it out.")
     statistic, label = in_use[params.statistic]
     return _Settings(test=params.test, parametric=_test_spec(params.test)["parametric"], statistic=statistic, label=label,
-                     val_col=val_col, cutoff=-math.inf if cutoff is None else cutoff, timepoint=timepoint,
+                     val_col=value.column, value=value, cutoff=-math.inf if cutoff is None else cutoff, timepoint=timepoint,
                      use_fov=params.replicate_unit == "field")
 
 
@@ -214,18 +271,18 @@ def _silent(ctx, well: str, seen: set[tuple[str, str]], settings: _Settings) -> 
     rows = get_rows(ctx, well)
     fields = fov_text(rows).to_numpy()
     if not settings.use_fov:
-        return [{"well": well, "why": _why_silent(rows, settings)}]
-    return [{"well": well, "field": str(f), "why": _why_silent(rows[fields == f], settings)}
+        return [{"well": well, "why": _why_silent(ctx, rows, settings)}]
+    return [{"well": well, "field": str(f), "why": _why_silent(ctx, rows[fields == f], settings)}
             for f in pd.unique(fields) if (well, str(f)) not in seen]
 
 
-def _why_silent(rows: pd.DataFrame, settings: _Settings) -> str:
+def _why_silent(ctx, rows: pd.DataFrame, settings: _Settings) -> str:
     at = f"at {timepoint_label(settings.timepoint)}"
     here = rows[tp_close_mask(pd.to_numeric(rows["timepoint_hours"], errors="coerce"), settings.timepoint)]
     if here.empty:
         return f"no cell was measured {at}"
-    channel = split_metric_col(settings.val_col)[0]
-    if settings.val_col not in here or not np.isfinite(pd.to_numeric(here[settings.val_col], errors="coerce")).any():
+    channel = settings.value.channel
+    if not np.isfinite(resolve_value_series(here, settings.val_col, ctx.state.channel.ratio_index)).any():
         return f"its {len(here)} cells {at} have no {channel} value"
     return f"the gates and filters in force leave out all of its {len(here)} cells {at}"
 
@@ -243,7 +300,7 @@ def _refuse_too_few(stated: list[dict], settings: _Settings) -> None:
 
 
 # ── the answer ───────────────────────────────────────────────────────────────
-def _cutoff(ctx, settings: _Settings, channel: str) -> dict:
+def _cutoff(ctx, settings: _Settings) -> dict:
     """When a cell counts as ON, in number and words."""
     if _thresh_on_col(ctx):
         gating = ctx.state.cell_gating
@@ -251,17 +308,27 @@ def _cutoff(ctx, settings: _Settings, channel: str) -> dict:
         return {"on_above": None, "on_inside_gates": names,
                 "is": f"A cell is ON when it lies inside a scatter gate: {', '.join(names)}."}
     if math.isfinite(settings.cutoff):
-        return {"on_above": settings.cutoff, "is": f"A cell is ON when its {channel} is above {settings.cutoff:g}."}
-    return {"on_above": None, "is": f"This dataset has no cutoff of its own for {channel}, so none was applied: every "
-                                    f"counted cell is used. All-Well's starting cutoff ({starting_cutoff(ctx, channel):g}) "
+        return {"on_above": settings.cutoff,
+                "is": f"A cell is ON when its {settings.value.words} is above {settings.cutoff:g}."}
+    channel, by = settings.value.words, settings.value.cut_by
+    if not by:
+        return {"on_above": None, "is": f"{channel} has no ON cutoff: every counted cell is used."}
+    if (own := asked(ctx)) is not None and any(c["rule"] == by for c in own.changes):
+        return {"on_above": None, "is": f"No ON cutoff was applied for {channel}: every counted cell is used."}
+    none = f"This dataset has no cutoff of its own for {channel}, so none was applied: every counted cell is used."
+    if by != "on_cutoffs":
+        return {"on_above": None, "is": none}
+    return {"on_above": None, "is": f"{none} All-Well's starting cutoff ({starting_cutoff(ctx, settings.value.channel):g}) "
                                     "was not applied either."}
 
 
-def _value_is(ctx, settings: _Settings, channel: str) -> str:
+def _value_is(ctx, settings: _Settings) -> str:
+    if is_class_ratio_column(settings.val_col):
+        return f"{settings.value.words} of each {settings.unit}: its cells of one class divided by those of the other"
     if settings.statistic == "fraction":
         return f"the fraction of each {settings.unit}'s counted cells that are ON"
     cells = "ON cells" if _on_applies(ctx, settings) else "counted cells"
-    return f"the {'median' if settings.statistic == 'median' else 'mean'} {channel} of each {settings.unit}'s {cells}"
+    return f"the {'median' if settings.statistic == 'median' else 'mean'} {settings.value.words} of each {settings.unit}'s {cells}"
 
 
 def _comparison(result, p_adjusted: float | None, effect, samples: dict[str, list[float]]) -> dict:
@@ -311,7 +378,7 @@ def _overall(samples, settings: _Settings) -> dict | None:
 def _notes(ctx, settings: _Settings) -> list[str]:
     """What a reader must know before quoting the numbers."""
     out = [FIELDS_ARE_NOT_SAMPLES] if settings.use_fov else []
-    if not _gates(ctx):
+    if not _gates(ctx) and asked(ctx) is None:
         out.append(NO_GATES)
     if is_nanowell_run(ctx.state.dataset.pipeline_info):
         out.append(NOT_BY_NANOWELL)

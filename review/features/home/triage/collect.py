@@ -423,9 +423,7 @@ def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, 
         return "Best focus on an end plane. The stack may have missed focus."
     first = index == considered[0]
     first_held, last_held = (kept[0], kept[-1]) if kept and len(kept) == depth else (0, depth - 1)
-    cut = bool(kept) and len(kept) == depth
-    # A cut file whose acquired count is unknown names the plane number alone: ``depth`` is the planes held, not a total.
-    where = f"({plane_number(index)}{'' if cut and not acquired else f' of {acquired if cut else depth}'})"
+    where = f"({plane_number(index)} of {acquired if kept and len(kept) == depth and acquired else depth})"
     end = "first" if first else "last"
     if first:
         outside = considered[0] > first_held

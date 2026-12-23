@@ -1733,7 +1733,7 @@ measured the way you will measure.
 
 A cut belongs to the Z setting it was set on. Analyze remembers the last cut you typed together with that setting and
 fills it in only while the Z stack card reads the same; under another setting the box stays empty and says `The cut you
-used before was set on Max projection, so it is not filled in.` (naming the setting it was set on) The run records the setting its cut was typed for. In Review,
+used before was set on <setting>, so it is not filled in.` The run records the setting its cut was typed for. In Review,
 when the dataset is re-run on another setting the cut you set is dropped and the run's own recorded one applies (the
 Home page says so). A folder with no stacks, or one measured before Z handling was recorded, is not labelled.
 

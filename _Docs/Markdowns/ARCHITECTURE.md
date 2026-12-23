@@ -24420,10 +24420,8 @@ paints no outline of any kind (kept, excluded, size class or focused cell), draw
 hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell tools stay greyed with `EDIT_LOOK_ONLY`.
 
 **Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the acquisition record (`dataset_z`) for `kept` and `z_planes`: the kept planes are
-returned whenever the timepoints agree on them, and the total is `None` when the timepoints state different `z_planes` (or one cut timepoint states
-only a depth per channel), so the numbers stay the acquisition's and every surface drops the total rather than print the held count in its place:
-the chip and the tuning sentence read `Plane 7 · measured on max projection`, the label `Z:7`, the bar's readout `7`, and a triage end-plane row
-`Best focus on the last plane (7).` (`Best focus on the last plane measured (5).` when a range or stride left planes out), Pipeline info's `Planes used` `3, 5, 7`, the tiles note `(plane 5)` and the Nanowells sentence `measured on plane 5`; all of them take the rule from `z_view._planes_total` / `_total_against` `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
+returned whenever the timepoints agree on them, and the total is `None` when the timepoints state different `z_planes`, so the numbers stay the
+acquisition's and the chip states no total. `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
 acquired planes (`None`, so the file's own numbering from 1, when there is no cut or the record does not describe a file of that
 depth). `plane_options(ctx)` labels with those numbers and appends `NOT_MEASURED_SUFFIX` to each plane `measured_planes` says was
 not measured (of a best-focus run, whose plane differs by field, only the planes outside its `plane_indices`). The label is

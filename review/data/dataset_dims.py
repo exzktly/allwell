@@ -176,10 +176,7 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     *kept* is the 0-based acquisition indices the files hold, in file order (``z_plane_indices_kept``, which a Subset cut or a
     stride at conversion writes), and *total* the acquired stack's plane count (``z_planes``). Both are ``None`` for a dataset
     whose files hold every plane the acquisition had (no cut), whose record is absent or unreadable, or whose timepoints
-    disagree about *which* planes they keep: the files' own numbering is then the original one. When the timepoints agree on the kept
-    planes but state different ``z_planes`` (or the one cut timepoint states only a depth per channel), *kept* is returned and
-    *total* is ``None``: the plane numbers are known and the acquired count is not, so a caller prints the numbers without a total.
-    The record is read from the dataset folder, one file.
+    disagree: the files' own numbering is then the original one. The record is read from the dataset folder, one file.
     """
     data_dir = getattr(ctx.state.dataset, "data_dir", None)
     if data_dir is None:

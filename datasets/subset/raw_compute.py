@@ -197,7 +197,7 @@ def _plane_info(paths: DatasetPaths, record: dict | None, fields: list[str], sep
     if z and z["agreed"] and z["z_import"] == "max_projection":
         return {"available_plane_indices": [], "plane_indices_by_channel": {}, "plane_indices_sampled": False}
     if z and z["agreed"] and z["z_import"] == "kept" and type(z["z_planes"]) is int and z["z_planes"] > 1:
-        held = held_planes(z["kept"], z["z_planes"])
+        held = list(z["kept"] or range(z["z_planes"]))
         by_channel = {str(ch).strip().lower(): held_planes(z["kept"], depth)
                       for ch, depth in (z["z_planes_by_channel"] or {}).items() if depth > 1}
         return {"available_plane_indices": held, "plane_indices_by_channel": by_channel,

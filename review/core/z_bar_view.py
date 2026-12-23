@@ -372,12 +372,10 @@ class ZBar(QWidget):
     def _refresh(self) -> None:
         count = self._count
         position = self._shown_position() if count else -1
-        # A cut file whose acquired count is unknown reads the plane number alone: ``count`` is the planes held, not a total.
-        shown_total = self._total or (None if self._numbers is not None else count)
+        shown_total = self._total or count
         number = self._numbers[position] if self._numbers is not None and count else plane_number(position) if count else 0
-        text = (f"{number} / {shown_total}" if shown_total else f"{number}") if count else ""
-        widest = f"{shown_total} / {shown_total}" if shown_total else str(max(self._numbers or (count,)))
-        self.scrubber.set_position(position, count, text, widest=widest)
+        text = f"{number} / {shown_total}" if count else ""
+        self.scrubber.set_position(position, count, text, widest=f"{shown_total} / {shown_total}")
         on_plane = self._view.kind == "plane"
         label = self.show_combo.currentText()
         self.scrubber.set_slider_enabled(on_plane, SLIDER_GREYED_TIP.format(show=label))

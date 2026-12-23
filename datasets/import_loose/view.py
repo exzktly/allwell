@@ -366,6 +366,8 @@ class ImportLoosePage(LogPanelMixin, QWidget):
                 f"{len(preview.unparsed_files)} of {preview.examined} file(s) didn't match the "
                 f"schema and would be left alone (e.g. {examples}{more})."
             )
+        if preview.problem():
+            lines.append(preview.problem())
         if self.in_place():
             # Only in the mode that acts on them. The extra scope belongs to the
             # in-place conversion — a new-destination run reads the loose files
@@ -392,7 +394,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         key = (self.source_path(), self.filename_schema(), self.filename_sep())
         if key != self._scan_key or self._scan_result is None:
             self._scan_result = scan_folder(
-                key[0], filename_schema=key[1], filename_sep=key[2])
+                key[0], filename_schema=key[1], filename_sep=key[2], probe_pages=True)
             self._scan_key = key
         return self._scan_result
 
@@ -583,6 +585,10 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         # readout above the button already says. Subset gates the same way on
         # its selected wells, Concatenate on its cross-field message.
         if self._preview is not None and not self._preview.wells:
+            return False
+        # A multi-page file under a schema that names ``z`` is a stack of stacks: the readout says so, and the run
+        # would refuse it.
+        if self._preview is not None and self._preview.problem():
             return False
         if self.in_place():
             return not self._done_in_place

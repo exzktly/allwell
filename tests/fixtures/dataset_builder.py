@@ -60,6 +60,19 @@ STRAY_MEMBERS = {
 }
 
 
+def _real_plane() -> bytes:
+    """A readable one-plane TIFF. Validate counts planes in every input image, so a plate that is to read as clean needs
+    images that can be read; the default ``b"img"`` stands in for pixels no other tool here opens."""
+    import io
+
+    import numpy as np
+    import tifffile
+
+    out = io.BytesIO()
+    tifffile.imwrite(out, np.zeros((4, 4), np.uint16))
+    return out.getvalue()
+
+
 def _add_junk(zf: zipfile.ZipFile, junk: bool, stray: bool) -> None:
     if junk:
         zf.writestr(zipfile.ZipInfo("thumbs/"), b"")
@@ -82,6 +95,7 @@ def build_dataset(
     columns=ROW_COLUMNS,
     junk=False,
     stray=False,
+    real_images=False,
 ) -> Path:
     """Build a dataset (``in/`` zips, ``out/`` QC zips + measurements CSV +
     sidecar) whose CSV matches the real pipeline's column shape.
@@ -94,7 +108,8 @@ def build_dataset(
     ``junk=True`` adds the operating-system debris a real well archive picks
     up — a ``.DS_Store``, a directory entry, an AppleDouble sidecar — and
     ``stray=True`` adds a file a user dropped in on purpose, whose name parses
-    to nothing. Both are opt-in because most callers assert exact member
+    to nothing. ``real_images=True`` writes readable one-plane TIFFs for the inputs, which a test of a *clean* Validate
+    result needs (the default bytes cannot be opened, and Validate says so). All three are opt-in because most callers assert exact member
     counts, but any test of a *filter* wants them: a predicate that partitions
     an archive has to decide which members it is entitled to judge, and a
     corpus of nothing but well-formed TIFs cannot tell a correct answer from
@@ -119,7 +134,7 @@ def build_dataset(
         with zipfile.ZipFile(in_dir / f"{well}.zip", "w") as zf:
             for fov in fovs:
                 for tp in timepoints:
-                    zf.writestr(f"{exp}_GFP_{well}_{fov}_{tp}.tif", b"img")
+                    zf.writestr(f"{exp}_GFP_{well}_{fov}_{tp}.tif", _real_plane() if real_images else b"img")
             _add_junk(zf, junk, stray)
         with zipfile.ZipFile(out_dir / f"{well}_out.zip", "w") as zf:
             for fov in fovs:

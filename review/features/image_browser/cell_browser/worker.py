@@ -22,6 +22,7 @@ from widgets.lut_cmaps import resolve_channel_tint
 from review.data.cell_crop import bbox_for, display_window, normalise, outline
 from review.data.frame_load import load_frame_array, load_mask_array
 from review.data.mask_source import edit_frame_mask
+from review.domain.z_view import ZView
 
 _logger = logging.getLogger("review")
 
@@ -46,7 +47,8 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
                      tint_by_channel: dict[str, tuple] | None = None,
                      use_tophat: bool = False,
                      scan_misses: set | None = None,
-                     extents: dict | None = None) -> np.ndarray | None:
+                     extents: dict | None = None,
+                     frame_notes: dict | None = None) -> np.ndarray | None:
     """Multi-channel composite RGB (uint8) of one cell, or None if unrenderable.
 
     *cache* is a per-page dict so each FOV's mask + channel arrays load once.
@@ -80,7 +82,8 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     # load_frame_array always missed → every cell rendered as "—".
     chan_arrays = [
         load_frame_array(ctx, cache, desc.well, ch, desc.tp_token, desc.fov,
-                         use_tophat=use_tophat, scan_misses=scan_misses)
+                         use_tophat=use_tophat, scan_misses=scan_misses,
+                         z_view=ZView.MEASURED, frame_notes=frame_notes)
         for ch in channels
     ]
     mask_full = load_mask_array(ctx, cache, desc.well, desc.tp_token, desc.fov)
@@ -173,6 +176,8 @@ class CellImageLoader(QObject):
             # Same lifetime as `cache`: one page, one scan per absent
             # well/channel rather than one per cell.
             scan_misses: set = set()
+            frame_notes: dict = {}        # why a frame was not drawn, one dict per page
+            unshown: dict[str, int] = {}  # sentence -> tiles left blank for it
             extents: dict = {}            # each channel's pixel extent over the page, for the Brightness slider
             n = 0
             for offset, desc in enumerate(descriptors):
@@ -186,17 +191,22 @@ class CellImageLoader(QObject):
                     rgb = compose_cell_rgb(self._ctx, desc, channels,
                                            show_boundaries, cache, lut_map,
                                            tint_map, use_tophat,
-                                           scan_misses=scan_misses, extents=extents)
+                                           scan_misses=scan_misses, extents=extents,
+                                           frame_notes=frame_notes)
                 except Exception:
                     _logger.debug("cell_browser: compose failed for %r",
                                   desc, exc_info=True)
                     rgb = None
+                if rgb is None:
+                    sentence = frame_notes.get((desc.well, desc.tp_token, desc.fov))
+                    if sentence:
+                        unshown[sentence] = unshown.get(sentence, 0) + 1
                 self.cell_ready.emit({
                     "gen": gen, "index": start_index + offset,
                     "rgb": rgb, "desc": desc, "extents": dict(extents),
                 })
                 n += 1
-            self.page_finished.emit({"gen": gen, "count": n})
+            self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown)})
 
         t = threading.Thread(target=_run, name="cell-browser-loader", daemon=True)
         t.start()

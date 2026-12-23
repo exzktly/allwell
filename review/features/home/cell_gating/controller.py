@@ -708,7 +708,8 @@ def cell_gating_on_gating_change(ctx) -> None:
     _cell_gating_sync_gate_state(ctx)
     ctx.runtime.cell_gating.axes_stack = []
     _cell_gating_plot_cdf(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     cell_gating_regate_with_progress(ctx)
 
 
@@ -725,7 +726,8 @@ def cell_gating_on_use_scatter_gates_change(ctx) -> None:
     _cell_gating_apply_scatter_gate_mode(ctx)
     _cell_gating_refresh_gate_filter(ctx)  # enable/disable this layer's Gates button
     _cell_gating_refresh_gate_summary(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     ctx.runtime.cell_gating.last_gate_sig = _scatter_gate_signature(ctx)
     cell_gating_regate_with_progress(ctx)
 
@@ -742,7 +744,8 @@ def cell_gating_on_use_scatter_thresh_change(ctx) -> None:
     _cell_gating_apply_scatter_gate_mode(ctx)
     _cell_gating_refresh_gate_filter(ctx)  # enable/disable this layer's Gates button
     _cell_gating_refresh_gate_summary(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     ctx.runtime.cell_gating.last_gate_sig = _scatter_gate_signature(ctx)
     cell_gating_regate_with_progress(ctx)
 
@@ -806,7 +809,8 @@ def _cell_gating_set_gate_choices(ctx, mode: str, choices) -> None:
             None if choices is None else set(choices))
     _cell_gating_refresh_gate_filter(ctx)
     _cell_gating_refresh_gate_summary(ctx)
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the edit was not kept, so there is nothing to apply
     if _cell_gating_scatter_mode_on(ctx):
         ctx.runtime.cell_gating.last_gate_sig = _scatter_gate_signature(ctx)
         cell_gating_regate_with_progress(ctx)
@@ -2222,6 +2226,16 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     return True
 
 
+def _post_notice_owed_after_pass(ctx) -> None:
+    """Show the message a refused save left, after the pass that just ended (``CellGatingState.notice_after_pass``).
+
+    Kept, not consumed: every pass ends with its own status line, and a later pass (another control, a load) would
+    otherwise wipe it. A save that lands, or a dataset reset, clears it."""
+    notice = ctx.state.cell_gating.notice_after_pass
+    if notice:
+        ctx.notify.set_status(notice)
+
+
 def _cell_gating_on_finished(ctx) -> None:
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is not None:
@@ -2237,6 +2251,7 @@ def _cell_gating_on_finished(ctx) -> None:
     cell_gating_refresh_included_count(ctx)
     if getattr(ctx.state.dataset, "read_listener", None) is None:   # not mid-load
         ctx.notify.set_status("Cell gating applied.")
+    _post_notice_owed_after_pass(ctx)
     # A pass the load started holds every plot (``core/plot_hold.py``): lifting
     # that hold draws the whole plate once. Any other pass redraws as before.
     from review.core.plot_hold import release_after_gating
@@ -2266,15 +2281,21 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
         ctx.notify.set_status(f"Cell gating failed: {msg}")
     except Exception:
         logger.exception("failed to display gating-error status")
+    _post_notice_owed_after_pass(ctx)
 
 
-def _cell_gating_persist_params(ctx) -> None:
-    """Save current gating values into pipeline_info.json (no-op when at defaults)."""
+def _cell_gating_persist_params(ctx) -> bool:
+    """Save current gating values into pipeline_info.json (no-op when at defaults).
+
+    Returns True when the save was **refused** because the sidecar's block changed under Review: the slice then holds
+    the saved values again, and a caller must not go on to apply the edit it was saving (re-gating, redrawing).
+    """
     from review.persistence.cell_gating import save_to_pipeline_info
     try:
-        save_to_pipeline_info(ctx)
+        return bool(save_to_pipeline_info(ctx))
     except Exception:
         logger.exception("Failed to save gating params to pipeline_info.json")
+        return False
 
 
 def apply_fov_selection_with_progress(ctx, selection) -> None:
@@ -2295,7 +2316,8 @@ def apply_fov_selection_with_progress(ctx, selection) -> None:
     if new == selected_fovs(ctx):
         return
     ctx.state.cell_gating.fov_selection = new
-    _cell_gating_persist_params(ctx)
+    if _cell_gating_persist_params(ctx):
+        return          # refused: the sidecar's selection replaced this one, so there is nothing to apply
 
     def _work(report):
         report.stage("Re-applying the inclusion layers to every loaded well…")

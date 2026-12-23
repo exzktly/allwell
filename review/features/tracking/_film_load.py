@@ -19,6 +19,7 @@ import numpy as np
 from review.data import effective_mask, frame_load
 from review.features.tracking import film_compute
 from review.features.tracking.film_compute import Frame
+from review.features.tracking.z_note_compute import TRACKING_Z_VIEW
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +66,8 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
         try:
             image = frame_load.load_frame_array(ctx, cache, well, channel.upper(), frame.timepoint, frame.fov,
                                                 use_tophat=use_tophat, scan_misses=misses, partial_scans=partials,
-                                                decode_errors=decode_errors)
+                                                decode_errors=decode_errors,
+                                                z_view=TRACKING_Z_VIEW)    # §6.4 rule 6: the track is the measured image's
             if image is None:
                 if misses or partials or decode_errors:
                     out.append(_unreadable(frame, well))

@@ -70,7 +70,8 @@ from services.remote_plate_record import record_plate_settings
 from services.remote_process import run_local_auto_threshold
 from services.remote_recover import recover_finished_outputs
 from services.remote_reservation import EARLY_JOB_ENDED
-from services.remote_run_state import refuse_remote_nanowell_incremental, refuse_remote_tracked_incremental
+from services.remote_run_state import (
+    refuse_remote_mixed_incremental, refuse_remote_nanowell_incremental, refuse_remote_tracked_incremental)
 from services.sleep_guard import SleepGuard
 from services.subprocess_kill import signal_subprocess
 from pipeline.slurm_node import parse_node_specs
@@ -296,6 +297,9 @@ _PARTIAL_MARKERS: tuple[tuple[re.Pattern, str], ...] = (
     # A nanowell well counts timepoints, and says how many came out with no rows.
     (re.compile(r"Well (\S+)\s+\S+\s+done\. (?P<n>\d+) timepoint\(s\), (?P<k>[1-9]\d*) without rows"),
      "{k} of {n} timepoint(s) without rows"),
+    # A well whose images are Z stacks, read at page 0 only (``pipeline.run_report.page0_sentence``).
+    (re.compile(r"Well (\S+): (?:1 image holds|\d+ images hold) .+ Z-planes.*ignored the rest"),
+     "measured on plane 1 of its Z stacks; the other planes were ignored"),
 )
 # "No image groups" is the one partial marker no "— done." follows: the task
 # returns before writing anything, so it is the well's terminal marker too.
@@ -2329,6 +2333,12 @@ class PipelineRunner:
             return None
         return list(args)
 
+    def _host_extras(self):
+        """The flags the host adds to the run's argv (``RemoteRunner._host_argv_extras``), which its settings
+        records carry too."""
+        extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
+        return extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
+
     def _finished_here(self, output_dir: Path, args: list[str], opts: dict) -> list[str]:
         """The wells finished in *output_dir* under this run's settings, which a
         remote run does not upload again (:mod:`services.remote_finished_wells`).
@@ -2337,8 +2347,7 @@ class PipelineRunner:
         from services.remote_finished_wells import (
             finished_here, tracking_skip_note, untracked_finished_wells, wells_with_csvs)
 
-        extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
-        extras = extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
+        extras = self._host_extras()
         blanks = ()
         if "empty_well" in (opts.get("background"), opts.get("flatfield")):
             blanks = blank_wells_for_run(opts.get("background_well", ""),
@@ -2574,6 +2583,9 @@ class PipelineRunner:
                 return
             refuse_remote_nanowell_incremental(args)       # before anything is staged or sent (X29)
             refuse_remote_tracked_incremental(args)        # the host never sees --incremental, so only this can
+            if incremental:     # a well measured here with other settings is never added to (also a recovered run)
+                refuse_remote_mixed_incremental(args, input_dir, output_dir, extras=self._host_extras(),
+                                                recovered=not opts.get("incremental", False))
             # After the refusals, which must not wait on a busy node, and before anything is staged: preparing and
             # uploading a plate must not run the node's idle clock. A node still being granted is claimed without
             # waiting; the run stages and uploads meanwhile and waits for the grant at launch (GrantedRun.await_node).

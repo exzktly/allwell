@@ -39,6 +39,14 @@ def tif(array: np.ndarray) -> bytes:
     return buffer.getvalue()
 
 
+def stack_tif(planes: np.ndarray) -> bytes:
+    """A ``ZYX`` multi-page TIFF. ``photometric="minisblack"`` is not optional: tifffile writes a three- or
+    four-plane array as one planar-RGB page without it."""
+    buffer = io.BytesIO()
+    tifffile.imwrite(buffer, planes, photometric="minisblack", metadata={"axes": "ZYX"})
+    return buffer.getvalue()
+
+
 def raw_member(fov: str, timepoint: str) -> str:
     return f"exp_{TOKEN}_{WELL}_{fov}_{timepoint}.tif"
 
@@ -64,9 +72,13 @@ def build_well(
     *,
     changed: dict[tuple[str, str], np.ndarray] | None = None,
     extra_raw: tuple[tuple[str, str], ...] = (),
+    stack_planes: int = 1,
 ) -> tuple[Path, Path]:
     """Write ``A01.zip`` and ``A01_out.zip`` into *folder*; *changed* replaces a label frame, *extra_raw* adds a
-    nuclear image with no label image (a timepoint only the raw archive knows)."""
+    nuclear image with no label image (a timepoint only the raw archive knows).
+
+    With ``stack_planes`` above 1 each raw member is a stack of that many planes whose plane *k* is the frame a
+    single-plane well holds times ``k + 1``, so the last plane is the brightest."""
     changed = changed or {}
     folder.mkdir(parents=True, exist_ok=True)
     in_zip, out_zip = folder / f"{WELL}.zip", folder / f"{WELL}_out.zip"
@@ -74,7 +86,11 @@ def build_well(
         for fov, timepoints in FIELD_TIMEPOINTS.items():
             for tp in timepoints:
                 labels = changed.get((fov, tp), discs(fov, tp))
-                raw.writestr(raw_member(fov, tp), tif((labels > 0).astype(np.uint16) * 900 + 100))
+                single = (labels > 0).astype(np.uint16) * 900 + 100
+                if stack_planes > 1:
+                    raw.writestr(raw_member(fov, tp), stack_tif(np.stack([single * (k + 1) for k in range(stack_planes)])))
+                else:
+                    raw.writestr(raw_member(fov, tp), tif(single))
                 out.writestr(label_member(fov, tp), tif(labels))
         # what a real output archive holds beside the label images, none of which is a field's frame
         out.writestr("overview_labels.tif", tif(np.ones(SHAPE, dtype=np.uint16)))
@@ -102,6 +118,8 @@ class Linker:
     """
 
     calls: list[tuple[int, int, str, tuple[int, ...]]] = field(default_factory=list)
+    #: The image stack each call was given, in the same order as ``calls``.
+    images: list[np.ndarray] = field(default_factory=list)
     raises: dict[int, Exception] = field(default_factory=dict)
 
     def __call__(self, images, labels, *, mode, model, device="auto"):
@@ -111,6 +129,7 @@ class Linker:
         first = cells[cells["t"] == 0]
         key = int(round(float(first["row"].min()))) if len(first) else -1
         self.calls.append((key, int(labels.shape[0]), mode, tuple(images.shape)))
+        self.images.append(np.array(images))
         if key in self.raises:
             raise self.raises[key]
         rows = []

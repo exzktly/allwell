@@ -8,6 +8,11 @@ lattice step off its well's other timepoints
 nanowell and cell tables, backing the originals up first, and changes no
 measured value.
 
+It never writes the dataset's Z record: not the acquisition record's Z keys and not the sidecar's ``z`` block. Those
+say what the import kept and what the analysis measured on, and Validate now measures both against the archives
+(``short_stack``, ``z_record_mismatch``); a disagreement is for the person to resolve by re-converting or re-zipping
+the source, because a repair cannot invent planes the images do not hold.
+
 Rebuilding the availability lists **read-modify-writes the
 already-loaded sidecar dict** rather than mimicking
 ``process_microscopy.write_pipeline_info``'s from-scratch rebuild (which must

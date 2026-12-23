@@ -17,11 +17,13 @@ from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
+from datasets.core.packed_form import params_for_depth, timepoint_phrase
 
-from pipeline.explode_common import timepoint_plan
+from pipeline.explode_common import plan_z_phrase, planes_kept, resolve_z_import, timepoint_plan
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
+    check_planes,
     read_ome_layout,
 )
 from datasets.ome_import.stage_layout import (
@@ -42,6 +44,7 @@ from util.plate_grid import (
 # Analyze page can reuse it; re-exported here so the converter's imports and its
 # tests keep resolving through this module.
 from util.well_token import canonical_well_label
+from util.z_words import planes_phrase
 from util.channel_roles import (  # noqa: F401 (re-export)
     CHANNEL_ROLES,
     ChannelTokens,
@@ -99,6 +102,21 @@ class ConversionParams:
     #: converted before the field existed still matches a run that leaves it
     #: empty.
     timepoint_subset: tuple[str, ...] = ()
+    #: What to do with a Z stack: ``"kept"`` writes every plane of each image as one
+    #: multi-page member, ``"max_projection"`` writes one projected plane, ``None`` means
+    #: the source has one plane or nobody was asked (the form sets it only when the scan
+    #: found more than one plane). Part of the resume signature, because the two choices
+    #: write different archives under the same filenames; left out of the marker at
+    #: ``None`` and ``"max_projection"``, which is what every marker written before stacks
+    #: could be kept means (``convert_marker.OMITTED_AT``).
+    z_import: str | None = None
+    #: Keep every N-th Z-plane of each stack, counting from the first plane kept
+    #: (``pipeline.explode_common.plane_plan``); 1 keeps every plane. In the resume signature, left out of
+    #: the marker at 1 (``convert_marker.OMITTED_AT``), which is what every earlier marker meant.
+    z_plane_stride: int = 1
+    #: Keep only these Z-planes, by 0-based index in the source's own order; empty keeps every plane. The stride
+    #: then thins *the selection*. In the resume signature, left out at ``()``.
+    z_plane_indices: tuple[int, ...] = ()
     frame_order: str = "single"           # single-image files only
     experiment: str = ""                  # blank = derive from the filename
     #: Convert only these wells, leaving the rest of the plate alone; empty
@@ -148,6 +166,19 @@ class ConversionPlan:
     # come from the grid fields or from a path clicked on the plate, and only
     # one of those is what the user last touched.
     hand_drawn: bool = False
+    #: The deepest and shallowest stacks among the file's positions, and the Z choice (resolved) the run will make
+    #: with them: what the readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
+    z_planes: int = 0
+    z_planes_shallowest: int = 0
+    z_import: str | None = None
+    #: The Z-plane cut the run makes (tracker I10b): the original indices kept (``None``: every plane), the
+    #: stride and the number of planes picked that chose them, and the source's own spacing between adjacent
+    #: planes (``None`` when it states none). The readout states them so a run that keeps part of a stack never
+    #: reads like one that keeps all of it.
+    z_kept: "list[int] | None" = None
+    z_plane_stride: int = 1
+    z_picked: int = 0
+    z_acquired_step_um: float | None = None
 
     @property
     def n_wells(self) -> int:
@@ -170,9 +201,11 @@ class ConversionPlan:
         # user's clicks or from the file's own coordinates, and calling the
         # second one clicked describes something that did not happen.
         source = " (explicit path)" if self.hand_drawn else " (from the grid)"
+        z_phrase = plan_z_phrase(self, shallowest=self.z_planes_shallowest)
+        z_tail = f" · {z_phrase}" if z_phrase else ""
         return (
             f"{self.n_wells} well(s){span}{source} × {self.fovs_per_well} FOV(s) × "
-            f"{self.timepoint_phrase} · channels: {chans}"
+            f"{self.timepoint_phrase} · channels: {chans}{z_tail}"
         )
 
     @property
@@ -184,14 +217,7 @@ class ConversionPlan:
         it would otherwise print is indistinguishable from a plate that only
         ever had four timepoints (CLAUDE.md §7).
         """
-        if (not self.n_source_timepoints
-                or self.n_timepoints >= self.n_source_timepoints):
-            return f"{self.n_timepoints} timepoint(s)"
-        shown = ", ".join(self.timepoint_tokens[:4])
-        if len(self.timepoint_tokens) > 4:
-            shown += f", … {self.timepoint_tokens[-1]}"
-        return (f"{self.n_timepoints} of {self.n_source_timepoints} "
-                f"timepoint(s) ({shown})")
+        return timepoint_phrase(self.n_timepoints, self.n_source_timepoints, self.timepoint_tokens)
 
     @property
     def timepoint_warning(self) -> str:
@@ -205,6 +231,7 @@ class ConversionPlan:
         return self.timepoint_note
 
 
+# Not packed_form.parse_count: this one accepts "0" and negatives as (0, True), which the packed pages' does not.
 def parse_count(text: object) -> tuple[int | None, bool]:
     """Read a whole-number field as ``(value, well_formed)``.
 
@@ -259,6 +286,16 @@ class RawFields:
     #: which is where the plate's real labels are known.
     well_subset: tuple[str, ...] = ()
     well_order: tuple[str, ...] = ()
+    #: The Z choice the form made: ``"kept"`` or ``"max_projection"``, or ``None`` when the source holds one plane
+    #: (the form is not offered the choice) — what keeps a two-dimensional source's run marker free of a key no
+    #: earlier marker had.
+    z_import: str | None = None
+    #: The Z-plane stride as typed (blank keeps every plane), the planes ticked in the page's Z picker (empty keeps
+    #: every one) and whether any is ticked. Checked only when the source holds a stack (``z_import`` is not
+    #: ``None``): a source of one plane offers none of them.
+    z_plane_stride: str = ""
+    z_plane_indices: tuple[int, ...] = ()
+    z_planes_ticked: bool = True
 
     @property
     def hand_drawn(self) -> bool:
@@ -295,6 +332,12 @@ class RawFields:
                        "number, or blank to convert every timepoint.")
         if not self.timepoints_ticked:
             out.append("Tick at least one timepoint to convert.")
+        if self.z_import is not None:
+            plane_stride, ok = parse_count(self.z_plane_stride)
+            if not ok or (plane_stride is not None and plane_stride <= 0):
+                out.append("Keep every nth Z-plane must be a positive whole number, or blank to keep every plane.")
+            if not self.z_planes_ticked:
+                out.append("Tick at least one Z-plane to convert.")
         return out
 
     def to_params(self) -> ConversionParams:
@@ -309,6 +352,7 @@ class RawFields:
         fovs, _ = parse_count(self.fovs)
         workers, _ = parse_count(self.workers)
         stride, _ = parse_count(self.timepoint_stride)
+        plane_stride, _ = parse_count(self.z_plane_stride)
         return ConversionParams(
             grid_rows=max(0, rows or 0),
             grid_cols=max(0, cols or 0),
@@ -323,6 +367,9 @@ class RawFields:
             well_order=tuple(self.well_order),
             well_subset=tuple(self.well_subset),
             timepoint_subset=tuple(self.timepoint_subset),
+            z_import=self.z_import,
+            z_plane_stride=plane_stride if (plane_stride or 0) > 0 else 1,
+            z_plane_indices=tuple(self.z_plane_indices),
         )
 
 
@@ -431,8 +478,17 @@ class LayoutSuggestion:
     # the microscope, so they can never say this; a StageLabel or Image name
     # often does.
     origin: str = ""
+    # True for the one-position timelapse (:func:`single_position_timelapse`): there is no grid to
+    # read, so the suggestion is one well, one field and the frames as timepoints.
+    single_position: bool = False
+    # The clause that says why the T axis is read as time, shown on the page beside the suggestion.
+    time_reason: str = ""
 
     def describe(self) -> str:
+        if self.single_position:
+            return (f"one well with one field and {self.n_timepoints} timepoint(s) in time order. "
+                    f"The file is one image with a T axis and {self.time_reason}, so its T axis "
+                    "is read as time rather than as fields")
         path = " (as an explicit path)" if self.well_order else ""
         timing = (f", {self.n_timepoints} timepoint(s)"
                   if self.n_timepoints > 1 else "")
@@ -486,6 +542,38 @@ def infer_layout(layout: OmeLayout):
                               in_um=layout.stage_positions_in_um)
 
 
+def single_position_timelapse(layout: OmeLayout) -> bool:
+    """True when *layout* is one image, one stage position, and a ``T`` axis that is time.
+
+    A single-image file's ``T`` axis packs positions and timepoints into one frame sequence, and the page's default
+    (``Frame order`` = ``single``) reads every frame as a field. That is right for a plate scan and wrong for a
+    file that images one place over time, so the file has to *say* it is the second kind. Two things do:
+
+    * every frame carries a stage coordinate and they all name one place (to the stage's jitter); or
+    * it carries no stage coordinates and its ``<Experiment>`` declares ``TimeLapse``.
+
+    A file with neither (a bare packed ``T`` axis and no declaration) stays undecided: its frames could as well be
+    positions, and a guess entered into the form would turn a plate into one well of timepoints.  A file with
+    several stage positions is a plate scan and is read by :func:`suggest_layout`'s grid inference instead.
+    """
+    return _time_reason(layout) != ""
+
+
+def _time_reason(layout: OmeLayout) -> str:
+    """Why *layout*'s ``T`` axis is time, as the clause the page states, or ``""`` when the file does not say."""
+    if layout.single_image and layout.n_frames > 1:
+        if layout.stage_positions:
+            # Every frame must carry a coordinate: a lone coordinate on one frame of ninety-six names the place of that
+            # frame and says nothing about the rest (``single_cycle`` of one point is that point).
+            if (len(layout.stage_positions) >= layout.n_frames
+                    and len(single_cycle(layout.stage_positions)) == 1):
+                return f"all of its {len(layout.stage_positions)} stage coordinates name one place"
+        elif any(token.lower() == "timelapse"
+                 for declared in layout.experiment_types for token in declared.split()):
+            return "it records no stage coordinates and declares a time lapse"
+    return ""
+
+
 def suggest_layout(layout: OmeLayout, origin: str = "A01",
                    *, inferred=None) -> LayoutSuggestion | None:
     """Read the plate layout out of *layout*'s stage coordinates, or ``None``.
@@ -501,6 +589,12 @@ def suggest_layout(layout: OmeLayout, origin: str = "A01",
     ``None`` when the file carries no positions or they do not describe a grid —
     a wrong suggestion silently entered into the form would be worse than none.
     """
+    reason = _time_reason(layout)
+    if reason:
+        return LayoutSuggestion(
+            rows=1, cols=1, fovs_per_well=1, direction="row", n_positions=1,
+            frame_order="time_in_pos", n_timepoints=layout.n_frames, single_position=True,
+            time_reason=reason)
     inferred = inferred if inferred is not None else infer_layout(layout)
     if inferred is None:
         return None
@@ -647,7 +741,7 @@ IN_PROGRESS_MARKER = ".aw_ome_in_progress"
 _MAPPING_FIELDS = ("grid_rows", "grid_cols", "origin", "direction", "serpentine",
                    "fovs_per_well", "frame_order", "experiment", "well_order",
                    "timepoint_stride",
-                   "timepoint_subset")
+                   "timepoint_subset", "z_import", "z_plane_stride", "z_plane_indices")
 
 
 def _mapping_signature(src: Path | str, params: ConversionParams) -> dict:
@@ -730,6 +824,29 @@ def read_layout(src: Path | str) -> OmeLayout:
         ) from exc
 
 
+def resolved_params(params: ConversionParams, source: OmeLayout) -> ConversionParams:
+    """*params* with the Z choice a run on *source* will actually make.
+
+    ``z_import=None`` resolves to ``"kept"`` when any position is stacked and stays ``None``
+    when none is (:func:`pipeline.explode_common.resolve_z_import`, against the deepest
+    position, so a file whose first position is flat and a later one is not is judged by the
+    one the run reads most from). A file with no stack has no planes to thin, so a stride or pick left over from
+    another source is dropped here rather than written into the marker of a conversion it cannot affect. The
+    run, the markers it writes and the page's resume hint and destination rule all go through this one
+    function, so none of them can disagree about whether one folder is a continuation of another.
+    """
+    return params_for_depth(params, source.z_depths()[1])
+
+
+def z_planes_phrase(layout: OmeLayout) -> str:
+    """``"11 Z-planes"``, ``"9 to 11 Z-planes"`` across positions of different depth, or ``""``
+    for a file with no stack."""
+    shallowest, deepest = layout.z_depths()
+    if deepest <= 1:
+        return ""
+    return planes_phrase(deepest, shallowest)
+
+
 def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPlan:
     """Resolve *params* against *layout* into a :class:`ConversionPlan`.
 
@@ -787,6 +904,14 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
                               params.timepoint_subset)
     except ValueError as exc:
         raise OmeImportError(str(exc), source_timepoint_tokens=source_tokens) from exc
+    shallowest_z, deepest_z = layout.z_depths()
+    # Every depth a stacked position has, because each position is read for its own: a pick the shallowest stack
+    # does not hold is refused here, on the page, and not when the run reaches that position. A position of one
+    # plane is always kept whole, whatever the pick.
+    try:
+        check_planes(layout, params.z_plane_stride, params.z_plane_indices)
+    except ValueError as exc:
+        raise OmeImportError(str(exc)) from exc
     return ConversionPlan(
         single_image=layout.single_image,
         n_positions=n_positions,
@@ -799,6 +924,13 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
         well_labels=well_labels,
         channels=list(layout.channel_names),
         hand_drawn=bool(params.well_order),
+        z_planes=deepest_z,
+        z_planes_shallowest=shallowest_z,
+        z_import=resolve_z_import(params.z_import, deepest_z),
+        z_kept=planes_kept(deepest_z, params.z_plane_stride, params.z_plane_indices),
+        z_plane_stride=params.z_plane_stride,
+        z_picked=len(params.z_plane_indices),
+        z_acquired_step_um=getattr(layout, "z_step_um", None),
     )
 
 

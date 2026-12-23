@@ -1639,6 +1639,11 @@ def note_group_visibility_changed(ctx) -> None:
     """
     from review.core.plot_toggles import refresh_fov_btn_state
     refresh_fov_btn_state(ctx)
+    # The Plotting band's Z line counts the wells the figure draws, and a hidden group is not drawn.
+    from core.safe import swallow
+    from review.core.plotting_band import refresh_z_line
+    with swallow("refresh the Plotting band's Z line after a group was shown or hidden"):
+        refresh_z_line(ctx)
 
 
 def invalidate_stats_cache(ctx) -> None:

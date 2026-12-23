@@ -136,7 +136,25 @@ def nanowell_input_report(raw: str, opts: dict) -> tuple[list[str], list[str]]:
         problems += _listed("A tile the record names is not in the archives", issues)
     problems += _grid_problems(record, place_from_record, tiles_from_record, OK)
     warnings += _overlap_warnings(record, opts, place_from_record, tiles_from_record, OK)
+    warnings += _stack_warnings(record, opts)
     return problems, warnings
+
+
+def _stack_warnings(record: dict, opts: dict) -> list[str]:
+    """What a Z handling costs a nanowell run, from the acquisition record alone (no image is opened): with a handling
+    set and tiles of several planes, every tile is read whole to take its sharpest phase plane. Nothing with no
+    handling set (page 0 is read, and the Z card's own sentence says so) or with 2-D tiles. The depth is the one the files
+    hold (``util.acquisition_record.timepoint_depth``), the deepest of the timepoints'."""
+    from util.acquisition_record import timepoint_depth
+
+    if not opts.get("z_handling"):
+        return []
+    depths = [timepoint_depth(meta) or 1 for meta in (record.get("timepoints") or {}).values()]
+    planes = max(depths, default=1)
+    if planes <= 1:
+        return []
+    return [f"Each tile is a stack of {planes} planes: every tile is read whole to take its sharpest phase plane, so "
+            f"a well reads about {planes}\u00d7 the data of a 2-D run."]
 
 
 def _pattern_report(zips, opts: dict, *, lead: str = "There is no acquisition record") -> tuple[list[str], list[str]]:

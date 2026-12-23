@@ -19,12 +19,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from datasets.core.containers import WellFraction
+from datasets.core.packed_form import per_well_progress
+from datasets.core.convert_marker import refusal_before_reading
+from datasets.core.dataset_paths import named_in_problem
 from datasets.ome_import.ome_import_compute import (
+    IN_PROGRESS_MARKER,
     ConversionParams,
     OmeImportError,
     clear_run_marker,
     destination_problem,
+    read_layout,
+    resolved_params,
     resume_state,
     strip_ome_suffix,
     write_done_marker,
@@ -55,6 +60,18 @@ def convert(
     """
     src, dest = Path(src), Path(dest)
 
+    # The source-independent refusal first: it must come before the source is even read.
+    named_in = named_in_problem(dest)
+    if named_in:
+        raise OmeImportError(f"{dest}: {named_in}")
+    unsigned = refusal_before_reading(dest, IN_PROGRESS_MARKER)
+    if unsigned:
+        raise OmeImportError(f"{dest}: {unsigned}")
+    # The Z choice this run makes, resolved against the file's deepest position: the markers
+    # record what was done ("kept" for a stack nobody chose for), never the unset ``None``,
+    # and the destination and resume checks compare the same value the run writes.
+    params = resolved_params(params, read_layout(src))
+
     # Checked here rather than only in the page, because the page is one of two
     # ways in: a queued job reaches ``convert`` through ``start_from_queue``
     # without the field hint ever being consulted. A conversion writes
@@ -80,17 +97,6 @@ def convert(
     resuming = resume_state(dest, src, params).resumable
     write_run_marker(dest, src, params)
 
-    dials: dict[str, Callable[[int, int], None]] = {}
-
-    def _well_progress(well: str, done: int, total: int) -> None:
-        # One WellFraction per well, created on that well's first plane. A
-        # single slice: unlike a copy tool there is only one pass over a well
-        # here, so nothing needs fusing — what is wanted is the dedup.
-        report = dials.get(well)
-        if report is None:
-            report = WellFraction(well_progress, well, 1).slice_progress()
-            dials[well] = report
-        report(done, total)
     result = explode_ome_tiff(
         src,
         dest / "in",
@@ -109,9 +115,12 @@ def convert(
         workers=params.workers,
         log_fn=log,
         progress_fn=progress,
-        well_progress_fn=None if well_progress is None else _well_progress,
+        well_progress_fn=per_well_progress(well_progress),
         should_abort=is_cancelled,
         resume=resuming,
+        z_import=params.z_import,
+        z_plane_stride=params.z_plane_stride,
+        z_plane_indices=params.z_plane_indices,
     )
     # Record what built this folder before dropping the in-progress
     # marker, so a later run adding the wells this one skipped can tell

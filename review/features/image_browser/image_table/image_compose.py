@@ -48,13 +48,71 @@ from review.data.frame_load import (  # noqa: F401
 from review.data.mask_source import edit_frame_mask
 from review.data.nanowell_images import display_token, is_metric_map, is_nanowell_frame
 from review.features.image_browser.image_table._colour_key import ColourKey, metric_map_background_rgb  # noqa: F401
+from review.features.image_browser.image_table.state import plane_view
+from review.features.image_browser.review_image.controller import (
+    MEASURED_PREFIX,
+    review_build_threshold_map,
+    review_norm_fov,
+)
+from review.features.image_browser.review_image.renderer import look_only_dash_mask
 
 logger = logging.getLogger(__name__)
+
+
+def pinned_plane_token(ctx):
+    """The ``fixed_vals["plane"]`` token the grid is drawn at: the snapshot Generate took (``ImageTableState.drawn_plane``),
+    or, before any Generate, the chip's own value. ``None`` when no plane was ever set.
+
+    It is part of what identifies the pixels a cell shows, so a cache of one cell's frame is keyed on it, and it is the
+    snapshot rather than the chip because the chip is written when it is moved and Generate may not have run since."""
+    table = getattr(getattr(ctx, "state", None), "image_table", None)
+    drawn = getattr(table, "drawn_plane", None)
+    return drawn if drawn is not None else (getattr(table, "fixed_vals", None) or {}).get("plane")
+
+
+def snapshot_drawn_plane(ctx) -> None:
+    """Record the Plane chip's value as the plane the grid about to be drawn is drawn at (see :func:`pinned_plane_token`)."""
+    table = ctx.state.image_table
+    table.drawn_plane = (table.fixed_vals or {}).get("plane") or "measured"
+
+
+def pinned_z_view(ctx):
+    """The :class:`~review.domain.z_view.ZView` the grid is drawn at (``ZView.MEASURED`` when the Plane chip holds none).
+
+    The table's own plane, held with its layout (not the session-only ``z_view`` the three single-frame viewers share), and
+    read from the snapshot Generate took (:func:`pinned_plane_token`). On a dataset of 2-D images a stored plane pins
+    nothing: it stays in the saved layout and the table shows what it always showed.
+    """
+    from review.data.dataset_dims import dataset_has_stacks
+    from review.domain.z_view import ZView
+
+    held = pinned_plane_token(ctx)
+    if not held or held == "measured":
+        return ZView.MEASURED
+    view = plane_view(held)
+    return view if view.kind != "measured" and dataset_has_stacks(ctx) else ZView.MEASURED
+
+
+def plane_clamp_clause(ctx) -> str:
+    """`` Plane 4 is not in this stack (3 planes). Using 3.`` while the grid is drawn at the plane a restore clamped to
+    (the restore's own status line does not outlive the load that follows it), else ``""``."""
+    clamp = getattr(getattr(getattr(ctx, "state", None), "image_table", None), "plane_clamp", None)
+    return f" {clamp[1]}" if clamp and clamp[0] == pinned_plane_token(ctx) else ""
+
+
+def measured_mfi_suffix(ctx, suffix: str) -> str:
+    """The hover readout's MFI suffix, led with ``measured:`` while the table is pinned to a plane or projection: the cell's
+    value belongs to the image the run measured, not to the plane the pixel beside it was read from."""
+    if not suffix or pinned_z_view(ctx).kind == "measured":
+        return suffix
+    return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
 
 
 def _load_array(ctx, cache: dict, well: str, chan_upper: str, tp: str, fov: str,
                 *, use_tophat: bool = False):
     """:func:`data.frame_load.load_frame_array`, bound to this render pass.
+
+    The frame is read at the table's pinned plane (:func:`pinned_z_view`), stated explicitly at this one call.
 
     The pass-scoped ``scan_misses`` / ``raw_fallbacks`` / ``partial_scans`` sets
     live on the Image Table's own state slice, which the data layer must not
@@ -65,9 +123,10 @@ def _load_array(ctx, cache: dict, well: str, chan_upper: str, tp: str, fov: str,
                            use_tophat=use_tophat,
                            raw_fallbacks=_raw_fallbacks(ctx),
                            scan_misses=_scan_misses(ctx),
-                           partial_scans=_partial_scans(ctx))
+                           partial_scans=_partial_scans(ctx),
+                           z_view=pinned_z_view(ctx))
     if is_nanowell_frame(chan_upper):
-        frame = nanowell_frame_of(cache, well, chan_upper, tp)
+        frame = nanowell_frame_of(cache, well, chan_upper, tp, pinned_z_view(ctx))
         if frame is not None and (frame.note or frame.missing):
             _note_nanowell_frame(ctx, well, chan_upper, tp, frame.note,
                                  missing=frame.missing, total=frame.total)
@@ -261,9 +320,6 @@ def _export_binary_mask(ctx, cache, well, chan, tp, fov, binary_mode, crop_tool)
     if binary_mode == "threshold":
         above_by_nid: dict[int, bool] = {}
         try:
-            from review.features.image_browser.review_image.controller import (
-                review_build_threshold_map, review_norm_fov,
-            )
             # The CSV row keys are
             # normalised (timepoint "0h" -> "0", fov tokens), and gating is per
             # the cell's OWN channel. Passing the raw tp/fov + no channel (as
@@ -329,8 +385,12 @@ def _compose_image_table_rgb(
     label_colors: bool = False,
     undefined_mask=None,
     blank_rgb=None,
+    look_only: bool = False,
 ) -> np.ndarray | None:
     """Render the cell's display state to a uint8 RGB array.
+
+    ``look_only`` is set when the cell is drawn on a plane or a projection the run did not measure: the outlines belong
+    to the measured image, so they are dashed (the Segmentation page's own mask, ``look_only_dash_mask``).
 
     Single source of truth for the image-table cell pixel content,
     consumed by both the live thumbnail path (which wraps the RGB
@@ -410,6 +470,8 @@ def _compose_image_table_rgb(
                 (center != padded[1:-1, :-2]) |
                 (center != padded[1:-1, 2:])
             )
+            if look_only:
+                boundary = boundary & look_only_dash_mask(*boundary.shape)
             rgb[boundary] = [255, 255, 255]
 
     return rgb
@@ -970,6 +1032,7 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
         show_boundaries=show_boundaries,
         log_scale=_row_log_scale(ctx, r, chan_token),
         label_colors=_row_label_colors(ctx, r, chan_token),
+        look_only=pinned_z_view(ctx).kind != "measured",
     )
 
 
@@ -978,7 +1041,7 @@ def _nanowell_frame_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray 
     undefined nanowells drawn as such. It has no segmentation, so the row's boundary and binary renders do not
     apply (a binary render would otherwise report a missing mask on every cell)."""
     chan = cell["chan"]
-    frame = nanowell_frame_of(cache, cell["well"], chan, cell["tp"])
+    frame = nanowell_frame_of(cache, cell["well"], chan, cell["tp"], pinned_z_view(ctx))
     undefined = None if frame is None else frame.undefined
     finer = _finer_metric_map(ctx, cell, crop_tool, arr)
     _set_display_scale(ctx, cell, 1 if finer is None else finer[1])
@@ -1552,7 +1615,34 @@ def cell_identity_label(ctx, cell, overlay_chans=None) -> str:
         return ""
     s = f"{well_display_label(ctx, well)}  {label}  {timepoint_label(tp)}"
     # A nanowell frame is the whole well: a field would name nothing it shows.
-    return s + (f"  FOV:{fov}" if fov and not is_nanowell_frame(chan) else "")
+    s += f"  FOV:{fov}" if fov and not is_nanowell_frame(chan) else ""
+    token = cell_z_token(ctx, cell) if "z_token" not in cell else cell["z_token"]
+    return s + (f"  {token}" if token else "")
+
+
+def cell_z_token(ctx, cell, view=None) -> str:
+    """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), for the view the cell was drawn with
+    (*view*; by default the table's pinned plane, :func:`pinned_z_view`), worded by
+    :func:`review.data.frame_load.field_label`, as the Segmentation chip is by ``field_chip``. ``""`` for a dataset with no Z
+    handling that is not a stack, so an unmarked image only ever means no stack (a stack from before the ``z`` block reads
+    ``Z:1/11``), and for a nanowell frame, which is a picture of a whole well and so has no field to number: ``MONTAGE <CH>`` is
+    stitched from the table's pinned plane of each raw tile (:func:`pinned_z_view`) without a token of its own, and the phase
+    ``MONTAGE`` is the run's saved picture, of the plane the wells were located on, whatever the table is pinned to (its frame
+    note says so while the table is pinned to another plane).
+    A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
+    reaches the label."""
+    from review.data.frame_load import base_channel, field_label, member_depth
+
+    chan = cell.get("chan")
+    if is_nanowell_frame(chan):
+        return ""
+    well, fov, tp = cell.get("well"), cell.get("fov"), cell.get("tp")
+    lower = base_channel(chan).lower()
+    # The member's own page count, as Segmentation passes it, so a channel cut differently from the first well's numbers by its own
+    # planes; a cell with no member here falls back to the dataset's depth.
+    cache = getattr(ctx.state.image_table, "image_cache", None)
+    depth = member_depth(ctx, {} if cache is None else cache, well, lower, fov, tp)
+    return field_label(ctx, view or pinned_z_view(ctx), well=well, fov=fov, tp=tp, channel=lower, depth=depth)
 
 
 def resolve_chrome_plan(ctx, cells):
@@ -1659,7 +1749,8 @@ def _nanowell_frame_bar_px(ctx, cell) -> int:
     short. A frame whose scale is unknown carries no bar, and says so."""
     st = ctx.state.image_table
     length = float(getattr(st, "scale_bar_um", 0.0) or 0.0)
-    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"))
+    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"),
+                              pinned_z_view(ctx))
     scale = getattr(frame, "um_per_px", None)
     if not scale or scale <= 0 or length <= 0:
         if frame is not None and frame.values is not None:

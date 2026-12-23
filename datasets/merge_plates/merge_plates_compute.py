@@ -33,7 +33,9 @@ from datasets.core.well_block import WellBlockError
 from datasets.core.well_block import block_shift_well_map as _block_shift
 from pathlib import Path
 
-from util.acquisition_record import AcquisitionRecordError, merge_plate_records, read_record
+from util.acquisition_record import (
+    AcquisitionRecordError, merge_plate_records, read_record, z_record_differences,
+)
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.well_token import canonical_well_label
@@ -50,7 +52,10 @@ from datasets.core.dataset_paths import (
     out_csvs,
     out_zips,
 )
-from datasets.core.dataset_paths import check_compatible, known_channel_tokens
+from datasets.core.dataset_paths import (
+    check_compatible, known_channel_tokens, merge_z_blocks, z_summary,
+)
+from util.aw_safe import swallow
 from domain.nanowell_roster import mixed_rules_note
 from domain.nanowell_sidecar import MIXED_WITH_ORDINARY_KEY, is_partly_ordinary
 from datasets.core.nanowell_tables import (
@@ -310,6 +315,54 @@ class PlateMergePlan:
     #: merged plate carrying half the user's gating and reporting nothing is
     #: the shape this codebase refuses to produce.
     blocks_warning: str | None = None
+    #: What differs in how the two plates' Z was imported (depth, kept against projected), in dataset terms; the
+    #: merge goes ahead and the merged record states neither depth. ``None`` when the records agree or one is silent.
+    z_warning: str | None = None
+
+
+def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) -> None:
+    """Put the joined ``z`` block on *merged_info* (:func:`~datasets.core.dataset_paths.merge_z_blocks`).
+
+    The merged sidecar is a copy of dataset 1's, so without this a join that :func:`check_compatible` allows
+    (two plates that both hold page-0 wells under one handling) would list only dataset 1's wells, leaving the
+    other plate's page-0 numbers unmarked, and would state dataset 1's range for wells of another depth.
+    """
+    block = merge_z_blocks(info1.get("z"), info2.get("z"), well_map=well_map)
+    if block is not None:
+        merged_info["z"] = block
+
+
+def source_z_line(root: Path | str) -> str:
+    """One dataset's Z in a person's words for the page, before the run: ``11 Z-planes, 0.5 µm apart, measured on
+    max projection`` (:func:`datasets.core.dataset_paths.z_summary`, which Concatenate's page uses too). Only a
+    depth the acquisition record states is shown: Merge Plates does not read images for it. ``""`` for a dataset
+    that states no depth, or that is not (yet) a readable dataset: the page calls this while a path is being
+    picked, so it never raises.
+    """
+    root = Path(root)
+    paths = DatasetPaths(root=root, in_dir=root / "in", out_dir=root / "out")
+    info: dict = {}
+    with swallow("read a dataset's sidecar for its Z line"):
+        info = read_info(paths, label="dataset")
+    return z_summary(paths, info, read_images=False)
+
+
+def z_preview(root1: Path | str, root2: Path | str) -> tuple[str, str, str | None]:
+    """What the page states about Z before a run: each source's line and the warning the plan would carry."""
+    warning = None
+    with swallow("preview how two datasets' Z differ for Merge Plates"):
+        warning = " ".join(z_record_differences(read_record(Path(root1)), read_record(Path(root2)))) or None
+    return source_z_line(root1), source_z_line(root2), warning
+
+
+def _check_records_merge(ds1, ds2, well_map: dict) -> list[str]:
+    """Refuse the plan when the two acquisition records cannot be merged; otherwise how their Z differs."""
+    record1, record2 = read_record(ds1.root), read_record(ds2.root)
+    try:
+        merge_plate_records(record1, record2, well_map)
+    except AcquisitionRecordError as error:
+        raise MergePlatesError(str(error)) from error
+    return z_record_differences(record1, record2)
 
 
 def _calibration_conflict(info1: dict, info2: dict) -> str | None:
@@ -507,12 +560,10 @@ def build_plate_merge_plan(
     nanowells = _merge_nanowell_blocks(merged_info, info1, info2, ds1, ds2)
     if nanowells:
         blocks_warning = f"{blocks_warning} {nanowells}" if blocks_warning else nanowells
+    _merge_z_block(merged_info, info1, info2, resolved_map)
     # The acquisition records are merged at execute; anything that refuses them refuses the plan, so the preview
     # never shows as fine a merge that then fails (two plates' clocks for one timepoint, say; roll-up review X18).
-    try:
-        merge_plate_records(read_record(ds1.root), read_record(ds2.root), resolved_map)
-    except AcquisitionRecordError as error:
-        raise MergePlatesError(str(error)) from error
+    z_differences = _check_records_merge(ds1, ds2, resolved_map)
 
     return PlateMergePlan(
         ds1=ds1, ds2=ds2, dest=dest,
@@ -525,6 +576,7 @@ def build_plate_merge_plan(
         dest_is_restart=dest_is_restart,
         timepoint_warning=timepoint_warning,
         blocks_warning=blocks_warning,
+        z_warning=" ".join(z_differences) or None,
     )
 
 
@@ -543,4 +595,6 @@ __all__ = [
     "out_zips",
     "read_info",
     "resolve_dataset",
+    "source_z_line",
+    "z_preview",
 ]

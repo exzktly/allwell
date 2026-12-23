@@ -1904,6 +1904,8 @@ class ArrayDrawn:
     #: ``(q, r) -> row`` of the nanowell table at the scene's timepoint, built at the first hover
     #: (``array_hover_compute.rows_by_address``).
     rows: dict | None = None
+    #: The image is a look at a plane the wells were not located on (``render_array(look_only=)``): a hover marks its values.
+    look_only: bool = False
 
 
 def _image_extent(image) -> tuple[float, float, float, float]:
@@ -2020,7 +2022,7 @@ def _label_lines(fig) -> int:
 
 
 def render_array(fig, scene, layers, *, label: str, image=None, image_note: str = "", selected=(),
-                 region=None, note: str = "", dimmed=frozenset()) -> ArrayDrawn:
+                 region=None, note: str = "", dimmed=frozenset(), look_only: bool = False) -> ArrayDrawn:
     """The Array view: one well at one timepoint, drawn with the *layers* that are on (``state.ArrayLayers``).
 
     *image* is what is drawn under the nanowells in the well frame: a run montage (``image_compute.Montage``) or a
@@ -2029,7 +2031,9 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
     view fits everything drawn. The nanowells are coloured as ``ui/nanowell_sites.py`` colours them wherever one is
     drawn, so a state reads the same here as in Analyze's Test detection. The nanowells in *dimmed* (``(well, q,
     r)``: outside the *Subset*) are drawn under a veil of the ground, still where they are and still
-    clickable, so where the kept ones sit on the array stays visible.
+    clickable, so where the kept ones sit on the array stays visible. *look_only* is set while the image is a plane or a
+    projection the nanowells were not located on: the nanowells are drawn at their registered positions all the same, and
+    their hover values are written as the run's (``measured: …``), since the picture did not produce them.
     """
     fig.clear()
     in_well = scene.frame == "well"
@@ -2072,8 +2076,8 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
                                                + (_label_lines(fig) if layers.addresses or layers.values else 0)
                                                + 0.5) * step)
     ax = drawn.ax
-    drawn.sites, drawn.scene, drawn.label = scene.sites, scene, label
-    ax._aw_hover_label = _hover_label(scene)
+    drawn.sites, drawn.scene, drawn.label, drawn.look_only = scene.sites, scene, label, look_only
+    ax._aw_hover_label = _hover_label(scene, ahc.MEASURED_PREFIX if look_only else "")
     _bg, ink, muted = _inks(ax)
     if image is not None:
         _draw_image(ax, drawn, image)
@@ -2109,16 +2113,16 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
     return drawn
 
 
-def _hover_label(scene):
+def _hover_label(scene, prefix: str = ""):
     """What the canvas's readout chip leads with over a nanowell: its address, state and value
-    (``array_hover_compute.short_text``); nothing off the nanowells."""
+    (``array_hover_compute.short_text``, the value led by *prefix*); nothing off the nanowells."""
     def label(x, y) -> str | None:
         k = ahc.site_at(scene.sites, x, y)
         if k is None:
             return None
         site = scene.sites.sites[k]
         return ahc.short_text(site, scene.sites.values[k], str(scene.sites.state[k]),
-                              scene.why.get((site[1], site[2]), ""))
+                              scene.why.get((site[1], site[2]), ""), prefix=prefix)
     return label
 
 

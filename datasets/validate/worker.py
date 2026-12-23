@@ -55,6 +55,8 @@ class ValidateWorker(QThread):
         super().__init__(parent)
         self._root = root
         self._apply_repair = apply_repair
+        # Wells already logged: a well is reported again when the dataset-wide depth inference changes it.
+        self._logged_wells: set[str] = set()
 
     def _progress(self) -> ScanProgress:
         """The scan's progress channel.
@@ -79,7 +81,10 @@ class ValidateWorker(QThread):
             f"{len(well_report.missing)} {unit} missing"
             if state == "partial" else _STATE_WORD.get(state, state)
         )
-        self.logLine.emit(f"  {well_report.well}: {detail}")
+        again = well_report.well in self._logged_wells
+        self._logged_wells.add(well_report.well)
+        suffix = " (re-checked against the dataset's Z depth)" if again else ""
+        self.logLine.emit(f"  {well_report.well}: {detail}{suffix}")
 
     def run(self) -> None:  # noqa: D401 — QThread entry point
         self.logLine.emit("Scanning dataset…")

@@ -21,6 +21,7 @@ from datasets.validate.validate_compute import (
     wells_needing_force,
     wells_needing_work,
 )
+from datasets.validate.dashboard import SHORT_STACK
 from datasets.validate.view import ValidatePage
 from datasets.validate.worker import ValidateWorker
 from datasets.core.tool_controller import DatasetToolController
@@ -131,8 +132,12 @@ class ValidateController(DatasetToolController):
         self._paint_well(well_report)
 
     def _paint_well(self, w: WellReport) -> None:
+        state = well_health(w)
+        # A short stack marks a well that is otherwise complete; a partial well stays partial.
+        if state == "complete" and w.short_stacks:
+            state = SHORT_STACK
         self.page.dashboard.set_well_state(
-            w.well, well_health(w), missing_count=len(w.missing))
+            w.well, state, missing_count=len(w.missing), short_stacks=w.short_stacks)
 
     def _on_succeeded(self, report: DatasetReport, result) -> None:
         # Repainted from the finished report even though the live callbacks

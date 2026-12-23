@@ -25,10 +25,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
-from tifffile import imread
 from skimage.filters import threshold_otsu
 
-from pipeline.io import first_2d_plane
+from pipeline.io import ColourImageError, load_2d_reduced
+from pipeline.zstack import read_page0_2d
 from pipeline.threshold_optimize import round_stored_threshold
 from util.image_exts import is_group_image
 from util.well_token import canonical_well_label
@@ -36,6 +36,13 @@ from util.timepoint import parse_hours as _parse_hours, sort_key as tp_sort_key
 
 
 DEFAULT_CELLS_PER_IMAGE_CAP = 800
+
+#: Base of the sampling seed. Each archive is sampled with its own generator seeded from this and the archive's
+#: file name (:func:`_well_rng`), so one plate gives the same thresholds on every run, whatever order its wells
+#: are visited in, and adding or removing a well leaves the others' samples as they were. Before the seed was
+#: fixed the generator started from the operating system's entropy, and two runs of one plate whose measurement
+#: CSVs were byte-identical wrote GFP thresholds 964 and 965.
+DEFAULT_RNG_SEED = 0
 
 
 def parse_tp_hours(tp: str) -> float | None:
@@ -270,15 +277,40 @@ def _index_input_frames(zf, reader: _SchemaReader, channels: set[str]):
     return frames
 
 
+def _read_one_plane(raw: bytes, name: str) -> np.ndarray:
+    """The one 2-D plane of a TIFF member, read by the shared reader through the file's own series axes.
+
+    The axes are what tell a planar-RGB page from a three-plane stack (both are
+    ``(3, H, W)``): a colour page raises :class:`pipeline.io.ColourImageError`
+    and a stack gives its first plane, decoded alone. Integer labels stay
+    integer (no cast).
+    """
+    return read_page0_2d(raw, name)           # colour: equal planes are the grey image, differing ones are refused
+
+
+def _archive_name(zf) -> str:
+    """The file name of an opened archive, for a sentence that has to point at it."""
+    filename = getattr(zf, "filename", None)
+    return Path(str(filename)).name if filename else "the archive"
+
+
 def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                      attempted, decode_failed, cap, rng, log,
-                     input_zf=None, input_frames=None) -> None:
+                     input_zf=None, input_frames=None, first_refusal=None, z_spec=None) -> None:
     """Accumulate per-cell + background samples for one archive, in place.
 
     A ``(ch, fov, tp)`` with no archived ``_tophat`` is read from *input_zf*
     when *input_frames* names one there — see :func:`_index_input_frames` for
     which channels may be. An archived member always wins, so a well an
     earlier copy-mode run wrote keeps being read from its own archive.
+
+    *first_refusal*, when given, collects per channel the sentence of the first colour image refused, with the
+    archive it came from: a refusal is counted in *decode_failed* like any failed read, but unlike a corrupt
+    member it has a reason the user can act on, and the end-of-run warning quotes it.
+
+    *z_spec* is the run's Z handling: a frame read from the input archive is a referenced phase frame, and the run
+    measured the plane its handling chose on it (its best-focus plane, or the named one), so it is reduced the same way
+    here (:func:`pipeline.io.load_2d_reduced`, ``phase=True``). Archived ``_tophat`` and ``_labels`` members are 2-D.
     """
     input_frames = input_frames or {}
     for (fov, tp), label_name in labels.items():
@@ -293,23 +325,35 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
             if fluor_name is None:
                 continue
             attempted[ch] += 1
+            reading = zf
             try:
-                labels_arr = imread(io.BytesIO(zf.read(label_name)))
-                fluor_arr = imread(io.BytesIO(fluor_zf.read(fluor_name)))
-                # An input frame may be a multi-page stack; the pipeline measures
-                # its first plane (pipeline.io.load_2d_gray_with_ceiling), so the
-                # sample must be that plane, not the (Z, H) slice below would cut.
-                if fluor_zf is not zf:
-                    fluor_arr = first_2d_plane(fluor_arr, fluor_name)
+                # Every image read here is reduced to the one plane the
+                # pipeline measures (pipeline.io.first_2d_plane) through the
+                # file's series axes: a multi-page stack gives its first page,
+                # a grey image exported as RGB its grey plane, and a colour
+                # page is refused (and counted below) rather than measured at
+                # its red plane. Integer labels stay integer.
+                labels_arr = _read_one_plane(zf.read(label_name), label_name)
+                reading = fluor_zf
+                if fluor_zf is input_zf and getattr(z_spec, "handling", None) is not None:
+                    data = io.BytesIO(fluor_zf.read(fluor_name))
+                    data.name = fluor_name
+                    fluor_arr = load_2d_reduced(data, z_spec, phase=True).image
+                else:
+                    fluor_arr = _read_one_plane(fluor_zf.read(fluor_name), fluor_name)
             except Exception as exc:
                 decode_failed[ch] += 1
+                if first_refusal is not None and isinstance(exc, ColourImageError):
+                    first_refusal.setdefault(ch, f"{exc} (in {_archive_name(reading)})")
                 log.debug("Auto-threshold: skipping %s / %s: %s",
                           label_name, fluor_name, exc)
                 continue
-            if labels_arr.ndim == 3:
-                labels_arr = labels_arr[..., 0]
-            if fluor_arr.ndim == 3:
-                fluor_arr = fluor_arr[..., 0]
+            if labels_arr.shape != fluor_arr.shape:
+                decode_failed[ch] += 1
+                log.debug(
+                    "Auto-threshold: skipping %s / %s: shapes %s and %s differ",
+                    label_name, fluor_name, labels_arr.shape, fluor_arr.shape)
+                continue
             means, bg_values = sample_cell_and_bg(
                 labels_arr, fluor_arr, cap=cap, rng=rng)
             if not means:
@@ -318,7 +362,7 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
             per_channel[ch].extend(bg_values)
 
 
-def _otsu_per_channel(channels, per_channel, attempted, decode_failed, log
+def _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, first_refusal=None
                       ) -> dict[str, float]:
     """Reduce the pooled samples to one threshold per channel."""
     thresholds: dict[str, float] = {}
@@ -329,11 +373,13 @@ def _otsu_per_channel(channels, per_channel, attempted, decode_failed, log
         n_try = attempted.get(ch, 0)
         n_bad = decode_failed.get(ch, 0)
         if n_try and n_bad / n_try >= 0.25:
+            refusal = (first_refusal or {}).get(ch)
             log.warning(
                 "Auto-threshold: %s — %d/%d image pair(s) failed to decode "
                 "(%.0f%%); the threshold is estimated from the remaining "
-                "subset and may be biased. Check for corrupt *_out.zip members.",
+                "subset and may be biased. %s",
                 ch.upper(), n_bad, n_try, 100.0 * n_bad / n_try,
+                f"The first refusal: {refusal}" if refusal else "Check for corrupt *_out.zip members.",
             )
         values = per_channel.get(ch) or []
         if len(values) < 2:
@@ -416,7 +462,7 @@ def _open_input_archive(input_dir, out_zip: Path, referenced: set[str], log):
         yield in_zf
 
 
-def no_threshold_reason(*, has_control_wells: bool) -> str:
+def no_threshold_reason(*, has_control_wells: bool, first_refusal: str | None = None) -> str:
     """Why the end-of-run pass produced nothing, in the mode it actually ran.
 
     The two modes fail for unrelated reasons and only one of them reads an
@@ -432,8 +478,21 @@ def no_threshold_reason(*, has_control_wells: bool) -> str:
         return ("None of the per-channel comparisons between the two control "
                 "wells succeeded — see the per-channel lines above, which name "
                 "the reason for each.")
+    if first_refusal:
+        return ("The per-well output archives yielded no usable image pairs. "
+                f"The first refusal: {first_refusal}")
     return ("The per-well output archives yielded no usable image pairs — see "
             "the per-well lines above for why.")
+
+
+def _well_rng(seed: int | None, archive_name: str) -> random.Random:
+    """The sampling generator for one archive: seeded from *seed* (``None`` means :data:`DEFAULT_RNG_SEED`) and the archive's file name.
+
+    A string seed is hashed by ``random`` itself (SHA-512), not by ``hash()``, so it is the same in every process
+    and under any ``PYTHONHASHSEED``.
+    """
+    seed = DEFAULT_RNG_SEED if seed is None else seed
+    return random.Random(f"{seed}:{archive_name}")
 
 
 def estimate_thresholds_from_outputs(
@@ -447,6 +506,8 @@ def estimate_thresholds_from_outputs(
     rng_seed: int | None = None,
     input_dir: Path | None = None,
     referenced_channels: Iterable[str] = (),
+    first_refusal: dict[str, str] | None = None,
+    z_spec=None,
 ) -> dict[str, float]:
     """Otsu per-channel thresholds sampled from a run's ``*_out.zip`` archives.
 
@@ -454,6 +515,9 @@ def estimate_thresholds_from_outputs(
     Each channel's corrected (``_tophat``) image is paired with the segmentation
     mask (``_labels``) of the same FOV-group, so the estimate is over per-cell
     means against matched background rather than over raw pixels.
+
+    The sample is deterministic: *rng_seed* (default :data:`DEFAULT_RNG_SEED`) and each archive's name seed that
+    archive's generator, so a plate's thresholds do not change between runs or with the order of its wells.
 
     Pairing means reading ``(fov, timepoint)`` out of member names using the
     run's own *filename_schema* — see :meth:`_SchemaReader.group_key` for what
@@ -466,6 +530,12 @@ def estimate_thresholds_from_outputs(
     the phase image does not cost that channel its threshold. An archived
     ``_tophat`` still wins. A well whose input archive is not there says so and
     contributes no input samples for those channels.
+
+    *z_spec* is the run's Z handling; the referenced input frames are reduced as the run reduced them (see
+    :func:`_sample_one_well`).
+
+    *first_refusal*, when given, is filled with each channel's first refused colour image (the sentence, naming
+    the archive it was read from), for a caller that has to say why nothing could be estimated.
     """
     channels = [str(c).strip().lower() for c in fluor_channels if str(c).strip()]
     if not channels:
@@ -478,13 +548,13 @@ def estimate_thresholds_from_outputs(
     reader = _SchemaReader(filename_schema, filename_sep)
     referenced = {str(c).strip().lower() for c in referenced_channels
                   if str(c).strip()} & set(channels)
-    rng = random.Random(rng_seed)
     per_channel: dict[str, list[float]] = {c: [] for c in channels}
     # Decode-failure accounting per channel (audit E9): a failure is DEBUG-only,
     # so a channel whose tophat images are mostly corrupt would otherwise
     # silently estimate from a small, biased subset.
     attempted: dict[str, int] = {c: 0 for c in channels}
     decode_failed: dict[str, int] = {c: 0 for c in channels}
+    refused = first_refusal if first_refusal is not None else {}
 
     well_zips = sorted(p for p in output_dir.glob("*_out.zip")
                        if not p.name.startswith("."))
@@ -540,10 +610,10 @@ def estimate_thresholds_from_outputs(
                     zf, labels, tophats, channels=channels, picked_tps=picked_tps,
                     per_channel=per_channel, attempted=attempted,
                     decode_failed=decode_failed, cap=cells_per_image_cap,
-                    rng=rng, log=log, input_zf=in_zf,
+                    rng=_well_rng(rng_seed, zpath.name), log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
                     input_frames=(_index_input_frames(in_zf, reader, referenced)
                                   if in_zf is not None else None))
         log.info("Auto-threshold: completed well %d/%d (%s)",
                  w_idx, len(well_zips), zpath.name)
 
-    return _otsu_per_channel(channels, per_channel, attempted, decode_failed, log)
+    return _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, refused)

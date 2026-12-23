@@ -67,6 +67,7 @@ KIND_MISSING = "missing_group"
 KIND_MISSING_MORE = "missing_unlisted"
 KIND_ERROR_FILE = "error_file"
 KIND_FIELD_QUALITY = "field_quality"
+KIND_FOCUS_EDGE = "focus_end_plane"
 KIND_NO_ARCHIVE = "no_output_archive"
 KIND_PARTIAL = "partial_well"
 KIND_UNREADABLE = "unreadable_wells"
@@ -399,6 +400,84 @@ def _field_quality_rows(ctx) -> list[TriageRow]:
     return rows
 
 
+def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, acquired: int | None = None) -> str:
+    """The Problem text of one end-plane field, in plane *numbers*.
+
+    The field's own depth (``z_planes``) and the run's range and stride rebuild the set of planes it considered
+    (``ZSpec.planes``), so a plate of mixed depths is worded per field and a narrowed range is named. When that set
+    cannot be rebuilt the text says "an end plane" and names neither end. The recorded indices are the acquisition's, so on
+    a dataset a converter cut, *kept* (the acquisition index of each page) rebuilds the set, and the numbers read "of
+    *acquired*", the planes acquired.
+    """
+    from pipeline.field_quality_record import recorded_focus_plane
+    from pipeline.zstack import ZSpec, plane_number
+
+    index, depth, rng = recorded_focus_plane(rec), rec.get("z_planes"), z.get("range_index")
+    try:
+        considered = (ZSpec.from_block(z) or ZSpec()).with_kept(kept).planes(depth)
+    except (TypeError, ValueError, IndexError):
+        considered = []
+    if not isinstance(index, int) or not considered or index not in (considered[0], considered[-1]):
+        return "Best focus on an end plane. The stack may have missed focus."
+    first = index == considered[0]
+    first_held, last_held = (kept[0], kept[-1]) if kept and len(kept) == depth else (0, depth - 1)
+    cut = bool(kept) and len(kept) == depth
+    # A cut file whose acquired count is unknown names the plane number alone: ``depth`` is the planes held, not a total.
+    where = f"({plane_number(index)}{'' if cut and not acquired else f' of {acquired if cut else depth}'})"
+    end = "first" if first else "last"
+    if first:
+        outside = considered[0] > first_held
+        advice = (f"Focus may lie outside planes {plane_number(considered[0])} to {plane_number(considered[-1])}; "
+                  "try a wider range.")
+    else:
+        # A stride starts at the range's first plane, so only the last end can be the stride's doing.
+        range_last = rng[1] if rng else last_held
+        by_range, by_stride = range_last < last_held, considered[-1] < range_last
+        outside = by_range or by_stride
+        if by_range and by_stride:
+            advice = (f"Focus may lie on planes skipped after it or outside planes {plane_number(considered[0])} to "
+                      f"{plane_number(range_last)}; try a wider range or a smaller plane stride.")
+        elif by_stride:
+            advice = "Focus may lie on planes skipped after it; try a smaller plane stride."
+        else:
+            advice = (f"Focus may lie outside planes {plane_number(considered[0])} to "
+                      f"{plane_number(considered[-1])}; try a wider range.")
+    if outside:
+        return f"Best focus on the {end} plane measured {where}. {advice}"
+    return f"Best focus on the {end} plane {where}. The stack may have missed focus."
+
+
+def _focus_edge_rows(ctx) -> list[TriageRow]:
+    """One row per field whose best-focus plane was the first or last plane measured (``best_focus_edge``).
+
+    The key is the field's identity alone; the wording is :func:`_focus_edge_detail`'s.
+    """
+    from review.data.dataset_dims import source_planes
+    from review.data.field_quality_cache import field_quality_block, untrusted_wells
+
+    block = field_quality_block(ctx)
+    if not block:
+        return []
+    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    z = info.get("z") if isinstance(info.get("z"), dict) else {}
+    untrusted = set(untrusted_wells(ctx))
+    held = source_planes(ctx)
+    rows = []
+    for well_id, record in (block.get("wells") or {}).items():
+        for rec in ((record or {}).get("fields") or []):
+            if not isinstance(rec, dict) or rec.get("best_focus_edge") is not True:
+                continue
+            well, fov, tp = field_key(rec.get("well") or well_id, rec.get("fov"), rec.get("timepoint"))
+            refusal = ("This well's FOV labels do not identify its fields, so no "
+                       "single field can be excluded." if well in untrusted else "")
+            rows.append(TriageRow(
+                key=_key(KIND_FOCUS_EDGE, well, fov, tp), kind=KIND_FOCUS_EDGE,
+                stage=STAGE_ACQUISITION, severity="warn", well=well, fov=fov,
+                timepoint=tp, can_exclude=not refusal, exclude_refusal=refusal,
+                detail=_focus_edge_detail(rec, z, *held)))
+    return rows
+
+
 def _exclusion_rows(ctx, flagged_rows) -> list[TriageRow]:
     """One row for every exclusion no flagged-field row already shows.
 
@@ -432,7 +511,7 @@ def triage_rows(ctx) -> list[TriageRow]:
     """Every row, dataset-wide ones first, then by well."""
     if not hc.has_dataset(ctx):
         return []
-    flagged = _field_quality_rows(ctx)
+    flagged = _field_quality_rows(ctx) + _focus_edge_rows(ctx)
     rows = (_record_rows(ctx) + _finding_rows(ctx) + _well_rows(ctx)
             + _error_rows(ctx) + flagged + _exclusion_rows(ctx, flagged))
     return sorted(rows, key=lambda r: (bool(r.well), r.well, r.fov, r.timepoint, r.kind))
@@ -440,7 +519,7 @@ def triage_rows(ctx) -> list[TriageRow]:
 
 def row_state(ctx, row: TriageRow) -> str:
     """The row's decision: excluded (from the exclusion itself), accepted, or open."""
-    if (row.kind in (KIND_FIELD_QUALITY, KIND_EXCLUDED)
+    if (row.kind in (KIND_FIELD_QUALITY, KIND_FOCUS_EDGE, KIND_EXCLUDED)
             and field_key(row.well, row.fov, row.timepoint) in excluded_fields(ctx)):
         return STATE_EXCLUDED
     decisions = getattr(ctx.state.dataset, "triage_decisions", None) or {}

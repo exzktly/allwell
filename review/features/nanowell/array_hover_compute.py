@@ -97,10 +97,14 @@ def row_for(rows: dict, site, x, y) -> dict | None:
     return rows.get(key) if key is not None else None
 
 
-def short_text(site, value, state: str, why: str = "") -> str:
-    """One line for the readout chip: ``nanowell 3,-2 · measured · 4.2`` (or why it has no value)."""
+#: Led onto a nanowell's value while the image is a plane or a projection the run did not measure: the value is the run's.
+MEASURED_PREFIX = "measured: "
+
+
+def short_text(site, value, state: str, why: str = "", *, prefix: str = "") -> str:
+    """One line for the readout chip: ``nanowell 3,-2 · measured · 4.2`` (or why it has no value), the value led by *prefix*."""
     _w, q, r = site
-    said = value_or_why(value, state, why)
+    said = f"{prefix}{value_or_why(value, state, why)}"
     return " · ".join(filter(None, [f"nanowell {_address(q, r)}", state_word(state), said]))
 
 
@@ -138,12 +142,12 @@ def focus_line(row: dict, rule=None) -> str:
 
 
 def hover_text(row: dict | None, site, *, timepoint: str, value=None, label: str = "", why: str = "",
-               channels=(), rule=None, name: str = "", state: str = "", sizes=None) -> str:
+               channels=(), rule=None, name: str = "", state: str = "", sizes=None, prefix: str = "") -> str:
     """The card for the nanowell *site* ``(well, q, r)`` at *timepoint*, from its table *row* (``None`` when the
     table has no row for it, which the card then says). *value* and *label* are the metric the figure is coloured by,
     *why* why the nanowell has no value of it; *rule* is the page's rim focus rule; *name* what the page calls the
     well; *sizes* the size-class rule the counts were made with (``GateTally.sizes``), whose split of the count the
-    card writes on its own line."""
+    card writes on its own line. *prefix* leads the shown value (``MEASURED_PREFIX`` while the image is a look)."""
     well, q, r = site
     lines = []
     head = f"{name or well} · nanowell {_address(q, r)}"
@@ -169,7 +173,7 @@ def hover_text(row: dict | None, site, *, timepoint: str, value=None, label: str
     if reason:
         lines.append(f"Why: {reason}")
     if label:
-        lines.append(f"Shown — {label}: {value_or_why(value, st, why)}")
+        lines.append(f"Shown — {label}: {prefix}{value_or_why(value, st, why)}")
     lines.append(_counts_line(row))
     classes = _size_line(row, sizes)
     if classes:

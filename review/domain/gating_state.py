@@ -212,6 +212,34 @@ def build_gating_block(
     return block
 
 
+def _with_z_provenance(block: dict[str, Any], existing: dict[str, Any]) -> dict[str, Any]:
+    """*block* plus what the sidecar *existing* holds about which Z handling its values belong to.
+
+    Two keys the user never edits, that the block built from the live state cannot carry: the auto-threshold pass's
+    record of the values it wrote (``thresh_frac_on_auto``), kept for each channel whose saved value still equals it —
+    a value the user changed is theirs from this save on, and the pass may no longer replace it — and the stamp of
+    the Z setting the output was measured on (``z_setting_at_save``), written when the sidecar holds a ``z`` block and the block holds a value the user set (``has_user_gating``).
+    """
+    from pipeline.zstack_record import (
+        AUTO_THRESHOLD_KEY, Z_SETTING_STAMP_KEY, has_user_gating, is_auto_value, z_setting)
+
+    out = dict(block)
+    prior = existing.get(CELL_GATING_KEY) if isinstance(existing.get(CELL_GATING_KEY), dict) else {}
+    records = prior.get(AUTO_THRESHOLD_KEY) if isinstance(prior.get(AUTO_THRESHOLD_KEY), dict) else {}
+    saved = block.get("thresh_frac_on") or {}
+    kept = {ch: dict(rec) for ch, rec in records.items() if ch in saved and is_auto_value(saved[ch], rec)}
+    if kept:
+        out[AUTO_THRESHOLD_KEY] = kept
+    z = existing.get("z")
+    if not has_user_gating(out):                     # nothing here the user set: nothing to say was set on a setting
+        return out
+    if isinstance(z, dict):
+        out[Z_SETTING_STAMP_KEY] = z_setting(block=z)
+    elif Z_SETTING_STAMP_KEY in prior:                # no ``z`` block to read: keep the stamp a run left
+        out[Z_SETTING_STAMP_KEY] = prior[Z_SETTING_STAMP_KEY]
+    return out
+
+
 def save_gating_to_pipeline_info(
     out_dir: Path,
     gating_block: dict[str, Any],
@@ -234,7 +262,7 @@ def save_gating_to_pipeline_info(
         return None
     def _merge_block(existing: dict[str, Any]) -> dict[str, Any]:
         if gating_block:
-            existing[CELL_GATING_KEY] = gating_block
+            existing[CELL_GATING_KEY] = _with_z_provenance(gating_block, existing)
         else:
             existing.pop(CELL_GATING_KEY, None)
         return existing

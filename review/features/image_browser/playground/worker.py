@@ -45,42 +45,53 @@ def build_reference_fields(ctx, well: str, chan_lower: str, *,
     """
     from pipeline.background import estimate_background_field
     from pipeline.flatfield import estimate_basic_flatfield, normalize_flatfield
-    from review.data.frame_load import load_well_channel
-    from review.data.image_repository import ImageRepository
+    from review.data.frame_load import load_well_channel, reference_array
 
     # The data layer's loader, not the Image Table's wrapper around it. The
     # wrapper only binds that tab's pass-scoped ``scan_misses``, which this
     # worker has no business writing -- and reaching for it made the Playground
     # unopenable in a build with the Image Table profiled out.
     refs = load_well_channel(ctx, {}, well, chan_lower, use_tophat=False)
-    sample = list(refs.values())[:max_samples]
-    total = len(sample)
-    frames: list = []
-    for i, ref in enumerate(sample, start=1):
-        try:
-            arr = ImageRepository.array(ref, greyscale=True)
-        except Exception:
-            arr = None
-        if arr is not None:
-            frames.append(np.asarray(arr, dtype=np.float32))
-        if report is not None:
-            # Counted per frame ATTEMPTED, not per frame kept: a bar that stalls
-            # on unreadable files would read as a hang.
-            report(i, total)
-
+    sample = list(refs.items())[:max_samples]
+    # The reference well's frames are read as the run reads them, and the run reads them two ways: a background built from a
+    # blank, and the combined empty-well flat-field, take the blank's read; a ``basic`` flat-field is estimated from the
+    # plate's own frames, which under best focus each take their own plane (``frame_load.reference_array``). Each purpose
+    # gets the frames it would get in the run, so a fixed reading is decoded once per purpose that needs it.
+    purposes = []
+    if background_method == "empty_well" or flatfield_mode == "empty_well":
+        purposes.append(True)
+    if flatfield_mode == "basic":
+        purposes.append(False)
     ff_field = None
     bg_field = None
-    if not frames:
+    if not purposes:
         return ff_field, bg_field
+    total = len(sample) * len(purposes)
+    done = 0
+    frames_by_blank: dict[bool, list] = {}
+    for blank in purposes:
+        frames_by_blank[blank] = frames = []
+        for _key, ref in sample:
+            try:
+                arr = reference_array(ctx, ref, chan_lower=chan_lower, blank=blank)
+            except Exception:
+                arr = None
+            if arr is not None:
+                frames.append(np.asarray(arr, dtype=np.float32))
+            done += 1
+            if report is not None:
+                # Counted per frame ATTEMPTED, not per frame kept: a bar that stalls
+                # on unreadable files would read as a hang.
+                report(done, total)
 
-    if background_method == "empty_well":
-        bg_field = estimate_background_field(frames)
+    blank_frames = frames_by_blank.get(True, [])
+    if blank_frames:
+        bg_field = estimate_background_field(blank_frames)
     if flatfield_mode == "basic":
-        ff_field = estimate_basic_flatfield(frames)
-    elif flatfield_mode == "empty_well":
+        own_frames = frames_by_blank[False]
+        ff_field = estimate_basic_flatfield(own_frames) if own_frames else None
+    elif flatfield_mode == "empty_well" and bg_field is not None:
         # Combined empty-well: the flat-field is B/mean(B).
-        if bg_field is None:
-            bg_field = estimate_background_field(frames)
         ff_field = normalize_flatfield(bg_field)
     return ff_field, bg_field
 

@@ -17,7 +17,10 @@ from PySide6.QtWidgets import (
 
 from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
 from review.core.inspector_panels import refresh as _refresh_panel_button
+import weakref
+
 import shiboken6
+from review.core.z_bar_view import build_bar
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
     make_action_menu_button,
@@ -39,6 +42,7 @@ from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
 from widgets import touch_glyph
+from widgets.status_chip import StatusChip
 from functools import partial
 from core.safe import swallowed
 from review.core.lazy import lazy as _lazy
@@ -60,6 +64,9 @@ on_review_image_release = _lazy(_RI_CTRL, "on_review_image_release")
 pick_review_image_color = _lazy(_RI_CTRL, "pick_review_image_color")
 refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
 render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
+apply_look_only = _lazy(_RI_RENDER, "apply_look_only")
+on_z_view_changed = _lazy(_RI_RENDER, "on_z_view_changed")
+place_z_chip = _lazy(_RI_RENDER, "place_z_chip")
 # ctx-native review-image callbacks the builder wires to Qt signals (A8 teardown:
 # the whole callback web is ctx now, so the builder names no god-object).
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
@@ -404,9 +411,30 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     rt.label = label
     label.setAlignment(Qt.AlignCenter)
     label.setMouseTracking(True)
+    label.setFocusPolicy(Qt.ClickFocus)                  # a click on the image puts the Z bar's keys (, and .) in this page
     canvas.setWidget(label)
     il.addWidget(canvas, 1)
+
+    # The Z bar: its own row directly under the image, above the tool row (the tool row is an OverflowRow, which would move a
+    # stretching slider into its ⋯ menu). Hidden until a refresh finds the dataset holds stacks, so a dataset of 2-D images
+    # looks as it always did. What the image shows against what the run measured is the chip over its top-left corner.
+    z_bar = build_bar(ctx, "_review_image_z_bar", inner, layout=il, band=ctrl, phone_key="_review_image_phone_show")
     il.addWidget(tools_row)
+    z_chip = reg.register("_review_image_z_chip", StatusChip("", canvas.viewport()))
+    z_chip.setAttribute(Qt.WA_TransparentForMouseEvents)
+    z_chip.hide()
+
+    # What follows the shared Z view: Stage (forced to Raw while it is a plane or a projection), the chip, the tools and the
+    # ON-threshold stepper, and the image itself, through the renderer. The listener holds the page's label weakly.
+    apply_look_only(ctx)
+    _label_ref = weakref.ref(label)
+
+    def _z_view_changed(view) -> None:
+        page_label = _label_ref()
+        if page_label is not None and shiboken6.isValid(page_label):
+            on_z_view_changed(ctx, view)
+
+    ctx.state.image_view.add_z_view_listener(_z_view_changed)
 
     # Re-fit the image whenever the scroll area is (re)sized. The lazy first
     # build draws before Qt has laid out the canvas, so the initial
@@ -420,11 +448,14 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     def _on_review_image_canvas_resize(ev) -> None:
         _orig_canvas_resize(ev)
         render_review_image_display(ctx)
+        place_z_chip(z_chip)
 
     canvas.resizeEvent = _on_review_image_canvas_resize
 
     # Install wheel + mouse hooks for zoom / drag
     def _wheel(event):
+        if z_bar.scrub_from_wheel(event):                    # Shift + wheel steps a plane; the plain wheel zooms
+            return
         delta = event.angleDelta().y()
         if delta > 0:
             review_image_zoom_step(ctx, +1)

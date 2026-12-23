@@ -1564,7 +1564,7 @@ class ManageRemotesDialog(QDialog):
         self._state = dc.ManageState()
         self._binder = Binder(dc.DialogStore(self._state, "manage", {
             "edit": self._on_edit, "test": self._on_test, "bootstrap": self._on_bootstrap,
-            "storage": self._on_storage, "delete": self._on_delete, "add": self._on_add, "close": self.accept}))
+            "storage": self._on_storage, "zstack": self._on_zstack_measure, "delete": self._on_delete, "add": self._on_add, "close": self.accept}))
         self.setWindowTitle("Manage remote servers")
         self.setModal(True)
         self.resize(680, 560)
@@ -1586,11 +1586,13 @@ class ManageRemotesDialog(QDialog):
 
         # The selected server's commands, shown once a server is selected; Delete, the destructive one, last.
         from widgets.overflow_row import OverflowRow
-        self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._delete_btn = render_actions(
-            [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_DELETE], self._binder)
+        (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._zstack_btn,
+         self._delete_btn) = render_actions(
+            [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_ZSTACK,
+             dc.MANAGE_DELETE], self._binder)
         # One line at any width: the commands that do not fit are a ⋯ menu at the end, Delete the first to go there.
         self._commands = OverflowRow(servers)
-        for button in (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn):
+        for button in (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._zstack_btn):
             self._commands.add(button)
         self._commands.add(self._delete_btn, overflow_first=True)
         servers.body().addWidget(self._commands)
@@ -1833,6 +1835,17 @@ class ManageRemotesDialog(QDialog):
             dlg.exec()
         finally:
             dlg.deleteLater()
+
+    def _on_zstack_measure(self) -> None:
+        """Open the Z-stack measurements window (``analyze.zstack_measure_dialog``) on the selected host. Not modal:
+        its cases take minutes."""
+        name = self._selected_name()
+        host = (self._load_remotes_or_report() or {}).get(name or "")
+        if host is None:
+            return                      # nothing selected, an unreadable file (already reported), or a deleted host
+        from analyze.zstack_measure_dialog import ZStackMeasureDialog
+        self._zstack_dialog = ZStackMeasureDialog(self, host)
+        self._zstack_dialog.show()
 
     # ── geometry persistence ──────────────────────────────────────────────
 

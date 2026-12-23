@@ -106,7 +106,7 @@ class ConverterSpec:
     #: uniform two-argument call is a coincidence.
     read_kwargs: dict = field(default_factory=dict)
     #: Whether :attr:`convert` takes ``status=``: a callback receiving one line naming a stage of the run that
-    #: writes no planes (the CZI converter's metadata passes, which can take minutes on a large plate with no
+    #: writes no images (the CZI converter's metadata passes, which can take minutes on a large plate with no
     #: other sign of life). The page then shows it on its status line through ``set_stage_status``.
     reports_status: bool = False
     #: The file names this converter reads, for choosing the file when a
@@ -140,8 +140,8 @@ class PackedConverterWorker(QThread):
     """
 
     logLine = Signal(str)          # one line for the status window
-    progress = Signal(int, int)    # (planes_written, total_planes)
-    status = Signal(str)           # a stage that writes no planes, for the status line (ConverterSpec.reports_status)
+    progress = Signal(int, int)    # (images_written, total_images)
+    status = Signal(str)           # a stage that writes no images, for the status line (ConverterSpec.reports_status)
     # (well, done, total) — one well's share of the conversion, so its cell on
     # the acquisition plate can fill as a dial rather than the page having only
     # a single run-wide bar. Quantised in each tool's ``apply.convert``.

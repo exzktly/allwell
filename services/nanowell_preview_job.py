@@ -38,6 +38,10 @@ import pickle  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from pipeline.zstack import ZSpec
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +96,31 @@ def _refusing_segmenter(reason: str):
     return segment
 
 
+def z_job(opts: dict) -> dict:
+    """The form's Z values as the job carries them: ``{"handling", "plane_index", "range_index", "step_every"}``, plain
+    (a range is ``[first, last]`` indices, the stride a whole number), from the run options' ``z_handling``,
+    ``z_plane_index``, ``z_range_index`` (``"A:B"`` or ``None``) and ``z_step_every``. All four ``None`` / 1 is no handling."""
+    from types import SimpleNamespace
+
+    from pipeline.zstack import ZSpec
+
+    spec = ZSpec.from_args(SimpleNamespace(**{k: opts.get(k) for k in
+                                              ("z_handling", "z_plane_index", "z_range_index", "z_step_every")}))
+    return {"handling": spec.handling, "plane_index": spec.plane_index,
+            "range_index": None if spec.range_index is None else list(spec.range_index), "step_every": spec.step_every}
+
+
+def z_spec_of(job: dict) -> ZSpec | None:
+    """The :class:`pipeline.zstack.ZSpec` of a job's ``"z"`` entry; ``None`` for a job without one (an older job file) or
+    with no handling."""
+    from pipeline.zstack import ZSpec
+
+    z = job.get("z")
+    if not z or z.get("handling") is None:
+        return None
+    return ZSpec.from_block(z)
+
+
 def compute(job: dict, segmenter=None):
     """The preview itself, in whichever process calls it. ``PreviewResult`` on success; raises on failure."""
     import process_microscopy as pm
@@ -103,7 +132,8 @@ def compute(job: dict, segmenter=None):
         return preview_timepoint(
             job["zip"], job["well"], job["timepoint"], job["settings"], grouper=pm.find_image_groups_in_zip,
             parse=pm.parse_filename, schema=parse_schema(job["schema"]), sep=job["sep"],
-            phase_token=job["phase_token"], scratch=Path(scratch), pattern=job.get("pattern"), segmenter=segmenter)
+            phase_token=job["phase_token"], scratch=Path(scratch), pattern=job.get("pattern"), segmenter=segmenter,
+            z_spec=z_spec_of(job))
 
 
 def serve(job_path: Path, out_path: Path) -> None:

@@ -38,6 +38,7 @@ other way round).
 
 from __future__ import annotations
 
+import logging
 import zipfile
 from pathlib import Path
 
@@ -61,7 +62,10 @@ __all__ = [
     "preflight_scratch_space",
     "project_output_shortfall",
     "sample_image_bytes",
+    "sample_image_planes",
 ]
+
+_log = logging.getLogger(__name__)
 
 _GIB = float(1 << 30)
 
@@ -72,6 +76,60 @@ def _gib(n: float) -> str:
 
 
 # ── Sizing the dataset ──────────────────────────────────────────────────────
+
+def _largest_member(input_dir: Path, image_exts):
+    """The input image :func:`sample_image_bytes` sizes the run from, as ``(size, where, member)``.
+
+    For a loose image *where* is its path and *member* is ``None``; for a well archive *where* is the zip and
+    *member* the chosen member's name; ``(0, None, None)`` when nothing can be measured. One function chooses the
+    member, so the byte size and the plane count (:func:`sample_image_planes`) can never describe two different
+    images.
+    """
+    input_dir = Path(input_dir)
+    exts = {e.lower() for e in image_exts}
+    # The largest, as :func:`sample_image_bytes` says — the loose branch used to
+    # return the *first* in sorted order, which is not the same thing and on a
+    # macOS-copied plate is not even close. `._Plate_A01_F1.tif` is an
+    # AppleDouble sidecar of a few kilobytes and its name sorts before every
+    # real image, so a plate whose frames are 112 MB was sized from 4 KB: a
+    # 27,000-fold under-estimate, in the one check that exists to stop a run
+    # filling the volume. `is_run_input_member` is what excludes it; the max is
+    # what makes the sentence true for a thumbnail that is not a sidecar.
+    loose, loose_path = 0, None
+    for f in sorted(input_dir.rglob("*")):
+        if not f.is_file() or f.suffix.lower() not in exts:
+            continue
+        if not is_run_input_member(f.name):
+            continue
+        try:
+            size = f.stat().st_size
+        except OSError:
+            continue
+        if size > loose:
+            loose, loose_path = size, f
+    if loose:
+        return loose, loose_path, None
+    # Any case of `.zip`, as `input_layout.find_well_zips` reads them: `A01.ZIP` is a well the run processes.
+    for zip_path in sorted(p for p in (input_dir.iterdir() if input_dir.is_dir() else ())
+                           if p.suffix.lower() == ".zip" and p.is_file()):
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                # The same filter as the loose branch. A zip written on a Mac
+                # carries `__MACOSX/._<name>` beside every member, and those
+                # have an image suffix and a tiny `file_size`.
+                members = [
+                    info for info in zf.infolist()
+                    if not info.is_dir()
+                    and Path(info.filename).suffix.lower() in exts
+                    and is_run_input_member(info.filename)
+                ]
+        except (OSError, zipfile.BadZipFile):
+            continue
+        if members:
+            best = max(members, key=lambda info: info.file_size)
+            return best.file_size, zip_path, best.filename
+    return 0, None, None
+
 
 def sample_image_bytes(input_dir: Path, image_exts) -> int:
     """Uncompressed bytes of one input image, or 0 when none can be measured.
@@ -86,49 +144,32 @@ def sample_image_bytes(input_dir: Path, image_exts) -> int:
     The largest member wins rather than the first: a well archive routinely
     carries a thumbnail or a single-channel snapshot alongside its full frames,
     and sizing the run from that would under-estimate the need this exists to
-    catch.
+    catch. For a Z stack the member's size is every plane's; see
+    :func:`sample_image_planes` for how many that is.
     """
-    input_dir = Path(input_dir)
-    exts = {e.lower() for e in image_exts}
-    # The largest, as the paragraph above says — the loose branch used to
-    # return the *first* in sorted order, which is not the same thing and on a
-    # macOS-copied plate is not even close. `._Plate_A01_F1.tif` is an
-    # AppleDouble sidecar of a few kilobytes and its name sorts before every
-    # real image, so a plate whose frames are 112 MB was sized from 4 KB: a
-    # 27,000-fold under-estimate, in the one check that exists to stop a run
-    # filling the volume. `is_run_input_member` is what excludes it; the max is
-    # what makes the sentence true for a thumbnail that is not a sidecar.
-    loose = 0
-    for f in sorted(input_dir.rglob("*")):
-        if not f.is_file() or f.suffix.lower() not in exts:
-            continue
-        if not is_run_input_member(f.name):
-            continue
-        try:
-            loose = max(loose, f.stat().st_size)
-        except OSError:
-            continue
-    if loose:
-        return loose
-    # Any case of `.zip`, as `input_layout.find_well_zips` reads them: `A01.ZIP` is a well the run processes.
-    for zip_path in sorted(p for p in (input_dir.iterdir() if input_dir.is_dir() else ())
-                           if p.suffix.lower() == ".zip" and p.is_file()):
-        try:
-            with zipfile.ZipFile(zip_path) as zf:
-                # The same filter as the loose branch. A zip written on a Mac
-                # carries `__MACOSX/._<name>` beside every member, and those
-                # have an image suffix and a tiny `file_size`.
-                sizes = [
-                    info.file_size for info in zf.infolist()
-                    if not info.is_dir()
-                    and Path(info.filename).suffix.lower() in exts
-                    and is_run_input_member(info.filename)
-                ]
-        except (OSError, zipfile.BadZipFile):
-            continue
-        if sizes:
-            return max(sizes)
-    return 0
+    return _largest_member(input_dir, image_exts)[0]
+
+
+def sample_image_planes(input_dir: Path, image_exts) -> int:
+    """How many planes the member :func:`sample_image_bytes` sized from holds: 1 for a 2-D image, a non-TIFF, or
+    anything that cannot be read.
+
+    Only the TIFF's header and page directory are read (``zstack.page_count`` decodes no pixel). The preflight is
+    best-effort, so a read error is logged at debug and counts one plane, never raised.
+    """
+    _size, where, member = _largest_member(input_dir, image_exts)
+    if where is None:
+        return 1
+    try:
+        from pipeline import zstack          # numpy and tifffile: imported when a plane count is asked for
+        if member is None:
+            return max(1, int(zstack.page_count(where)))
+        with zipfile.ZipFile(where) as zf, zf.open(member) as fh:
+            return max(1, int(zstack.page_count(fh)))
+    except Exception as exc:                 # best-effort: any failure to read a header is one plane
+        _log.debug("Plane count of %s%s unreadable (%s); counting one plane", where,
+                   f"::{member}" if member else "", exc)
+        return 1
 
 
 #: Said whenever a free-space figure is quoted back to a user, because the
@@ -170,16 +211,29 @@ _INTERMEDIATES_PER_GROUP = 6
 _INTERMEDIATE_WIDENING = 2.0
 
 
-def estimate_group_scratch_bytes(sample_image_bytes: int, n_channels: int) -> int:
-    """Transient scratch one FOV-group needs: its inputs plus its intermediates."""
+def _intermediate_sample(sample: int, planes: int, keeps_planes: bool) -> int:
+    """The bytes one intermediate image is sized from: the member's own size when every plane is kept (a volume
+    run, whose intermediates are whole volumes) or the member is one plane, else one plane of it (under every
+    reduction the top-hat, labels and corrected images are one plane each)."""
+    return sample if keeps_planes else sample // max(1, int(planes))
+
+
+def estimate_group_scratch_bytes(sample_image_bytes: int, n_channels: int, *, planes: int = 1,
+                                 keeps_planes: bool = False) -> int:
+    """Transient scratch one FOV-group needs: its inputs plus its intermediates.
+
+    The inputs are the whole member per channel, every plane, because the whole member is staged. The
+    intermediates are one plane each when the member holds *planes* planes and the run reduces them, and whole
+    volumes when *keeps_planes* (a volume run)."""
     sample = max(0, int(sample_image_bytes))
     inputs = sample * max(1, int(n_channels))
-    intermediates = int(sample * _INTERMEDIATE_WIDENING * _INTERMEDIATES_PER_GROUP)
+    per_image = _intermediate_sample(sample, planes, keeps_planes)
+    intermediates = int(per_image * _INTERMEDIATE_WIDENING * _INTERMEDIATES_PER_GROUP)
     return inputs + intermediates
 
 
 def estimate_well_output_bytes(
-    sample_image_bytes: int, groups_per_well: int
+    sample_image_bytes: int, groups_per_well: int, *, planes: int = 1, keeps_planes: bool = False
 ) -> int:
     """Durable output one well leaves on the output volume.
 
@@ -193,7 +247,7 @@ def estimate_well_output_bytes(
     :class:`OutputCapacityMonitor` replaces this with a measurement as soon as
     the first well has actually been written.
     """
-    sample = max(0, int(sample_image_bytes))
+    sample = _intermediate_sample(max(0, int(sample_image_bytes)), planes, keeps_planes)
     per_group = int(sample * _INTERMEDIATE_WIDENING * _INTERMEDIATES_PER_GROUP)
     return per_group * max(1, int(groups_per_well))
 
@@ -216,9 +270,11 @@ _MOVE_IT = {
 
 
 def _scratch_needs(sample_image_bytes: int, n_channels: int, groups_per_well: int,
-                   concurrent_wells: int) -> tuple[int, int, int]:
+                   concurrent_wells: int, *, planes: int = 1,
+                   keeps_planes: bool = False) -> tuple[int, int, int]:
     """``(per FOV-group, per well, the whole run at once)`` bytes of transient scratch."""
-    per_group = estimate_group_scratch_bytes(sample_image_bytes, n_channels)
+    per_group = estimate_group_scratch_bytes(sample_image_bytes, n_channels, planes=planes,
+                                             keeps_planes=keeps_planes)
     per_well = per_group * max(1, int(groups_per_well))
     return per_group, per_well, per_well * max(1, int(concurrent_wells))
 
@@ -267,6 +323,8 @@ def preflight_scratch_space(
     output_dir: Path | None = None,
     n_wells: int = 0,
     sent_to_a_host: bool = False,
+    planes: int = 1,
+    keeps_planes: bool = False,
 ) -> tuple[bool, str]:
     """Is there room for this run? ``(ok, message)``.
 
@@ -285,12 +343,15 @@ def preflight_scratch_space(
     *sent_to_a_host* names the setting that moves the scratch of a run the app
     sent to a remote host — the host's scratch folder in Remotes — rather than
     the Analyze tab's, which is never sent there (:data:`_MOVE_IT`).
+
+    *planes* and *keeps_planes* are the Z-stack arguments of :func:`estimate_group_scratch_bytes`.
     """
     free = free_bytes(scratch_base / "probe")
     if free is None:
         return True, ""
     per_group, per_well, scratch_need = _scratch_needs(
-        sample_image_bytes, n_channels, groups_per_well, concurrent_wells)
+        sample_image_bytes, n_channels, groups_per_well, concurrent_wells,
+        planes=planes, keeps_planes=keeps_planes)
     move_it = _MOVE_IT[bool(sent_to_a_host)]
     where = (
         f"{_gib(free)} free on {scratch_base} — the run needs about "
@@ -327,7 +388,8 @@ def preflight_scratch_space(
     shared = False
     if output_dir is not None and int(n_wells) > 0:
         output_need = estimate_well_output_bytes(
-            sample_image_bytes, groups_per_well) * int(n_wells)
+            sample_image_bytes, groups_per_well, planes=planes,
+            keeps_planes=keeps_planes) * int(n_wells)
         shared = same_volume(Path(scratch_base), Path(output_dir))
 
     if shared and free < scratch_need + output_need:
@@ -368,6 +430,7 @@ def preflight_scratch_for_run(
     allow_low_disk: bool = False,
     alternative=None,
     sent_to_a_host: bool = False,
+    z_handling: str | None = None,
 ) -> None:
     """Warn — or refuse to start — when the run cannot fit on its volumes.
 
@@ -391,6 +454,9 @@ def preflight_scratch_for_run(
     *alternative* lets the check move the run off a node-local disk it chose
     for itself (:func:`_leave_a_disk_too_small`); *sent_to_a_host* is
     :func:`preflight_scratch_space`'s.
+
+    A Z stack is sized per plane for the intermediates (:func:`sample_image_planes`), unless *z_handling* is a
+    volume run (``zstack.EVERY_PLANE``), whose intermediates are whole volumes.
     """
     log.info("Scratch  : %s", scratch_base)
     if n_wells <= 0:
@@ -403,7 +469,14 @@ def preflight_scratch_for_run(
     except Exception:
         groups_per_well = 1
     groups, concurrent = max(1, groups_per_well), max(1, min(workers, n_wells))
-    _per_group, per_well, need = _scratch_needs(sample, n_channels, groups, concurrent)
+    planes = sample_image_planes(input_dir, image_exts)
+    from pipeline import zstack
+    keeps_planes = z_handling in zstack.EVERY_PLANE
+    if planes > 1:
+        log.info("Sized from a stack of %d planes (%s).", planes,
+                 "whole volumes per intermediate" if keeps_planes else "one plane per intermediate")
+    _per_group, per_well, need = _scratch_needs(sample, n_channels, groups, concurrent,
+                                                planes=planes, keeps_planes=keeps_planes)
     scratch_base = _leave_a_disk_too_small(scratch_base, alternative, per_well=per_well, need=need,
                                            concurrent=concurrent, groups=groups, log=log)
     ok, message = preflight_scratch_space(
@@ -415,6 +488,8 @@ def preflight_scratch_for_run(
         output_dir=output_dir,
         n_wells=n_wells,
         sent_to_a_host=sent_to_a_host,
+        planes=planes,
+        keeps_planes=keeps_planes,
     )
     if not ok and allow_low_disk:
         log.warning("%s Continuing anyway (--allow_low_disk).", message)

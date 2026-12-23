@@ -21,6 +21,25 @@ from tests.test_a_resumed_run_keeps_its_field_quality import (  # noqa: F401 —
 _REAL_POOL = pm.process_well_zips        # captured at import, before any test replaces it
 
 
+def serial_well_pool(*, well_zips, output_dir, shared_kwargs_template, nuclear_token, fluor_tokens, csv_prefix,
+                     schema, sep, incremental, incremental_prior_dir, settings_key, force, **_ignored):
+    """Stands in for ``pm.process_well_zips``: each well runs in this process, one after the other.
+
+    A well that raised is a failed well, as in the real pool, and the run goes on; the labels of the failed wells are
+    returned. ``tests/_zstack_oracle.run_plate`` uses it too, with the real per-group function.
+    """
+    failed_wells: list[str] = []
+    for label, zip_path in well_zips:
+        try:
+            pm.process_well_zip_task(label, zip_path, output_dir, shared_kwargs_template, nuclear_token,
+                                     fluor_tokens, csv_prefix, schema, sep, incremental, incremental_prior_dir,
+                                     settings_key, force)
+        except Exception:           # as the real pool: a well that raised is a failed well, and the run goes on
+            pm.log.exception("Well %s raised in the serial pool", label)
+            failed_wells.append(label)
+    return failed_wells
+
+
 def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bool = True,
           extra: tuple[str, ...] = (), suspended_when=None, serial_pool: bool = True,
           groups_run: list | None = None) -> int:
@@ -53,22 +72,9 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
         ran.append(Path(nuclear_path).name)
         return out
 
-    def _serial(*, well_zips, output_dir, shared_kwargs_template, nuclear_token, fluor_tokens, csv_prefix,
-                schema, sep, incremental, incremental_prior_dir, settings_key, force, **_ignored):
-        failed_wells: list[str] = []
-        for label, zip_path in well_zips:
-            try:
-                pm.process_well_zip_task(label, zip_path, output_dir, shared_kwargs_template, nuclear_token,
-                                         fluor_tokens, csv_prefix, schema, sep, incremental, incremental_prior_dir,
-                                         settings_key, force)
-            except Exception:           # as the real pool: a well that raised is a failed well, and the run goes on
-                pm.log.exception("Well %s raised in the serial pool", label)
-                failed_wells.append(label)
-        return failed_wells
-
     monkeypatch.setattr(pm, "process_image_group", _group)
     # Set either way, so that a second call on one `monkeypatch` is not left with the first call's choice.
-    monkeypatch.setattr(pm, "process_well_zips", _serial if serial_pool else _REAL_POOL)
+    monkeypatch.setattr(pm, "process_well_zips", serial_well_pool if serial_pool else _REAL_POOL)
     monkeypatch.setattr(_suspend, "install_handlers", lambda **k: None)
     monkeypatch.setattr(_suspend, "watch_parent", lambda *a, **k: None)
     monkeypatch.setattr(_suspend, "is_suspended", suspended_when or (

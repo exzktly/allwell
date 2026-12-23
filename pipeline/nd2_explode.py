@@ -2,7 +2,7 @@
 
 The third of the packed-file exploders, and structurally the same as the other
 two: for every (well, field, kept timepoint, channel) the Z stack is
-max-projected to a 2-D plane and stored as
+kept whole (or, when asked, max-projected to a 2-D plane) and stored as
 ``<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif`` inside that well's
 archive. Everything the three do identically lives in
 :mod:`pipeline.explode_common` — the member names, the resume check, the
@@ -33,11 +33,16 @@ from pathlib import Path
 from pipeline.explode_common import (
     ExplodeCancelled,
     ExplodeResult,
+    encode_stack,
     encode_tiff,
     expected_members,
+    kept_planes_note,
     pick_workers,
+    planes_kept,
     publishing_total,
     resolve_positions,
+    resolve_z_import,
+    stored_depth,
     kept_timepoints_note,
     subset_note,
     timepoint_plan,
@@ -50,6 +55,7 @@ from pipeline.converter_record import discard_record
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels
 from util.zip_write import atomic_zip
+from util.z_words import z_log_note
 
 #: Where the well each image belongs to is decided. ``"file"`` reads it from
 #: each stage position's own name, ``"grid"`` ignores those names and lays the
@@ -157,6 +163,8 @@ def explode_nd2(
     fovs_per_well: "int | None" = None,
     timepoint_stride: int = 1,
     timepoint_subset: "tuple[str, ...]" = (),
+    z_plane_stride: int = 1,
+    z_plane_indices: "tuple[int, ...]" = (),
     workers: int = 0,
     log_fn: "Callable[[str], None] | None" = None,
     progress_fn: "Callable[[int, int], None] | None" = None,
@@ -164,6 +172,7 @@ def explode_nd2(
     should_abort: "Callable[[], bool] | None" = None,
     well_subset: "tuple[str, ...]" = (),
     resume: bool = False,
+    z_import: "str | None" = "kept",
 ) -> ExplodeResult:
     """Explode *nd2_path* into per-well ``<WELL>.zip`` archives in *out_in_dir*.
 
@@ -171,20 +180,28 @@ def explode_nd2(
     counting from the first and keeping the source's own tokens — see
     :func:`pipeline.explode_common.timepoint_plan`. The default of 1 converts
     everything.
+    *z_import* is the Z choice: ``"kept"`` (the default) writes every plane of each image
+    as one multi-page member, ``"max_projection"`` writes the one projected plane, and
+    ``None`` is resolved by :func:`pipeline.explode_common.resolve_z_import` (kept when the
+    source is stacked, 2-D otherwise). A source of one plane writes the same bytes either way.
     *timepoint_subset* converts only the named source tokens (empty: all of
     them), with the stride then applied within that selection.
+    *z_plane_stride* and *z_plane_indices* thin each stack the same way
+    (:func:`pipeline.explode_common.plane_plan`): the pick (original 0-based indices) narrows
+    first, the stride is applied within it, the first is always kept, and the planes keep their
+    own indices. Only the planes kept are read. A projection is the maximum of the planes kept.
 
     Wells are converted in parallel across *workers* threads (0 = auto), each
     with its own read handle and its own disjoint set of wells, so no two
     threads touch one archive and none of them contend on a file position.
 
-    *progress_fn* receives ``(planes_written, total_planes)``; *well_progress_fn*
-    receives ``(well, planes_written_for_that_well, planes_per_well)``, once
-    per plane and deliberately unthrottled — how often is often enough to
+    *progress_fn* receives ``(images_written, total_images)``; *well_progress_fn*
+    receives ``(well, images_written_for_that_well, images_per_well)``, once
+    per image and deliberately unthrottled — how often is often enough to
     repaint is a question about a UI, so the quantising belongs to the caller
     that owns one (``datasets.nd2_import.apply``).
 
-    *should_abort* is polled per plane and raises :class:`Nd2ExplodeCancelled`;
+    *should_abort* is polled per image and raises :class:`Nd2ExplodeCancelled`;
     each in-flight well's staged archive is discarded, so no partial
     ``<WELL>.zip`` is ever published. Raises ``ValueError`` for an unsound
     source or a mapping that cannot be resolved — both before anything is
@@ -227,6 +244,13 @@ def explode_nd2(
                              timepoint_subset)
     tp_tokens = [token for _index, token in tp_plan]
     n_kept_t = len(tp_plan)
+    keep_planes = resolve_z_import(z_import, layout.size_z) == "kept"
+    # The planes this run keeps, planned before anything is written (a plane the stack does not hold raises
+    # here). ``None`` is every plane: the members are then written exactly as before the plane plan existed.
+    z_kept = planes_kept(layout.size_z, z_plane_stride, z_plane_indices)
+    z_note = (z_log_note(layout.size_z, layout.size_z, keep_planes)
+              + kept_planes_note(layout.size_z, z_plane_stride, len(z_plane_indices), z_kept)
+              if layout.size_z > 1 else "")
     fovs = well_map.fovs_per_well
     n_wells = well_map.n_wells
     selected = wells_to_convert(well_map.wells, well_subset)
@@ -249,7 +273,7 @@ def explode_nd2(
         f"{n_kept_t} timepoint(s)"
         f"{kept_note}, "
         f"{layout.size_c} channel(s)"
-        f"{f', {layout.size_z} Z-plane(s) max-projected' if layout.size_z > 1 else ''}"
+        f"{z_note}"
         f" -- wells from {source}, {n_workers} worker(s).\n"
     )
     if timing_note:
@@ -276,11 +300,11 @@ def explode_nd2(
 
     lock = threading.Lock()
     done = 0
-    planes_per_well = max(1, fovs * n_kept_t * layout.size_c)
+    images_per_well = max(1, fovs * n_kept_t * layout.size_c)
 
-    # Each plane is reported out of one more than the well holds; the last
+    # Each image is reported out of one more than the well holds; the last
     # step is the archive's publish, reported after ``atomic_zip`` exits.
-    well_total = publishing_total(planes_per_well)
+    well_total = publishing_total(images_per_well)
 
     def _bump(well: "str | None" = None, well_done: int = 0) -> None:
         nonlocal done
@@ -315,8 +339,8 @@ def explode_nd2(
                     # that never ran.
                     resumed.append(label)
                     if well_progress_fn:
-                        well_progress_fn(label, planes_per_well, planes_per_well)
-                    for _ in range(planes_per_well):
+                        well_progress_fn(label, images_per_well, images_per_well)
+                    for _ in range(images_per_well):
                         _bump()
                     continue
                 well_written = 0
@@ -328,26 +352,32 @@ def explode_nd2(
                                 if _abort():
                                     raise Nd2ExplodeCancelled()
                                 started = time.perf_counter()
-                                plane = reader.read_projection(
-                                    position, t_index, channel)
+                                if keep_planes:
+                                    plane = encode_stack(
+                                        reader.read_stack(position, t_index, channel, z_kept),
+                                        plane_indices=z_kept)
+                                else:
+                                    plane = encode_tiff(reader.read_projection(
+                                        position, t_index, channel, z_kept))
                                 read_s += time.perf_counter() - started
                                 started = time.perf_counter()
                                 member = (
                                     f"{exp_tok}_{layout.channel_names[channel]}_"
                                     f"{label}_f{fov}_{tp_token}.tif")
-                                archive.writestr(member, encode_tiff(plane))
+                                archive.writestr(member, plane)
                                 write_s += time.perf_counter() - started
                                 written += 1
                                 well_written += 1
                                 _bump(label, well_written)
                 # Only now is the archive on disk under its own name — see
-                # ``publishing_total`` for why the last plane is not the end.
+                # ``publishing_total`` for why the last image is not the end.
                 if well_progress_fn:
                     well_progress_fn(label, well_total, well_total)
                 converted.append(label)
         return written, converted, read_s, write_s, resumed
 
     result = ExplodeResult(
+        z_planes=stored_depth(layout.size_z, z_kept, keep_planes),
         channels=list(layout.channel_names),
         timepoints=list(tp_tokens),
         fovs_per_well=fovs,
@@ -376,16 +406,17 @@ def explode_nd2(
     _log(
         f"[nd2] Wrote {result.images_written} image(s) for "
         f"{len(result.wells)} well(s){kept} into {out_in_dir.name}/ in "
-        f"{wall:.1f}s ({rate:.0f} planes/s; read {read_total:.1f}s, write "
+        f"{wall:.1f}s ({rate:.0f} images/s; read {read_total:.1f}s, write "
         f"{write_total:.1f}s summed across {n_workers} worker(s)).\n"
     )
     _publish_record(nd2_path, out_in_dir, layout, well_map, exp_tok, tp_plan, _log, written=result.wells,
-                    earlier=earlier)
+                    earlier=earlier, z_import=resolve_z_import(z_import, layout.size_z), z_kept=z_kept)
     return result
 
 
 def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_map: WellMap, exp_tok: str,
-                    tp_plan, log_fn, *, written=(), earlier=()) -> None:
+                    tp_plan, log_fn, *, written=(), earlier=(), z_import: "str | None" = None,
+                    z_kept: "list[int] | None" = None) -> None:
     """Write ``in/acquisition.json`` from the position loop's stage points and the calibration (tracker I5).
 
     A tile's position is its stage position's loop point, the same at every timepoint: an ND2 position
@@ -394,12 +425,16 @@ def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_ma
     from pipeline.converter_record import TileSource, publish_record
     from pipeline.nd2_read import read_stage_calibration
 
-    stages, pixel = read_stage_calibration(nd2_path)
+    stages, pixel, z_step = read_stage_calibration(nd2_path)
     size = (layout.width, layout.height) if layout.width and layout.height else None
+    # A source of one plane has no Z to record, whatever the form asked for.
+    recorded_z = z_import if layout.size_z > 1 else None
+    recorded_kept = tuple(z_kept) if z_kept is not None and layout.size_z > 1 else None
 
     def locate(well_index: int, fov: int, _ti: int) -> TileSource:
         position = well_map.positions[well_index][fov]
-        return TileSource(stages[position] if position < len(stages) else None, pixel, size)
+        return TileSource(stages[position] if position < len(stages) else None, pixel, size,
+                          z_step, max(1, int(layout.size_z)), recorded_z, recorded_kept)
 
     publish_record(out_in_dir, nd2_path.name, {label: i for i, label in enumerate(well_map.wells)},
                    experiment=exp_tok, channels=layout.channel_names, fovs=well_map.fovs_per_well,

@@ -14,6 +14,7 @@ rewritten at all**. Filtering is a pure predicate over what's already there.
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from domain.image_identity import (
 )
 from domain.tp_match import tp_close
 from datasets.core.dataset_paths import (
+    page0_wells_clause,
     make_dataset_api,
     DatasetPaths,
     dataset_wells,
@@ -46,9 +48,18 @@ from datasets.core.member_names import discover_parsed_member
 from datasets.core.nanowell_tables import carried_nanowell_block, has_nanowell_tables, refuse_unusable_tables
 from datasets.core.dataset_paths import known_channel_tokens, refuse_unfinished_append
 from datasets.core.raw_dataset import is_raw_dataset, raw_paths
-from datasets.subset.raw_compute import RawSchemaError, RawSource, require_axes, resolve_raw_source
+from datasets.subset.raw_compute import (
+    RawSchemaError,
+    RawSource,
+    refuse_unheld_planes,
+    require_axes,
+    resolve_raw_source,
+)
 from pipeline.sidecar import without_per_run_blocks
+from pipeline.zstack import plane_number, plane_words
+from pipeline.zstack_record import handling_phrase
 from util.schema import DEFAULT_SEP
+from util.z_words import ordinal, plane_list, planes_range
 
 IN_PROGRESS_MARKER = ".aw_subset_in_progress"
 
@@ -105,6 +116,12 @@ class SubsetFilter:
     #: channel: an analysed one has per-channel measurement columns and QC images a member filter cannot
     #: narrow (:func:`build_subset_plan` refuses it there).
     channels: frozenset[str] | None = None
+    #: The Z-planes to keep, as original 0-based plane indices (never renumbered: a plane is the same plane
+    #: after any earlier cut). Unlike every other axis this one decides what a kept member
+    #: *holds*, not which members are kept: a cut rewrites each stack member to the planes named. The
+    #: raw path (:func:`_build_raw_plan`) is what acts on it; what an analysed dataset does with a plane cut is
+    #: decided where its plan is built, not by this field.
+    plane_indices: frozenset[int] | None = None
     # Derived, not passed in: kept out of init/repr/eq so the filter's identity
     # and equality stay exactly what its three real fields say.
     timepoint_hours: frozenset[float] | None = field(
@@ -137,11 +154,23 @@ class SubsetFilter:
         return {axis for axis, value in (("timepoint", self.timepoint_labels), ("fov", self.fovs),
                                          ("channel", self.channels)) if value is not None}
 
+    @property
+    def cuts_planes(self) -> bool:
+        """Whether this filter rewrites stack members to some of their planes."""
+        return self.plane_indices is not None
+
     def as_json(self) -> dict:
-        """The filter as plain lists, for the in-place marker (``None`` stays "keep everything")."""
-        return {name: None if value is None else sorted(value)
-                for name, value in (("wells", self.wells), ("timepoints", self.timepoint_labels),
-                                    ("fovs", self.fovs), ("channels", self.channels))}
+        """The filter as plain lists, for the in-place marker (``None`` stays "keep everything").
+
+        ``plane_indices`` is written only when the filter cuts planes, so the marker of every other edit is
+        the four-key object it has always been, and one written before planes existed still reads.
+        """
+        out = {name: None if value is None else sorted(value)
+               for name, value in (("wells", self.wells), ("timepoints", self.timepoint_labels),
+                                   ("fovs", self.fovs), ("channels", self.channels))}
+        if self.plane_indices is not None:
+            out["plane_indices"] = sorted(self.plane_indices)
+        return out
 
     @classmethod
     def from_json(cls, data) -> SubsetFilter | None:
@@ -152,8 +181,14 @@ class SubsetFilter:
         thing rather than reading as "keep everything" on that axis.
         """
         names = ("wells", "timepoints", "fovs", "channels")
-        if not isinstance(data, dict) or set(data) != set(names):
+        if not isinstance(data, dict) or set(data) not in (set(names), {*names, "plane_indices"}):
             return None
+        planes = None
+        if "plane_indices" in data:
+            raw = data["plane_indices"]
+            if not (isinstance(raw, list) and raw and all(type(i) is int and i >= 0 for i in raw)):
+                return None
+            planes = frozenset(raw)
         values = {}
         for name in names:
             value = data[name]
@@ -161,7 +196,7 @@ class SubsetFilter:
                 return None
             values[name] = None if value is None else frozenset(value)
         return cls(wells=values["wells"], timepoint_labels=values["timepoints"], fovs=values["fovs"],
-                   channels=values["channels"])
+                   channels=values["channels"], plane_indices=planes)
 
 
 @dataclass(frozen=True)
@@ -228,6 +263,50 @@ def _check_destination(src: DatasetPaths, dest_root: Path | str) -> tuple[Datase
     return dest, destination_is_failed_run(dest)
 
 
+def analysed_plane_refusal(info: dict) -> str:
+    """The sentence that refuses a Z-plane cut on an analysed dataset, naming how its results were measured.
+
+    The measurement tables were computed from the planes the run's ``z`` block records (a projection of a range,
+    one plane, the whole volume), so removing planes from the input stacks would leave tables describing images
+    the dataset no longer holds. A dataset with no ``z`` block, or one whose handling is ``None``, was analysed
+    on page 0 of each stack or on 2-D images: it is refused too, since its tables describe a plane the cut might
+    remove. Planes are written as numbers (``plane_number``), never as 0-based indices.
+    """
+    z = info.get("z") if isinstance(info.get("z"), dict) else {}
+    handling = z.get("handling")
+    if handling is None:
+        what = ("on the first plane of each stack (earlier version)" if z.get("page0_wells")
+                else "on one plane per image")
+    elif handling == "volume":
+        what = "as a whole volume"
+    elif handling == "plane":
+        index = z.get("plane_index")
+        what = "on one plane" if not isinstance(index, int) else f"on plane {plane_number(index)}"
+    else:
+        rng = z.get("range_index")
+        total = z.get("planes_total")
+        if isinstance(rng, (list, tuple)) and len(rng) == 2:
+            span = planes_range(plane_number(int(rng[0])), plane_number(int(rng[1])))
+        elif isinstance(total, int) and total > 0:
+            span = planes_range(1, total)
+        else:
+            span = "all planes"
+        step = z.get("step_every")
+        if isinstance(step, int) and step > 1:
+            span += f", every {ordinal(step)}"
+        kinds = {"max": f"a {handling_phrase('max')} of", "mean": f"a {handling_phrase('mean')} of",
+                 "best_focus": f"the {handling_phrase('best_focus')} of"}
+        if handling in kinds:
+            what = f"on {kinds[handling]} {span}"
+        else:
+            what = "on a Z setting this version does not name"
+        page0 = [str(w) for w in (z.get("page0_wells") or [])]
+        if page0 and handling in kinds:
+            what += f", {page0_wells_clause(page0)}"
+    return (f"These results were measured {what}. Planes cannot be removed from under them. "
+            "Subset the unanalysed dataset, or re-run after cutting.")
+
+
 def build_subset_plan(
     src_root: Path | str, dest_root: Path | str, filt: SubsetFilter, *,
     schema: str = "", separator: str = DEFAULT_SEP, in_place: bool = False,
@@ -253,6 +332,8 @@ def build_subset_plan(
             "Choosing channels is only for a dataset that has not been analysed (an 'in' folder only). This "
             "one's measurement tables and QC images are per channel, and Subset does not rewrite them.")
     src = resolve_dataset(src_root, label="source dataset")
+    if filt.cuts_planes:
+        raise SubsetError(analysed_plane_refusal(read_info(src, label="source dataset")))
     dest, dest_is_restart = _check_destination(src, dest_root)
 
     _refuse_well_collisions(src, "The source dataset")
@@ -330,6 +411,9 @@ def describe_in_place_marker(marker: dict) -> str:
         value = (marker.get("filter") or {}).get(key)
         if value is not None:
             parts.append(f"{word} {', '.join(map(str, value))}")
+    planes = (marker.get("filter") or {}).get("plane_indices")
+    if isinstance(planes, list) and all(type(i) is int for i in planes):
+        parts.append("Z-planes " + plane_list((plane_number(i) for i in planes), words=False))
     return "; ".join(parts) or "everything"
 
 
@@ -378,6 +462,14 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
         if available and not _kept_values(available, keep):
             raise SubsetError(f"No {axis} the archives hold matches the requested filter.")
 
+    if filt.cuts_planes and not resume:
+        # Not on a resume: an interrupted edit has already cut some archives, so what the source holds is no
+        # longer what it was asked about, and the cut it finishes was checked when it began.
+        try:
+            refuse_unheld_planes(info, filt.plane_indices)
+        except RawSchemaError as exc:
+            raise SubsetError(str(exc)) from exc
+
     all_wells = set(in_containers(src))
     wells_kept = tuple(sorted(all_wells if filt.wells is None else (all_wells & filt.wells)))
     if not wells_kept:
@@ -390,7 +482,7 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
                 "Editing in place rewrites each well's zip archive, and this dataset keeps "
                 f"{len(folders)} well(s) as folders ({', '.join(folders[:3])}). Subset it into a new folder "
                 "instead.")
-        if not resume and len(wells_kept) == len(all_wells) and not filt.axes:
+        if not resume and len(wells_kept) == len(all_wells) and not filt.axes and not filt.cuts_planes:
             raise SubsetError("Nothing to remove: every well is chosen. Untick what the edit should delete.")
         dest, dest_is_restart = src, False
     else:
@@ -413,6 +505,8 @@ def missing_from_source(
     source_fovs: list[str],
     channels: list[str] | None = None,
     source_channels: list[str] = (),
+    plane_indices: list[int] | None = None,
+    source_plane_indices: Collection[int] | None = None,
 ) -> list[str]:
     """What a queued Subset names that its source does not hold, as phrases.
 
@@ -427,6 +521,11 @@ def missing_from_source(
     ``None`` for a choice means "all", which nothing can be missing from. A
     dimension the source does not list (an empty *source_…*) cannot be
     judged and is skipped; the run reports on it as it always has.
+
+    Z-planes are the exception to that last rule: *plane_indices* are original 0-based indices and *source_plane_indices*
+    the ones the source holds (``None`` for a source that cannot be judged, such as an analysed one, which the
+    caller refuses with :func:`analysed_plane_refusal`). A source holding none at all is named too, because a job
+    that cuts planes from a source with no stacks would otherwise run as a copy that cuts nothing.
     """
     out: list[str] = []
 
@@ -443,6 +542,13 @@ def missing_from_source(
     check("timepoints", timepoints, source_timepoints, lambda t: t.strip())
     check("FOVs", fovs, source_fovs, lambda f: normalize_fov(f.strip()))
     check("channels", channels, source_channels, lambda c: c.strip().lower())
+    if plane_indices and source_plane_indices is not None:
+        held = set(source_plane_indices)
+        gone = sorted(set(plane_indices) - held)
+        if gone:
+            numbers = plane_list((plane_number(i) for i in gone), words=False)
+            has = plane_words(held) if held else "no Z-planes listed"
+            out.append(f"Z-planes {numbers} (the source has {has})")
     return out
 
 
@@ -584,6 +690,7 @@ __all__ = [
     "SubsetError",
     "SubsetFilter",
     "SubsetPlan",
+    "analysed_plane_refusal",
     "build_subset_plan",
     "describe_in_place_marker",
     "destination_has_marker",

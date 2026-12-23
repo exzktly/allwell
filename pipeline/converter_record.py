@@ -13,6 +13,8 @@ a plate still takes the grid described. What goes in is only what the source sta
 * **Pixel size** per timepoint, when every tile of that timepoint agrees about it and the source states it
   as calibrated — an OME ``Pixels``' ``PhysicalSizeX``/``Y`` (whose unit OME defaults to µm), an ND2's
   calibration only when its ``bCalibrated`` flag says it was set.
+* **Z step and plane count** per timepoint, agreed the same way: a value every tile states, ``null`` when any
+  tile does not state it or two disagree, so a ragged depth is recorded as unknown and never as one tile's.
 * **Tile size** per timepoint, from the image dimensions, when every tile agrees.
 * **No acquisition start.** Both converters name timepoints by elapsed time already, and neither source's
   absolute clock is stated in a timezone the record could carry honestly, so ``started_at`` is ``null`` with
@@ -37,8 +39,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.explode_common import expected_members, well_is_complete
+from pipeline.zstack_record import handling_phrase
 from util.acquisition_record import (
-    AcquisitionRecordError, RECORD_FILENAME, new_record, new_timepoint, validate_record, write_record_file,
+    AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, record_plane_cut, source_z_step,
+    validate_record, write_record_file,
 )
 from util.well_token import canonical_well_label, well_archives
 
@@ -56,6 +60,16 @@ class TileSource:
     stage_xy_um: tuple[float, float] | None
     pixel_size_um: tuple[float, float] | None
     tile_size_px: tuple[int, int] | None
+    #: The spacing between adjacent planes (µm) and the planes per image, each ``None`` when the source does
+    #: not state it. Defaulted so a source that knows neither is still built from the three fields above.
+    z_step_um: float | None = None
+    z_planes: int | None = None
+    #: What the conversion did to Z (``"kept"`` / ``"max_projection"`` / ``None``: no stack), the same for
+    #: every tile of one conversion.
+    z_import: str | None = None
+    #: The original Z indices the conversion kept of this tile's stack (a stride or a pick), ``None`` when it kept
+    #: every plane (the plane plan, tracker I10b).
+    z_plane_indices_kept: "tuple[int, ...] | None" = None
 
 
 def _agreed(values):
@@ -82,8 +96,31 @@ def build_record(source_name: str, tiles: dict) -> dict:
             size = _agreed(None if s.tile_size_px is None else s.tile_size_px[k] for s in sources)
             meta["pixel_size_um"][axis] = float(px) if px is not None else None
             meta["tile_size_px"][axis] = int(size) if size is not None else None
+        z_step, unstated = source_z_step([s.z_step_um for s in sources])
+        z_planes = _agreed(s.z_planes for s in sources)
+        meta["z_step_um"] = float(z_step) if z_step is not None else None
+        meta["z_planes"] = int(z_planes) if z_planes is not None else None
+        meta["z_import"] = _agreed(s.z_import for s in sources)
+        meta["z_step_acquired_um"] = meta["z_step_um"]
+        _record_cut(meta, sources, unstated)
         record["timepoints"][tp] = meta
     return record
+
+
+def _record_cut(meta: dict, sources, unstated: str | None = None) -> None:
+    """The timepoint's plane cut, from what each tile says it kept.
+
+    Tiles of one timepoint can have been cut differently when positions differ in depth (one stride over a
+    5-plane and a 4-plane stack). The record states the deepest tile's cut, the longest list, as the CZI record
+    does for its deepest channel: ``z_planes`` counts that depth, and a cut is never recorded as "every plane".
+    A tile that kept every plane (``None``) only loses to a real cut.
+    """
+    cuts = {s.z_plane_indices_kept for s in sources} - {None}
+    deepest = max(cuts, key=lambda cut: (len(cut), cut)) if cuts else None
+    # Called with no cut too: a kept stack whose source states no Z step records why its step is null whether or
+    # not planes were cut (tracker I15), and a record_plane_cut of "every plane" leaves the step as it is.
+    record_plane_cut(meta, None if deepest is None else list(deepest), z_import=meta["z_import"],
+                     unstated=unstated)
 
 
 def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment: str, channels,
@@ -140,8 +177,19 @@ def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment
     calibrated = sum(m["pixel_size_um"]["x"] is not None for m in record["timepoints"].values())
     _say(f"[record] Wrote {RECORD_FILENAME} for {len(complete)} well(s): {placed} of {len(record['tiles'])} "
          f"tile(s) with a stage position, {calibrated} of {len(record['timepoints'])} timepoint(s) with a "
-         "pixel size.")
+         f"pixel size{z_phrase(record)}.")
     return True
+
+
+def z_phrase(record: dict) -> str:
+    """``"; Z: 11 planes kept"``, ``"; Z: max projection of 11 planes"``, or nothing for a plate with no stack."""
+    z = dataset_z(record)
+    if z["z_import"] == "kept":
+        return f"; Z: {z['z_planes']} planes kept" if z["z_planes"] else "; Z: planes kept"
+    if z["z_import"] == "max_projection":
+        word = handling_phrase("max")
+        return f"; Z: {word} of {z['z_planes']} planes" if z["z_planes"] else f"; Z: {word}"
+    return ""
 
 
 def discard_record(out_in_dir: Path, source_name: str) -> set[str]:

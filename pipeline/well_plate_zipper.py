@@ -59,7 +59,10 @@ def build_arg_parser():
         "--filename_schema", default=DEFAULT_SCHEMA,
         help=(
             "Colon-separated ordered field names describing the filename "
-            "structure.  \"well\" must appear exactly once.  "
+            "structure.  \"well\" must appear exactly once.  A \"z\" slot "
+            "(the plane number of a per-plane file) is accepted and does not "
+            "change the grouping, which is by well alone; the caller stacks "
+            "the planes when it zips each well folder.  "
             f"Default: \"{DEFAULT_SCHEMA}\""
         ),
     )

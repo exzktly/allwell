@@ -15,6 +15,7 @@ through ``ctx.state.playground`` in headless tests.
 from __future__ import annotations
 
 from review.features.image_browser.playground._lut_slider import sync_lut_slider
+import logging
 from pathlib import Path
 from typing import NamedTuple
 
@@ -57,7 +58,10 @@ from review.features.image_browser.playground import (
     nanowell_compute as _nanowell_compute,
     nanowell_view as _nanowell_view,
 )
-from pipeline.io import load_2d_gray
+from pipeline.io import load_2d_gray, load_2d_reduced
+from pipeline.zstack import ZSpec, plane_number
+from review.domain.z_view import ZRead, is_look_only, ragged_text
+from review.features.image_browser.playground import zbar_view as _zbar
 
 
 def _st(ctx):
@@ -389,6 +393,9 @@ def _describe_shown(facts: dict) -> str:
     """What is actually on screen, naming *which* rule drew it."""
     if not facts["binary"]:
         if facts["outlines"] and facts["labels_kept"]:
+            if facts.get("dashed"):
+                return (f"Shown: the image, with dashed outlines around {_cells(facts['labels_kept'])} — the run's, "
+                        f"measured on another view.")
             return (f"Shown: the image, with outlines around "
                     f"{_cells(facts['labels_kept'])}.")
         if facts["outlines"]:
@@ -432,6 +439,7 @@ def _status_text(ctx, frame_lbl: str, ff_mode: str, bg_method: str,
     correction = ("no correction applied on this stage" if st.source == "raw"
                   else _correction_text(st, ff_mode, bg_method))
     lines = [f"Frame: {frame_lbl}",
+             *([tuning] if (tuning := _zbar.tuning_line(ctx)) else []),
              f"Stage: {stage} — {correction}",
              f"Image: {_range_text(st.display_arr)}",
              _describe_mask(facts),
@@ -444,21 +452,59 @@ def _status_text(ctx, frame_lbl: str, ff_mode: str, bg_method: str,
 
 # ── main render ──────────────────────────────────────────────────────────────
 
-def _load_loose_frame(ctx, path: str) -> np.ndarray | None:
-    """Load one image file straight from disk, cached by path.
+def _loose_stack_depth(path: str) -> int:
+    """How many planes the loose file holds; 1 for a file that is not a TIFF stack (or not readable as one).
 
-    Uses the pipeline's own ``load_2d_gray``, so the array is what a batch run
-    would have segmented rather than a lookalike read. Cached in ``image_cache``
-    because ``playground_on_change``'s correction memo is keyed on the returned
-    object's ``id()`` — a fresh array per call would miss it every time and
-    re-run the (~1.8 s at 1024²) correction on every keystroke.
+    Only the page count is read, never a pixel. A PNG, a colour TIFF or a corrupt file answers 1 here and goes down
+    the single-image read, which names its own failure.
     """
+    from pipeline.zstack import page_count
+    try:
+        return page_count(Path(path))
+    except Exception as exc:
+        # Deliberately broad, for the reason _load_loose_frame's read is: any imaging library raises its own type
+        # for "not a TIFF". Not silent — logged, and the single-image read that follows says what it could not open.
+        from core.safe import swallowed
+        swallowed(f"playground: could not count the planes of {path!r}: {exc}", level=logging.DEBUG)
+        return 1
+
+
+def _loose_depth(ctx, path: str) -> int:
+    """:func:`_loose_stack_depth`, once per file (kept in ``image_cache`` beside the frames, which a dataset swap clears)."""
     cache = _st(ctx).image_cache
-    key = ("loose", path)
+    key = ("loose", path, "depth")
+    if key not in cache:
+        cache[key] = _loose_stack_depth(path)
+    return cache[key]
+
+
+def _load_loose_frame(ctx, path: str, read: ZRead | None = None) -> np.ndarray | None:
+    """Load one image file straight from disk, cached by path and read.
+
+    A single-page file is read by the pipeline's own ``load_2d_gray``, so the array is what a batch run would have
+    segmented rather than a lookalike read. A file of several planes has no run to say which one was measured, so it
+    is opened as its max projection (the default whenever a stack is met) through the pipeline's ``load_2d_reduced``,
+    or as the plane or projection *read* names when the Z bar asks for one (``zbar_view.loose_read``);
+    :func:`_loose_frame_note` names it for the status line. The read is part of the cache key, so a plane cannot be served for
+    a projection. Cached in ``image_cache`` because ``playground_on_change``'s correction memo is keyed on the returned
+    object's ``id()`` — a fresh array per call would miss it every time and re-run the (~1.8 s at 1024²) correction on every
+    keystroke.
+    """
+    depth = _loose_depth(ctx, path)
+    if read is None and depth > 1:
+        read = ZRead("max")
+    if depth <= 1:
+        read = None
+    cache = _st(ctx).image_cache
+    key = ("loose", path, read)
     if key in cache:
         return cache[key]
     try:
-        arr = load_2d_gray(Path(path))
+        if read is not None:
+            spec = ZSpec(read.kind, read.plane_index if read.kind == "plane" else None, None)
+            arr = load_2d_reduced(Path(path), spec, phase=False).image
+        else:
+            arr = load_2d_gray(Path(path))
     except Exception as exc:
         # Deliberately broad: the user can point this at any file, and each
         # imaging library raises its own type for "that is not an image I can
@@ -472,6 +518,17 @@ def _load_loose_frame(ctx, path: str) -> np.ndarray | None:
     return arr
 
 
+def _loose_frame_note(ctx, path: str, read: ZRead | None = None) -> str:
+    """``"max projection of 11 planes"`` / ``"plane 6 of 11"`` for a loose stack, ``""`` for a single-page file."""
+    depth = _loose_depth(ctx, path)
+    if depth <= 1:
+        return ""
+    read = read or ZRead("max")
+    if read.kind == "plane":
+        return f"plane {plane_number(read.plane_index)} of {depth}"
+    return f"{read.kind} projection of {depth} planes"
+
+
 def _resolve_frame(ctx):
     """The frame to work on: ``(raw, label, frame_key)``, or ``(None, msg, None)``.
 
@@ -481,32 +538,67 @@ def _resolve_frame(ctx):
     well plus the channel / timepoint / FOV combos.
     """
     st = _st(ctx)
+    view = _zbar.shared_view(ctx)
+    st.z_frame = None
     loose = str(st.loose_image_path or "").strip()
     if loose:
-        raw = _load_loose_frame(ctx, loose)
+        depth = _loose_depth(ctx, loose)
+        z = st.z_frame = _zbar.loose_z(view, depth)
+        name = Path(loose).name
+        if z.read is not None and z.read.kind == "plane" and z.read.plane_index >= depth:
+            return None, ragged_text(plane_number(z.read.plane_index), "this file", depth), None
+        raw = _load_loose_frame(ctx, loose, z.read)
         if raw is None:
-            return None, f"Could not read {Path(loose).name}.", None
+            return None, f"Could not read {name}.", None
         # An arbitrary file has no pipeline-produced segmentation, so the only
         # mask it can show is one the live preview computes.
         st.mask_arr = None
-        return raw, Path(loose).name, ("loose", loose)
+        note = _loose_frame_note(ctx, loose, z.read)
+        # The read is part of the key: the live preview's labels and the correction memo describe one view of the file.
+        return raw, f"{name}: {note}" if note else name, ("loose", loose, z.read)
 
     if not (st.well and st.channel and st.timepoint and st.fov):
         return None, "Select a well, channel, timepoint, and FOV — or open a single image.", None
     if ctx.state.dataset.data_dir is None:
         return None, "Load a dataset first, or open a single image.", None
-    raw = _load_array(ctx, st.image_cache, st.well, st.channel, st.timepoint,
-                      st.fov, use_tophat=False)
+    # The frame the Z bar asks for: ``As measured`` (the default) is the frame the run measured, which R1's door resolves per
+    # field from the dataset's ``z`` block and the field's recorded plane (a best-focus dataset shows the plane the run chose on
+    # the segmentation channel); a plane or a projection is read from the raw input. The live correction and segmentation run
+    # on whichever is shown, and the status line says so (``zbar_view.tuning_line``).
+    notes: dict = {}
+    decode_errors: set = set()
+    try:
+        z = st.z_frame = _zbar.dataset_z(ctx, st.image_cache, st.well, st.channel, st.timepoint, st.fov)
+        if z.view.kind == "plane" and 0 < z.depth <= z.view.plane_index:
+            return None, ragged_text(plane_number(z.view.plane_index), st.channel.upper(), z.depth), None
+        raw = _load_array(ctx, st.image_cache, st.well, st.channel, st.timepoint,
+                          st.fov, use_tophat=False, z_view=z.view, frame_notes=notes,
+                          decode_errors=decode_errors)
+    except (NotImplementedError, ValueError) as exc:
+        # A whole-volume run, a malformed ``z`` block or an unmeetable read raises out of the door rather than
+        # reading as a frame that failed to decode; say which, in the status line.
+        return None, f"The frame the run measured cannot be shown: {exc}", None
     if raw is None:
+        field = (st.well, str(st.timepoint), str(st.fov))
+        if field in notes:
+            return None, notes[field], None
+        if field in decode_errors:
+            # Found but undecodable: a plane the run recorded that the archive lacks, or a corrupt member. Said as
+            # such, not as a frame that was never captured.
+            if is_look_only(z.view):
+                return None, "The plane could not be read from its archive.", None
+            return None, "The frame the run measured could not be read from its archive.", None
         return None, "No raw image for the selected frame.", None
     # Deliberately NOT passed through ``review.data.mask_source.edit_frame_mask`` (tracker row E4, D14): this stored
     # mask is the reference the live segmentation is compared against while parameters are tuned ("pipeline mask"),
     # and the pipeline regenerates masks from the raw frame, never from the Track editor's corrections, so the
     # comparison has to stay with what the run produced.
     st.mask_arr = _load_mask_array(ctx, st.image_cache, st.well, st.timepoint, st.fov)
+    # The resolved read is part of the key (None: page 0, a 2-D dataset): two views of one field are two frames, so the live
+    # preview's labels (``_seg_key``) and the frame-local threshold are never carried from one plane to another.
     return (raw,
             f"{st.well} {st.channel} t{st.timepoint} fov{st.fov}",
-            (st.well, st.channel, st.timepoint, st.fov))
+            (st.well, st.channel, st.timepoint, st.fov, z.read))
 
 
 def correction_controls_enabled(stage: str) -> dict[str, bool]:
@@ -652,6 +744,7 @@ def playground_on_change(ctx) -> None:
     _read_widgets_into_state(ctx)
 
     raw, frame_lbl, frame_key = _resolve_frame(ctx)
+    _zbar.sync_z(ctx)               # the bar, the chip and the phone's Show follow the frame (hidden for a 2-D frame)
     if raw is None:
         st.raw_arr = None
         # Nothing is rendered on this path, so the facts from the previous frame
@@ -905,11 +998,18 @@ def _render(ctx, arr) -> None:
         "above": None if above_ids is None else len(above_ids),
         "binary_rule": _binary_rule(qc_mask, above_ids, thr, shape_ok),
     }
+    # The pipeline's outlines belong to the frame the run measured: on a plane or a projection it did not, they are dashed.
+    z = st.z_frame
+    dashed = bool(provenance == "pipeline mask" and st.show_overlay and not st.binary_mask
+                  and z is not None and z.stacks and is_look_only(z.view))
+    st.display_facts["dashed"] = dashed
     st.base_rgb = build_playground_rgb(
         arr, mask, lo=lo, hi=hi, cmap_name=st.cmap_name, binary=st.binary_mask,
-        show_boundary=st.show_overlay, tint=tuple(st.tint_color),
+        show_boundary=st.show_overlay and not dashed, tint=tuple(st.tint_color),
         above_ids=above_ids, threshold=thr,
         label_colors=bool(st.binary_label_colors))
+    if dashed:
+        _zbar.paint_dashed_outline(st.base_rgb, mask)
     _set_count(ctx.window, _count_text(st.display_facts))
     render_playground_display(ctx)
 
@@ -1596,6 +1696,14 @@ def _focus_caveats(ctx) -> tuple[str, ...]:
             f"differ — do not carry this number across without checking it "
             f"against {nuclear.upper()}.")
 
+    from review.data.focus_gate import focus_measured_on
+
+    measured_on = focus_measured_on(ctx)
+    if measured_on:
+        out.append(
+            f"The cut in Cell Gating applies to focus measured {measured_on}, as the run measured it. This curve is "
+            f"measured on the frame shown here, which can be on another scale.")
+
     # Read off any cached well: the column is written for every row or for
     # none, so one frame answers it. ``None`` (nothing cached yet) says
     # nothing rather than guessing, the same three-answer rule the Cell
@@ -1737,15 +1845,18 @@ def playground_nanowell_from_archive(ctx, path: str) -> None:
     nc = _nanowell_compute
 
     path = Path(path)
-    fields = sep = None
+    fields = sep = z_spec = None
     in_dir = getattr(ctx.state.dataset, "in_dir", None)
     if in_dir and Path(in_dir).resolve() == path.parent.resolve():
-        # The loaded dataset's own archive: read its names with the dataset's filename schema.
-        schema = load_schema(getattr(ctx.state.dataset, "pipeline_info", None) or {})
+        # The loaded dataset's own archive: read its names with the dataset's filename schema, and locate its tiles
+        # as its own run did (its Z handling; none when it recorded none).
+        info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+        schema = load_schema(info)
         fields, sep = schema.fields, schema.sep
+        z_spec = ZSpec.from_block(info.get("z")) or nc.DATASET_READ_PAGE_0
 
     def job():
-        montage = nc.montage_from_archive(path, fields=fields, sep=sep)
+        montage = nc.montage_from_archive(path, fields=fields, sep=sep, z_spec=z_spec)
         if not montage.ok:
             return nc.NanowellSuggestion(False, montage.reason, source=path.name)
         suggestion = nc.suggest_from_image(

@@ -25,7 +25,20 @@ from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
-from pipeline.explode_common import timepoint_plan, wells_to_convert
+from datasets.core.packed_form import (
+    packed_problems,
+    params_for_depth,
+    parse_count,
+    timepoint_phrase,
+)
+from pipeline.explode_common import (
+    plane_plan,
+    resolve_z_import,
+    timepoint_plan,
+    wells_to_convert,
+    plan_z_phrase,
+    planes_kept,
+)
 from pipeline.nd2_explode import WELL_SOURCES, resolve_well_map, timepoint_tokens
 from pipeline.nd2_read import Nd2Layout, Nd2ReadError, read_nd2_layout
 from util.channel_roles import (  # noqa: F401 (re-export for the view)
@@ -50,7 +63,7 @@ IN_PROGRESS_MARKER = ".aw_nd2_in_progress"
 _MAPPING_FIELDS = ("well_source", "grid_rows", "grid_cols", "origin",
                    "direction", "serpentine", "fovs_per_well", "experiment",
                    "timepoint_stride",
-                   "timepoint_subset")
+                   "timepoint_subset", "z_import", "z_plane_stride", "z_plane_indices")
 
 
 class Nd2ImportError(Exception):
@@ -108,6 +121,23 @@ class ConversionParams:
     #: converted before the field existed still matches a run that leaves it
     #: empty.
     timepoint_subset: tuple[str, ...] = ()
+    #: What to do with a Z stack: ``"kept"`` writes every plane of each image as one
+    #: multi-page member, ``"max_projection"`` writes one projected plane, ``None`` means
+    #: the source has one plane or nobody was asked (the form sets it only when the scan
+    #: found more than one plane). Part of the resume signature, because the two choices
+    #: write different archives under the same filenames; left out of the marker at
+    #: ``None`` and ``"max_projection"``, which is what every marker written before stacks
+    #: could be kept means (``convert_marker.OMITTED_AT``).
+    z_import: str | None = None
+    #: Keep every N-th Z-plane of each stack, counting from the first plane kept (``pipeline.explode_common.plane_plan``).
+    #: 1 keeps every plane. Part of the resume signature, because a thinned stack and a whole one are different
+    #: archives under the same filenames; left out of the marker at 1 (``convert_marker.OMITTED_AT``), which is
+    #: what every marker written before the plane plan existed meant.
+    z_plane_stride: int = 1
+    #: Keep only these Z-planes, by 0-based index in the source's own order; empty keeps every plane. The stride
+    #: then thins *the selection*, counting from its first member. In the resume signature like the stride, left
+    #: out at ``()``.
+    z_plane_indices: tuple[int, ...] = ()
     experiment: str = ""                  # blank = derive from the filename
     #: Convert only these wells, leaving the rest of the plate alone; empty
     #: converts all of them. Canonical labels (``A01``), matched case- and
@@ -152,6 +182,18 @@ class ConversionPlan:
     selected_wells: list[str] = field(default_factory=list)
     #: True when ``well_labels`` came from the positions' own names.
     from_file: bool = False
+    #: Planes in each image the file holds, and the Z choice (resolved) the run will make with them: what the
+    #: readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
+    z_planes: int = 0
+    z_import: str | None = None
+    #: The Z-plane cut the run makes (tracker I10b): the original indices kept (``None``: every plane), the
+    #: stride and the number of planes picked that chose them, and the source's own spacing between adjacent
+    #: planes (``None`` when it states none). The readout states them so a run that keeps part of a stack never
+    #: reads like one that keeps all of it.
+    z_kept: "list[int] | None" = None
+    z_plane_stride: int = 1
+    z_picked: int = 0
+    z_acquired_step_um: float | None = None
 
     @property
     def n_wells(self) -> int:
@@ -166,14 +208,7 @@ class ConversionPlan:
         it would otherwise print is indistinguishable from a plate that only
         ever had four timepoints (CLAUDE.md §7).
         """
-        if (not self.n_source_timepoints
-                or self.n_timepoints >= self.n_source_timepoints):
-            return f"{self.n_timepoints} timepoint(s)"
-        shown = ", ".join(self.timepoint_tokens[:4])
-        if len(self.timepoint_tokens) > 4:
-            shown += f", … {self.timepoint_tokens[-1]}"
-        return (f"{self.n_timepoints} of {self.n_source_timepoints} "
-                f"timepoint(s) ({shown})")
+        return timepoint_phrase(self.n_timepoints, self.n_source_timepoints, self.timepoint_tokens)
 
     @property
     def timepoint_warning(self) -> str:
@@ -213,29 +248,14 @@ class ConversionPlan:
         wells_phrase = (f"{self.n_wells} well(s){span}" if not self.selected_wells
                         else f"{n_writing} of {self.n_wells} well(s){span}, "
                              f"selected")
+        z_phrase = plan_z_phrase(self)
+        z_tail = f" {z_phrase}" if z_phrase else ""
         return (
             f"{wells_phrase} ({source}) × "
             f"{self.fovs_per_well} FOV(s) × {self.timepoint_phrase} × "
             f"{len(self.channels)} channel(s) ({channels}) — {images} image(s)."
+            f"{z_tail}"
         )
-
-
-def parse_count(text: object) -> tuple[int | None, bool]:
-    """``(value, ok)`` for a small positive integer typed into a field.
-
-    Blank is ``(None, True)`` — a field left empty means "take it from the
-    file", which is a valid answer and not an error. Anything else that is not
-    a positive whole number is ``(None, False)``, so a caller can tell "not
-    set" from "set to nonsense" rather than treating both as a default.
-    """
-    raw = str(text or "").strip()
-    if not raw:
-        return None, True
-    try:
-        value = int(raw)
-    except ValueError:
-        return None, False
-    return (value, True) if value > 0 else (None, False)
 
 
 @dataclass(frozen=True)
@@ -270,31 +290,20 @@ class RawFields:
     #: refused by `explode_common.wells_to_convert` with a message naming it,
     #: which is where the plate's real labels are known.
     well_subset: tuple[str, ...] = ()
+    #: The Z choice the form made: ``"kept"`` or ``"max_projection"``, or ``None`` when the source holds one plane
+    #: (the form is not offered the choice) — what keeps a two-dimensional source's run marker free of a key no
+    #: earlier marker had.
+    z_import: str | None = None
+    #: The Z-plane stride as typed (blank keeps every plane), the planes ticked in the page's Z picker (empty keeps
+    #: every one), and whether the picker has any plane ticked. Checked only when the source holds a stack
+    #: (``z_import`` is not ``None``): a source of one plane offers none of them.
+    z_plane_stride: str = ""
+    z_plane_indices: tuple[int, ...] = ()
+    z_planes_ticked: bool = True
 
     def problems(self) -> list[str]:
         """Everything wrong with the fields as they stand, in reading order."""
-        out: list[str] = []
-        if self.well_source not in WELL_SOURCES:
-            out.append(f"Unknown well source {self.well_source!r}.")
-        if self.well_source == "grid":
-            rows, rows_ok = parse_count(self.rows)
-            cols, cols_ok = parse_count(self.cols)
-            if not rows_ok or not cols_ok:
-                out.append("Grid rows and columns must be positive whole numbers.")
-            elif rows is None or cols is None:
-                out.append("Enter the imaged well-grid rows and columns.")
-        if not parse_count(self.fovs)[1]:
-            out.append("FOVs per well must be a positive whole number, or blank "
-                       "to take it from the file.")
-        if not parse_count(self.workers)[1]:
-            out.append("Worker threads must be a positive whole number, or "
-                       "blank for automatic.")
-        if not parse_count(self.timepoint_stride)[1]:
-            out.append("Keep every nth timepoint must be a positive whole "
-                       "number, or blank to convert every timepoint.")
-        if not self.timepoints_ticked:
-            out.append("Tick at least one timepoint to convert.")
-        return out
+        return packed_problems(self, WELL_SOURCES)
 
     def to_params(self) -> ConversionParams:
         """These fields as a :class:`ConversionParams`, defaults filled in."""
@@ -303,6 +312,7 @@ class RawFields:
         fovs, _ = parse_count(self.fovs)
         workers, _ = parse_count(self.workers)
         stride, _ = parse_count(self.timepoint_stride)
+        plane_stride, _ = parse_count(self.z_plane_stride)
         return ConversionParams(
             well_source=self.well_source,
             grid_rows=rows or 0,
@@ -315,6 +325,9 @@ class RawFields:
             experiment=self.experiment.strip(),
             well_subset=tuple(self.well_subset),
             timepoint_subset=tuple(self.timepoint_subset),
+            z_import=self.z_import,
+            z_plane_stride=plane_stride or 1,
+            z_plane_indices=tuple(self.z_plane_indices),
             workers=workers or 0,
         )
 
@@ -405,6 +418,13 @@ def plan_conversion(source: Nd2Layout, params: ConversionParams) -> ConversionPl
                               params.timepoint_subset)
     except ValueError as exc:
         raise Nd2ImportError(str(exc), source_timepoint_tokens=tokens) from exc
+    z_kept = None
+    if source.size_z > 1:
+        try:
+            plane_plan(source.size_z, params.z_plane_stride, params.z_plane_indices)
+            z_kept = planes_kept(source.size_z, params.z_plane_stride, params.z_plane_indices)
+        except ValueError as exc:
+            raise Nd2ImportError(str(exc)) from exc
     return ConversionPlan(
         n_positions=source.n_positions,
         n_timepoints=len(kept),
@@ -417,7 +437,26 @@ def plan_conversion(source: Nd2Layout, params: ConversionParams) -> ConversionPl
         channels=list(source.channel_names),
         selected_wells=selected_labels,
         from_file=well_map.from_file,
+        z_planes=source.size_z,
+        z_import=resolve_z_import(params.z_import, source.size_z),
+        z_kept=z_kept,
+        z_plane_stride=params.z_plane_stride,
+        z_picked=len(params.z_plane_indices) if source.size_z > 1 else 0,
+        z_acquired_step_um=getattr(source, "z_step_um", None),
     )
+
+
+def resolved_params(params: ConversionParams, source: Nd2Layout) -> ConversionParams:
+    """*params* with the Z choice a run on *source* will actually make.
+
+    ``z_import=None`` resolves to ``"kept"`` on a stacked source and stays ``None`` on a
+    2-D one (:func:`pipeline.explode_common.resolve_z_import`). A source of one plane has no
+    planes to thin, so a stride or pick left over from another source is dropped here rather
+    than written into the marker of a conversion it cannot affect. The run, the markers it
+    writes and the page's resume hint all go through this one function, so none of them
+    can disagree about whether one folder is a continuation of another.
+    """
+    return params_for_depth(params, source.size_z)
 
 
 # ── Resume marker (shared with the other converters — datasets.core.convert_marker)

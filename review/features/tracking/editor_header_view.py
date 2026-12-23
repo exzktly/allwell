@@ -238,8 +238,9 @@ class EditorHeader(QWidget):
     def set_heading(self, text: str) -> None:
         self._heading.setText(text)
 
-    def set_frame(self, timepoint: str | None, index: int = -1, count: int = 0) -> None:
+    def set_frame(self, timepoint: str | None, index: int = -1, count: int = 0, z_note: str = "") -> None:
         self._frame.setText(hc.frame_chip(timepoint, index, count))
+        self._frame.setToolTip(z_note)
 
     def set_save_state(self, edits: int, refused: bool) -> None:
         text, tone = hc.save_state(edits, refused)

@@ -89,14 +89,14 @@ fi
 # end-to-end files instead (tests/_lanes.py NANOWELL_E2E_FILES: rendered tiles through the real
 # detection, about 1,075 s of work), which CI runs as a job of its own beside the fast lane. That
 # lane distributes by test (`--dist load`) rather than by file: one of its files is 475 s, and kept
-# on one worker it would set the lane's wall time. `--nanowell-features` and `--remote` run the
-# other two gated rosters (tests/_lanes.py); preflight and CI run all three only when
+# on one worker it would set the lane's wall time. `--nanowell-features`, `--remote` and `--public-data` run the
+# other gated rosters (tests/_lanes.py); preflight and CI run each only when
 # `scripts/lane_needed.py` says the change can reach them, and CI always on main. The GUI layout and
 # appearance files (UI_LANE_FILES) are part of the local fast lane but not of CI's: CI passes
 # `--no-ui` to leave them out, and `--ui` runs them alone.
 # Naming test files on the command line selects
 # them whichever lane they belong to, so `scripts/test.sh tests/test_nanowell_run.py` runs it.
-FAST="not slow and not nanowell_e2e and not nanowell_feature and not remote_lane"
+FAST="not slow and not nanowell_e2e and not nanowell_feature and not remote_lane and not public_data"
 MARK="$FAST"
 DIST=loadfile
 LANE_NAME=fast
@@ -104,6 +104,7 @@ case "${1:-}" in
     --nanowell)          shift; MARK="nanowell_e2e and not slow"; DIST=load; LANE_NAME=nanowell ;;
     --nanowell-features) shift; MARK="nanowell_feature and not slow"; LANE_NAME=nanowell-features ;;
     --remote)            shift; MARK="remote_lane and not slow"; LANE_NAME=remote ;;
+    --public-data)       shift; MARK="public_data and not slow"; LANE_NAME=public-data ;;
     --ui)                shift; MARK="ui_lane and not slow"; LANE_NAME=ui ;;
     --no-ui)             shift; MARK="$FAST and not ui_lane"; LANE_NAME=no-ui ;;
     *)
@@ -167,6 +168,7 @@ case "$MARK" in
     "nanowell_e2e and not slow")     GATE=nanowell-e2e ;;
     "nanowell_feature and not slow") GATE=nanowell-features ;;
     "remote_lane and not slow")      GATE=remote ;;
+    "public_data and not slow")      GATE=public-data ;;
 esac
 if [[ -n "$GATE" && -z "${ALLWELL_FULL_LANE:-}" && -z "$RESUMED" ]]; then
     NAMED=""

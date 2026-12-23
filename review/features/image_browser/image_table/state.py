@@ -15,6 +15,10 @@ Qt-free: imports only stdlib, so controllers can import it with no cycle (the
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from review.domain.z_view import ZView
 
 #: The channel token of a cell that blends every selected channel (the shelf's Overlay switch): never a real
 #: channel. ``image_compose`` re-exports it, where the renderers that detect it import it from.
@@ -241,6 +245,15 @@ class ImageTableState:
     #: written) after it, and a cell drawn for the previous dataset quotes no MFI.
     generation: int = 0
 
+    #: The ``fixed_vals["plane"]`` token the grid on screen was drawn at, taken when Generate starts (``None`` before any
+    #: Generate of this dataset). The Plane chip writes ``fixed_vals`` a moment after it is moved, long before Generate, so
+    #: everything that describes or re-reads the drawn cells (the hover, the labels, the exports) reads this, never the chip.
+    drawn_plane: str | None = None
+    #: ``(token it was clamped to, sentence)`` when a restore pinned a saved plane deeper than this dataset to its last
+    #: plane. The status line a restore sets is replaced by the load's own "Loaded n wells", so Generate says it again
+    #: (``plane_clamp_clause``) for as long as the grid is drawn at that plane.
+    plane_clamp: tuple[str, str] | None = None
+
     def clear_caches(self) -> None:
         """Drop every per-dataset render / image / hover cache (the load calls this).
 
@@ -249,6 +262,8 @@ class ImageTableState:
         an orphan instead of into the new dataset's cache.
         """
         self.generation += 1
+        self.drawn_plane = None
+        self.plane_clamp = None
         self.last_render = {}
         self.outlines_stale = False
         self.image_cache = {}
@@ -283,6 +298,16 @@ class ImageTableState:
 # data, so the mapping is unit-testable with no Qt.
 
 _ROOT_DIMS = ("well", "timepoint", "fov")
+#: Dimensions that can be pinned under *Fixed* and never put on an axis: a plane of a Z-stack. Rows, columns and a movie
+#: through Z are later work, so ``plane`` is deliberately not in :data:`_ROOT_DIMS` (which is what a chip may be dragged
+#: as). It is named ``Plane`` everywhere the application says it.
+FIXED_ONLY_DIMS = ("plane",)
+#: The word each pinnable dimension goes by on a chip and in the shelf's summary line.
+ROOT_LABEL = {"well": "Well", "timepoint": "Timepoint", "fov": "FOV", "plane": "Plane"}
+#: The values of ``fixed_vals["plane"]``: the stored token is never the label (a plane *number* on screen, an *index* in
+#: the saved layout), so a restore cannot mis-pin when the labels shift.
+PLANE_MEASURED = "measured"
+_PLANE_PREFIX = "plane:"
 # Mirror of ``data/frame_load.py``'s variant suffixes, which are the source of
 # truth. Duplicated rather than imported so this module stays stdlib-only: the
 # loader reaches numpy transitively, and the shelf's spec mapping must stay
@@ -448,6 +473,29 @@ def transpose_spec(spec: TableSpec) -> bool:
         return True
     spec.rows, spec.cols = spec.cols, spec.rows
     return True
+
+
+def plane_token(kind: str, plane_index: int | None = None) -> str:
+    """The ``fixed_vals["plane"]`` token for a Show choice: ``"measured"``, ``"max"``, ``"mean"`` or ``"plane:<index>"``
+    (0-based, as every JSON record in this application stores a plane)."""
+    return f"{_PLANE_PREFIX}{int(plane_index)}" if kind == "plane" else str(kind)
+
+
+def plane_view(token) -> ZView:
+    """The :class:`~review.domain.z_view.ZView` a ``fixed_vals["plane"]`` token means. A token that names nothing known
+    (an older layout, a hand-edited file) is the measured image, which is what the table showed before it had one."""
+    from review.domain.z_view import ZView
+
+    text = str(token or "").strip()
+    if text in ("max", "mean"):
+        return ZView(text)
+    if text.startswith(_PLANE_PREFIX):
+        try:
+            index = int(text[len(_PLANE_PREFIX):])
+        except ValueError:
+            return ZView.MEASURED
+        return ZView("plane", index) if index >= 0 else ZView.MEASURED
+    return ZView.MEASURED
 
 
 def spec_to_state_fields(spec: TableSpec) -> dict:

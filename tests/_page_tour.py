@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from tests._page_datasets import prepare
+from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
+
+from tests._page_datasets import STACK_READOUT, STACK_READOUTS, prepare
 from tests._screens import pump
 
 
@@ -44,6 +46,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             prepare(win, qapp, kind, key, wells)
             yield key
             yield from _controls_sheet(shell, qapp, key, phone, opened)
+            yield from _plane_two(win, qapp, kind, key, phone)
             continue
         for i in range(bar.count()):
             bar.setCurrentIndex(i)
@@ -52,6 +55,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             prepare(win, qapp, kind, name, wells)
             yield name
             yield from _controls_sheet(shell, qapp, name, phone, opened)
+            yield from _plane_two(win, qapp, kind, name, phone)
             # On the nanowell and tracked datasets only: on the others the Nanowells and Tracking pages show their
             # empty states, and the pages opened over them would be measured as pages with nothing to show. Not where
             # the sheet's own walk runs, which opens these pages and every other page's besides.
@@ -94,6 +98,85 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
         yield "chrome/wells sheet"
         shell.close_wells(now=True)
         pump(qapp, 20, 200)
+
+
+#: The pages that host a Z bar, each with the registry key of its bar, and the suffix of the stop the tour yields on
+#: the ``stacks`` dataset once ``.`` has been pressed on the page.
+PLANE_STOP = " ▸ plane 2"
+
+
+#: Widgets that take typed characters, so a ``.`` sent to one is theirs and not the page's shortcut: a person who steps the
+#: bar by key has clicked the image, not a field.
+_TAKES_TYPING = (QLineEdit, QComboBox, QAbstractSpinBox, QTextEdit, QPlainTextEdit)
+
+
+def _z_bar_keys() -> dict[str, str]:
+    """``page -> registry key of its Z bar``, from the three modules that build one (not copied here)."""
+    from review.features.image_browser.playground import zbar_view as playground
+    from review.features.smfish import zbar_view as smfish
+
+    return {"Image Browser/Segmentation": "_review_image_z_bar", "Image Browser/Playground": playground.BAR_KEY,
+            "smFISH": smfish.BAR_KEY}
+
+
+def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
+    """On the ``stacks`` dataset, the page with its Z bar stepped to plane 2 by the key a person presses (``.``),
+    yielded as ``"<page> ▸ plane 2"``: the look-only state (the chip's long sentence, Stage held to Raw, dashed outlines,
+    the disabled edit tools' tooltips) appears only after that press, and no stop of the tour pressed anything.
+    On a phone the page's Controls sheet is opened there too (Show is in it). The page is put back as measured after,
+    so the pages after it are measured as opened.
+
+    Sends the key to the page; setting the view on the bar or the state would leave the key binding untested."""
+    if kind not in STACK_READOUTS:
+        return
+    key = _z_bar_keys().get(name)
+    if key is None:
+        return
+    if kind == "cho" and name == "smFISH":
+        # The CHO run measured no spots, so the smFISH page shows its empty state and has no Z bar to step.
+        return
+    shell = win._phone
+    ctx = win._review._ctx
+    bar = ctx.widgets.get_or_none(key)
+    assert bar is not None and bar.isVisible(), f"{name}: the Z bar is not on the page, so there is no plane to step to"
+    press_period(win, qapp, name, bar, STACK_READOUTS[kind])
+    stop = name + PLANE_STOP
+    pump(qapp, 20, 450)
+    yield stop
+    yield from _controls_sheet(shell, qapp, stop, phone, None)
+    from review.domain.z_view import ZView
+
+    bar.set_view(ZView.MEASURED)
+    pump(qapp, 20, 300)
+
+
+def press_period(win, qapp, name: str, bar, expect: str = STACK_READOUT) -> None:
+    """Send ``.`` to *bar*'s page with the keyboard focus on it, and pump until the bar reads *expect* (plane 2 of the
+    ``stacks`` dataset's eleven, unless a test's own dataset is another depth). The one place a test presses the key a
+    person presses: ``tests/test_zstack_bar_phone.py`` calls it too."""
+    import time
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QShortcut
+    from PySide6.QtTest import QTest
+
+    host = next((sc.parent() for sc in win.findChildren(QShortcut)
+                 if sc.key().toString() == "." and isinstance(sc.parent(), QWidget)
+                 and sc.parent().isAncestorOf(bar)), None)
+    assert host is not None, f"{name}: no '.' shortcut is installed on the page holding the Z bar"
+    target = next((w for w in host.findChildren(QWidget)
+                   if w.isVisible() and w.isEnabled() and w.focusPolicy() != Qt.NoFocus
+                   and not isinstance(w, _TAKES_TYPING)), host)
+    win.activateWindow()
+    pump(qapp, 10, 200)
+    target.setFocus()
+    pump(qapp, 5, 100)
+    QTest.keyClick(target, Qt.Key_Period)
+    readout = bar.scrubber.readout
+    deadline = time.monotonic() + 30
+    while readout.text() != expect and time.monotonic() < deadline:
+        pump(qapp, 5, 100)
+    assert readout.text() == expect, f"{name}: pressing '.' left the Z bar reading {readout.text()!r}, not {expect!r}"
 
 
 #: The suffix of a page name the tour yields with that page's ⚙ Controls sheet open over it.

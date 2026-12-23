@@ -68,7 +68,7 @@ EXIT_UNAVAILABLE = 3
 #: ``record_path`` of :mod:`pipeline.track_tables` writes its record in this format; the launcher's own record
 #: carries the same number. ``tests/test_track_launch.py`` holds the two equal, because importing the constant would
 #: import pandas.
-RECORD_FORMAT_VERSION = 1
+RECORD_FORMAT_VERSION = 2
 
 #: Why a well is not tracked when the host has no tracking interpreter (row D2).
 NOT_READY_REASON = "the tracking environment is not ready on this host (run Bootstrap)"
@@ -178,6 +178,15 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
             "--mode", options["mode"], "--model", options["model"]]
     if not options["drift"]:
         argv.append("--no_drift")
+    # The run's Z request and phase channel, so the step reads the nuclear frame as the run measured it. An options
+    # dict without "z" (a test's) adds nothing.
+    z = options.get("z") or {}
+    for key, flag in (("handling", "--z_handling"), ("plane_index", "--z_plane_index"),
+                      ("range_index", "--z_range_index"), ("step_every", "--z_step_every")):
+        if z.get(key) is not None:
+            argv += [flag, str(z[key])]
+    if options.get("phase_token"):
+        argv += ["--phase_token", str(options["phase_token"])]
     if options["interval_min"] is not None:
         argv += ["--interval_min", repr(options["interval_min"])]
     from pipeline.nanowell_parallel import gpu_in_use

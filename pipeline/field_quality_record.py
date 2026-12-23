@@ -50,6 +50,12 @@ from util.json_write import write_json_atomic
 #: property of the *imaging* rather than of the cell.
 FOCUS_COLUMN = "qc_edge_focus"
 
+#: The field record's key for the plane a ``--z_handling best_focus`` run measured on (0-based, an acquisition index,
+#: never renumbered after a stride or a range). Spelled here once: the run writes it (``pipeline.zstack_load``'s
+#: ``GroupLoader.planes_record``), and the focus-edge flag and Review's plane chip read it through
+#: :func:`recorded_focus_plane`.
+FOCUS_PLANE_KEY = "best_focus_plane_index"
+
 #: The largest value the estimator can return, for anything.
 #:
 #: ``edge_focus`` is the reciprocal of a transition width measured on a profile
@@ -147,6 +153,15 @@ def write_well_field_quality(output_dir, well_label: str, *, fields: list[dict],
         return None
 
 
+def recorded_focus_plane(record: dict | None) -> int | None:
+    """The plane a best-focus run measured the field of *record* on (0-based, an acquisition index), or ``None`` when the
+    record holds none (a field of a run with another handling, or no record). The one reading of :data:`FOCUS_PLANE_KEY`: a
+    boolean is not a plane, so a caller that gets ``None`` says so instead of reading page 0. Review finds the record with
+    ``review.data.frame_load.find_field_record``."""
+    plane = (record or {}).get(FOCUS_PLANE_KEY)
+    return plane if isinstance(plane, int) and not isinstance(plane, bool) else None
+
+
 def well_is_partial(record: dict) -> bool:
     """Whether a well's record covers fewer fields than the well holds."""
     total = record.get("measured_of")
@@ -217,6 +232,19 @@ def clear_field_quality(output_dir) -> None:
         swallowed("the field-quality staging directory could not be removed")
 
 
+def _end_plane_sentence(wells: dict) -> str:
+    """`` 7 of 96 fields focused on an end plane.`` over the records that carry ``best_focus_edge``, else ``""``.
+
+    The denominator is the fields that carry the key (a best-focus run's fields of a stack), not every measured field,
+    so a mixed plate's single-plane fields are not counted as stacks that kept their focus.
+    """
+    flags = [f.get("best_focus_edge") for record in wells.values() for f in ((record or {}).get("fields") or [])
+             if isinstance(f, dict) and isinstance(f.get("best_focus_edge"), bool)]
+    if not flags:
+        return ""
+    return f" {sum(flags):,} of {len(flags):,} fields focused on an end plane."
+
+
 def summarize(block: dict | None) -> str:
     """One human line about a collected block, or ``""`` when there is none.
 
@@ -249,10 +277,10 @@ def summarize(block: dict | None) -> str:
             f"well(s); {len(partial)} well(s) only partly measured ({shown}). "
             f"A plate-wide comparison over this block would be drawn from a "
             f"biased sample, so Review will decline to score it — re-run "
-            f"those wells with --force to complete it."
+            f"those wells with --force to complete it.{_end_plane_sentence(wells)}"
         )
     return (f"Field quality: {measured:,} field(s) measured across "
-            f"{len(wells):,} well(s).")
+            f"{len(wells):,} well(s).{_end_plane_sentence(wells)}")
 
 
 def finalize_field_quality(output_dir, info_path, *, atomic_writer, log,

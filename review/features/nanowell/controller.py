@@ -32,6 +32,8 @@ from review.features.nanowell.distribution_compute import (
     METRICS, PER_NANOWELL, TIME, WELLS, distribution_model, match_channel, metric_column, metric_label,
 )
 from review.features.nanowell import full_montage_compute as fmc
+from review.features.nanowell import z_bar_compute as zbc
+from review.domain.z_view import ZView, is_look_only
 from review.features.nanowell.array_compute import array_scene, field_sites, one_to_one
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell import extremes_compute as ec
@@ -752,7 +754,8 @@ def _redraw(ctx) -> None:
         if st.region_for != (well, st.layers.positions):         # another well, or the other frame: fit it
             st.region, st.region_for = None, (well, st.layers.positions)
         image, image_note = _array_image(ctx, st, well, timepoint)
-        array = {"layers": drawn_layers(st), "image": image, "image_note": image_note, "region": st.region}
+        array = {"layers": drawn_layers(st), "image": image, "image_note": image_note, "region": st.region,
+                 "look_only": zbc.looking(st)}
         hidden = OVERLAYS_HIDDEN_NOTE if st.overlays_hidden else ""
         note = " ".join(filter(None, [hidden, st.array_message, note]))
     groups = page_groups(ctx)
@@ -789,6 +792,7 @@ def _after_array_draw(ctx, st, model, well: str) -> bool:
     readout. ``False`` when it was drawn again instead, zoomed onto the nanowell the *Nanowell* box asked for
     (:func:`_centre_array_goto`) — that draw has done all of this, and the caller stops."""
     st.drawn = model
+    _call(ctx, "_nw_z_refresh")                          # the bar and its chip follow the picture just drawn
     if st.array_goto is not None and _centre_array_goto(st, model):
         _redraw(ctx)
         return False
@@ -863,6 +867,40 @@ def page_channel(ctx) -> str | None:
     if st is None or st.data is None:
         return None
     return match_channel(page_channel_name(ctx), st.data.channels)
+
+
+def z_sentence(data, channel: str) -> str:
+    """What the page's images are of along Z (``z_view.nanowell_z_sentence``), ``""`` for a dataset with no Z
+    handling, so a 2-D dataset's sentences and footers are unchanged. The wells counted are every well of the plate that has a
+    table (``data.available``), not the page's current selection (``data.wells``), so a number matches the plate."""
+    from review.domain.z_view import nanowell_z_sentence
+
+    return nanowell_z_sentence(getattr(data, "z_block", None), channel, getattr(data, "z_record", None),
+                               wells=getattr(data, "available", None) or getattr(data, "wells", None))
+
+
+#: What a figure cut at a plane the run did not measure says when some of its panels are the run's montage instead.
+MONTAGE_PANEL_NOT_CHOSEN = "Panels from the run's montage are the plane the wells were located on, not the one chosen."
+
+
+def _montage_panel_held(shown) -> bool:
+    """Whether any of the crops a figure shows (``site -> {timepoint: Crop}``, exactly the sites it draws) is the run's
+    montage: a nanowell no tile owns, or whose owner tile could not be read at the chosen plane. The stores hold other
+    wells' crops too, so only what the figure draws may be asked."""
+    return any(crop.source == "montage" for by_tp in shown.values() for crop in (by_tp or {}).values())
+
+
+def crop_z_sentence(st, channel: str, shown: dict) -> str:
+    """:func:`z_sentence`, and — when the page holds a plane or projection the run did not measure on — the chip's words
+    for it (``z_bar_compute.chip_of_view``), for the figures drawn from crops: the Extremes montage and the Distribution
+    window's pop-out are cut at that plane, and the Z bar that chose it is offered on the Array view only. A panel that fell
+    back to the run's montage (:func:`image_compute._cut_well`) is not at that plane, so while one is held the sentence says so
+    (:data:`MONTAGE_PANEL_NOT_CHOSEN`) rather than leaving the chip's plane to read as the whole figure's."""
+    said = z_sentence(st.data, channel)
+    look_only = is_look_only(st.z_view)
+    chip = zbc.chip_of_view(st, channel) if look_only else ""
+    fell_back = MONTAGE_PANEL_NOT_CHOSEN if look_only and _montage_panel_held(shown) else ""
+    return " ".join(filter(None, [said, f"{chip}." if chip else "", fell_back]))
 
 
 def page_image_channel(st) -> str:
@@ -1059,7 +1097,7 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                   decoration: Decoration | None = None, names: dict | None = None,
                   swarm_spacing: float = 0.0, footer_out: bool = False, sizes=None, dist_style: str = "auto",
                   violin_smooth: int = 100, hist_bins: int = 30, hist_log: bool = False,
-                  stamped: str = "") -> tuple[object, object]:
+                  stamped: str = "", look_only: bool = False) -> tuple[object, object]:
     """The composition :func:`draw_view` stamps; see it for every keyword. *stamped* is the label that will be written
     at the figure's top left afterwards (``renderer.stamp_subset``), ``""`` for none; the Rare responders page leaves
     room for every line it wraps to."""
@@ -1093,7 +1131,7 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
         drawn = draw_array(fig, all_metrics, data, well=well, timepoint=well_timepoint, metric=metric,
                            channel=channel, layers=layers, image=image, image_note=image_note, region=region,
                            selected=selected, note=note, dimmed=dimmed, gate=gate, name=names.get(well, ""),
-                           sizes=sizes)
+                           sizes=sizes, look_only=look_only)
         return (drawn.hits if drawn is not None else None), drawn
     if filtered is not None:
         note = " ".join(filter(None, [_named(ss.note(filtered), sizes), note]))
@@ -1141,6 +1179,9 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                                decoration=decoration,
                                sizes=sizes)
     model.starting = subset.start_bounds()
+    z_note = z_sentence(data, channel)
+    if z_note:
+        model.notes.append(z_note)                       # how to read the figure: which plane each image was read at
     if model.axis == TIME:
         model.identity_marks = {(w, tp): v for w in wells for tp, v in timepoint_marks(data, w).items()}
         legend = marks_legend(model.identity_marks.values())
@@ -1177,6 +1218,7 @@ def _compose_statistics(fig, metrics, data, *, groups: dict, metric: str, channe
                           moving=moving if averaged else 0, baseline_moving=baseline_moving if averaged else 0,
                           moving_centred=moving_centred, cohort=cohort, unit_set=stats_unit != sc.WELLS, stamped=stamped,
                           column=metric_column(metric, channel), value_label=_label(metric, channel, data, sizes),
+                          z_note=z_sentence(data, channel),
                           **(rare or {"store": None, "request": None}))
     # The moving average too: the samples are the dots Distribution draws Along x: Wells (tracker M9).
     model = distribution_model(metrics, metric, channels=data.channels, backgrounds=data.fluor_backgrounds,
@@ -1394,12 +1436,15 @@ def batch_array_layers() -> ArrayLayers:
 
 def draw_array(fig, metrics, data, *, well: str, timepoint: str, metric: str, channel: str | None,
                layers: ArrayLayers | None = None, image=None, image_note: str = "", region=None, selected=(),
-               note: str = "", dimmed=frozenset(), gate=None, name: str = "", sizes=None) -> ArrayDrawn | None:
+               note: str = "", dimmed=frozenset(), gate=None, name: str = "", sizes=None,
+               look_only: bool = False) -> ArrayDrawn | None:
     """**The one composition of the Array view**, for the page and for Batch Export (through :func:`draw_view`).
 
     *layers* says what is drawn (the lattice map when none are given); *image* is the run montage or the tile
     store the caller holds for the well frame, *image_note* what it says about it (still reading, or why there is
-    none). ``None`` when there is nothing at all to draw, and the figure then says why.
+    none). ``None`` when there is nothing at all to draw, and the figure then says why. *look_only* says the image is a
+    plane or a projection the run did not locate the wells on (the page's Z bar): the nanowells stay where they were
+    registered and their hover values are marked as the run's (``renderer.render_array``).
     """
     sizes = getattr(gate, "sizes", None) if sizes is None else sizes      # names the size classes in the label
     layers = layers or batch_array_layers()
@@ -1427,7 +1472,7 @@ def draw_array(fig, metrics, data, *, well: str, timepoint: str, metric: str, ch
         render_message(fig, says, gid="nw-array-missing")
         return None
     return render_array(fig, scene, layers, label=_label(metric, channel, data, sizes), image=image, image_note=image_note,
-                        selected=selected, region=region, note=note, dimmed=dimmed)
+                        selected=selected, region=region, note=note, dimmed=dimmed, look_only=look_only)
 
 
 def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
@@ -1435,8 +1480,8 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
     montage, read on a worker once; or the raw tiles, held in a store whose tiles are read as the view asks."""
     kind = st.layers.image if not st.layers.lattice() else "off"
     channel = page_image_channel(st)
-    if kind != "tiles" or st.tile_key != (well, timepoint, channel):
-        st.release_tiles()                               # another well, timepoint or channel, or no tiles: let them go
+    if kind != "tiles" or st.tile_key != (well, timepoint, channel, st.z_view):
+        st.release_tiles()                               # another well, timepoint, channel or plane, or no tiles: let them go
     if kind == "off":
         return None, ""
     if kind == "montage":
@@ -1455,9 +1500,9 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
                failed=lambda message: (None, f"The montage could not be read: {message}"))
         return None, " ".join(filter(None, [phase_only, "Reading the montage…"]))
     if st.tile_key is None:
-        st.tile_key = (well, timepoint, channel)
+        st.tile_key = (well, timepoint, channel, st.z_view)
         source, st.tile_why = fmc.montage_source(st.data, well, timepoint, channel)
-        st.tile_store = fmc.TileStore(source) if source is not None else None
+        st.tile_store = fmc.TileStore(source, st.z_view, data=st.data) if source is not None else None
         if source is not None:
             _load_tiles(ctx, [t.tile for t in source.tiles], level=None)
     store = st.tile_store
@@ -1469,6 +1514,11 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
     said = [f"Full resolution, {channel or 'phase'}, from the raw tiles in {source.archive.name}"
             + (f", on the display range {store.display[0]:.4g} to {store.display[1]:.4g}."
                if store.display is not None else ".")]
+    z_said = z_sentence(st.data, channel)
+    if z_said:
+        said.append(z_said)
+    if zbc.looking(st):
+        said.append(f"{zbc.chip(st, channel)}.")           # the picture says it is a look, in the figure the page saves too
     if read + len(failed) < total:
         said.append(f"Reading tiles: {read} of {total}…")
     placed = {str(t.get("tile")) for t in ((st.data.grids.get(well) or {}).get(timepoint) or {}).get("tiles") or []}
@@ -1855,7 +1905,8 @@ def _array_hover(ctx, st, event) -> None:
                           value=scene.sites.values[k], label=drawn.label,
                           why=scene.why.get((site[1], site[2]), ""), channels=list(st.data.channels),
                           rule=st.rim_focus_rule(), name=scene.name, state=str(scene.sites.state[k]),
-                          sizes=getattr(getattr(st, "gate", None), "sizes", None))
+                          sizes=getattr(getattr(st, "gate", None), "sizes", None),
+                          prefix=ahc.MEASURED_PREFIX if drawn.look_only else "")
     tip.point((scene.well, scene.timepoint, tuple(site)), text)
 
 
@@ -1899,6 +1950,9 @@ def on_scroll(ctx, event) -> None:
     if st is not None and st.view == "identity":
         idc.on_scroll(ctx, event)                # every Identity sub-view zooms its own panels
         return
+    scrub = ctx.widgets.get_or_none("_nw_z_scrub")
+    if st is not None and st.view == "array" and callable(scrub) and scrub(event):
+        return                                   # Shift + wheel steps a plane; the plain wheel zooms
     drawn = st.drawn if st is not None and st.view == "array" else None
     steps = notches(event)
     if drawn is None or drawn.region is None or not steps:
@@ -2112,20 +2166,21 @@ def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, we
     missing = tuple(sorted(site for site in model.sites() if site not in st.crops))
     image_channel = page_image_channel(st)
     if missing:
-        data, metrics = st.data, st.metrics
+        data, metrics, view = st.data, st.metrics, st.z_view
 
         def deliver(found) -> None:
             st.crops.update(found)
 
         _fetch(ctx, "extreme_crops", missing,
-               lambda: crops_for_sites(data, metrics, missing, channel=image_channel),
+               lambda: crops_for_sites(data, metrics, missing, channel=image_channel, view=view),
                failed=lambda message: {site: {"": Crop(None, "", f"The crops could not be cut: {message}")}
                                        for site in missing},
                deliver=deliver)
-    st.extreme_axes = render_extremes(fig, model, {site: gated_crops(st, site, st.crops[site]) for site in model.sites()
-                                                   if site in st.crops},
-                                      label=_label(metric, channel, st.data), note=note, cells=st.crop_cells,
-                                      image_channel=image_channel, numbers=st.crop_metrics,
+    shown = {site: gated_crops(st, site, st.crops[site]) for site in model.sites() if site in st.crops}
+    st.extreme_axes = render_extremes(fig, model, shown,
+                                      label=_label(metric, channel, st.data),
+                                      note=" ".join(filter(None, [note, crop_z_sentence(st, image_channel, shown)])),
+                                      cells=st.crop_cells, image_channel=image_channel, numbers=st.crop_metrics,
                                       display_range=display_range(ctx),
                                       timepoints=extremes_columns(model.timepoints, model.timepoint, st.extremes_tps),
                                       metrics=crop_metrics(st, model.sites(), channel), tp_names=timepoint_names(st))
@@ -2232,8 +2287,8 @@ def draw_popout(ctx) -> None:
     else:
         image_channel = page_image_channel(st)
         if site not in st.crops:
-            data, metrics = st.data, st.metrics
-            _fetch(ctx, "crops", site, lambda: site_crops(data, metrics, site, channel=image_channel),
+            data, metrics, view = st.data, st.metrics, st.z_view
+            _fetch(ctx, "crops", site, lambda: site_crops(data, metrics, site, channel=image_channel, view=view),
                    failed=lambda message: {"": Crop(None, "", f"The crops could not be cut: {message}")})
         render_crop_grid(fig, gated_crops(st, site, st.crops.get(site)), site, cells=st.crop_cells,
                          metrics=(crop_metrics(st, [site], page_channel(ctx), focus=True).get(site)
@@ -2260,11 +2315,12 @@ def _popout_more(ctx, st, site) -> list:
     """``(channel, crops or None, display_range)`` for each channel the pop-out draws beside the page's image
     channel; a channel's crops not yet cut are read on a worker, and ``None`` until they arrive."""
     out = []
-    data, metrics = st.data, st.metrics
+    data, metrics, view = st.data, st.metrics, st.z_view
     for channel in popout_channels(st)[1:]:
         key = (tuple(site), channel)
         if key not in st.popout_crops:
-            _fetch(ctx, "popout_crops", key, lambda channel=channel: site_crops(data, metrics, site, channel=channel),
+            _fetch(ctx, "popout_crops", key,
+                   lambda channel=channel: site_crops(data, metrics, site, channel=channel, view=view),
                    failed=lambda message: {"": Crop(None, "", f"The crops could not be cut: {message}")})
         out.append((channel, gated_crops(st, site, st.popout_crops.get(key)),
                     st.display_ranges.get(channel_display_key(st, channel))))
@@ -2370,8 +2426,8 @@ def redraw_detail(ctx) -> None:
     first = tuple(series[0][0])
     crops = gated_crops(st, first, st.crops.get(first))
     if crops is None:
-        data, metrics = st.data, st.metrics
-        _fetch(ctx, "crops", first, lambda: site_crops(data, metrics, first, channel=image_channel),
+        data, metrics, view = st.data, st.metrics, st.z_view
+        _fetch(ctx, "crops", first, lambda: site_crops(data, metrics, first, channel=image_channel, view=view),
                failed=lambda message: {"": Crop(None, "", f"The crops could not be cut: {message}")})
     render_site_detail(fig, series, channel=channel, time_source=st.data.time_source,
                        backgrounds=[st.data.fluor_backgrounds.get(w) for w in {s[0] for s, _f in series}
@@ -2437,6 +2493,26 @@ MONTAGES_KEPT = 6
 _CROP_KINDS = ("crops", "extreme_crops", "window_crops")
 
 
+def _crop_identity(st, kind: str) -> tuple | None:
+    """What a read of *kind* is of, when it cuts crops: ``(image channel, plane view)``; ``None`` for a read that is of
+    neither (a montage). The pop-out's extra channels are keyed by channel, so only the plane is theirs."""
+    if kind in _CROP_KINDS:
+        return page_image_channel(st), st.z_view
+    return (None, st.z_view) if kind == "popout_crops" else None
+
+
+def _drop_crops(st, *, popout: bool = False) -> None:
+    """Forget every crop cut so far and stop waiting on the reads that would have cut them: the page's image channel or
+    plane changed, and a crop is of one. *popout* also drops the pop-out's extra channels' crops (keyed by channel, so
+    a channel change leaves them; a plane change does not)."""
+    kinds = _CROP_KINDS + (("popout_crops",) if popout else ())
+    st.crops = CropCache()
+    st.window_crops = TimepointCropCache()
+    if popout:
+        st.popout_crops = {}
+    st.fetching = {tag for tag in st.fetching if tag[0] not in kinds}
+
+
 def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
     """Read ``st.<kind>[key]`` on a worker, once, and redraw when it arrives.
 
@@ -2448,10 +2524,10 @@ def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
     from core.worker_bridge import run_off_thread
 
     st = _state(ctx)
-    # Crops are of one channel: the tag carries it, and crops cut for a channel since left are dropped, never stored
-    # under the channel chosen now (:func:`set_image_channel` empties the store).
-    image_channel = page_image_channel(st) if kind in _CROP_KINDS else None
-    tag = (kind, key, image_channel)
+    # Crops are of one channel and one plane: the tag carries both, and crops cut for a channel or plane since left are
+    # dropped, never stored under the one chosen now (:func:`set_image_channel` and :func:`set_z_view` empty the store).
+    identity = _crop_identity(st, kind)
+    tag = (kind, key, identity)
     if tag in st.fetching:
         return
     st.fetching.add(tag)
@@ -2464,7 +2540,7 @@ def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
         if st.data is not data:
             return
         st.fetching.discard(tag)
-        if image_channel is not None and page_image_channel(st) != image_channel:
+        if _crop_identity(st, kind) != identity:
             return
         if not _page_alive(ctx):
             # The page was deleted while the read ran (the window closed): there is nothing to redraw, and
@@ -2895,12 +2971,24 @@ def set_image_channel(ctx, channel: str) -> None:
     if st is None or st.image_channel == (channel or ""):
         return
     st.image_channel = channel or ""
-    st.crops = CropCache()
-    st.window_crops = TimepointCropCache()
-    st.fetching = {tag for tag in st.fetching if tag[0] not in _CROP_KINDS}
+    _drop_crops(st)
     st.release_tiles()
     _save_soon(ctx)
     _call(ctx, "_nw_refresh_controls")
+    redraw(ctx)
+
+
+def set_z_view(ctx, view: ZView) -> None:
+    """The Z bar's choice: which plane of each raw tile the full-resolution layer and the crops draw. The tiles and crops read
+    so far are of the old plane, so they are let go and read again at the new one (``TileStore`` is built for one view; the
+    crop stores are of one plane). Nothing else on the page changes: the counts, metrics, tables and every position
+    (registered tiles, nanowells, the overlay) are the run's, whatever is shown."""
+    st = _state(ctx)
+    if st is None or st.z_view == view:
+        return
+    st.z_view = view
+    _drop_crops(st, popout=True)                         # the crops are of the plane too: cut again at the new one
+    st.release_tiles()
     redraw(ctx)
 
 

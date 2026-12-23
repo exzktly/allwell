@@ -56,6 +56,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "util/bounded_run.py",
     # Versioned acquisition metadata is stdlib-only and shared by input readers.
     "util/acquisition_record.py",
+    # The words of a plane count, a plane list and a stride, which the converters' run logs and the record's sentences share.
+    "util/z_words.py",
     # Nanowell addressing and geometry are Qt-free; the manifest mirrors
     # these packages even while their only callers are synthetic tests.
     "util/nanowell_address.py",
@@ -154,10 +156,24 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/nanowell_task.py",
     "pipeline/nanowell_pattern_record.py",
     "pipeline/nanowell_preview.py",
+    # The Z-stack reader, reducer and writer; pipeline/io.py imports it.
+    "pipeline/zstack.py",
+    # What a run records about its Z handling, and the page-0 key the whole-well skip accepts; standard library only,
+    # so the remote client reads it too (services/remote_finished_wells.py).
+    "pipeline/zstack_load.py",
+    "pipeline/zstack_record.py",
+    # The settings a run states in its log before it starts (process_microscopy.main).
+    "pipeline/run_settings_log.py",
+    # What a compressed TIF whose decoder is not installed says; pipeline/io.py and pipeline/zstack.py raise it.
+    "pipeline/tiff_codecs.py",
     # The tables a tracked well is made of: the derived track columns, the per-track table, the files
     # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
     # writes through it, so the host needs the module beside pipeline/tracking.py.
     "pipeline/track_tables.py",
+    # The Z-stack GPU measurements (services/zstack_measure.py). The pipeline never imports it: Manage remote
+    # servers sends this one file to the host by itself and runs it there. It is listed so that its source ships
+    # in a packaged app, which reads it from here to send it, and because the manifest mirrors ``pipeline/``.
+    "pipeline/zstack_measure.py",
     # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
     # it as `python -m pipeline.tracking` on the host.
     "pipeline/tracking.py",

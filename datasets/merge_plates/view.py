@@ -36,7 +36,7 @@ from datasets.core.dataset_paths import preview_wells
 from datasets.core.equation_row import build_equation_row
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from datasets.merge_plates.dashboard import MergePlatesDashboard
-from datasets.merge_plates.merge_plates_compute import MergePlatesError, block_shift_well_map
+from datasets.merge_plates.merge_plates_compute import MergePlatesError, block_shift_well_map, z_preview
 from datasets.core.dataset_fields import promote_open_button
 from datasets.merge_plates.controls import (
     DATASET1,
@@ -147,6 +147,19 @@ class MergePlatesPage(LogPanelMixin, QWidget):
 
     def _build_status_section(self, outer: QVBoxLayout) -> None:
         self.build_log_header(outer, "Merge output")
+
+        # What each source holds in Z and how the two differ, stated before the run (a plan's warning is otherwise
+        # only in the run log). Hidden until there is something to say.
+        self._z_lines = QLabel("", self)
+        text_roles.set_role(self._z_lines, text_roles.HELP)
+        self._z_lines.setWordWrap(True)
+        self._z_lines.setVisible(False)
+        outer.addWidget(self._z_lines)
+        self._z_warning = QLabel("", self)
+        text_roles.set_role(self._z_warning, text_roles.HELP, tone=text_roles.ATTENTION)
+        self._z_warning.setWordWrap(True)
+        self._z_warning.setVisible(False)
+        outer.addWidget(self._z_warning)
 
         self.dashboard = MergePlatesDashboard(self)
         # Hidden until both datasets are valid — _update_status_preview()
@@ -307,13 +320,22 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         if self.has_pending_inputs() or not (
                 self._ds1_field.is_valid() and self._ds2_field.is_valid()):
             self.dashboard.setVisible(False)
+            self._show_z_preview("", "", None)
             return
+        self._show_z_preview(*z_preview(self.dataset1_path(), self.dataset2_path()))
         wells1 = set(preview_wells(self.dataset1_path()))
         wells2 = self._preview_ds2_wells()
         self.dashboard.reset()
         self.dashboard.set_wells(wells1, wells2)
         self.dashboard.set_headline(f"Ready — {len(wells1 | wells2)} well(s) to merge.")
         self.dashboard.setVisible(True)
+
+    def _show_z_preview(self, line1: str, line2: str, warning: str | None) -> None:
+        lines = [f"Dataset {n}: {line}" for n, line in ((1, line1), (2, line2)) if line]
+        self._z_lines.setText("\n".join(lines))
+        self._z_lines.setVisible(bool(lines))
+        self._z_warning.setText(warning or "")
+        self._z_warning.setVisible(bool(warning))
 
     def _preview_ds2_wells(self) -> set[str]:
         raw = set(preview_wells(self.dataset2_path()))

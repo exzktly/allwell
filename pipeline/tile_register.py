@@ -388,6 +388,16 @@ def aperiodic_tile(image, basis_um, pixel_size_um: float) -> tuple[np.ndarray, f
     return np.where(known, blur(fine) - blur(coarse), np.nan), um
 
 
+def _require_2d(tile_id, image) -> None:
+    """Raise unless *image* is one 2-D array: registration runs on a tile's geometry image (§6.2f), never a stack.
+
+    A stack reaching here is a programming error, so it is refused loudly with the tile named rather than returned
+    as a status (``None`` or ``ok=False``), which would place every tile ``recorded`` and say nothing."""
+    if np.ndim(image) != 2:
+        raise ValueError(f"Tile {tile_id} is a {np.ndim(image)}-D array of shape {np.shape(image)}; registration "
+                         "takes one 2-D image per tile, the tile's geometry image.")
+
+
 class _AperiodicTiles:
     """Each tile's :func:`aperiodic_tile`, made once and only when asked for."""
 
@@ -399,8 +409,9 @@ class _AperiodicTiles:
     def get(self, tile_id: str, basis) -> tuple[np.ndarray, float] | None:
         if tile_id not in self._made:
             image = self.images.get(tile_id)
-            self._made[tile_id] = None if image is None or np.ndim(image) != 2 else \
-                aperiodic_tile(image, basis, self.pixel_size_um)
+            if image is not None:
+                _require_2d(tile_id, image)
+            self._made[tile_id] = None if image is None else aperiodic_tile(image, basis, self.pixel_size_um)
         return self._made[tile_id]
 
 
@@ -626,10 +637,10 @@ def correlate_overlap(image_i, image_j, expected_offset_px, *, search_radius: in
     position, and a full-size 2048 px tile costs seconds per pair otherwise.
     Offsets are returned in the tiles' own pixels either way.
     """
+    _require_2d("i", image_i)
+    _require_2d("j", image_j)
     a = np.asarray(image_i, dtype=np.float32)
     b = np.asarray(image_j, dtype=np.float32)
-    if a.ndim != 2 or b.ndim != 2:
-        return OverlapShift(False, "Tiles must be 2-D images")
     if not (np.isfinite(a).all() and np.isfinite(b).all()):
         return OverlapShift(False, "A tile holds non-finite pixels (NaN or inf)",
                             search_radius_px=int(search_radius))
@@ -689,6 +700,8 @@ def overlap_constraints(tiles, images: dict, pixel_size_um: float, pitch_um: flo
     for i, j in neighbour_pairs(tiles):
         if i not in images or j not in images:
             continue
+        _require_2d(i, images[i])
+        _require_2d(j, images[j])
         recorded = np.subtract(by_id[j].recorded_left_top_um, by_id[i].recorded_left_top_um)
         if expected is not None and (i, j) in expected:
             recorded = np.asarray(expected[(i, j)], dtype=float)
@@ -828,6 +841,8 @@ def register_tiles(tiles, *, images: dict | None = None, pixel_size_um: float | 
     tiles = list(tiles)
     if images is not None and (pixel_size_um is None or pitch_um is None):
         raise ValueError("Overlap correlation needs pixel_size_um and pitch_um")
+    for tile_id in sorted(images or ()):
+        _require_2d(tile_id, images[tile_id])
     constraints, skipped = lattice_phase_constraints(tiles, images=images, pixel_size_um=pixel_size_um,
                                                      preferred=preferred)
     if images is not None:
@@ -918,6 +933,8 @@ def build_montage(images: dict, positions_um: dict, pixel_size_um: float, *,
     if not images:
         raise ValueError("No tiles to assemble")
     names = sorted(images)
+    for n in names:
+        _require_2d(n, images[n])
     shapes = {n: images[n].shape for n in names}
     left = min(positions_um[n][0] for n in names)
     top = min(positions_um[n][1] for n in names)
@@ -989,6 +1006,7 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     covered_any = np.zeros((n, n), dtype=bool)
     for name in sorted(tiles):
         image, left, top = tiles[name]
+        _require_2d(name, image)
         image = np.asarray(image, dtype=np.float64)
         u = (gx - left) / pixel_size_um - 0.5
         v = (gy - top) / pixel_size_um - 0.5

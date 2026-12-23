@@ -1,6 +1,6 @@
 """State known calibration and the published acquisition metadata explicitly."""
 
-from util.acquisition_record import AcquisitionRecordError, read_record
+from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record
 
 
 def source_metadata_summary(source):
@@ -10,6 +10,10 @@ def source_metadata_summary(source):
         value = next(iter(values)) if len(values) == 1 else None
         axes.append(f'{axis.upper()} {value:g} µm/px' if value is not None
                     else f'{axis.upper()} unknown')
+    if any(layout.size_z > 1 for layout in source.layouts):
+        steps = {layout.z_step_um for layout in source.layouts if layout.size_z > 1}
+        step = next(iter(steps)) if len(steps) == 1 else None
+        axes.append(f'Z {step:g} µm' if step is not None else 'Z step unknown')
     return ('Pixel size: ' + ', '.join(axes) + '. Positions and shared acquisition starts '
             'are checked across source tiles during conversion; preview labels are provisional.')
 
@@ -29,6 +33,13 @@ def recorded_metadata_summary(root):
         f'{axis.upper()} {value:g}' if value is not None else f'{axis.upper()} unknown'
         for axis, value in data['pixel_size_um'].items())
         for token, data in record['timepoints'].items())
-    return (f'Recorded pixel size (µm/px): {scales or "none"}. Positions: {positions}. '
+    z = dataset_z(record)
+    z_text = ''
+    if not z['agreed']:
+        z_text = ' Z differs between timepoints.'
+    elif (z['z_planes'] or 0) > 1:
+        step = z['z_step_um']
+        z_text = f' Z step: {step:g} µm.' if step is not None else ' Z step unknown.'
+    return (f'Recorded pixel size (µm/px): {scales or "none"}.{z_text} Positions: {positions}. '
             f'Shared starts: {starts}/{len(record["timepoints"])} timepoints. '
             f'{record.get("timepoint_naming", {}).get("reason") or ""}').strip()

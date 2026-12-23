@@ -40,7 +40,6 @@ to the drawer is free — callers don't have to pass a logger in.
 from __future__ import annotations
 
 import logging
-import random
 from pathlib import Path
 from collections.abc import Callable, Iterable
 
@@ -48,9 +47,11 @@ import numpy as np
 
 from pipeline.auto_threshold import (
     DEFAULT_CELLS_PER_IMAGE_CAP,
+    _well_rng,
     pick_endpoint_timepoints as _pick_endpoint_timepoints,
     sample_cell_and_bg as _sample_cell_and_bg,
 )
+from pipeline.io import ColourImageError, first_2d_plane
 from pipeline.threshold_optimize import round_stored_threshold
 from core.safe import swallowed
 from review.data.frame_load import phase_channel
@@ -80,12 +81,14 @@ def _open_image_at(ref) -> np.ndarray | None:
         return None
     if arr is None:
         return None
-    arr = np.asarray(arr)
-    if arr.ndim == 3:
-        # Multi-channel — collapse to the first channel as a fallback;
-        # the pipeline writes single-channel tophat TIFs so this branch
-        # is mostly defensive.
-        arr = arr[..., 0]
+    try:
+        # The one plane the pipeline measures (a stack's first page, a grey
+        # image exported as RGB); a color image whose planes differ is
+        # unreadable here, as it is for the pipeline.
+        arr = first_2d_plane(np.asarray(arr), ref)
+    except ColourImageError as exc:
+        logger.debug("auto_threshold: %r is a color image: %s", ref, exc)
+        return None
     return arr
 
 
@@ -313,7 +316,6 @@ def compute_auto_thresholds(
         _threshold_otsu = threshold_otsu
 
     pipeline_info = _read_pipeline_info(out_dir)
-    rng = random.Random(rng_seed)
     per_channel: dict[str, list[float]] = {ch: [] for ch in channels}
     # Count decode attempts vs failures per channel (audit E9). ``_open_image_at``
     # swallows a decode error to DEBUG and returns None, so a channel whose
@@ -369,6 +371,9 @@ def compute_auto_thresholds(
             continue
         _emit(f"Auto-threshold: {label_of(target)} → timepoints "
               f"{', '.join(pick_tps)}")
+        # One generator per well, named as the pipeline's pass names its archive's, so a run's samples do not change
+        # between presses of the button or with the order of the wells.
+        rng = _well_rng(rng_seed, f"{_well_of(target)}_out.zip")
 
         for ch in channels:
             mask_refs, fluor_refs = per_channel_refs.get(ch, ({}, {}))

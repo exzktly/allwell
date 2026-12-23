@@ -109,7 +109,11 @@ class ZipMemberReader:
 
     def open(self, path: Path | str) -> io.BytesIO:
         """The member named by *path*'s basename, as an in-memory file."""
-        return io.BytesIO(self.read(Path(path).name))
+        member = io.BytesIO(self.read(Path(path).name))
+        # Named like the file it stands for, so a reader can say which member it read (an error message, the page-0
+        # record of ``pipeline.run_report``) instead of printing ``<_io.BytesIO object at 0x...>``.
+        member.name = Path(path).name  # type: ignore[attr-defined]
+        return member
 
     def close(self) -> None:
         """Close every handle any thread opened. Idempotent."""

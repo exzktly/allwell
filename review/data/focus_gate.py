@@ -27,6 +27,13 @@ nucleus reads sharper (up to 1.45x when the ceiling cuts well into the
 interior), and chromatin texture reaches 1.14x. The number itself comes from
 the run's own sidecar or from the user, never from this module.
 
+**Absolute within one Z handling, not across them.** Measured on a max or mean projection the column still orders
+cells sharp to soft, but on another scale than on a plane (in-focus cells read about 0.5 to 0.8 of their plane value
+under max and 0.3 to 0.75 under mean, depending on the stack), so a cut set on a plane run misjudges a projection run.
+The column is therefore kept under every handling and labelled with what it was measured on
+(:func:`focus_measured_on`, read from the dataset's own ``z`` record), and a cut is tied to the Z setting it was set
+on (``review.persistence.qc_params``, which stamps and resets it).
+
 **Three things this refuses to do, each because the alternative is a silent
 substitution.**
 
@@ -83,6 +90,52 @@ def gate_is_on(ctx) -> bool:
     """Whether the focus cut is switched on **and** has a number to apply."""
     params = focus_params(ctx)
     return bool(params is not None and params.focus_gate_is_active)
+
+
+def _on_words(setting: dict) -> str:
+    """*setting* (``z_setting``) as ``"on the max projection"`` / ``"on plane 3"``; ``""`` for page 0."""
+    from pipeline.zstack_record import setting_words
+
+    if not setting.get("handling"):
+        return ""
+    words = setting_words(setting)
+    return "on " + (words if words.startswith("plane ") else "the " + words[0].lower() + words[1:])
+
+
+def _dataset_z_block(ctx) -> dict | None:
+    """The dataset's ``z`` record when it states stacks (``planes_total`` above 1), else ``None``."""
+    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
+    block = info.get("z") if isinstance(info, dict) else None
+    if not isinstance(block, dict) or not block.get("handling"):
+        return None
+    depth = block.get("planes_total")
+    if not isinstance(depth, int) or isinstance(depth, bool) or depth <= 1:
+        return None
+    return block
+
+
+def focus_measured_on(ctx) -> str:
+    """What the focus column was measured on, in words: ``"on the max projection"``, ``"on plane 3"``, ``"on the
+    best-focus plane"``; ``""`` when the dataset's record says nothing a reader could use.
+
+    Read from the dataset's own ``pipeline_info["z"]`` (never from Analyze's form, which may since have been set to
+    another handling), through :func:`pipeline.zstack_record.setting_words`, so every handling is named the way the
+    rest of the application names it. Measured on a projection the column still orders cells sharp to soft, but on
+    another scale than on a plane (in-focus cells read about 0.5 to 0.8 of their plane value under max, 0.3 to 0.75
+    under mean, depending on the stack), so a reader must be told which one a number is. Nothing is said for a dataset
+    that predates the record (page 0 of each stack), has no stacks, or states ``planes_total`` of 1 or none: its
+    column is what it has always been.
+    """
+    from pipeline.zstack_record import z_setting
+
+    block = _dataset_z_block(ctx)
+    return "" if block is None else _on_words(z_setting(block=block))
+
+
+def focus_label(ctx, name: str = "Focus") -> str:
+    """*name*, or ``"<name> (on the max projection)"`` when the dataset's record says what the column was measured on."""
+    measured_on = focus_measured_on(ctx)
+    return f"{name} ({measured_on})" if measured_on else name
 
 
 def focus_values(df) -> "pd.Series | None":
@@ -310,6 +363,12 @@ def _cells(n: int) -> str:
     return f"{n:,} cell" if n == 1 else f"{n:,} cells"
 
 
+def _qualified(label: str) -> str:
+    """*label* as the lead of a sentence that does not begin with it (``"Focus (on the max projection): "``), or
+    nothing when the label is the plain ``"Focus"``: an unqualified sentence reads as it always did."""
+    return f"{label}: " if label != "Focus" else ""
+
+
 def _carry(n: int) -> tuple[str, str]:
     """``(carry, are)`` agreeing with *n*.
 
@@ -357,20 +416,21 @@ def focus_status(ctx) -> tuple[str, str]:
     soft, unmeasurable, total = plate_focus_counts(ctx)
     if not total:
         return ("", REGISTER_MUTED)
+    label = focus_label(ctx)
     if params is None or params.focus_min is None:
         # One line at the panel's width. The first version ran to two dense
         # lines of muted text under a control, which is where the reader's eye
         # is least willing to go; the control's own tooltip carries the rest.
-        base = (f"Focus measured for {_cells(total - unmeasurable)}. No "
+        base = (f"{label} measured for {_cells(total - unmeasurable)}. No "
                 f"threshold set — the Image Playground draws the "
                 f"distribution.")
         register = REGISTER_PLAIN
     elif not soft:
-        base = (f"All {_cells(total - unmeasurable)} measured are at or above "
+        base = (f"{_qualified(label)}All {_cells(total - unmeasurable)} measured are at or above "
                 f"{params.focus_min:g}.")
         register = REGISTER_PLAIN
     else:
-        base = (f"{_cells(soft)} of {total:,} read below {params.focus_min:g}.")
+        base = (f"{_qualified(label)}{_cells(soft)} of {total:,} read below {params.focus_min:g}.")
         register = REGISTER_PLAIN
     if unmeasurable:
         # Said whether or not anything is below the cut, and said as a problem:
@@ -401,19 +461,27 @@ def recorded_cut_note(ctx) -> str:
     covers what is left -- a cut the user really did choose -- and it names
     both numbers rather than warning about a mismatch in the abstract.
     """
-    from review.domain.qc_params import QCParams
+    from review.domain.qc_params import _pos, recorded_cut_is_stale, recorded_cut_setting
 
     params = focus_params(ctx)
     if params is None:
         return ""
-    recorded = QCParams.from_pipeline_info(
-        getattr(ctx.state.dataset, "pipeline_info", None)).focus_min
-    if recorded is None or recorded == params.focus_min:
+    info = getattr(ctx.state.dataset, "pipeline_info", None)
+    recorded = _pos(((info or {}).get("qc_options") or {}).get("focus_min"))
+    if recorded is None:
         return ""
+    # The setting the run recorded its cut for (the dataset's own unless the run was told another).
+    set_on = "" if _dataset_z_block(ctx) is None else _on_words(recorded_cut_setting(info))
+    if recorded_cut_is_stale(info):
+        return (f"This dataset's run recorded a cut of {recorded:g}, set {set_on}, so it is not in force: the focus "
+                f"here was measured {focus_measured_on(ctx)}.")
+    if recorded == params.focus_min:
+        return ""
+    where = f", set {set_on}" if set_on else ""
     if params.focus_min is None:
-        return (f"This dataset's run recorded a cut of {recorded:g}, which is "
+        return (f"This dataset's run recorded a cut of {recorded:g}{where}, which is "
                 f"not in force — the box above is blank.")
-    return (f"Yours, not the run's: this dataset's run recorded {recorded:g}.")
+    return (f"Yours, not the run's: this dataset's run recorded {recorded:g}{where}.")
 
 
 def focus_effect_text(ctx) -> str:
@@ -436,9 +504,10 @@ def focus_effect_text(ctx) -> str:
     soft, _unmeasurable, total = plate_focus_counts(ctx)
     if not total or not soft:
         return ""
+    lead = _qualified(focus_label(ctx))
     if not params.exclude_soft_cells:
-        return f"Currently kept — {_cells(soft)} across the plate would be excluded."
-    return f"Currently excluding {_cells(soft)} across the plate."
+        return f"{lead}Currently kept — {_cells(soft)} across the plate would be excluded."
+    return f"{lead}Currently excluding {_cells(soft)} across the plate."
 
 
 def focus_gate_can_apply(ctx) -> bool:
@@ -577,5 +646,8 @@ def well_focus_distribution(ctx, well: str):
     if "fov" in df.columns:
         n_fields = int(df["fov"].astype(str).nunique())
     where = f"{well} \u00b7 {n_fields} field(s)" if n_fields else str(well)
+    measured_on = focus_measured_on(ctx)
+    if measured_on:
+        where = f"{where} \u00b7 focus {measured_on}"
     return distribution_from_values(
         [None if v != v else float(v) for v in vals], cut=cut, subject=where)

@@ -28,6 +28,7 @@ the remote side as a pair: :func:`start_run` drives ``PipelineRunner.start``, an
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import sys
@@ -587,8 +588,9 @@ class StandinCluster(StandinHost):
       system's own tools; none of this machine's Python environment reaches it.
     * ``~/miniforge3/etc/profile.d/conda.sh`` exists, so the app's own activation snippet finds conda, and
       ``~/miniforge3/envs/allwell`` is a conda environment (``conda-meta/history``) whose ``python`` is the
-      interpreter running this suite. That interpreter has no ``imagecodecs``, which the env guard imports, so
-      an empty one stands in for it; the synthetic tiles are uncompressed and nothing decodes through it.
+      interpreter running this suite. The env guard imports ``imagecodecs``; the test stack installs it, and only
+      when this interpreter lacks it does an empty one stand in (the synthetic tiles are uncompressed and nothing
+      decodes through it).
     * rsync is the real one at both ends: the app's ``-e`` names the ssh stand-in, which starts a real
       ``rsync --server`` in the host's shell.
 
@@ -614,8 +616,9 @@ class StandinCluster(StandinHost):
         conda_sh.write_text(f'export PATH="{node_bin}:$PATH"\n', encoding="utf-8")
         self.site = base / "node-site"
         self.site.mkdir(parents=True, exist_ok=True)
-        (self.site / "imagecodecs.py").write_text('"""Stand-in: the harness env has no imagecodecs."""\n',
-                                                  encoding="utf-8")
+        if importlib.util.find_spec("imagecodecs") is None:
+            (self.site / "imagecodecs.py").write_text('"""Stand-in: the harness env has no imagecodecs."""\n',
+                                                      encoding="utf-8")
         self.env_prefix = self.root / "miniforge3" / "envs" / "allwell"
         (self.env_prefix / "conda-meta").mkdir(parents=True, exist_ok=True)
         (self.env_prefix / "conda-meta" / "history").write_text("==> standin <==\n", encoding="utf-8")

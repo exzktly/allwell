@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import numpy as np
 
+    from review.domain.z_view import ZRead
+
 import io
 import re
 import zipfile
@@ -27,6 +29,8 @@ from collections.abc import Callable
 
 from core import debug_flags
 from core.safe import swallowed
+from pipeline.tiff_codecs import MissingCodecError, codec_error
+from pipeline.zstack import ZSpec, held_planes, open_stack, plane_words, reduce_pages, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -315,6 +319,59 @@ def scan_zip_members(
     return fluor, overlay, mask, tophat, smfish
 
 
+class ZReadError(ValueError):
+    """The Z read asked of a stack cannot be met (a plane the member does not have, say).
+
+    Raised out of :func:`open_imgref_as_array` instead of being absorbed into a ``None`` result: a caller
+    that asked for plane 7 of a five-plane member must be told so, not shown the same "no image" as a frame
+    that was never captured.
+    """
+
+
+def _read_requested(stack, z: ZRead | None):
+    """The array ``z`` asks of an opened TIFF: page 0 for ``None``, and every one-page member whatever ``z`` says."""
+    if stack.depth == 1 or z is None:
+        return stack.plane(0)
+    try:
+        page = _page_finder(stack, z)
+        if z.kind == "plane":
+            return stack.plane(page(z.plane_index))
+        if z.planes is None:
+            return reduce_stack(stack, ZSpec(z.kind))
+        return reduce_pages(stack, z.kind, [page(i) for i in z.planes])
+    except MissingCodecError:
+        # An install problem, not an unmeetable Z read: it reaches open_imgref_as_array's handler, which logs
+        # the sentence once and, because a Z read was asked, raises it on so frame_load records the frame in
+        # decode_errors, as it does for a ZReadError (E0).
+        raise
+    except (IndexError, ValueError) as exc:
+        raise ZReadError(f"{exc} (read: {z})") from exc
+
+
+def _page_finder(stack, z: ZRead):
+    """The function that turns an index of ``z`` into a page of *stack*: the identity for a page the user picked, and for an
+    index the run recorded (``z.acquisition``) the page holding that acquisition plane, found through the member's own
+    ``plane_indices`` and failing that the dataset's kept list when it fits the member."""
+    if not z.acquisition:
+        return lambda i: i
+    held = held_planes(stack.plane_indices, z.kept, stack.depth)
+    if held is None:
+        return lambda i: i
+    return lambda i: _held_page(held, i)
+
+
+def _held_page(held, index: int) -> int:
+    if index not in held:
+        raise ValueError(f"Plane {index + 1} is not held by this file (it holds "
+                         f"{plane_words(held)}).")
+    return list(held).index(index)
+
+
+# Codecs already reported at ERROR in this process, so a plate of frames logs one line per codec (E0). A test
+# that wants to see the line again in-process clears it; tests/test_zstack_codecs.py uses subprocesses instead.
+_CODECS_REPORTED: set[str] = set()
+
+
 def open_imgref_as_array(
     *,
     ref,
@@ -328,8 +385,14 @@ def open_imgref_as_array(
     io_module,
     read_member_bytes_fn: Callable[[Path, str], bytes | None],
     logger,
+    z: ZRead | None = None,
 ) -> np.ndarray | None:
-    """Decode an image reference (disk path or zip member) into a numpy array."""
+    """Decode an image reference (disk path or zip member) into a numpy array.
+
+    A TIFF member of one page (a 2-D image, or a colour image) ignores ``z``. A stack decodes to the plane or
+    the reduction ``z`` names, one page at a time; ``z=None`` reads page 0, the plane the pipeline measures
+    when it was not told otherwise.
+    """
     if not np_available:
         return None
 
@@ -351,11 +414,12 @@ def open_imgref_as_array(
             src = str(disk_path) if disk_path else (io_module.BytesIO(raw_bytes) if raw_bytes else None)
             if src is None:
                 return None
-            arr = tifffile_module.imread(src)
-            while arr.ndim > 3:
-                arr = arr[0]
-            if arr.ndim == 3 and arr.shape[0] in (1, 3, 4):
-                arr = np_module.moveaxis(arr, 0, -1)
+            # Metadata first, shape second (pipeline.zstack.colour_or_stack): the series axes tell a
+            # planar-RGB page from a three-plane stack, which share the shape (3, H, W). The planes are
+            # read through the shared reader one page at a time; a file with two extra axes is refused by
+            # its ValueError, which lands in the handler below.
+            with open_stack(src) as stack:
+                arr = _read_requested(stack, z)
             if greyscale:
                 if arr.ndim == 3:
                     arr = arr.mean(axis=2)
@@ -405,6 +469,19 @@ def open_imgref_as_array(
                 arr.max(),
             )
         return arr
+    except ZReadError:
+        raise
     except Exception as exc:
-        logger.warning("open_imgref_as_array failed for %s: %s", ref.name, exc)
+        # A decode in a buffer names itself "<file>"; the sentence names the member.
+        err = codec_error(exc.__cause__ if isinstance(exc, MissingCodecError) else exc, ref.name)
+        if err is not None:
+            # One line per codec per process: a plate of 900 frames must not log 900 (E0).
+            if err.codec not in _CODECS_REPORTED:
+                _CODECS_REPORTED.add(err.codec)
+                logger.error("%s", err)
+        logger.warning("open_imgref_as_array failed for %s: %s", ref.name, err if err is not None else exc)
+        if err is not None and z is not None:
+            # A Z read that cannot decode is reported to the caller, never a bare None: the frame is
+            # unreadable, which is not "no image found". Page 0 (z=None) returns None as every decode failure does.
+            raise err from exc
         return None

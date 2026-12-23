@@ -19,7 +19,7 @@ from pipeline.czi_read import AcquisitionClock, CziReader
 from pipeline.timepoints import elapsed_hour_tokens
 from util.acquisition_record import (
     AcquisitionRecordError, RECORD_FILENAME, new_record, new_timepoint, parse_record_text,
-    publication_marker, write_record_file,
+    publication_marker, record_plane_cut, source_z_step, write_record_file,
 )
 from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
@@ -71,6 +71,19 @@ def shared_timepoint_tokens(timepoints):
 def source_stamp(path):
     info = path.stat()
     return info.st_size, info.st_mtime_ns
+
+
+def _stated_depth(layout) -> int:
+    """The planes per image a layout holds: its deepest channel's, which :func:`_depth_by_channel` refines."""
+    depths = layout.z_planes_by_channel.values()
+    return int(max(depths)) if depths else int(layout.size_z)
+
+
+def _depth_by_channel(layout) -> "dict[str, int] | None":
+    """``{channel name: depth}`` when the channels differ in depth, else ``None`` (one depth says it all)."""
+    depths = {name: int(layout.z_planes_by_channel.get(index, 1))
+              for index, name in enumerate(layout.channel_names)}
+    return depths if len(set(depths.values())) > 1 else None
 
 
 class StageReporter:
@@ -139,7 +152,13 @@ def _coordinate(readings, attribute) -> list | None:
 class RecordBuilder:
     """Source catalog and immutable file identity for one conversion."""
 
-    def __init__(self, directory, source, positions, timepoint_plan, experiment, *, stamps=None, report=None):
+    def __init__(self, directory, source, positions, timepoint_plan, experiment, *, stamps=None, report=None,
+                 z_import=None, z_kept=None):
+        #: The original Z indices the conversion kept, ``None`` when every plane was (the plane plan, tracker I10b).
+        self.z_kept = z_kept
+        #: The conversion's resolved Z choice (``"kept"``, ``"max_projection"`` or ``None``); recorded only
+        #: where the source holds a stack.
+        self.z_import = z_import
         self.directory = Path(directory)
         #: ``(stage, done, total)`` as the slow metadata passes advance: ``STAGE_TIMES`` while the acquisition
         #: clocks are read before any archive is written, then ``STAGE_ARCHIVES`` and ``STAGE_TILES`` while the
@@ -351,6 +370,22 @@ class RecordBuilder:
                 sizes = {size[0 if axis == "x" else 1] if size is not None else None
                          for size in sizes_by_timepoint[token]}
                 metadata["tile_size_px"][axis] = next(iter(sizes)) if len(sizes) == 1 else None
+            z_step, unstated = source_z_step([self.layouts[path].z_step_um for path in paths], "files")
+            depths = {_stated_depth(self.layouts[path]) for path in paths}
+            metadata["z_step_um"] = z_step
+            metadata["z_planes"] = next(iter(depths)) if len(depths) == 1 else None
+            metadata["z_step_acquired_um"] = metadata["z_step_um"]
+            # Gated on the deepest file, not on the agreed depth: files of different depth agree on none
+            # (``z_planes`` is ``null``), and a projected set must still say it was projected.
+            deepest = max(_stated_depth(self.layouts[path]) for path in paths)
+            if deepest > 1:
+                metadata["z_import"] = self.z_import
+                # The plan was made against the deepest channel of the set, so it names planes a shallower file
+                # does not hold; what is recorded is the cut of the deepest, which is what ``z_planes`` counts.
+                record_plane_cut(metadata, self.z_kept, z_import=self.z_import, unstated=unstated)
+            by_channel = [_depth_by_channel(self.layouts[path]) for path in paths]
+            if by_channel[0] is not None and all(item == by_channel[0] for item in by_channel):
+                metadata["z_planes_by_channel"] = by_channel[0]
             record["timepoints"][token] = metadata
         paths = set().union(*used_paths.values()) if used_paths else set()
         record["source_files"] = sorted(path.name for path in paths)
@@ -406,9 +441,10 @@ def _publish_record(builder, path, marker):
     marker.unlink()
 
 
-def prepare_publication(directory, source, well_map, plan, experiment, stamps, selected, *, report=None):
+def prepare_publication(directory, source, well_map, plan, experiment, stamps, selected, *, report=None,
+                        z_import=None, z_kept=None):
     builder = RecordBuilder(directory, source, dict(zip(well_map.wells, well_map.positions)),
-                            plan, experiment, stamps=stamps, report=report)
+                            plan, experiment, stamps=stamps, report=report, z_import=z_import, z_kept=z_kept)
     builder.preflight({well_map.wells[index] for index in selected})
     return builder
 

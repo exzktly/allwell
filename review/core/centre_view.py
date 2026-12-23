@@ -248,6 +248,9 @@ def build_centre(win, parent: QWidget) -> None:
         # Beside it: Population (all cells, or one Cell Gating size class) — what every cell plot is drawn from.
         from review.core.population_band import build_population_controls
         build_population_controls(win._ctx, band)
+        # What the data was measured on (a Z-stack dataset): one static line in the same help row, for every leaf.
+        from review.core.plotting_band import build_z_line
+        build_z_line(win._ctx, band)
 
         # The Scatter sub-tab's two modes. It lives in the band's scope zone
         # rather than as a tab bar inside the Scatter page: the page then holds

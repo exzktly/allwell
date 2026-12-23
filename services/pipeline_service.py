@@ -64,6 +64,26 @@ def _emit_tracking_flags(args: list[str], opts: dict) -> None:
         args += ["--track_interval_min", interval]
 
 
+def _emit_z_flags(args: list[str], opts: dict) -> None:
+    """Z stacks: ``--z_handling`` when the form chose a way to measure them, with the plane, the range and the stride
+    when each is set. The values are 0-based plane indices (the form converts from the plane numbers a person reads).
+    An absent or empty ``z_handling`` sends nothing, so an opts dict from before the card existed, and a run on an input
+    with no stacks, build the argv they always did."""
+    handling = str(opts.get("z_handling") or "").strip()
+    if not handling:
+        return
+    args += ["--z_handling", handling]
+    plane = opts.get("z_plane_index")
+    if plane is not None and str(plane).strip() != "":
+        args += ["--z_plane_index", str(int(plane))]
+    span = str(opts.get("z_range_index") or "").strip()
+    if span:
+        args += ["--z_range_index", span]
+    step = opts.get("z_step_every")
+    if step is not None and str(step).strip() != "":
+        args += ["--z_step_every", str(int(step))]
+
+
 def _emit_nanowell_flags(args: list[str], opts: dict) -> None:
     """Nanowell mode: ``--nanowell_format`` when the section is on, and each of its numeric fields that is filled;
     a custom format's diameter and pitch, the array geometry when it is inferred, the folder to reuse tile registration
@@ -242,6 +262,24 @@ def _emit_storage_flags(args: list[str], opts: dict) -> None:
             args += [flag, value]
 
 
+def _emit_focus_flags(args: list[str], opts: dict) -> None:
+    """Per-cell focus. On by default, so only the off case emits a flag, and an opts dict from before this control
+    existed means on -- the same shape the auto-threshold and completeness checkboxes take. The cut is recorded, never
+    acted on, with the Z setting it was typed for beside it."""
+    if not opts.get("measure_focus", True):
+        args.append("--no_focus_metric")
+        return
+    try:
+        fmin = float(opts.get("focus_min", 0) or 0)
+    except (TypeError, ValueError):
+        fmin = 0.0
+    if fmin > 0:
+        args += ["--focus_min", str(fmin)]
+        stamp = opts.get("focus_min_z_setting")
+        if stamp:
+            args += ["--focus_min_z_setting", str(stamp)]
+
+
 def build_pipeline_args(
     pipeline: Path,
     input_dir: Path,
@@ -401,20 +439,13 @@ def build_pipeline_args(
     # Per-cell focus. On by default, so only the off case emits a flag, and an
     # opts dict from before this control existed means on -- the same shape the
     # auto-threshold and completeness checkboxes take above.
-    if not opts.get("measure_focus", True):
-        args.append("--no_focus_metric")
-    else:
-        try:
-            fmin = float(opts.get("focus_min", 0) or 0)
-        except (TypeError, ValueError):
-            fmin = 0.0
-        if fmin > 0:
-            args += ["--focus_min", str(fmin)]
+    _emit_focus_flags(args, opts)
 
     _emit_execution_flags(args, opts)
     _emit_stardist_threshold_flags(args, opts)
     _emit_nanowell_flags(args, opts)
     _emit_tracking_flags(args, opts)
+    _emit_z_flags(args, opts)
 
     return args
 

@@ -8,24 +8,18 @@ only the real entry point exercises them in the order the app runs them. The flu
 """
 from __future__ import annotations
 
-import copy
 import csv
 import json
-import zipfile
 from collections import Counter
-from pathlib import Path
 
 import numpy as np
 import pytest
 
 from pipeline import nanowell_located as nl
-from pipeline import nanowell_task as nt
-from pipeline import nanowell_run as nr
 from pipeline import nanowell_parallel as par
 from pipeline import nanowell_sites
 from pipeline import nanowell_tiles as ntl
 from pipeline.io import PlaneRequestError
-from pipeline.zip_members import ZipMemberReader
 from tests._nanowell_run_fixture import build_well, paint_cell
 from tests._nanowell_stack import (
     FLUOR_STEP, TEXTURED_PLANE, fluor_stack, focus_plane_of, stack_tiles, write_stack_archive)
@@ -261,99 +255,3 @@ def test_a_short_stack_fails_the_well_naming_the_member(tmp_path, monkeypatch, s
     with pytest.raises(PlaneRequestError, match=r"exp_PHASE_A01_F2_0h\.tif"):
         _run(monkeypatch, plate, "out", "--z_handling", "plane", "--z_plane_index", "4")
     assert not (plate / "out" / "nanowells" / f"{WELL}.csv").exists()
-
-
-@pytest.mark.parametrize("flags", [("--z_handling", "max"), ("--z_handling", "plane", "--z_plane_index", "4")],
-                         ids=["max", "plane4"])
-def test_locating_receives_two_d_geometry_images(tmp_path, monkeypatch, stacks, flags):
-    """Under One plane the measured phase image is plane 4, not the focus plane, so only that case can tell the image
-    locating is handed from the one measuring reads."""
-    phase, fluor, record = stacks
-    seen: list = []
-    real = nr.locate_timepoint
-
-    def spy(timepoint, record, well, images, *args, **kwargs):
-        seen.append(dict(images))
-        return real(timepoint, record, well, images, *args, **kwargs)
-
-    monkeypatch.setattr(nr, "locate_timepoint", spy)
-    _run(monkeypatch, _plate(tmp_path, record, phase, fluor), "out", *flags)
-    assert seen, "the run never located a timepoint"
-    for images in seen:
-        assert sorted(images) == sorted(FOCUS)
-        for tile, image in images.items():
-            assert image.ndim == 2, f"{tile} reached locating as a {image.ndim}-D array of shape {image.shape}"
-            assert np.array_equal(image, phase[tile][FOCUS[tile]]), f"{tile} is not its focus plane {FOCUS[tile]}"
-
-
-def test_locate_timepoint_names_a_stacked_tile_before_it_reads_the_record(stacks):
-    phase, _, _ = stacks
-    with pytest.raises(ValueError, match=r"Tile F0 is a 3-D array of shape \(5, "):
-        nr.locate_timepoint("T0", {}, "A01", dict(phase), nr.NanowellSettings("100um"))
-
-
-class _PlaneRun:
-    """One run under ``--z_handling plane --z_plane_index 4`` on a record that states five planes, watched at the three
-    places the task hands a stack's depth on: every open of an archive member, the ``WellTiles`` the task built (and what
-    it was given), and what each timepoint's tile threads were sized from."""
-
-    def __init__(self, root, stacks):
-        phase, fluor, record = stacks
-        record = copy.deepcopy(record)
-        record["timepoints"][TP]["z_planes"] = len(next(iter(phase.values())))
-        self.opens: Counter = Counter()
-        self.wells: list = []
-        self.sized: list = []
-        plate = _plate(root, record, phase, fluor)
-        self.members = {f"exp_{channel}_{WELL}_{tile}_{TP}.tif": channel for channel in ("PHASE", "GFP") for tile in FOCUS}
-        with pytest.MonkeyPatch.context() as mp:
-            real_open, real_why = ZipMemberReader.open, nr._tile_threads_why
-            opens, wells, sized = self.opens, self.wells, self.sized
-
-            def counting(reader, path):
-                opens[Path(path).name] += 1
-                return real_open(reader, path)
-
-            class Watched(ntl.WellTiles):
-                def __init__(self, *args, **kwargs):
-                    super().__init__(*args, **kwargs)
-                    wells.append((self, kwargs))
-
-            def why(prepared):
-                sized.append((prepared.stack_planes, prepared.stack_itemsize))
-                return real_why(prepared)
-
-            mp.setattr(ZipMemberReader, "open", counting)
-            mp.setattr(nt, "WellTiles", Watched)
-            mp.setattr(nr, "_tile_threads_why", why)
-            mp.setattr(par, "worker_memory_budget", lambda workers=None: 1 << 33)        # room to keep every tile
-            self.out = _run(mp, plate, "out", "--z_handling", "plane", "--z_plane_index", "4")
-        with zipfile.ZipFile(plate / "in" / f"{WELL}.zip") as archive:
-            self.sizes = {Path(i.filename).name: i.file_size for i in archive.infolist()}
-
-
-@pytest.fixture(scope="module")
-def plane_run(tmp_path_factory, stacks):
-    return _PlaneRun(tmp_path_factory.mktemp("n2plane"), stacks)
-
-
-def test_under_plane_each_member_is_opened_exactly_once_through_the_task(plane_run):
-    """Locating reads each phase member's sharpest plane and measuring its named plane, the PHASE channel reads the same
-    image and each GFP tile is read for its floor and its intensities: one open of each member, ten in all."""
-    assert (plane_run.out / "nanowells" / f"{WELL}.csv").is_file()
-    assert dict(plane_run.opens) == {name: 1 for name in plane_run.members}, plane_run.opens
-
-
-def test_the_task_sizes_the_tile_cache_for_two_reads_of_each_phase_member(plane_run):
-    (well, given), = plane_run.wells
-    assert sorted(Path(n).name for n in given["twice"]) == sorted(n for n, channel in plane_run.members.items() if channel == "PHASE")
-    # Each file holds five planes (the record's depth, given for every member): a phase member keeps two reductions.
-    assert well.estimate == sum(size // 5 * (2 if plane_run.members[name] == "PHASE" else 1)
-                                for name, size in plane_run.sizes.items())
-    assert given["planes"] == {name: 5 for name in plane_run.members}
-
-
-def test_the_tile_threads_are_sized_from_the_record_s_depth_and_the_files_dtype(plane_run):
-    """The record states five planes and the members are float32: every timepoint's tile threads count five planes of four
-    bytes a pixel (``run_well`` sets the depth on each prepared timepoint, the task hands it the cache's itemsize)."""
-    assert plane_run.sized and set(plane_run.sized) == {(5, 4)}, plane_run.sized

@@ -41,7 +41,6 @@ No All-Well coupling — a plain reusable widget.
 
 from __future__ import annotations
 
-import shiboken6
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -242,19 +241,6 @@ def band_of(widget: QWidget | None) -> "ControlBand | None":
             return band
         node = node.parentWidget()
     return None
-
-def _take_widget(layout, index: int) -> QWidget | None:
-    """Take the item at *index* out of *layout* and destroy it, returning its widget.
-
-    ``takeAt`` hands over a layout item the caller now owns. Dropped without being destroyed, the item stays registered
-    with its widget, and Qt invalidates the size cache of only the first item registered for a widget: the item the
-    widget gets in its next layout is then never invalidated, so a wrapped caption keeps the height-for-width it had
-    when it was first measured and the rows below are drawn over its later lines."""
-    item = layout.takeAt(index)
-    widget = item.widget()
-    shiboken6.delete(item)
-    return widget
-
 
 class ControlBand(QWidget):
     """One row: scope controls left (flowing), actions right (flush)."""
@@ -544,7 +530,8 @@ class ControlBand(QWidget):
         if on:
             self._moved_actions = []
             while self._actions.count():
-                w = _take_widget(self._actions, 0)
+                item = self._actions.takeAt(0)
+                w = item.widget()
                 if w is not None:
                     hidden = w.isHidden()   # setParent hides; keep the choice
                     self._moved_actions.append((w, hidden))
@@ -558,7 +545,7 @@ class ControlBand(QWidget):
                 # ``removeWidget`` deletes the item the flow still holds.
                 for i in range(self._scope.count()):
                     if self._scope.itemAt(i).widget() is w:
-                        _take_widget(self._scope, i)
+                        self._scope.takeAt(i)
                         break
                 w.setParent(self)
                 self._actions.addWidget(w)
@@ -590,12 +577,12 @@ class ControlBand(QWidget):
         if on:
             scope = []
             while self._scope.count():
-                w = _take_widget(self._scope, 0)
+                w = self._scope.takeAt(0).widget()
                 if w is not None:
                     scope.append(w)
             actions = []
             while self._actions.count():
-                w = _take_widget(self._actions, 0)
+                w = self._actions.takeAt(0).widget()
                 if w is not None:
                     actions.append(w)
             self._form_items = (scope, actions)

@@ -115,7 +115,7 @@ def _prior_array(prior: dict | None) -> tuple[float | None, list | None]:
 def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segmenter, channels, plate_rigid,
                     template_path, staging_dir, settings_key, scratch_dir, expected_shape, stored_placements=None,
                     manual_anchors=MappingProxyType({}), release=None, confluence_reference=None, mask_store=None,
-                    given_located=None, keep_located=nr._keep_nothing, geometry=None, stack_itemsize=2):
+                    given_located=None, keep_located=nr._keep_nothing, geometry=None):
     """``run_well`` over *todo* on what an earlier run kept (*prior*, or ``None``): ``(outcome, fixed radius,
     fixed roster, kept template)``. *expected_shape* is a described grid's shape: a well short of a whole row or
     column is incomplete, which a record's positions alone could not show. *confluence_reference* is what the well's
@@ -123,8 +123,7 @@ def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segme
     checked against, so the timepoints it measures are read against the same. *mask_store* is the well's kept cell
     masks (``pipeline.nanowell_masks``); *given_located* and *keep_located* are ``run_well``'s (the located results a
     named folder gives, and where this run's go: ``pipeline.nanowell_located``); *geometry* is
-    ``run_well``'s (the image each tile is located on, ``pipeline.nanowell_tiles.TileReads.geometry_source``); *stack_itemsize* is
-    ``run_well``'s (the bytes a pixel of the tiles' files hold)."""
+    ``run_well``'s (the image each tile is located on, ``pipeline.nanowell_tiles.TileReads.geometry_source``)."""
     if confluence_reference is None:
         confluence_reference = _confluence_reference_for(well_label, settings, template_path)
     fixed, fixed_roster = _prior_array(prior)
@@ -141,8 +140,7 @@ def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segme
                           site_progress=lambda tp, done, total: _log_sites(well_label, tp, done, total),
                           note=lambda text: log.info("Well %s — %s", well_label, text), release=release,
                           confluence_reference=confluence_reference, mask_store=mask_store,
-                          given_located=given_located, keep_located=keep_located, geometry=geometry,
-                          stack_itemsize=stack_itemsize)
+                          given_located=given_located, keep_located=keep_located, geometry=geometry)
     return outcome, fixed, fixed_roster, saved
 
 
@@ -893,7 +891,7 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
                                Path(prior_dir or output_dir) / NANOWELL_DIR / template_path.name, staging_dir,
                                settings_key, scratch_dir, tuple(pattern["grid"]) if described else None, placements,
                                manual, tiles.release, reference, masks, given, kept_located.__setitem__,
-                               reads.geometry_source(), tiles.itemsize)
+                               reads.geometry_source())
 
     template_path = output_dir / NANOWELL_DIR / f"{well_label}{TEMPLATE_SUFFIX}"
     # Every tile is read once and kept until its timepoint is measured, as far as memory allows: a phase tile is read
@@ -903,7 +901,6 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
     z_spec = shared_kwargs_template.get("z_spec")
     tiles = WellTiles(zip_path, well_label, [name for (tp, _fov), (nuclear, fluors) in index.items() if tp in wanted
                                              for name in (nuclear, *fluors)],
-                      planes=_member_depths_from(record, index, wanted, nuclear_token, fluor_tokens),
                       twice=[nuclear for (tp, _fov), (nuclear, _fluors) in index.items()
                              if tp in wanted and getattr(z_spec, "handling", None) == "plane"])
     # Which plane of each tile every read takes (the geometry the wells are located on, the phase and the fluorescence
@@ -929,25 +926,6 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
         tiles.close()
         _save_masks(well_label, masks)
         _save_located(output_dir, well_label, kept_located, given)
-
-
-def _member_depths_from(record: dict, index: dict, wanted, nuclear_token, fluor_tokens) -> dict:
-    """``{member basename: planes}`` the acquisition record states for the members of the timepoints in *wanted*: each
-    timepoint's depth for the member's own channel (``util.acquisition_record.timepoint_depth``: a dataset whose channels
-    differ in depth, a cut dataset's kept planes), so no member is sized by another channel's stack. A member whose
-    timepoint states no depth is left out, and the tile cache reads its header instead."""
-    from util.acquisition_record import timepoint_depth
-
-    timepoints = record.get("timepoints") or {}
-    depths: dict = {}
-    for (tp, _fov), (nuclear, fluors) in index.items():
-        if tp not in wanted:
-            continue
-        for member, channel in ((nuclear, nuclear_token), *zip(fluors, fluor_tokens)):
-            depth = timepoint_depth(timepoints.get(tp), channel)
-            if depth is not None:
-                depths[Path(member).name] = depth
-    return depths
 
 
 def _fluorescence_floor(block) -> dict:

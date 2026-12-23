@@ -10,7 +10,6 @@ from __future__ import annotations
 import types
 
 import pytest
-
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from review.core.app_state import AppState
@@ -99,7 +98,7 @@ def _page_content(window) -> tuple[int, str]:
     return widest
 
 
-def test_after_a_plane_is_pressed_the_page_asks_for_no_more_width_than_the_phone_has(phone_page, qapp):
+def test_after_a_plane_is_pressed_the_page_asks_for_no_more_width_than_the_phone_has(phone_page, qapp, request):
     from PySide6.QtWidgets import QAbstractScrollArea
 
     _step(phone_page, qapp)
@@ -110,11 +109,21 @@ def test_after_a_plane_is_pressed_the_page_asks_for_no_more_width_than_the_phone
     assert not sideways, f"{phone_page.name}: scrolls sideways after '.': {sideways}"
     assert bar.minimumSizeHint().width() <= PHONE.width(), (
         f"{phone_page.name}: the bar asks for {bar.minimumSizeHint().width()} px of the phone's {PHONE.width()}")
+    if phone_page.name == "smFISH":
+        # Row R19, and the every-page tour's ``KNOWN`` entry for it: the status line is one non-wrapping label wider than the phone.
+        request.applymarker(pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+            "row R19: smFISH's status line does not wrap, so the page's content asks for more width than a 432 px phone has; "
+            "strict, so the test goes red the day the page wraps it and this mark is deleted")))
     need, widest = _page_content(window)
     assert need <= PHONE.width(), f"{phone_page.name}: the page's content asks for {need} px of the phone's {PHONE.width()} ({widest})"
 
 
-def test_after_a_plane_is_pressed_the_chip_reads_its_first_sentence_whole(phone_page, qapp):
+def test_after_a_plane_is_pressed_the_chip_reads_its_first_sentence_whole(phone_page, qapp, request):
+    if phone_page.name == "smFISH":
+        # Measured by the every-page tour too (``KNOWN`` there, row R19): the status line is one non-wrapping label wider than the phone.
+        request.applymarker(pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+            "row R19: smFISH's status line does not wrap: 'Loaded A01, field F001, 0 h. Plane 2 of 5 · measured on max projection' is one "
+            "line wider than a 432 px phone; strict, so the test goes red the day the page wraps it and this mark is deleted")))
     from review.features.image_browser.playground import zbar_view
     from review.features.image_browser.playground.zbar_view import PlaygroundZ
     _step(phone_page, qapp)

@@ -1556,8 +1556,6 @@ and other rows go on. A row whose work rests on a provisional answer is not `don
 
 | Held | Row | Question | Proceeding meanwhile on |
 |---|---|---|---|
-| 2026-12-13 07:10 UTC | E6 | Detection matching for the tracking score: the Cell Tracking Challenge's rule (a cell counts as found when one run object covers more than half of its marker; stricter, 20 of 48 found on 5 CHO timepoints) or the centroid rule the spec wrote (a cell counts when its centre falls inside a run object; 34 of 48)? | The challenge's rule as the headline number, the centroid rule reported beside it and labelled looser |
-| 2026-12-13 07:20 UTC | V1d | Should Review or Home show the per-field count of nuclei outside the cytoplasm mask (`seeds_outside_mask`, "N nuclei grew no cell")? It is written to the field-quality record; nothing reads it | Not built in V1d; would be a later row if yes |
 
 ## 9. Later work, not in this tracker
 
@@ -7151,9 +7149,8 @@ projection of the labels instead of the 3-D labels: per-cell totals agree whenev
 plane deep, so the caller-sequence test uses a cell three planes deep with different intensities per plane.
 
 **Break it.** In a worktree of HEAD: (1) replace the greedy one-to-one with "each plane-k+1 label takes its best
-plane-k partner" → `test_greedy_one_to_one_takes_the_larger_iou_on_a_split` and the tie test fail with an
-`AssertionError` (the merge test cannot: with one plane-k+1 cell both rules give it the same id; corrected after the
-V1b review). (2) Drop `* step_every` → `test_effective_z_step_multiplies_the_run_stride`
+plane-k partner" → `test_greedy_one_to_one_takes_the_larger_iou_on_a_merge` fails with an `AssertionError`
+naming two objects sharing an id. (2) Drop `* step_every` → `test_effective_z_step_multiplies_the_run_stride`
 fails. (3) Delete the `process_volume_group` call in `process_image_group` → the caller-sequence test fails
 (volume groups would be read as page 0 or refused).
 
@@ -12052,8 +12049,6 @@ Each is a proposal; the orchestrator rules it once, and every row above uses it 
 | `refuse_unfitting_folder(..., *, geometry_image=GEOMETRY_PAGE0)` and its sentence `"{well} at {tp}: the folder's wells were located on {theirs}, this run locates them on {ours}"` | N1 | The reuse refusal names both rules |
 | `WellTiles.tiles(member, reads)`, `_kept_bytes`, and the summary's `"(each a reduction of 11 planes)"` | N2 | One decode serving several reads; an estimate of what the cache keeps |
 | `nanowell_run.STACK_DECODE_COPIES`, `FOCUS_WORK_BYTES_PER_PX`, `_stack_read_bytes` | N2 | Thread limits that count the transient whole-stack decode; values set by a `tracemalloc` measurement |
-| `nanowell_tiles._member_planes`, `kept_form`, `WellTiles(planes=, twice=)`; `nanowell_run._stack_planes`, `_stack_bytes`, `_with_planes`, `_STACK_PIXEL_BYTES`, `_Prepared.stack_planes` | N2 | Added by N2's implementation (review found them unruled). `pipeline/nanowell_task.py` is edited by N2 too: it is the one place holding both `z_spec` and the `WellTiles` construction |
-| `stardist.seeds_outside_mask`, `segment_seeded_linked`; `zstack_volume.segment_seeded_group`, `SEEDED_ENGINE` | V1d | Added by V1d's implementation (review found them unruled). `seeds_outside_mask` counts kept nuclei that grew no cell on any plane |
 | Preflight sentence `"Each tile is a stack of 11 planes: every tile is read whole to take its sharpest phase plane, so a well reads about 11× the data of a 2-D run."` | N2 | Not in §6.13 |
 | `PreviewResult.geometry_planes`, `.geometry_image`; the note `"Located on each tile's sharpest phase plane (planes 2 to 4 of 11)"` (`"; cells counted on plane 6"` under One plane); the job key `"z"` | N6 | *Test detection…* says which planes it used, as the run records them |
 | Playground caption `"located on each tile's sharpest phase plane, as a Z-stack run locates them"` | N6 | The Playground's default for a stack archive with no run |

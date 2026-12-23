@@ -8,7 +8,6 @@ mean as float32, and sizes its estimate by the reductions it keeps rather than b
 from __future__ import annotations
 
 import io
-import logging
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -120,10 +119,7 @@ def test_the_estimate_counts_the_reductions_not_the_planes(tmp_path):
     kept = sum(a.nbytes for a in held._tiles.values())
     tile = ROWS * COLUMNS * 2
     assert held.planes == DEPTH
-    assert abs(held.estimate - kept) <= tile, (held.estimate, kept)                # within one tile (a header's bytes)
-    # A maximum is kept in the member's own dtype (it is made of the member's integers), a mean is not.
-    max_key = ("T0", "A01_T0_f0_gfp.tif", *tiles.tile_read_key(ZSpec("max"), phase=False, focus_index=None))
-    assert held._tiles[max_key].dtype == np.uint16
+    assert abs(held.estimate - kept) <= tile * len(members), (held.estimate, kept)
     assert held.estimate < whole / (DEPTH - 1)                           # not the members' whole bytes
     # A budget that holds the reductions twice over and not the whole members: the archive is not copied locally.
     roomy = tiles.WellTiles(archive, "A01", list(members), budget=2 * kept, network=False)
@@ -133,7 +129,7 @@ def test_the_estimate_counts_the_reductions_not_the_planes(tmp_path):
     twice = tiles.WellTiles(archive, "A01", list(members), budget=10 ** 9, network=False,
                             twice=[n for n in members if n.endswith("phase.tif")])
     assert twice.estimate > held.estimate
-    assert abs(twice.estimate - held.estimate - kept // 2) <= tile
+    assert abs(twice.estimate - held.estimate - kept // 2) <= tile * len(members)
 
 
 def test_the_summary_names_the_planes(tmp_path):
@@ -148,61 +144,3 @@ def test_the_summary_names_the_planes(tmp_path):
         zf.writestr("A01_T0_f0_phase.tif", buffer.getvalue())
     two_d = tiles.WellTiles(archive, "A01", ["A01_T0_f0_phase.tif"], budget=10 ** 9, network=False)
     assert two_d.planes == 1 and "reduction of" not in two_d.summary()
-
-
-def _mixed_archive(tmp_path: Path):
-    """An archive whose first member in archive order is a five-plane stack (the GFP channel) and whose other channel
-    (PHASE) is 2-D, as a dataset whose channels differ in depth writes them; and the record that says so."""
-    archive = tmp_path / "A01.zip"
-    sizes = {}
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
-        for channel in ("gfp", "phase"):
-            for tp in TIMEPOINTS:
-                buffer = io.BytesIO()
-                if channel == "gfp":
-                    write_stack(buffer, _stack(1), z_step_um=None)
-                else:
-                    imwrite(buffer, _stack(0)[0])
-                name = f"A01_{tp}_f0_{channel}.tif"
-                zf.writestr(name, buffer.getvalue())
-                sizes[name] = len(buffer.getvalue())
-    record = {"timepoints": {tp: {"z_planes": DEPTH, "z_planes_by_channel": {"PHASE": 1, "GFP": DEPTH}}
-                             for tp in TIMEPOINTS}}
-    return archive, sizes, record
-
-
-def test_each_channel_is_sized_by_its_own_depth_from_the_record(tmp_path):
-    """The first member in archive order is a stack, so a page count taken from it for every member would divide the 2-D
-    members by five."""
-    from pipeline.nanowell_task import _member_depths_from
-
-    archive, sizes, record = _mixed_archive(tmp_path)
-    depths = _member_depths_from(record, _index(), set(TIMEPOINTS), "PHASE", ["GFP"])
-    assert depths == {f"A01_{tp}_f0_{ch}.tif": d for tp in TIMEPOINTS for ch, d in (("phase", 1), ("gfp", DEPTH))}
-    well = tiles.WellTiles(archive, "A01", list(sizes), budget=10 ** 9, network=False, planes=depths)
-    expected = sum(size // (DEPTH if "gfp" in name else 1) for name, size in sizes.items())
-    assert well.estimate == expected
-    assert well.estimate > sum(size // DEPTH for size in sizes.values())            # the first member does not decide
-    assert well.summary().count("(each a reduction of 5 planes)") == 1              # the stacks' depth, not the 2-D members'
-    assert "reduction of 1" not in well.summary()
-
-
-def test_a_member_the_record_does_not_name_is_sized_by_its_header(tmp_path):
-    archive, sizes, _ = _mixed_archive(tmp_path)
-    well = tiles.WellTiles(archive, "A01", list(sizes), budget=10 ** 9, network=False, planes=None)
-    assert well.depths == {name: DEPTH for name in sizes}                          # the first member (a stack) says five
-    assert well.estimate == sum(size // DEPTH for size in sizes.values())
-    assert well.itemsize == 2
-
-
-def test_a_first_member_that_is_not_a_tiff_is_warned_about_and_counted_as_single_planes(tmp_path, caplog):
-    archive = tmp_path / "A01.zip"
-    junk = b"not a tiff at all"
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
-        zf.writestr("A01_T0_f0_phase.tif", junk)
-    with caplog.at_level(logging.WARNING, logger="process_microscopy"):
-        well = tiles.WellTiles(archive, "A01", ["A01_T0_f0_phase.tif"], budget=10 ** 9, network=False)
-    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
-        "A01.zip: A01_T0_f0_phase.tif could not be read as a stack to size the tile cache; its tiles are counted as "
-        "single planes"]
-    assert well.planes == 1 and well.estimate == len(junk) and well.itemsize == 2

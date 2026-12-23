@@ -35,19 +35,18 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from tifffile import TiffFileError
 
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
 from pipeline.file_lock import exclusive_file_lock
 from pipeline.io import load_2d_reduced
 from pipeline.zip_members import ZipMemberReader
-from pipeline.zstack import ZSpec, native_dtype, read_page0_2d, stack_header
+from pipeline.zstack import ZSpec, native_dtype, page_count, read_page0_2d, stack_header
 
 log = logging.getLogger("process_microscopy")
 
@@ -77,10 +76,9 @@ def local_temp_dir(environ=None) -> Path | None:
     return None
 
 
-def _member_header(zip_path: Path, names) -> tuple[int, int]:
-    """``(planes, itemsize)`` of the archive's members among *names*, from one member's TIFF header (no pixel is decoded):
-    the first such member in archive order, through :func:`pipeline.zstack.stack_header`, the one header peek. ``(1, 2)``
-    when none can be read as a TIFF (a 2-D tile of the microscopes this reads: ``uint16``), with a warning."""
+def _member_planes(zip_path: Path, names) -> int:
+    """How many planes the archive's members among *names* hold, from one member's TIFF header (no pixel is decoded);
+    ``1`` when none can be read as a stack, which is what a 2-D member holds."""
     wanted = {Path(n).name for n in names}
     with zipfile.ZipFile(zip_path) as archive:
         for info in archive.infolist():
@@ -88,39 +86,27 @@ def _member_header(zip_path: Path, names) -> tuple[int, int]:
                 continue
             try:
                 with archive.open(info) as member:
-                    _rows, _columns, dtype, depth = stack_header(member)
-                return depth, int(dtype.itemsize)
-            except (ValueError, OSError, zipfile.BadZipFile, TiffFileError):
+                    return page_count(member)
+            except (ValueError, OSError, zipfile.BadZipFile):
                 log.warning("%s: %s could not be read as a stack to size the tile cache; its tiles are counted as "
                             "single planes", zip_path.name, info.filename, exc_info=True)
-                return 1, 2
-    return 1, 2
+                return 1
+    return 1
 
 
-def _member_depths(names, planes, header_depth: int) -> dict[str, int]:
-    """``{basename: planes}`` for the members among *names*. *planes* is what the acquisition record states: a mapping of
-    basename to depth (a member it names has that depth, whatever another member holds: a dataset whose channels differ in
-    depth), an integer for every member, or ``None``. A member the record does not name takes *header_depth*, the page
-    count one member's header gave (:func:`_member_header`)."""
-    wanted = {Path(n).name for n in names}
-    given = {name: planes for name in wanted} if isinstance(planes, int) else {
-        name: depth for name, depth in (planes or {}).items() if name in wanted}
-    return {name: max(1, given.get(name, header_depth)) for name in wanted}
-
-
-def _kept_bytes(zip_path: Path, names, depths: dict[str, int] | None = None, reads: Callable | None = None) -> int:
+def _kept_bytes(zip_path: Path, names, planes: int | None = None, reads: Callable | None = None) -> int:
     """What the tile cache keeps of the archive's members among *names* (by basename): each member's uncompressed size
-    divided by its own page count, once for every 2-D read kept of it.
+    divided by its page count, once for every 2-D read kept of it.
 
-    *depths* is :func:`_member_depths`'s result (``None``: every member holds what one member's header says); *reads* is
+    *planes* is the page count of every member (``None`` reads one member's header, :func:`_member_planes`); *reads* is
     ``f(basename) -> int``, how many reads of a member are kept (default one: the geometry read is the measurement read
     under a projection and best focus, and only ``plane`` keeps a second, the named plane, of a phase member).
     """
-    if depths is None:
-        depths = _member_depths(names, None, _member_header(zip_path, names)[0])
+    wanted = {Path(n).name for n in names}
+    depth = max(1, planes if planes is not None else _member_planes(zip_path, names))
     with zipfile.ZipFile(zip_path) as archive:
-        return sum(info.file_size // depths[Path(info.filename).name] * (reads(Path(info.filename).name) if reads else 1)
-                   for info in archive.infolist() if Path(info.filename).name in depths)
+        return sum(info.file_size // depth * (reads(Path(info.filename).name) if reads else 1)
+                   for info in archive.infolist() if Path(info.filename).name in wanted)
 
 
 class WellTiles:
@@ -131,16 +117,13 @@ class WellTiles:
     machine that cannot say keeps nothing, as before. *local_dir* is where a copy may go (default
     :func:`local_temp_dir`); *workers* is how many workers may be copying at once (default the run's).
 
-    *planes* is how many planes the members hold, as the acquisition record states it: a mapping of basename to depth (the
-    channels of one dataset may differ), an integer for every member, or ``None`` (one member's header says; a member a
-    mapping leaves out takes that too). *twice* is the basenames of the members of which two reads are kept (a phase stack
-    under ``plane``). Both size the estimate (:func:`_kept_bytes`). ``itemsize`` is the bytes a pixel of a member holds,
-    from that header, which the thread limits' memory counts (``nanowell_run.STACK_WORK_BYTES_PER_PX``).
+    *planes* is how many planes each member holds (``None``: one member's header says) and *twice* the basenames of the
+    members of which two reads are kept (a phase stack under ``plane``), which size the estimate (:func:`_kept_bytes`).
     """
 
     def __init__(self, zip_path: Path | str, well: str, phase_names, *, budget: int | None = None,
                  local_dir: Path | None = None, workers: int | None = None, network: bool | None = None,
-                 planes: int | Mapping[str, int] | None = None, twice: Collection[str] = ()):
+                 planes: int | None = None, twice: Collection[str] = ()):
         from pipeline import nanowell_parallel as par
 
         self.zip_path, self.well = Path(zip_path), well
@@ -153,11 +136,9 @@ class WellTiles:
         self._lock = threading.Lock()
         self.kept = self.reread = self.refused = 0
         self._seen: set = set()
-        header_depth, self.itemsize = _member_header(self.zip_path, phase_names)
-        self.depths = _member_depths(phase_names, planes, header_depth)
-        self.planes = max(self.depths.values(), default=1)         # the deepest member's
+        self.planes = max(1, planes if planes is not None else _member_planes(self.zip_path, phase_names))
         doubled = {Path(n).name for n in twice}
-        self.estimate = _kept_bytes(self.zip_path, phase_names, self.depths, lambda name: 2 if name in doubled else 1)
+        self.estimate = _kept_bytes(self.zip_path, phase_names, self.planes, lambda name: 2 if name in doubled else 1)
         self.copy: Path | None = None             # the node-local copy's path, readable for as long as it is open
         self._copy_fd: int | None = None
         self.copy_note = ""
@@ -250,9 +231,7 @@ class WellTiles:
 
     def summary(self) -> str:
         """One line on how the well's tiles were read, for the run log."""
-        stacked = sorted({n for n in self.depths.values() if n > 1})
-        stack = (f" (each a reduction of {stacked[0]} planes)" if len(stacked) == 1 else
-                 f" (each a reduction of {stacked[0]} to {stacked[-1]} planes)" if stacked else "")
+        stack = f" (each a reduction of {self.planes} planes)" if self.planes > 1 else ""
         parts = [f"{self.kept} tile(s) kept in memory between locating and measuring "
                  f"({self.budget / 2 ** 30:.1f} GB allowed for about {self.estimate / 2 ** 30:.1f} GB of tiles{stack})"]
         if self.refused:

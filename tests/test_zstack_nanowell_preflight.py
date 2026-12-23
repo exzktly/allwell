@@ -56,19 +56,3 @@ def test_no_handling_adds_no_stack_warning(tmp_path, no_member_is_opened):
     assert nanowell_input_report(str(root), {**OPTS, "z_handling": None}) == ([], [])
     assert nanowell_input_report(str(root), OPTS) == ([], [])
     assert nanowell_input_report(str(flat), {**OPTS, "z_handling": "max"}) == ([], [])
-
-
-def test_a_cut_record_warns_with_the_planes_the_files_hold(tmp_path, no_member_is_opened):
-    """A dataset cut to three of its eleven acquired planes holds three-plane tiles: the warning counts those, not the
-    acquired depth (``timepoint_depth``, not the record's raw ``z_planes``)."""
-    root = _stack_plate(tmp_path, 11)
-    path = root / "in" / "acquisition.json"
-    record = read_record_file(path)
-    for meta in record["timepoints"].values():
-        meta["z_plane_indices_kept"] = [0, 5, 10]
-    write_record_file(path, record)
-    no_member_is_opened()
-    problems, warnings = nanowell_input_report(str(root), {**OPTS, "z_handling": "best_focus"})
-    assert problems == []
-    assert warnings == ["Each tile is a stack of 3 planes: every tile is read whole to take its sharpest phase "
-                        "plane, so a well reads about 3× the data of a 2-D run."]

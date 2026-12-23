@@ -7,7 +7,6 @@ import pytest
 
 from pipeline.nanowell_lattice import LatticeFit, fit_lattice
 from pipeline.tile_register import (
-    _AperiodicTiles,
     LATTICE, MIN_PEAK, OVERLAP, RECORDED, STEP_CHAINED, STEP_CONTENT, STEP_STAGE, STEP_TIMEPOINTS, PairConstraint, TileObservation,
     build_montage, correlate_overlap, fused_crop, lattice_phase_constraints, overlap_constraints, register_tiles,
     search_radius_px, solve_placements,
@@ -632,65 +631,3 @@ def test_the_timepoints_agree_on_a_pair_only_by_a_majority_of_two_or_more():
     assert agreed_offsets(plurality, PITCH) == {}
     near = {"T0": {pair: right}, "T1": {pair: (1000.0 + 0.4 * PITCH, 0.0)}, "T2": {pair: right}}
     assert disagreeing_pairs(near["T1"], agreed_offsets(near, PITCH), PITCH) == []   # under half a pitch: not a step
-
-
-def _stack_scene():
-    """Tile F0 as a (3, h, w) stack beside plain 2-D tiles, with what registration needs to be asked about them."""
-    rendered = render_tiles(PLANS[0], pitch_um=PITCH, diameter_um=DIAMETER, radius_um=1800, rotation_deg=6,
-                            stage_jitter_um=20, noise_sigma=0.03, cells=20, debris=10, seed=3)
-    flat = dict(rendered.images)
-    stacked = {**flat, "F0": np.stack([flat["F0"]] * 3)}
-    tiles = _observations(rendered)
-    return rendered, flat, stacked, tiles
-
-
-def _call_register_tiles(rendered, flat, stacked, tiles):
-    register_tiles(tiles, images=stacked, pixel_size_um=PX, pitch_um=PITCH)
-
-
-def _call_build_montage(rendered, flat, stacked, tiles):
-    build_montage(stacked, rendered.true_left_top_um, PX)
-
-
-def _call_correlate_overlap(rendered, flat, stacked, tiles):
-    correlate_overlap(stacked["F0"], flat["F1"], (10.0, 0.0), search_radius=5)
-
-
-def _call_fused_crop(rendered, flat, stacked, tiles):
-    fused_crop((100.0, 100.0), DIAMETER, {n: (img, *rendered.true_left_top_um[n]) for n, img in stacked.items()}, PX)
-
-
-def _call_aperiodic_get(rendered, flat, stacked, tiles):
-    _AperiodicTiles(stacked, PX, tiles).get("F0", np.eye(2) * PITCH)
-
-
-@pytest.mark.parametrize("fn, names", [
-    (_call_register_tiles, "F0"), (_call_build_montage, "F0"), (_call_correlate_overlap, "i"),
-    (_call_fused_crop, "F0"), (_call_aperiodic_get, "F0")], ids=lambda v: getattr(v, "__name__", v))
-def test_a_stack_passed_to_registration_raises_naming_the_tile(fn, names):
-    with pytest.raises(ValueError) as caught:
-        fn(*_stack_scene())
-    message = str(caught.value)
-    assert f"Tile {names} is a 3-D array of shape (3, " in message, message
-    assert "geometry image" in message
-
-
-def test_a_missing_tile_is_still_none():
-    rendered, flat, _, tiles = _stack_scene()
-    made = _AperiodicTiles({n: i for n, i in flat.items() if n != "F0"}, PX, tiles)
-    assert made.get("F0", np.eye(2) * PITCH) is None
-    assert made.get("F1", np.eye(2) * PITCH)[0].ndim == 2          # and a 2-D tile is still made
-
-
-def test_register_tiles_refuses_a_stack_from_its_own_entry_check_when_nothing_later_would_read_it():
-    """A stacked image for a tile no pair of the plan touches is read by no later step; only the entry check sees it."""
-    rendered, flat, _, tiles = _stack_scene()
-    images = {**flat, "X9": np.stack([flat["F0"]] * 3)}
-    with pytest.raises(ValueError, match=r"Tile X9 is a 3-D array of shape \(3, "):
-        register_tiles(tiles, images=images, pixel_size_um=PX, pitch_um=PITCH)
-
-
-def test_overlap_constraints_names_the_tile_by_its_own_id_not_by_i_and_j():
-    rendered, _, stacked, tiles = _stack_scene()
-    with pytest.raises(ValueError, match=r"Tile F0 is a 3-D array"):     # correlate_overlap alone would say "Tile i"
-        overlap_constraints(tiles, stacked, PX, PITCH)

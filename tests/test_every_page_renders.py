@@ -47,12 +47,15 @@ from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
 
-_SMFISH_SIDEWAYS_HEIGHT = (
-    "Row R19, after the status line wraps (it no longer clips or widens the page at any screen): on a sideways phone (432 px "
-    "high) the smFISH page's content asks for 453 px of height, so the window is 21 px short (measured 'QWidget#AppRoot "
-    "936×432 px of the 454×453 its content needs; inside: QWidget 288 of 309 px tall'). The 21 px are in the page's own "
-    "stack (the image area and the rows under it add up to more than the sideways screen leaves it), not in the label; which "
-    "row of that stack holds the minimum has not been measured")
+_SMFISH_STATUS_LINE = (
+    "Row R19: smFISH's status line under the image ('Loaded A01, field F001, 0 h. As measured · max of 11 planes', and 'Plane 2 of 11 · "
+    "measured on max projection' after a step) is a one-line label, wider than the phone's page (measured 422 and 502 px in "
+    "408 on the upright phone), so its text is clipped and the page's content asks for more room than the screen has "
+    "(446 to 527 px of the 432 upright; 453 px of height against the 432 of the sideways phone); it does not wrap")
+_CELL_BROWSER_Z_NOTE = (
+    "Row R21: the Cell Browser's note 'Showing 2 / 2 cells' over 'Tiles show the measured image (…)' (the Z note "
+    "``review.domain.z_view`` words) is a wrapping label that is 26 px high where its text needs 78 on the Duo's unfolded screens "
+    "(measured 'wrapped text needs 78px, has 26px')")
 
 #: ``(dataset, screen, page, check)`` -> why that finding is allowed. A reason says what is true of the
 #: page, not that someone will get to it; an entry whose finding is gone fails
@@ -61,8 +64,22 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
     # The ``stacks`` dataset (R14) is the first to put a Z bar, a Z chip and the Z notes on the pages that host them, and the
     # tour's first measurement of them found what follows. Each is a defect of the surface, not of the tour: they are held
     # here, with what was measured, until the surface is fixed, and an entry whose finding is gone fails the test below.
-    **{("stacks", "phone-sideways", page, "under least"): _SMFISH_SIDEWAYS_HEIGHT
+    **{("stacks", "phone-upright", page, check): _SMFISH_STATUS_LINE
+       for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH ▸ Appearance", "smFISH" + PLANE_STOP,
+                    "smFISH" + PLANE_STOP + SHEET_SUFFIX)
+       for check in ("text", "under least")},
+    **{("stacks", "phone-duo-upright", page, check): _SMFISH_STATUS_LINE
+       for page, checks in (("smFISH", ("text", "under least")), ("smFISH" + SHEET_SUFFIX, ("text", "under least")),
+                            ("smFISH" + PLANE_STOP + SHEET_SUFFIX, ("text", "under least")))
+       for check in checks},
+    **{("stacks", "phone-duo-folded", page, check): _SMFISH_STATUS_LINE
+       for page in ("smFISH" + PLANE_STOP, "smFISH" + PLANE_STOP + SHEET_SUFFIX)
+       for check in ("text", "under least")},
+    **{("stacks", "phone-sideways", page, "under least"): _SMFISH_STATUS_LINE
        for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH" + PLANE_STOP, "smFISH" + PLANE_STOP + SHEET_SUFFIX)},
+    **{("stacks", screen, page, "text"): _CELL_BROWSER_Z_NOTE
+       for screen in ("phone-duo-upright", "phone-duo-sideways")
+       for page in ("Image Browser/Cell Browser", "Image Browser/Cell Browser" + SHEET_SUFFIX)},
 }
 
 _T = "Tracking/"

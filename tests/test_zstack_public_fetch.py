@@ -184,13 +184,9 @@ def test_the_default_cache_is_outside_the_tree(monkeypatch):
 
 def test_no_test_outside_the_lane_asks_for_a_dataset():
     """A test that called ``require`` outside the gated roster would put 108 MB in a lane not gated on it."""
-    # Judged by what a file calls, not by whether its text names the helper: the placement guard and its bite cases
-    # name ``tests._public_data`` as data and fetch nothing.
-    from tests._repo_scan import parse_source
-    from tests.test_zstack_tests_are_placed import calls_require
     allowed = set(_lanes.PUBLIC_DATA_FILES) | {Path(__file__).name}
     offenders = [p.name for p in sorted(Path(__file__).parent.glob("test_*.py"))
-                 if p.name not in allowed and calls_require(parse_source(p))]
+                 if p.name not in allowed and "_public_data" in p.read_text(encoding="utf-8")]
     assert offenders == []
 
 

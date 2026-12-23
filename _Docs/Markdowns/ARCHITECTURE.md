@@ -1005,12 +1005,7 @@ a button whose text reads "Timepoints: 1/3 selected", painted as its value by
 an event filter while its `text()` stays whole for the page to rewrite. A
 self-describing control (a checkbox, a segmented control added without a label)
 spans the row. A standalone label in the scope zone (a hint such as "Plots draw
-one member per selected well.") is a caption at the top of Data. A caption wraps and follows its wrapped
-height (`_HintFit`, which measures the text from the font's metrics at the caption's width, never below the page's own
-minimum, and is released when the band is given back), because its page sets the text after the form is built. An item
-taken out of a layout is destroyed (`control_band._take_widget`): a dropped `QWidgetItem` stays registered with its
-widget, Qt invalidates the size cache of only the first item registered for a widget, and the caption's next item would
-keep the height-for-width of its first measure, drawing the rows below over its later lines. A combo's own
+one member per selected well.") is a caption at the top of Data. A combo's own
 chip stylesheet gives way to the application's for the length of the form, so
 every combo reads alike, and a combo may shrink to six characters and elide
 rather than widen the sheet. Actions is a grid of equal-width cells,
@@ -12948,12 +12943,6 @@ x right, y down.
 **Registration runs on the geometry image.** `nanowell_run.locate_timepoint` and `registration_key` are given the one 2-D
 image per tile that locating reads (§6.2i, *Stacks*): page 0 of a plain image, and for a Z stack each tile's sharpest phase
 plane. The key hashes those pixels, so a placement solved on one kind of image is never taken by a run that locates on another.
-Registration takes one 2-D image per tile and raises otherwise: `tile_register._require_2d(tile_id, image)` raises a
-`ValueError` naming the tile, its dimensionality and its shape, and is called by `register_tiles` (over every image at
-entry), `build_montage`, `overlap_constraints` and `correlate_overlap` (which has no tile ids and names `i` and `j`),
-`_AperiodicTiles.get` and `fused_crop`, and by `nanowell_run.locate_timepoint` and `_rebuilt` before any image is read.
-A tile with no image (its key absent from `images`) stays `None` (an acquisition gap is a status, not an error); a stack reaching registration is a
-programming error, so nothing turns the exception into a status and the well's traceback in `errors/` is the record.
 
 **Placement (`tile_grid`).** `tiles_from_record` reads one (well, timepoint)'s
 tiles and that timepoint's own tile size, pixel size and declared overlap from
@@ -13935,20 +13924,16 @@ are independent until the tile-layout agreement), as many at once as `_locate_th
 of memory (`_thread_share`: the worker's budget less the tile cache's `CACHE_SHARE` of it), a timepoint counted as
 `LOCATE_TILE_COPIES` float32 copies of its tiles, sized from the record's `tile_size_px`, plus `MONTAGE_WORK_BYTES`
 (the montage's float64 arrays at the 4096-pixel cap, measured at 803-850 MiB above the inputs of a 2 x 2 well).
-**A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes (planes x
-pixels x the bytes a pixel of the file holds, `WellTiles.itemsize`, from the member's TIFF header through
-`pipeline.zstack.stack_header`) and the reduction's working set on top of them, `STACK_WORK_BYTES_PER_PX` (24) a pixel.
-That working set is per pixel, not per plane, because `load_2d_reduced` decodes one plane at a time. Measured with
-`tracemalloc` over `load_2d_reduced` on an open member (its bytes allocated before tracing) of 2048 x 2048 pixels, numpy
-1.24.4, tifffile 2023.9.26, this project's container, 2026-12-13: for `uint16` the peak was 32 MiB (8.0 bytes a pixel) for
-`plane` and `max`, 72 MiB (18.0) for `best_focus` and a phase channel's own best plane, 88 MiB (22.0) for `mean`, the same at
-11 and at 21 planes; for `float32` 48, 64, 80 and 96 MiB (12.0, 16.0, 20.0, 24.0) in that order. The largest, a `float32`
-mean, is the constant. `_stack_read_bytes(record, timepoint, itemsize)` (`_stack_bytes` is its arithmetic) is added to each
-timepoint's size in `_locate_threads_why` and, through `_Prepared.stack_planes` and `stack_itemsize` (set by `run_well` from
-the record and its `stack_itemsize`, which the task passes from `WellTiles.itemsize`), to each tile thread's working memory in
-`_tile_threads_why`; the planes are the depth the files hold (`util.acquisition_record.timepoint_depth`, so a cut dataset
-counts its kept planes), `0` for a 2-D record, whose numbers and sentences are exactly what they were, and the reason names
-them when the memory limit decided it ("... a timepoint (tiles of 11 planes)").
+**A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes and the
+reduction's working set (`STACK_DECODE_COPIES`, 2 times the planes' pixel bytes, measured with `tracemalloc` over
+`load_2d_reduced` on an 11 x 2048 x 2048 `uint16` member: the working set peaked at 0.36 of the planes' bytes for `plane`
+and `max`, 0.82 for `best_focus` and a phase channel's own best plane, 1.00 for `mean`, plus the member's own bytes) and
+the Tenengrad workspace (`FOCUS_WORK_BYTES_PER_PX`, 16 bytes a pixel of one plane, same measurement). `_stack_read_bytes(record,
+timepoint)` (`_stack_bytes` is its arithmetic) is added to each timepoint's size in `_locate_threads_why` and, through
+`_Prepared.stack_planes` (set by `run_well` from the record), to each tile thread's working memory in `_tile_threads_why`;
+the planes are the depth the files hold (`util.acquisition_record.timepoint_depth`, so a cut dataset counts its kept
+planes), `0` for a 2-D record, whose numbers and sentences are exactly what they were, and the reason names them when the
+memory limit decided it ("... a timepoint (tiles of 11 planes)").
 **A timepoint's tiles are measured on the threads** (`_finish_timepoint`, `_tile_threads`: as many as fit beside
 this timepoint's and the next one's tiles at `TILE_WORK_BYTES_PER_PX`, measured at 40 bytes a pixel), the segmenter
 behind the worker's one re-entrant lock (`serialised`), so a worker never has two Cellpose calls in flight and the
@@ -14006,10 +13991,8 @@ a member all of whose reads are kept is not opened. What is kept is each read's 
 one stored plane (a named plane, a best-focus plane) and a maximum projection in the member's own dtype, cast back from the
 float32 `load_2d_reduced` returns by `pipeline.zstack.native_dtype`, which casts only where nothing is lost (an integer plane
 up to 24 bits, byte for byte); a mean as float32. The estimate (`_kept_bytes`) is what the cache keeps: the uncompressed
-size of the members of the timepoints this run reads, divided by each member's own page count (the acquisition record's
-`timepoint_depth` for the member's channel, so a cut dataset counts the planes its files hold and a dataset whose channels
-differ in depth sizes each channel by its own; one member's header, `_member_header`, only for a member the record states no
-depth for, and a header that is not a TIFF, which is warned about and counted as single planes), once for every read kept of a member (twice for a
+size of the members of the timepoints this run reads, divided by their page count (one member's header,
+`_member_planes`, so a cut dataset counts the planes its files hold), once for every read kept of a member (twice for a
 phase member under `plane`, `WellTiles(..., twice=)`), so a stack's estimate no longer counts planes the cache never holds
 and `_copy_pays` and the summary ("about 0.4 GB of tiles (each a reduction of 11 planes)") speak of the reductions. An
 incremental run adding one timepoint estimates that one. When the
@@ -28497,9 +28480,8 @@ you're in before you type the command.
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,
-  each naming its tracker row. What remains is smFISH on a sideways phone (R19: the page's content asks for
-  453 px of the 432 the screen has, in the page's own stack, with the status line wrapping); the Cell Browser's Z note
-  (R21) and Segmentation sideways (R20) are fixed and hold no entry.
+  each naming its tracker row (smFISH's status line R19, Segmentation sideways R20, the Cell
+  Browser's Z note R21).
   `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
   `tests/_layout_checks.py` then measures each: text clipped
   by its widget (a word-wrapped label whose widest word is wider than the label too, since a label breaks at spaces, after a

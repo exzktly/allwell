@@ -264,7 +264,6 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     # channel missing, an image that failed to load, Apply-to-All progress).
     status_label = reg.register("_smfish_status_label", QLabel("", parent))
     status_label.setProperty("textRole", "help")
-    status_label.setWordWrap(True)
     root.addWidget(status_label)
 
     # Matplotlib image

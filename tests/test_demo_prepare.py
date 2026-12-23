@@ -258,11 +258,13 @@ def test_an_archive_short_of_the_last_frame_is_refused_before_converting(work):
 def test_a_cancelled_embryo_preparation_leaves_nothing(work, where):
     state = {"cancel": where == "extract"}
     reached: list = []
+    told: list = []      # read after the call: an assert inside the converter would be reworded as a cancel
 
     def converter(source, dest_root, **kw):
         reached.append(where)
         if where == "convert":
             state["cancel"] = True
+            told.append(bool(kw["is_cancelled"] and kw["is_cancelled"]()))
             return il_apply.convert_to_new_destination(source, dest_root, **kw)
         il_apply.convert_to_new_destination(source, dest_root, **{**kw, "is_cancelled": None})
         state["cancel"] = True
@@ -271,6 +273,7 @@ def test_a_cancelled_embryo_preparation_leaves_nothing(work, where):
     with pytest.raises(dd.PrepareCancelled):
         dd.prepare_bbbc050(_bbbc_zip(work), work / "d", converter, cancelled=lambda: state["cancel"])
     assert reached == ([] if where == "extract" else [where])
+    assert told == ([True] if where == "convert" else [])
     assert not (work / "d").exists() and _leftovers(work) == []
 
 

@@ -1934,7 +1934,7 @@ allwell/
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
 │   ├── demo_data/              ← sample datasets: the catalogue and terms, the offline synthetic
-│   │                              plate, the CHO and tubhiswt conversions, and the check of a
+│   │                              plate, the CHO and BBBC050 conversions, and the check of a
 │   │                              run against a sample's answer key (Qt-free; §6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
@@ -22636,7 +22636,7 @@ path, is not taken as another dataset. Only `passed` is a pass; `partial` is
 decided before any verdict, and the settings and source before a failure.
 
 `catalogue.CATALOGUE` is the one list of samples (`synthetic`, `cho`,
-`tubhiswt`): title, what it exercises, size, source, the terms text and links
+`bbbc050`): title, what it exercises, size, source, the terms text and links
 shown beside the download (no acceptance tick), the credit, the
 `util/public_archives.py` record, `preset` and `expected_objects`. The app
 downloads from the original host only.
@@ -22648,18 +22648,19 @@ three use the classical segmenter. The synthetic one measures the maximum
 projection with no background, flat-field or top-hat correction. CHO's is a
 whole volume in 3-D with a 20 um nucleus diameter, tracked (`greedy`, the `ctc`
 model, a 9.5 minute step); the Z step and pixel size come from the stamped
-record. It is refused on a computer that cannot track. tubhiswt's takes `c1`
-(fluorescence) as the nuclear channel and `c0` (transmitted light) as Phase, at
-the maximum projection with `fft_bandpass` background and a 10 px high cutoff:
-the file states no pixel size, so without that denoise the unsmoothed classical
-segmenter returns thousands of specks, and with it one object per timepoint, the
-polar body (no distinct nucleus is visible at these stages).
+record. It is refused on a computer that cannot track. BBBC050's is a whole
+volume in 3-D seeded by the `spacing` rule (one nucleus per distance maximum
+within 8 um), not tracked: its frames are 500 minutes apart. Against the test
+set's instance labels at IoU above 0.5, summed over the four embryos, it finds
+8 of 8 nuclei at t001, 26 of 26 at t301 and 86 of 134 at t501 (8, 32 and 169
+objects); the default `h_maxima` rule finds 431 objects at t501.
 `expected_objects` records the objects per field at the first timepoint (CHO 10
 and 9, where the challenge annotates 10 and 4 nuclei and the other five of the
-second field touch the image edge; tubhiswt 1). `tests/test_demo_presets.py`
-drives each preset through the form and reads the argv back with the pipeline's
-parser; `tests/test_demo_public.py` (public-data lane) runs CHO and tubhiswt on
-the real archives. Both take the argv from `tests/_demo_argv.py`.
+second field touch the image edge; BBBC050 2 in each well's `f0`).
+`tests/test_demo_presets.py` drives each preset through the form and reads the
+argv back with the pipeline's parser; `tests/test_demo_public.py` (public-data
+lane) runs CHO and BBBC050 on the real archives, the second against its ground
+truth. Both take the argv from `tests/_demo_argv.py`.
 
 `demo_data_compute` turns a verified archive into a dataset folder. The
 converters are passed in, so the package imports no other tool:
@@ -22667,9 +22668,11 @@ converters are passed in, so the package imports no other tool:
 both sequences as fields `f0` and `f1` of well `A01`
 (`ctc_nuc_A01_f0_t000.tif`, ...), converts with Zip Loose Folder's
 `convert_to_new_destination`, and calls `stamp_scale(dest, 0.202, 1.0)`.
-`prepare_tubhiswt(archive, dest, convert_ome, ConversionParams)` extracts all
-86 files and converts from `tubhiswt_C0_TP0.ome.tif` with
-`TUBHISWT_SETTINGS` (one well, time on the `T` axis, planes kept, `t0`..`t9`).
+`prepare_bbbc050(archive, dest, convert_loose)` extracts the four test embryos
+(`Images/test/Images/Emb{1..4}_t{001,051..501}.tif`) as wells `A01` to `A04`,
+field `f0` (`bbbc_nuc_A01_f0_t001.tif`, ..., keeping the source's frame
+numbers), converts the same way, and calls `stamp_scale(dest, 0.8, 2.0)`; the
+train set, whose Z step is 1.75 um, is left in the archive.
 Both refuse a destination that holds anything, take `log` and `cancelled`, write
 `demo.json` last (`expected: null`, plus a `source` block with the archive hash,
 terms and credit), remove the extracted files either way, and remove what they
@@ -22679,16 +22682,15 @@ missing member is `PrepareError`). The extracted files sit in a
 (`core.process.write_owner`); each prepare first removes any such folder, named
 exactly as this module names them and not a link, whose owner on this host has
 ended, so a killed prepare's copy does not stay, and one whose owner is running,
-unknown or on another host is kept. After Convert OME-TIFF, the `source` of its
-`.aw_converted` marker is rewritten to the archive's name, since the extracted
-copy it read is removed. `stamp_scale` writes the pixel size into every
+unknown or on another host is kept. `stamp_scale` writes the pixel size into every
 timepoint of `in/acquisition.json`, and the plane spacing into those that hold
 stacks, making the record from the well archives when there is none: Zip Loose
-writes none, and CHO's pixel size is only in a TIFF tag, so without it a
-whole-volume run would seed in pixels; every name in the archives must follow
-the default schema (`PrepareError` otherwise). tubhiswt's files state no scale.
+writes none (CHO's pixel size is only in a TIFF tag, BBBC050's files state
+none), so without it a whole-volume run would seed in pixels; every name in the archives must follow
+the default schema (`PrepareError` otherwise).
 The record has no field for an interval between timepoints (only an absolute
-`started_at`), so CHO's stated 9.5 min time step is not written.
+`started_at`), so CHO's stated 9.5 min time step and BBBC050's 500 min are not
+written.
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own
@@ -31316,7 +31318,9 @@ download link of each.
   filename, size, sha256, licence, attribution, terms_url)`; the last three are empty until recorded from the
   hosts' pages. `cho` is `Fluo-N3DH-CHO.zip` (108,592,002 bytes: two fields, 92 timepoints, five
   LZW-compressed planes each) and `tubhiswt` is `tubhiswt-4D.zip` (108,469,270 bytes: 86 OME-TIFF files, two
-  channels, 43 timepoints, ten planes). It is the only place a URL, size or hash is written
+  channels, 43 timepoints, ten planes). `bbbc050` is BBBC050's `Images.zip` (134,087,127 bytes, saved as
+  `BBBC050-Images.zip`: mouse-embryo Z stacks) and `bbbc050-gt` its `GroundTruth.zip` (2,103,460 bytes, saved as
+  `BBBC050-GroundTruth.zip`, read only by tests). It is the only place a URL, size or hash is written
   (`tests/test_public_archives_are_written_once.py`).
 - **The fetcher** is `util/public_data.py`, standard library only, so CI can run it before the test stack is
   installed. `fetch(name, *, dest_dir=None, progress=None, cancelled=None, opener=None, timeout=60)` returns the
@@ -31363,7 +31367,7 @@ download link of each.
 - **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
   runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
-  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 217 MB once
+  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 353 MB once
   per change to the records, and a pull request that reaches no public-data test starts no download. Filling in a
   record's `licence`, `attribution` or `terms_url` changes that file too, so it costs one such download.
 - **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,

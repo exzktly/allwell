@@ -330,6 +330,42 @@ which are wrong for the one it means.
 - Recipes and Watch folder start work later, with nobody there. The approval is given when one is set up, names all it
   may do and where it may write, and work outside that is refused and reported.
 
+#### AG31: the design, decided before it was built
+
+**Whose queue it is.** The person's queue, recipes and run journals are three files in the app's own folder
+(`job_queue.json`, `job_recipes.json`, `recipe_runs/`). A window reads the first two once, when it starts, keeps them in
+memory and writes the whole file at every change, and a queue is never started by itself: only a person's *Start queue* in
+an open window runs it. So a job an agent wrote into that file would be written over by a window that is open, and run by
+nobody when none is. An agent therefore reads the person's three files and never writes them.
+
+**The agent's queue is its jobs.** Each job is a process of its own (`agent/jobs.py`) from the moment the person approves
+it, and one that cannot begin yet waits inside that process. Nothing else has to run it, so it cannot be forgotten, and
+nothing else may, so it cannot run twice. What ends the wait ends the job visibly: after a restart of the computer it is
+`died`, and the answer says that it must be started again.
+
+- A job begins when every job it waits for has ended whole, and it is the first of its lane (`services.job_lanes`: one
+  local job, one remote) that can, and no job that has begun or is ahead of it touches a folder it writes, or writes one
+  it reads. This is the app's own rule. The decision is taken under a file lock, because each waiting process takes it.
+- When a job it waits for failed, was stopped, died or ended short, it ends as `failed`, naming that job, having done nothing.
+- `list_jobs` gives the queue with the reason each waits. `move_job` reorders jobs that have not begun, never one ahead of
+  a job it waits for. `stop_job` removes one that waits. All three know only the agent's jobs.
+
+**A link carries a promise.** A job says what its dataset will hold (`makes`: wells, timepoints, channels, how files are
+named). A step that waits is planned against that, the person approves it with that on the form, and when its turn comes it is
+planned again from the disk; anything that differs is refused by name. It writes only into a new or empty folder.
+Repair is not offered as a link: what it would change is not known until the data is there, so nobody could approve it.
+
+**A recipe is the app's** (`services.job_recipes`): a chain with its input taken out. An agent reads the person's and its own,
+which it keeps in its own folder. To run one, each step is turned back into the request an agent would make itself
+(`datasets/agent_steps.py`), so every refusal of those requests holds for it: an in-place mode in a stored recipe is refused by
+name, and each folder it names is checked. All steps are planned before the person is asked, once, for all of them.
+
+**A watch is a job that waits for a folder** (`datasets.watch_folder`'s own rule for "settled"), then plans and starts the steps
+approved when it was set up. The approval names the folder, each step with its settings, each folder written, and where it
+runs. At the time, a question, a result that would be replaced, a folder that is not new or empty, or a target that has changed
+stops it: nobody is there to answer. It works once. The computer has to stay on and awake; All-Well and the
+agent's client do not have to be open.
+
 ## 5. How the rows are built
 
 At most five Opus workers at once (raised from three by the user), each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating

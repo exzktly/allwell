@@ -13,13 +13,13 @@ merged back locally on fetch. Stdlib-only, so it runs without the imaging stack.
 """
 
 import csv
+import types
 import zipfile
 from pathlib import Path
 
 import json
 
 from services.remote_staging import _filter_new_fovs_in_staging
-from tests._fake_remote import real_run
 from services.remote_fetch import refresh_pipeline_info_available_from_outputs
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
@@ -246,6 +246,7 @@ def test_fetch_skips_a_well_this_run_did_not_produce(tmp_path):
     probe plus two retry-wrapped ``rsync --timeout=120`` transfers, which is
     the shape behind a fetch sitting on one well for minutes while the file it
     is pulling is already on disk."""
+    from services.remote_runner import OutputFilter
     from services.remote_fetch import Fetcher
 
     out = tmp_path / "out"
@@ -254,8 +255,14 @@ def test_fetch_skips_a_well_this_run_did_not_produce(tmp_path):
         zf.writestr("exp_GFP_C08_F001_0h.tif", b"mask")
     (out / "measurements_C08.csv").write_text("well\nC08\n")
 
-    # No "done" marker for C08 (``expected_wells`` empty), and nothing was asked to be reprocessed.
-    run = real_run(out, csv_prefix="measurements")
+    run = types.SimpleNamespace(
+        expected_wells=set(),               # no "done" marker for C08
+        fetched_wells=set(),
+        local_output_dir=out, csv_prefix="measurements",
+        output_filter=OutputFilter.FULL,
+        # Nothing was asked to be reprocessed — a forced well is never skipped.
+        force=False, force_wells=frozenset(), skipped_wells={},
+    )
     fetcher = object.__new__(Fetcher)
     fetcher.run = run
 
@@ -270,6 +277,7 @@ def test_fetch_skips_a_well_this_run_did_not_produce(tmp_path):
 def test_fetch_does_not_skip_an_incomplete_local_well(tmp_path):
     """The skip is narrow on purpose — a missing CSV, or a zip that is not a
     complete archive, still fetches."""
+    from services.remote_runner import OutputFilter
     from services.remote_fetch import Fetcher
 
     out = tmp_path / "out"
@@ -277,7 +285,10 @@ def test_fetch_does_not_skip_an_incomplete_local_well(tmp_path):
     with zipfile.ZipFile(out / "C08_out.zip", "w") as zf:
         zf.writestr("exp_GFP_C08_F001_0h.tif", b"mask")
 
-    run = real_run(out, csv_prefix="measurements")
+    run = types.SimpleNamespace(
+        expected_wells=set(), fetched_wells=set(),
+        local_output_dir=out, output_filter=OutputFilter.FULL, csv_prefix="measurements",
+        force=False, force_wells=frozenset(), skipped_wells={})
     fetcher = object.__new__(Fetcher)
     fetcher.run = run
     assert Fetcher._already_local(fetcher, "C08") is None      # no CSV

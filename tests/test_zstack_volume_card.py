@@ -308,7 +308,7 @@ def test_the_cost_uses_the_3d_engines_memory_factor_and_the_planes_held(monkeypa
             "z_step_every": 2}
     _p, lines = volume_cost_report(_Probe, opts, available=10**9, cpu_workers=4)
     assert lines[0] == "Whole volume holds 3 planes per image in memory."      # planes 0, 2, 4 of the range
-    assert seen == [(1_000_000 * 3 // DEPTH, "classical_3d_h_maxima")]
+    assert seen == [(1_000_000 * 3 // DEPTH, "classical_3d")]
 
 
 class _CutProbe:

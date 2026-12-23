@@ -332,19 +332,3 @@ class FakeRemote:
         if not p.is_absolute() and cwd:
             return Path(cwd) / p
         return p
-
-
-def real_run(local_output_dir, **overrides):
-    """A real ``_RemoteRun`` for a test that calls a Fetcher method unbound against a bare object.
-
-    A ``SimpleNamespace`` of the attributes the method happens to read cannot answer the per-well questions the run
-    itself decides (``replaces_local`` / ``merges_into_local``), and one that re-implemented them would only agree
-    with the code it stood in for. Any field of the run may be overridden.
-    """
-    from services.remote_run_state import LocalInputMode, OutputFilter, _RemoteRun
-
-    params = dict(run_id="r1", cache_key="k1", remote_input_dir="/remote/in", remote_output_dir="/remote/out",
-                  remote_pidfile="/remote/run.pid", local_output_dir=local_output_dir,
-                  local_input_mode=LocalInputMode.ZIP, output_filter=OutputFilter.FULL)
-    params.update(overrides)
-    return _RemoteRun(**params)

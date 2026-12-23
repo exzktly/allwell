@@ -39,7 +39,6 @@ from services.remote_runner import (
     OutputFilter,
 )
 from services.remote_fetch import Fetcher
-from tests._fake_remote import real_run
 from services import remote_run_state
 from services import remote_scratch
 from services import remote_fetch
@@ -65,7 +64,7 @@ def _write_zip(p: Path) -> None:
 def _bare_fetcher(dest: Path) -> Fetcher:
     f = object.__new__(Fetcher)
     f.output_filter = OutputFilter.FULL
-    f.run = real_run(dest, incremental=False)
+    f.run = types.SimpleNamespace(local_output_dir=dest, incremental=False)
     f._log = lambda _m: None
     return f
 

@@ -36,19 +36,11 @@ NODE_HOST = RemoteHost(**HOST)
 
 @pytest.fixture
 def cluster(tmp_path, monkeypatch):
-    from services import remote_hold
-    from services.remote_runner import RemoteRunner
+    from services import remote_hold, remote_runner
 
     remote_hold._NODES.clear()
     cluster = Cluster(tmp_path)
-    built = RemoteRunner.__init__
-
-    def with_the_cluster(self, host):
-        """The run's one door to the host is the stand-in cluster (set on the runner, not reached through its module)."""
-        built(self, host)
-        self._cache = cluster
-
-    monkeypatch.setattr(RemoteRunner, "__init__", with_the_cluster)
+    monkeypatch.setattr(remote_runner, "DatasetCache", lambda _host: cluster)      # the run's one door to the host
     yield cluster
     for node in remote_hold.live_nodes():
         node.release("test over")

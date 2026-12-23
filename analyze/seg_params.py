@@ -19,11 +19,6 @@ from analyze.form_controls import (
     CELLPOSE_MODEL,
     CELLPOSE_MODEL_OPTIONS,
     CELLPOSE_NUCLEI_CHANNEL,
-    CLASSICAL_FOREGROUND,
-    CLASSICAL_FOREGROUND_OPTIONS,
-    CLASSICAL_NUCLEUS,
-    CLASSICAL_SEEDS,
-    CLASSICAL_SEEDS_OPTIONS,
     CYTOPLASM,
     MIN_NUCLEUS_AREA,
     SEG_CHANNEL,
@@ -185,26 +180,8 @@ class AnalyzeSegParamsMixin:
         self._nanowell_count_box.hide()
         self._seg_param_stack.addPage("cellpose_labelfree", lf)
 
-        # Classical (threshold + watershed): the foreground method, which is chosen at run time.
-        cl = _page()
-        f_cell = self._row(cl, "Foreground")
-        self._classical_foreground_cb = ValueCombo(CLASSICAL_FOREGROUND_OPTIONS, cl)
-        self._classical_foreground_cb.setMaximumWidth(2 * self._SEG_METHOD_CB_W)   # a ceiling: it yields on a phone
-        self._form_state.classical_foreground = self._classical_foreground_cb.value()
-        adopt(CLASSICAL_FOREGROUND, self._classical_foreground_cb, self._form_binder)
-        f_cell.layout().addWidget(self._classical_foreground_cb)
-        f_cell.layout().addStretch(1)
-        s_cell = self._row(cl, "Split touching nuclei")
-        self._classical_seeds_cb = ValueCombo(CLASSICAL_SEEDS_OPTIONS, cl)
-        self._classical_seeds_cb.setMaximumWidth(2 * self._SEG_METHOD_CB_W)
-        self._form_state.classical_seeds = self._classical_seeds_cb.value()
-        adopt(CLASSICAL_SEEDS, self._classical_seeds_cb, self._form_binder)
-        s_cell.layout().addWidget(self._classical_seeds_cb)
-        s_cell.layout().addStretch(1)
-        n_cell = self._row(cl, "Nucleus diameter (µm)")
-        self._expected_nucleus_um_edit = self._spec_entry(n_cell, CLASSICAL_NUCLEUS)
-        n_cell.layout().addStretch(1)
-        self._seg_param_stack.addPage("classical_threshold", cl)
+        # Classical (Li threshold + watershed): no extra parameters.
+        self._seg_param_stack.addPage("classical_threshold", _page())
 
         self._build_cellpose_diameter_row(sec)
         self._build_stardist_threshold_rows(sec)
@@ -595,7 +572,7 @@ class AnalyzeSegParamsMixin:
             "stardist_seeded_watershed_cell": "Use for whole-cell (cytoplasm) measurements: StarDist seeds + a cytoplasm mask; also quantifies the cytoplasm channel.",
             "cellpose": "Use for non-nuclear or tricky morphologies: Cellpose on the 'Segmentation channel' above (fluorescent or brightfield).",
             "cellpose_labelfree": "Use when there's no stain at all: Cellpose-SAM (cpsam) on the channel marked 'Phase' — label-free. Set the cell diameter when your cells are far from 30 px.",
-            "classical_threshold": "Fast model-free fallback for clean, separated objects: a threshold (the Foreground below) + watershed on the 'Segmentation channel' above.",
+            "classical_threshold": "Fast model-free fallback for clean, separated objects: Li (minimum cross-entropy) threshold + watershed on the 'Segmentation channel' above.",
         }.get(method, "")
         self._set_status(self._segmentation_hint_lbl, hint)
 

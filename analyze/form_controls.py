@@ -74,7 +74,7 @@ SEG_METHODS = (
     ("stardist_seeded_watershed_cell", "StarDist + watershed — cell"),
     ("cellpose", "Cellpose (general)"),
     ("cellpose_labelfree", "Label-free (Cellpose, brightfield)"),
-    ("classical_threshold", "Classical (threshold + watershed)"),
+    ("classical_threshold", "Classical (Li + watershed)"),
 )
 
 METHOD_LOCKED = "Nanowell arrays are segmented label-free, so the method is fixed."
@@ -235,25 +235,6 @@ CELLPOSE_MODEL_OPTIONS = (
     ("nuclei", "nuclei (needs Cellpose 3)"),
 )
 
-#: The classical segmenter's foreground methods, ``(--classical_foreground value, label)``, the default first. The values are the keys
-#: of ``pipeline.classical_segment.FOREGROUND_METHODS`` (not imported: that module pulls scipy and scikit-image into the form's
-#: import cost), which ``tests/test_classical_foreground_registry.py`` holds them to, in both directions, so a method added to the
-#: registry fails there until it has a label here.
-CLASSICAL_FOREGROUND_OPTIONS = (
-    ("li_otsu_switch", "Li, Otsu on sparse fields (default)"),
-    ("li", "Li (minimum cross-entropy)"),
-    ("otsu", "Otsu"),
-)
-
-#: The classical segmenter's seed rules, ``(--classical_seeds value, label)``, the default first. The default's value is ``""``,
-#: which the run sends as no flag (``services.pipeline_service._emit_classical_flags``): "the default" is a rule that depends on
-#: whether the pixel size is known (``pipeline.classical_segment.DEFAULT_SEEDS``), not a rule the form can name. The other values are
-#: the keys of ``pipeline.classical_segment.SEED_METHODS`` (held to it by ``tests/test_classical_foreground_registry.py``).
-CLASSICAL_SEEDS_OPTIONS = (
-    ("", "By depth of the dip (default)"),
-    ("spacing", "By minimum spacing (8 µm)"),
-)
-
 _PARAM_CAPTION = "the row's own caption names it"
 _SEG = k.card("Segmentation")
 
@@ -303,29 +284,6 @@ CELLPOSE_MODEL = ControlSpec(
     options=tuple(Option(v, label) for v, label in CELLPOSE_MODEL_OPTIONS), label_hidden=_PARAM_CAPTION,
     tooltip=("cpsam: Cellpose-SAM, Cellpose 4's model, which the app installs. cyto3, cyto2, cyto and nuclei are "
              "Cellpose 3's and run only where Cellpose 3 is installed; on Cellpose 4 a run refuses them by name."))
-
-CLASSICAL_FOREGROUND = ControlSpec(
-    id="analyze_classical_foreground", kind=k.CHOICE, label="Foreground", place=_SEG, bind="analyze.classical_foreground",
-    options=tuple(Option(v, label) for v, label in CLASSICAL_FOREGROUND_OPTIONS), label_hidden=_PARAM_CAPTION,
-    tooltip=("How the classical segmenter decides which pixels are objects. Li's minimum cross-entropy threshold keeps dim "
-             "and fading nuclei, which Otsu's loses, but where Li's cut would cover more than a fifth of the image the "
-             "default uses Otsu's instead: that catches a sparse field Li floods with background noise, and also a field "
-             "crowded with nuclei, where Otsu loses dim ones; choose Li for crowded fields."))
-
-CLASSICAL_SEEDS = ControlSpec(
-    id="analyze_classical_seeds", kind=k.CHOICE, label="Split touching nuclei", place=_SEG, bind="analyze.classical_seeds",
-    options=tuple(Option(v, label) for v, label in CLASSICAL_SEEDS_OPTIONS), label_hidden=_PARAM_CAPTION,
-    tooltip=("How the classical segmenter decides that two touching bright regions are two nuclei. By depth of the dip: "
-             "they are two when the waist between them is at least a fifth of the nucleus diameter (set below) narrower "
-             "than the nuclei; nuclei much smaller than that diameter may stay joined. It needs the pixel size, and a run without one splits by minimum "
-             "spacing instead and says so in the log. By minimum spacing: only one nucleus is allowed within 8 µm, which "
-             "merges touching nuclei closer than that."))
-
-CLASSICAL_NUCLEUS = _param(
-    "analyze_expected_nucleus_um", "Nucleus diameter (µm)", "analyze.expected_nucleus_um", 70,
-    tooltip=("The diameter of the smallest nuclei you need told apart. The split by depth of the dip separates two touching nuclei when the waist "
-             "between them is at least a fifth of this narrower than a nucleus; set it smaller for small nuclei (5 µm: 16 "
-             "of 18 touching pairs split, against 6 at the default)."), placeholder="10")
 
 #: A channel's roles, ``(value, label)``.
 CHANNEL_ROLES = (

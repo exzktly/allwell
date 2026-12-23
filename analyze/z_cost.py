@@ -54,7 +54,7 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     member = getattr(probe, "member_bytes", None)
     engine = str(opts.get("segmentation_method") or "")
     method = str(opts.get("z_volume_method") or "linked")
-    key = peak_key(_plan(method), engine, str(opts.get("classical_seeds") or "") or None) if method != "3d" or engine in PEAK_KEY_3D else "linked"
+    key = peak_key(_plan(method), engine) if method != "3d" or engine in PEAK_KEY_3D else "linked"
     if member:
         size = member * max(1, int(opts.get("channels") or 1)) * held // depth
         if this_computer:

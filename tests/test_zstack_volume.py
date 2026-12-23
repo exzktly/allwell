@@ -342,9 +342,7 @@ _SEEDED_RUN = ("--segmentation_method", "stardist_seeded_watershed_cell", "--cyt
 
 @pytest.mark.parametrize("record, key, run, groups", [
     (None, "linked", _RUN, 3.5),
-    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d_h_maxima", _RUN, 3.5),
-    # the same memory is 3.5 groups of the factor the run's own seed rule names: a spacing run is sized on 24, not on 40
-    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d_spacing", (*_RUN, "--classical_seeds", "spacing"), 3.5),
+    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d", _RUN, 3.5),
     # 3.99 groups of the seeded factor is 3 wells; the same memory is 4.3 groups of the classical 3-D factor (24), so a
     # seeded run sized on the classical engine's factor would read "8 to 4" and not "8 to 3".
     (_record(step=0.4, pixel=0.65, planes=5), "seeded_3d", _SEEDED_RUN, 3.99),
@@ -500,7 +498,7 @@ def _field_of_cells(depth: int, size: int) -> np.ndarray:
     return stack.astype(np.uint16)
 
 
-@pytest.mark.parametrize("method, tokens", [("linked", ["GFP", "RFP", "CY5"]), ("classical_3d_h_maxima", ["GFP"]), ("classical_3d_spacing", ["GFP"]), ("seeded_3d", ["GFP"]), ("seeded_linked", ["GFP"])])
+@pytest.mark.parametrize("method, tokens", [("linked", ["GFP", "RFP", "CY5"]), ("classical_3d", ["GFP"]), ("seeded_3d", ["GFP"]), ("seeded_linked", ["GFP"])])
 def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, tokens):
     """The constants are measurements: the peak Python-side memory of one volume group over the bytes of its input stacks,
     here for 11 planes at 256 x 256 (the 1024 x 1024 figures they were set from are in the constants' comment). The 3-D
@@ -524,7 +522,6 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
             schema=["experiment", "channel", "well", "fov", "timepoint"], sep="_",
             segmentation_method="stardist_seeded_watershed_cell" if seeded else "classical_threshold",
             cytoplasm_token="GFP" if seeded else "", z_spec=ZSpec("volume"), background_method="sliding_disk",
-            classical_seeds="spacing" if key == "classical_3d_spacing" else None,
             volume_plan=VolumePlan("linked" if key == "linked" else "3d", "per_plane", VolumeScale(0.5, 0.65, 0.65)))
         peak = tracemalloc.get_traced_memory()[1]
     finally:

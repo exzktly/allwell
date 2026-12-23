@@ -79,15 +79,8 @@ def test_a_plane_run_thresholds_with_li_too():
     volume, truth = make_faded_stack(0)
     plane = truth[12]
     assert len([t for t in np.unique(plane) if t]) == 8
-    got = matched(segment_classical(volume[12], SCALE.x_um, seeds="spacing"), plane)
-    assert got == 5, f"{got} of the 8 nuclei on plane 12 matched, Li matches 5 (Otsu 3)"
-    # With the default seed rule (h-maxima on the distance map) the touching nuclei the 8 um spacing merged are split. Both rules
-    # search the distance map inside the same border band (8 um = 20 pixels from the frame's edge; this field is 80 um across, so
-    # half of its eight nuclei reach into it), and two of those nuclei are lost under both rules: 5 of 8 match, the ``spacing``
-    # rule's count too (4 before a piece of the mask with no h-maximum was given a marker of its own; 7 before the band was applied,
-    # which labelled each fragment of a nucleus there).
     got = matched(segment_classical(volume[12], SCALE.x_um), plane)
-    assert got == 5, f"{got} of the 8 nuclei on plane 12 matched under the default seed rule, which matches 5"
+    assert got == 5, f"{got} of the 8 nuclei on plane 12 matched, Li matches 5 (Otsu 3)"
 
 
 @pytest.mark.parametrize("seed", (0, 1))
@@ -123,10 +116,9 @@ def test_the_one_foreground_is_li_for_the_plane_and_the_volume_path(monkeypatch)
 def _opts(threshold=None, *, method="classical_threshold", pixel=0.202):
     from pipeline.classical_segment import classical_seeding
 
-    block = classical_seeding(pixel, seeds="spacing").record()
+    block = classical_seeding(pixel).record()
     if threshold is None:
-        for entry in ("threshold", "seeds", "h_um", "h_px"):          # an Otsu-era record: neither the threshold nor the seed rule
-            block.pop(entry, None)
+        block.pop("threshold")
     else:
         block["threshold"] = threshold
     return {"segmentation_method": method, "nuclear_token": "DAPI", "classical_seeding": block}
@@ -135,11 +127,8 @@ def _opts(threshold=None, *, method="classical_threshold", pixel=0.202):
 def test_the_record_states_the_threshold_method():
     from pipeline.classical_segment import classical_seeding, classical_seeding_3d
 
-    default = classical_segment.DEFAULT_FOREGROUND
-    assert default == "li_otsu_switch"
-    assert classical_seeding(0.202).record()["threshold"] == default == classical_seeding(None).record()["threshold"]
-    assert classical_seeding_3d(SCALE).record()["threshold"] == default
-    assert classical_seeding(0.202, "li").record()["threshold"] == "li"
+    assert classical_seeding(0.202).record()["threshold"] == "li" == classical_seeding(None).record()["threshold"]
+    assert classical_seeding_3d(SCALE).record()["threshold"] == "li"
 
 
 @pytest.mark.parametrize("pixel", [0.202, None], ids=["micrometres", "pixels"])
@@ -166,17 +155,6 @@ def test_the_digest_of_an_otsu_era_record_is_the_one_the_otsu_build_recorded(pix
     from util.settings_digest import settings_digest
 
     assert settings_digest(_opts(None, pixel=pixel)) == OTSU_BUILD_DIGESTS[pixel]
-
-
-@pytest.mark.parametrize("pixel", [0.202, None], ids=["micrometres", "pixels"])
-def test_a_record_that_states_otsu_has_the_digest_of_one_that_states_nothing(pixel):
-    """Otsu is what every record with no ``threshold`` entry was made with, so stating it adds nothing to the key: an explicit
-    ``otsu`` run is the Otsu build's digest, one measurement under one key, and not a Li run."""
-    from util.settings_digest import settings_difference, settings_digest
-
-    assert settings_digest(_opts("otsu", pixel=pixel)) == OTSU_BUILD_DIGESTS[pixel]
-    assert settings_difference(_opts("otsu", pixel=pixel), _opts(None, pixel=pixel)) == []
-    assert settings_digest(_opts("otsu", pixel=pixel)) != settings_digest(_opts("li", pixel=pixel))
 
 
 def test_another_engine_has_no_threshold_to_key():
